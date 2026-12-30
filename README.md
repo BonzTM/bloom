@@ -247,11 +247,17 @@ stream details are also stored on the watch for list responses. Each watch
 also stores Jellyfin's nullable item runtime in milliseconds and updates it
 when Jellyfin reports a change; position samples do not duplicate the runtime.
 Open watches are persisted on every observation and restored after a
-restart. Bloom resolves each item's Jellyfin `CollectionFolder` ancestor and
-stores that library on the watch. A per-server cache bounds ancestor lookups to
-4096 entries for 24 hours. After each successful poll, Bloom also attempts up to
-25 oldest unresolved item identifiers so watches recorded before library
-resolution are filled in gradually.
+restart. Bloom looks up each item's library in its synchronized catalog and
+stores that library on the watch. A per-server cache keeps up to 4096 results,
+for 24 hours when the library is known and for one hour when it is not. After
+each successful poll, Bloom also attempts up to 25 oldest unresolved item
+identifiers so watches recorded before library resolution are filled in
+gradually.
+
+A playing session that Bloom cannot use is skipped and counted in
+`bloom_playback_sessions_skipped_total` by reason: `missing_identity`,
+`invalid_time`, or `invalid_stream`. The other sessions in the poll are kept. A
+failed poll logs its cause, such as `HTTP status 500`.
 
 Polling is adaptive and jittered. The default interval is five seconds while a
 watch is open and thirty seconds while the server is idle. Failed polls use
@@ -304,8 +310,9 @@ is limited to 128 UTF-8 bytes. The arrays may contain no more than 500 entries
 in total. Replacement does not delete existing watches or catalog rows.
 
 The collector drops sessions for excluded users, items resolved to an excluded
-library, and items whose library cannot be resolved while the server has at
-least one excluded library. Every history-import source counts excluded-user,
+library, and items that are not in the catalog while the server has at least
+one excluded library. A new item is therefore not recorded until the next
+catalog synchronization finds it. Every history-import source counts excluded-user,
 excluded-library, and policy-relevant unresolved-library rows as skipped.
 Catalog synchronization does not walk an excluded library. Per-server settings
 use a one-minute in-process lease-and-refresh cache, which is refreshed

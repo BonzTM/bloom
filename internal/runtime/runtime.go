@@ -871,8 +871,19 @@ func playbackDependencies(
 		MissedPolls: cfg.Playback.MissedPolls, ResumeWindow: cfg.Playback.ResumeWindow,
 		StoreTimeout: cfg.Playback.StoreTimeout,
 	}
+	catalog, err := db.NewLibraryCatalogStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build playback library catalog: %w", err)
+	}
+	libraries, ok := catalog.(core.ImportLibraryResolver)
+	if !ok {
+		return nil, nil, errors.New("build playback library catalog: item lookups are unavailable")
+	}
 	factory := func(server core.MediaServer) playback.Source {
-		return mediaPlaybackSource{service: mediaServers, serverID: server.ID}
+		return mediaPlaybackSource{
+			CatalogLibraries: playback.NewCatalogLibraries(server.ID, libraries, mediaServers, clock, logger),
+			service:          mediaServers, serverID: server.ID,
+		}
 	}
 	manager, err := newManager(playbackManagerDependencies{
 		servers: mediaServers, store: store, config: collectorConfig, factory: factory,
@@ -885,19 +896,16 @@ func playbackDependencies(
 	return activityStore, manager, nil
 }
 
+// mediaPlaybackSource polls the media server for sessions and resolves their
+// libraries from the catalog.
 type mediaPlaybackSource struct {
+	*playback.CatalogLibraries
 	service  *mediaserver.Service
 	serverID string
 }
 
 func (s mediaPlaybackSource) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) {
 	return s.service.ListSessions(ctx, s.serverID)
-}
-
-func (s mediaPlaybackSource) ResolveLibrary(
-	ctx context.Context, itemID string,
-) (core.Library, bool, error) {
-	return s.service.ResolveLibrary(ctx, s.serverID, itemID)
 }
 
 type playbackManagerDependencies struct {

@@ -68,6 +68,13 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- Live playback now stores each item's library. The lookup asked Jellyfin in a
+  way that never returns a library for an API key, so every new watch had none,
+  and excluding one library stopped collection for the whole server.
+- One unusable session no longer fails the whole playback poll. Bloom skips it
+  and counts it in `bloom_playback_sessions_skipped_total`.
+- A failed media server request logs its cause, such as `HTTP status 500`.
+  Jellyfin HTTP 5xx answers count as unavailable, not malformed.
 - A page full of posters no longer loses most of its images to `503`
   responses. An image request waits up to three seconds for one of the four
   per-server media-server slots, behind at most 64 other waiting calls, before

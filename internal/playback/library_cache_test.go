@@ -38,3 +38,17 @@ func TestLibraryCacheExpiresPositiveAndNegativeEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryCacheExpiresMissesFirst(t *testing.T) {
+	clock := testutil.NewFakeClock(time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC))
+	cache := newLibraryCache(clock)
+	cache.put("found", core.Library{ID: "library", Name: "Movies"}, true)
+	cache.put("missing", core.Library{}, false)
+	clock.Advance(libraryCacheMissingTTL)
+	if _, _, cached := cache.get("missing"); cached {
+		t.Fatal("a miss must expire so a newly synchronized item can resolve")
+	}
+	if _, found, cached := cache.get("found"); !cached || !found {
+		t.Fatal("a resolved library must stay cached")
+	}
+}

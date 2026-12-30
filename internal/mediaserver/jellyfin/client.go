@@ -35,6 +35,7 @@ const (
 type Observer interface {
 	ObserveMediaServerRequest(kind, operation, outcome string, seconds float64)
 	ObserveMediaServerRetry(kind, operation, outcome string)
+	IncPlaybackSessionSkipped(kind, reason string)
 }
 
 // Config is the closed Jellyfin client configuration.
@@ -357,6 +358,8 @@ func jellyfinUUID(value string) (openapi_types.UUID, error) {
 }
 
 // ListSessions returns active Jellyfin sessions that have a now-playing item.
+// It skips and counts a session Bloom cannot use, so one bad session does not
+// hide every other user's playback.
 func (c *Client) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) {
 	var dto []jellyfinapi.SessionInfoDto
 	path := "/Sessions?activeWithinSeconds=" + strconv.Itoa(sessionsActiveWithinSeconds)
@@ -364,11 +367,12 @@ func (c *Client) ListSessions(ctx context.Context) ([]core.PlaybackSession, erro
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := mapSessions(dto)
+	sessions, skipped, err := mapSessions(dto)
 	if err != nil {
 		c.observe("list_sessions", "malformed", started)
 		return nil, err
 	}
+	c.observeSkippedSessions(skipped)
 	c.observe("list_sessions", "success", started)
 	return sessions, nil
 }
@@ -457,22 +461,52 @@ func mapUsers(values []jellyfinapi.UserDto) ([]core.MediaUser, error) {
 	return users, nil
 }
 
-func mapSessions(values []jellyfinapi.SessionInfoDto) ([]core.PlaybackSession, error) {
+// mapSessions also returns the reason for each session it skipped.
+func mapSessions(values []jellyfinapi.SessionInfoDto) ([]core.PlaybackSession, []string, error) {
 	if len(values) > core.MaxPlaybackSessions {
-		return nil, mediaError("list_sessions", core.MediaServerMalformed, errors.New("session count exceeds limit"))
+		return nil, nil, detailedMediaError("list_sessions", core.MediaServerMalformed, "session count exceeds limit", nil)
 	}
 	sessions := make([]core.PlaybackSession, 0, len(values))
+	var skipped []string
 	for _, value := range values {
 		if value.NowPlayingItem == nil {
 			continue
 		}
 		session, err := mapSession(value)
 		if err != nil {
-			return nil, mediaError("list_sessions", core.MediaServerMalformed, err)
+			skipped = append(skipped, sessionSkipReason(err))
+			continue
 		}
 		sessions = append(sessions, session)
 	}
-	return sessions, nil
+	return sessions, skipped, nil
+}
+
+// Reasons why a session is skipped. They are metric label values.
+const (
+	skipMissingIdentity = "missing_identity"
+	skipInvalidTime     = "invalid_time"
+	skipInvalidStream   = "invalid_stream"
+)
+
+type sessionSkipError struct{ reason string }
+
+func (e *sessionSkipError) Error() string { return "session skipped: " + e.reason }
+
+func sessionSkipReason(err error) string {
+	if skip, ok := errors.AsType[*sessionSkipError](err); ok {
+		return skip.reason
+	}
+	return "invalid"
+}
+
+func (c *Client) observeSkippedSessions(reasons []string) {
+	if c.observer == nil {
+		return
+	}
+	for _, reason := range reasons {
+		c.observer.IncPlaybackSessionSkipped(string(core.MediaServerKindJellyfin), reason)
+	}
 }
 
 func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) {
@@ -480,19 +514,19 @@ func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) 
 	if value.UserId == nil || value.DeviceId == nil || *value.DeviceId == "" ||
 		item.Id == nil || item.Name == nil || *item.Name == "" || item.Type == nil ||
 		value.PlayState == nil || value.LastActivityDate == nil {
-		return core.PlaybackSession{}, errors.New("session is missing playback identity")
+		return core.PlaybackSession{}, &sessionSkipError{reason: skipMissingIdentity}
 	}
 	position, err := positionFromTicks(value.PlayState.PositionTicks)
 	if err != nil {
-		return core.PlaybackSession{}, err
+		return core.PlaybackSession{}, &sessionSkipError{reason: skipInvalidTime}
 	}
 	runtime, err := optionalDurationFromTicks(item.RunTimeTicks)
 	if err != nil {
-		return core.PlaybackSession{}, err
+		return core.PlaybackSession{}, &sessionSkipError{reason: skipInvalidTime}
 	}
 	stream, err := mapStreamDetails(value)
 	if err != nil {
-		return core.PlaybackSession{}, err
+		return core.PlaybackSession{}, &sessionSkipError{reason: skipInvalidStream}
 	}
 	return core.PlaybackSession{
 		ServerSessionID: stringValue(value.Id), MediaUserID: value.UserId.String(),
@@ -730,11 +764,11 @@ func (c *Client) getJSON(ctx context.Context, operation, path string, target any
 	}
 	if !utf8.Valid(body) {
 		c.observe(operation, "malformed", started)
-		return time.Time{}, mediaError(operation, core.MediaServerMalformed, errors.New("response is not valid UTF-8"))
+		return time.Time{}, detailedMediaError(operation, core.MediaServerMalformed, "response is not valid UTF-8", nil)
 	}
 	if err := json.Unmarshal(body, target); err != nil {
 		c.observe(operation, "malformed", started)
-		return time.Time{}, mediaError(operation, core.MediaServerMalformed, err)
+		return time.Time{}, detailedMediaError(operation, core.MediaServerMalformed, "response is not the expected JSON", err)
 	}
 	return started, nil
 }

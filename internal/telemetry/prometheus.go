@@ -48,6 +48,7 @@ type PromMetrics struct {
 	playbackWatchesClosed      *prometheus.CounterVec
 	playbackRefreshFailures    prometheus.Counter
 	playbackLibraryResolutions *prometheus.CounterVec
+	playbackSessionsSkipped    *prometheus.CounterVec
 	statsQuerySeconds          *prometheus.HistogramVec
 	playbackMu                 sync.Mutex
 	playbackOpenByServer       map[string]int
@@ -99,6 +100,10 @@ func NewPromMetrics(namespace string) *PromMetrics {
 		Namespace: namespace, Name: "playback_library_resolutions_total",
 		Help: "Playback item library resolution outcomes.",
 	}, []string{"outcome"})
+	playbackSessionsSkipped := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace, Name: "playback_sessions_skipped_total",
+		Help: "Playing sessions skipped because Bloom could not use them, by bounded reason.",
+	}, []string{"kind", "reason"})
 	statsQuerySeconds := prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Namespace: namespace, Name: "stats_query_duration_seconds",
 		Help: "Statistics query latency by bounded report and outcome.", Buckets: prometheus.DefBuckets,
@@ -164,6 +169,7 @@ func NewPromMetrics(namespace string) *PromMetrics {
 		playbackOpenWatches: playbackCollectors.open, playbackWatchesClosed: playbackCollectors.closed,
 		playbackRefreshFailures:    playbackRefreshFailures,
 		playbackLibraryResolutions: playbackLibraryResolutions,
+		playbackSessionsSkipped:    playbackSessionsSkipped,
 		statsQuerySeconds:          statsQuerySeconds,
 		playbackOpenByServer:       make(map[string]int),
 		metadataRequests:           requestCollectors.metadataRequests,
@@ -409,6 +415,7 @@ func (m *PromMetrics) registerApplicationCollectors() {
 		m.playbackWatchesClosed,
 		m.playbackRefreshFailures,
 		m.playbackLibraryResolutions,
+		m.playbackSessionsSkipped,
 		m.statsQuerySeconds,
 		m.metadataRequests,
 		m.metadataSeconds,
@@ -629,6 +636,14 @@ func (m *PromMetrics) IncLibraryResolution(outcome string) {
 		outcome = "invalid"
 	}
 	m.playbackLibraryResolutions.WithLabelValues(outcome).Inc()
+}
+
+// IncPlaybackSessionSkipped records one playing session Bloom could not use.
+func (m *PromMetrics) IncPlaybackSessionSkipped(kind, reason string) {
+	if reason != "missing_identity" && reason != "invalid_time" && reason != "invalid_stream" {
+		reason = "invalid"
+	}
+	m.playbackSessionsSkipped.WithLabelValues(boundedMediaKind(kind), reason).Inc()
 }
 
 // ObserveStatsQuery records one statistics report query.

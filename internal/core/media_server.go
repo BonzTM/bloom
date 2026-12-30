@@ -222,15 +222,22 @@ const (
 
 // MediaServerError carries safe classification without upstream response data.
 type MediaServerError struct {
-	Kind       MediaServerErrorKind
-	Operation  string
+	Kind      MediaServerErrorKind
+	Operation string
+	// Detail says what was wrong in fixed words or numbers. It never holds
+	// upstream response data.
+	Detail     string
 	Retryable  bool
 	RetryAfter time.Duration
 	Err        error
 }
 
 func (e *MediaServerError) Error() string {
-	return "media server " + e.Operation + ": " + string(e.Kind)
+	message := "media server " + e.Operation + ": " + string(e.Kind)
+	if e.Detail != "" {
+		message += " (" + e.Detail + ")"
+	}
+	return message
 }
 func (e *MediaServerError) Unwrap() error { return e.Err }
 
