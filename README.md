@@ -673,6 +673,21 @@ server is read on its own, so an unreachable server fails alone. A user record
 Bloom cannot read is left out and counted in `skipped`. These routes need
 `users.manage`, not `admin.settings`, and never return a base URL or credential.
 
+`PATCH` on `/api/v1/people/servers/{media_server_id}/users/{media_user_id}`
+enables or disables one user, sets their library access, and sets limits:
+`allow_downloads`, `allow_live_tv`, `max_active_sessions`, and
+`remote_bitrate_limit` in bits per second, where zero means no limit. What the
+body omits stays as it is. Jellyfin replaces a user's whole policy on write, so
+Bloom reads the policy, changes only the named fields, and writes back every
+other field, known to Bloom or not. `DELETE` removes the user from the media
+server; Bloom keeps their recorded statistics.
+
+Bloom never changes a media-server administrator. The service and the adapter
+both check the user as they are at that moment, and refuse with
+`409 media_user_administrator`. Audit events are `media_user.disable`,
+`media_user.enable`, `media_user.library_access.set`, `media_user.limits.set`,
+and `media_user.delete`.
+
 ### Requests
 
 Bloom starts without a metadata credential. An account with `admin.settings`

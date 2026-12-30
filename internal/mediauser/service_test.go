@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/mediauser"
@@ -18,13 +17,13 @@ const (
 	accountID = "11111111-1111-4111-8111-111111111111"
 )
 
-var testNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-
 // fakeServers holds the users of one media server.
 type fakeServers struct {
 	users  map[string]core.ManagedMediaUser
 	err    error
 	writes []string
+	// writeErr fails every write after it is recorded.
+	writeErr error
 }
 
 func newFakeServers() *fakeServers {

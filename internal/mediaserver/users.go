@@ -29,12 +29,11 @@ func (s *Service) ManagedUser(ctx context.Context, id, userID string) (core.Mana
 	var user core.ManagedMediaUser
 	err := withUserCapability(ctx, s, id, "get_user", canManageUsers,
 		func(callCtx context.Context, directory core.MediaUserDirectory) error {
-			found := false
-			var findErr error
-			user, found, findErr = directory.FindManagedUser(callCtx, userID)
+			current, found, findErr := directory.FindManagedUser(callCtx, userID)
 			if findErr == nil && !found {
 				return core.ErrNotFound
 			}
+			user = current
 			return findErr
 		})
 	return user, err

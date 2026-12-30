@@ -78,6 +78,8 @@ type peopleManager interface {
 	ListServers(ctx context.Context, afterNameKey string, pageSize int) ([]mediauser.Server, error)
 	Libraries(ctx context.Context, serverID string) ([]core.Library, error)
 	List(ctx context.Context, serverID string) (mediauser.People, error)
+	Update(ctx context.Context, ref mediauser.Ref, change core.MediaUserPolicyChange) error
+	Delete(ctx context.Context, ref mediauser.Ref) error
 }
 
 type accountMediaUserManager interface {
@@ -675,7 +677,8 @@ func csrfAuditResource(path string) string {
 	case "/api/v1/invite/{code}", "/api/v1/invite/{code}/accept":
 		return auditResourceInvitePublic
 	case "/api/v1/people/servers", "/api/v1/people/servers/{media_server_id}/libraries",
-		"/api/v1/people/servers/{media_server_id}/users":
+		"/api/v1/people/servers/{media_server_id}/users",
+		"/api/v1/people/servers/{media_server_id}/users/{media_user_id}":
 		return auditResourcePeople
 	case "/api/v1/accounts/{id}/media-users/{media_server_id}":
 		return auditResourceMediaServers

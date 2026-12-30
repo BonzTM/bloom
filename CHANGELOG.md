@@ -241,6 +241,12 @@ contracts) gets an entry here.
   others keep their people. New routes: `GET /api/v1/people/servers` and,
   beneath one server, `/libraries` and `/users`. Media-server capabilities
   gain `manage_users`.
+- Each person has a page to disable and enable them, choose their libraries,
+  allow downloads and Live TV, limit signed-in devices and remote bitrate, and
+  delete them after typing their name. Bloom refuses every change to a
+  media-server administrator, and every change is audited. New routes: `PATCH`
+  and `DELETE /api/v1/people/servers/{media_server_id}/users/{media_user_id}`,
+  with the error codes `media_user_administrator` and `media_user_unsupported`.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

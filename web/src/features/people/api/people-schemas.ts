@@ -7,6 +7,12 @@ const MAX_PEOPLE = 1000;
 const MAX_LIBRARIES = 256;
 const MAX_CURSOR_LENGTH = 400;
 
+export const limitBounds = {
+  maxSessions: 100,
+  minBitrate: 64_000,
+  maxBitrate: 2_147_483_647,
+} as const;
+
 export const peopleServerIdSchema = z.uuid();
 export const personIdSchema = z
   .string()
@@ -70,3 +76,24 @@ export const peopleSchema = z.object({
 });
 
 export type People = z.output<typeof peopleSchema>;
+
+// Zero means no limit for sessions and bitrate.
+export const limitsSchema = z.strictObject({
+  allow_downloads: z.boolean(),
+  allow_live_tv: z.boolean(),
+  max_active_sessions: z.number().int().min(0).max(limitBounds.maxSessions),
+  remote_bitrate_limit: z.number().int().min(0).max(limitBounds.maxBitrate),
+});
+
+export type Limits = z.output<typeof limitsSchema>;
+
+// `UpdatePersonRequest`: what is left out stays as it is.
+export const personChangeSchema = limitsSchema
+  .partial()
+  .extend({
+    disabled: z.boolean().optional(),
+    library_access: libraryAccessSchema.optional(),
+  })
+  .refine((change) => Object.keys(change).length > 0);
+
+export type PersonChange = z.output<typeof personChangeSchema>;

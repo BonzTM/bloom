@@ -4,9 +4,12 @@ import {
   peopleSchema,
   peopleServerIdSchema,
   peopleServersPageSchema,
+  personChangeSchema,
+  personIdSchema,
   type LibraryChoice,
   type People,
   type PeopleServersPage,
+  type PersonChange,
 } from "./people-schemas.js";
 
 const SERVERS_PATH = "api/v1/people/servers";
@@ -54,6 +57,27 @@ export class PeopleApi {
       { signal },
     );
   }
+
+  update(
+    serverId: string,
+    personId: string,
+    change: PersonChange,
+  ): Promise<void> {
+    return this.#client.requestEmpty(personPath(serverId, personId), {
+      method: "PATCH",
+      body: personChangeSchema.parse(change),
+    });
+  }
+
+  delete(serverId: string, personId: string): Promise<void> {
+    return this.#client.requestEmpty(personPath(serverId, personId), {
+      method: "DELETE",
+    });
+  }
+}
+
+function personPath(serverId: string, personId: string): string {
+  return `${serverPath(serverId)}/users/${encodeURIComponent(personIdSchema.parse(personId))}`;
 }
 
 function serverPath(serverId: string): string {

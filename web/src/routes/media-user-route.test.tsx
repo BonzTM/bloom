@@ -1,0 +1,205 @@
+import { expect, it } from "@jest/globals";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { envelope, jsonApi, signInMockSession } from "../mocks/handlers.js";
+import {
+  PERSON_KIM,
+  PERSON_ROOT,
+  PERSON_SAM,
+} from "../mocks/people-handlers.js";
+import { renderApp } from "../test/render-app.js";
+import { server } from "../test/server.js";
+
+const CABIN = "3d7f1a2b-0000-4000-8000-000000000001";
+const LIVING_ROOM = "3d7f1a2b-0000-4000-8000-000000000002";
+const PERSON = "*/api/v1/people/servers/:serverId/users/:personId";
+
+async function openPerson(
+  name: string,
+  id: string,
+  serverId = CABIN,
+): Promise<void> {
+  signInMockSession();
+  renderApp(`/admin/people/${serverId}/${id}`);
+  await screen.findByRole("heading", { name, level: 1 });
+}
+
+// Records what the page sends while the shared mock still answers.
+function recordChanges(): unknown[] {
+  const sent: unknown[] = [];
+  server.use(
+    http.patch(
+      PERSON,
+      jsonApi(async ({ request }) => {
+        sent.push(await request.clone().json());
+        return undefined;
+      }),
+    ),
+  );
+  return sent;
+}
+
+it("opens a person from the list", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp("/admin/people");
+  await user.click(await screen.findByRole("link", { name: "Manage sam" }));
+  expect(
+    await screen.findByRole("heading", { name: "sam", level: 1 }),
+  ).toBeVisible();
+  expect(document.title).toBe("sam | Bloom");
+  expect(
+    screen.getByRole("link", { name: "What sam watched" }),
+  ).toHaveAttribute("href", `/admin/statistics/users/${CABIN}/${PERSON_SAM}`);
+});
+
+it("disables after a confirmation and enables again", async () => {
+  const user = userEvent.setup();
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM);
+  await user.click(screen.getByRole("button", { name: "Disable sam" }));
+  expect(sent).toEqual([]);
+  await user.click(
+    screen.getByRole("button", { name: "Confirm disabling sam" }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Enable sam" }));
+  expect(
+    await screen.findByRole("button", { name: "Disable sam" }),
+  ).toBeVisible();
+  expect(sent).toEqual([{ disabled: true }, { disabled: false }]);
+});
+
+it("shows and saves library access and limits", async () => {
+  const user = userEvent.setup();
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM);
+  const form = await screen.findByRole("form", { name: "What sam can use" });
+  const fields = within(form);
+  expect(fields.getByLabelText("Only these libraries")).toBeChecked();
+  expect(fields.getByLabelText("Movies")).toBeChecked();
+  expect(fields.getByLabelText("Shows")).not.toBeChecked();
+  expect(fields.getByLabelText("Allow downloads")).not.toBeChecked();
+  expect(fields.getByLabelText("Devices signed in at once")).toHaveValue("2");
+  const bitrate = fields.getByLabelText("Bitrate away from home, in Mbps");
+  expect(bitrate).toHaveValue("8");
+
+  await user.click(fields.getByLabelText("Shows"));
+  await user.click(fields.getByLabelText("Allow downloads"));
+  await user.clear(bitrate);
+  await user.type(bitrate, "fast");
+  await user.click(fields.getByRole("button", { name: "Save access" }));
+  expect(bitrate).toBeInvalid();
+  expect(bitrate).toHaveFocus();
+  expect(sent).toEqual([]);
+
+  await user.clear(bitrate);
+  await user.click(fields.getByRole("button", { name: "Save access" }));
+  expect(await screen.findByText("Access saved.")).toBeVisible();
+  expect(sent).toEqual([
+    {
+      library_access: {
+        all: false,
+        library_ids: [
+          "f137a2dd21bbc1b99aa5c0f6bf02a805",
+          "a656b907eb3a73532e40e44b968d0225",
+        ],
+      },
+      allow_downloads: true,
+      allow_live_tv: true,
+      max_active_sessions: 2,
+      remote_bitrate_limit: 0,
+    },
+  ]);
+});
+
+it("deletes only after the name is typed", async () => {
+  const user = userEvent.setup();
+  await openPerson("sam", PERSON_SAM);
+  await user.click(screen.getByRole("button", { name: "Delete sam" }));
+  const input = screen.getByLabelText("Type sam to confirm");
+  expect(input).toHaveFocus();
+  await user.type(input, "Sam");
+  await user.click(screen.getByRole("button", { name: "Delete sam for good" }));
+  expect(input).toHaveAccessibleDescription("The name does not match.");
+
+  await user.click(screen.getByRole("button", { name: "Keep sam" }));
+  expect(screen.getByRole("button", { name: "Delete sam" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Delete sam" }));
+  await user.type(screen.getByLabelText("Type sam to confirm"), "sam");
+  await user.click(screen.getByRole("button", { name: "Delete sam for good" }));
+
+  const table = await screen.findByRole("table", {
+    name: "People, ordered by name",
+  });
+  expect(await within(table).findByRole("row", { name: /root/ })).toBeVisible();
+  expect(
+    within(table).queryByRole("row", { name: /sam/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("offers nothing to change on an administrator", async () => {
+  await openPerson("root", PERSON_ROOT);
+  expect(screen.getByText(/Bloom never changes administrators/)).toBeVisible();
+  for (const name of [/Disable/, /Delete/, /Save/]) {
+    expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  }
+});
+
+it.each([
+  [
+    409,
+    "media_user_administrator",
+    "Bloom never changes a media-server administrator. Manage them on the server.",
+  ],
+  [
+    502,
+    "media_server_failure",
+    "The media server refused the change or did not answer.",
+  ],
+] as const)("explains a refused change (%d)", async (status, code, message) => {
+  const user = userEvent.setup();
+  server.use(
+    http.patch(
+      PERSON,
+      jsonApi(() => envelope(status, code, "refused")),
+    ),
+  );
+  await openPerson("Kim", PERSON_KIM, LIVING_ROOM);
+  await user.click(screen.getByRole("button", { name: "Enable Kim" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(message);
+  expect(alert).toHaveFocus();
+});
+
+it("says when the person is gone and when the server is down", async () => {
+  signInMockSession();
+  const gone = renderApp(`/admin/people/${LIVING_ROOM}/${PERSON_SAM}`);
+  expect(
+    await screen.findByText("This person is no longer on Living room."),
+  ).toBeVisible();
+  gone.unmount();
+  server.use(
+    http.get(
+      "*/api/v1/people/servers/:serverId/users",
+      jsonApi(() =>
+        HttpResponse.json(
+          { code: "media_server_failure", message: "x", reason: "unreachable" },
+          { status: 502 },
+        ),
+      ),
+    ),
+  );
+  renderApp(`/admin/people/${CABIN}/${PERSON_SAM}`);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Cabin did not answer",
+  );
+});
+
+it("treats a malformed address as a missing page", async () => {
+  signInMockSession();
+  renderApp(`/admin/people/${CABIN}/nobody`);
+  expect(
+    await screen.findByRole("heading", { name: "Page not found", level: 1 }),
+  ).toBeVisible();
+});

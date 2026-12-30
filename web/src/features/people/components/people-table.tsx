@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { userStatsPath } from "../../playback/components/stats-panels.js";
 import type { PeopleServer, Person } from "../api/people-schemas.js";
@@ -14,14 +14,12 @@ type PeopleTableProps = Readonly<{
   rows: readonly PersonRow[];
   showServer: boolean;
   showStats: boolean;
-  now: Date;
 }>;
 
 export function PeopleTable({
   rows,
   showServer,
   showStats,
-  now,
 }: PeopleTableProps): ReactNode {
   return (
     <div
@@ -40,6 +38,7 @@ export function PeopleTable({
             <th scope="col">Last seen</th>
             <th scope="col">Libraries</th>
             <th scope="col">Bloom account</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -64,7 +63,7 @@ export function PeopleTable({
                 <PersonState person={person} />
               </td>
               <td>
-                <LastSeen at={person.last_seen_at} now={now} />
+                <LastSeen at={person.last_seen_at} />
               </td>
               <td>{libraryAccessLabel(person.library_access)}</td>
               <td>
@@ -78,12 +77,22 @@ export function PeopleTable({
                   </Link>
                 )}
               </td>
+              <td>
+                <Link className="btn" to={personPath(server.id, person.id)}>
+                  {person.administrator ? "View" : "Manage"}{" "}
+                  <span className="visually-hidden">{person.name}</span>
+                </Link>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   );
+}
+
+export function personPath(serverId: string, personId: string): string {
+  return `/admin/people/${encodeURIComponent(serverId)}/${encodeURIComponent(personId)}`;
 }
 
 export function PersonState({
@@ -105,8 +114,8 @@ export function PersonState({
 
 export function LastSeen({
   at,
-  now,
-}: Readonly<{ at: string | undefined; now: Date }>): ReactNode {
+}: Readonly<{ at: string | undefined }>): ReactNode {
+  const [now] = useState(() => new Date());
   const label = lastSeenLabel(at, now);
   return at === undefined ? (
     label

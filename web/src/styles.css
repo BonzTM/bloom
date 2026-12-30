@@ -3582,19 +3582,6 @@ form.library-search[role="search"]:not(.global-search) {
   .library-control select {
     width: 100%;
   }
-
-/* ---------- people ---------- */
-
-.people-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-  max-width: 44rem;
-}
-
-.people-filters > div {
-  flex: 1 1 14rem;
 }
 
 /* ---------- library-aware requests ---------- */
@@ -3986,4 +3973,51 @@ form.library-search[role="search"]:not(.global-search) {
 
 .section-head > a[download]::after {
   content: " ↓";
+}
+
+/* ---------- people ---------- */
+
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+  max-width: 44rem;
+}
+
+.people-filters > div {
+  flex: 1 1 14rem;
+}
+
+/* Positioned so the hidden name inside stays within the scrolling table. */
+.people-table .btn {
+  font-size: 0.875rem;
+  padding: 0.35rem 0.75rem;
+  position: relative;
+}
+
+.person-heading {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+}
+
+.person-heading .avatar {
+  font-size: 1.125rem;
+}
+
+.library-choices {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  padding-inline-start: var(--space-5);
+}
+
+.library-choices[hidden] {
+  display: none;
+}
+
+.stack-tight {
+  display: grid;
+  gap: var(--space-1);
 }

@@ -55,6 +55,7 @@ it("lists everyone on every server from the first Users tab", async () => {
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "/admin/statistics/users/3d7f1a2b-0000-4000-8000-000000000001/5b1c2d3e-0000-4000-8000-000000000003",
     "/admin/accounts/0b6c3d2e-1111-4a2b-9c3d-000000000002",
+    "/admin/people/3d7f1a2b-0000-4000-8000-000000000001/5b1c2d3e-0000-4000-8000-000000000003",
   ]);
 });
 

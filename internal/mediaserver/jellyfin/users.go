@@ -235,7 +235,7 @@ func (c *Client) SetUserPassword(ctx context.Context, userID, password string) e
 		return err
 	}
 	reset := false
-	body, err := json.Marshal(jellyfinapi.UpdateUserPassword{NewPw: &password, ResetPassword: &reset}) //nolint:gosec // Required one-use upstream credential body; cleared below.
+	body, err := json.Marshal(jellyfinapi.UpdateUserPassword{NewPw: &password, ResetPassword: &reset})
 	if err != nil {
 		return detailedMediaError("set_user_password", core.MediaServerMalformed, "encode request", nil)
 	}

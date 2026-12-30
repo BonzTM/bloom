@@ -289,6 +289,8 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/people/servers", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/people/servers/{media_server_id}/libraries", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/people/servers/{media_server_id}/users", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
+		{method: http.MethodPatch, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/playback/now", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},

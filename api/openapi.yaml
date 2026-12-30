@@ -1443,6 +1443,51 @@ paths:
         "502": { $ref: "#/components/responses/MediaServerFailure" }
         "503": { $ref: "#/components/responses/MediaServerBusy" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/people/servers/{media_server_id}/users/{media_user_id}:
+    patch:
+      tags: [people]
+      operationId: updatePerson
+      summary: Enable, disable, or limit one media-server user.
+      description: Requires `users.manage`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+        - $ref: "#/components/parameters/PersonID"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdatePersonRequest" } } }
+      responses:
+        "204": { $ref: "#/components/responses/PersonChanged" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPatchDelete" }
+    delete:
+      tags: [people]
+      operationId: deletePerson
+      summary: Delete one user from the media server.
+      description: Requires `users.manage`. An administrator is refused with `media_user_administrator`. The deletion is audited and cannot be undone.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+        - $ref: "#/components/parameters/PersonID"
+      responses:
+        "204": { $ref: "#/components/responses/PersonChanged" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPatchDelete" }
   /api/v1/playback/now:
     get:
       tags: [playback]
@@ -2901,6 +2946,13 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    PersonID:
+      name: media_user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$'
     MediaServerID:
       name: id
       in: path
@@ -3157,6 +3209,9 @@ components:
       description: At most 1000 users ordered by normalized name.
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/PeopleResponse" } } }
+    PersonChanged:
+      description: The media server applied the change.
+      headers: *AuthenticatedHeaders
     PersonChangeRefused:
       description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`).
       headers: *AuthenticatedHeaders
@@ -3483,6 +3538,17 @@ components:
         Allow:
           description: Allowed methods for this route.
           schema: { type: string, const: "GET, DELETE" }
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    AuthMethodNotAllowedPatchDelete:
+      description: The route accepts only `PATCH` or `DELETE`.
+      headers:
+        Allow:
+          description: Allowed methods for this route.
+          schema: { type: string, const: "PATCH, DELETE" }
         Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
         X-Request-ID: { $ref: "#/components/headers/XRequestID" }
       content:
@@ -4546,6 +4612,17 @@ components:
           properties:
             id: { type: string, format: uuid }
             username: { type: string, minLength: 1 }
+    UpdatePersonRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        disabled: { type: boolean }
+        library_access: { $ref: "#/components/schemas/LibraryAccess" }
+        allow_downloads: { type: boolean }
+        allow_live_tv: { type: boolean }
+        max_active_sessions: { type: integer, minimum: 0, maximum: 100, description: "Zero means no limit." }
+        remote_bitrate_limit: { type: integer, format: int64, minimum: 0, maximum: 2147483647, description: "Bits per second: zero for no limit, or at least 64000." }
     PeopleResponse:
       type: object
       required: [items, skipped]

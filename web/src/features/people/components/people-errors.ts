@@ -1,0 +1,37 @@
+import { ApiError, CSRF_REJECTED } from "../../../lib/api/errors.js";
+
+const MESSAGES: Readonly<Record<number, string>> = {
+  401: "Your sign-in could not be confirmed. Sign in again and retry.",
+  403: "You no longer have permission to manage people.",
+  404: "That person is no longer on the media server.",
+  409: "The media server does not support this.",
+  422: "Check the values and try again.",
+  502: "The media server refused the change or did not answer.",
+  503: "The media server is busy right now. Try again in a moment.",
+};
+
+// Why a change to one person did not happen, in a sentence to act on.
+export function describePersonError(
+  error: unknown,
+  fallback: string,
+): string | undefined {
+  if (error === null || error === undefined) {
+    return undefined;
+  }
+  if (!(error instanceof ApiError)) {
+    return fallback;
+  }
+  if (error.kind === "network") {
+    return "Bloom could not be reached. Check your connection and try again.";
+  }
+  if (error.code === CSRF_REJECTED) {
+    return "The request was refused as cross-site. Reload the page and try again.";
+  }
+  if (error.code === "media_user_administrator") {
+    return "Bloom never changes a media-server administrator. Manage them on the server.";
+  }
+  return (
+    (error.status === undefined ? undefined : MESSAGES[error.status]) ??
+    fallback
+  );
+}

@@ -17,6 +17,9 @@ type Servers interface {
 	List(ctx context.Context, afterNameKey string, pageSize int) ([]core.MediaServerConnection, error)
 	Libraries(ctx context.Context, id string) ([]core.Library, error)
 	ManagedUsers(ctx context.Context, id string) (core.ManagedMediaUsers, error)
+	ManagedUser(ctx context.Context, id, userID string) (core.ManagedMediaUser, error)
+	UpdateUserPolicy(ctx context.Context, id, userID string, change core.MediaUserPolicyChange) error
+	DeleteUser(ctx context.Context, id, userID string) error
 }
 
 // Dependencies are the required people-management boundaries.

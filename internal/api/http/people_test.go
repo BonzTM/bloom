@@ -23,6 +23,8 @@ type fakePeople struct {
 	servers []mediauser.Server
 	person  mediauser.Person
 	err     error
+	refs    []mediauser.Ref
+	changes []core.MediaUserPolicyChange
 }
 
 func newFakePeople() *fakePeople {
@@ -51,6 +53,16 @@ func (f *fakePeople) List(context.Context, string) (mediauser.People, error) {
 	return mediauser.People{Items: []mediauser.Person{f.person}, Skipped: 1}, f.err
 }
 
+func (f *fakePeople) Update(_ context.Context, ref mediauser.Ref, change core.MediaUserPolicyChange) error {
+	f.refs, f.changes = append(f.refs, ref), append(f.changes, change)
+	return f.err
+}
+
+func (f *fakePeople) Delete(_ context.Context, ref mediauser.Ref) error {
+	f.refs = append(f.refs, ref)
+	return f.err
+}
+
 func (h authHarness) setPermissions(username string, permissions ...core.Permission) {
 	h.authorization.mu.Lock()
 	defer h.authorization.mu.Unlock()
@@ -62,7 +74,11 @@ type peopleRoute struct {
 	status                               int
 }
 
-const peopleSpecUsers = "/api/v1/people/servers/{media_server_id}/users"
+const (
+	peopleUser      = peopleUsers + "/" + peopleUserID
+	peopleSpecUsers = "/api/v1/people/servers/{media_server_id}/users"
+	peopleSpecUser  = peopleSpecUsers + "/{media_user_id}"
+)
 
 func peopleRoutes() []peopleRoute {
 	return []peopleRoute{
@@ -72,6 +88,8 @@ func peopleRoutes() []peopleRoute {
 			"/api/v1/people/servers/{media_server_id}/libraries", "", "LibraryChoicesResponse", http.StatusOK,
 		},
 		{http.MethodGet, peopleUsers, peopleSpecUsers, "", "PeopleResponse", http.StatusOK},
+		{http.MethodPatch, peopleUser, peopleSpecUser, `{"disabled":true}`, "", http.StatusNoContent},
+		{http.MethodDelete, peopleUser, peopleSpecUser, "", "", http.StatusNoContent},
 	}
 }
 
@@ -92,6 +110,7 @@ func TestPeopleRoutesMatchOpenAPIAndNeedOnlyUsersManage(t *testing.T) {
 			h.setPermissions("alice", core.PermissionUsersManage)
 			cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
 			response := route.send(t, h, cookie)
+			assertStatusDocumented(t, document, route.method, route.specPath, route.status)
 			if response.Code != route.status {
 				t.Fatalf("status = %d: %s", response.Code, response.Body.String())
 			}

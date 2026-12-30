@@ -4676,6 +4676,12 @@ export const handlers = [
     jsonApi,
     denial: () => permissionDenial("users.manage"),
     notFound: (message) => envelope(404, "not_found", message),
+    administrator: () =>
+      envelope(
+        409,
+        "media_user_administrator",
+        "media-server administrators cannot be changed from Bloom",
+      ),
     servers: () =>
       mediaServers.map((server) => ({
         id: server.id,

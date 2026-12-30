@@ -3,10 +3,13 @@ import {
   HttpResponse,
   type HttpResponseResolver,
   type JsonBodyType,
+  type PathParams,
 } from "msw";
-import type {
-  PeopleServer,
-  Person,
+import {
+  personChangeSchema,
+  personSchema,
+  type PeopleServer,
+  type Person,
 } from "../features/people/api/people-schemas.js";
 
 // What the shared mock server lends to a feature's own handlers.
@@ -14,6 +17,8 @@ export type MockKit = Readonly<{
   jsonApi: (resolver: HttpResponseResolver) => HttpResponseResolver;
   denial: () => HttpResponse<JsonBodyType> | undefined;
   notFound: (message: string) => HttpResponse<JsonBodyType>;
+  // Answers 409 when the person is a media-server administrator.
+  administrator: () => HttpResponse<JsonBodyType>;
   servers: () => readonly PeopleServer[];
 }>;
 
@@ -84,6 +89,34 @@ export function resetMockPeople(): void {
 }
 resetMockPeople();
 
+const PERSON = "*/api/v1/people/servers/:serverId/users/:personId";
+
+// Applies one change, or removes the person when it answers undefined.
+function changePerson(
+  kit: MockKit,
+  params: PathParams,
+  apply: (found: Person) => Person | undefined,
+) {
+  const denied = kit.denial();
+  if (denied !== undefined) {
+    return denied;
+  }
+  const serverId = String(params.serverId);
+  const all = people.get(serverId) ?? [];
+  const found = all.find((item) => item.id === params.personId);
+  if (found === undefined) {
+    return kit.notFound("media user not found");
+  }
+  if (found.administrator) {
+    return kit.administrator();
+  }
+  people.set(
+    serverId,
+    all.flatMap((item) => (item === found ? (apply(item) ?? []) : [item])),
+  );
+  return new HttpResponse(null, { status: 204 });
+}
+
 export function createPeopleHandlers(kit: MockKit) {
   return [
     http.get(
@@ -116,6 +149,19 @@ export function createPeopleHandlers(kit: MockKit) {
           skipped: 0,
         });
       }),
+    ),
+    http.patch(
+      PERSON,
+      kit.jsonApi(async ({ params, request }) => {
+        const change = personChangeSchema.parse(await request.json());
+        return changePerson(kit, params, (found) =>
+          personSchema.parse({ ...found, ...change }),
+        );
+      }),
+    ),
+    http.delete(
+      PERSON,
+      kit.jsonApi(({ params }) => changePerson(kit, params, () => undefined)),
     ),
   ];
 }

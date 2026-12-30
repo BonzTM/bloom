@@ -88,7 +88,6 @@ function Everyone({
 }: PeoplePageProps &
   Readonly<{ servers: readonly PeopleServer[] }>): ReactNode {
   const [params] = useSearchParams();
-  const [now] = useState(() => new Date());
   // The filters start from the URL but do not write to it: every navigation
   // moves focus to the page, which would take it from the box mid-word.
   const [search, setSearch] = useState(() => params.get("q") ?? "");
@@ -129,7 +128,6 @@ function Everyone({
           rows={rows}
           showServer={servers.length > 1}
           showStats={showStats}
-          now={now}
         />
       ) : null}
       {loading ? (
