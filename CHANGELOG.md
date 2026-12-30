@@ -185,6 +185,9 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- Activity can be downloaded as CSV with the filters in force.
+  `GET /api/v1/exports/activity` streams up to 100,000 watches and marks values
+  that a spreadsheet could run as a formula.
 - An account with `admin.settings` can delete wrong history rows, one from its
   watch page or several from Activity. Statistics and catalog totals follow at
   once, each row is audited, and a later import does not bring it back.

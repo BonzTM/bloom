@@ -6,6 +6,7 @@ import {
 } from "../features/auth/hooks/auth-queries.js";
 import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { DeleteSelected } from "../features/playback/components/delete-watches.js";
+import { activityCsvPath } from "../features/playback/api/playback-api.js";
 import type { StatsParams } from "../features/playback/api/stats-schemas.js";
 import { filterOptions } from "../features/playback/components/activity-filter-options.js";
 import {
@@ -96,7 +97,12 @@ function ActivityPage({
         Press a person, library, client, or transcode reason to see only that.
       </p>
       <section aria-labelledby="activity-heading" className="card">
-        <h2 id="activity-heading">Watches</h2>
+        <div className="section-head">
+          <h2 id="activity-heading">Watches</h2>
+          <a href={activityCsvPath(filter)} download>
+            Download as CSV
+          </a>
+        </div>
         <ActivityFilters
           filter={filter}
           options={options}

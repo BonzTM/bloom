@@ -63,6 +63,7 @@ import {
 
 const NOW_PATH = "api/v1/playback/now?page_size=100";
 const ACTIVITY_PATH = "api/v1/activity";
+const ACTIVITY_CSV_PATH = "api/v1/exports/activity";
 const MEDIA_SERVERS_PATH = "api/v1/media-servers";
 const HISTORY_PATH = "api/v1/playback/history";
 const STATS_PATH = "api/v1/stats";
@@ -392,10 +393,7 @@ const ACTIVITY_QUERY_NAMES: readonly (readonly [
   ["startedBefore", "started_before"],
 ];
 
-function activityPath(
-  filter: ActivityFilter,
-  cursor: string | undefined,
-): string {
+function activityQuery(filter: ActivityFilter): URLSearchParams {
   const valid = activityFilterSchema.parse(filter);
   const query = new URLSearchParams();
   for (const [key, name] of ACTIVITY_QUERY_NAMES) {
@@ -404,11 +402,28 @@ function activityPath(
       query.set(name, value);
     }
   }
+  return query;
+}
+
+function activityPath(
+  filter: ActivityFilter,
+  cursor: string | undefined,
+): string {
+  const query = activityQuery(filter);
   if (cursor !== undefined) {
     query.set("cursor", activityCursorSchema.parse(cursor));
   }
   const encoded = query.toString();
   return encoded === "" ? ACTIVITY_PATH : `${ACTIVITY_PATH}?${encoded}`;
+}
+
+// The same-origin address of everything the filter matches, as CSV. The
+// browser downloads it itself, so a long history never sits in memory.
+export function activityCsvPath(filter: ActivityFilter): string {
+  const encoded = activityQuery(filter).toString();
+  return encoded === ""
+    ? `/${ACTIVITY_CSV_PATH}`
+    : `/${ACTIVITY_CSV_PATH}?${encoded}`;
 }
 
 function timelinePath(

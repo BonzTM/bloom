@@ -8,6 +8,8 @@ import (
 const (
 	// MaxActivityPageSize bounds public activity and timeline pages.
 	MaxActivityPageSize = 100
+	// MaxActivityExportPageSize bounds the pages an activity export streams.
+	MaxActivityExportPageSize = 500
 	// MaxTimelineWatchFetch bounds the watches grouped for one timeline page.
 	MaxTimelineWatchFetch = 500
 	// MaxActivitySearchBytes bounds a case-insensitive title search.

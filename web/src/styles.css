@@ -3970,3 +3970,7 @@ form.library-search[role="search"]:not(.global-search) {
 .delete-watches-note:empty {
   display: none;
 }
+
+.section-head > a[download]::after {
+  content: " ↓";
+}

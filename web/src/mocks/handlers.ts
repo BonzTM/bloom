@@ -3830,6 +3830,19 @@ const importHandlers = [
       return HttpResponse.json(cancelled);
     }),
   ),
+  http.get("*/api/v1/exports/activity", () => {
+    const denied = playbackDenial();
+    return (
+      denied ??
+      new HttpResponse('\uFEFF"started_at","person","title"\r\n', {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition":
+            'attachment; filename="bloom-activity-2026-09-24.csv"',
+        },
+      })
+    );
+  }),
   http.get("*/api/v1/exports/watches", () => {
     const denied = mediaServerDenial();
     if (denied !== undefined) {

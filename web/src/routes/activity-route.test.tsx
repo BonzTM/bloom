@@ -169,6 +169,16 @@ it("offers no deletion to someone who may only read statistics", async () => {
   expect(within(table).queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
+it("downloads what the filter matches", async () => {
+  await openActivity("/admin/activity?client=Findroid&method=transcode");
+  const link = screen.getByRole("link", { name: "Download as CSV" });
+  expect(link).toHaveAttribute(
+    "href",
+    "/api/v1/exports/activity?client=Findroid&play_method=transcode",
+  );
+  expect(link).toHaveAttribute("download");
+});
+
 it("says so when nothing matches", async () => {
   signInMockSession();
   renderApp("/admin/activity?q=zzzz-nothing");

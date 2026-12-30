@@ -313,6 +313,12 @@ media server reported it. Title search is an ASCII case-insensitive literal subs
 to 128 UTF-8 bytes. A catalog assignment can satisfy `library_id` when an
 older watch has no stored library.
 
+`GET /api/v1/exports/activity` takes the same filters and permission and streams
+the matching watches as CSV. It reads one page at a time and stops at 100,000
+rows, which its last row then says. Titles, names, and devices come from media
+servers and their users, so a value that a spreadsheet could run as a formula
+starts with an apostrophe. Each download writes an `activity.export` audit event.
+
 `GET /api/v1/media-servers/{id}/users/{media_user_id}/timeline` uses the same
 permission. It groups consecutive watches of the same `item_id` when their
 start times are within `gap_seconds`. The gap defaults to six hours and accepts

@@ -220,7 +220,7 @@ func validatePlaybackCursor(query core.PlaybackQuery) error {
 }
 
 func validateActivityQuery(query core.ActivityQuery) error {
-	if query.Limit < 1 || query.Limit > core.MaxActivityPageSize+1 ||
+	if query.Limit < 1 || query.Limit > core.MaxActivityExportPageSize ||
 		query.MediaServerID != "" && !core.ValidID(query.MediaServerID) ||
 		!validActivityText(query.MediaUserID) || !validActivityText(query.LibraryID) ||
 		!validActivityText(query.ItemType) || !validActivityText(query.Client) ||

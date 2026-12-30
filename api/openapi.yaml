@@ -2417,6 +2417,49 @@ paths:
       responses:
         <<: *SessionCommandResponses
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/v1/exports/activity:
+    get:
+      tags: [activity]
+      operationId: exportActivity
+      summary: Stream the filtered activity as CSV, newest first.
+      description: >-
+        Takes the filters of `GET /api/v1/activity`. Every value is quoted, and one that a spreadsheet
+        could run as a formula starts with an apostrophe. The download holds at most 100,000 watches; one
+        that reaches the limit says so in its last row. A connection that ends early means the file is
+        incomplete.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: media_server_id, in: query, schema: { type: string, format: uuid } }
+        - { name: media_user_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: library_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: item_type, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: client, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: device_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: play_method, in: query, schema: { $ref: "#/components/schemas/PlayMethod" } }
+        - { name: source, in: query, schema: { $ref: "#/components/schemas/PlaybackSource" } }
+        - { name: import_source, in: query, schema: { $ref: "#/components/schemas/ImportSource" } }
+        - { name: transcode_reason, in: query, description: "One transcode reason exactly as the media server reported it.", schema: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: started_after, in: query, schema: { type: string, format: date-time } }
+        - { name: started_before, in: query, schema: { type: string, format: date-time } }
+        - { name: q, in: query, description: "ASCII case-insensitive literal substring matched against item and series names; other scripts match exactly.", schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+      responses:
+        "200":
+          description: UTF-8 CSV with a byte-order mark, a header row, and one row per watch.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+            Vary: { $ref: "#/components/headers/VaryCookie" }
+            X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+            Content-Disposition:
+              description: Attachment filename in the form `bloom-activity-YYYY-MM-DD.csv`, using the UTC date.
+              schema: { type: string }
+          content:
+            text/csv: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
   /api/v1/exports/watches:
     get:
       tags: [imports]
