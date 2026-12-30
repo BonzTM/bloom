@@ -3160,12 +3160,14 @@ paths:
       tags: [auth]
       operationId: getOwnAccount
       summary: Return the signed-in account.
+      description: Requires `account.manage.own`.
       security: [{ sessionCookie: [] }]
       responses:
         "200":
           description: The signed-in account.
           content: { application/json: { schema: { $ref: "#/components/schemas/AdminAccount" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/me/password:
@@ -3174,6 +3176,7 @@ paths:
       operationId: changeOwnPassword
       summary: Change the Bloom password of the signed-in account.
       description: >-
+        Requires `account.manage.own`.
         Requires the current password. Every other session of the account ends, and this browser gets a new session.
       security: [{ sessionCookie: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ChangePasswordRequest" } } } }
@@ -3196,18 +3199,21 @@ paths:
       tags: [auth]
       operationId: listOwnSessions
       summary: List the live sessions of the signed-in account.
+      description: Requires `account.manage.own`.
       security: [{ sessionCookie: [] }]
       responses:
         "200":
           description: At most 100 sessions.
           content: { application/json: { schema: { $ref: "#/components/schemas/OwnSessionsResponse" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
     delete:
       tags: [auth]
       operationId: endOtherSessions
       summary: End every other session of the signed-in account.
+      description: Requires `account.manage.own`.
       security: [{ sessionCookie: [] }]
       responses:
         "204": { description: Other sessions ended. This browser gets a new session. }
@@ -3220,6 +3226,7 @@ paths:
       tags: [auth]
       operationId: endOwnSession
       summary: End one session of the signed-in account.
+      description: Requires `account.manage.own`.
       security: [{ sessionCookie: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{32}$' } }
@@ -3237,6 +3244,7 @@ paths:
       operationId: linkOwnMediaUser
       summary: Link a media user to the signed-in account.
       description: >-
+        Requires `account.manage.own`.
         The username and password prove that the person controls the media user. An account with a
         Bloom password also needs `current_password`. Any other account needs a sign-in from the last
         ten minutes, or the answer is `recent_sign_in_required`. A wrong
@@ -3268,6 +3276,7 @@ paths:
       operationId: unlinkOwnMediaUser
       summary: Remove the signed-in account's link to a media user.
       description: >-
+        Requires `account.manage.own`.
         Sessions that the media user started end. The only way to sign in cannot be removed.
         The person can add the link again by proving the password.
       security: [{ sessionCookie: [] }]
@@ -6336,6 +6345,7 @@ components:
         - admin.settings
         - admin.roles
         - notifications.manage.own
+        - account.manage.own
     PermissionCatalogEntry:
       type: object
       required: [id, module, description]
@@ -6345,7 +6355,7 @@ components:
           $ref: "#/components/schemas/Permission"
         module:
           type: string
-          enum: [users, requests, stats, admin, notifications]
+          enum: [users, requests, stats, admin, notifications, account]
         description: { type: string, minLength: 1, description: What the permission lets a person do. }
     PermissionCatalogResponse:
       type: object

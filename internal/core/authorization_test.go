@@ -49,6 +49,7 @@ func TestPermissionCatalogIsStableAndUnique(t *testing.T) {
 		{ID: "admin.settings", Module: "admin"},
 		{ID: "admin.roles", Module: "admin"},
 		{ID: "notifications.manage.own", Module: "notifications"},
+		{ID: "account.manage.own", Module: "account"},
 	}
 	catalog := core.PermissionCatalog()
 	seen := make(map[core.Permission]bool, len(catalog))

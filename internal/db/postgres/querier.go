@@ -203,7 +203,7 @@ type Querier interface {
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
 	GetRequestProfile(ctx context.Context, id string) (RequestProfile, error)
-	GetRole(ctx context.Context, id string) (Role, error)
+	GetRole(ctx context.Context, id string) (GetRoleRow, error)
 	GetRoleIDByName(ctx context.Context, roleName string) (string, error)
 	GetRoleRequestQuota(ctx context.Context, roleID string) (RoleRequestQuota, error)
 	GetUnfannedNotificationEvent(ctx context.Context) (GetUnfannedNotificationEventRow, error)
@@ -392,6 +392,7 @@ type Querier interface {
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
+	SetRoleManagesOwnAccount(ctx context.Context, arg SetRoleManagesOwnAccountParams) error
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)

@@ -42,6 +42,9 @@ const (
 	PermissionAdminRoles Permission = "admin.roles"
 	// PermissionNotificationsManageOwn allows managing the account's notification routing.
 	PermissionNotificationsManageOwn Permission = "notifications.manage.own"
+	// PermissionAccountManageOwn allows managing the account's own password,
+	// sessions, and linked media users.
+	PermissionAccountManageOwn Permission = "account.manage.own"
 )
 
 // PermissionDefinition describes one entry in the public permission catalog.
@@ -81,6 +84,7 @@ var permissionCatalog = [...]PermissionDefinition{
 	{ID: PermissionAdminSettings, Module: "admin", Description: "Change servers, download managers, notifications and other settings."},
 	{ID: PermissionAdminRoles, Module: "admin", Description: "Create roles and decide who holds them."},
 	{ID: PermissionNotificationsManageOwn, Module: "notifications", Description: "Choose their own notifications and follow titles."},
+	{ID: PermissionAccountManageOwn, Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
 }
 
 // PermissionCatalog returns a copy of the stable catalog in contract order.

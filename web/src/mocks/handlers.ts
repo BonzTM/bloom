@@ -4616,8 +4616,6 @@ export const mockAdminAccounts: readonly MockAdminAccount[] = [
 
 const authority = new AuthorityMock({
   envelope,
-  signInDenial: () =>
-    signedIn ? undefined : envelope(401, "unauthorized", "sign in required"),
   denial: (permission) => permissionDenial(permission),
   granted: () => granted,
   selfId: mockAccount.id,

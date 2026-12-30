@@ -325,7 +325,9 @@ contracts) gets an entry here.
   /api/v1/accounts/{id}/roles/{role_id}`.
 - My account, in the avatar menu, shows the signed-in account, changes its
   password, links media users, and ends its sessions. New routes under
-  `/api/v1/me`: `account`, `password`, `sessions`, and `media-users`.
+  `/api/v1/me`: `account`, `password`, `sessions`, and `media-users`. They need the
+  new permission `account.manage.own`. Migration 00038 gives it to every existing
+  role in a way that replicas of the previous version ignore.
 - People can sign in with their media-server account. An operator turns it on for
   each server and picks the role that new accounts get; it is off by default. New
   routes: `POST /api/v1/auth/media-servers/{id}/login` and `GET`, `PUT

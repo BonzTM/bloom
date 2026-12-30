@@ -21,6 +21,10 @@
 -- - sessions.account_id lets an account list and end its own sessions. The media
 --   columns name the identity that signed in, so removing its link ends them.
 --   All three stay NULL for sessions without that value.
+-- - roles.manage_own_account holds the grant of account.manage.own, on for every
+--   role that exists now. It is not a role_permissions row, because an older
+--   binary fails on a permission that it does not know, for every account with
+--   such a role. role_grants gives newer binaries the complete set.
 
 -- +goose Up
 -- +goose StatementBegin
@@ -46,10 +50,17 @@ CREATE TABLE account_media_match_blocks (
 ) STRICT;
 CREATE INDEX sessions_account_id_idx ON sessions (account_id) WHERE account_id IS NOT NULL;
 CREATE INDEX sessions_media_user_idx ON sessions (media_server_id, media_user_id) WHERE media_user_id IS NOT NULL;
+ALTER TABLE roles ADD COLUMN manage_own_account INTEGER NOT NULL DEFAULT 1 CHECK (manage_own_account IN (0, 1));
+CREATE VIEW role_grants AS
+SELECT role_id, permission FROM role_permissions
+UNION
+SELECT id AS role_id, 'account.manage.own' AS permission FROM roles WHERE manage_own_account = 1;
 -- +goose StatementEnd
 
 -- +goose Down
 -- +goose StatementBegin
+DROP VIEW role_grants;
+ALTER TABLE roles DROP COLUMN manage_own_account;
 DROP INDEX sessions_media_user_idx;
 DROP INDEX sessions_account_id_idx;
 DROP TABLE account_media_match_blocks;

@@ -95,6 +95,7 @@ func runAuthoritySuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 		{"a refused sign-in still removes the unproven match", testRefusedSignInDropsMatch},
 		{"authorization must be from the last change", testAuthorizationEqualsLastChange},
 		{"a removed match stays removed", testRemovedMatchStaysRemoved},
+		{"own-account permission stays out of what older binaries read", testOwnAccountPermissionStorage},
 		{"a new media password needs authority over its account", testMediaUserPasswordNeedsAuthority},
 		{"removing a media user needs authority over its account", testMediaUserRemovalNeedsAuthority},
 		{"a media user's sessions end by either form of its id", testEndMediaUserSessions},
@@ -731,4 +732,55 @@ func testAccountManagementEscalation(t *testing.T, f authorityFixture) {
 	}
 	member := f.account(t, "member", "member")
 	wantError(t, "member manages accounts", f.store.DeleteAccount(t.Context(), member.ID, manager.ID), core.ErrForbidden)
+}
+
+// An older binary fails on a stored permission it does not know, so this one is
+// never a role_permissions row.
+func testOwnAccountPermissionStorage(t *testing.T, f authorityFixture) {
+	t.Helper()
+	owner := f.account(t, "owner", "owner")
+	with := f.role(t, owner, "with", core.PermissionStatsReadOwn, core.PermissionAccountManageOwn)
+	f.role(t, owner, "without", core.PermissionStatsReadOwn)
+	holds := func(account core.Account) bool {
+		t.Helper()
+		permissions, err := f.auth.Permissions(t.Context(), account.ID)
+		if err != nil {
+			t.Fatalf("Permissions: %v", err)
+		}
+		snapshot, err := f.auth.Snapshot(t.Context(), account.ID)
+		if err != nil || !slices.Equal(snapshot.Permissions, permissions) {
+			t.Fatalf("snapshot = %+v, %v; permissions = %v", snapshot, err, permissions)
+		}
+		return slices.Contains(permissions, core.PermissionAccountManageOwn)
+	}
+	mia, kiosk := f.account(t, "mia", "with"), f.account(t, "kiosk", "without")
+	if !holds(owner) || !holds(f.account(t, "sam", "member")) || !holds(mia) || holds(kiosk) {
+		t.Fatal("the permission does not follow the roles")
+	}
+	if _, err := f.store.UpdateRole(t.Context(), owner.ID, with.ID, core.RoleChange{
+		Name: "with", Permissions: []core.Permission{core.PermissionStatsReadOwn},
+	}); err != nil || holds(mia) {
+		t.Fatalf("taken away = %v, still held %v", err, holds(mia))
+	}
+	if _, err := f.store.UpdateRole(t.Context(), owner.ID, with.ID, core.RoleChange{
+		Name: "with", Permissions: []core.Permission{core.PermissionAccountManageOwn},
+	}); err != nil || !holds(mia) {
+		t.Fatalf("given back = %v, held %v", err, holds(mia))
+	}
+	var stored int
+	if err := f.pool.QueryRowContext(t.Context(),
+		"SELECT COUNT(*) FROM role_permissions WHERE permission = $1", string(core.PermissionAccountManageOwn)).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("%d rows that an older binary cannot read, %v", stored, err)
+	}
+	_, err := f.store.CreateRole(t.Context(), owner.ID, core.RoleChange{
+		Name: "deputy", Permissions: []core.Permission{core.PermissionAdminRoles, core.PermissionStatsReadOwn},
+	}, authorityNow)
+	if err != nil {
+		t.Fatalf("create deputy: %v", err)
+	}
+	deputy := f.account(t, "deputy", "deputy")
+	_, err = f.store.CreateRole(t.Context(), deputy.ID, core.RoleChange{
+		Name: "more", Permissions: []core.Permission{core.PermissionAccountManageOwn},
+	}, authorityNow)
+	wantError(t, "grant without holding", err, core.ErrPermissionNotHeld)
 }

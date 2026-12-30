@@ -9,9 +9,9 @@ import { renderApp } from "../test/render-app.js";
 
 const LIVING_ROOM = "3d7f1a2b-0000-4000-8000-000000000002";
 
-it("opens from the account menu for a person without any permission", async () => {
+it("opens from the account menu for a person who may manage only that", async () => {
   const user = userEvent.setup();
-  setMockPermissions([]);
+  setMockPermissions(["account.manage.own"]);
   signInMockSession();
   renderApp();
 
@@ -160,4 +160,35 @@ it("removes a link after asking", async () => {
     within(question).getByRole("button", { name: "Remove link" }),
   );
   expect(await screen.findByText("josh is no longer linked.")).toBeVisible();
+});
+
+it("offers My account only to people who may manage it", async () => {
+  const user = userEvent.setup();
+  setMockPermissions(["stats.read.own"]);
+  signInMockSession();
+  renderApp("/account");
+
+  expect(
+    await screen.findByText(/^You cannot change your own account\./),
+  ).toHaveTextContent("Ask an administrator");
+  expect(
+    screen.queryByRole("button", { name: "Change password" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /^Signed in as / }));
+  expect(
+    screen.queryByRole("link", { name: "My account" }),
+  ).not.toBeInTheDocument();
+});
+
+it("lets someone without any role sign out", async () => {
+  const user = userEvent.setup();
+  setMockPermissions([]);
+  signInMockSession();
+  renderApp("/");
+
+  await user.click(
+    await screen.findByRole("button", { name: /^Signed in as / }),
+  );
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeVisible();
 });

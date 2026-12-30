@@ -11,6 +11,7 @@ export const permissions = {
   statsReadAll: "stats.read.all",
   statsReadOwn: "stats.read.own",
   notificationsManageOwn: "notifications.manage.own",
+  accountManageOwn: "account.manage.own",
   requestsApprove: "requests.approve",
   requestsCreate: "requests.create",
   requestsReadOwn: "requests.read.own",

@@ -25,7 +25,6 @@ type StoredAccount = Omit<AdminAccount, "is_self">;
 // What the account and role mock needs from the process-wide mock state.
 export type AuthorityMockContext = Readonly<{
   envelope: (status: number, code: ErrorCode, message: string) => Response;
-  signInDenial: () => Response | undefined;
   denial: (permission: KnownPermission) => Response | undefined;
   granted: () => readonly KnownPermission[];
   selfId: string;
@@ -48,6 +47,8 @@ const DESCRIPTIONS: Readonly<Record<KnownPermission, string>> = {
   "admin.roles": "Create roles and decide who holds them.",
   "notifications.manage.own":
     "Choose their own notifications and follow titles.",
+  "account.manage.own":
+    "Manage their own account: password, sessions, and linked media users.",
 };
 
 function incorrectPassword(): Response {
@@ -411,7 +412,8 @@ export class AuthorityMock {
   }
 
   ownHandlers() {
-    const { envelope, signInDenial, selfId } = this.#context;
+    const { envelope, denial, selfId } = this.#context;
+    const ownDenial = () => denial("account.manage.own");
     const own = (): StoredAccount => {
       const account = this.#accounts.find((item) => item.id === selfId);
       if (account === undefined) {
@@ -420,12 +422,9 @@ export class AuthorityMock {
       return account;
     };
     return [
-      http.get(
-        "*/api/v1/me/account",
-        () => signInDenial() ?? this.#json(own()),
-      ),
+      http.get("*/api/v1/me/account", () => ownDenial() ?? this.#json(own())),
       http.put("*/api/v1/me/password", async ({ request }) => {
-        const denied = signInDenial();
+        const denied = ownDenial();
         if (denied !== undefined) {
           return denied;
         }
@@ -453,7 +452,7 @@ export class AuthorityMock {
         return new HttpResponse(null, { status: 204 });
       }),
       http.delete("*/api/v1/me/media-users/:serverId", ({ params }) => {
-        const denied = signInDenial();
+        const denied = ownDenial();
         if (denied !== undefined) {
           return denied;
         }
@@ -467,10 +466,10 @@ export class AuthorityMock {
       }),
       http.get(
         "*/api/v1/me/sessions",
-        () => signInDenial() ?? HttpResponse.json({ items: this.#sessions }),
+        () => ownDenial() ?? HttpResponse.json({ items: this.#sessions }),
       ),
       http.delete("*/api/v1/me/sessions", () => {
-        const denied = signInDenial();
+        const denied = ownDenial();
         if (denied !== undefined) {
           return denied;
         }
@@ -478,7 +477,7 @@ export class AuthorityMock {
         return new HttpResponse(null, { status: 204 });
       }),
       http.delete("*/api/v1/me/sessions/:id", ({ params }) => {
-        const denied = signInDenial();
+        const denied = ownDenial();
         if (denied !== undefined) {
           return denied;
         }
@@ -488,7 +487,7 @@ export class AuthorityMock {
       http.put(
         "*/api/v1/me/media-users/:serverId",
         async ({ params, request }) => {
-          const denied = signInDenial();
+          const denied = ownDenial();
           if (denied !== undefined) {
             return denied;
           }

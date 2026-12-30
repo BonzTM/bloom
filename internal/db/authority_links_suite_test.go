@@ -448,6 +448,10 @@ func testMatchingMigrationDefault(t *testing.T, f authorityFixture) {
             (account_id, media_server_id, media_user_id, username, source, created_at, updated_at)
             VALUES ($1, $2, $1, 'name', $3, $4, $4)`, accountID, id, source, at)
 	}
+	builtIn := allowInsecure
+	execTestSQL(t, f.pool, `INSERT INTO roles (id, name, description, built_in, created_at)
+        VALUES ($1, 'existing-custom', '', $2, $3)`, plain, builtIn, at)
+	execTestSQL(t, f.pool, "INSERT INTO account_roles (account_id, role_id, source) VALUES ($1, $1, 'manual')", plain)
 	if err := db.Migrate(t.Context(), f.pool, f.driver); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -456,6 +460,10 @@ func testMatchingMigrationDefault(t *testing.T, f authorityFixture) {
 		if err != nil || account.NeverMatchUsername != want {
 			t.Errorf("account = %+v, %v, want never matched %v", account, err, want)
 		}
+	}
+	permissions, err := f.auth.Permissions(t.Context(), plain)
+	if err != nil || !slices.Equal(permissions, []core.Permission{core.PermissionAccountManageOwn}) {
+		t.Errorf("permissions of an existing custom role = %v, %v", permissions, err)
 	}
 	fresh := f.server(t)
 	for serverID, want := range map[string]bool{id: true, fresh.ID: false} {
@@ -470,7 +478,7 @@ func testLimitedCreatorNeverMatches(t *testing.T, f authorityFixture) {
 	t.Helper()
 	owner, server := f.account(t, "owner", "owner"), f.server(t)
 	f.role(t, owner, "manager", core.PermissionUsersManage, core.PermissionAdminRoles, core.PermissionStatsReadOwn,
-		core.PermissionRequestsReadOwn, core.PermissionRequestsCreate)
+		core.PermissionRequestsReadOwn, core.PermissionRequestsCreate, core.PermissionAccountManageOwn)
 	manager := f.account(t, "manager", "manager")
 	setUsernameMatching(t, f.pool, server.ID, true)
 	for _, test := range []struct {

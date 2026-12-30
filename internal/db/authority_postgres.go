@@ -127,6 +127,10 @@ func (a postgresAuthorityQueries) replaceRolePermissions(
 	return nil
 }
 
+func (a postgresAuthorityQueries) setRoleManagesOwnAccount(ctx context.Context, roleID string, allowed bool) error {
+	return a.q.SetRoleManagesOwnAccount(ctx, postgres.SetRoleManagesOwnAccountParams{ID: roleID, ManageOwnAccount: allowed})
+}
+
 func (a postgresAuthorityQueries) countRoleSignInDefaults(ctx context.Context, roleID string) (int64, error) {
 	return a.q.CountRoleSignInDefaults(ctx, roleID)
 }

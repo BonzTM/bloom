@@ -155,6 +155,7 @@ func TestPermissionCatalogHandlerIsPublicStableAndCacheable(t *testing.T) {
 		{ID: "admin.settings", Module: "admin", Description: "Change servers, download managers, notifications and other settings."},
 		{ID: "admin.roles", Module: "admin", Description: "Create roles and decide who holds them."},
 		{ID: "notifications.manage.own", Module: "notifications", Description: "Choose their own notifications and follow titles."},
+		{ID: "account.manage.own", Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
 	}
 	if !slices.Equal(response.Permissions, want) {
 		t.Fatalf("permissions = %v, want %v", response.Permissions, want)

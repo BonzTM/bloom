@@ -295,9 +295,17 @@ FROM roles
 WHERE id = ?1
 `
 
-func (q *Queries) GetRole(ctx context.Context, id string) (Role, error) {
+type GetRoleRow struct {
+	ID          string
+	Name        string
+	Description string
+	BuiltIn     int64
+	CreatedAt   string
+}
+
+func (q *Queries) GetRole(ctx context.Context, id string) (GetRoleRow, error) {
 	row := q.db.QueryRowContext(ctx, getRole, id)
-	var i Role
+	var i GetRoleRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -380,7 +388,7 @@ func (q *Queries) ListRoleNames(ctx context.Context, pageSize int64) ([]ListRole
 
 const listRolePermissions = `-- name: ListRolePermissions :many
 SELECT permission
-FROM role_permissions
+FROM role_grants
 WHERE role_id = ?1
 ORDER BY permission
 `
@@ -460,6 +468,22 @@ type SetAccountOriginParams struct {
 
 func (q *Queries) SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error {
 	_, err := q.db.ExecContext(ctx, setAccountOrigin, arg.CreatedByMediaSignIn, arg.NeverMatchUsername, arg.ID)
+	return err
+}
+
+const setRoleManagesOwnAccount = `-- name: SetRoleManagesOwnAccount :exec
+UPDATE roles
+SET manage_own_account = ?1
+WHERE id = ?2
+`
+
+type SetRoleManagesOwnAccountParams struct {
+	ManageOwnAccount int64
+	ID               string
+}
+
+func (q *Queries) SetRoleManagesOwnAccount(ctx context.Context, arg SetRoleManagesOwnAccountParams) error {
+	_, err := q.db.ExecContext(ctx, setRoleManagesOwnAccount, arg.ManageOwnAccount, arg.ID)
 	return err
 }
 

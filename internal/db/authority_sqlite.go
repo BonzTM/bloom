@@ -114,6 +114,10 @@ func (a sqliteAuthorityQueries) replaceRolePermissions(
 	return nil
 }
 
+func (a sqliteAuthorityQueries) setRoleManagesOwnAccount(ctx context.Context, roleID string, allowed bool) error {
+	return a.q.SetRoleManagesOwnAccount(ctx, sqlite.SetRoleManagesOwnAccountParams{ID: roleID, ManageOwnAccount: boolToInt64(allowed)})
+}
+
 func (a sqliteAuthorityQueries) countRoleSignInDefaults(ctx context.Context, roleID string) (int64, error) {
 	return a.q.CountRoleSignInDefaults(ctx, roleID)
 }

@@ -141,14 +141,17 @@ function AccountMenu({
 type AccountLink = Readonly<{
   to: string;
   label: string;
-  // Undefined for a page that every signed-in person may open.
-  permission: KnownPermission | undefined;
+  permission: KnownPermission;
 }>;
 
 // The pages that belong to the signed-in person, each behind the permission
-// its page requires, if any.
+// its page requires.
 const ACCOUNT_LINKS: readonly AccountLink[] = [
-  { to: "/account", label: "My account", permission: undefined },
+  {
+    to: "/account",
+    label: "My account",
+    permission: permissions.accountManageOwn,
+  },
   {
     to: "/statistics",
     label: "My statistics",
@@ -170,9 +173,8 @@ function AccountLinks({
   granted: readonly Permission[];
   onNavigate: () => void;
 }>): ReactNode {
-  const links = ACCOUNT_LINKS.filter(
-    (link) =>
-      link.permission === undefined || hasPermission(granted, link.permission),
+  const links = ACCOUNT_LINKS.filter((link) =>
+    hasPermission(granted, link.permission),
   );
   return (
     <ul>

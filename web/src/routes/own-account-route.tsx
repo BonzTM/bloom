@@ -14,6 +14,7 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { ReportFailed } from "../features/playback/components/stats-panels.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -21,9 +22,24 @@ import { pageTitle, usePageTitle } from "./use-page-title.js";
 // The signed-in person's own account, reached from the account menu.
 export default function OwnAccountRoute(): ReactNode {
   usePageTitle(pageTitle("My account"));
-  const viewerId = useSession().data?.account.id;
-  return viewerId === undefined ? null : (
+  const session = useSession().data;
+  if (session == null) {
+    return null;
+  }
+  const viewerId = session.account.id;
+  return hasPermission(session.permissions, permissions.accountManageOwn) ? (
     <OwnAccountPage key={viewerId} viewerId={viewerId} />
+  ) : (
+    <NotAllowed />
+  );
+}
+
+function NotAllowed(): ReactNode {
+  return (
+    <PageHead
+      title="My account"
+      intro="You cannot change your own account. Ask an administrator to change your password, end your sessions, or link a media user."
+    />
   );
 }
 
@@ -35,6 +51,9 @@ function OwnAccountPage({
     accessDenial(account.error) !== undefined,
     account.errorUpdatedAt,
   );
+  if (accessDenial(account.error) === "forbidden") {
+    return <NotAllowed />;
+  }
   if (account.status === "pending") {
     return <AsyncStatus>Loading your account…</AsyncStatus>;
   }

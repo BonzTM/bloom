@@ -9,6 +9,7 @@ import { AsyncStatus } from "../../../components/async-status.js";
 import { CreatePanel } from "../../../components/create-flow.js";
 import { ConfirmPanel } from "../../../components/confirm-panel.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
+import { permissions } from "../../auth/permissions.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
   roleInputSchema,
@@ -210,7 +211,7 @@ function RoleForm({
       {catalog.data === undefined ? null : (
         <PermissionChoices
           catalog={catalog.data}
-          selected={role?.permissions ?? []}
+          selected={role?.permissions ?? NEW_ROLE_PERMISSIONS}
           granted={granted}
         />
       )}
@@ -236,7 +237,11 @@ const MODULE_LABELS: Readonly<Record<string, string>> = {
   stats: "Statistics",
   admin: "Administration",
   notifications: "Notifications",
+  account: "Own account",
 };
+
+// People expect to manage their own account, so a new role starts with it.
+const NEW_ROLE_PERMISSIONS: readonly string[] = [permissions.accountManageOwn];
 
 // The catalog as checkboxes, one group for each area. A permission the person
 // does not hold is shown but cannot be chosen: the server would refuse it.
@@ -272,6 +277,13 @@ function PermissionChoices({
                 </span>
               </label>
             ))}
+          {module === "account" ? (
+            <p className="field-hint">
+              Without this, people who hold only this role cannot change their
+              password, end their sessions, or link a media user. An
+              administrator has to do it for them.
+            </p>
+          ) : null}
         </fieldset>
       ))}
     </div>

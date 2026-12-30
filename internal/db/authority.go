@@ -33,6 +33,7 @@ type authorityQueries interface {
 	updateRole(ctx context.Context, role core.Role) (int64, error)
 	deleteRole(ctx context.Context, id string) (int64, error)
 	replaceRolePermissions(ctx context.Context, roleID string, permissions []core.Permission) error
+	setRoleManagesOwnAccount(ctx context.Context, roleID string, allowed bool) error
 	countRoleSignInDefaults(ctx context.Context, roleID string) (int64, error)
 	countRoleOIDCAssignments(ctx context.Context, roleID string) (int64, error)
 

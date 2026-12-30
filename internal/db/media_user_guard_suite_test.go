@@ -21,7 +21,8 @@ func testMediaUserPasswordNeedsAuthority(t *testing.T, f authorityFixture) {
 	owner, server := f.account(t, "owner", "owner"), f.server(t)
 	f.role(t, owner, "people", core.PermissionUsersManage)
 	f.role(t, owner, "analyst", core.PermissionUsersManage, core.PermissionStatsReadAll, core.PermissionStatsReadOwn,
-		core.PermissionRequestsCreate, core.PermissionRequestsReadOwn, core.PermissionNotificationsManageOwn)
+		core.PermissionRequestsCreate, core.PermissionRequestsReadOwn, core.PermissionNotificationsManageOwn,
+		core.PermissionAccountManageOwn)
 	people, analyst, member := f.account(t, "people", "people"), f.account(t, "analyst", "analyst"), f.account(t, "plain", "member")
 	password := func(actor core.Account, user string) error {
 		return f.store.AuthorizeMediaUserPassword(t.Context(), actor.ID, server.ID, user)

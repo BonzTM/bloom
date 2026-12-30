@@ -41,9 +41,25 @@ func (s *authorityStore) CreateRole(
 		if err = q.createRole(ctx, role); err != nil {
 			return fmt.Errorf("create role: %w", err)
 		}
-		return q.replaceRolePermissions(ctx, role.ID, role.Permissions)
+		return saveRoleGrants(ctx, q, role)
 	})
 	return role, err
+}
+
+// saveRoleGrants stores a role's permissions. account.manage.own goes to its own
+// column, because an older binary fails on a stored permission it does not know.
+func saveRoleGrants(ctx context.Context, q authorityQueries, role core.Role) error {
+	stored := slices.DeleteFunc(slices.Clone(role.Permissions), func(permission core.Permission) bool {
+		return permission == core.PermissionAccountManageOwn
+	})
+	if err := q.replaceRolePermissions(ctx, role.ID, stored); err != nil {
+		return err
+	}
+	allowed := slices.Contains(role.Permissions, core.PermissionAccountManageOwn)
+	if err := q.setRoleManagesOwnAccount(ctx, role.ID, allowed); err != nil {
+		return fmt.Errorf("store own-account permission: %w", err)
+	}
+	return nil
 }
 
 // checkRoleName rejects a name that differs from another role's only by case,
@@ -93,7 +109,7 @@ func (s *authorityStore) UpdateRole(
 			if err = requireOneRow(rows, err, "update role"); err != nil {
 				return err
 			}
-			return q.replaceRolePermissions(ctx, role.ID, updated.Permissions)
+			return saveRoleGrants(ctx, q, updated)
 		})
 	})
 	if err != nil {

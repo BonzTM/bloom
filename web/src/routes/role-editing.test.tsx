@@ -128,3 +128,20 @@ it("keeps a role form opened while the one before it was still saving", async ()
   expect(screen.getByLabelText("Name")).toHaveValue("second");
   expect(screen.getByRole("button", { name: "Save role" })).toBeEnabled();
 });
+
+it("starts a new role with the own-account permission and says what it is for", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp("/admin/roles");
+
+  await user.click(await screen.findByRole("button", { name: "Create role" }));
+  expect(
+    await screen.findByRole("checkbox", { name: /Manage their own account/ }),
+  ).toBeChecked();
+  expect(
+    screen.getAllByRole("checkbox").filter((box) => box.matches(":checked")),
+  ).toHaveLength(1);
+  expect(
+    screen.getByText(/cannot change their password, end their sessions/),
+  ).toBeVisible();
+});

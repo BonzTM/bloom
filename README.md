@@ -115,6 +115,7 @@ cacheable catalog is available from `GET /api/v1/auth/permissions`.
 | `admin.settings`           | admin         | Manage application settings.                                                                                                                                       |
 | `admin.roles`              | admin         | Read and manage roles.                                                                                                                                             |
 | `notifications.manage.own` | notifications | Manage the account's notification preferences and title subscriptions. Granted implicitly to every role with `requests.read.own` until the next release stores it. |
+| `account.manage.own`       | account       | Manage the account's own password, sessions, and linked media users, and open My account.                                                                          |
 
 The built-in `owner` role has every permission and cannot be edited or deleted.
 The built-in `member` role stores `requests.read.own`, `requests.create`, and
@@ -166,7 +167,7 @@ Assigning roles to accounts needs `admin.roles` and uses `PUT` and `DELETE
 stays until the claims change. While single sign-on is off, an operator can remove
 it.
 
-Everyone can open My account from the avatar menu. It shows the account and its
+An account with `account.manage.own` can open My account from the avatar menu. It shows the account and its
 media users, changes the Bloom password, and lists the browsers that are signed
 in. A password change needs the current password and ends every other session. A
 person can link a media user by entering its media-server password together with
@@ -176,6 +177,16 @@ a password change offers to remove links. The routes are
 `GET /api/v1/me/account`, `PUT /api/v1/me/password`, `GET` and `DELETE
 /api/v1/me/sessions`, `DELETE /api/v1/me/sessions/{id}`, and `PUT` and `DELETE
 /api/v1/me/media-users/{media_server_id}`.
+
+Migration 00038 gives `account.manage.own` to every existing role, built-in and
+custom, and a new role in the browser starts with it. A person whose roles all lack
+it cannot change their password, end their sessions, or link a media user, and an
+administrator has to do it for them. Signing out needs no permission. The grant is
+stored in `roles.manage_own_account` and not in `role_permissions`, because an older
+binary fails every authorized request of an account whose role has a permission that
+it does not know. Older and newer replicas can therefore run together, and a rollback
+of the binary is safe: the older one ignores the column. The next release can move
+the grant to `role_permissions`.
 
 Browser sessions and logout revocations are stored in the configured database,
 so they persist across process and container restarts. Persist the database and

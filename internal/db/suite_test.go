@@ -1692,7 +1692,7 @@ func testStoredNotificationPermission(
 		roleID, string(core.PermissionNotificationsManageOwn))
 	execTestSQL(t, pool, "INSERT INTO account_roles (account_id,role_id,source) VALUES ($1,$2,'manual')",
 		account.ID, roleID)
-	want := []core.Permission{core.PermissionNotificationsManageOwn}
+	want := []core.Permission{core.PermissionAccountManageOwn, core.PermissionNotificationsManageOwn}
 	assertAccountPermissions(t, authorizer, account.ID, want)
 	assertAuthorizationSnapshot(t, authorizer, account.ID, []string{roleName}, want)
 	execTestSQL(t, pool, "DELETE FROM accounts WHERE id=$1", account.ID)
@@ -1879,13 +1879,13 @@ func assertBuiltInPermissions(
 	t.Helper()
 	assertAccountPermissions(t, authorizer, ownerID, wantOwner)
 	assertAccountPermissions(t, authorizer, memberID, []core.Permission{
-		core.PermissionNotificationsManageOwn, core.PermissionRequestsCreate,
+		core.PermissionAccountManageOwn, core.PermissionNotificationsManageOwn, core.PermissionRequestsCreate,
 		core.PermissionRequestsReadOwn, core.PermissionStatsReadOwn,
 	})
 	assertAccountPermissions(t, authorizer, rolelessID, nil)
 	assertAuthorizationSnapshot(t, authorizer, ownerID, []string{"owner"}, wantOwner)
 	assertAuthorizationSnapshot(t, authorizer, memberID, []string{"member"}, []core.Permission{
-		core.PermissionNotificationsManageOwn, core.PermissionRequestsCreate,
+		core.PermissionAccountManageOwn, core.PermissionNotificationsManageOwn, core.PermissionRequestsCreate,
 		core.PermissionRequestsReadOwn, core.PermissionStatsReadOwn,
 	})
 	assertAuthorizationSnapshot(t, authorizer, rolelessID, nil, nil)
@@ -1927,7 +1927,7 @@ func assertSeededRoles(t *testing.T, roles core.RoleReader, wantOwner []core.Per
 			Description: "Access to owned data and creating requests.", BuiltIn: true,
 			CreatedAt: time.Unix(0, 0).UTC(),
 			Permissions: []core.Permission{
-				core.PermissionNotificationsManageOwn, core.PermissionRequestsCreate,
+				core.PermissionAccountManageOwn, core.PermissionNotificationsManageOwn, core.PermissionRequestsCreate,
 				core.PermissionRequestsReadOwn, core.PermissionStatsReadOwn,
 			},
 		},
