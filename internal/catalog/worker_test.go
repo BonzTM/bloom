@@ -241,10 +241,10 @@ func seedCatalogWorkerServer(t *testing.T, pool *sql.DB, now time.Time) {
 	if err != nil {
 		t.Fatalf("NewMediaServerStores: %v", err)
 	}
-	record := core.MediaServerRecord{MediaServer: core.MediaServer{
+	record := core.MediaServerRecord{
 		ID: catalogWorkerServerID, Kind: core.MediaServerKindJellyfin, Name: "Catalog Worker",
-		BaseURL: "https://catalog-worker.invalid", CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte("encrypted")}
+		BaseURL: "https://catalog-worker.invalid", CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("encrypted"),
+	}
 	if err := writer.CreateMediaServer(t.Context(), record); err != nil {
 		t.Fatalf("CreateMediaServer: %v", err)
 	}

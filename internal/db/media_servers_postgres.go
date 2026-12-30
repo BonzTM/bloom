@@ -49,10 +49,10 @@ func (s *postgresMediaServers) GetMediaServer(ctx context.Context, id string) (c
 	if err != nil {
 		return core.MediaServerRecord{}, fmt.Errorf("select media server: %w", err)
 	}
-	return core.MediaServerRecord{MediaServer: core.MediaServer{
+	return core.MediaServerRecord{
 		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure,
-		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
-	}, CredentialCiphertext: row.CredentialCiphertext}, nil
+		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt), CredentialCiphertext: row.CredentialCiphertext,
+	}, nil
 }
 
 func (s *postgresMediaServers) ListMediaServers(ctx context.Context, afterNameKey string, pageSize int) ([]core.MediaServer, error) {

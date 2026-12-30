@@ -33,10 +33,10 @@ func testDownloadManagerRoundTrip(
 	t *testing.T, reader core.DownloadManagerReader, writer core.DownloadManagerWriter, now time.Time,
 ) {
 	t.Helper()
-	record := core.DownloadManagerRecord{DownloadManager: core.DownloadManager{
+	record := core.DownloadManagerRecord{
 		ID: mustID(t), Kind: core.DownloadManagerKindRadarr, Name: "Main Radarr",
-		BaseURL: "https://radarr.example", CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte("ciphertext"), KeyID: "key-1"}
+		BaseURL: "https://radarr.example", CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("ciphertext"), KeyID: "key-1",
+	}
 	if err := writer.CreateDownloadManager(t.Context(), record); err != nil {
 		t.Fatalf("CreateDownloadManager: %v", err)
 	}
@@ -63,10 +63,10 @@ func testReferencedDownloadManager(
 	t *testing.T, pool *sql.DB, driver config.Driver, writer core.DownloadManagerWriter, now time.Time,
 ) {
 	t.Helper()
-	record := core.DownloadManagerRecord{DownloadManager: core.DownloadManager{
+	record := core.DownloadManagerRecord{
 		ID: mustID(t), Kind: core.DownloadManagerKindRadarr, Name: "Profile Radarr",
-		BaseURL: "https://radarr.example", CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte("ciphertext"), KeyID: "key-1"}
+		BaseURL: "https://radarr.example", CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("ciphertext"), KeyID: "key-1",
+	}
 	if err := writer.CreateDownloadManager(t.Context(), record); err != nil {
 		t.Fatalf("create referenced manager: %v", err)
 	}
@@ -100,10 +100,10 @@ func testDownloadManagerBinaryPagination(
 	names := []string{"a", "B", "c"}
 	ids := make([]string, 0, len(names))
 	for _, name := range names {
-		record := core.DownloadManagerRecord{DownloadManager: core.DownloadManager{
+		record := core.DownloadManagerRecord{
 			ID: mustID(t), Kind: core.DownloadManagerKindRadarr, Name: name,
-			BaseURL: "https://pagination.example", CreatedAt: now, UpdatedAt: now,
-		}, CredentialCiphertext: []byte("ciphertext"), KeyID: "key-1"}
+			BaseURL: "https://pagination.example", CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("ciphertext"), KeyID: "key-1",
+		}
 		if err := writer.CreateDownloadManager(t.Context(), record); err != nil {
 			t.Fatalf("create %q: %v", name, err)
 		}

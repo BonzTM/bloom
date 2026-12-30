@@ -1411,14 +1411,14 @@ func runMediaServerEngineTests(t *testing.T, pool *sql.DB, driver config.Driver)
 		t.Fatalf("NewMediaServerStores: %v", err)
 	}
 	now := core.NormalizeTime(time.Date(2026, 9, 23, 12, 0, 0, 123456789, time.FixedZone("west", -4*60*60)))
-	first := core.MediaServerRecord{MediaServer: core.MediaServer{
+	first := core.MediaServerRecord{
 		ID: mustID(t), Kind: core.MediaServerKindJellyfin, Name: "Alpha", BaseURL: "https://alpha.example.test",
-		CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte{1, 2, 3}}
-	second := core.MediaServerRecord{MediaServer: core.MediaServer{
+		CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte{1, 2, 3},
+	}
+	second := core.MediaServerRecord{
 		ID: mustID(t), Kind: core.MediaServerKindJellyfin, Name: "Beta", BaseURL: "http://beta.example.test:8096/jellyfin",
-		AllowInsecure: true, CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte{4, 5, 6}}
+		AllowInsecure: true, CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte{4, 5, 6},
+	}
 	accented := mediaServerRecord(t, "\u00c9clair", "https://accented.example.test", now)
 	lowercase := mediaServerRecord(t, "zebra", "https://lowercase.example.test", now)
 	for _, record := range []core.MediaServerRecord{accented, lowercase, second, first} {
@@ -1457,10 +1457,10 @@ func runMediaServerEngineTests(t *testing.T, pool *sql.DB, driver config.Driver)
 
 func mediaServerRecord(t *testing.T, name, baseURL string, now time.Time) core.MediaServerRecord {
 	t.Helper()
-	return core.MediaServerRecord{MediaServer: core.MediaServer{
+	return core.MediaServerRecord{
 		ID: mustID(t), Kind: core.MediaServerKindJellyfin, Name: name, BaseURL: baseURL,
-		CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte(name)}
+		CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte(name),
+	}
 }
 
 func mediaServerNames(servers []core.MediaServer) []string {

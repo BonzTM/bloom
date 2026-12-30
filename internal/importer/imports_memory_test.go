@@ -42,7 +42,7 @@ func measureCompressedImportHeap(t *testing.T, records int) uint64 {
 	uploads := openMemoryTestUploadStore(t)
 	job := pendingWorkerJob(t)
 	job.Source = core.ImportSourceBloomExport
-	store := &sqliteWorkerStore{workerStore: workerStore{job: job}, uploads: uploads}
+	store := &sqliteWorkerStore{job: job, uploads: uploads}
 	worker := newTestWorker(t, store, reportingStub{})
 	peak, err := testutil.PeakHeapGrowth(func() error {
 		id, stageErr := stageCompressedWatchArchive(t.Context(), worker.deps.Staging, records)

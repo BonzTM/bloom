@@ -894,11 +894,9 @@ func notificationRecord(
 ) core.NotificationRecord {
 	t.Helper()
 	return core.NotificationRecord{
-		NotificationRegistration: core.NotificationRegistration{
-			ID: mustID(t), Kind: core.NotificationKindWebhook, Name: name,
-			Subscriptions: []core.RequestEventType{event}, Enabled: enabled, SecretSet: true,
-			CreatedAt: at, UpdatedAt: at,
-		},
+		ID: mustID(t), Kind: core.NotificationKindWebhook, Name: name,
+		Subscriptions: []core.RequestEventType{event}, Enabled: enabled, SecretSet: true,
+		CreatedAt: at, UpdatedAt: at,
 		SecretCiphertext: []byte("encrypted"), KeyID: "key-1",
 	}
 }

@@ -20,7 +20,7 @@ never weakens it.
 
 ## Repo-Wide Invariants
 
-- **Single module**: one `go.mod` at the root, module `github.com/BonzTM/bloom`, `go 1.26.0`.
+- **Single module**: one `go.mod` at the root, module `github.com/BonzTM/bloom`, `go 1.27.0`.
 - **Layout**: `cmd/bloom` + `internal/` per the handbook; `api/` holds the OpenAPI contract; `web/` is the SPA with its own toolchain (ADR 0002).
 - **Thin main**: `cmd/bloom/main.go` loads config, installs `signal.NotifyContext`, and calls `internal/runtime.Run`. No business logic.
 - **Context discipline**: `ctx context.Context` is the first parameter for I/O and long-running work; never stored in a struct.

@@ -57,10 +57,8 @@ func (s *metadataReaderStub) Discover(
 		return core.MetadataDiscoverPage{}, s.discoverErr
 	}
 	return core.MetadataDiscoverPage{Items: []core.MetadataDiscoverItem{{
-		MetadataTitle: core.MetadataTitle{
-			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "11", Title: "Film",
-			Year: 2026, PosterPath: "/poster.jpg", BackdropPath: "/backdrop.jpg", Overview: "Plot",
-		},
+		Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "11", Title: "Film",
+		Year: 2026, PosterPath: "/poster.jpg", BackdropPath: "/backdrop.jpg", Overview: "Plot",
 		RequestState: core.MetadataRequestPending,
 	}}, Page: input.Page, TotalPages: 3}, nil
 }

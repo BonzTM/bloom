@@ -106,11 +106,11 @@ func TestUpdateCanDisableUnreachableChannelWithoutProbe(t *testing.T) {
 func TestDeleteHidesChannelFromServiceOperations(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
-	record := core.NotificationRecord{NotificationRegistration: core.NotificationRegistration{
+	record := core.NotificationRecord{
 		ID: "00000000-0000-4000-8000-000000000021", Kind: core.NotificationKindWebhook,
 		Name: "Webhook", Subscriptions: []core.RequestEventType{core.RequestEventCreated}, Enabled: true,
-		SecretSet: true, CreatedAt: at, UpdatedAt: at,
-	}, SecretCiphertext: []byte("encrypted"), KeyID: "key-1"}
+		SecretSet: true, CreatedAt: at, UpdatedAt: at, SecretCiphertext: []byte("encrypted"), KeyID: "key-1",
+	}
 	store := &serviceStore{record: record}
 	credentials, err := json.Marshal(Credentials{WebhookURL: "https://example.test/hook", SharedSecret: "secret"})
 	if err != nil {

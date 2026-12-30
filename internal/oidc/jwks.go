@@ -64,7 +64,7 @@ func (s *remoteKeySet) VerifySignature(ctx context.Context, token string) ([]byt
 }
 
 func parseTokenSignature(token string) (*jose.JSONWebSignature, string, error) {
-	signature, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{
+	signature, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{
 		jose.RS256, jose.RS384, jose.RS512,
 		jose.ES256, jose.ES384, jose.ES512,
 		jose.PS256, jose.PS384, jose.PS512, jose.EdDSA,
