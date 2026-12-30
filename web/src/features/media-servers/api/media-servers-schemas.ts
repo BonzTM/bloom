@@ -163,7 +163,7 @@ const unique = (values: readonly string[]): boolean =>
 const exclusionList = z
   .array(exclusionId)
   .max(MAX_EXCLUSION_ENTRIES)
-  .refine(unique, { message: "duplicate exclusion" });
+  .refine(unique, { error: "duplicate exclusion" });
 
 export const mediaServerExclusionsSchema = z.object({
   media_server_id: z.uuid(),
@@ -186,7 +186,7 @@ export const replaceExclusionsRequestSchema = z
       value.excluded_media_user_ids.length +
         value.excluded_library_ids.length <=
       MAX_EXCLUSION_ENTRIES,
-    { message: "at most 500 exclusions in total" },
+    { error: "at most 500 exclusions in total" },
   );
 
 export type ReplaceExclusionsInput = z.input<

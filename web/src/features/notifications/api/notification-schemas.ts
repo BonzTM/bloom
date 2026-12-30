@@ -224,7 +224,7 @@ export const notificationPreferencesSchema = z
   .refine(
     (items) =>
       new Set(items.map((item) => item.event_type)).size === items.length,
-    { message: "each event type once" },
+    { error: "each event type once" },
   );
 
 export type NotificationPreferences = z.output<
