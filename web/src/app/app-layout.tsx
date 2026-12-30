@@ -12,6 +12,7 @@ import {
   isRouteErrorResponse,
   Link,
   Outlet,
+  ScrollRestoration,
   useLocation,
   useNavigate,
   useRouteError,
@@ -53,6 +54,8 @@ export function AppLayout(): ReactNode {
   useDrawerFocus(open, setOpen, sidebar, toggle);
   return (
     <div className={open ? "shell nav-open" : "shell"}>
+      {/* A new page starts at the top; going back returns to the position. */}
+      <ScrollRestoration />
       <aside className="sidebar" id={navId} ref={sidebar}>
         <Link to="/" className="brand">
           <span className="brand-mark" aria-hidden="true" />

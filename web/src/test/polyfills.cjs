@@ -45,3 +45,17 @@ Object.assign(globalThis, { fetch, Headers, Request, Response });
 
 // React's scheduler otherwise retains Node's MessagePort in Jest workers.
 delete globalThis.MessageChannel;
+
+// jsdom has neither page scrolling nor modal dialogs.
+if (globalThis.HTMLDialogElement !== undefined) {
+  globalThis.scrollTo = () => undefined;
+  globalThis.HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  globalThis.HTMLDialogElement.prototype.close = function close() {
+    if (this.hasAttribute("open")) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new globalThis.Event("close"));
+    }
+  };
+}
