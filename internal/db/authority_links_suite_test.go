@@ -427,7 +427,7 @@ func testOlderSessionAdopted(t *testing.T, f authorityFixture) {
 
 func testMatchingMigrationDefault(t *testing.T, f authorityFixture) {
 	t.Helper()
-	if err := db.MigrateDownTo(t.Context(), f.pool, f.driver, 32); err != nil {
+	if err := db.MigrateDownTo(t.Context(), f.pool, f.driver, 37); err != nil {
 		t.Fatalf("roll back: %v", err)
 	}
 	allowInsecure := any(false)
@@ -439,8 +439,23 @@ func testMatchingMigrationDefault(t *testing.T, f authorityFixture) {
         (id, kind, name, name_key, base_url, allow_insecure, credential_ciphertext, created_at, updated_at)
         VALUES ($1, 'jellyfin', 'Existing', 'existing', 'https://e.example.test', $2, $3, $4, $4)`,
 		id, allowInsecure, []byte("sealed"), at)
+	invited, plain := mustID(t), mustID(t)
+	for accountID, source := range map[string]string{invited: "invite", plain: "admin"} {
+		disabled := allowInsecure
+		execTestSQL(t, f.pool, `INSERT INTO accounts (id, username, username_key, disabled, created_at)
+            VALUES ($1, $1, $1, $2, $3)`, accountID, disabled, at)
+		execTestSQL(t, f.pool, `INSERT INTO account_media_users
+            (account_id, media_server_id, media_user_id, username, source, created_at, updated_at)
+            VALUES ($1, $2, $1, 'name', $3, $4, $4)`, accountID, id, source, at)
+	}
 	if err := db.Migrate(t.Context(), f.pool, f.driver); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+	for accountID, want := range map[string]bool{invited: true, plain: false} {
+		account, err := f.accounts.GetAccount(t.Context(), accountID)
+		if err != nil || account.NeverMatchUsername != want {
+			t.Errorf("account = %+v, %v, want never matched %v", account, err, want)
+		}
 	}
 	fresh := f.server(t)
 	for serverID, want := range map[string]bool{id: true, fresh.ID: false} {

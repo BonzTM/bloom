@@ -74,6 +74,27 @@ func (l fakeLinks) ListMediaServerAccountLinks(context.Context, string) ([]core.
 	return l.links, l.err
 }
 
+// fakeAccounts records which checks and session ends the service asks for.
+type fakeAccounts struct {
+	calls              []string
+	refusal, endFailed error
+}
+
+func (a *fakeAccounts) AuthorizeMediaUserPassword(_ context.Context, actorID, _, userID string) error {
+	a.calls = append(a.calls, "password "+actorID+" "+userID)
+	return a.refusal
+}
+
+func (a *fakeAccounts) AuthorizeMediaUserRemoval(_ context.Context, actorID, _, userID string) error {
+	a.calls = append(a.calls, "removal "+actorID+" "+userID)
+	return a.refusal
+}
+
+func (a *fakeAccounts) EndMediaUserSessions(_ context.Context, _, userID string) error {
+	a.calls = append(a.calls, "end "+userID)
+	return a.endFailed
+}
+
 func newTestService(t *testing.T, servers *fakeServers) *mediauser.Service {
 	t.Helper()
 	return newTestServiceWith(t, servers, newMemoryExpiries(), newMemoryResets(), testutil.NewFakeClock(testNow))
@@ -83,8 +104,16 @@ func newTestServiceWith(
 	t *testing.T, servers *fakeServers, expiries mediauser.ExpiryStore, resets mediauser.ResetStore, clock core.Clock,
 ) *mediauser.Service {
 	t.Helper()
+	return newGuardedService(t, servers, expiries, resets, clock, &fakeAccounts{})
+}
+
+func newGuardedService(
+	t *testing.T, servers *fakeServers, expiries mediauser.ExpiryStore, resets mediauser.ResetStore, clock core.Clock,
+	accounts core.MediaUserAccountGuard,
+) *mediauser.Service {
+	t.Helper()
 	service, err := mediauser.NewService(mediauser.Dependencies{
-		Servers: servers, Expiries: expiries, Resets: resets, Clock: clock, Locks: testutil.NewUserLocks(),
+		Servers: servers, Expiries: expiries, Resets: resets, Clock: clock, Locks: testutil.NewUserLocks(), Accounts: accounts,
 		// The link stores the identifier without hyphens.
 		Links: fakeLinks{links: []core.MediaServerAccountLink{{AccountID: accountID, Username: "alice", MediaUserID: core.CompactMediaID(samID)}}},
 	})

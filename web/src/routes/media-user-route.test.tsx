@@ -401,3 +401,31 @@ it("shows the time when access ends before its day does", async () => {
     screen.getByText(/^sam's access ends at May 6, 2099, 2:05\sPM\.$/),
   ).toBeVisible();
 });
+
+it("explains why someone who signs in to Bloom cannot be changed", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post(
+      `${PERSON}/password-reset`,
+      jsonApi(() => envelope(403, "permission_not_held", "not held")),
+    ),
+    http.patch(
+      PERSON,
+      jsonApi(() => envelope(409, "last_role_administrator", "last one")),
+    ),
+  );
+  await openPerson("sam", PERSON_SAM);
+  await user.click(screen.getByRole("button", { name: "Disable sam" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm disabling sam" }),
+  );
+  expect(
+    await screen.findByText(/the last account that can administer roles/),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: /password reset link|reset link/i }),
+  );
+  expect(
+    await screen.findByText(/This person may sign in to Bloom/),
+  ).toBeVisible();
+});

@@ -17,6 +17,13 @@ contracts) gets an entry here.
   `admin.settings`, because the archive holds everyone's watch history. A
   notification channel that subscribes to `playback.session_started` needs it too.
   Operators with `admin.settings` alone lose both until they get the permission.
+- Creating a password reset link for a media user, disabling or deleting them, and
+  setting an end date need every permission of the Bloom account that they can sign
+  in to. Each of these ends their Bloom sessions from media-server sign-in. While a
+  server's sign-in is on, a reset link also needs `stats.read.all`.
+- An account linked by an invite is never matched by username on another server.
+  Migration 00038 applies this to existing accounts too, so a match that such an
+  account had on another server stops serving statistics until it is linked again.
 - The image builds with Go 1.27.5 and `golang.org/x/net` 0.65.0, which
   close reachable flaws in the HTTP server and client (GO-2026-6859,
   GO-2026-7051, GO-2026-7052). The web app uses `react-router-dom` 7.18.8,
@@ -326,6 +333,8 @@ contracts) gets an entry here.
   servers that offer sign-in and is no longer cached for an hour. Migration 00038
   adds nullable or defaulted columns to `media_servers`, `account_media_users`,
   `accounts`, and `sessions`.
+- The page after an invite signup links to Bloom's sign-in when the media server
+  allows it. `POST /api/v1/invite/{code}/accept` gains `sign_in_media_server_id`.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

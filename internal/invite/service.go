@@ -74,6 +74,7 @@ type Preview struct {
 // Accepted is the safe result returned after provisioning.
 type Accepted struct {
 	InviteID        string
+	MediaServerID   string
 	MediaServerName string
 	// MediaServerURL is the address people open, or empty when none is set.
 	MediaServerURL string
@@ -326,7 +327,7 @@ func (s *Service) Accept(ctx context.Context, accountID, code, username, passwor
 	}
 	state.cleanup = false
 	return Accepted{
-		InviteID: preview.Invite.ID, MediaServerName: preview.MediaServerName,
+		InviteID: preview.Invite.ID, MediaServerID: preview.Invite.MediaServerID, MediaServerName: preview.MediaServerName,
 		MediaServerURL: preview.MediaServerURL, Username: username,
 	}, nil
 }

@@ -42,6 +42,10 @@ async function fillRegistration(
   user: User,
   fields: Readonly<{ name: string; address: string; apiKey?: string }>,
 ): Promise<void> {
+  await user.click(screen.getByRole("button", { name: "Add media server" }));
+  expect(
+    screen.getByRole("heading", { name: "Register a server" }),
+  ).toHaveFocus();
   await user.type(screen.getByLabelText("Name"), fields.name);
   await user.type(screen.getByLabelText("Address"), fields.address);
   await user.type(screen.getByLabelText("API key"), fields.apiKey ?? "k3y");
@@ -80,7 +84,7 @@ it("lists the registered servers with transport, capabilities, and date", async 
   expect(cabin).toHaveTextContent("Jellyfin");
   expect(cabin).toHaveTextContent("http://10.0.0.5:8096");
   expect(cabin).toHaveTextContent("Plaintext HTTP allowed");
-  expect(cabin).toHaveTextContent("2026-09-12");
+  expect(cabin).toHaveTextContent("Sep 12, 2026");
   const cabinCapabilities = within(cabin).getByRole("list", {
     name: "Capabilities of Cabin",
   });
@@ -111,9 +115,23 @@ it("registers a server, reports what answered, and clears the API key", async ()
   expect(
     await screen.findByRole("rowheader", { name: "Office" }),
   ).toBeVisible();
+  // The form is gone and with it the key; opening it again starts blank.
+  expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add media server" }));
   expect(screen.getByLabelText("API key")).toHaveValue("");
-  expect(screen.getByLabelText("Name")).toHaveValue("");
   expect(cachedMutationText(queryClient)).not.toContain("k3y");
+});
+
+it("shows the list first and closes the form without a trace", async () => {
+  const user = userEvent.setup();
+  await openMediaServers();
+  expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
+  await fillRegistration(user, { name: "Shed", address: "https://shed" });
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Add media server" }),
+  ).toHaveFocus();
 });
 
 it("explains plaintext HTTP before sending anything", async () => {
@@ -201,14 +219,14 @@ it("removes a server after an in-row confirmation", async () => {
 
   await user.click(within(table).getByRole("button", { name: "Remove Cabin" }));
   expect(
-    within(table).getByRole("button", { name: "Confirm removal of Cabin" }),
+    within(table).getByRole("button", { name: "Confirm removing Cabin" }),
   ).toHaveFocus();
   await user.click(
-    within(table).getByRole("button", { name: "Cancel removal of Cabin" }),
+    within(table).getByRole("button", { name: "Cancel removing Cabin" }),
   );
   expect(within(table).getByRole("rowheader", { name: "Cabin" })).toBeVisible();
   expect(
-    within(table).queryByRole("button", { name: "Confirm removal of Cabin" }),
+    within(table).queryByRole("button", { name: "Confirm removing Cabin" }),
   ).not.toBeInTheDocument();
   expect(
     within(table).getByRole("button", { name: "Remove Cabin" }),
@@ -216,7 +234,7 @@ it("removes a server after an in-row confirmation", async () => {
 
   await user.click(within(table).getByRole("button", { name: "Remove Cabin" }));
   await user.click(
-    within(table).getByRole("button", { name: "Confirm removal of Cabin" }),
+    within(table).getByRole("button", { name: "Confirm removing Cabin" }),
   );
 
   await within(table).findByRole("rowheader", { name: "Living room" });

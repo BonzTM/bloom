@@ -15,7 +15,8 @@ import (
 )
 
 func peopleDependencies(
-	pool *sql.DB, cfg config.Config, mediaServers *mediaserver.Service, locks *userlock.Locker, clock core.Clock,
+	pool *sql.DB, cfg config.Config, mediaServers *mediaserver.Service, locks *userlock.Locker,
+	accounts core.MediaUserAccountGuard, clock core.Clock,
 	metrics *telemetry.PromMetrics, audit *telemetry.AuditLogger, logger *slog.Logger,
 ) (*mediauser.Service, *mediauser.Expirer, error) {
 	links, err := db.NewMediaServerAccountLinkReader(pool, cfg.Database.Driver)
@@ -31,7 +32,7 @@ func peopleDependencies(
 		return nil, nil, fmt.Errorf("build media user password reset store: %w", err)
 	}
 	service, err := mediauser.NewService(mediauser.Dependencies{
-		Servers: mediaServers, Links: links, Expiries: expiries, Resets: resets, Locks: locks, Clock: clock,
+		Servers: mediaServers, Links: links, Expiries: expiries, Resets: resets, Locks: locks, Accounts: accounts, Clock: clock,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build media user service: %w", err)

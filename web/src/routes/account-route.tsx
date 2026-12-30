@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { When } from "../components/when.js";
 import { AsyncStatus } from "../components/async-status.js";
 import { accountIdSchema } from "../features/accounts/api/accounts-schemas.js";
 import {
-  formatCreated,
   rolesLabel,
   signInMethodsLabel,
 } from "../features/accounts/components/account-format.js";
@@ -98,9 +98,7 @@ function AccountPage({
         <div>
           <dt>Created</dt>
           <dd>
-            <time dateTime={item.created_at}>
-              {formatCreated(item.created_at)}
-            </time>
+            <When at={item.created_at} />
           </dd>
         </div>
       </dl>

@@ -147,10 +147,12 @@ function useRoleChange<Input, Result>(
   });
 }
 
+type SavedRole = Readonly<{ id: string | undefined; input: RoleInput }>;
+
 // Creates a role, or replaces the one with the id.
-export function useSaveRole(roleId: string | undefined) {
-  return useRoleChange((api, input: RoleInput) =>
-    roleId === undefined ? api.create(input) : api.update(roleId, input),
+export function useSaveRole() {
+  return useRoleChange((api, { id, input }: SavedRole) =>
+    id === undefined ? api.create(input) : api.update(id, input),
   );
 }
 

@@ -1,4 +1,10 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import {
+  CreateButton,
+  CreateNote,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   useSession,
@@ -9,7 +15,11 @@ import {
   type RoleTask,
 } from "../features/roles/components/role-tasks.js";
 import { RolesTable } from "../features/roles/components/roles-table.js";
-import { useRoles } from "../features/roles/hooks/roles-queries.js";
+import {
+  useDeleteRole,
+  useRoles,
+  useSaveRole,
+} from "../features/roles/hooks/roles-queries.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -19,8 +29,15 @@ export default function RolesRoute(): ReactNode {
   const session = useSession();
   const accountId = session.data?.account.id;
   const roles = useRoles(accountId);
-  const [task, setTask] = useState<RoleTask | null>(null);
-  const [done, setDone] = useState("");
+  const save = useSaveRole();
+  const remove = useDeleteRole();
+  const flow = useCreateFlow<RoleTask>({
+    isPending: save.isPending || remove.isPending,
+    reset: () => {
+      save.reset();
+      remove.reset();
+    },
+  });
   const denial = accessDenial(roles.error);
   // The server says the session is gone although the cache says signed in.
   // Re-checking the session lets the route guard send the person to sign in;
@@ -31,39 +48,30 @@ export default function RolesRoute(): ReactNode {
   }
   return (
     <>
-      <div className="page-head">
-        <h1>Roles</h1>
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            setTask({ kind: "create" });
-          }}
-        >
-          Create role
-        </button>
-      </div>
-      <p className="page-intro">
-        A role is a named set of permissions. Built-in roles ship with Bloom. A
-        role can carry a request quota: how many movies and seasons its members
-        may request in a rolling period.
-      </p>
-      <RoleTaskPanel
-        task={task}
-        granted={session.data?.permissions ?? []}
-        onDone={(message) => {
-          setTask(null);
-          setDone(message);
-        }}
+      <PageHead
+        title="Roles"
+        intro="Named sets of permissions, each with an optional request quota."
+        action={<CreateButton flow={flow}>Create role</CreateButton>}
       />
-      <p role="status">{task === null ? done : ""}</p>
+      {flow.draft === undefined ? null : (
+        <RoleTaskPanel
+          key={flow.draft.key}
+          task={flow.draft.subject}
+          granted={session.data?.permissions ?? []}
+          save={save}
+          remove={remove}
+          onDone={flow.finish}
+          onCancel={flow.cancel}
+        />
+      )}
+      <CreateNote flow={flow} />
       {denial === "unauthenticated" ? (
         <SignInNotConfirmed onRetry={roles.refetch} />
       ) : (
         <RolesTable
           query={roles}
           accountId={accountId ?? ""}
-          onTask={setTask}
+          onTask={flow.open}
         />
       )}
     </>

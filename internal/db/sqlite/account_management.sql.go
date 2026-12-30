@@ -233,6 +233,24 @@ func (q *Queries) DeleteMediaSessions(ctx context.Context, arg DeleteMediaSessio
 	return err
 }
 
+const deleteMediaUserSessions = `-- name: DeleteMediaUserSessions :exec
+DELETE FROM sessions
+WHERE media_server_id = ?1
+  AND media_user_id IN (?2, ?3)
+`
+
+type DeleteMediaUserSessionsParams struct {
+	MediaServerID sql.NullString
+	CompactID     sql.NullString
+	HyphenatedID  sql.NullString
+}
+
+// An identifier may be stored with or without hyphens.
+func (q *Queries) DeleteMediaUserSessions(ctx context.Context, arg DeleteMediaUserSessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteMediaUserSessions, arg.MediaServerID, arg.CompactID, arg.HyphenatedID)
+	return err
+}
+
 const deleteRole = `-- name: DeleteRole :execrows
 DELETE FROM roles
 WHERE id = ?1
@@ -253,6 +271,21 @@ WHERE role_id = ?1
 
 func (q *Queries) DeleteRolePermissions(ctx context.Context, roleID string) error {
 	_, err := q.db.ExecContext(ctx, deleteRolePermissions, roleID)
+	return err
+}
+
+const forbidUsernameMatch = `-- name: ForbidUsernameMatch :exec
+UPDATE accounts SET never_match_username = ?1
+WHERE id = ?2
+`
+
+type ForbidUsernameMatchParams struct {
+	NeverMatchUsername int64
+	ID                 string
+}
+
+func (q *Queries) ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error {
+	_, err := q.db.ExecContext(ctx, forbidUsernameMatch, arg.NeverMatchUsername, arg.ID)
 	return err
 }
 

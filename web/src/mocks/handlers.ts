@@ -92,6 +92,7 @@ import type { Role } from "../features/roles/api/roles-schemas.js";
 import type { AdminAccount } from "../features/accounts/api/accounts-schemas.js";
 import { AuthorityMock } from "./authority.js";
 import {
+  mediaSignInForNewUsers,
   mediaSignInProviders,
   resetMockSignIn,
   signInHandlers,
@@ -921,6 +922,7 @@ async function acceptInvite(
       ...(found.server.public_url === ""
         ? {}
         : { media_server_url: found.server.public_url }),
+      ...(signedIn ? undefined : mediaSignInForNewUsers(found.server.id)),
     },
     { status: 201 },
   );

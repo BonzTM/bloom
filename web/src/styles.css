@@ -4387,12 +4387,7 @@ td > .row-actions button {
 
 /* A form opened from a page's main action. */
 .task-form {
-  margin-bottom: var(--space-5);
   max-width: 48rem;
-}
-
-.task-form h2 {
-  margin: 0;
 }
 
 .permission-groups {

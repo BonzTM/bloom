@@ -103,9 +103,10 @@ type acceptInviteRequest struct {
 }
 
 type acceptInviteResponse struct {
-	MediaServerName string `json:"media_server_name"`
-	MediaServerURL  string `json:"media_server_url,omitempty"`
-	Username        string `json:"username"`
+	MediaServerName     string `json:"media_server_name"`
+	MediaServerURL      string `json:"media_server_url,omitempty"`
+	Username            string `json:"username"`
+	SignInMediaServerID string `json:"sign_in_media_server_id,omitempty"`
 }
 
 func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +343,27 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	s.recordInviteAcceptResource(r, inviteResource(accepted.InviteID), telemetry.AuditSuccess, "accepted")
 	writeJSON(w, r, s.logger, http.StatusCreated, acceptInviteResponse{
 		MediaServerName: accepted.MediaServerName, MediaServerURL: accepted.MediaServerURL, Username: accepted.Username,
+		SignInMediaServerID: s.inviteSignInServer(ctx, account.ID, accepted.MediaServerID),
 	})
+}
+
+// inviteSignInServer returns the server through which a new media user can sign
+// in to Bloom, or nothing. An invite accepted by a signed-in account links the
+// user to that account for statistics only. A failed read must not turn a
+// finished signup into an error.
+func (s *Server) inviteSignInServer(ctx context.Context, accountID, mediaServerID string) string {
+	if s.mediaSignIn == nil || accountID != "" {
+		return ""
+	}
+	settings, err := s.mediaSignIn.GetMediaServerSignIn(ctx, mediaServerID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "read sign-in settings after invite", "error", err, "media_server_id", mediaServerID)
+		return ""
+	}
+	if !settings.Enabled || settings.DefaultRoleID == "" {
+		return ""
+	}
+	return mediaServerID
 }
 
 func (s *Server) decodeAcceptInvite(w http.ResponseWriter, r *http.Request) (acceptInviteRequest, bool) {

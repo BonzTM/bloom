@@ -48,7 +48,7 @@ export function RoleQuotaControls({
           setOpen(true);
         }}
       >
-        Quota for {roleName}
+        Quota<span className="visually-hidden"> for {roleName}</span>
       </button>
     );
   }

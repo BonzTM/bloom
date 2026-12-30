@@ -1720,7 +1720,7 @@ paths:
       tags: [people]
       operationId: updatePerson
       summary: Enable, disable, or limit one media-server user.
-      description: Requires `users.manage`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited.
+      description: Requires `users.manage`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited. For a disable, the answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -1744,7 +1744,7 @@ paths:
       tags: [people]
       operationId: deletePerson
       summary: Delete one user from the media server.
-      description: Requires `users.manage`. An administrator is refused with `media_user_administrator`. The deletion is audited and cannot be undone.
+      description: Requires `users.manage`. An administrator is refused with `media_user_administrator`. The deletion is audited and cannot be undone. The answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -1765,7 +1765,7 @@ paths:
       tags: [people]
       operationId: setPersonExpiry
       summary: Set or extend the date one user's access ends.
-      description: Requires `users.manage`. A worker applies the action within a minute of the date and retries while the media server is down. Setting a date replaces the previous one and does not enable a disabled user.
+      description: Requires `users.manage`. A worker applies the action within a minute of the date and retries while the media server is down. Setting a date replaces the previous one and does not enable a disabled user. The answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -1807,7 +1807,7 @@ paths:
       tags: [people]
       operationId: createPasswordReset
       summary: Create a one-time password reset link for one user.
-      description: Requires `users.manage`. The link works once within 24 hours and voids the user's earlier link. Bloom stores only a digest of its code. An administrator is refused with `media_user_administrator`.
+      description: Requires `users.manage`. The link works once within 24 hours and voids the user's earlier link. Bloom stores only a digest of its code. An administrator is refused with `media_user_administrator`. The answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, or when the server offers sign-in and the operator lacks `stats.read.all`.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -3732,7 +3732,7 @@ components:
       description: The media server applied the change.
       headers: *AuthenticatedHeaders
     PersonChangeRefused:
-      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`), a worker is ending the user's access at this moment (`media_user_expiry_leased`), or the media server blocks libraries for the user in a way Bloom cannot change (`media_user_libraries_blocked`).
+      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`), a worker is ending the user's access at this moment (`media_user_expiry_leased`), the change would lock out the last account that can administer roles (`last_role_administrator`), or the media server blocks libraries for the user in a way Bloom cannot change (`media_user_libraries_blocked`).
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
     AuthorityConflict:
@@ -5366,6 +5366,7 @@ components:
         media_server_name: { type: string, minLength: 1 }
         media_server_url: { type: string, x-max-bytes: 2048, description: "The address people open in a browser. Absent when the operator has not set one." }
         username: { type: string, minLength: 1, x-max-bytes: 64 }
+        sign_in_media_server_id: { type: string, format: uuid, description: "The media server through which the new user can sign in to Bloom. Absent when its sign-in is off or gives no accounts, and when a signed-in account accepted the invite." }
     MediaServerKind:
       type: string
       enum: [jellyfin]

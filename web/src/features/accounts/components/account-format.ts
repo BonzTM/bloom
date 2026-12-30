@@ -29,10 +29,6 @@ export function rolesLabel(roles: readonly AccountRoleAssignment[]): string {
     .join(", ");
 }
 
-export function formatCreated(createdAt: string): string {
-  return createdAt.slice(0, 10);
-}
-
 const METHOD_LABELS: Readonly<
   Record<AdminAccount["sign_in_methods"][number], string>
 > = {

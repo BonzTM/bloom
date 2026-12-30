@@ -125,6 +125,8 @@ type Querier interface {
 	DeleteMediaServerExclusions(ctx context.Context, mediaServerID string) error
 	DeleteMediaSessions(ctx context.Context, arg DeleteMediaSessionsParams) error
 	DeleteMediaUserLink(ctx context.Context, arg DeleteMediaUserLinkParams) (int64, error)
+	// An identifier may be stored with or without hyphens.
+	DeleteMediaUserSessions(ctx context.Context, arg DeleteMediaUserSessionsParams) error
 	DeleteMetadataProvider(ctx context.Context, kind string) (int64, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
 	DeleteNotificationPreferences(ctx context.Context, accountID string) error
@@ -163,6 +165,7 @@ type Querier interface {
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
+	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)

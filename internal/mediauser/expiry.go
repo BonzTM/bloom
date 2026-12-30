@@ -12,7 +12,7 @@ import (
 // SetExpiry schedules, extends, or shortens a person's access. It does not
 // enable a user whose earlier expiry already ran.
 func (s *Service) SetExpiry(
-	ctx context.Context, ref Ref, expiresAt time.Time, action core.MediaUserExpiryAction,
+	ctx context.Context, actorID string, ref Ref, expiresAt time.Time, action core.MediaUserExpiryAction,
 ) error {
 	now := core.NormalizeTime(s.deps.Clock.Now())
 	if !action.Valid() || !expiresAt.After(now) {
@@ -20,6 +20,9 @@ func (s *Service) SetExpiry(
 	}
 	user, err := s.changeable(ctx, ref)
 	if err != nil {
+		return err
+	}
+	if err = s.authorizeRemoval(ctx, actorID, ref); err != nil {
 		return err
 	}
 	expiry, err := core.NewMediaUserExpiry(ref.ServerID, user.ID, user.Name, action, expiresAt, now)

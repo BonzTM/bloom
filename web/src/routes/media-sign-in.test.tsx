@@ -135,3 +135,20 @@ it("lets an operator turn sign-in on and warns about an administrative role", as
     await within(form).findByText("Sign-in settings saved."),
   ).toBeInTheDocument();
 });
+
+it("opens with the media server that a link names", async () => {
+  renderApp(`/login?server=${server.id}`);
+  expect(
+    await screen.findByRole("heading", {
+      name: `Sign in with ${server.name}`,
+    }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Password")).toBeVisible();
+});
+
+it("ignores a link to a server that offers no sign-in", async () => {
+  renderApp("/login?server=somewhere-else");
+  expect(
+    await screen.findByRole("region", { name: "Ways to sign in" }),
+  ).toBeVisible();
+});

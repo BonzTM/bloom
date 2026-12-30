@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -14,28 +13,27 @@ import {
   createAccountInputSchema,
   type AdminAccount,
 } from "../api/accounts-schemas.js";
-import { useAccountChange } from "../hooks/accounts-queries.js";
+import type { useAccountChange } from "../hooks/accounts-queries.js";
 
 type CreateAccountFormProps = Readonly<{
   viewerId: string;
   // Choosing a role needs the permission to administer roles.
   canGrant: boolean;
-  // Called with the new username, or without one when cancelled.
-  onDone: (username?: string) => void;
+  create: ReturnType<typeof useAccountChange<AdminAccount>>;
+  onCreated: (username: string) => void;
+  onCancel: () => void;
 }>;
 
 export function CreateAccountForm({
   viewerId,
   canGrant,
-  onDone,
+  create,
+  onCreated,
+  onCancel,
 }: CreateAccountFormProps): ReactNode {
   const id = useId();
-  const create = useAccountChange<AdminAccount>();
   const [invalid, setInvalid] = useState<Readonly<Record<string, string>>>({});
   const first = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    first.current?.focus();
-  }, []);
   const refused = create.error instanceof ApiError ? create.error.fields : [];
   const errors: Readonly<Record<string, string | undefined>> = {
     ...Object.fromEntries(refused.map((item) => [item.field, item.message])),
@@ -76,20 +74,19 @@ export function CreateAccountForm({
     setInvalid({});
     create.mutate((api) => api.create(parsed.data), {
       onSuccess: (account) => {
-        onDone(account.username);
+        onCreated(account.username);
       },
     });
   }
 
   return (
     <form
-      className="panel task-form"
-      aria-labelledby={`${id}-title`}
+      className="task-form"
+      aria-label="Create an account"
       aria-busy={create.isPending}
       noValidate
       onSubmit={handleSubmit}
     >
-      <h2 id={`${id}-title`}>Create an account</h2>
       {summary === undefined ? null : <p role="alert">{summary}</p>}
       <div>
         <label htmlFor={`${id}-username`}>Username</label>
@@ -124,13 +121,7 @@ export function CreateAccountForm({
         >
           {create.isPending ? "Creating…" : "Create"}
         </button>
-        <button
-          type="button"
-          className="btn-ghost"
-          onClick={() => {
-            onDone();
-          }}
-        >
+        <button type="button" className="btn-ghost" onClick={onCancel}>
           Cancel
         </button>
       </span>

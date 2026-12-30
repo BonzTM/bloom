@@ -314,6 +314,13 @@ func (a sqliteAuthorityQueries) deleteMediaSessions(ctx context.Context, account
 	})
 }
 
+func (a sqliteAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {
+	return a.q.DeleteMediaUserSessions(ctx, sqlite.DeleteMediaUserSessionsParams{
+		MediaServerID: nullableText(serverID), CompactID: nullableText(core.CompactMediaID(mediaUserID)),
+		HyphenatedID: nullableText(core.HyphenatedMediaID(mediaUserID)),
+	})
+}
+
 func (a sqliteAuthorityQueries) setAccountOrigin(ctx context.Context, account core.Account) error {
 	return a.q.SetAccountOrigin(ctx, sqlite.SetAccountOriginParams{
 		ID: account.ID, CreatedByMediaSignIn: boolToInt64(account.CreatedByMediaSignIn), NeverMatchUsername: boolToInt64(account.NeverMatchUsername),

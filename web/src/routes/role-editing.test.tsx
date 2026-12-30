@@ -1,8 +1,11 @@
 import { expect, it } from "@jest/globals";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { setMockPermissions, signInMockSession } from "../mocks/handlers.js";
+import { createGate } from "../test/gate.js";
 import { renderApp } from "../test/render-app.js";
+import { server } from "../test/server.js";
 
 const TABLE = { name: "Roles, ordered by name" };
 
@@ -13,7 +16,7 @@ it("creates a role from described permissions", async () => {
 
   await user.click(await screen.findByRole("button", { name: "Create role" }));
   const form = screen.getByRole("form", { name: "Create a role" });
-  expect(within(form).getByLabelText("Name")).toHaveFocus();
+  expect(screen.getByRole("heading", { name: "Create a role" })).toHaveFocus();
   await user.type(within(form).getByLabelText("Name"), "a-team");
   await user.click(
     await within(form).findByRole("checkbox", {
@@ -96,4 +99,32 @@ it("edits and deletes a custom role but not a built-in one", async () => {
       }),
     ).not.toBeInTheDocument();
   });
+});
+
+it("keeps a role form opened while the one before it was still saving", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  const answer = createGate();
+  server.use(http.post("*/api/v1/roles", () => answer.wait));
+  renderApp("/admin/roles");
+
+  const open = await screen.findByRole("button", { name: "Create role" });
+  await user.click(open);
+  await user.type(screen.getByLabelText("Name"), "first");
+  await user.click(
+    await screen.findByRole("checkbox", {
+      name: /See their own watch statistics\./,
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save role" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(open);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await user.type(screen.getByLabelText("Name"), "second");
+
+  answer.open();
+
+  expect(await screen.findByText("first saved.")).toBeVisible();
+  expect(screen.getByLabelText("Name")).toHaveValue("second");
+  expect(screen.getByRole("button", { name: "Save role" })).toBeEnabled();
 });

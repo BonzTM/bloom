@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import { PageHead } from "../components/create-flow.js";
+import { When } from "../components/when.js";
 import { AsyncStatus } from "../components/async-status.js";
 import {
-  formatCreated,
   rolesLabel,
   signInMethodsLabel,
 } from "../features/accounts/components/account-format.js";
@@ -43,7 +44,10 @@ function OwnAccountPage({
   const item = account.data;
   return (
     <>
-      <h1>My account</h1>
+      <PageHead
+        title="My account"
+        intro="How you sign in to Bloom, and what is linked to you."
+      />
       <dl className="facts">
         <div>
           <dt>Username</dt>
@@ -60,9 +64,7 @@ function OwnAccountPage({
         <div>
           <dt>Created</dt>
           <dd>
-            <time dateTime={item.created_at}>
-              {formatCreated(item.created_at)}
-            </time>
+            <When at={item.created_at} />
           </dd>
         </div>
       </dl>

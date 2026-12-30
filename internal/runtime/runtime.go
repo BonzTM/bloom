@@ -277,7 +277,7 @@ func wireServiceDependencies(
 		return serviceWiring{}, err
 	}
 	people, accessExpirer, err := peopleDependencies(
-		pool, cfg, mediaServers, userLocks, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
+		pool, cfg, mediaServers, userLocks, authority, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
 	)
 	if err != nil {
 		return serviceWiring{}, err

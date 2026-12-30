@@ -168,6 +168,16 @@ func CompactMediaID(id string) string {
 	return strings.ToLower(strings.ReplaceAll(id, "-", ""))
 }
 
+// HyphenatedMediaID returns the lowercase form of a media-server GUID with its
+// hyphens. Any other identifier is returned as it is.
+func HyphenatedMediaID(id string) string {
+	compact := CompactMediaID(id)
+	if !ValidMediaItemID(compact) {
+		return compact
+	}
+	return strings.Join([]string{compact[:8], compact[8:12], compact[12:16], compact[16:20], compact[20:]}, "-")
+}
+
 // MediaUserDirectory is an optional adapter capability for reading managed users.
 type MediaUserDirectory interface {
 	ListManagedUsers(ctx context.Context) (ManagedMediaUsers, error)

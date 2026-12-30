@@ -1,14 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { LoadFailed, Pager } from "../../requests/components/list-states.js";
 import type { AdminAccount } from "../api/accounts-schemas.js";
 import type { useAccounts } from "../hooks/accounts-queries.js";
-import {
-  formatCreated,
-  rolesLabel,
-  signInMethodLabel,
-} from "./account-format.js";
+import { rolesLabel, signInMethodLabel } from "./account-format.js";
 
 type AccountsTableProps = Readonly<{
   query: ReturnType<typeof useAccounts>;
@@ -103,9 +100,7 @@ function AccountRow({
         <MediaUsersSummary account={account} />
       </td>
       <td>
-        <time dateTime={account.created_at}>
-          {formatCreated(account.created_at)}
-        </time>
+        <When at={account.created_at} />
       </td>
     </tr>
   );

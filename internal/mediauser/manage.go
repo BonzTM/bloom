@@ -22,7 +22,7 @@ type Ref struct {
 func (r Ref) valid() bool { return core.ValidID(r.ServerID) && core.ValidMediaItemID(r.UserID) }
 
 // Update applies one partial policy change to a user that is not an administrator.
-func (s *Service) Update(ctx context.Context, ref Ref, change core.MediaUserPolicyChange) error {
+func (s *Service) Update(ctx context.Context, actorID string, ref Ref, change core.MediaUserPolicyChange) error {
 	if change.Empty() || !ref.valid() {
 		return core.ErrInvalidArgument
 	}
@@ -30,8 +30,35 @@ func (s *Service) Update(ctx context.Context, ref Ref, change core.MediaUserPoli
 		return err
 	}
 	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		if disables(change) {
+			if err := s.authorizeRemoval(ctx, actorID, ref); err != nil {
+				return err
+			}
+		}
 		return s.updateLocked(ctx, ref, change)
 	})
+}
+
+func disables(change core.MediaUserPolicyChange) bool {
+	return change.Disabled != nil && *change.Disabled
+}
+
+// authorizeRemoval keeps an operator from locking out an account that holds
+// more than they do, or the last account that can administer roles.
+func (s *Service) authorizeRemoval(ctx context.Context, actorID string, ref Ref) error {
+	if err := s.deps.Accounts.AuthorizeMediaUserRemoval(ctx, actorID, ref.ServerID, ref.UserID); err != nil {
+		return fmt.Errorf("authorize media user removal: %w", err)
+	}
+	return nil
+}
+
+// endSessions ends the Bloom sessions of a user whose sign-in changed on the
+// media server. A failure is reported, because repeating the change is safe.
+func (s *Service) endSessions(ctx context.Context, ref Ref) error {
+	if err := s.deps.Accounts.EndMediaUserSessions(ctx, ref.ServerID, ref.UserID); err != nil {
+		return fmt.Errorf("end media user sessions: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) updateLocked(ctx context.Context, ref Ref, change core.MediaUserPolicyChange) error {
@@ -48,7 +75,10 @@ func (s *Service) updateLocked(ctx context.Context, ref Ref, change core.MediaUs
 	if err := s.deps.Servers.UpdateUserPolicy(ctx, ref.ServerID, ref.UserID, change); err != nil {
 		return fmt.Errorf("update media user policy: %w", err)
 	}
-	if change.Disabled == nil || *change.Disabled {
+	if disables(change) {
+		return s.endSessions(ctx, ref)
+	}
+	if change.Disabled == nil {
 		return nil
 	}
 	// An operator who enables someone again has answered every expiry that is
@@ -63,11 +93,14 @@ func (s *Service) updateLocked(ctx context.Context, ref Ref, change core.MediaUs
 
 // Delete removes a user that is not an administrator from the media server. It
 // succeeds only when the server confirms the removal.
-func (s *Service) Delete(ctx context.Context, ref Ref) error {
+func (s *Service) Delete(ctx context.Context, actorID string, ref Ref) error {
 	if !ref.valid() {
 		return core.ErrInvalidArgument
 	}
 	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		if err := s.authorizeRemoval(ctx, actorID, ref); err != nil {
+			return err
+		}
 		_, err := s.deleteLocked(ctx, ref)
 		return err
 	})
@@ -87,6 +120,9 @@ func (s *Service) deleteLocked(ctx context.Context, ref Ref) (bool, error) {
 	}
 	if err != nil {
 		return false, fmt.Errorf("delete media user: %w", err)
+	}
+	if err := s.endSessions(ctx, ref); err != nil {
+		return false, err
 	}
 	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, time.Time{}); err != nil {
 		return false, fmt.Errorf("forget deleted media user expiry: %w", err)

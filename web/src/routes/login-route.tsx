@@ -15,6 +15,7 @@ import {
   useSession,
   useSignInProviders,
 } from "../features/auth/hooks/auth-queries.js";
+import { chosenMediaServer } from "./media-sign-in-path.js";
 import { safeDestination } from "./safe-destination.js";
 import { useRedirectOnce } from "./use-redirect-once.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -49,6 +50,7 @@ export default function LoginRoute(): ReactNode {
       <OidcFailure search={location.search} />
       <SignInMethods
         returnTo={destination}
+        preferredServer={chosenMediaServer(location.search)}
         pending={isPending}
         serverError={serverError}
         onChoose={() => {
@@ -69,6 +71,8 @@ export default function LoginRoute(): ReactNode {
 
 type SignInMethodsProps = Readonly<{
   returnTo: string;
+  // The media server a link to this page names. An unknown one is ignored.
+  preferredServer: string | null;
   pending: boolean;
   serverError: unknown;
   onChoose: () => void;
@@ -80,19 +84,24 @@ type SignInMethodsProps = Readonly<{
 // exist in several places, so one form for all would guess.
 function SignInMethods({
   returnTo,
+  preferredServer,
   pending,
   serverError,
   onChoose,
   onSubmit,
 }: SignInMethodsProps): ReactNode {
   const providers = useSignInProviders().data?.providers ?? [];
-  const [chosen, setChosen] = useState<MediaServerProvider | "local" | null>(
-    null,
-  );
   const servers = providers.filter((p) => p.id === "media_server");
+  const [picked, setPicked] = useState<
+    MediaServerProvider | "local" | null | undefined
+  >(undefined);
+  const chosen =
+    picked === undefined
+      ? (servers.find((p) => p.media_server_id === preferredServer) ?? null)
+      : picked;
   function choose(next: MediaServerProvider | "local" | null): void {
     onChoose();
-    setChosen(next);
+    setPicked(next);
   }
   if (servers.length > 0 && chosen === null) {
     return (

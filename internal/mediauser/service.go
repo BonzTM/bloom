@@ -39,7 +39,9 @@ type Dependencies struct {
 	Resets ResetStore
 	// Locks serializes every change to one user across replicas.
 	Locks UserLocks
-	Clock core.Clock
+	// Accounts protects the Bloom accounts that media users sign in to.
+	Accounts core.MediaUserAccountGuard
+	Clock    core.Clock
 }
 
 // ExpiryStore is the access-expiry persistence this package needs.
@@ -75,7 +77,7 @@ type People struct {
 // NewService validates dependencies.
 func NewService(deps Dependencies) (*Service, error) {
 	if deps.Servers == nil || deps.Links == nil || deps.Expiries == nil ||
-		deps.Resets == nil || deps.Locks == nil || deps.Clock == nil {
+		deps.Resets == nil || deps.Locks == nil || deps.Accounts == nil || deps.Clock == nil {
 		return nil, errors.New("media user service: all dependencies are required")
 	}
 	return &Service{deps: deps}, nil

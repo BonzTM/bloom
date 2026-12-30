@@ -58,6 +58,7 @@ type authorityQueries interface {
 	clearRemovedLinks(ctx context.Context, link core.AccountMediaUser) error
 	deleteMediaUserLink(ctx context.Context, serverID, mediaUserID string) error
 	deleteMediaSessions(ctx context.Context, accountID, serverID string) error
+	deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error
 	setAccountOrigin(ctx context.Context, account core.Account) error
 	blockMatch(ctx context.Context, accountID, serverID string) error
 	blockOtherMatches(ctx context.Context, link core.AccountMediaUser) error
@@ -105,6 +106,7 @@ type AuthorityStore interface {
 	core.MediaUserAccountStore
 	core.AccountMediaLinkManager
 	core.MediaSessionLinks
+	core.MediaUserAccountGuard
 	// DeleteMediaServer deletes a server unless that would leave nobody able to
 	// sign in and administer roles.
 	DeleteMediaServer(ctx context.Context, id string) error

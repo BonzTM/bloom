@@ -251,9 +251,32 @@ playback notifications of the media user with its name. It is on for servers tha
 were registered before this setting existed and off for new ones. Turning it on
 needs `stats.read.all`. Turning it off hides that data at once and keeps the links,
 so that turning it on again restores them. It never lets anyone sign in, and it
-never applies to an account that a media-server sign-in created, or that an operator
-without `stats.read.all` created. After a link was removed or a proven password
-replaced it, that account is not matched on that server again.
+never applies to:
+
+- an account that a media-server sign-in created;
+- an account that an operator without `stats.read.all` created;
+- an account linked by an invite, because the person who redeems an invite chooses
+  the media username. The invite's own link keeps serving statistics;
+- an account whose link on that server was removed, or replaced by someone who
+  proved the media password.
+
+Accounts that single sign-on creates can be matched while the setting is on, because
+the identity provider controls their names. Turn the setting off when people choose
+their own username at the identity provider.
+
+A media user that can sign in to Bloom is as sensitive as the linked account.
+Someone with `users.manage` can create a password reset link for it, disable it,
+delete it, or set an end date only when they hold every permission of that account.
+Bloom also refuses to take away the last way in to the last account that can
+administer roles. While a server's sign-in is on, a reset link for any of its users
+needs `stats.read.all`, because a new password opens that person's statistics. The
+rule is checked again when the link is used. A password reset, a disable, a deletion,
+and an end date that Bloom applies end the person's sessions from media-server
+sign-in at once. A change made on the media server itself takes effect within the
+5 minutes above, except a password change there, which ends no Bloom session.
+
+When a server's sign-in is on and has a role for new accounts, the page after an
+invite signup links to Bloom's sign-in.
 
 ### Running against PostgreSQL
 

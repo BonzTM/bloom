@@ -312,6 +312,13 @@ func (a postgresAuthorityQueries) deleteMediaSessions(ctx context.Context, accou
 	})
 }
 
+func (a postgresAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {
+	return a.q.DeleteMediaUserSessions(ctx, postgres.DeleteMediaUserSessionsParams{
+		MediaServerID: nullableText(serverID), CompactID: nullableText(core.CompactMediaID(mediaUserID)),
+		HyphenatedID: nullableText(core.HyphenatedMediaID(mediaUserID)),
+	})
+}
+
 func (a postgresAuthorityQueries) setAccountOrigin(ctx context.Context, account core.Account) error {
 	return a.q.SetAccountOrigin(ctx, postgres.SetAccountOriginParams{
 		ID: account.ID, CreatedByMediaSignIn: account.CreatedByMediaSignIn, NeverMatchUsername: account.NeverMatchUsername,

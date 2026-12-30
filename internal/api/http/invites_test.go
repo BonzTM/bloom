@@ -222,7 +222,7 @@ func (f *fakeInviteService) Accept(ctx context.Context, accountID, _, username, 
 	f.accepted++
 	f.accountID = accountID
 	_, f.deadline = ctx.Deadline()
-	return inviteapp.Accepted{InviteID: f.invite.ID, MediaServerName: "Home", Username: username}, f.err
+	return inviteapp.Accepted{InviteID: f.invite.ID, MediaServerID: f.invite.MediaServerID, MediaServerName: "Home", Username: username}, f.err
 }
 
 func (f *fakeInviteService) ListServers(context.Context, string, int) ([]core.InviteServer, error) {
@@ -755,6 +755,46 @@ func acceptInviteRequestForTest(t *testing.T, h authHarness) *httptest.ResponseR
 	t.Helper()
 	return h.requestWithContentType(t, http.MethodPost, "/api/v1/invite/"+testInviteCode+"/accept",
 		`{"username":"new-user","password":"Th1s-is-a-unique-password!"}`, nil, "application/json")
+}
+
+type fakeSignInSettings struct {
+	core.MediaSignInSettings
+	settings core.MediaServerSignIn
+	err      error
+}
+
+func (f fakeSignInSettings) GetMediaServerSignIn(context.Context, string) (core.MediaServerSignIn, error) {
+	return f.settings, f.err
+}
+
+func TestAcceptedInviteOffersBloomSignInOnlyWhenItWorks(t *testing.T) {
+	open := core.MediaServerSignIn{Enabled: true, DefaultRoleID: "00000000-0000-4000-8000-000000000002"}
+	for name, test := range map[string]struct {
+		settings fakeSignInSettings
+		signedIn bool
+		want     bool
+	}{
+		"allowed":           {settings: fakeSignInSettings{settings: open}, want: true},
+		"sign-in off":       {settings: fakeSignInSettings{settings: core.MediaServerSignIn{DefaultRoleID: open.DefaultRoleID}}},
+		"no new accounts":   {settings: fakeSignInSettings{settings: core.MediaServerSignIn{Enabled: true}}},
+		"settings fail":     {settings: fakeSignInSettings{settings: open, err: errors.New("database down")}},
+		"already has Bloom": {settings: fakeSignInSettings{settings: open}, signedIn: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAuthHarness(t, nil)
+			h.server.mediaSignIn = test.settings
+			var cookie *http.Cookie
+			if test.signedIn {
+				cookie = sessionCookie(t, h.login(t, "alice", "secret-password"))
+			}
+			recorder := h.requestWithContentType(t, http.MethodPost, "/api/v1/invite/"+testInviteCode+"/accept",
+				`{"username":"new-user","password":"Th1s-is-a-unique-password!"}`, cookie, "application/json")
+			offered := strings.Contains(recorder.Body.String(), `"sign_in_media_server_id":"33333333-3333-4333-8333-333333333333"`)
+			if recorder.Code != http.StatusCreated || offered != test.want {
+				t.Fatalf("accept = %d %s", recorder.Code, recorder.Body)
+			}
+		})
+	}
 }
 
 func TestInviteOpenAPIContractWithValidFixtures(t *testing.T) {

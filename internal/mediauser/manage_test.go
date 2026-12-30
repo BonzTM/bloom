@@ -68,7 +68,7 @@ func TestUpdateAndDeleteChangeAUser(t *testing.T) {
 		Libraries: &core.MediaUserLibraryAccess{IDs: []string{movies}},
 		Limits:    core.MediaUserLimits{MaxActiveSessions: new(1)},
 	}
-	if err := service.Update(t.Context(), sam, change); err != nil {
+	if err := service.Update(t.Context(), accountID, sam, change); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	got := servers.users[samID]
@@ -76,7 +76,7 @@ func TestUpdateAndDeleteChangeAUser(t *testing.T) {
 		got.MaxActiveSessions != 1 || !got.AllowDownloads {
 		t.Fatalf("user = %+v", got)
 	}
-	if err := service.Delete(t.Context(), sam); err != nil {
+	if err := service.Delete(t.Context(), accountID, sam); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if _, exists := servers.users[samID]; exists {
@@ -88,19 +88,19 @@ func TestAdministratorsAreNeverChanged(t *testing.T) {
 	servers := newFakeServers()
 	service := newTestService(t, servers)
 	for name, run := range map[string]func() error{
-		"disable": func() error { return service.Update(t.Context(), root, disable) },
+		"disable": func() error { return service.Update(t.Context(), accountID, root, disable) },
 		"enable": func() error {
-			return service.Update(t.Context(), root, core.MediaUserPolicyChange{Disabled: new(false)})
+			return service.Update(t.Context(), accountID, root, core.MediaUserPolicyChange{Disabled: new(false)})
 		},
 		"libraries": func() error {
-			return service.Update(t.Context(), root, core.MediaUserPolicyChange{Libraries: &core.MediaUserLibraryAccess{}})
+			return service.Update(t.Context(), accountID, root, core.MediaUserPolicyChange{Libraries: &core.MediaUserLibraryAccess{}})
 		},
 		"limits": func() error {
-			return service.Update(t.Context(), root, core.MediaUserPolicyChange{
+			return service.Update(t.Context(), accountID, root, core.MediaUserPolicyChange{
 				Limits: core.MediaUserLimits{AllowDownloads: new(false)},
 			})
 		},
-		"delete": func() error { return service.Delete(t.Context(), root) },
+		"delete": func() error { return service.Delete(t.Context(), accountID, root) },
 	} {
 		if err := run(); !errors.Is(err, core.ErrMediaUserAdministrator) {
 			t.Errorf("%s error = %v, want administrator refusal", name, err)
@@ -134,7 +134,7 @@ func TestChangesAreRefusedBeforeAnyWrite(t *testing.T) {
 	} {
 		servers := newFakeServers()
 		servers.err = testCase.serverErr
-		err := newTestService(t, servers).Update(t.Context(), testCase.ref, testCase.change)
+		err := newTestService(t, servers).Update(t.Context(), accountID, testCase.ref, testCase.change)
 		if !errors.Is(err, testCase.want) {
 			t.Errorf("%s error = %v, want %v", name, err, testCase.want)
 		}
@@ -150,10 +150,10 @@ func TestPromotionDuringAChangeIsReported(t *testing.T) {
 	servers := newFakeServers()
 	servers.writeErr = core.ErrMediaUserAdministrator
 	service := newTestService(t, servers)
-	if err := service.Update(t.Context(), sam, disable); !errors.Is(err, core.ErrMediaUserAdministrator) {
+	if err := service.Update(t.Context(), accountID, sam, disable); !errors.Is(err, core.ErrMediaUserAdministrator) {
 		t.Fatalf("Update = %v", err)
 	}
-	if err := service.Delete(t.Context(), sam); !errors.Is(err, core.ErrMediaUserAdministrator) {
+	if err := service.Delete(t.Context(), accountID, sam); !errors.Is(err, core.ErrMediaUserAdministrator) {
 		t.Fatalf("Delete = %v", err)
 	}
 }

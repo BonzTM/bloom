@@ -46,7 +46,8 @@ func (s *Server) handleUpdatePerson(w http.ResponseWriter, r *http.Request) {
 		s.auditPerson(r, "media_user.update", ref, telemetry.AuditFailure, "invalid_input")
 		return
 	}
-	err := s.people.Update(r.Context(), ref, change)
+	account, _ := accountFrom(r.Context())
+	err := s.people.Update(r.Context(), account.ID, ref, change)
 	for _, action := range personChangeActions(change) {
 		s.auditPersonOutcome(r, action, ref, err)
 	}
@@ -84,7 +85,8 @@ func (s *Server) handleDeletePerson(w http.ResponseWriter, r *http.Request) {
 		s.auditPerson(r, "media_user.delete", ref, telemetry.AuditFailure, "invalid_input")
 		return
 	}
-	err := s.people.Delete(r.Context(), ref)
+	account, _ := accountFrom(r.Context())
+	err := s.people.Delete(r.Context(), account.ID, ref)
 	s.auditPersonOutcome(r, "media_user.delete", ref, err)
 	s.writePersonResult(w, r, err)
 }
@@ -170,7 +172,8 @@ func (s *Server) auditPersonOutcome(r *http.Request, action string, ref mediause
 		return
 	}
 	result := telemetry.AuditFailure
-	if errors.Is(err, core.ErrMediaUserAdministrator) {
+	if errors.Is(err, core.ErrMediaUserAdministrator) || errors.Is(err, core.ErrForbidden) ||
+		errors.Is(err, core.ErrPermissionNotHeld) || errors.Is(err, core.ErrLastRoleAdministrator) {
 		result = telemetry.AuditDenied
 	}
 	s.auditPerson(r, action, ref, result, personFailureReason(err))
@@ -202,6 +205,12 @@ func personFailureReason(err error) string {
 	switch {
 	case errors.Is(err, core.ErrMediaUserAdministrator):
 		return "administrator"
+	case errors.Is(err, core.ErrPermissionNotHeld):
+		return "permission_not_held"
+	case errors.Is(err, core.ErrLastRoleAdministrator):
+		return "last_role_administrator"
+	case errors.Is(err, core.ErrForbidden):
+		return "forbidden"
 	case errors.Is(err, core.ErrPasswordResetUnavailable):
 		return "unavailable"
 	case errors.Is(err, core.ErrMediaUserRemovalUnconfirmed):

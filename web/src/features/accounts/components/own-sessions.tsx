@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import { useAccountChange, useOwnSessions } from "../hooks/accounts-queries.js";
@@ -50,10 +51,7 @@ export function OwnSessions({
                   : null}
                 {session.started_at === undefined ? null : (
                   <>
-                    signed in{" "}
-                    <time dateTime={session.started_at}>
-                      {new Date(session.started_at).toLocaleString()}
-                    </time>
+                    signed in <When at={session.started_at} />
                   </>
                 )}
               </span>

@@ -92,6 +92,7 @@ export function useRegisterMediaServer(accountId: string) {
   );
   return {
     register,
+    reset: mutation.reset,
     isPending: mutation.isPending,
     error: mutation.error,
     submittedAt: mutation.submittedAt,

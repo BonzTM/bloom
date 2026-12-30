@@ -80,9 +80,9 @@ type peopleManager interface {
 	ListServers(ctx context.Context, afterNameKey string, pageSize int) ([]mediauser.Server, error)
 	Libraries(ctx context.Context, serverID string) ([]core.Library, error)
 	List(ctx context.Context, serverID string) (mediauser.People, error)
-	Update(ctx context.Context, ref mediauser.Ref, change core.MediaUserPolicyChange) error
-	Delete(ctx context.Context, ref mediauser.Ref) error
-	SetExpiry(ctx context.Context, ref mediauser.Ref, expiresAt time.Time, action core.MediaUserExpiryAction) error
+	Update(ctx context.Context, actorID string, ref mediauser.Ref, change core.MediaUserPolicyChange) error
+	Delete(ctx context.Context, actorID string, ref mediauser.Ref) error
+	SetExpiry(ctx context.Context, actorID string, ref mediauser.Ref, expiresAt time.Time, action core.MediaUserExpiryAction) error
 	ClearExpiry(ctx context.Context, ref mediauser.Ref) error
 	CreatePasswordReset(ctx context.Context, ref mediauser.Ref, createdBy string) (mediauser.CreatedReset, error)
 	PreviewPasswordReset(ctx context.Context, code string) (mediauser.ResetPreview, error)

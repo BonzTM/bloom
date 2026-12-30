@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -7,6 +6,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { CreatePanel } from "../../../components/create-flow.js";
 import { ConfirmPanel } from "../../../components/confirm-panel.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
@@ -16,50 +16,69 @@ import {
   type Role,
 } from "../api/roles-schemas.js";
 import {
-  useDeleteRole,
   usePermissionCatalog,
-  useSaveRole,
+  type useDeleteRole,
+  type useSaveRole,
 } from "../hooks/roles-queries.js";
 
-export type RoleTask =
-  | Readonly<{ kind: "create" }>
-  | Readonly<{ kind: "edit" | "delete"; role: Role }>;
+export type RoleTask = Readonly<{ kind: "edit" | "delete"; role: Role }>;
 
 type RoleTaskPanelProps = Readonly<{
-  task: RoleTask | null;
+  // The role to change; without one the panel creates a role.
+  task: RoleTask | undefined;
   // What the signed-in person may do, and so may give to a role.
   granted: readonly string[];
+  save: ReturnType<typeof useSaveRole>;
+  remove: ReturnType<typeof useDeleteRole>;
   onDone: (message: string) => void;
+  onCancel: () => void;
 }>;
 
 // The one change in progress above the table: create, edit, or delete.
 export function RoleTaskPanel({
   task,
   granted,
+  save,
+  remove,
   onDone,
+  onCancel,
 }: RoleTaskPanelProps): ReactNode {
-  if (task === null) {
-    return null;
+  if (task?.kind === "delete") {
+    return (
+      <DeleteRole
+        role={task.role}
+        remove={remove}
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    );
   }
-  if (task.kind === "delete") {
-    return <DeleteRole key={task.role.id} role={task.role} onDone={onDone} />;
-  }
-  const role = task.kind === "edit" ? task.role : undefined;
+  const title = task === undefined ? "Create a role" : `Edit ${task.role.name}`;
   return (
-    <RoleForm
-      key={role?.id ?? "new"}
-      role={role}
-      granted={granted}
-      onDone={onDone}
-    />
+    <CreatePanel heading={title}>
+      <RoleForm
+        title={title}
+        role={task?.role}
+        granted={granted}
+        save={save}
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    </CreatePanel>
   );
 }
 
 function DeleteRole({
   role,
+  remove,
   onDone,
-}: Readonly<{ role: Role; onDone: (message: string) => void }>): ReactNode {
-  const remove = useDeleteRole();
+  onCancel,
+}: Readonly<{
+  role: Role;
+  remove: ReturnType<typeof useDeleteRole>;
+  onDone: (message: string) => void;
+  onCancel: () => void;
+}>): ReactNode {
   return (
     <ConfirmPanel
       title={`Delete ${role.name}?`}
@@ -76,9 +95,7 @@ function DeleteRole({
           },
         });
       }}
-      onCancel={() => {
-        onDone("");
-      }}
+      onCancel={onCancel}
     >
       Everyone who holds this role loses its permissions at once. This cannot be
       undone.
@@ -87,23 +104,24 @@ function DeleteRole({
 }
 
 function RoleForm({
+  title,
   role,
   granted,
+  save,
   onDone,
+  onCancel,
 }: Readonly<{
+  title: string;
+  save: ReturnType<typeof useSaveRole>;
   role: Role | undefined;
   granted: readonly string[];
   onDone: (message: string) => void;
+  onCancel: () => void;
 }>): ReactNode {
   const id = useId();
   const catalog = usePermissionCatalog();
-  const save = useSaveRole(role?.id);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const nameRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    nameRef.current?.focus();
-  }, []);
-  const title = role === undefined ? "Create a role" : `Edit ${role.name}`;
   const summary = describeAuthorityError(
     save.error,
     "The role could not be saved. Please try again.",
@@ -133,22 +151,24 @@ function RoleForm({
       return;
     }
     setErrors({});
-    save.mutate(parsed.data, {
-      onSuccess: (saved) => {
-        onDone(`${saved.name} saved.`);
+    save.mutate(
+      { id: role?.id, input: parsed.data },
+      {
+        onSuccess: (saved) => {
+          onDone(`${saved.name} saved.`);
+        },
       },
-    });
+    );
   }
 
   return (
     <form
-      className="panel task-form"
-      aria-labelledby={`${id}-title`}
+      className="task-form"
+      aria-label={title}
       aria-busy={save.isPending}
       noValidate
       onSubmit={handleSubmit}
     >
-      <h2 id={`${id}-title`}>{title}</h2>
       {summary === undefined ? null : <p role="alert">{summary}</p>}
       <div>
         <label htmlFor={`${id}-name`}>Name</label>
@@ -202,13 +222,7 @@ function RoleForm({
         >
           {save.isPending ? "Saving…" : "Save role"}
         </button>
-        <button
-          type="button"
-          className="btn-ghost"
-          onClick={() => {
-            onDone("");
-          }}
-        >
+        <button type="button" className="btn-ghost" onClick={onCancel}>
           Cancel
         </button>
       </span>

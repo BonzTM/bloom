@@ -36,16 +36,21 @@ ALTER TABLE sessions ADD COLUMN account_id TEXT;
 ALTER TABLE sessions ADD COLUMN media_server_id TEXT;
 ALTER TABLE sessions ADD COLUMN media_user_id TEXT;
 ALTER TABLE accounts ADD COLUMN never_match_username BOOLEAN NOT NULL DEFAULT FALSE;
+-- Whoever redeems an invite picks the media username, so it proves nothing.
+UPDATE accounts SET never_match_username = TRUE
+WHERE id IN (SELECT account_id FROM account_media_users WHERE source = 'invite');
 CREATE TABLE account_media_match_blocks (
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     media_server_id TEXT NOT NULL REFERENCES media_servers(id) ON DELETE CASCADE,
     PRIMARY KEY (account_id, media_server_id)
 );
 CREATE INDEX sessions_account_id_idx ON sessions (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX sessions_media_user_idx ON sessions (media_server_id, media_user_id) WHERE media_user_id IS NOT NULL;
 -- +goose StatementEnd
 
 -- +goose Down
 -- +goose StatementBegin
+DROP INDEX sessions_media_user_idx;
 DROP INDEX sessions_account_id_idx;
 DROP TABLE account_media_match_blocks;
 ALTER TABLE accounts DROP COLUMN never_match_username;

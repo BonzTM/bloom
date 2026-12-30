@@ -122,6 +122,16 @@ WHERE account_id = sqlc.arg(account_id);
 DELETE FROM sessions
 WHERE account_id = sqlc.arg(account_id) AND media_server_id = sqlc.arg(media_server_id);
 
+-- name: DeleteMediaUserSessions :exec
+-- An identifier may be stored with or without hyphens.
+DELETE FROM sessions
+WHERE media_server_id = sqlc.arg(media_server_id)
+  AND media_user_id IN (sqlc.arg(compact_id), sqlc.arg(hyphenated_id));
+
+-- name: ForbidUsernameMatch :exec
+UPDATE accounts SET never_match_username = sqlc.arg(never_match_username)
+WHERE id = sqlc.arg(id);
+
 -- name: SetAccountOrigin :exec
 UPDATE accounts
 SET created_by_media_sign_in = sqlc.arg(created_by_media_sign_in),

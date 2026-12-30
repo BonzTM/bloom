@@ -56,6 +56,16 @@ export function mediaSignInProviders(
     }));
 }
 
+// The server through which a new media user can sign in to Bloom, if any.
+export function mediaSignInForNewUsers(
+  serverId: string,
+): { sign_in_media_server_id: string } | undefined {
+  const stored = settings.get(serverId);
+  return stored?.enabled === true && stored.default_role_id !== ""
+    ? { sign_in_media_server_id: serverId }
+    : undefined;
+}
+
 function currentSettings(
   context: SignInMockContext,
   serverId: string,

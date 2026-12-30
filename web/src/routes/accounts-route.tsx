@@ -1,4 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import { useSearchParams } from "react-router-dom";
 import {
   accountSearchSchema,
@@ -7,7 +14,11 @@ import {
 import { AccountsTable } from "../features/accounts/components/accounts-table.js";
 import { CreateAccountForm } from "../features/accounts/components/create-account-form.js";
 import { hasPermission, permissions } from "../features/auth/permissions.js";
-import { useAccounts } from "../features/accounts/hooks/accounts-queries.js";
+import type { AdminAccount } from "../features/accounts/api/accounts-schemas.js";
+import {
+  useAccountChange,
+  useAccounts,
+} from "../features/accounts/hooks/accounts-queries.js";
 import {
   useSession,
   useSessionRecheck,
@@ -49,8 +60,8 @@ function AccountsPage({
   viewerId,
   canGrant,
 }: Readonly<{ viewerId: string; canGrant: boolean }>): ReactNode {
-  const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<string | undefined>(undefined);
+  const create = useAccountChange<AdminAccount>();
+  const flow = useCreateFlow(create);
   const [params, setParams] = useSearchParams();
   const search = readSearch(params.get("q"));
   const accounts = useAccounts(viewerId, search);
@@ -61,36 +72,25 @@ function AccountsPage({
   }
   return (
     <>
-      <div className="page-head">
-        <h1>Accounts</h1>
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            setCreating(true);
-          }}
-        >
-          Create account
-        </button>
-      </div>
-      <p className="page-intro">
-        Who has a Bloom account, which roles they hold, how they sign in, and
-        which media-server users they are linked to. Passwords and identity
-        provider details are never shown.
-      </p>
-      {creating ? (
-        <CreateAccountForm
-          viewerId={viewerId}
-          canGrant={canGrant}
-          onDone={(username) => {
-            setCreating(false);
-            setCreated(username);
-          }}
-        />
-      ) : null}
-      <p role="status">
-        {created === undefined || creating ? "" : `${created} can sign in now.`}
-      </p>
+      <PageHead
+        title="Accounts"
+        intro="Everyone who can sign in to Bloom, with their roles and media users."
+        action={<CreateButton flow={flow}>Create account</CreateButton>}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel key={flow.draft.key} heading="Create an account">
+          <CreateAccountForm
+            viewerId={viewerId}
+            canGrant={canGrant}
+            create={create}
+            onCreated={(username) => {
+              flow.finish(`${username} can sign in now.`);
+            }}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
       <SearchForm
         search={search}
         onSearch={(next) => {
