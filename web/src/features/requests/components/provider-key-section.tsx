@@ -144,12 +144,18 @@ function ConnectionRow({
     open: boolean;
     onOpen: (provider: MetadataKeyProvider | undefined) => void;
   }>): ReactNode {
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<"no" | "watched" | "elsewhere">("no");
+  // Whether this form is the open one when a slow request ends. If another
+  // form was opened meanwhile, the answer must not close it or take its focus.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const changeRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLParagraphElement>(null);
   const configured = presence.data?.configured === true;
   useEffect(() => {
-    if (saved) {
+    if (saved === "watched") {
       noteRef.current?.focus();
     }
   }, [saved]);
@@ -166,7 +172,7 @@ function ConnectionRow({
           type="button"
           aria-expanded={open}
           onClick={() => {
-            setSaved(false);
+            setSaved("no");
             set.reset();
             onOpen(open ? undefined : copy.provider);
           }}
@@ -188,8 +194,10 @@ function ConnectionRow({
                 { api_key: apiKey },
                 {
                   onSuccess: () => {
-                    onOpen(undefined);
-                    setSaved(true);
+                    setSaved(openRef.current ? "watched" : "elsewhere");
+                    if (openRef.current) {
+                      onOpen(undefined);
+                    }
                   },
                 },
               );
@@ -209,8 +217,10 @@ function ConnectionRow({
               onConfirm={() => {
                 remove.mutate(undefined, {
                   onSuccess: () => {
-                    onOpen(undefined);
-                    changeRef.current?.focus();
+                    if (openRef.current) {
+                      onOpen(undefined);
+                      changeRef.current?.focus();
+                    }
                   },
                 });
               }}
@@ -220,7 +230,7 @@ function ConnectionRow({
       ) : null}
       <ActionFailed summary={describeKeyError(remove.error, copy.provider)} />
       <p ref={noteRef} role="status" tabIndex={-1} className="create-note">
-        {saved ? `The ${copy.name} was saved.` : ""}
+        {saved === "no" ? "" : `The ${copy.name} was saved.`}
       </p>
     </li>
   );

@@ -14,6 +14,7 @@ import {
   signInMockSession,
 } from "../mocks/handlers.js";
 import { renderApp, type AppRender } from "../test/render-app.js";
+import { createGate } from "../test/gate.js";
 import { openArea } from "../test/navigation.js";
 import { server } from "../test/server.js";
 
@@ -210,6 +211,36 @@ it("stores an OMDb key for outside ratings and forgets it on the client", async 
   expect(screen.queryByLabelText(/OMDb API key/)).toBeNull();
   expect(cachedText(queryClient)).not.toContain("a1b2c3d4");
   expect(screen.getByText("No token stored")).toBeVisible();
+});
+
+it("leaves another form alone when a slow save ends", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(
+    http.put("*/api/v1/metadata/providers/tmdb/key", async () => {
+      await answer.wait;
+      return HttpResponse.json({ configured: true });
+    }),
+  );
+  await openSettings();
+  await user.click(
+    await screen.findByRole("button", { name: "Add the TMDB token" }),
+  );
+  await user.type(
+    screen.getByLabelText("API Read Access Token"),
+    "a-long-enough-token",
+  );
+  await user.click(screen.getByRole("button", { name: "Store token" }));
+  await user.click(screen.getByRole("button", { name: "Add the OMDb key" }));
+  const field = screen.getByLabelText("OMDb API key");
+  await user.type(field, "a1b2");
+
+  answer.open();
+
+  expect(await screen.findByText("The TMDB token was saved.")).toBeVisible();
+  expect(field).toBeInTheDocument();
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("a1b2");
 });
 
 it("refuses an OMDb key with the wrong shape before sending it", async () => {
