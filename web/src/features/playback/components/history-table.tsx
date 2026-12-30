@@ -1,18 +1,7 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
-import { itemPath } from "../../catalog/components/catalog-format.js";
-import type { HistoryWatch } from "../api/playback-schemas.js";
 import type { usePlaybackHistory } from "../hooks/playback-queries.js";
-import { activityHref } from "./activity-filter-url.js";
-import { ReasonLinks, WhereLinks } from "./activity-table.js";
-import {
-  formatActiveTime,
-  itemTitle,
-  playMethodLabel,
-  streamSummary,
-  watchPath,
-} from "./watch-format.js";
+import { WatchTable } from "./watch-table.js";
 
 type HistoryQuery = ReturnType<typeof usePlaybackHistory>;
 
@@ -49,7 +38,12 @@ export function HistoryTable({
       {items.length === 0 ? (
         <p>No finished watches have been recorded yet.</p>
       ) : (
-        <Table watches={items} />
+        <WatchTable
+          label="Finished watches table"
+          caption="Finished watches, newest first"
+          watches={items}
+          filter={{}}
+        />
       )}
       <Pager
         hasMore={query.hasNextPage}
@@ -58,81 +52,6 @@ export function HistoryTable({
         onMore={query.fetchNextPage}
       />
     </>
-  );
-}
-
-function Table({
-  watches,
-}: Readonly<{ watches: readonly HistoryWatch[] }>): ReactNode {
-  return (
-    <div
-      className="table-scroll"
-      role="region"
-      aria-label="Finished watches table"
-      tabIndex={0}
-    >
-      <table className="playback-table">
-        <caption>Finished watches, newest first</caption>
-        <thead>
-          <tr>
-            <th scope="col">User</th>
-            <th scope="col">Item</th>
-            <th scope="col">Where</th>
-            <th scope="col">Server</th>
-            <th scope="col">Started</th>
-            <th scope="col">Watched</th>
-            <th scope="col">Method</th>
-            <th scope="col">Stream</th>
-            <th scope="col">Details</th>
-          </tr>
-        </thead>
-        <tbody>
-          {watches.map((watch) => (
-            <tr key={watch.id}>
-              <th scope="row">
-                <Link
-                  to={activityHref({
-                    mediaServerId: watch.media_server_id,
-                    mediaUserId: watch.media_user_id,
-                  })}
-                >
-                  {watch.username || watch.media_user_id}
-                </Link>
-              </th>
-              <td>
-                <Link to={itemPath(watch.media_server_id, watch.item_id)}>
-                  {itemTitle(watch)}
-                </Link>
-              </td>
-              <td>
-                <WhereLinks watch={watch} filter={{}} />
-              </td>
-              <td>{watch.media_server_name}</td>
-              <td>
-                <time dateTime={watch.started_at}>
-                  {watch.started_at.slice(0, 16).replace("T", " ")}
-                </time>
-              </td>
-              <td>{formatActiveTime(watch.active_seconds)}</td>
-              <td>
-                {playMethodLabel(watch.play_method)}
-                <ReasonLinks watch={watch} filter={{}} />
-              </td>
-              <td>{streamSummary(watch.stream)}</td>
-              <td>
-                <Link to={watchPath(watch.id)}>
-                  Details
-                  <span className="visually-hidden">
-                    {" "}
-                    of {itemTitle(watch)}
-                  </span>
-                </Link>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 

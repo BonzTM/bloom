@@ -24,7 +24,7 @@ it("lists every watch with each person linked to their own history", async () =>
     "/admin/activity?server=3d7f1a2b-0000-4000-8000-000000000001&user=u-alice",
   );
   expect(
-    within(table).getAllByRole("link", { name: /^Details of / })[0],
+    within(table).getAllByRole("link", { name: "Fringe S01E01 · Pilot" })[0],
   ).toHaveAttribute(
     "href",
     expect.stringMatching(/^\/admin\/playback\/watches\//),
@@ -106,11 +106,11 @@ it("finds every watch transcoded for one reason", async () => {
   const user = userEvent.setup();
   const { table } = await openActivity();
   await user.click(
-    within(table).getByRole("link", { name: "audio codec not supported" }),
+    within(table).getByRole("link", { name: "container not supported" }),
   );
   expect(
     await screen.findByRole("link", {
-      name: /Remove filter Because: audio codec not supported/,
+      name: /Remove filter Because: container not supported/,
     }),
   ).toBeVisible();
   await waitFor(() => {

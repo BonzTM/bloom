@@ -15,7 +15,7 @@ it("opens a watch from its card and shows it with artwork and facts", async () =
   expect(alice).toHaveTextContent("Direct play");
 
   await user.click(
-    within(alice).getByRole("link", { name: /^Details of Fringe S01E01/ }),
+    within(alice).getByRole("link", { name: "Fringe S01E01 · Pilot" }),
   );
 
   expect(

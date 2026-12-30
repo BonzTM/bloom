@@ -4189,3 +4189,97 @@ form.library-search[role="search"]:not(.global-search) {
 .page-head + .page-intro {
   margin-top: var(--space-2);
 }
+
+.when {
+  white-space: nowrap;
+}
+
+/* Two lines a row at most: a cell cuts what does not fit and the watch's own
+   page has it in full. */
+.watch-table {
+  min-width: 58rem;
+  table-layout: fixed;
+}
+
+.watch-table .cell-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.watch-table .cell-line-second {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.watch-table .cell-line-second a {
+  color: inherit;
+}
+
+.watch-table th:not(:first-child, .watch-table-title),
+.watch-table td:not(:first-child, .watch-table-title) {
+  padding-inline: var(--space-3);
+}
+
+.watch-table th[scope="row"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.watch-table .watch-table-title {
+  width: 24%;
+}
+
+.watch-table .watch-table-delivery {
+  width: 17%;
+}
+
+.watch-table .watch-table-person,
+.watch-table .watch-table-short {
+  width: 11%;
+}
+
+/* A long reason gives way to the count of further ones. */
+.cell-reason {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.cell-reason > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.watch-table .watch-table-select {
+  padding-inline-end: 0;
+  width: 2.75rem;
+}
+
+.watch-table-short {
+  white-space: nowrap;
+}
+
+.watch-table-title a {
+  display: block;
+  text-decoration: none;
+}
+
+.watch-table-title a:hover .cell-line:first-child {
+  text-decoration: underline;
+}
+
+/* As many cards as fit, sharing the whole row. */
+.session-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+}
+
+.session-card-more[open] {
+  border-top: 1px solid var(--divider);
+  padding-top: var(--space-2);
+}
+
+.session-card-more .stream-controls {
+  margin-top: var(--space-3);
+}
