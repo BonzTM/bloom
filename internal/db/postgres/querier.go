@@ -335,6 +335,8 @@ type Querier interface {
 	// A running sum over the starts and ends of playing intervals. An end counts the
 	// level before it, so a stream that crosses into a slot is part of its peak.
 	// lead_start reaches back for watches that began before the window.
+	// Slot -1 gathers what happened before the window; net is how many more streams
+	// started than ended, so the reader can carry a stream through quiet slots.
 	StatsConcurrencySlots(ctx context.Context, arg StatsConcurrencySlotsParams) ([]StatsConcurrencySlotsRow, error)
 	StatsDevices(ctx context.Context, arg StatsDevicesParams) ([]StatsDevicesRow, error)
 	StatsEarliestUserWatch(ctx context.Context, arg StatsEarliestUserWatchParams) (time.Time, error)

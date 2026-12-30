@@ -14,9 +14,12 @@ import (
 // may still have been playing when it opened.
 const statsConcurrencyLead = 48 * time.Hour
 
+// statsConcurrencySlot is one slot in which streams started or ended. The
+// first may stand for everything before the window and is dated long before it.
 type statsConcurrencySlot struct {
 	at   time.Time
 	peak int64
+	net  int64
 }
 
 func slotTime(slot, seconds int64) time.Time { return time.Unix(slot*seconds, 0).UTC() }
@@ -33,16 +36,25 @@ func (s *statsStore) readConcurrency(
 	return err
 }
 
+// concurrencyBuckets takes slots in time order. A stream that neither starts nor
+// ends in a bucket still plays through it, so each bucket opens at the level the
+// one before it closed with.
 func concurrencyBuckets(window core.StatsWindow, slots []statsConcurrencySlot) []core.StatsConcurrencyBucket {
-	peaks := make(map[string]int64)
-	for _, slot := range slots {
-		date := window.BucketDate(slot.at).Format(time.DateOnly)
-		peaks[date] = max(peaks[date], slot.peak)
-	}
 	dates := bucketDates(window)
 	buckets := make([]core.StatsConcurrencyBucket, 0, len(dates))
+	level := int64(0)
+	for len(slots) > 0 && slots[0].at.Before(window.Start.Add(-time.Hour)) {
+		level += slots[0].net
+		slots = slots[1:]
+	}
 	for _, date := range dates {
-		buckets = append(buckets, core.StatsConcurrencyBucket{Date: date, Peak: peaks[date]})
+		peak := level
+		for len(slots) > 0 && window.BucketDate(slots[0].at).Format(time.DateOnly) <= date {
+			peak = max(peak, slots[0].peak)
+			level += slots[0].net
+			slots = slots[1:]
+		}
+		buckets = append(buckets, core.StatsConcurrencyBucket{Date: date, Peak: peak})
 	}
 	return buckets
 }

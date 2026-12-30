@@ -33,6 +33,8 @@ LIMIT sqlc.arg(row_limit);
 -- A running sum over the starts and ends of playing intervals. An end counts the
 -- level before it, so a stream that crosses into a slot is part of its peak.
 -- lead_start reaches back for watches that began before the window.
+-- Slot -1 gathers what happened before the window; net is how many more streams
+-- started than ended, so the reader can carry a stream through quiet slots.
 WITH measured AS (
     SELECT s.started_at AS began, COALESCE(s.ended_at, w.last_seen_at) AS finished
     FROM watches w
@@ -65,11 +67,12 @@ WITH measured AS (
            SUM(c.delta) OVER (ORDER BY c.moment, c.delta ROWS UNBOUNDED PRECEDING) AS level
     FROM changes c
 )
-SELECT CAST(strftime('%s', moment) AS INTEGER) / CAST(sqlc.arg(slot_seconds) AS INTEGER) AS slot,
-       CAST(MAX(CASE WHEN delta < 0 THEN level + 1 ELSE level END) AS BIGINT) AS peak
+SELECT CAST(CASE WHEN moment < CAST(sqlc.arg(window_start) AS TEXT) THEN -1
+            ELSE CAST(strftime('%s', moment) AS INTEGER) / CAST(sqlc.arg(slot_seconds) AS INTEGER) END AS BIGINT) AS slot,
+       CAST(MAX(CASE WHEN delta < 0 THEN level + 1 ELSE level END) AS BIGINT) AS peak,
+       CAST(SUM(delta) AS BIGINT) AS net
 FROM levels
-WHERE moment >= CAST(sqlc.arg(window_start) AS TEXT)
-  AND moment < CAST(sqlc.arg(window_end) AS TEXT)
+WHERE moment < CAST(sqlc.arg(window_end) AS TEXT)
 GROUP BY slot
 ORDER BY slot
 LIMIT sqlc.arg(row_limit);

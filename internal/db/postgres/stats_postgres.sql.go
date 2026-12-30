@@ -43,11 +43,12 @@ WITH measured AS (
            SUM(c.delta) OVER (ORDER BY c.moment, c.delta ROWS UNBOUNDED PRECEDING) AS level
     FROM changes c
 )
-SELECT CAST(FLOOR(EXTRACT(EPOCH FROM moment) / CAST($7 AS BIGINT)) AS BIGINT) AS slot,
-       CAST(MAX(CASE WHEN delta < 0 THEN level + 1 ELSE level END) AS BIGINT) AS peak
+SELECT CAST(CASE WHEN moment < CAST($7 AS TIMESTAMPTZ) THEN -1
+            ELSE CAST(FLOOR(EXTRACT(EPOCH FROM moment) / CAST($8 AS BIGINT)) AS BIGINT) END AS BIGINT) AS slot,
+       CAST(MAX(CASE WHEN delta < 0 THEN level + 1 ELSE level END) AS BIGINT) AS peak,
+       CAST(SUM(delta) AS BIGINT) AS net
 FROM levels
-WHERE moment >= CAST($8 AS TIMESTAMPTZ)
-  AND moment < CAST($2 AS TIMESTAMPTZ)
+WHERE moment < CAST($2 AS TIMESTAMPTZ)
 GROUP BY slot
 ORDER BY slot
 LIMIT $9
@@ -60,19 +61,22 @@ type StatsConcurrencySlotsParams struct {
 	LibraryFilter     string
 	UserServerFilter  string
 	MediaUserFilter   string
-	SlotSeconds       int64
 	WindowStart       time.Time
+	SlotSeconds       int64
 	RowLimit          int32
 }
 
 type StatsConcurrencySlotsRow struct {
 	Slot int64
 	Peak int64
+	Net  int64
 }
 
 // A running sum over the starts and ends of playing intervals. An end counts the
 // level before it, so a stream that crosses into a slot is part of its peak.
 // lead_start reaches back for watches that began before the window.
+// Slot -1 gathers what happened before the window; net is how many more streams
+// started than ended, so the reader can carry a stream through quiet slots.
 func (q *Queries) StatsConcurrencySlots(ctx context.Context, arg StatsConcurrencySlotsParams) ([]StatsConcurrencySlotsRow, error) {
 	rows, err := q.db.QueryContext(ctx, statsConcurrencySlots,
 		arg.LeadStart,
@@ -81,8 +85,8 @@ func (q *Queries) StatsConcurrencySlots(ctx context.Context, arg StatsConcurrenc
 		arg.LibraryFilter,
 		arg.UserServerFilter,
 		arg.MediaUserFilter,
-		arg.SlotSeconds,
 		arg.WindowStart,
+		arg.SlotSeconds,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -92,7 +96,7 @@ func (q *Queries) StatsConcurrencySlots(ctx context.Context, arg StatsConcurrenc
 	items := []StatsConcurrencySlotsRow{}
 	for rows.Next() {
 		var i StatsConcurrencySlotsRow
-		if err := rows.Scan(&i.Slot, &i.Peak); err != nil {
+		if err := rows.Scan(&i.Slot, &i.Peak, &i.Net); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

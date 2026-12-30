@@ -92,7 +92,7 @@ func (s *sqliteStatsBackend) concurrencySlots(
 	}
 	result := make([]statsConcurrencySlot, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, statsConcurrencySlot{at: slotTime(row.Slot, slot), peak: row.Peak})
+		result = append(result, statsConcurrencySlot{at: slotTime(row.Slot, slot), peak: row.Peak, net: row.Net})
 	}
 	return result, nil
 }
