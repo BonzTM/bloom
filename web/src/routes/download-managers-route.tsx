@@ -1,11 +1,16 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { AsyncStatus } from "../components/async-status.js";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
-import type { RegisteredDownloadManager } from "../features/requests/api/download-manager-schemas.js";
 import { DownloadManagersTable } from "../features/requests/components/download-managers-table.js";
 import { SignInNotConfirmed } from "../features/requests/components/list-states.js";
 import { RegisterDownloadManagerForm } from "../features/requests/components/register-download-manager-form.js";
@@ -36,6 +41,7 @@ function DownloadManagersPage({
   const managers = useDownloadManagers(accountId);
   const register = useRegisterDownloadManager(accountId);
   const remove = useRemoveDownloadManager(accountId);
+  const flow = useCreateFlow(register.reset);
   const denial =
     accessDenial(managers.error) ??
     accessDenial(register.error) ??
@@ -47,18 +53,41 @@ function DownloadManagersPage({
   if (denial === "forbidden") {
     return <AccessDeniedRoute />;
   }
+  const isEmpty = managers.data?.pages[0]?.items.length === 0;
+  const button = <CreateButton flow={flow}>Add download manager</CreateButton>;
   return (
     <>
-      <h1>Download managers</h1>
-      <p className="page-intro">
-        Approved requests are sent to a Radarr or Sonarr instance registered
-        here, chosen by the request profile. Registration checks the address and
-        API key against the instance before anything is saved.{" "}
-        <Link to="/admin/request-profiles">Manage request profiles.</Link>
-      </p>
-      <RegisterSection register={register} />
-      <section aria-labelledby="registered-managers-heading" className="card">
-        <h2 id="registered-managers-heading">Registered instances</h2>
+      <PageHead
+        title="Download managers"
+        intro={
+          <>
+            Radarr and Sonarr instances that approved requests are sent to,
+            chosen by the{" "}
+            <Link to="/admin/request-profiles">request profile</Link>.
+          </>
+        }
+        action={isEmpty ? undefined : button}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel key={flow.draft.key} heading="Register an instance">
+          <RegisterDownloadManagerForm
+            pending={register.isPending}
+            serverError={register.error}
+            onSubmit={(input) => {
+              register.register(input, {
+                onSuccess: ({ manager, info }) => {
+                  flow.finish(
+                    `Registered ${manager.name}: ${info.name} version ${info.version}.`,
+                  );
+                },
+              });
+            }}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
+      <section aria-label="Registered instances" className="card">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed
             noun="download managers"
@@ -67,6 +96,7 @@ function DownloadManagersPage({
         ) : (
           <DownloadManagersTable
             query={managers}
+            emptyAction={button}
             removing={remove.isPending ? remove.variables : undefined}
             removeError={remove.error}
             onRemove={(id) => {
@@ -76,41 +106,5 @@ function DownloadManagersPage({
         )}
       </section>
     </>
-  );
-}
-
-function RegisterSection({
-  register,
-}: Readonly<{
-  register: ReturnType<typeof useRegisterDownloadManager>;
-}>): ReactNode {
-  const [registered, setRegistered] =
-    useState<RegisteredDownloadManager | null>(null);
-  // Remounting the form after a success clears the API key from the screen.
-  const [formKey, setFormKey] = useState(0);
-  return (
-    <section aria-labelledby="register-manager-heading" className="card panel">
-      <h2 id="register-manager-heading">Register an instance</h2>
-      <RegisterDownloadManagerForm
-        key={formKey}
-        pending={register.isPending}
-        serverError={register.error}
-        onSubmit={(input) => {
-          setRegistered(null);
-          register.register(input, {
-            onSuccess: (result) => {
-              setRegistered(result);
-              setFormKey((current) => current + 1);
-            },
-          });
-        }}
-      />
-      {registered === null ? null : (
-        <AsyncStatus>
-          Registered {registered.manager.name}: {registered.info.name} version{" "}
-          {registered.info.version}.
-        </AsyncStatus>
-      )}
-    </section>
   );
 }

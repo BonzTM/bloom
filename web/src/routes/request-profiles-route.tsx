@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   useSession,
@@ -12,12 +6,20 @@ import {
 } from "../features/auth/hooks/auth-queries.js";
 import type { RequestProfile } from "../features/requests/api/requests-schemas.js";
 import { AsyncStatus } from "../components/async-status.js";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
+import type { MetadataKeyProvider } from "../features/requests/api/requests-api.js";
 import { SignInNotConfirmed } from "../features/requests/components/list-states.js";
 import { RequestProfileForm } from "../features/requests/components/request-profile-form.js";
 import { RequestProfilesTable } from "../features/requests/components/request-profiles-table.js";
 import {
-  OmdbKeySection,
-  TmdbKeySection,
+  Connections,
+  MissingTmdbToken,
 } from "../features/requests/components/provider-key-section.js";
 import {
   useDownloadManagers,
@@ -58,7 +60,8 @@ function RequestProfilesPage({
   const setOmdbKey = useSetMetadataKey(accountId, "omdb");
   const removeOmdbKey = useRemoveMetadataKey(accountId, "omdb");
   const managers = useDownloadManagers(accountId);
-  const editing = useEditing();
+  const flow = useCreateFlow<RequestProfile>(save.reset);
+  const [connection, setConnection] = useState<MetadataKeyProvider>();
   const denial =
     accessDenial(profiles.error) ??
     accessDenial(save.error) ??
@@ -91,29 +94,52 @@ function RequestProfilesPage({
   if (denial === "forbidden") {
     return <AccessDeniedRoute />;
   }
+  const isEmpty = profiles.data?.pages[0]?.items.length === 0;
+  const button = <CreateButton flow={flow}>New profile</CreateButton>;
   return (
     <>
-      <h1>Request settings</h1>
-      <p className="page-intro">
-        Requests look titles up on The Movie Database and are fulfilled through
-        a request profile: the download manager instance, quality profile, and
-        root folder an approved request is sent to.{" "}
-        <Link to="/admin/download-managers">Manage download managers.</Link>
-      </p>
-      <TmdbKeySection presence={presence} set={setKey} remove={removeKey} />
-      <OmdbKeySection
-        presence={omdbPresence}
-        set={setOmdbKey}
-        remove={removeOmdbKey}
+      <PageHead
+        title="Request settings"
+        intro={
+          <>
+            A profile says which{" "}
+            <Link to="/admin/download-managers">download manager</Link>,
+            quality, and folder an approved request gets.
+          </>
+        }
+        action={isEmpty ? undefined : button}
       />
-      <ProfileSection
-        accountId={accountId}
-        save={save}
-        editing={editing}
-        managers={managers}
-      />
-      <section aria-labelledby="request-profiles-heading" className="card">
-        <h2 id="request-profiles-heading">Request profiles</h2>
+      {presence.data?.configured === false ? (
+        <MissingTmdbToken
+          onAdd={() => {
+            setKey.reset();
+            setConnection("tmdb");
+          }}
+        />
+      ) : null}
+      {flow.draft === undefined ? null : (
+        <CreatePanel
+          key={flow.draft.key}
+          heading={
+            flow.draft.subject === undefined
+              ? "Create a profile"
+              : `Edit ${flow.draft.subject.name}`
+          }
+        >
+          <ProfileForm
+            accountId={accountId}
+            save={save}
+            profile={flow.draft.subject}
+            managers={managers}
+            onSaved={(name) => {
+              flow.finish(`Saved ${name}.`);
+            }}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
+      <section aria-label="Request profiles" className="card">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed noun="profiles" onRetry={profiles.refetch} />
         ) : (
@@ -121,106 +147,82 @@ function RequestProfilesPage({
             query={profiles}
             removing={remove.isPending ? remove.variables : undefined}
             removeError={remove.error}
-            onEdit={editing.start}
+            emptyAction={button}
+            onEdit={flow.open}
             onRemove={(id) => {
               remove.mutate(id);
             }}
           />
         )}
       </section>
+      <Connections
+        tmdb={{ presence, set: setKey, remove: removeKey }}
+        omdb={{
+          presence: omdbPresence,
+          set: setOmdbKey,
+          remove: removeOmdbKey,
+        }}
+        open={connection}
+        onOpen={setConnection}
+      />
     </>
   );
 }
 
-type Editing = Readonly<{
-  profile: RequestProfile | undefined;
-  // Bumped whenever the form must start over: a new subject or a success.
-  formKey: number;
-  start: (profile: RequestProfile) => void;
-  stop: () => void;
-}>;
-
-// Which profile the form edits, if any. The table sits below the form, so
-// choosing "Edit" also moves focus to the form's heading.
-function useEditing(): Editing {
-  const [profile, setProfile] = useState<RequestProfile | undefined>(undefined);
-  const [formKey, setFormKey] = useState(0);
-  const start = useCallback((next: RequestProfile) => {
-    setProfile(next);
-    setFormKey((current) => current + 1);
-  }, []);
-  const stop = useCallback(() => {
-    setProfile(undefined);
-    setFormKey((current) => current + 1);
-  }, []);
-  return { profile, formKey, start, stop };
-}
-
-function ProfileSection({
+function ProfileForm({
   accountId,
   save,
-  editing,
+  profile,
   managers,
+  onSaved,
+  onCancel,
 }: Readonly<{
   accountId: string;
   save: ReturnType<typeof useSaveProfile>;
-  editing: Editing;
+  profile: RequestProfile | undefined;
   managers: ReturnType<typeof useDownloadManagers>;
+  onSaved: (name: string) => void;
+  onCancel: () => void;
 }>): ReactNode {
-  const [saved, setSaved] = useState<string | undefined>(undefined);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const subject = editing.profile;
-  useEffect(() => {
-    if (subject !== undefined) {
-      headingRef.current?.focus();
-    }
-  }, [subject]);
-  return (
-    <section aria-labelledby="profile-form-heading" className="card panel">
-      <h2 id="profile-form-heading" ref={headingRef} tabIndex={-1}>
-        {subject === undefined ? "Create a profile" : `Edit ${subject.name}`}
-      </h2>
-      {managers.status === "pending" ? (
-        <AsyncStatus>Loading download managers…</AsyncStatus>
-      ) : managers.status === "error" && managers.data === undefined ? (
-        <>
-          <AsyncStatus kind="alert">
-            The download managers could not be loaded, so no profile can be
-            filled in yet.
-          </AsyncStatus>
-          <button
-            type="button"
-            onClick={() => {
-              void managers.refetch();
-            }}
-          >
-            Retry
-          </button>
-        </>
-      ) : (
-        <RequestProfileForm
-          key={editing.formKey}
-          accountId={accountId}
-          managers={managers.data.pages.flatMap((page) => page.items)}
-          profile={subject}
-          pending={save.isPending}
-          serverError={save.error}
-          onSubmit={(input) => {
-            setSaved(undefined);
-            save.mutate(
-              { id: subject?.id, input },
-              {
-                onSuccess: (profile) => {
-                  setSaved(profile.name);
-                  editing.stop();
-                },
-              },
-            );
+  if (managers.status === "pending") {
+    return <AsyncStatus>Loading download managers…</AsyncStatus>;
+  }
+  if (managers.status === "error" && managers.data === undefined) {
+    return (
+      <>
+        <AsyncStatus kind="alert">
+          The download managers could not be loaded, so no profile can be filled
+          in yet.
+        </AsyncStatus>
+        <button
+          type="button"
+          onClick={() => {
+            void managers.refetch();
           }}
-          onCancel={subject === undefined ? undefined : editing.stop}
-        />
-      )}
-      <p role="status">{saved === undefined ? "" : `Saved ${saved}.`}</p>
-    </section>
+        >
+          Retry
+        </button>
+      </>
+    );
+  }
+  return (
+    <RequestProfileForm
+      accountId={accountId}
+      managers={managers.data.pages.flatMap((page) => page.items)}
+      profile={profile}
+      pending={save.isPending}
+      serverError={save.error}
+      onSubmit={(input) => {
+        save.mutate(
+          { id: profile?.id, input },
+          {
+            onSuccess: (saved) => {
+              onSaved(saved.name);
+            },
+          },
+        );
+      }}
+      onCancel={onCancel}
+    />
   );
 }

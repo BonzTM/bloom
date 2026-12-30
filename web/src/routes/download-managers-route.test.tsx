@@ -30,6 +30,9 @@ async function fillManager(
   name: string,
   address: string,
 ): Promise<void> {
+  await user.click(
+    screen.getByRole("button", { name: "Add download manager" }),
+  );
   const form = screen.getByRole("form", {
     name: "Register a download manager",
   });
@@ -99,7 +102,9 @@ it("registers an instance and keeps the key out of the cache", async () => {
   expect(
     await within(table).findByRole("row", { name: /^radarr-4k / }),
   ).toBeVisible();
-  expect(screen.getByLabelText("API key")).toHaveValue("");
+  // The form is gone, so the key is no longer on the page.
+  expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
+  expect(screen.getByText(/^Registered radarr-4k/)).toHaveFocus();
   expect(cachedText(queryClient)).not.toContain("manager-secret-key");
   expect(document.body.textContent).not.toContain("manager-secret-key");
 });

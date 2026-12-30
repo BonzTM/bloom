@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
 import { libraryAccessLabel } from "../../people/components/people-format.js";
 import type { Invite, InviteStatus } from "../api/invites-schemas.js";
 import type { useInvites } from "../hooks/invites-queries.js";
@@ -9,6 +10,8 @@ type InvitesQuery = ReturnType<typeof useInvites>;
 
 type InvitesTableProps = Readonly<{
   query: InvitesQuery;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   serverNames: ReadonlyMap<string, string>;
   // The id of the invite whose revocation is in flight, if any.
   revoking: string | undefined;
@@ -22,6 +25,7 @@ type InvitesTableProps = Readonly<{
 // rows, a failed later page that keeps the rows, and a failed first load.
 export function InvitesTable({
   query,
+  emptyAction,
   serverNames,
   revoking,
   revokeError,
@@ -43,7 +47,9 @@ export function InvitesTable({
       ) : null}
       <RevokeFailed error={revokeError} />
       {items.length === 0 ? (
-        <p>No invites have been created yet.</p>
+        <EmptyState action={emptyAction}>
+          No invites have been created yet.
+        </EmptyState>
       ) : (
         <Table
           invites={items}

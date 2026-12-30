@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
 import { formatCount } from "../../../components/charts/chart-data.js";
 import {
   ActionFailed,
@@ -19,6 +20,8 @@ import {
 
 type ImportsTableProps = Readonly<{
   query: ReturnType<typeof useImports>;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   serverName: (id: string) => string;
   // The id of the job whose cancellation is in flight, if any.
   cancelling: string | undefined;
@@ -28,6 +31,7 @@ type ImportsTableProps = Readonly<{
 
 export function ImportsTable({
   query,
+  emptyAction,
   serverName,
   cancelling,
   actionError,
@@ -52,7 +56,9 @@ export function ImportsTable({
       ) : null}
       <ActionFailed summary={describeImportError(actionError)} />
       {items.length === 0 ? (
-        <p>No import has been started yet.</p>
+        <EmptyState action={emptyAction}>
+          No import has been started yet.
+        </EmptyState>
       ) : (
         <div
           className="table-scroll"

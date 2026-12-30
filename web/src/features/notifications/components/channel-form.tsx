@@ -32,7 +32,7 @@ type ChannelFormProps = Readonly<{
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: ChannelRequest) => void;
-  onCancel: (() => void) | undefined;
+  onCancel: () => void;
 }>;
 
 type Refs = Readonly<Record<ChannelField, RefObject<HTMLElement | null>>>;
@@ -160,11 +160,9 @@ export function ChannelForm({
               ? "Save channel"
               : "Register channel"}
         </button>
-        {onCancel === undefined ? null : (
-          <button type="button" className="btn-ghost" onClick={onCancel}>
-            Cancel editing
-          </button>
-        )}
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          {editing ? "Cancel editing" : "Cancel"}
+        </button>
       </div>
       <p role="status">
         {pending ? "Contacting the channel to confirm it works." : ""}

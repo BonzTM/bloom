@@ -1,11 +1,12 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useState, type ReactNode } from "react";
 import { AsyncStatus } from "../components/async-status.js";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import {
   useSession,
   useSessionRecheck,
@@ -44,7 +45,7 @@ function ChannelsPage({
   const save = useSaveChannel(accountId);
   const remove = useRemoveChannel(accountId);
   const test = useTestChannel(accountId);
-  const editing = useEditing();
+  const flow = useCreateFlow<NotificationChannel>(save.reset);
   const [shown, setShown] = useState<string | undefined>(undefined);
   const denial =
     accessDenial(channels.error) ??
@@ -64,19 +65,46 @@ function ChannelsPage({
     return <AccessDeniedRoute />;
   }
   const items = channels.data?.pages.flatMap((page) => page.items) ?? [];
+  const subject = flow.draft?.subject;
+  const isEmpty = channels.data !== undefined && items.length === 0;
+  const button = <CreateButton flow={flow}>Add channel</CreateButton>;
   const shownChannel = items.find((channel) => channel.id === shown);
   return (
     <>
-      <h1>Notifications</h1>
-      <p className="page-intro">
-        A channel is a place Bloom tells about requests: a webhook, a Discord
-        server, or an email address. Each channel picks the events it wants;
-        deliveries are queued and retried, so nothing is lost when a channel is
-        briefly down.
-      </p>
-      <FormSection save={save} editing={editing} />
-      <section aria-labelledby="channels-heading" className="card">
-        <h2 id="channels-heading">Channels</h2>
+      <PageHead
+        title="Notifications"
+        intro="Places Bloom tells about requests and playback: a webhook, a Discord server, or an email address."
+        action={isEmpty ? undefined : button}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel
+          key={flow.draft.key}
+          heading={
+            subject === undefined
+              ? "Register a channel"
+              : `Edit ${subject.name}`
+          }
+        >
+          <ChannelForm
+            channel={subject}
+            pending={save.isPending}
+            serverError={save.error}
+            onSubmit={(input) => {
+              save.save(
+                { id: subject?.id, input },
+                {
+                  onSuccess: (channel) => {
+                    flow.finish(`Saved ${channel.name}.`);
+                  },
+                },
+              );
+            }}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
+      <section aria-label="Channels" className="card">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed noun="channels" onRetry={channels.refetch} />
         ) : (
@@ -88,7 +116,8 @@ function ChannelsPage({
               testing={test.isPending ? test.variables : undefined}
               actionError={remove.error ?? test.error}
               shown={shown}
-              onEdit={editing.start}
+              emptyAction={button}
+              onEdit={flow.open}
               onTest={(id) => {
                 test.mutate(id);
               }}
@@ -132,72 +161,5 @@ function TestOutcome({
     <AsyncStatus>
       Test message sent{name === undefined ? "" : ` through ${name}`}.
     </AsyncStatus>
-  );
-}
-
-type Editing = Readonly<{
-  channel: NotificationChannel | undefined;
-  formKey: number;
-  start: (channel: NotificationChannel) => void;
-  stop: () => void;
-}>;
-
-function useEditing(): Editing {
-  const [channel, setChannel] = useState<NotificationChannel | undefined>(
-    undefined,
-  );
-  const [formKey, setFormKey] = useState(0);
-  const start = useCallback((next: NotificationChannel) => {
-    setChannel(next);
-    setFormKey((current) => current + 1);
-  }, []);
-  const stop = useCallback(() => {
-    setChannel(undefined);
-    setFormKey((current) => current + 1);
-  }, []);
-  return { channel, formKey, start, stop };
-}
-
-function FormSection({
-  save,
-  editing,
-}: Readonly<{
-  save: ReturnType<typeof useSaveChannel>;
-  editing: Editing;
-}>): ReactNode {
-  const [saved, setSaved] = useState<string | undefined>(undefined);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const subject = editing.channel;
-  useEffect(() => {
-    if (subject !== undefined) {
-      headingRef.current?.focus();
-    }
-  }, [subject]);
-  return (
-    <section aria-labelledby="channel-form-heading" className="card panel">
-      <h2 id="channel-form-heading" ref={headingRef} tabIndex={-1}>
-        {subject === undefined ? "Register a channel" : `Edit ${subject.name}`}
-      </h2>
-      <ChannelForm
-        key={editing.formKey}
-        channel={subject}
-        pending={save.isPending}
-        serverError={save.error}
-        onSubmit={(input) => {
-          setSaved(undefined);
-          save.save(
-            { id: subject?.id, input },
-            {
-              onSuccess: (channel) => {
-                setSaved(channel.name);
-                editing.stop();
-              },
-            },
-          );
-        }}
-        onCancel={subject === undefined ? undefined : editing.stop}
-      />
-      <p role="status">{saved === undefined ? "" : `Saved ${saved}.`}</p>
-    </section>
   );
 }

@@ -77,7 +77,7 @@ export function useSaveChannel(accountId: string) {
       inFlight.current = false;
     },
   });
-  const { mutate } = mutation;
+  const { mutate, reset } = mutation;
   const save = useCallback(
     (next: SaveInput, callbacks: SaveCallbacks = {}) => {
       if (inFlight.current) {
@@ -98,6 +98,7 @@ export function useSaveChannel(accountId: string) {
     isPending: mutation.isPending,
     error: mutation.error,
     submittedAt: mutation.submittedAt,
+    reset,
   };
 }
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
 import type { RequestProfile } from "../api/requests-schemas.js";
 import type { useRequestProfiles } from "../hooks/requests-queries.js";
 import { ConfirmControls } from "./confirm-controls.js";
@@ -16,6 +17,8 @@ type ProfilesQuery = ReturnType<typeof useRequestProfiles>;
 
 type RequestProfilesTableProps = Readonly<{
   query: ProfilesQuery;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   // The id of the profile whose removal is in flight, if any.
   removing: string | undefined;
   removeError: unknown;
@@ -28,6 +31,7 @@ type RequestProfilesTableProps = Readonly<{
 // rows, a failed later page that keeps the rows, and a failed first load.
 export function RequestProfilesTable({
   query,
+  emptyAction,
   removing,
   removeError,
   onEdit,
@@ -52,7 +56,9 @@ export function RequestProfilesTable({
       ) : null}
       <ActionFailed summary={describeProfileError(removeError)} />
       {items.length === 0 ? (
-        <p>No request profile exists yet. Requests need at least one.</p>
+        <EmptyState action={emptyAction}>
+          No request profile exists yet. Requests need at least one.
+        </EmptyState>
       ) : (
         <Table
           profiles={items}

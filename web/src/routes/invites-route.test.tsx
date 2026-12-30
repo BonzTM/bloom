@@ -417,7 +417,9 @@ it("starts a new invite from an existing one", async () => {
   expect(screen.getByLabelText("Allow downloads")).not.toBeChecked();
   expect(screen.getByLabelText("Devices signed in at once")).toHaveValue("2");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("button", { name: "New invite" })).toHaveFocus();
+  expect(
+    screen.getByRole("button", { name: "Duplicate Old link" }),
+  ).toHaveFocus();
 });
 
 it("creates nothing while the libraries cannot be loaded", async () => {

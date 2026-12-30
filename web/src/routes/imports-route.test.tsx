@@ -67,6 +67,7 @@ it("lists jobs with their source, server, state, and counters", async () => {
 it("starts a Playback Reporting import for the chosen server", async () => {
   const user = userEvent.setup();
   const table = await openImports();
+  await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(within(form).getByRole("button", { name: "Start import" }));
@@ -80,6 +81,7 @@ it("starts a Playback Reporting import for the chosen server", async () => {
 it("asks for the server and the file before starting a Bloom export import", async () => {
   const user = userEvent.setup();
   await openImports();
+  await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.click(
     within(form).getByLabelText("A Bloom export file for that server"),
@@ -133,6 +135,7 @@ it("uploads a Bloom export as multipart and shows the new job", async () => {
   );
   try {
     const table = await openImports();
+    await user.click(screen.getByRole("button", { name: "New import" }));
     const form = screen.getByRole("form", { name: "Start an import" });
     await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
     await user.click(
@@ -168,6 +171,7 @@ it("uploads a Bloom export as multipart and shows the new job", async () => {
 it("explains a conflicting import and keeps the form", async () => {
   const user = userEvent.setup();
   await openImports();
+  await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(
@@ -218,6 +222,7 @@ it("offers the export as one download", async () => {
 it("offers a Jellystat backup as a source and asks for its file", async () => {
   const user = userEvent.setup();
   await openImports();
+  await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(
@@ -235,6 +240,7 @@ it("offers a Jellystat backup as a source and asks for its file", async () => {
 it("explains a refused archive and points to a fresh export", async () => {
   const user = userEvent.setup();
   await openImports();
+  await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(
@@ -261,6 +267,7 @@ it("explains a refused archive and points to a fresh export", async () => {
 it("gives a refused Jellystat backup its own advice", async () => {
   const user = userEvent.setup();
   await openImports();
+  await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(

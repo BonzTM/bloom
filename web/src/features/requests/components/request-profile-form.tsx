@@ -36,7 +36,7 @@ type RequestProfileFormProps = Readonly<{
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: RequestProfileInput) => void;
-  onCancel: (() => void) | undefined;
+  onCancel: () => void;
 }>;
 
 // A profile names a registered instance; its quality profile, root folder,
@@ -147,11 +147,9 @@ export function RequestProfileForm({
         <button type="submit" className="btn-primary" disabled={pending}>
           {pending ? "Saving…" : editing ? "Save profile" : "Create profile"}
         </button>
-        {onCancel === undefined ? null : (
-          <button type="button" className="btn-ghost" onClick={onCancel}>
-            Cancel editing
-          </button>
-        )}
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          {editing ? "Cancel editing" : "Cancel"}
+        </button>
       </div>
       <p role="status">{pending ? "Saving the profile." : ""}</p>
     </form>

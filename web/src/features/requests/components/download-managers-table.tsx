@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
 import type { DownloadManager } from "../api/download-manager-schemas.js";
 import type { useDownloadManagers } from "../hooks/requests-queries.js";
 import { ConfirmControls } from "./confirm-controls.js";
@@ -15,6 +16,8 @@ type ManagersQuery = ReturnType<typeof useDownloadManagers>;
 
 type DownloadManagersTableProps = Readonly<{
   query: ManagersQuery;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   // The id of the instance whose removal is in flight, if any.
   removing: string | undefined;
   removeError: unknown;
@@ -34,6 +37,7 @@ export function managerKindLabel(kind: DownloadManager["kind"]): string {
 // every other state.
 export function DownloadManagersTable({
   query,
+  emptyAction,
   removing,
   removeError,
   onRemove,
@@ -57,7 +61,9 @@ export function DownloadManagersTable({
       ) : null}
       <ActionFailed summary={describeManagerError(removeError)} />
       {items.length === 0 ? (
-        <p>No download manager is registered yet. Requests need one.</p>
+        <EmptyState action={emptyAction}>
+          No download manager is registered yet. Requests need one.
+        </EmptyState>
       ) : (
         <Table managers={items} removing={removing} onRemove={onRemove} />
       )}
