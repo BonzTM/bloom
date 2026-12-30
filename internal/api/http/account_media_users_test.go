@@ -52,7 +52,7 @@ func (f *fakeAccountMediaUsers) List(_ context.Context, _ string, includeSuppres
 }
 
 func (f *fakeAccountMediaUsers) Set(
-	_ context.Context, _, accountID, serverID, mediaUserID string,
+	_ context.Context, _ core.SessionProof, accountID, serverID, mediaUserID string,
 ) (core.AccountMediaUser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

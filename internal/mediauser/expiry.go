@@ -22,8 +22,9 @@ func (s *Service) SetExpiry(
 	if err != nil {
 		return err
 	}
-	if err = s.authorizeRemoval(ctx, actorID, ref); err != nil {
-		return err
+	err = s.deps.Accounts.AuthorizeMediaUserRemoval(ctx, actorID, ref.ServerID, ref.UserID)
+	if err != nil {
+		return fmt.Errorf("authorize media user removal: %w", err)
 	}
 	expiry, err := core.NewMediaUserExpiry(ref.ServerID, user.ID, user.Name, action, expiresAt, now)
 	if err != nil {
@@ -81,7 +82,7 @@ func (s *Service) applyExpiry(
 			return errExpiryDropped
 		}
 		if action == core.MediaUserExpiryDelete {
-			existed, err = s.deleteLocked(ctx, ref)
+			existed, err = s.deleteLocked(ctx, "", ref)
 			return err
 		}
 		existed, err = s.disableLocked(ctx, ref)
@@ -94,9 +95,12 @@ func (s *Service) applyExpiry(
 // media server may have written an older policy over the change.
 func (s *Service) disableLocked(ctx context.Context, ref Ref) (bool, error) {
 	disabled := true
-	err := s.updateLocked(ctx, ref, core.MediaUserPolicyChange{Disabled: &disabled})
+	err := s.updateLocked(ctx, "", ref, core.MediaUserPolicyChange{Disabled: &disabled})
 	if errors.Is(err, core.ErrNotFound) {
-		return false, s.confirmGone(ctx, ref)
+		if err = s.confirmGone(ctx, ref); err != nil {
+			return false, err
+		}
+		return false, s.endSignIn(ctx, ref, true)
 	}
 	if err != nil {
 		return true, err

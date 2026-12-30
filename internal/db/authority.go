@@ -24,7 +24,9 @@ type authorityQueries interface {
 	accountByUsername(ctx context.Context, username string) (core.Account, error)
 	createAccount(ctx context.Context, account core.Account) error
 	permissions(ctx context.Context, accountID string) ([]core.Permission, error)
-	countRoleAdministrators(ctx context.Context, issuer string) (int64, error)
+	countRoleAdministrators(ctx context.Context, issuer string, filter administratorFilter) (int64, error)
+	administratorServers(ctx context.Context, limit int) ([]string, error)
+	sessionExists(ctx context.Context, storedToken, accountID string) (bool, error)
 	countUsableSignIns(ctx context.Context, accountID, issuer string) (int64, error)
 
 	role(ctx context.Context, id string) (core.Role, error)
@@ -60,6 +62,12 @@ type authorityQueries interface {
 	deleteMediaUserLink(ctx context.Context, serverID, mediaUserID string) error
 	deleteMediaSessions(ctx context.Context, accountID, serverID string) error
 	deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error
+	advanceServerEpoch(ctx context.Context, serverID string) error
+	advanceMediaUserEpoch(ctx context.Context, serverID, mediaUserID string) error
+	refuseSignIn(ctx context.Context, serverID, mediaUserID string, at time.Time) error
+	confirmSignIn(ctx context.Context, serverID, mediaUserID string, at time.Time) error
+	mediaUserLocked(ctx context.Context, serverID, mediaUserID string, at time.Time) (bool, error)
+	signInLinks(ctx context.Context, serverID, afterAccountID string, limit int) ([]signInLinkState, error)
 	setAccountOrigin(ctx context.Context, account core.Account) error
 	blockMatch(ctx context.Context, accountID, serverID string) error
 	blockOtherMatches(ctx context.Context, link core.AccountMediaUser) error
@@ -71,9 +79,12 @@ type authorityWork func(q authorityQueries) error
 // authorityStore implements the account, role, and media sign-in changes once
 // for both engines.
 type authorityStore struct {
-	read authorityQueries
-	run  func(ctx context.Context, work authorityWork) error
-	oidc OIDCState
+	read  authorityQueries
+	tx    func(ctx context.Context, work authorityWork) error
+	oidc  OIDCState
+	clock core.Clock
+	// statuses asks media servers who can sign in. It is set once at startup.
+	statuses core.MediaServerStatusReader
 }
 
 // OIDCState is the part of the single sign-on configuration that rules about
@@ -108,6 +119,11 @@ type AuthorityStore interface {
 	core.AccountMediaLinkManager
 	core.MediaSessionLinks
 	core.MediaUserAccountGuard
+	core.MediaUserSignInRecorder
+	core.MediaUserStatusRecorder
+	// UseMediaUserStatuses sets the source of upstream user states. Call it before
+	// the store serves requests.
+	UseMediaUserStatuses(statuses core.MediaServerStatusReader)
 	// DeleteMediaServer deletes a server unless that would leave nobody able to
 	// sign in and administer roles.
 	DeleteMediaServer(ctx context.Context, id string) error
@@ -117,15 +133,17 @@ type AuthorityStore interface {
 }
 
 // NewAuthorityStore returns the serialized account and role store.
-func NewAuthorityStore(pool *sql.DB, driver config.Driver, oidc OIDCState) (AuthorityStore, error) {
-	if pool == nil {
+func NewAuthorityStore(
+	pool *sql.DB, driver config.Driver, oidc OIDCState, clock core.Clock,
+) (AuthorityStore, error) {
+	if pool == nil || clock == nil {
 		return nil, fmt.Errorf("authority store: %w", core.ErrInvalidArgument)
 	}
 	switch driver {
 	case config.DriverSQLite:
-		return newSQLiteAuthorityStore(pool, oidc), nil
+		return newSQLiteAuthorityStore(pool, oidc, clock), nil
 	case config.DriverPostgres:
-		return newPostgresAuthorityStore(pool, oidc), nil
+		return newPostgresAuthorityStore(pool, oidc, clock), nil
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
@@ -172,25 +190,6 @@ func loadActor(
 	return actor, actor.Require(required)
 }
 
-// keepingRoleAdministrator runs a change and rolls it back when it removes the
-// last enabled account able to sign in and administer roles.
-func (s *authorityStore) keepingRoleAdministrator(
-	ctx context.Context, q authorityQueries, change func() error,
-) error {
-	before, err := q.countRoleAdministrators(ctx, s.oidc.Issuer)
-	if err != nil {
-		return fmt.Errorf("count role administrators: %w", err)
-	}
-	if changeErr := change(); changeErr != nil {
-		return changeErr
-	}
-	after, err := q.countRoleAdministrators(ctx, s.oidc.Issuer)
-	if err != nil {
-		return fmt.Errorf("count remaining role administrators: %w", err)
-	}
-	return core.CheckRoleAdministratorsRemain(before, after)
-}
-
 func requireOneRow(rows int64, err error, operation string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", operation, err)
@@ -224,7 +223,3 @@ func rolePermissions(values []string) ([]core.Permission, error) {
 }
 
 // CountRoleAdministrators counts enabled accounts able to sign in and
-// administer roles.
-func (s *authorityStore) CountRoleAdministrators(ctx context.Context) (int64, error) {
-	return s.read.countRoleAdministrators(ctx, s.oidc.Issuer)
-}

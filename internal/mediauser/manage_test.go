@@ -44,6 +44,9 @@ func (s *fakeServers) UpdateUserPolicy(_ context.Context, _, userID string, chan
 
 func (s *fakeServers) DeleteUser(_ context.Context, _, userID string) error {
 	s.writes = append(s.writes, "delete "+userID)
+	if s.duringWrite != nil {
+		s.duringWrite()
+	}
 	if s.writeErr != nil {
 		return s.writeErr
 	}

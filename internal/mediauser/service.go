@@ -40,8 +40,15 @@ type Dependencies struct {
 	// Locks serializes every change to one user across replicas.
 	Locks UserLocks
 	// Accounts protects the Bloom accounts that media users sign in to.
-	Accounts core.MediaUserAccountGuard
+	Accounts AccountGuard
 	Clock    core.Clock
+}
+
+// AccountGuard protects accounts from changes to media users and keeps the
+// record of who can sign in.
+type AccountGuard interface {
+	core.MediaUserAccountGuard
+	core.MediaUserSignInRecorder
 }
 
 // ExpiryStore is the access-expiry persistence this package needs.

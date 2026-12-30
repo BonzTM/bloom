@@ -17,10 +17,10 @@ type postgresAuthorityQueries struct{ q *postgres.Queries }
 
 var _ authorityQueries = postgresAuthorityQueries{}
 
-func newPostgresAuthorityStore(pool *sql.DB, oidc OIDCState) *authorityStore {
+func newPostgresAuthorityStore(pool *sql.DB, oidc OIDCState, clock core.Clock) *authorityStore {
 	return &authorityStore{
 		read: postgresAuthorityQueries{q: postgres.New(pool)},
-		run: func(ctx context.Context, work authorityWork) error {
+		tx: func(ctx context.Context, work authorityWork) error {
 			return withTransaction(ctx, pool, func(tx *sql.Tx) error {
 				if err := lockPostgresAuthority(ctx, tx); err != nil {
 					return err
@@ -28,7 +28,7 @@ func newPostgresAuthorityStore(pool *sql.DB, oidc OIDCState) *authorityStore {
 				return work(postgresAuthorityQueries{q: postgres.New(tx)})
 			})
 		},
-		oidc: oidc,
+		oidc: oidc, clock: clock,
 	}
 }
 
@@ -59,8 +59,71 @@ func (a postgresAuthorityQueries) permissions(ctx context.Context, accountID str
 	return permissionsFromStrings(values)
 }
 
-func (a postgresAuthorityQueries) countRoleAdministrators(ctx context.Context, issuer string) (int64, error) {
-	return a.q.CountRoleAdministrators(ctx, postgres.CountRoleAdministratorsParams{Disabled: false, Issuer: issuer, Enabled: true})
+func (a postgresAuthorityQueries) countRoleAdministrators(
+	ctx context.Context, issuer string, filter administratorFilter,
+) (int64, error) {
+	return a.q.CountRoleAdministrators(ctx, postgres.CountRoleAdministratorsParams{
+		Disabled: false, Issuer: issuer, Enabled: true, IncludeRefused: boolInt32(filter.includeRefused),
+		ConfirmedSince: sql.NullTime{Time: core.NormalizeTime(filter.confirmedSince), Valid: true},
+	})
+}
+
+func (a postgresAuthorityQueries) administratorServers(ctx context.Context, limit int) ([]string, error) {
+	return a.q.ListAdministratorSignInServers(ctx, postgres.ListAdministratorSignInServersParams{
+		Disabled: false, Enabled: true, PageSize: int32(limit), //nolint:gosec // the callers pass small constants.
+	})
+}
+
+func (a postgresAuthorityQueries) sessionExists(ctx context.Context, storedToken, accountID string) (bool, error) {
+	return a.q.AccountSessionExists(ctx, postgres.AccountSessionExistsParams{Token: storedToken, AccountID: nullableText(accountID)})
+}
+
+func (a postgresAuthorityQueries) advanceServerEpoch(ctx context.Context, serverID string) error {
+	return a.q.AdvanceServerSignInEpoch(ctx, serverID)
+}
+
+func (a postgresAuthorityQueries) advanceMediaUserEpoch(ctx context.Context, serverID, mediaUserID string) error {
+	return a.q.AdvanceMediaUserSignInEpoch(ctx, postgres.AdvanceMediaUserSignInEpochParams{
+		MediaServerID: serverID, CompactID: core.CompactMediaID(mediaUserID), HyphenatedID: core.CanonicalMediaID(mediaUserID),
+	})
+}
+
+func (a postgresAuthorityQueries) refuseSignIn(ctx context.Context, serverID, mediaUserID string, at time.Time) error {
+	return a.q.RefuseMediaUserSignIn(ctx, postgres.RefuseMediaUserSignInParams{
+		MediaServerID: serverID, CompactID: core.CompactMediaID(mediaUserID), HyphenatedID: core.CanonicalMediaID(mediaUserID),
+		RefusedAt: sql.NullTime{Time: core.NormalizeTime(at), Valid: true},
+	})
+}
+
+func (a postgresAuthorityQueries) confirmSignIn(ctx context.Context, serverID, mediaUserID string, at time.Time) error {
+	return a.q.ConfirmMediaUserSignIn(ctx, postgres.ConfirmMediaUserSignInParams{
+		MediaServerID: serverID, CompactID: core.CompactMediaID(mediaUserID), HyphenatedID: core.CanonicalMediaID(mediaUserID),
+		ConfirmedAt: sql.NullTime{Time: core.NormalizeTime(at), Valid: true},
+	})
+}
+
+func (a postgresAuthorityQueries) mediaUserLocked(ctx context.Context, serverID, mediaUserID string, at time.Time) (bool, error) {
+	return a.q.MediaUserIsLocked(ctx, postgres.MediaUserIsLockedParams{
+		MediaServerID: serverID, MediaUserID: core.CanonicalMediaID(mediaUserID), At: core.NormalizeTime(at),
+	})
+}
+
+func (a postgresAuthorityQueries) signInLinks(
+	ctx context.Context, serverID, afterAccountID string, limit int,
+) ([]signInLinkState, error) {
+	rows, err := a.q.ListServerSignInLinks(ctx, postgres.ListServerSignInLinksParams{
+		MediaServerID: serverID, AfterAccountID: afterAccountID, PageSize: int32(limit), //nolint:gosec // the callers pass small constants.
+	})
+	if err != nil {
+		return nil, err
+	}
+	links := make([]signInLinkState, 0, len(rows))
+	for _, row := range rows {
+		link := signInLinkState{accountID: row.AccountID, mediaUserID: row.MediaUserID, refused: row.SignInRefusedAt.Valid}
+		link.confirmedAt = row.SignInConfirmedAt.Time
+		links = append(links, link)
+	}
+	return links, nil
 }
 
 func (a postgresAuthorityQueries) countUsableSignIns(ctx context.Context, accountID, issuer string) (int64, error) {
@@ -195,7 +258,7 @@ func (a postgresAuthorityQueries) signInSettings(ctx context.Context, serverID s
 	if err = rowFound(err, "find media server"); err != nil {
 		return core.MediaServerSignIn{}, err
 	}
-	settings := core.MediaServerSignIn{MediaServerID: row.ID, Name: row.Name, Enabled: row.SignInEnabled, MatchUsernames: row.MatchUsernames}
+	settings := core.MediaServerSignIn{MediaServerID: row.ID, Name: row.Name, Enabled: row.SignInEnabled, MatchUsernames: row.MatchUsernames, Epoch: row.SignInEpoch}
 	if row.DefaultRoleName.Valid {
 		settings.DefaultRoleID, settings.DefaultRole = row.SignInDefaultRoleID.String, row.DefaultRoleName.String
 	}
@@ -243,7 +306,7 @@ func (a postgresAuthorityQueries) mediaUserAccount(
 		Source: row.Source, UpdatedAt: row.UpdatedAt, SignInAuthorizedAt: row.SignInAuthorizedAt,
 		SuppressedAt: row.SuppressedAt, HolderRemovedAt: row.HolderRemovedAt,
 	})
-	link.AccountID, link.MediaServerID, link.MediaUserID = row.ID, serverID, mediaUserID
+	link.AccountID, link.MediaServerID, link.MediaUserID, link.SignInEpoch = row.ID, serverID, mediaUserID, row.SignInEpoch
 	return account, link, nil
 }
 
@@ -260,7 +323,7 @@ func (a postgresAuthorityQueries) accountMediaLink(
 		Source: row.Source, UpdatedAt: row.UpdatedAt, SignInAuthorizedAt: row.SignInAuthorizedAt,
 		SuppressedAt: row.SuppressedAt, HolderRemovedAt: row.HolderRemovedAt,
 	})
-	link.AccountID, link.MediaServerID, link.MediaUserID = accountID, serverID, row.MediaUserID
+	link.AccountID, link.MediaServerID, link.MediaUserID, link.SignInEpoch = accountID, serverID, row.MediaUserID, row.SignInEpoch
 	return link, nil
 }
 
@@ -277,7 +340,7 @@ func (a postgresAuthorityQueries) authorizeLink(ctx context.Context, link core.A
 	err := a.q.AuthorizeAccountMediaUser(ctx, postgres.AuthorizeAccountMediaUserParams{
 		AccountID: link.AccountID, MediaServerID: link.MediaServerID, MediaUserID: link.MediaUserID,
 		Username: link.Username, Source: string(link.Source), CreatedAt: now, UpdatedAt: now,
-		SignInAuthorizedAt: sql.NullTime{Time: now, Valid: true},
+		SignInAuthorizedAt: sql.NullTime{Time: now, Valid: true}, SignInConfirmedAt: sql.NullTime{Time: now, Valid: true},
 	})
 	if isPostgresUnique(err) {
 		return core.ErrAlreadyExists
@@ -319,7 +382,7 @@ func (a postgresAuthorityQueries) deleteMediaSessions(ctx context.Context, accou
 func (a postgresAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {
 	return a.q.DeleteMediaUserSessions(ctx, postgres.DeleteMediaUserSessionsParams{
 		MediaServerID: nullableText(serverID), CompactID: nullableText(core.CompactMediaID(mediaUserID)),
-		HyphenatedID: nullableText(core.HyphenatedMediaID(mediaUserID)),
+		HyphenatedID: nullableText(core.CanonicalMediaID(mediaUserID)),
 	})
 }
 

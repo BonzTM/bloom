@@ -17,7 +17,7 @@ import (
 type mediaIdentity interface {
 	Verify(ctx context.Context, mediaServerID, username, password string) (core.VerifiedMediaUser, error)
 	SignIn(ctx context.Context, user core.VerifiedMediaUser) (core.MediaUserSignInResult, error)
-	Link(ctx context.Context, accountID string, user core.VerifiedMediaUser) error
+	Link(ctx context.Context, holder core.SessionProof, user core.VerifiedMediaUser) error
 }
 
 type mediaServerSignInRequest struct {
@@ -88,6 +88,7 @@ func (s *Server) handleMediaServerLogin(w http.ResponseWriter, r *http.Request) 
 	}
 	attempt.media = core.MediaSession{
 		AccountID: result.Account.ID, MediaServerID: serverID, MediaUserID: user.User.ID,
+		Epoch: result.Epoch,
 	}
 	if s.mediaSessions != nil {
 		s.mediaSessions.Confirm(serverID, user.User.ID)
@@ -150,6 +151,9 @@ func (s *Server) writeMediaLoginFailure(w http.ResponseWriter, r *http.Request, 
 		reason = "provider_unavailable"
 	case errors.Is(err, core.ErrNotFound):
 		reason = "provider_disabled"
+	case errors.Is(err, core.ErrMediaSignInChanged):
+		reason = "overloaded"
+		w.Header().Set("Retry-After", "1")
 	default:
 		if _, code, ok := authorityErrorClass(err); ok {
 			reason = code

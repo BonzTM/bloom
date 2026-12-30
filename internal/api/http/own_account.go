@@ -145,7 +145,7 @@ func (s *Server) changePassword(
 	if err != nil {
 		return core.Account{}, err
 	}
-	return s.ownAccounts.ChangePassword(ctx, current, hash, request.UnlinkMediaServerIDs, s.clockNow())
+	return s.ownAccounts.ChangePassword(ctx, current, s.sessions.Token(ctx), hash, request.UnlinkMediaServerIDs, s.clockNow())
 }
 
 // proveCurrentPassword checks the Bloom password of the signed-in account and
@@ -177,6 +177,7 @@ func (s *Server) continueSession(w http.ResponseWriter, r *http.Request, account
 	media := core.MediaSession{
 		MediaServerID: s.sessions.GetString(ctx, core.SessionMediaServerKey),
 		MediaUserID:   s.sessions.GetString(ctx, core.SessionMediaUserKey),
+		Epoch:         s.sessions.GetInt64(ctx, core.SessionMediaEpochKey),
 	}
 	authenticated := s.sessions.GetInt64(ctx, core.SessionAuthenticatedKey)
 	if err := s.putAccountSession(r, account, media); err != nil {
@@ -211,7 +212,7 @@ func (s *Server) handleOwnSessions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleEndOtherSessions(w http.ResponseWriter, r *http.Request) {
 	account, _ := accountFrom(r.Context())
-	updated, err := s.ownAccounts.EndSessions(r.Context(), account)
+	updated, err := s.ownAccounts.EndSessions(r.Context(), s.sessionProof(r.Context(), account))
 	s.auditAuthority(r, "account.sessions_end", accountResource(account.ID), "", err)
 	if err != nil {
 		s.writeAuthorityError(w, r, err)
@@ -256,7 +257,8 @@ func (s *Server) handleLinkOwnMediaUser(w http.ResponseWriter, r *http.Request) 
 	account, _ := accountFrom(r.Context())
 	const action = "account_media_user.link"
 	resource := "account:" + account.ID + "/media_server:" + serverID
-	if !s.confirmHolder(w, r, account, request.CurrentPassword, action, resource) {
+	holder, ok := s.confirmHolder(w, r, account, request.CurrentPassword, action, resource)
+	if !ok {
 		return
 	}
 	attempt := s.mediaLoginAttempt(request.Username, clientIP(r, s.trustedProxyCIDRs))
@@ -267,43 +269,52 @@ func (s *Server) handleLinkOwnMediaUser(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.authOperationTimeout)
 	defer cancel()
-	err = s.mediaIdentity.Link(ctx, account.ID, user)
+	err = s.mediaIdentity.Link(ctx, holder, user)
 	s.auditAuthority(r, action, resource, "", err)
 	if err != nil {
-		writeError(w, r, s.logger, err)
+		s.writeMediaServerError(w, r, err)
 		return
 	}
 	s.writeOwnAccount(w, r, account.ID)
 }
 
+// sessionProof is what this request knows about its session.
+func (s *Server) sessionProof(ctx context.Context, account core.Account) core.SessionProof {
+	return core.SessionProof{
+		AccountID: account.ID, Generation: account.SessionGeneration, Token: s.sessions.Token(ctx),
+	}
+}
+
 // confirmHolder requires the Bloom password, or a recent sign-in on an account
-// that has none. It writes the refusal.
+// that has none. It returns the session that the proof holds for, and writes the
+// refusal.
 func (s *Server) confirmHolder(
 	w http.ResponseWriter, r *http.Request, account core.Account, password, action, resource string,
-) bool {
+) (core.SessionProof, bool) {
 	if account.PasswordHash == nil {
 		authenticated := time.UnixMicro(s.sessions.GetInt64(r.Context(), core.SessionAuthenticatedKey))
 		if s.clockNow().Sub(authenticated) <= recentSignIn {
-			return true
+			return s.sessionProof(r.Context(), account), true
 		}
 		s.auditAuthority(r, action, resource, "", core.ErrRecentSignInRequired)
 		writeError(w, r, s.logger, core.ErrRecentSignInRequired)
-		return false
+		return core.SessionProof{}, false
 	}
 	if password == "" || len(password) > core.MaxPasswordBytes {
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "current_password", Code: "required", Message: "your Bloom password is required"}})
-		return false
+		return core.SessionProof{}, false
 	}
 	if !s.allowPasswordCheck(w, r, account, action) {
-		return false
+		return core.SessionProof{}, false
 	}
 	defer s.releasePasswordVerification()
-	if _, err := s.proveCurrentPassword(r.Context(), account, password); err != nil {
+	current, err := s.proveCurrentPassword(r.Context(), account, password)
+	if err != nil {
 		s.auditAuthority(r, action, resource, "", err)
 		s.writeAuthorityError(w, r, err)
-		return false
+		return core.SessionProof{}, false
 	}
-	return true
+	return s.sessionProof(r.Context(), current), true
 }
 
 func (s *Server) handleUnlinkOwnMediaUser(w http.ResponseWriter, r *http.Request) {
@@ -314,7 +325,7 @@ func (s *Server) handleUnlinkOwnMediaUser(w http.ResponseWriter, r *http.Request
 	account, _ := accountFrom(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), s.authOperationTimeout)
 	defer cancel()
-	err := s.ownAccounts.UnlinkMediaUser(ctx, account.ID, serverID, s.clockNow())
+	err := s.ownAccounts.UnlinkMediaUser(ctx, s.sessionProof(ctx, account), serverID, s.clockNow())
 	s.auditAuthority(r, "account_media_user.unlink", "account:"+account.ID+"/media_server:"+serverID, "", err)
 	if err != nil {
 		writeError(w, r, s.logger, err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -22,12 +21,13 @@ const sessionIDContext = "bloom/session-id/v1\x00"
 // and session generation that the caller verified. It removes the account's
 // links on the listed servers in the same transaction.
 func (s *authorityStore) ChangePassword(
-	ctx context.Context, account core.Account, newHash string, unlinkServerIDs []string, now time.Time,
+	ctx context.Context, account core.Account, token, newHash string, unlinkServerIDs []string, now time.Time,
 ) (core.Account, error) {
 	if account.PasswordHash == nil {
 		return core.Account{}, core.ErrNoLocalPassword
 	}
-	return s.endSessions(ctx, account, func(q authorityQueries) (int64, error) {
+	proof := core.SessionProof{AccountID: account.ID, Generation: account.SessionGeneration, Token: token}
+	return s.endSessions(ctx, proof, func(q authorityQueries, _ core.Account) (int64, error) {
 		for _, serverID := range unlinkServerIDs {
 			removed, err := q.suppressLink(ctx, account.ID, serverID, now, true)
 			if err != nil {
@@ -45,18 +45,22 @@ func (s *authorityStore) ChangePassword(
 }
 
 // EndSessions ends every session of the account.
-func (s *authorityStore) EndSessions(ctx context.Context, account core.Account) (core.Account, error) {
-	return s.endSessions(ctx, account, func(q authorityQueries) (int64, error) {
+func (s *authorityStore) EndSessions(ctx context.Context, holder core.SessionProof) (core.Account, error) {
+	return s.endSessions(ctx, holder, func(q authorityQueries, account core.Account) (int64, error) {
 		return q.advanceSessionGeneration(ctx, account)
 	})
 }
 
 func (s *authorityStore) endSessions(
-	ctx context.Context, account core.Account, change func(authorityQueries) (int64, error),
+	ctx context.Context, holder core.SessionProof, change func(authorityQueries, core.Account) (int64, error),
 ) (core.Account, error) {
 	var updated core.Account
 	err := s.run(ctx, func(q authorityQueries) error {
-		rows, err := change(q)
+		account, err := proveSession(ctx, q, holder)
+		if err != nil {
+			return err
+		}
+		rows, err := change(q, account)
 		if err != nil {
 			return fmt.Errorf("change account credentials: %w", err)
 		}
@@ -103,8 +107,7 @@ func (s *accountSessionStore) ListAccountSessions(
 	if err != nil {
 		return nil, err
 	}
-	digest := sha256.Sum256([]byte(currentToken))
-	current := base64.RawURLEncoding.EncodeToString(digest[:])
+	current := storedToken(currentToken)
 	sessions := make([]core.AccountSession, 0, len(stored))
 	for _, item := range stored {
 		item.session.Current = item.token == current

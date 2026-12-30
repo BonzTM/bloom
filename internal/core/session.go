@@ -22,6 +22,8 @@ const (
 	SessionMediaServerKey = "media_server_id"
 	// SessionMediaUserKey names the media user of SessionMediaServerKey.
 	SessionMediaUserKey = "media_user_id"
+	// SessionMediaEpochKey holds the link's sign-in epoch from the sign-in.
+	SessionMediaEpochKey = "media_epoch"
 	// SessionAuthenticatedKey names the last time the person proved a credential.
 	// It does not move when only the session token is renewed.
 	SessionAuthenticatedKey = "authenticated_at"

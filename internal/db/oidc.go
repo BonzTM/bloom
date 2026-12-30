@@ -121,14 +121,14 @@ func createOIDCAccount(
 // caller keeps them mapped, so a later sign-in removes them once another
 // administrator exists.
 func lastAdministratorRoles(
-	ctx context.Context, q authorityQueries, issuer string, before int64, removed []string,
+	ctx context.Context, q authorityQueries, signIn core.OIDCSignIn, before administratorCounts, removed []string,
 ) ([]string, error) {
-	after, err := q.countRoleAdministrators(ctx, issuer)
-	if err != nil {
-		return nil, fmt.Errorf("count role administrators: %w", err)
-	}
-	if core.CheckRoleAdministratorsRemain(before, after) == nil {
+	err := checkAdministratorsRemain(ctx, q, administratorCheck{issuer: signIn.Issuer, before: before, now: signIn.Now})
+	if err == nil {
 		return nil, nil
+	}
+	if !errors.Is(err, core.ErrLastRoleAdministrator) {
+		return nil, err
 	}
 	names, err := q.roleNames(ctx, core.MaxRoles)
 	if err != nil {

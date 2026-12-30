@@ -128,7 +128,7 @@ func testMatchingOffStopsData(t *testing.T, f authorityFixture) {
 		}
 	}
 	setUsernameMatching(t, f.pool, server.ID, false)
-	if err := f.store.LinkMediaUser(t.Context(), bob.ID, verifiedUser(server.ID, "u1", "bob")); err != nil {
+	if err := f.store.LinkMediaUser(t.Context(), f.proof(t, bob), verifiedUser(server.ID, "u1", "bob")); err != nil {
 		t.Fatalf("prove link: %v", err)
 	}
 	if !f.servesData(t, bob, server.ID) || f.playbackRecipients(t, server.ID, "u1") != 1 {
@@ -144,7 +144,7 @@ func testProofReplacesMatch(t *testing.T, f authorityFixture) {
 	if !f.match(t, namesake, server.ID, "u1") {
 		t.Fatal("seed match")
 	}
-	if err := f.store.LinkMediaUser(t.Context(), holder.ID, verifiedUser(server.ID, "u1", "bob")); err != nil {
+	if err := f.store.LinkMediaUser(t.Context(), f.proof(t, holder), verifiedUser(server.ID, "u1", "bob")); err != nil {
 		t.Fatalf("prove a media user that a namesake holds: %v", err)
 	}
 	if f.servesData(t, namesake, server.ID) || !f.servesData(t, holder, server.ID) {
@@ -182,7 +182,7 @@ func testOldLinksNeverSignIn(t *testing.T, f authorityFixture) {
 	if !f.servesData(t, mia, server.ID) {
 		t.Fatal("an older administrator link stopped serving statistics")
 	}
-	if err := f.store.SetMediaLink(t.Context(), owner.ID, old); err != nil {
+	if err := f.store.SetMediaLink(t.Context(), f.proof(t, owner), old); err != nil {
 		t.Fatalf("authorize older link: %v", err)
 	}
 	if err := signIn("u1"); err != nil {
@@ -241,7 +241,7 @@ func testOIDCAdministratorCounts(t *testing.T, f authorityFixture) {
 		state db.OIDCState
 		want  int64
 	}{"configured": {db.OIDCState{Issuer: testIssuer}, 1}, "off": {db.OIDCState{}, 0}, "other issuer": {db.OIDCState{Issuer: "https://other.example.test"}, 0}} {
-		store, err := db.NewAuthorityStore(f.pool, f.driver, test.state)
+		store, err := db.NewAuthorityStore(f.pool, f.driver, test.state, testutil.NewFakeClock(authorityNow))
 		if err != nil {
 			t.Fatalf("NewAuthorityStore: %v", err)
 		}
@@ -257,7 +257,7 @@ func testOperatorLinkNeedsStats(t *testing.T, f authorityFixture) {
 	f.role(t, owner, "settings", core.PermissionAdminSettings, core.PermissionStatsReadOwn)
 	limited, spare := f.account(t, "limited", "settings"), f.account(t, "spare", "member")
 	for _, target := range []core.Account{limited, spare} {
-		err := f.store.SetMediaLink(t.Context(), limited.ID, adminLink(target, server.ID, "victim"))
+		err := f.store.SetMediaLink(t.Context(), f.proof(t, limited), adminLink(target, server.ID, "victim"))
 		wantError(t, "link a victim to "+target.Username, err, core.ErrPermissionNotHeld)
 	}
 	_, err := f.store.SetMediaServerSignIn(t.Context(), limited.ID, core.MediaServerSignInChange{
@@ -268,12 +268,12 @@ func testOperatorLinkNeedsStats(t *testing.T, f authorityFixture) {
 		t.Fatal("a refused link serves data")
 	}
 	// The permission is read in the transaction that writes, not earlier.
-	if err = f.store.SetMediaLink(t.Context(), owner.ID, adminLink(owner, server.ID, "u1")); err != nil {
+	if err = f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(owner, server.ID, "u1")); err != nil {
 		t.Fatalf("owner links own account: %v", err)
 	}
 	member := f.account(t, "member", "member")
 	wantError(t, "link without admin.settings",
-		f.store.SetMediaLink(t.Context(), member.ID, adminLink(member, server.ID, "u2")), core.ErrForbidden)
+		f.store.SetMediaLink(t.Context(), f.proof(t, member), adminLink(member, server.ID, "u2")), core.ErrForbidden)
 	wantError(t, "remove without admin.settings",
 		f.store.RemoveMediaLink(t.Context(), member.ID, owner.ID, server.ID, authorityNow), core.ErrForbidden)
 	wantError(t, "remove a stronger account's link",
@@ -312,8 +312,9 @@ func testLinkRemovalEndsSessions(t *testing.T, f authorityFixture) {
 	t.Helper()
 	owner, server := f.account(t, "owner", "owner"), f.server(t)
 	mia := f.account(t, "mia", "member")
+	operator := f.proof(t, owner)
 	link := func(user string) {
-		if err := f.store.SetMediaLink(t.Context(), owner.ID, adminLink(mia, server.ID, user)); err != nil {
+		if err := f.store.SetMediaLink(t.Context(), operator, adminLink(mia, server.ID, user)); err != nil {
 			t.Fatalf("link %s: %v", user, err)
 		}
 	}
@@ -327,18 +328,18 @@ func testLinkRemovalEndsSessions(t *testing.T, f authorityFixture) {
 	link("u1")
 	f.mediaSession(t, "first", mia, server.ID, "u1")
 	link("u1")
-	if f.sessionCount(t) != 1 || !linked("u1") {
+	if f.sessionCount(t) != 2 || !linked("u1") {
 		t.Fatal("confirming a link ended its session")
 	}
 	link("u2")
-	if f.sessionCount(t) != 0 || linked("u1") || !linked("u2") {
+	if f.sessionCount(t) != 1 || linked("u1") || !linked("u2") {
 		t.Fatal("a replaced link kept its session")
 	}
 	f.mediaSession(t, "second", mia, server.ID, "u2")
 	if err := f.store.RemoveMediaLink(t.Context(), owner.ID, mia.ID, server.ID, authorityNow); err != nil {
 		t.Fatalf("remove link: %v", err)
 	}
-	if f.sessionCount(t) != 0 || linked("u2") {
+	if f.sessionCount(t) != 1 || linked("u2") {
 		t.Fatal("a removed link kept its session")
 	}
 }
@@ -348,28 +349,28 @@ func testHolderUnlink(t *testing.T, f authorityFixture) {
 	owner, server := f.account(t, "owner", "owner"), f.server(t)
 	f.enableSignIn(t, owner, server.ID, memberRoleID)
 	only := f.signIn(t, server.ID, "u1", "mia")
-	wantError(t, "remove the only sign-in", f.store.UnlinkMediaUser(t.Context(), only.ID, server.ID, authorityNow), core.ErrLastSignInMethod)
+	wantError(t, "remove the only sign-in", f.store.UnlinkMediaUser(t.Context(), f.proof(t, only), server.ID, authorityNow), core.ErrLastSignInMethod)
 
 	proof := verifiedUser(server.ID, "u2", "owner-tv")
 	for range 2 {
-		if err := f.store.LinkMediaUser(t.Context(), owner.ID, proof); err != nil {
+		if err := f.store.LinkMediaUser(t.Context(), f.proof(t, owner), proof); err != nil {
 			t.Fatalf("link: %v", err)
 		}
-		if err := f.store.UnlinkMediaUser(t.Context(), owner.ID, server.ID, authorityNow); err != nil {
+		if err := f.store.UnlinkMediaUser(t.Context(), f.proof(t, owner), server.ID, authorityNow); err != nil {
 			t.Fatalf("unlink: %v", err)
 		}
 	}
 	if account := f.signIn(t, server.ID, "u2", "owner-tv"); account.ID == owner.ID {
 		t.Fatal("an unlinked media user still signs in to the account")
 	}
-	if err := f.store.LinkMediaUser(t.Context(), owner.ID, verifiedUser(server.ID, "u3", "den")); err != nil {
+	if err := f.store.LinkMediaUser(t.Context(), f.proof(t, owner), verifiedUser(server.ID, "u3", "den")); err != nil {
 		t.Fatalf("link before password change: %v", err)
 	}
 	account, err := f.accounts.GetAccount(t.Context(), owner.ID)
 	if err != nil {
 		t.Fatalf("load owner: %v", err)
 	}
-	if _, err = f.store.ChangePassword(t.Context(), account, "hash-new", []string{server.ID}, authorityNow); err != nil {
+	if _, err = f.store.ChangePassword(t.Context(), account, f.proof(t, account).Token, "hash-new", []string{server.ID}, authorityNow); err != nil {
 		t.Fatalf("change password and unlink: %v", err)
 	}
 	if f.servesData(t, owner, server.ID) {
@@ -387,7 +388,7 @@ func testMappingsWhileOIDCOff(t *testing.T, f authorityFixture) {
 	}
 	_, _, err = f.store.RemoveRole(t.Context(), owner.ID, result.Account.ID, mapped.ID)
 	wantError(t, "remove a mapped role while single sign-on is on", err, core.ErrRoleManagedByOIDC)
-	off, err := db.NewAuthorityStore(f.pool, f.driver, db.OIDCState{})
+	off, err := db.NewAuthorityStore(f.pool, f.driver, db.OIDCState{}, testutil.NewFakeClock(authorityNow))
 	if err != nil {
 		t.Fatalf("NewAuthorityStore: %v", err)
 	}
@@ -538,7 +539,7 @@ func testAuthorizationEqualsLastChange(t *testing.T, f authorityFixture) {
 	if err := f.admin.CreateAccountWithRole(t.Context(), mia, "owner"); err != nil {
 		t.Fatalf("create account without a password: %v", err)
 	}
-	if err := f.store.SetMediaLink(t.Context(), owner.ID, adminLink(mia, server.ID, "u1")); err != nil {
+	if err := f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(mia, server.ID, "u1")); err != nil {
 		t.Fatalf("link: %v", err)
 	}
 	execTestSQL(t, f.pool, "UPDATE account_media_users SET created_at = $1", f.links.time(authorityNow.Add(-time.Hour)))
@@ -575,13 +576,13 @@ func testAuthorizationEqualsLastChange(t *testing.T, f authorityFixture) {
 			t.Errorf("%s: playback notification = %v", name, got)
 		}
 		execTestSQL(t, f.pool, "UPDATE account_media_users SET source = 'admin'")
-		unlinkErr := f.store.UnlinkMediaUser(t.Context(), mia.ID, server.ID, authorityNow)
+		unlinkErr := f.store.UnlinkMediaUser(t.Context(), f.proof(t, mia), server.ID, authorityNow)
 		wantError(t, name+": remove the only sign-in", unlinkErr, core.ErrLastSignInMethod)
 	}
 	// A stale authorization on another server is no second way to sign in.
 	second := f.namedServer(t, "Cabin")
 	f.enableSignIn(t, owner, second.ID, memberRoleID)
-	if err = f.store.SetMediaLink(t.Context(), owner.ID, adminLink(mia, second.ID, "u9")); err != nil {
+	if err = f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(mia, second.ID, "u9")); err != nil {
 		t.Fatalf("second link: %v", err)
 	}
 	execTestSQL(t, f.pool, "UPDATE account_media_users SET created_at = $1, updated_at = $2",
@@ -589,7 +590,7 @@ func testAuthorizationEqualsLastChange(t *testing.T, f authorityFixture) {
 	execTestSQL(t, f.pool, "UPDATE account_media_users SET updated_at = $1 WHERE media_server_id = $2",
 		f.links.time(authorityNow.Add(-time.Second)), second.ID)
 	wantError(t, "remove the last current sign-in",
-		f.store.UnlinkMediaUser(t.Context(), mia.ID, server.ID, authorityNow), core.ErrLastSignInMethod)
+		f.store.UnlinkMediaUser(t.Context(), f.proof(t, mia), server.ID, authorityNow), core.ErrLastSignInMethod)
 }
 
 func testRemovedMatchStaysRemoved(t *testing.T, f authorityFixture) {
@@ -605,7 +606,7 @@ func testRemovedMatchStaysRemoved(t *testing.T, f authorityFixture) {
 	}
 	// Linking the media user elsewhere deletes bob's removed row. Deleting that
 	// account then frees the media user.
-	if err := f.store.SetMediaLink(t.Context(), owner.ID, adminLink(holder, server.ID, "u1")); err != nil {
+	if err := f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(holder, server.ID, "u1")); err != nil {
 		t.Fatalf("link the real holder: %v", err)
 	}
 	if err := f.store.DeleteAccount(t.Context(), owner.ID, holder.ID); err != nil {
@@ -627,7 +628,7 @@ func testRemovedMatchStaysRemoved(t *testing.T, f authorityFixture) {
 	if f.match(t, bob, other.ID, "u1") {
 		t.Fatal("the removal left no marker of its own")
 	}
-	if err := f.store.SetMediaLink(t.Context(), owner.ID, adminLink(bob, server.ID, "u1")); err != nil || !f.servesData(t, bob, server.ID) {
+	if err := f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(bob, server.ID, "u1")); err != nil || !f.servesData(t, bob, server.ID) {
 		t.Fatalf("an explicit link after a removal: %v", err)
 	}
 }

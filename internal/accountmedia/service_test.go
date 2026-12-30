@@ -41,8 +41,8 @@ func (s *linkStore) ListAccountMediaUsers(
 	return result, nil
 }
 
-func (s *linkStore) SetMediaLink(_ context.Context, actorID string, link core.AccountMediaUser) error {
-	s.actors = append(s.actors, actorID)
+func (s *linkStore) SetMediaLink(_ context.Context, operator core.SessionProof, link core.AccountMediaUser) error {
+	s.actors = append(s.actors, operator.AccountID)
 	if s.refusal != nil {
 		return s.refusal
 	}
@@ -99,7 +99,7 @@ func TestDeleteSuppressesAutomaticMatchUntilAdminSet(t *testing.T) {
 	if err != nil || len(links) != 0 || store.links[0].SuppressedAt == nil {
 		t.Fatalf("EnsureLinks after delete = %+v, %v; stored %+v", links, err, store.links)
 	}
-	if _, err := service.Set(t.Context(), testID(30), account.ID, serverID, "media-user"); err != nil {
+	if _, err := service.Set(t.Context(), core.SessionProof{AccountID: testID(30)}, account.ID, serverID, "media-user"); err != nil {
 		t.Fatalf("Set after delete: %v", err)
 	}
 	if store.links[0].SuppressedAt != nil {
@@ -186,11 +186,11 @@ func TestEnsureLinksPersistsMatchAndAdminSetVerifiesUser(t *testing.T) {
 	if err != nil || len(links) != 1 || links[0].Source != core.AccountMediaUserSourceMatch {
 		t.Fatalf("EnsureLinks = %+v, %v", links, err)
 	}
-	admin, err := service.Set(context.Background(), testID(30), account.ID, serverID, "media-user")
+	admin, err := service.Set(context.Background(), core.SessionProof{AccountID: testID(30)}, account.ID, serverID, "media-user")
 	if err != nil || admin.Source != core.AccountMediaUserSourceAdmin || store.links[0].Username != "alice" {
 		t.Fatalf("Set = %+v, %v", admin, err)
 	}
-	if _, err := service.Set(context.Background(), testID(30), account.ID, serverID, "missing"); !errors.Is(err, core.ErrNotFound) {
+	if _, err := service.Set(context.Background(), core.SessionProof{AccountID: testID(30)}, account.ID, serverID, "missing"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("Set missing media user = %v", err)
 	}
 }
@@ -215,7 +215,7 @@ func TestSetAndDeletePassTheStoresRefusalOn(t *testing.T) {
 	servers.servers = []core.MediaServerConnection{{Server: core.MediaServer{ID: serverID, Name: "Home", MatchUsernames: true}}}
 	servers.users[serverID] = core.MediaUser{ID: "attacker", Name: "attacker"}
 	store.refusal = core.ErrPermissionNotHeld
-	if _, err := service.Set(t.Context(), actor, accountID, serverID, "attacker"); !errors.Is(err, core.ErrPermissionNotHeld) {
+	if _, err := service.Set(t.Context(), core.SessionProof{AccountID: actor}, accountID, serverID, "attacker"); !errors.Is(err, core.ErrPermissionNotHeld) {
 		t.Fatalf("Set = %v", err)
 	}
 	if err := service.Delete(t.Context(), actor, accountID, serverID); !errors.Is(err, core.ErrPermissionNotHeld) {

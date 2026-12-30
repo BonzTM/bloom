@@ -30,12 +30,7 @@ func (s *Service) Update(ctx context.Context, actorID string, ref Ref, change co
 		return err
 	}
 	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
-		if disables(change) {
-			if err := s.authorizeRemoval(ctx, actorID, ref); err != nil {
-				return err
-			}
-		}
-		return s.updateLocked(ctx, ref, change)
+		return s.updateLocked(ctx, actorID, ref, change)
 	})
 }
 
@@ -43,25 +38,30 @@ func disables(change core.MediaUserPolicyChange) bool {
 	return change.Disabled != nil && *change.Disabled
 }
 
-// authorizeRemoval keeps an operator from locking out an account that holds
-// more than they do, or the last account that can administer roles.
-func (s *Service) authorizeRemoval(ctx context.Context, actorID string, ref Ref) error {
-	if err := s.deps.Accounts.AuthorizeMediaUserRemoval(ctx, actorID, ref.ServerID, ref.UserID); err != nil {
-		return fmt.Errorf("authorize media user removal: %w", err)
+// beginRemoval keeps an operator from locking out an account that holds more than
+// they do, and anyone, Bloom included, from removing the last way to administer
+// roles. It records the loss before the media server is asked, so no other
+// change can count on this user meanwhile. When the server then fails, the record
+// stays: it is the safe side, and the server's next answer corrects it.
+func (s *Service) beginRemoval(ctx context.Context, actorID string, ref Ref) error {
+	err := s.deps.Accounts.BeginMediaUserRemoval(ctx, actorID, ref.ServerID, ref.UserID, s.deps.Clock.Now())
+	if err != nil {
+		return fmt.Errorf("begin media user removal: %w", err)
 	}
 	return nil
 }
 
-// endSessions ends the Bloom sessions of a user whose sign-in changed on the
-// media server. A failure is reported, because repeating the change is safe.
-func (s *Service) endSessions(ctx context.Context, ref Ref) error {
-	if err := s.deps.Accounts.EndMediaUserSessions(ctx, ref.ServerID, ref.UserID); err != nil {
+// endSignIn ends the Bloom sessions of a user whose sign-in changed on the media
+// server. A failure is reported, because repeating the change is safe.
+func (s *Service) endSignIn(ctx context.Context, ref Ref, refused bool) error {
+	if err := s.deps.Accounts.EndMediaUserSignIn(ctx, ref.ServerID, ref.UserID, refused, s.deps.Clock.Now()); err != nil {
 		return fmt.Errorf("end media user sessions: %w", err)
 	}
 	return nil
 }
 
-func (s *Service) updateLocked(ctx context.Context, ref Ref, change core.MediaUserPolicyChange) error {
+// updateLocked runs under the user's lock. An empty actor is Bloom itself.
+func (s *Service) updateLocked(ctx context.Context, actorID string, ref Ref, change core.MediaUserPolicyChange) error {
 	user, err := s.changeable(ctx, ref)
 	if err != nil {
 		return err
@@ -72,14 +72,22 @@ func (s *Service) updateLocked(ctx context.Context, ref Ref, change core.MediaUs
 	if err := s.checkLibraries(ctx, ref.ServerID, change.Libraries); err != nil {
 		return err
 	}
+	if disables(change) {
+		if err := s.beginRemoval(ctx, actorID, ref); err != nil {
+			return err
+		}
+	}
 	if err := s.deps.Servers.UpdateUserPolicy(ctx, ref.ServerID, ref.UserID, change); err != nil {
 		return fmt.Errorf("update media user policy: %w", err)
 	}
 	if disables(change) {
-		return s.endSessions(ctx, ref)
+		return s.endSignIn(ctx, ref, true)
 	}
 	if change.Disabled == nil {
 		return nil
+	}
+	if err := s.deps.Accounts.AllowMediaUserSignIn(ctx, ref.ServerID, ref.UserID, s.deps.Clock.Now()); err != nil {
+		return fmt.Errorf("record enabled media user: %w", err)
 	}
 	// An operator who enables someone again has answered every expiry that is
 	// already due, even one whose worker has not recorded its result. Without
@@ -98,19 +106,19 @@ func (s *Service) Delete(ctx context.Context, actorID string, ref Ref) error {
 		return core.ErrInvalidArgument
 	}
 	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
-		if err := s.authorizeRemoval(ctx, actorID, ref); err != nil {
-			return err
-		}
-		_, err := s.deleteLocked(ctx, ref)
+		_, err := s.deleteLocked(ctx, actorID, ref)
 		return err
 	})
 }
 
 // deleteLocked reports whether the user still existed.
-func (s *Service) deleteLocked(ctx context.Context, ref Ref) (bool, error) {
+func (s *Service) deleteLocked(ctx context.Context, actorID string, ref Ref) (bool, error) {
 	existed := true
 	_, err := s.changeable(ctx, ref)
 	if err == nil {
+		if err = s.beginRemoval(ctx, actorID, ref); err != nil {
+			return true, err
+		}
 		err = s.deps.Servers.DeleteUser(ctx, ref.ServerID, ref.UserID)
 	} else {
 		existed = false
@@ -121,7 +129,7 @@ func (s *Service) deleteLocked(ctx context.Context, ref Ref) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("delete media user: %w", err)
 	}
-	if err := s.endSessions(ctx, ref); err != nil {
+	if err := s.endSignIn(ctx, ref, true); err != nil {
 		return false, err
 	}
 	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, time.Time{}); err != nil {

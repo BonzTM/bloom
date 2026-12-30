@@ -103,13 +103,19 @@ func (s *authorityStore) SignInMediaUser(
 		if !settings.Enabled {
 			return core.ErrMediaSignInDisabled
 		}
+		if settings.Epoch != user.Epoch {
+			return core.ErrMediaSignInChanged
+		}
 		account, link, err := q.mediaUserAccount(ctx, user.MediaServerID, user.User.ID)
 		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			return err
 		}
 		if err == nil && !link.YieldsToProof() {
-			result = core.MediaUserSignInResult{Account: account}
-			return core.AuthorizeLinkedMediaSignIn(account, link)
+			result = core.MediaUserSignInResult{Account: account, Epoch: link.SignInEpoch}
+			if err = core.AuthorizeLinkedMediaSignIn(account, link); err != nil {
+				return err
+			}
+			return confirmUnlessChanging(ctx, q, user.MediaServerID, user.User.ID, user.Now)
 		}
 		if err == nil {
 			if err = displaceLinks(ctx, q, provenLink("", user, core.AccountMediaUserSourceMatch)); err != nil {
@@ -186,8 +192,12 @@ func provisionMediaUser(
 	if err = q.setAccountOrigin(ctx, account); err != nil {
 		return core.MediaUserSignInResult{}, fmt.Errorf("record media sign-in account origin: %w", err)
 	}
-	if err = q.authorizeLink(ctx, provenLink(id, user, core.AccountMediaUserSourceMatch)); err != nil {
+	link := provenLink(id, user, core.AccountMediaUserSourceMatch)
+	if err = q.authorizeLink(ctx, link); err != nil {
 		return core.MediaUserSignInResult{}, fmt.Errorf("link media user to new account: %w", err)
+	}
+	if err = refuseWhileChanging(ctx, q, link); err != nil {
+		return core.MediaUserSignInResult{}, err
 	}
 	return core.MediaUserSignInResult{Account: account, Provisioned: true, Role: settings.DefaultRole}, nil
 }
@@ -230,21 +240,32 @@ func provenLink(accountID string, user core.VerifiedMediaUser, source core.Accou
 
 // LinkMediaUser links a media user to an account whose holder proved the
 // media-server password.
-func (s *authorityStore) LinkMediaUser(ctx context.Context, accountID string, user core.VerifiedMediaUser) error {
+func (s *authorityStore) LinkMediaUser(ctx context.Context, holder core.SessionProof, user core.VerifiedMediaUser) error {
+	accountID := holder.AccountID
 	if !core.ValidID(accountID) || !user.Valid() {
 		return fmt.Errorf("link media user: %w", core.ErrInvalidArgument)
 	}
 	return s.run(ctx, func(q authorityQueries) error {
+		if _, err := proveSession(ctx, q, holder); err != nil {
+			return err
+		}
+		settings, err := q.signInSettings(ctx, user.MediaServerID)
+		if err != nil {
+			return fmt.Errorf("load media-server sign-in: %w", err)
+		}
+		if settings.Epoch != user.Epoch {
+			return core.ErrMediaSignInChanged
+		}
 		own, err := optionalLink(q.accountMediaLink(ctx, accountID, user.MediaServerID))
 		if err != nil {
 			return fmt.Errorf("load account media link: %w", err)
 		}
-		holder, link, err := q.mediaUserAccount(ctx, user.MediaServerID, user.User.ID)
+		current, link, err := q.mediaUserAccount(ctx, user.MediaServerID, user.User.ID)
 		other, err := optionalLink(link, err)
 		if err != nil {
 			return fmt.Errorf("load media user holder: %w", err)
 		}
-		if holder.ID == accountID {
+		if current.ID == accountID {
 			other = nil
 		}
 		if err = core.AuthorizeMediaLink(own, other, user.User.ID); err != nil {
@@ -259,7 +280,10 @@ func (s *authorityStore) LinkMediaUser(ctx context.Context, accountID string, us
 		if own != nil && own.MediaUserID == user.User.ID {
 			source = own.Source
 		}
-		return replaceLink(ctx, q, provenLink(accountID, user, source))
+		if err = replaceLink(ctx, q, provenLink(accountID, user, source)); err != nil {
+			return err
+		}
+		return confirmUnlessChanging(ctx, q, user.MediaServerID, user.User.ID, user.Now)
 	})
 }
 

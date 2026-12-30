@@ -11,13 +11,17 @@ import (
 
 // SetMediaLink links a media user to an account for an operator and authorizes
 // it to sign in. The caller has already confirmed the media user upstream.
-func (s *authorityStore) SetMediaLink(ctx context.Context, actorID string, link core.AccountMediaUser) error {
+func (s *authorityStore) SetMediaLink(ctx context.Context, operator core.SessionProof, link core.AccountMediaUser) error {
 	link.Source = core.AccountMediaUserSourceAdmin
 	if err := core.ValidateAccountMediaUser(link); err != nil {
 		return err
 	}
 	return s.run(ctx, func(q authorityQueries) error {
-		actor, err := loadActor(ctx, q, actorID, core.PermissionAdminSettings)
+		// The media server was asked in between, which may have taken a while.
+		if _, err := proveSession(ctx, q, operator); err != nil {
+			return err
+		}
+		actor, err := loadActor(ctx, q, operator.AccountID, core.PermissionAdminSettings)
 		if err != nil {
 			return err
 		}
@@ -50,6 +54,9 @@ func replaceLink(ctx context.Context, q authorityQueries, link core.AccountMedia
 	}
 	if err = q.authorizeLink(ctx, link); err != nil {
 		return fmt.Errorf("store media link: %w", err)
+	}
+	if err = refuseWhileChanging(ctx, q, link); err != nil {
+		return err
 	}
 	if previous == nil || previous.MediaUserID == link.MediaUserID {
 		return nil
@@ -100,11 +107,17 @@ func (s *authorityStore) removeLink(
 
 // UnlinkMediaUser removes the holder's own link unless it is the only way to
 // sign in.
-func (s *authorityStore) UnlinkMediaUser(ctx context.Context, accountID, serverID string, now time.Time) error {
+func (s *authorityStore) UnlinkMediaUser(
+	ctx context.Context, holder core.SessionProof, serverID string, now time.Time,
+) error {
+	accountID := holder.AccountID
 	if !core.ValidID(accountID) || !core.ValidID(serverID) || now.IsZero() {
 		return core.ErrInvalidArgument
 	}
 	return s.run(ctx, func(q authorityQueries) error {
+		if _, err := proveSession(ctx, q, holder); err != nil {
+			return err
+		}
 		if err := s.removeLink(ctx, q, accountID, serverID, now, true); err != nil {
 			return err
 		}
@@ -129,7 +142,7 @@ func (s *authorityStore) MediaSessionLinked(ctx context.Context, session core.Me
 	if err != nil {
 		return false, err
 	}
-	return link.MediaUserID == session.MediaUserID && link.AllowsSignIn(), nil
+	return link.MediaUserID == session.MediaUserID && link.SignInEpoch == session.Epoch && link.AllowsSignIn(), nil
 }
 
 // DeleteMediaServer deletes a registration and its links.

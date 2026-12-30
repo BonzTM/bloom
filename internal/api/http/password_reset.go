@@ -42,7 +42,7 @@ func (s *Server) handleCreatePasswordReset(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	account, _ := accountFrom(r.Context())
-	created, err := s.people.CreatePasswordReset(r.Context(), ref, account.ID)
+	created, err := s.people.CreatePasswordReset(r.Context(), ref, s.sessionProof(r.Context(), account))
 	s.auditPersonOutcome(r, auditResetCreate, ref, err)
 	if err != nil {
 		s.writeMediaServerError(w, r, err)

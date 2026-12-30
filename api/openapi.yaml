@@ -5171,7 +5171,7 @@ components:
           type: string
           enum: [scheduled, applied, skipped]
           description: "`skipped` means the user had become a media-server administrator, so Bloom left them alone."
-        last_error: { type: string, x-max-bytes: 512, description: "Why the last attempt after the date failed. Another attempt follows." }
+        last_error: { type: string, x-max-bytes: 512, description: "Why the last attempt after the date failed, or why Bloom did not apply it, such as when it would lock out the last account that can manage roles. Another attempt follows." }
     PersonExpiryAction:
       type: string
       enum: [disable, delete]

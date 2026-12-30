@@ -3,6 +3,7 @@ package mediauser_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -76,8 +77,8 @@ func (l fakeLinks) ListMediaServerAccountLinks(context.Context, string) ([]core.
 
 // fakeAccounts records which checks and session ends the service asks for.
 type fakeAccounts struct {
-	calls              []string
-	refusal, endFailed error
+	calls                         []string
+	refusal, endFailed, signedOut error
 }
 
 func (a *fakeAccounts) AuthorizeMediaUserPassword(_ context.Context, actorID, _, userID string) error {
@@ -90,8 +91,20 @@ func (a *fakeAccounts) AuthorizeMediaUserRemoval(_ context.Context, actorID, _, 
 	return a.refusal
 }
 
-func (a *fakeAccounts) EndMediaUserSessions(_ context.Context, _, userID string) error {
-	a.calls = append(a.calls, "end "+userID)
+func (a *fakeAccounts) ConfirmSession(context.Context, core.SessionProof) error { return a.signedOut }
+
+func (a *fakeAccounts) BeginMediaUserRemoval(_ context.Context, actorID, _, userID string, _ time.Time) error {
+	a.calls = append(a.calls, "begin "+actorID+" "+userID)
+	return a.refusal
+}
+
+func (a *fakeAccounts) EndMediaUserSignIn(_ context.Context, _, userID string, refused bool, _ time.Time) error {
+	a.calls = append(a.calls, fmt.Sprintf("end %s refused=%t", userID, refused))
+	return a.endFailed
+}
+
+func (a *fakeAccounts) AllowMediaUserSignIn(_ context.Context, _, userID string, _ time.Time) error {
+	a.calls = append(a.calls, "allow "+userID)
 	return a.endFailed
 }
 
@@ -109,7 +122,7 @@ func newTestServiceWith(
 
 func newGuardedService(
 	t *testing.T, servers *fakeServers, expiries mediauser.ExpiryStore, resets mediauser.ResetStore, clock core.Clock,
-	accounts core.MediaUserAccountGuard,
+	accounts mediauser.AccountGuard,
 ) *mediauser.Service {
 	t.Helper()
 	service, err := mediauser.NewService(mediauser.Dependencies{

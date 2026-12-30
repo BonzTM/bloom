@@ -10,19 +10,52 @@ import (
 	"database/sql"
 )
 
+const advanceMediaUserSignInEpoch = `-- name: AdvanceMediaUserSignInEpoch :exec
+UPDATE account_media_users SET sign_in_epoch = sign_in_epoch + 1
+WHERE media_server_id = ?1
+  AND media_user_id IN (?2, ?3)
+`
+
+type AdvanceMediaUserSignInEpochParams struct {
+	MediaServerID string
+	CompactID     string
+	HyphenatedID  string
+}
+
+func (q *Queries) AdvanceMediaUserSignInEpoch(ctx context.Context, arg AdvanceMediaUserSignInEpochParams) error {
+	_, err := q.db.ExecContext(ctx, advanceMediaUserSignInEpoch, arg.MediaServerID, arg.CompactID, arg.HyphenatedID)
+	return err
+}
+
+const advanceServerSignInEpoch = `-- name: AdvanceServerSignInEpoch :exec
+UPDATE media_servers SET sign_in_epoch = sign_in_epoch + 1
+WHERE id = ?1
+`
+
+func (q *Queries) AdvanceServerSignInEpoch(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, advanceServerSignInEpoch, id)
+	return err
+}
+
 const authorizeAccountMediaUser = `-- name: AuthorizeAccountMediaUser :exec
 INSERT INTO account_media_users (
-    account_id, media_server_id, media_user_id, username, source, created_at, updated_at, sign_in_authorized_at
+    account_id, media_server_id, media_user_id, username, source, created_at, updated_at, sign_in_authorized_at,
+    sign_in_confirmed_at
 ) VALUES (
     ?1, ?2, ?3, ?4,
-    ?5, ?6, ?7, ?8
+    ?5, ?6, ?7, ?8,
+    ?9
 )
 ON CONFLICT (account_id, media_server_id) DO UPDATE SET
+    sign_in_refused_at = CASE
+        WHEN account_media_users.media_user_id = excluded.media_user_id THEN account_media_users.sign_in_refused_at
+    END,
     media_user_id = excluded.media_user_id,
     username = excluded.username,
     source = excluded.source,
     updated_at = excluded.updated_at,
     sign_in_authorized_at = excluded.sign_in_authorized_at,
+    sign_in_confirmed_at = excluded.sign_in_confirmed_at,
     suppressed_at = NULL,
     holder_removed_at = NULL
 `
@@ -36,6 +69,7 @@ type AuthorizeAccountMediaUserParams struct {
 	CreatedAt          string
 	UpdatedAt          string
 	SignInAuthorizedAt sql.NullString
+	SignInConfirmedAt  sql.NullString
 }
 
 // Writes a link whose media user may sign in as the account.
@@ -49,6 +83,7 @@ func (q *Queries) AuthorizeAccountMediaUser(ctx context.Context, arg AuthorizeAc
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.SignInAuthorizedAt,
+		arg.SignInConfirmedAt,
 	)
 	return err
 }
@@ -89,6 +124,29 @@ type BlockOtherMediaMatchesParams struct {
 // username does not restore it later.
 func (q *Queries) BlockOtherMediaMatches(ctx context.Context, arg BlockOtherMediaMatchesParams) error {
 	_, err := q.db.ExecContext(ctx, blockOtherMediaMatches, arg.MediaServerID, arg.MediaUserID, arg.AccountID)
+	return err
+}
+
+const confirmMediaUserSignIn = `-- name: ConfirmMediaUserSignIn :exec
+UPDATE account_media_users SET sign_in_refused_at = NULL, sign_in_confirmed_at = ?1
+WHERE media_server_id = ?2
+  AND media_user_id IN (?3, ?4)
+`
+
+type ConfirmMediaUserSignInParams struct {
+	ConfirmedAt   sql.NullString
+	MediaServerID string
+	CompactID     string
+	HyphenatedID  string
+}
+
+func (q *Queries) ConfirmMediaUserSignIn(ctx context.Context, arg ConfirmMediaUserSignInParams) error {
+	_, err := q.db.ExecContext(ctx, confirmMediaUserSignIn,
+		arg.ConfirmedAt,
+		arg.MediaServerID,
+		arg.CompactID,
+		arg.HyphenatedID,
+	)
 	return err
 }
 
@@ -134,7 +192,7 @@ func (q *Queries) DeleteSuppressedMediaUserLinks(ctx context.Context, arg Delete
 }
 
 const getAccountMediaUserLink = `-- name: GetAccountMediaUserLink :one
-SELECT media_user_id, source, updated_at, sign_in_authorized_at, suppressed_at, holder_removed_at
+SELECT media_user_id, source, updated_at, sign_in_authorized_at, suppressed_at, holder_removed_at, sign_in_epoch
 FROM account_media_users
 WHERE account_id = ?1 AND media_server_id = ?2
 `
@@ -151,6 +209,7 @@ type GetAccountMediaUserLinkRow struct {
 	SignInAuthorizedAt sql.NullString
 	SuppressedAt       sql.NullString
 	HolderRemovedAt    sql.NullString
+	SignInEpoch        int64
 }
 
 func (q *Queries) GetAccountMediaUserLink(ctx context.Context, arg GetAccountMediaUserLinkParams) (GetAccountMediaUserLinkRow, error) {
@@ -163,6 +222,7 @@ func (q *Queries) GetAccountMediaUserLink(ctx context.Context, arg GetAccountMed
 		&i.SignInAuthorizedAt,
 		&i.SuppressedAt,
 		&i.HolderRemovedAt,
+		&i.SignInEpoch,
 	)
 	return i, err
 }
@@ -170,7 +230,7 @@ func (q *Queries) GetAccountMediaUserLink(ctx context.Context, arg GetAccountMed
 const getMediaServerSignIn = `-- name: GetMediaServerSignIn :one
 
 SELECT ms.id, ms.name, ms.sign_in_enabled, ms.sign_in_default_role_id, ms.match_usernames,
-       r.name AS default_role_name
+       ms.sign_in_epoch, r.name AS default_role_name
 FROM media_servers AS ms
 LEFT JOIN roles AS r ON r.id = ms.sign_in_default_role_id
 WHERE ms.id = ?1
@@ -182,6 +242,7 @@ type GetMediaServerSignInRow struct {
 	SignInEnabled       int64
 	SignInDefaultRoleID sql.NullString
 	MatchUsernames      int64
+	SignInEpoch         int64
 	DefaultRoleName     sql.NullString
 }
 
@@ -195,6 +256,7 @@ func (q *Queries) GetMediaServerSignIn(ctx context.Context, id string) (GetMedia
 		&i.SignInEnabled,
 		&i.SignInDefaultRoleID,
 		&i.MatchUsernames,
+		&i.SignInEpoch,
 		&i.DefaultRoleName,
 	)
 	return i, err
@@ -202,7 +264,7 @@ func (q *Queries) GetMediaServerSignIn(ctx context.Context, id string) (GetMedia
 
 const getMediaUserAccount = `-- name: GetMediaUserAccount :one
 SELECT a.id, a.username, a.password_hash, a.disabled, a.created_at, a.session_generation, a.created_by_media_sign_in, a.never_match_username,
-       amu.source, amu.updated_at, amu.sign_in_authorized_at, amu.suppressed_at, amu.holder_removed_at
+       amu.source, amu.updated_at, amu.sign_in_authorized_at, amu.suppressed_at, amu.holder_removed_at, amu.sign_in_epoch
 FROM account_media_users AS amu
 JOIN accounts AS a ON a.id = amu.account_id
 WHERE amu.media_server_id = ?1
@@ -228,6 +290,7 @@ type GetMediaUserAccountRow struct {
 	SignInAuthorizedAt   sql.NullString
 	SuppressedAt         sql.NullString
 	HolderRemovedAt      sql.NullString
+	SignInEpoch          int64
 }
 
 func (q *Queries) GetMediaUserAccount(ctx context.Context, arg GetMediaUserAccountParams) (GetMediaUserAccountRow, error) {
@@ -247,6 +310,7 @@ func (q *Queries) GetMediaUserAccount(ctx context.Context, arg GetMediaUserAccou
 		&i.SignInAuthorizedAt,
 		&i.SuppressedAt,
 		&i.HolderRemovedAt,
+		&i.SignInEpoch,
 	)
 	return i, err
 }
@@ -290,6 +354,101 @@ func (q *Queries) ListMediaServerSignIns(ctx context.Context, arg ListMediaServe
 		return nil, err
 	}
 	return items, nil
+}
+
+const listServerSignInLinks = `-- name: ListServerSignInLinks :many
+SELECT account_id, media_user_id, sign_in_refused_at, sign_in_confirmed_at
+FROM account_media_users
+WHERE media_server_id = ?1 AND account_id > ?2
+  AND suppressed_at IS NULL AND sign_in_authorized_at = updated_at
+ORDER BY account_id
+LIMIT ?3
+`
+
+type ListServerSignInLinksParams struct {
+	MediaServerID  string
+	AfterAccountID string
+	PageSize       int64
+}
+
+type ListServerSignInLinksRow struct {
+	AccountID         string
+	MediaUserID       string
+	SignInRefusedAt   sql.NullString
+	SignInConfirmedAt sql.NullString
+}
+
+func (q *Queries) ListServerSignInLinks(ctx context.Context, arg ListServerSignInLinksParams) ([]ListServerSignInLinksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServerSignInLinks, arg.MediaServerID, arg.AfterAccountID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServerSignInLinksRow{}
+	for rows.Next() {
+		var i ListServerSignInLinksRow
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.MediaUserID,
+			&i.SignInRefusedAt,
+			&i.SignInConfirmedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mediaUserIsLocked = `-- name: MediaUserIsLocked :one
+SELECT EXISTS (
+    SELECT 1 FROM media_user_locks
+    WHERE media_server_id = ?1 AND media_user_id = ?2
+      AND expires_at > ?3
+)
+`
+
+type MediaUserIsLockedParams struct {
+	MediaServerID string
+	MediaUserID   string
+	At            string
+}
+
+// True while an operation that changes the media user is still running.
+func (q *Queries) MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, mediaUserIsLocked, arg.MediaServerID, arg.MediaUserID, arg.At)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const refuseMediaUserSignIn = `-- name: RefuseMediaUserSignIn :exec
+UPDATE account_media_users SET sign_in_refused_at = ?1
+WHERE media_server_id = ?2
+  AND media_user_id IN (?3, ?4)
+`
+
+type RefuseMediaUserSignInParams struct {
+	RefusedAt     sql.NullString
+	MediaServerID string
+	CompactID     string
+	HyphenatedID  string
+}
+
+func (q *Queries) RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error {
+	_, err := q.db.ExecContext(ctx, refuseMediaUserSignIn,
+		arg.RefusedAt,
+		arg.MediaServerID,
+		arg.CompactID,
+		arg.HyphenatedID,
+	)
+	return err
 }
 
 const setMediaServerSignIn = `-- name: SetMediaServerSignIn :execrows

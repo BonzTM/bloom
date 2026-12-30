@@ -53,6 +53,8 @@ type AccountMediaUser struct {
 	SignInAuthorizedAt *time.Time
 	// HolderRemovedAt equals SuppressedAt when the account holder removed the link.
 	HolderRemovedAt *time.Time
+	// SignInEpoch rises when the media user's sessions must end.
+	SignInEpoch int64
 	// MatchTrusted reports that the server lets equal usernames stand for the same
 	// person and that the account may be matched that way.
 	MatchTrusted bool
@@ -142,6 +144,6 @@ type AccountMediaUserMatcher interface {
 // AccountMediaLinkManager changes links for an operator. Each method authorizes
 // and writes in one transaction.
 type AccountMediaLinkManager interface {
-	SetMediaLink(ctx context.Context, actorID string, link AccountMediaUser) error
+	SetMediaLink(ctx context.Context, actor SessionProof, link AccountMediaUser) error
 	RemoveMediaLink(ctx context.Context, actorID, accountID, mediaServerID string, now time.Time) error
 }

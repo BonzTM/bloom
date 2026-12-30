@@ -286,6 +286,23 @@ and an end date that Bloom applies end the person's sessions from media-server
 sign-in at once. A change made on the media server itself takes effect within the
 5 minutes above, except a password change there, which ends no Bloom session.
 
+Only an account that can really sign in protects against a lockout. Bloom records for
+each linked media user whether the media server lets them in. It marks them as unable
+to sign in before it disables or deletes them, so two operators at once can never each
+rely on the administrator that the other is removing. The mark goes away when Bloom
+enables them, when they sign in, or when the server says that they are enabled.
+
+- When a change would leave only administrators who sign in through a media server,
+  Bloom first asks that server.
+- When the server does not answer, the last sign that they could sign in counts for
+  7 days. After that Bloom refuses the change until the server answers, or until
+  another administrator has a Bloom password or single sign-on.
+- Changes that take away no administrator never depend on a media server.
+
+An end date that would lock out the last account that can manage roles is not applied.
+It stays scheduled, the person's page says why, the audit stream records
+`last_role_administrator`, and Bloom tries again at least every hour.
+
 When a server's sign-in is on and has a role for new accounts, the page after an
 invite signup links to Bloom's sign-in.
 

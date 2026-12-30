@@ -20,15 +20,26 @@ var (
 	ErrAccountChanged = errors.New("the account changed; sign in again")
 )
 
+// SessionProof is what a request knew about its session when it was accepted. A
+// change that follows a slow step, such as a password check or a call to a media
+// server, proves it again in its own transaction: by then the owner may have
+// changed the password, ended the session, or lost the account.
+type SessionProof struct {
+	AccountID  string
+	Generation int64
+	// Token is the session's own token. It is never stored or logged.
+	Token string
+}
+
 // OwnAccountManager changes the signed-in account's credentials and ends its
 // sessions. The first two methods end every session that carries the old generation and
 // return the account with the new one.
 type OwnAccountManager interface {
-	// ChangePassword also removes the account's links on the listed servers.
-	ChangePassword(ctx context.Context, account Account, newHash string, unlinkServerIDs []string, now time.Time) (Account, error)
-	EndSessions(ctx context.Context, account Account) (Account, error)
+	// ChangePassword needs the session that asked for it, by its token. It also removes the account's links on the listed servers.
+	ChangePassword(ctx context.Context, account Account, token, newHash string, unlinkServerIDs []string, now time.Time) (Account, error)
+	EndSessions(ctx context.Context, holder SessionProof) (Account, error)
 	// UnlinkMediaUser removes the account's own link.
-	UnlinkMediaUser(ctx context.Context, accountID, mediaServerID string, now time.Time) error
+	UnlinkMediaUser(ctx context.Context, holder SessionProof, mediaServerID string, now time.Time) error
 }
 
 // AccountSession is one live browser session as its owner sees it. ID is a

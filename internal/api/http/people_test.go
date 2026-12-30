@@ -82,8 +82,8 @@ func (f *fakePeople) ClearExpiry(_ context.Context, ref mediauser.Ref) error {
 	return f.err
 }
 
-func (f *fakePeople) CreatePasswordReset(_ context.Context, ref mediauser.Ref, createdBy string) (mediauser.CreatedReset, error) {
-	f.refs, f.createdBy = append(f.refs, ref), createdBy
+func (f *fakePeople) CreatePasswordReset(_ context.Context, ref mediauser.Ref, operator core.SessionProof) (mediauser.CreatedReset, error) {
+	f.refs, f.createdBy = append(f.refs, ref), operator.AccountID
 	return mediauser.CreatedReset{Code: testInviteCode, ExpiresAt: *f.person.User.LastSeenAt}, f.err
 }
 

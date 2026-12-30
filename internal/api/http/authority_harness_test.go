@@ -38,6 +38,8 @@ type fakeMediaAuthenticator struct {
 	disabled     map[string]bool
 	statusErr    error
 	statusChecks int
+	// during runs while the password is checked.
+	during func()
 }
 
 func (f *fakeMediaAuthenticator) MediaUserStatuses(context.Context, string) (map[string]bool, error) {
@@ -51,6 +53,9 @@ func (f *fakeMediaAuthenticator) MediaUserStatuses(context.Context, string) (map
 
 func (f *fakeMediaAuthenticator) AuthenticateUser(_ context.Context, _, username, password string) (core.MediaUser, error) {
 	f.calls++
+	if f.during != nil {
+		f.during()
+	}
 	if f.err != nil {
 		return core.MediaUser{}, f.err
 	}
@@ -129,7 +134,7 @@ func (h *authorityHarness) deps() Deps {
 	h.must(err)
 	authorizer, roles, err := db.NewAuthorizationStores(h.pool, driver)
 	h.must(err)
-	authority, err := db.NewAuthorityStore(h.pool, driver, db.OIDCState{})
+	authority, err := db.NewAuthorityStore(h.pool, driver, db.OIDCState{}, h.clock)
 	h.must(err)
 	identity, err := core.NewMediaIdentityProvider(authority, authority, h.media, h.clock)
 	h.must(err)

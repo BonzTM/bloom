@@ -10,6 +10,24 @@ import (
 	"database/sql"
 )
 
+const accountSessionExists = `-- name: AccountSessionExists :one
+SELECT EXISTS (
+    SELECT 1 FROM sessions WHERE token = ?1 AND account_id = ?2
+)
+`
+
+type AccountSessionExistsParams struct {
+	Token     string
+	AccountID sql.NullString
+}
+
+func (q *Queries) AccountSessionExists(ctx context.Context, arg AccountSessionExistsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, accountSessionExists, arg.Token, arg.AccountID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const addRolePermission = `-- name: AddRolePermission :exec
 INSERT INTO role_permissions (role_id, permission)
 VALUES (?1, ?2)
@@ -99,19 +117,29 @@ WHERE rp.permission = 'admin.roles' AND a.disabled = ?1
            JOIN media_servers AS ms ON ms.id = amu.media_server_id
            WHERE amu.account_id = a.id AND ms.sign_in_enabled = ?3
              AND amu.suppressed_at IS NULL AND amu.sign_in_authorized_at = amu.updated_at
+             AND (amu.sign_in_refused_at IS NULL OR CAST(?4 AS INTEGER) = 1)
+             AND amu.sign_in_confirmed_at >= ?5
        ))
 `
 
 type CountRoleAdministratorsParams struct {
-	Disabled int64
-	Issuer   string
-	Enabled  int64
+	Disabled       int64
+	Issuer         string
+	Enabled        int64
+	IncludeRefused int64
+	ConfirmedSince sql.NullString
 }
 
 // Role and account management queries are shared by SQLite and PostgreSQL.
 // internal/db/authority.go runs them inside one serialized transaction.
 func (q *Queries) CountRoleAdministrators(ctx context.Context, arg CountRoleAdministratorsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countRoleAdministrators, arg.Disabled, arg.Issuer, arg.Enabled)
+	row := q.db.QueryRowContext(ctx, countRoleAdministrators,
+		arg.Disabled,
+		arg.Issuer,
+		arg.Enabled,
+		arg.IncludeRefused,
+		arg.ConfirmedSince,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -154,6 +182,7 @@ WHERE a.id = ?1
            JOIN media_servers AS ms ON ms.id = amu.media_server_id
            WHERE amu.account_id = a.id AND ms.sign_in_enabled = ?3
              AND amu.suppressed_at IS NULL AND amu.sign_in_authorized_at = amu.updated_at
+             AND amu.sign_in_refused_at IS NULL
        ))
 `
 
@@ -341,6 +370,50 @@ func (q *Queries) ListAccountMappedRoles(ctx context.Context, arg ListAccountMap
 			return nil, err
 		}
 		items = append(items, mapped_roles)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAdministratorSignInServers = `-- name: ListAdministratorSignInServers :many
+SELECT DISTINCT amu.media_server_id
+FROM account_media_users AS amu
+JOIN media_servers AS ms ON ms.id = amu.media_server_id
+JOIN accounts AS a ON a.id = amu.account_id
+JOIN account_roles AS ar ON ar.account_id = a.id
+JOIN role_permissions AS rp ON rp.role_id = ar.role_id
+WHERE rp.permission = 'admin.roles' AND a.disabled = ?1
+  AND ms.sign_in_enabled = ?2
+  AND amu.suppressed_at IS NULL AND amu.sign_in_authorized_at = amu.updated_at
+ORDER BY amu.media_server_id
+LIMIT ?3
+`
+
+type ListAdministratorSignInServersParams struct {
+	Disabled int64
+	Enabled  int64
+	PageSize int64
+}
+
+// The servers whose answer decides whether a role administrator can sign in.
+func (q *Queries) ListAdministratorSignInServers(ctx context.Context, arg ListAdministratorSignInServersParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAdministratorSignInServers, arg.Disabled, arg.Enabled, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var media_server_id string
+		if err := rows.Scan(&media_server_id); err != nil {
+			return nil, err
+		}
+		items = append(items, media_server_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

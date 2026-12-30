@@ -16,7 +16,7 @@ import (
 
 func peopleDependencies(
 	pool *sql.DB, cfg config.Config, mediaServers *mediaserver.Service, locks *userlock.Locker,
-	accounts core.MediaUserAccountGuard, clock core.Clock,
+	accounts mediauser.AccountGuard, clock core.Clock,
 	metrics *telemetry.PromMetrics, audit *telemetry.AuditLogger, logger *slog.Logger,
 ) (*mediauser.Service, *mediauser.Expirer, error) {
 	links, err := db.NewMediaServerAccountLinkReader(pool, cfg.Database.Driver)

@@ -12,6 +12,7 @@ import (
 )
 
 type Querier interface {
+	AccountSessionExists(ctx context.Context, arg AccountSessionExistsParams) (bool, error)
 	AcquireMediaUserLock(ctx context.Context, arg AcquireMediaUserLockParams) (int64, error)
 	AddAvailabilityNotificationRecipients(ctx context.Context, arg AddAvailabilityNotificationRecipientsParams) error
 	AddNotificationEventRecipient(ctx context.Context, arg AddNotificationEventRecipientParams) error
@@ -19,6 +20,8 @@ type Querier interface {
 	AddNotificationSubscription(ctx context.Context, arg AddNotificationSubscriptionParams) error
 	AddPlaybackNotificationRecipients(ctx context.Context, arg AddPlaybackNotificationRecipientsParams) error
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	AdvanceMediaUserSignInEpoch(ctx context.Context, arg AdvanceMediaUserSignInEpochParams) error
+	AdvanceServerSignInEpoch(ctx context.Context, id string) error
 	AdvanceSessionGeneration(ctx context.Context, arg AdvanceSessionGenerationParams) (int64, error)
 	ArchiveLibraryItem(ctx context.Context, arg ArchiveLibraryItemParams) (int64, error)
 	AssignOIDCRoleIDToAccount(ctx context.Context, arg AssignOIDCRoleIDToAccountParams) (int64, error)
@@ -63,6 +66,7 @@ type Querier interface {
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
 	CompleteMediaUserPasswordReset(ctx context.Context, arg CompleteMediaUserPasswordResetParams) error
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
+	ConfirmMediaUserSignIn(ctx context.Context, arg ConfirmMediaUserSignInParams) error
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
@@ -235,6 +239,8 @@ type Querier interface {
 	// PostgreSQL account queries whose parameter syntax is engine-specific.
 	// The accounts table is small; explicit C ordering guarantees engine parity without a collation-specific index.
 	ListAdminAccounts(ctx context.Context, arg ListAdminAccountsParams) ([]ListAdminAccountsRow, error)
+	// The servers whose answer decides whether a role administrator can sign in.
+	ListAdministratorSignInServers(ctx context.Context, arg ListAdministratorSignInServersParams) ([]string, error)
 	// Genres often sit on the series alone, so an episode's watches count toward
 	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
@@ -312,6 +318,7 @@ type Querier interface {
 	// Children sort by their number; an unnumbered one sorts last.
 	ListSeriesSeasons(ctx context.Context, arg ListSeriesSeasonsParams) ([]LibraryItem, error)
 	ListServerActivityWatches(ctx context.Context, arg ListServerActivityWatchesParams) ([]ListServerActivityWatchesRow, error)
+	ListServerSignInLinks(ctx context.Context, arg ListServerSignInLinksParams) ([]ListServerSignInLinksRow, error)
 	ListServerUserActivityWatches(ctx context.Context, arg ListServerUserActivityWatchesParams) ([]ListServerUserActivityWatchesRow, error)
 	ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalogItemsParams) ([]LibraryItem, error)
 	ListSubscribedNotificationChannels(ctx context.Context, arg ListSubscribedNotificationChannelsParams) ([]ListSubscribedNotificationChannelsRow, error)
@@ -349,6 +356,8 @@ type Querier interface {
 	LockWatchDedup(ctx context.Context, lockKey string) error
 	MarkNotificationEventFanned(ctx context.Context, arg MarkNotificationEventFannedParams) (int64, error)
 	MediaUserExpiryExists(ctx context.Context, arg MediaUserExpiryExistsParams) (bool, error)
+	// True while an operation that changes the media user is still running.
+	MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error)
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
@@ -374,6 +383,7 @@ type Querier interface {
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
+	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error
 	ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error
 	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)

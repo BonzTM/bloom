@@ -121,7 +121,7 @@ func errorClass(err error) (status int, code string) {
 		return http.StatusForbidden, codeForbidden
 	case errors.Is(err, errRateLimited):
 		return http.StatusTooManyRequests, codeRateLimited
-	case errors.Is(err, errAuthenticationBusy):
+	case errors.Is(err, errAuthenticationBusy), errors.Is(err, core.ErrMediaSignInChanged):
 		return http.StatusServiceUnavailable, codeUnavailable
 	case errors.Is(err, errNotReady):
 		return http.StatusServiceUnavailable, codeUnavailable

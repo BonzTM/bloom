@@ -84,7 +84,7 @@ type peopleManager interface {
 	Delete(ctx context.Context, actorID string, ref mediauser.Ref) error
 	SetExpiry(ctx context.Context, actorID string, ref mediauser.Ref, expiresAt time.Time, action core.MediaUserExpiryAction) error
 	ClearExpiry(ctx context.Context, ref mediauser.Ref) error
-	CreatePasswordReset(ctx context.Context, ref mediauser.Ref, createdBy string) (mediauser.CreatedReset, error)
+	CreatePasswordReset(ctx context.Context, ref mediauser.Ref, operator core.SessionProof) (mediauser.CreatedReset, error)
 	PreviewPasswordReset(ctx context.Context, code string) (mediauser.ResetPreview, error)
 	RedeemPasswordReset(ctx context.Context, code, password string) (mediauser.Ref, error)
 }
@@ -92,7 +92,7 @@ type peopleManager interface {
 type accountMediaUserManager interface {
 	EnsureLinks(ctx context.Context, account core.Account, mediaServerID string) ([]core.AccountMediaUser, error)
 	List(ctx context.Context, accountID string, includeSuppressed bool) ([]core.AccountMediaUser, error)
-	Set(ctx context.Context, actorID, accountID, mediaServerID, mediaUserID string) (core.AccountMediaUser, error)
+	Set(ctx context.Context, operator core.SessionProof, accountID, mediaServerID, mediaUserID string) (core.AccountMediaUser, error)
 	Delete(ctx context.Context, actorID, accountID, mediaServerID string) error
 }
 

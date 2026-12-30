@@ -29,6 +29,8 @@ type MediaSession struct {
 	MediaUserID   string
 	// AuthenticatedAt is when the media server accepted the password.
 	AuthenticatedAt time.Time
+	// Epoch is the link's sign-in epoch from when the session began.
+	Epoch int64
 }
 
 // MediaSessionLinks reports whether the link behind a session still allows it.
@@ -41,6 +43,15 @@ type MediaSessionLinks interface {
 // absent from the answer no longer exists.
 type MediaUserStatusReader interface {
 	MediaUserStatuses(ctx context.Context) (map[string]bool, error)
+}
+
+// MediaUserStatusAnswer is one server's complete answer about its users.
+type MediaUserStatusAnswer struct {
+	MediaServerID string
+	// Epoch is the server's sign-in epoch from before it was asked.
+	Epoch    int64
+	AskedAt  time.Time
+	Disabled map[string]bool
 }
 
 // MediaServerStatusReader reads user states of one registered server.

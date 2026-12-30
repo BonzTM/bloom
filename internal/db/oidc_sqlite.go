@@ -103,15 +103,15 @@ func (s *sqliteOIDCStore) existingIdentity(
 		return core.OIDCSignInResult{}, err
 	}
 	authority := sqliteAuthorityQueries{q: q}
-	administrators, err := authority.countRoleAdministrators(ctx, signIn.Issuer)
+	administrators, err := countAdministrators(ctx, authority, signIn.Issuer)
 	if err != nil {
-		return core.OIDCSignInResult{}, fmt.Errorf("count role administrators: %w", err)
+		return core.OIDCSignInResult{}, err
 	}
 	added, removed, err := syncSQLiteRoles(ctx, q, account.ID, oldRoles, signIn.MappedRoles)
 	if err != nil {
 		return core.OIDCSignInResult{}, err
 	}
-	restored, err := lastAdministratorRoles(ctx, authority, signIn.Issuer, administrators, removed)
+	restored, err := lastAdministratorRoles(ctx, authority, signIn, administrators, removed)
 	if err != nil {
 		return core.OIDCSignInResult{}, err
 	}

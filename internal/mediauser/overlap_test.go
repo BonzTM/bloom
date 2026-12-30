@@ -120,7 +120,7 @@ func TestVoidedResetLinkIsNotRevivedByItsOwnFailure(t *testing.T) {
 	f.servers.duringWrite = func() {
 		f.servers.duringWrite = nil
 		go func() {
-			created, err := f.people.CreatePasswordReset(context.WithoutCancel(t.Context()), sam, accountID)
+			created, err := f.people.CreatePasswordReset(context.WithoutCancel(t.Context()), sam, core.SessionProof{AccountID: accountID})
 			if err != nil {
 				t.Errorf("CreatePasswordReset: %v", err)
 			}

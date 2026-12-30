@@ -25,6 +25,12 @@
 --   role that exists now. It is not a role_permissions row, because an older
 --   binary fails on a permission that it does not know, for every account with
 --   such a role. role_grants gives newer binaries the complete set.
+-- - sign_in_refused_at says that the media user cannot sign in upstream: Bloom
+--   disabled or deleted it, is about to, or the server said so. NULL means that it
+--   can, as far as Bloom knows. sign_in_confirmed_at is when that was last true.
+-- - account_media_users.sign_in_epoch ends the sessions of a media user when it
+--   rises. media_servers.sign_in_epoch rises with every change that Bloom makes to a
+--   user there, so an answer that was asked for before the change is discarded.
 
 -- +goose Up
 -- +goose StatementBegin
@@ -34,6 +40,10 @@ ALTER TABLE media_servers ADD COLUMN match_usernames BOOLEAN NOT NULL DEFAULT FA
 UPDATE media_servers SET match_usernames = TRUE;
 ALTER TABLE account_media_users ADD COLUMN sign_in_authorized_at TIMESTAMPTZ;
 ALTER TABLE account_media_users ADD COLUMN holder_removed_at TIMESTAMPTZ;
+ALTER TABLE account_media_users ADD COLUMN sign_in_confirmed_at TIMESTAMPTZ;
+ALTER TABLE account_media_users ADD COLUMN sign_in_refused_at TIMESTAMPTZ;
+ALTER TABLE account_media_users ADD COLUMN sign_in_epoch BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE media_servers ADD COLUMN sign_in_epoch BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN created_by_media_sign_in BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE accounts ADD COLUMN session_generation BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN account_id TEXT;
@@ -70,6 +80,10 @@ ALTER TABLE sessions DROP COLUMN media_server_id;
 ALTER TABLE sessions DROP COLUMN account_id;
 ALTER TABLE accounts DROP COLUMN session_generation;
 ALTER TABLE accounts DROP COLUMN created_by_media_sign_in;
+ALTER TABLE media_servers DROP COLUMN sign_in_epoch;
+ALTER TABLE account_media_users DROP COLUMN sign_in_epoch;
+ALTER TABLE account_media_users DROP COLUMN sign_in_refused_at;
+ALTER TABLE account_media_users DROP COLUMN sign_in_confirmed_at;
 ALTER TABLE account_media_users DROP COLUMN holder_removed_at;
 ALTER TABLE account_media_users DROP COLUMN sign_in_authorized_at;
 ALTER TABLE media_servers DROP COLUMN match_usernames;

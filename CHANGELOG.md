@@ -21,6 +21,8 @@ contracts) gets an entry here.
   setting an end date need every permission of the Bloom account that they can sign
   in to. Each of these ends their Bloom sessions from media-server sign-in. While a
   server's sign-in is on, a reset link also needs `stats.read.all`.
+- An end date that would lock out the last account that can manage roles stays
+  scheduled, with the reason on the person's page, until another such account exists.
 - An account linked by an invite is never matched by username on another server.
   Migration 00038 applies this to existing accounts too, so a match that such an
   account had on another server stops serving statistics until it is linked again.

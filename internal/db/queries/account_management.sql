@@ -14,7 +14,28 @@ WHERE rp.permission = 'admin.roles' AND a.disabled = sqlc.arg(disabled)
            JOIN media_servers AS ms ON ms.id = amu.media_server_id
            WHERE amu.account_id = a.id AND ms.sign_in_enabled = sqlc.arg(enabled)
              AND amu.suppressed_at IS NULL AND amu.sign_in_authorized_at = amu.updated_at
+             AND (amu.sign_in_refused_at IS NULL OR CAST(sqlc.arg(include_refused) AS INTEGER) = 1)
+             AND amu.sign_in_confirmed_at >= sqlc.arg(confirmed_since)
        ));
+
+-- name: ListAdministratorSignInServers :many
+-- The servers whose answer decides whether a role administrator can sign in.
+SELECT DISTINCT amu.media_server_id
+FROM account_media_users AS amu
+JOIN media_servers AS ms ON ms.id = amu.media_server_id
+JOIN accounts AS a ON a.id = amu.account_id
+JOIN account_roles AS ar ON ar.account_id = a.id
+JOIN role_permissions AS rp ON rp.role_id = ar.role_id
+WHERE rp.permission = 'admin.roles' AND a.disabled = sqlc.arg(disabled)
+  AND ms.sign_in_enabled = sqlc.arg(enabled)
+  AND amu.suppressed_at IS NULL AND amu.sign_in_authorized_at = amu.updated_at
+ORDER BY amu.media_server_id
+LIMIT sqlc.arg(page_size);
+
+-- name: AccountSessionExists :one
+SELECT EXISTS (
+    SELECT 1 FROM sessions WHERE token = sqlc.arg(token) AND account_id = sqlc.arg(account_id)
+);
 
 -- name: CountUsableSignIns :one
 -- One when the account has a credential that can sign it in now, else zero.
@@ -28,6 +49,7 @@ WHERE a.id = sqlc.arg(account_id)
            JOIN media_servers AS ms ON ms.id = amu.media_server_id
            WHERE amu.account_id = a.id AND ms.sign_in_enabled = sqlc.arg(enabled)
              AND amu.suppressed_at IS NULL AND amu.sign_in_authorized_at = amu.updated_at
+             AND amu.sign_in_refused_at IS NULL
        ));
 
 -- name: GetRole :one

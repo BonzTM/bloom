@@ -180,6 +180,7 @@ func (s *Server) checkMediaSession(ctx context.Context, accountID string) error 
 	return s.mediaSessions.Check(ctx, core.MediaSession{
 		AccountID: accountID, MediaServerID: serverID,
 		MediaUserID:     s.sessions.GetString(ctx, core.SessionMediaUserKey),
+		Epoch:           s.sessions.GetInt64(ctx, core.SessionMediaEpochKey),
 		AuthenticatedAt: time.UnixMicro(s.sessions.GetInt64(ctx, core.SessionAuthenticatedKey)),
 	})
 }
@@ -200,9 +201,11 @@ func (s *Server) putAccountSession(r *http.Request, account core.Account, media 
 	if media.MediaServerID != "" {
 		s.sessions.Put(ctx, core.SessionMediaServerKey, media.MediaServerID)
 		s.sessions.Put(ctx, core.SessionMediaUserKey, media.MediaUserID)
+		s.sessions.Put(ctx, core.SessionMediaEpochKey, media.Epoch)
 	} else {
 		s.sessions.Remove(ctx, core.SessionMediaServerKey)
 		s.sessions.Remove(ctx, core.SessionMediaUserKey)
+		s.sessions.Remove(ctx, core.SessionMediaEpochKey)
 	}
 	s.sessions.Put(ctx, core.SessionUserAgentKey, boundedUserAgent(r.UserAgent()))
 	return nil

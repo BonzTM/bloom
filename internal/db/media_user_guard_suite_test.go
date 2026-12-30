@@ -31,7 +31,7 @@ func testMediaUserPasswordNeedsAuthority(t *testing.T, f authorityFixture) {
 		t.Fatalf("a server without sign-in: %v", err)
 	}
 	wantError(t, "without users.manage", password(member, guardOther), core.ErrForbidden)
-	if err := f.store.SetMediaLink(t.Context(), owner.ID, adminLink(owner, server.ID, guardUser)); err != nil {
+	if err := f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(owner, server.ID, guardUser)); err != nil {
 		t.Fatalf("link owner: %v", err)
 	}
 	for _, id := range []string{guardUser, guardUserHyphen} {
@@ -93,13 +93,13 @@ func testEndMediaUserSessions(t *testing.T, f authorityFixture) {
 	f.mediaSession(t, "other-user", mia, server.ID, guardOther)
 	f.mediaSession(t, "other-server", mia, cabin.ID, guardUser)
 	f.mediaSession(t, "password", mia, "", "")
-	if err := f.store.EndMediaUserSessions(t.Context(), server.ID, guardUserHyphen); err != nil {
+	if err := f.store.EndMediaUserSignIn(t.Context(), server.ID, guardUserHyphen, false, authorityNow); err != nil {
 		t.Fatalf("EndMediaUserSessions: %v", err)
 	}
 	if got := f.sessionCount(t); got != 3 {
 		t.Fatalf("%d sessions left, want the 3 that the change does not concern", got)
 	}
-	wantError(t, "invalid user", f.store.EndMediaUserSessions(t.Context(), server.ID, "../x"), core.ErrInvalidArgument)
+	wantError(t, "invalid user", f.store.EndMediaUserSignIn(t.Context(), server.ID, "../x", false, authorityNow), core.ErrInvalidArgument)
 }
 
 func testInvitedAccountNeverMatches(t *testing.T, f authorityFixture) {

@@ -224,7 +224,7 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	authority, err := authorityDependency(ctx, pool, cfg, logger)
+	authority, err := authorityDependency(ctx, pool, cfg, deps.Clock, logger)
 	if err != nil {
 		return serviceWiring{}, err
 	}
@@ -241,7 +241,7 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, fmt.Errorf("build account session store: %w", err)
 	}
-	mediaIdentity, mediaSessions, err := mediaSignInDependencies(authority, mediaServers, deps.Clock)
+	mediaIdentity, mediaSessions, err := mediaSignInDependencies(authority, mediaServers, deps.Clock, logger)
 	if err != nil {
 		return serviceWiring{}, err
 	}
@@ -1075,13 +1075,13 @@ func (w authorityMediaServerWriter) DeleteMediaServer(ctx context.Context, id st
 }
 
 func authorityDependency(
-	ctx context.Context, pool *sql.DB, cfg config.Config, logger *slog.Logger,
+	ctx context.Context, pool *sql.DB, cfg config.Config, clock core.Clock, logger *slog.Logger,
 ) (db.AuthorityStore, error) {
 	state := db.OIDCState{Roles: configuredOIDCRoles(cfg.OIDC)}
 	if cfg.OIDC.Enabled {
 		state.Issuer = cfg.OIDC.IssuerURL
 	}
-	authority, err := db.NewAuthorityStore(pool, cfg.Database.Driver, state)
+	authority, err := db.NewAuthorityStore(pool, cfg.Database.Driver, state, clock)
 	if err != nil {
 		return nil, fmt.Errorf("build authority store: %w", err)
 	}
@@ -1112,13 +1112,18 @@ func warnWithoutRoleAdministrator(
 }
 
 func mediaSignInDependencies(
-	authority db.AuthorityStore, mediaServers *mediaserver.Service, clock core.Clock,
+	authority db.AuthorityStore, mediaServers *mediaserver.Service, clock core.Clock, logger *slog.Logger,
 ) (*core.MediaIdentityProvider, *core.MediaSessionGuard, error) {
 	identity, err := core.NewMediaIdentityProvider(authority, authority, mediaServers, clock)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build media identity provider: %w", err)
 	}
-	sessions, err := core.NewMediaSessionGuard(authority, mediaServers, clock)
+	statuses, err := core.NewMediaStatusKeeper(mediaServers, authority, clock, logger)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build media status keeper: %w", err)
+	}
+	authority.UseMediaUserStatuses(statuses)
+	sessions, err := core.NewMediaSessionGuard(authority, statuses, clock)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build media session guard: %w", err)
 	}

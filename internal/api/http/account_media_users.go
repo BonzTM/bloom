@@ -85,7 +85,7 @@ func (s *Server) handleSetAccountMediaUser(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	actor, _ := accountFrom(r.Context())
-	link, err := s.accountMediaUsers.Set(r.Context(), actor.ID, accountID, serverID, request.MediaUserID)
+	link, err := s.accountMediaUsers.Set(r.Context(), s.sessionProof(r.Context(), actor), accountID, serverID, request.MediaUserID)
 	if err != nil {
 		s.auditAccountMediaUser(r, "account_media_user.set", accountID, serverID, telemetry.AuditFailure, mediaLinkFailureReason(err))
 		writeError(w, r, s.logger, err)

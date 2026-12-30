@@ -98,6 +98,13 @@ func runAuthoritySuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 		{"own-account permission stays out of what older binaries read", testOwnAccountPermissionStorage},
 		{"a new media password needs authority over its account", testMediaUserPasswordNeedsAuthority},
 		{"removing a media user needs authority over its account", testMediaUserRemovalNeedsAuthority},
+		{"changes need the session that asked for them", testChangesNeedALiveSession},
+		{"an administrator without a way in does not count", testRefusedAdministratorDoesNotCount},
+		{"two removals never count on each other", testRemovalsDoNotCrossCount},
+		{"a removal races a role change", testRemovalRacesRoleChange},
+		{"answers of a media server are recorded in order", testStatusAnswers},
+		{"an outage blocks no ordinary change", testOutage},
+		{"a sign-in that a change overtook is refused", testOvertakenSignIn},
 		{"a media user's sessions end by either form of its id", testEndMediaUserSessions},
 		{"invited accounts are never matched", testInvitedAccountNeverMatches},
 		{"holders unlink themselves", testHolderUnlink},
@@ -120,7 +127,7 @@ func newAuthorityFixture(t *testing.T, pool *sql.DB, driver config.Driver) autho
 	}
 	f := authorityFixture{pool: pool, driver: driver}
 	var err error
-	if f.store, err = db.NewAuthorityStore(pool, driver, db.OIDCState{Issuer: testIssuer, Roles: []string{"sso-configured"}}); err != nil {
+	if f.store, err = db.NewAuthorityStore(pool, driver, db.OIDCState{Issuer: testIssuer, Roles: []string{"sso-configured"}}, testutil.NewFakeClock(authorityNow)); err != nil {
 		t.Fatalf("NewAuthorityStore: %v", err)
 	}
 	if f.accounts, _, err = db.NewAccountStores(pool, driver); err != nil {
@@ -280,7 +287,7 @@ func testMediaSignInMatchedLink(t *testing.T, f authorityFixture) {
 	_, err := f.store.SignInMediaUser(t.Context(), verifiedUser(server.ID, "u1", "owner"))
 	wantError(t, "sign-in through matched link", err, core.ErrMediaAccountConflict)
 
-	if err = f.store.LinkMediaUser(t.Context(), owner.ID, verifiedUser(server.ID, "u1", "owner")); err != nil {
+	if err = f.store.LinkMediaUser(t.Context(), f.proof(t, owner), verifiedUser(server.ID, "u1", "owner")); err != nil {
 		t.Fatalf("prove matched link: %v", err)
 	}
 	result, err := f.store.SignInMediaUser(t.Context(), verifiedUser(server.ID, "u1", "owner"))
@@ -311,7 +318,14 @@ func testMediaSignInRefusals(t *testing.T, f authorityFixture) {
 	}
 	_, err = f.store.SignInMediaUser(t.Context(), user)
 	wantError(t, "unlinked sign-in", err, core.ErrMediaUserUnlinked)
-	wantError(t, "self re-link", f.store.LinkMediaUser(t.Context(), result.Account.ID, user), core.ErrMediaUserUnlinked)
+	if err = f.store.SetAccountDisabled(t.Context(), owner.ID, result.Account.ID, false); err != nil {
+		t.Fatalf("enable: %v", err)
+	}
+	mia, err := f.accounts.GetAccount(t.Context(), result.Account.ID)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	wantError(t, "self re-link", f.store.LinkMediaUser(t.Context(), f.proof(t, mia), user), core.ErrMediaUserUnlinked)
 }
 
 func testMediaSignInConcurrent(t *testing.T, f authorityFixture) {
@@ -371,7 +385,7 @@ func testLinkMediaUser(t *testing.T, f authorityFixture) {
 	owner, server := f.account(t, "owner", "owner"), f.server(t)
 	member := f.account(t, "member", "member")
 	link := func(account core.Account, user string) error {
-		return f.store.LinkMediaUser(t.Context(), account.ID, verifiedUser(server.ID, user, "name-"+user))
+		return f.store.LinkMediaUser(t.Context(), f.proof(t, account), verifiedUser(server.ID, user, "name-"+user))
 	}
 	if err := link(owner, "u1"); err != nil {
 		t.Fatalf("link: %v", err)
@@ -395,7 +409,7 @@ func testAdminLinkAfterRemoval(t *testing.T, f authorityFixture) {
 	owner, server := f.account(t, "owner", "owner"), f.server(t)
 	first, second := f.account(t, "first", "member"), f.account(t, "second", "member")
 	link := func(account core.Account) error {
-		return f.store.SetMediaLink(t.Context(), owner.ID, adminLink(account, server.ID, "u1"))
+		return f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(account, server.ID, "u1"))
 	}
 	if err := link(first); err != nil {
 		t.Fatalf("link first: %v", err)
@@ -690,13 +704,13 @@ func testOwnCredentials(t *testing.T, f authorityFixture) {
 		t.Fatalf("end session: %v", err)
 	}
 
-	updated, err := f.store.ChangePassword(t.Context(), mia, "hash-new", nil, authorityNow)
+	updated, err := f.store.ChangePassword(t.Context(), mia, f.proof(t, mia).Token, "hash-new", nil, authorityNow)
 	if err != nil || *updated.PasswordHash != "hash-new" || updated.SessionGeneration != mia.SessionGeneration+1 {
 		t.Fatalf("change password = %+v, %v", updated, err)
 	}
-	_, err = f.store.ChangePassword(t.Context(), mia, "hash-stale", nil, authorityNow)
+	_, err = f.store.ChangePassword(t.Context(), mia, f.proof(t, mia).Token, "hash-stale", nil, authorityNow)
 	wantError(t, "change from a stale read", err, core.ErrAccountChanged)
-	_, err = f.store.EndSessions(t.Context(), mia)
+	_, err = f.store.EndSessions(t.Context(), f.proof(t, mia))
 	wantError(t, "end sessions from a stale read", err, core.ErrAccountChanged)
 
 	// A request that authenticated before the change may still store its session.
@@ -783,4 +797,13 @@ func testOwnAccountPermissionStorage(t *testing.T, f authorityFixture) {
 		Name: "more", Permissions: []core.Permission{core.PermissionAccountManageOwn},
 	}, authorityNow)
 	wantError(t, "grant without holding", err, core.ErrPermissionNotHeld)
+}
+
+// proof stores a session of the account and returns what a request would know
+// about it.
+func (f authorityFixture) proof(t *testing.T, account core.Account) core.SessionProof {
+	t.Helper()
+	token := "session-" + mustID(t)
+	f.mediaSession(t, token, account, "", "")
+	return core.SessionProof{AccountID: account.ID, Generation: account.SessionGeneration, Token: token}
 }

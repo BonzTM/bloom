@@ -14,15 +14,15 @@ type sqliteAuthorityQueries struct{ q *sqlite.Queries }
 
 var _ authorityQueries = sqliteAuthorityQueries{}
 
-func newSQLiteAuthorityStore(pool *sql.DB, oidc OIDCState) *authorityStore {
+func newSQLiteAuthorityStore(pool *sql.DB, oidc OIDCState, clock core.Clock) *authorityStore {
 	return &authorityStore{
 		read: sqliteAuthorityQueries{q: sqlite.New(pool)},
-		run: func(ctx context.Context, work authorityWork) error {
+		tx: func(ctx context.Context, work authorityWork) error {
 			return withSQLiteWriteTransaction(ctx, pool, func(conn *sql.Conn) error {
 				return work(sqliteAuthorityQueries{q: sqlite.New(conn)})
 			})
 		},
-		oidc: oidc,
+		oidc: oidc, clock: clock,
 	}
 }
 
@@ -46,8 +46,77 @@ func (a sqliteAuthorityQueries) permissions(ctx context.Context, accountID strin
 	return permissionsFromStrings(values)
 }
 
-func (a sqliteAuthorityQueries) countRoleAdministrators(ctx context.Context, issuer string) (int64, error) {
-	return a.q.CountRoleAdministrators(ctx, sqlite.CountRoleAdministratorsParams{Disabled: 0, Issuer: issuer, Enabled: 1})
+func (a sqliteAuthorityQueries) countRoleAdministrators(
+	ctx context.Context, issuer string, filter administratorFilter,
+) (int64, error) {
+	return a.q.CountRoleAdministrators(ctx, sqlite.CountRoleAdministratorsParams{
+		Disabled: 0, Issuer: issuer, Enabled: 1, IncludeRefused: boolToInt64(filter.includeRefused),
+		ConfirmedSince: sql.NullString{String: formatSQLiteTime(filter.confirmedSince), Valid: true},
+	})
+}
+
+func (a sqliteAuthorityQueries) administratorServers(ctx context.Context, limit int) ([]string, error) {
+	return a.q.ListAdministratorSignInServers(ctx, sqlite.ListAdministratorSignInServersParams{
+		Disabled: 0, Enabled: 1, PageSize: int64(limit),
+	})
+}
+
+func (a sqliteAuthorityQueries) sessionExists(ctx context.Context, storedToken, accountID string) (bool, error) {
+	return a.q.AccountSessionExists(ctx, sqlite.AccountSessionExistsParams{Token: storedToken, AccountID: nullableText(accountID)})
+}
+
+func (a sqliteAuthorityQueries) advanceServerEpoch(ctx context.Context, serverID string) error {
+	return a.q.AdvanceServerSignInEpoch(ctx, serverID)
+}
+
+func (a sqliteAuthorityQueries) advanceMediaUserEpoch(ctx context.Context, serverID, mediaUserID string) error {
+	return a.q.AdvanceMediaUserSignInEpoch(ctx, sqlite.AdvanceMediaUserSignInEpochParams{
+		MediaServerID: serverID, CompactID: core.CompactMediaID(mediaUserID), HyphenatedID: core.CanonicalMediaID(mediaUserID),
+	})
+}
+
+func (a sqliteAuthorityQueries) refuseSignIn(ctx context.Context, serverID, mediaUserID string, at time.Time) error {
+	return a.q.RefuseMediaUserSignIn(ctx, sqlite.RefuseMediaUserSignInParams{
+		MediaServerID: serverID, CompactID: core.CompactMediaID(mediaUserID), HyphenatedID: core.CanonicalMediaID(mediaUserID),
+		RefusedAt: sql.NullString{String: formatSQLiteTime(at), Valid: true},
+	})
+}
+
+func (a sqliteAuthorityQueries) confirmSignIn(ctx context.Context, serverID, mediaUserID string, at time.Time) error {
+	return a.q.ConfirmMediaUserSignIn(ctx, sqlite.ConfirmMediaUserSignInParams{
+		MediaServerID: serverID, CompactID: core.CompactMediaID(mediaUserID), HyphenatedID: core.CanonicalMediaID(mediaUserID),
+		ConfirmedAt: sql.NullString{String: formatSQLiteTime(at), Valid: true},
+	})
+}
+
+func (a sqliteAuthorityQueries) mediaUserLocked(ctx context.Context, serverID, mediaUserID string, at time.Time) (bool, error) {
+	return a.q.MediaUserIsLocked(ctx, sqlite.MediaUserIsLockedParams{
+		MediaServerID: serverID, MediaUserID: core.CanonicalMediaID(mediaUserID), At: formatSQLiteTime(at),
+	})
+}
+
+func (a sqliteAuthorityQueries) signInLinks(
+	ctx context.Context, serverID, afterAccountID string, limit int,
+) ([]signInLinkState, error) {
+	rows, err := a.q.ListServerSignInLinks(ctx, sqlite.ListServerSignInLinksParams{
+		MediaServerID: serverID, AfterAccountID: afterAccountID, PageSize: int64(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	links := make([]signInLinkState, 0, len(rows))
+	for _, row := range rows {
+		link := signInLinkState{accountID: row.AccountID, mediaUserID: row.MediaUserID, refused: row.SignInRefusedAt.Valid}
+		confirmed, err := parseSQLiteNullableTime(row.SignInConfirmedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse sign_in_confirmed_at: %w", err)
+		}
+		if confirmed != nil {
+			link.confirmedAt = *confirmed
+		}
+		links = append(links, link)
+	}
+	return links, nil
 }
 
 func (a sqliteAuthorityQueries) countUsableSignIns(ctx context.Context, accountID, issuer string) (int64, error) {
@@ -182,7 +251,7 @@ func (a sqliteAuthorityQueries) signInSettings(ctx context.Context, serverID str
 	if err = rowFound(err, "find media server"); err != nil {
 		return core.MediaServerSignIn{}, err
 	}
-	settings := core.MediaServerSignIn{MediaServerID: row.ID, Name: row.Name, Enabled: row.SignInEnabled != 0, MatchUsernames: row.MatchUsernames != 0}
+	settings := core.MediaServerSignIn{MediaServerID: row.ID, Name: row.Name, Enabled: row.SignInEnabled != 0, MatchUsernames: row.MatchUsernames != 0, Epoch: row.SignInEpoch}
 	if row.DefaultRoleName.Valid {
 		settings.DefaultRoleID, settings.DefaultRole = row.SignInDefaultRoleID.String, row.DefaultRoleName.String
 	}
@@ -230,7 +299,7 @@ func (a sqliteAuthorityQueries) mediaUserAccount(
 		source: row.Source, updated: row.UpdatedAt, authorized: row.SignInAuthorizedAt,
 		suppressed: row.SuppressedAt, holderRemoved: row.HolderRemovedAt,
 	})
-	link.AccountID, link.MediaServerID, link.MediaUserID = row.ID, serverID, mediaUserID
+	link.AccountID, link.MediaServerID, link.MediaUserID, link.SignInEpoch = row.ID, serverID, mediaUserID, row.SignInEpoch
 	return account, link, err
 }
 
@@ -247,7 +316,7 @@ func (a sqliteAuthorityQueries) accountMediaLink(
 		source: row.Source, updated: row.UpdatedAt, authorized: row.SignInAuthorizedAt,
 		suppressed: row.SuppressedAt, holderRemoved: row.HolderRemovedAt,
 	})
-	link.AccountID, link.MediaServerID, link.MediaUserID = accountID, serverID, row.MediaUserID
+	link.AccountID, link.MediaServerID, link.MediaUserID, link.SignInEpoch = accountID, serverID, row.MediaUserID, row.SignInEpoch
 	return link, err
 }
 
@@ -279,7 +348,7 @@ func (a sqliteAuthorityQueries) authorizeLink(ctx context.Context, link core.Acc
 	err := a.q.AuthorizeAccountMediaUser(ctx, sqlite.AuthorizeAccountMediaUserParams{
 		AccountID: link.AccountID, MediaServerID: link.MediaServerID, MediaUserID: link.MediaUserID,
 		Username: link.Username, Source: string(link.Source), CreatedAt: now, UpdatedAt: now,
-		SignInAuthorizedAt: sql.NullString{String: now, Valid: true},
+		SignInAuthorizedAt: sql.NullString{String: now, Valid: true}, SignInConfirmedAt: sql.NullString{String: now, Valid: true},
 	})
 	if isSQLiteUnique(err) {
 		return core.ErrAlreadyExists
@@ -321,7 +390,7 @@ func (a sqliteAuthorityQueries) deleteMediaSessions(ctx context.Context, account
 func (a sqliteAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {
 	return a.q.DeleteMediaUserSessions(ctx, sqlite.DeleteMediaUserSessionsParams{
 		MediaServerID: nullableText(serverID), CompactID: nullableText(core.CompactMediaID(mediaUserID)),
-		HyphenatedID: nullableText(core.HyphenatedMediaID(mediaUserID)),
+		HyphenatedID: nullableText(core.CanonicalMediaID(mediaUserID)),
 	})
 }
 

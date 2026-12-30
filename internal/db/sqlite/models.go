@@ -47,6 +47,9 @@ type AccountMediaUser struct {
 	SuppressedAt       sql.NullString
 	SignInAuthorizedAt sql.NullString
 	HolderRemovedAt    sql.NullString
+	SignInConfirmedAt  sql.NullString
+	SignInRefusedAt    sql.NullString
+	SignInEpoch        int64
 }
 
 type AccountNotificationPreference struct {
@@ -255,6 +258,7 @@ type MediaServer struct {
 	SignInEnabled        int64
 	SignInDefaultRoleID  sql.NullString
 	MatchUsernames       int64
+	SignInEpoch          int64
 }
 
 type MediaServerExclusion struct {

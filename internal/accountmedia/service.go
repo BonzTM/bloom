@@ -176,7 +176,7 @@ func (s *Service) List(ctx context.Context, accountID string, every bool) ([]cor
 // authorizes and writes in one transaction, so no permission is decided on
 // before the slow upstream call.
 func (s *Service) Set(
-	ctx context.Context, actorID, accountID, serverID, mediaUserID string,
+	ctx context.Context, operator core.SessionProof, accountID, serverID, mediaUserID string,
 ) (core.AccountMediaUser, error) {
 	if !core.ValidID(accountID) || !core.ValidID(serverID) || !core.ValidAccountMediaUserID(mediaUserID) {
 		return core.AccountMediaUser{}, core.ErrInvalidArgument
@@ -197,7 +197,7 @@ func (s *Service) Set(
 		AccountID: accountID, MediaServerID: serverID, MediaUserID: mediaUserID, Username: username,
 		Source: core.AccountMediaUserSourceAdmin, CreatedAt: now, UpdatedAt: now,
 	}
-	if err = s.deps.Links.SetMediaLink(ctx, actorID, link); err != nil {
+	if err = s.deps.Links.SetMediaLink(ctx, operator, link); err != nil {
 		return core.AccountMediaUser{}, fmt.Errorf("set account media user: %w", err)
 	}
 	return s.deps.Reader.GetAccountMediaUser(ctx, accountID, serverID)

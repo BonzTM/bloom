@@ -24,6 +24,9 @@ var (
 	// ErrMediaSignInProvisioningDisabled reports a verified media user without a
 	// Bloom account while the server has no default role.
 	ErrMediaSignInProvisioningDisabled = errors.New("this media user has no Bloom account; ask an administrator to link one")
+	// ErrMediaSignInChanged reports that Bloom changed a user of the server while
+	// the server checked the password, so the answer may be out of date.
+	ErrMediaSignInChanged = errors.New("the media server's users changed during the sign-in; try again")
 	// ErrMediaSignInDisabled reports a server that does not offer sign-in.
 	ErrMediaSignInDisabled = fmt.Errorf("media-server sign-in: %w", ErrNotFound)
 )
@@ -38,6 +41,8 @@ type MediaServerSignIn struct {
 	DefaultRole   string
 	// MatchUsernames trusts that an equal username is the same person.
 	MatchUsernames bool
+	// Epoch rises with every change that Bloom makes to a user of the server.
+	Epoch int64
 }
 
 // MediaSignInServer is one public sign-in choice.
@@ -67,6 +72,8 @@ type VerifiedMediaUser struct {
 	MediaServerID string
 	User          MediaUser
 	Now           time.Time
+	// Epoch is the server's sign-in epoch from before the password was checked.
+	Epoch int64
 }
 
 // Valid reports whether the identity is safe to persist.
@@ -81,13 +88,15 @@ type MediaUserSignInResult struct {
 	Provisioned bool
 	// Role is the default role given to a provisioned account.
 	Role string
+	// Epoch is the link's sign-in epoch, which the new session must carry.
+	Epoch int64
 }
 
 // MediaUserAccountStore atomically resolves, provisions, and links accounts for
 // verified media users. The implementation owns transaction boundaries.
 type MediaUserAccountStore interface {
 	SignInMediaUser(ctx context.Context, user VerifiedMediaUser) (MediaUserSignInResult, error)
-	LinkMediaUser(ctx context.Context, accountID string, user VerifiedMediaUser) error
+	LinkMediaUser(ctx context.Context, holder SessionProof, user VerifiedMediaUser) error
 }
 
 // MediaUserAuthenticator checks one media-server password.
@@ -131,7 +140,7 @@ func (p *MediaIdentityProvider) Verify(
 	if err != nil {
 		return VerifiedMediaUser{}, fmt.Errorf("verify media user: %w", err)
 	}
-	return VerifiedMediaUser{MediaServerID: mediaServerID, User: user, Now: p.clock.Now()}, nil
+	return VerifiedMediaUser{MediaServerID: mediaServerID, User: user, Now: p.clock.Now(), Epoch: settings.Epoch}, nil
 }
 
 // SignIn resolves the verified media user to a Bloom account.
@@ -140,8 +149,8 @@ func (p *MediaIdentityProvider) SignIn(ctx context.Context, user VerifiedMediaUs
 }
 
 // Link attaches the verified media user to the signed-in account.
-func (p *MediaIdentityProvider) Link(ctx context.Context, accountID string, user VerifiedMediaUser) error {
-	return p.accounts.LinkMediaUser(ctx, accountID, user)
+func (p *MediaIdentityProvider) Link(ctx context.Context, holder SessionProof, user VerifiedMediaUser) error {
+	return p.accounts.LinkMediaUser(ctx, holder, user)
 }
 
 // AuthorizeLinkedMediaSignIn decides whether an existing link signs the media

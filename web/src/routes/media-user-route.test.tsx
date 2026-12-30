@@ -429,3 +429,40 @@ it("explains why someone who signs in to Bloom cannot be changed", async () => {
     await screen.findByText(/This person may sign in to Bloom/),
   ).toBeVisible();
 });
+
+it("says why an end date waits for another administrator", async () => {
+  server.use(
+    http.get(
+      "*/api/v1/people/servers/:serverId/users",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            {
+              id: PERSON_SAM,
+              name: "sam",
+              disabled: false,
+              administrator: false,
+              library_access: { all: true, library_ids: [] },
+              allow_downloads: true,
+              allow_live_tv: true,
+              max_active_sessions: 0,
+              remote_bitrate_limit: 0,
+              expiry: {
+                expires_at: "2026-09-01T12:00:00Z",
+                action: "disable",
+                state: "scheduled",
+                last_error:
+                  "this is the only way into the last account that can manage roles; give another account that permission",
+              },
+            },
+          ],
+          skipped: 0,
+        }),
+      ),
+    ),
+  );
+  await openPerson("sam", PERSON_SAM);
+  expect(
+    screen.getByText(/Bloom keeps trying: this is the only way into the last/),
+  ).toBeVisible();
+});
