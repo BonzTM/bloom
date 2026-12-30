@@ -45,7 +45,7 @@ export function TitleHero({
         </div>
         <div className="title-heading">
           <p>
-            <Link to="/requests">Back to discover</Link>
+            <Link to="/">Back to discover</Link>
           </p>
           <h1>
             {title.title}

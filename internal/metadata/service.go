@@ -42,12 +42,13 @@ type idleCloser interface{ CloseIdleConnections() }
 type Service struct {
 	reader      core.MetadataProviderReader
 	writer      core.MetadataProviderWriter
-	states      core.MetadataRequestStateReader
+	states      TitleStates
 	cipher      credentialCipher
 	factory     providerFactory
 	clock       core.Clock
 	logger      *slog.Logger
 	cache       *detailCache
+	aired       *detailCache
 	loads       singleflight.Group
 	mu          sync.Mutex
 	warnInvalid sync.Once
@@ -60,7 +61,7 @@ type Service struct {
 
 // NewService creates a metadata service with explicit storage and clock dependencies.
 func NewService(
-	reader core.MetadataProviderReader, writer core.MetadataProviderWriter, states core.MetadataRequestStateReader, cipher credentialCipher,
+	reader core.MetadataProviderReader, writer core.MetadataProviderWriter, states TitleStates, cipher credentialCipher,
 	factory providerFactory, clock core.Clock, logger *slog.Logger,
 ) (*Service, error) {
 	if reader == nil || writer == nil || states == nil || cipher == nil || factory == nil || clock == nil || logger == nil {
@@ -69,6 +70,7 @@ func NewService(
 	return &Service{
 		reader: reader, writer: writer, states: states, cipher: cipher, factory: factory, clock: clock, logger: logger,
 		cache: newDetailCache(clock, cacheCapacity, cacheTTL),
+		aired: newDetailCache(clock, airedCacheCapacity, airedCacheTTL),
 	}, nil
 }
 
@@ -175,7 +177,8 @@ func (s *Service) Series(ctx context.Context, providerID string, includeSpecials
 	return filterSpecials(series, includeSpecials), nil
 }
 
-// Discover returns a cached provider page enriched with the caller's current request state.
+// Discover returns a cached provider page enriched with the caller's request state and
+// each title's availability.
 func (s *Service) Discover(
 	ctx context.Context, accountID string, input core.MetadataDiscover,
 ) (core.MetadataDiscoverPage, error) {
@@ -186,11 +189,11 @@ func (s *Service) Discover(
 	if err != nil {
 		return core.MetadataDiscoverPage{}, err
 	}
-	states, err := s.states.MetadataRequestStates(ctx, accountID, page.Items)
+	items, err := s.withStates(ctx, accountID, page.Items)
 	if err != nil {
-		return core.MetadataDiscoverPage{}, fmt.Errorf("load metadata request states: %w", err)
+		return core.MetadataDiscoverPage{}, err
 	}
-	return discoverPageWithStates(page, states), nil
+	return core.MetadataDiscoverPage{Items: items, Page: page.Page, TotalPages: page.TotalPages}, nil
 }
 
 func (s *Service) discoverPage(ctx context.Context, input core.MetadataDiscover) (core.MetadataPage, error) {
@@ -213,20 +216,6 @@ func (s *Service) discoverPage(ctx context.Context, input core.MetadataDiscover)
 		return core.MetadataPage{}, err
 	}
 	return value.page, nil
-}
-
-func discoverPageWithStates(
-	page core.MetadataPage, states map[core.MetadataTitleKey]core.RequestStatus,
-) core.MetadataDiscoverPage {
-	items := make([]core.MetadataDiscoverItem, 0, len(page.Items))
-	for _, title := range page.Items {
-		state := core.MetadataRequestNone
-		if status, ok := states[core.MetadataKey(title)]; ok {
-			state = core.MetadataRequestState(status)
-		}
-		items = append(items, core.MetadataDiscoverItem{MetadataTitle: title, RequestState: state})
-	}
-	return core.MetadataDiscoverPage{Items: items, Page: page.Page, TotalPages: page.TotalPages}
 }
 
 // Genres returns a provider genre list cached for one day.
@@ -386,6 +375,7 @@ func (s *Service) resetProvider() {
 	s.fingerprint = [sha256.Size]byte{}
 	s.mu.Unlock()
 	s.cache.clear()
+	s.aired.clear()
 }
 
 // CloseIdleConnections closes the active provider transport and clears cached details.

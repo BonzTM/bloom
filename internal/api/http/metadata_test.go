@@ -56,7 +56,7 @@ func (s *metadataReaderStub) Discover(
 	return core.MetadataDiscoverPage{Items: []core.MetadataDiscoverItem{{
 		Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "11", Title: "Film",
 		Year: 2026, PosterPath: "/poster.jpg", BackdropPath: "/backdrop.jpg", Overview: "Plot",
-		RequestState: core.MetadataRequestPending,
+		RequestState: core.MetadataRequestPending, Availability: core.TitleRequested,
 	}}, Page: input.Page, TotalPages: 3}, nil
 }
 
@@ -198,7 +198,7 @@ func TestMetadataFilteredDiscoverPassesFilterAndWireShape(t *testing.T) {
 				t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 			}
 			want := `{"items":[{"kind":"movie","provider":"tmdb","provider_id":"11","title":"Film","year":2026,` +
-				`"overview":"Plot","poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","request_state":"pending"}],"next_cursor":"Mw"}` + "\n"
+				`"overview":"Plot","poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","request_state":"pending","availability":"requested"}],"next_cursor":"Mw"}` + "\n"
 			if recorder.Body.String() != want {
 				t.Fatalf("body = %s, want %s", recorder.Body.String(), want)
 			}

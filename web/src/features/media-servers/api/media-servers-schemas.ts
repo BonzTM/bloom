@@ -34,12 +34,40 @@ export const mediaServerSchema = z.object({
     .url({ protocol: /^https?$/u })
     .refine((value) => utf8Length(value) <= MAX_URL_BYTES),
   allow_insecure: z.boolean(),
+  // The address people open in a browser, or empty.
+  public_url: z.string().refine((value) => utf8Length(value) <= MAX_URL_BYTES),
   created_at: z.iso.datetime({ offset: true }),
   updated_at: z.iso.datetime({ offset: true }),
   capabilities: capabilitiesSchema,
 });
 
 export type MediaServer = z.output<typeof mediaServerSchema>;
+
+// The optional public address as the server accepts it: empty, or an http(s)
+// address without credentials, query, or fragment.
+export const publicUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === "" || isPlainWebAddress(value),
+    "Enter an http:// or https:// address without a query, or leave it empty.",
+  )
+  .refine(
+    (value) => utf8Length(value) <= MAX_URL_BYTES,
+    `Use an address of at most ${String(MAX_URL_BYTES)} bytes.`,
+  );
+
+function isPlainWebAddress(value: string): boolean {
+  if (!URL.canParse(value) || /[?#]/u.test(value)) {
+    return false;
+  }
+  const url = new URL(value);
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === ""
+  );
+}
 
 export const serverInfoSchema = z.object({
   name: z.string().min(1),

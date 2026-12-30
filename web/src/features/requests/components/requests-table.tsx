@@ -5,7 +5,18 @@ import {
   type MediaRequest,
   type RequestDecision,
 } from "../api/requests-schemas.js";
-import type { Decision, useRequests } from "../hooks/requests-queries.js";
+import { Link } from "react-router-dom";
+import type {
+  Decision,
+  useCloseRequest,
+  useRequests,
+} from "../hooks/requests-queries.js";
+import {
+  CancelRequest,
+  ClosingFailed,
+  DeleteRequest,
+  isFinished,
+} from "./closing-actions.js";
 import {
   ActionFailed,
   LoadFailed,
@@ -13,7 +24,8 @@ import {
   RefreshFailed,
 } from "./list-states.js";
 import { describeDecisionError } from "./request-errors.js";
-import { RequestProgress } from "./request-progress.js";
+import { Poster } from "./poster.js";
+import { liveRequestIds, RequestProgress } from "./request-progress.js";
 import {
   kindLabel,
   seasonsLabel,
@@ -21,6 +33,7 @@ import {
   statusLabel,
   titleWithYear,
 } from "./request-format.js";
+import { titlePath } from "./title-grid.js";
 
 type RequestsQuery = ReturnType<typeof useRequests>;
 
@@ -32,6 +45,10 @@ type RequestsTableProps = Readonly<{
   deciding: string | undefined;
   decideError: unknown;
   onDecide: (decision: Decision) => void;
+  close: ReturnType<typeof useCloseRequest>;
+  oldestFirst: boolean;
+  // Title pages need requests.create; without it the rows carry no links.
+  linkTitles: boolean;
 }>;
 
 // The route owns the query and the status filter; this renders every other
@@ -44,6 +61,9 @@ export function RequestsTable({
   deciding,
   decideError,
   onDecide,
+  close,
+  oldestFirst,
+  linkTitles,
 }: RequestsTableProps): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading requests…</AsyncStatus>;
@@ -63,6 +83,7 @@ export function RequestsTable({
         />
       ) : null}
       <ActionFailed summary={describeDecisionError(decideError)} />
+      <ClosingFailed close={close} />
       {items.length === 0 ? (
         <p>No requests match.</p>
       ) : (
@@ -72,6 +93,9 @@ export function RequestsTable({
           profileNames={profileNames}
           deciding={deciding}
           onDecide={onDecide}
+          close={close}
+          oldestFirst={oldestFirst}
+          linkTitles={linkTitles}
         />
       )}
       <Pager
@@ -91,6 +115,9 @@ type TableProps = Readonly<{
   profileNames: ReadonlyMap<string, string>;
   deciding: string | undefined;
   onDecide: (decision: Decision) => void;
+  close: ReturnType<typeof useCloseRequest>;
+  oldestFirst: boolean;
+  linkTitles: boolean;
 }>;
 
 function Table({
@@ -99,7 +126,11 @@ function Table({
   profileNames,
   deciding,
   onDecide,
+  close,
+  oldestFirst,
+  linkTitles,
 }: TableProps): ReactNode {
+  const live = liveRequestIds(requests);
   return (
     <div
       className="table-scroll"
@@ -107,12 +138,11 @@ function Table({
       aria-label="Requests table"
       tabIndex={0}
     >
-      <table>
-        <caption>Requests, newest first</caption>
+      <table className="requests-table">
+        <caption>Requests, {oldestFirst ? "oldest" : "newest"} first</caption>
         <thead>
           <tr>
             <th scope="col">Title</th>
-            <th scope="col">Kind</th>
             <th scope="col">Profile</th>
             <th scope="col">Requester</th>
             <th scope="col">Status</th>
@@ -130,6 +160,9 @@ function Table({
               profileName={profileNames.get(request.profile_id)}
               deciding={deciding === request.id}
               onDecide={onDecide}
+              close={close}
+              live={live.has(request.id)}
+              linkTitle={linkTitles}
             />
           ))}
         </tbody>
@@ -144,6 +177,9 @@ type RequestRowProps = Readonly<{
   profileName: string | undefined;
   deciding: boolean;
   onDecide: (decision: Decision) => void;
+  close: ReturnType<typeof useCloseRequest>;
+  live: boolean;
+  linkTitle: boolean;
 }>;
 
 function RequestRow({
@@ -152,16 +188,30 @@ function RequestRow({
   profileName,
   deciding,
   onDecide,
+  close,
+  live,
+  linkTitle,
 }: RequestRowProps): ReactNode {
   const title = titleWithYear(request);
   const seasons = seasonsLabel(request);
   return (
     <tr>
       <th scope="row">
-        {title}
-        {seasons === "" ? null : <span className="row-detail">{seasons}</span>}
+        <span className="request-title">
+          <Poster
+            posterPath={request.poster_path}
+            title={request.title}
+            size="w342"
+          />
+          <span>
+            {linkTitle ? <Link to={titlePath(request)}>{title}</Link> : title}
+            <span className="row-detail">
+              {kindLabel(request.kind)}
+              {seasons === "" ? "" : ` · ${seasons}`}
+            </span>
+          </span>
+        </span>
       </th>
-      <td>{kindLabel(request.kind)}</td>
       <td>{profileName ?? "Unknown profile"}</td>
       <td>
         {request.requester_username === "" ? (
@@ -178,6 +228,14 @@ function RequestRow({
         <span className={statusBadgeClass(request.status)}>
           {statusLabel(request.status)}
         </span>
+        {request.status === "processing" ? (
+          <RequestProgress
+            accountId={accountId}
+            requestId={request.id}
+            title={title}
+            live={live}
+          />
+        ) : null}
       </td>
       <td>
         <time dateTime={request.created_at}>
@@ -188,10 +246,11 @@ function RequestRow({
       <td>
         <RowActions
           request={request}
-          accountId={accountId}
+          own={request.requester_account_id === accountId}
           title={title}
           deciding={deciding}
           onDecide={onDecide}
+          close={close}
         />
       </td>
     </tr>
@@ -199,54 +258,54 @@ function RequestRow({
 }
 
 // Pending requests are decided; failed ones may be approved again, which
-// sends them back to the download manager; processing ones show progress.
+// sends them back to the download manager. An approved one that never arrives
+// can be closed, and a finished record can be deleted. Declining is how an
+// approver ends someone else's pending request, so only their own offers to
+// cancel.
 function RowActions({
   request,
-  accountId,
+  own,
   title,
   deciding,
   onDecide,
+  close,
 }: Readonly<{
   request: MediaRequest;
-  accountId: string;
+  own: boolean;
   title: string;
   deciding: boolean;
   onDecide: (decision: Decision) => void;
+  close: ReturnType<typeof useCloseRequest>;
 }>): ReactNode {
+  if (deciding) {
+    return <span role="status">Saving the decision…</span>;
+  }
   if (request.status === "pending") {
     return (
-      <DecisionControls
-        id={request.id}
-        title={title}
-        deciding={deciding}
-        onDecide={onDecide}
-      />
+      <span className="row-actions">
+        <DecisionControls id={request.id} title={title} onDecide={onDecide} />
+        {own ? <CancelRequest request={request} close={close} /> : null}
+      </span>
     );
   }
-  if (request.status === "failed") {
-    return deciding ? (
-      <span role="status">Saving the decision…</span>
-    ) : (
-      <button
-        type="button"
-        onClick={() => {
-          onDecide({ id: request.id, verb: "approve", decision: {} });
-        }}
-      >
-        Approve again <span className="visually-hidden">{title}</span>
-      </button>
-    );
+  if (!isFinished(request.status)) {
+    return <CloseControls id={request.id} title={title} onDecide={onDecide} />;
   }
-  if (request.status === "processing") {
-    return (
-      <RequestProgress
-        accountId={accountId}
-        requestId={request.id}
-        title={title}
-      />
-    );
-  }
-  return <span aria-hidden="true">—</span>;
+  return (
+    <span className="row-actions">
+      {request.status === "failed" ? (
+        <button
+          type="button"
+          onClick={() => {
+            onDecide({ id: request.id, verb: "approve", decision: {} });
+          }}
+        >
+          Approve again <span className="visually-hidden">{title}</span>
+        </button>
+      ) : null}
+      <DeleteRequest request={request} close={close} />
+    </span>
+  );
 }
 
 function shortId(id: string): string {
@@ -281,7 +340,6 @@ type Verb = Decision["verb"];
 type DecisionControlsProps = Readonly<{
   id: string;
   title: string;
-  deciding: boolean;
   onDecide: (decision: Decision) => void;
 }>;
 
@@ -291,7 +349,6 @@ type DecisionControlsProps = Readonly<{
 function DecisionControls({
   id,
   title,
-  deciding,
   onDecide,
 }: DecisionControlsProps): ReactNode {
   const [verb, setVerb] = useState<Verb | undefined>(undefined);
@@ -306,9 +363,6 @@ function DecisionControls({
     returnTo.current = undefined;
     target.current?.focus();
   }, [verb]);
-  if (deciding) {
-    return <span role="status">Saving the decision…</span>;
-  }
   if (verb === undefined) {
     return (
       <span className="row-actions">
@@ -350,19 +404,68 @@ function DecisionControls({
   );
 }
 
+// Closing asks for a reason the way declining does, and says what stays.
+function CloseControls({
+  id,
+  title,
+  onDecide,
+}: DecisionControlsProps): ReactNode {
+  const [open, setOpen] = useState(false);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      openRef.current?.focus();
+    }
+  }, [open]);
+  if (!open) {
+    return (
+      <button
+        ref={openRef}
+        type="button"
+        className="btn-ghost"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Close <span className="visually-hidden">{title}</span>
+      </button>
+    );
+  }
+  return (
+    <DecisionForm
+      verb="close"
+      title={title}
+      consequence="The request ends and the title can be requested again. The download manager keeps what it has, so remove it there if you no longer want it."
+      onConfirm={(decision) => {
+        setOpen(false);
+        onDecide({ id, verb: "close", decision });
+      }}
+      onCancel={() => {
+        returnFocus.current = true;
+        setOpen(false);
+      }}
+    />
+  );
+}
+
 const VERB_LABELS: Readonly<Record<Verb, { doing: string; done: string }>> = {
   approve: { doing: "approving", done: "Approve" },
   decline: { doing: "declining", done: "Decline" },
+  close: { doing: "closing", done: "Close" },
 };
 
 function DecisionForm({
   verb,
   title,
+  consequence,
   onConfirm,
   onCancel,
 }: Readonly<{
   verb: Verb;
   title: string;
+  consequence?: string;
   onConfirm: (decision: RequestDecision) => void;
   onCancel: () => void;
 }>): ReactNode {
@@ -395,6 +498,11 @@ function DecisionForm({
         onConfirm(parsed.data);
       }}
     >
+      {consequence === undefined ? null : (
+        <p id={`${formId}-consequence`} className="row-detail">
+          {consequence}
+        </p>
+      )}
       <label htmlFor={reasonId}>Reason (optional)</label>
       <textarea
         ref={reasonRef}
@@ -402,7 +510,11 @@ function DecisionForm({
         name="reason"
         rows={2}
         aria-invalid={error !== undefined}
-        aria-describedby={errorId}
+        aria-describedby={
+          consequence === undefined
+            ? errorId
+            : `${formId}-consequence ${errorId}`
+        }
       />
       <p id={errorId} className="field-error">
         {error}

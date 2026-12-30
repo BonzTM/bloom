@@ -28,7 +28,6 @@ export function NotifyMe({
     <div className="notify-me" aria-busy={set.isPending}>
       <button
         type="button"
-        className={subscribed ? "" : "btn-primary"}
         aria-pressed={subscribed}
         disabled={set.isPending}
         onClick={() => {

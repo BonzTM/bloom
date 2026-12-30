@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,79 +17,97 @@ const (
 	maxAvailabilityPages = 100
 )
 
-// HasTitle reports TMDB title presence and, when available, requested series seasons.
-func (c *Client) HasTitle(
+// TitlePresence reports a TMDB title and, for a series, the episodes of the
+// requested seasons that have a file. Placeholder episodes do not count.
+func (c *Client) TitlePresence(
 	ctx context.Context, kind core.MediaKind, provider core.MetadataProviderKind,
 	providerID string, seasons []int,
-) (bool, []int, error) {
+) (core.TitlePresence, error) {
 	if !kind.Valid() || provider != core.MetadataProviderTMDB || core.ValidateProviderID(providerID) != nil {
-		return false, nil, core.ErrInvalidArgument
+		return core.TitlePresence{}, core.ErrInvalidArgument
 	}
-	item, found, err := c.findProviderItem(ctx, kind, providerID)
-	if err != nil || !found || kind == core.MediaKindMovie || len(seasons) == 0 {
-		return found, nil, err
+	items, err := c.findProviderItems(ctx, kind, providerID)
+	if err != nil {
+		return core.TitlePresence{}, err
 	}
-	available, err := c.availableSeasons(ctx, item, seasons)
-	return len(available) == len(seasons), available, err
+	presence := core.TitlePresence{Found: len(items) > 0}
+	if kind == core.MediaKindMovie || len(seasons) == 0 {
+		return presence, nil
+	}
+	for _, item := range items {
+		if err := c.addSeasonEpisodes(ctx, item, seasons, &presence); err != nil {
+			return core.TitlePresence{}, err
+		}
+	}
+	return presence, nil
 }
 
-func (c *Client) findProviderItem(
+// findProviderItems returns the first matching movie, or every matching
+// series: a show split across two libraries is one show.
+func (c *Client) findProviderItems(
 	ctx context.Context, kind core.MediaKind, providerID string,
-) (jellyfinapi.BaseItemDto, bool, error) {
-	itemType := jellyfinItemType(kind)
+) ([]jellyfinapi.BaseItemDto, error) {
+	var matches []jellyfinapi.BaseItemDto
+	path := "/Items?recursive=true&hasTmdbId=true&fields=ProviderIds&includeItemTypes=" + jellyfinItemType(kind)
+	err := c.eachItem(ctx, "provider_id_lookup", path, func(item jellyfinapi.BaseItemDto) bool {
+		if providerIDMatches(item.ProviderIds, "tmdb", providerID) {
+			matches = append(matches, item)
+			return kind == core.MediaKindSeries
+		}
+		return true
+	})
+	return matches, err
+}
+
+func (c *Client) addSeasonEpisodes(
+	ctx context.Context, series jellyfinapi.BaseItemDto, seasons []int, presence *core.TitlePresence,
+) error {
+	if series.Id == nil {
+		return mediaError("season_availability", core.MediaServerMalformed, errors.New("series id is missing"))
+	}
+	path := "/Items?recursive=true&includeItemTypes=Episode&excludeLocationTypes=Virtual&parentId=" +
+		url.QueryEscape(series.Id.String())
+	return c.eachItem(ctx, "season_availability", path, func(item jellyfinapi.BaseItemDto) bool {
+		if item.ParentIndexNumber == nil || item.IndexNumber == nil || virtualItem(item) {
+			return true
+		}
+		season := int(*item.ParentIndexNumber)
+		if slices.Contains(seasons, season) {
+			first, last := core.EpisodeSpan(*item.IndexNumber, item.IndexNumberEnd)
+			presence.AddEpisodes(season, first, last)
+		}
+		return true
+	})
+}
+
+func virtualItem(item jellyfinapi.BaseItemDto) bool {
+	return item.LocationType != nil && string(*item.LocationType) == string(jellyfinapi.Virtual)
+}
+
+// eachItem visits every item of a bounded item listing until visit returns false.
+func (c *Client) eachItem(
+	ctx context.Context, operation, path string, visit func(jellyfinapi.BaseItemDto) bool,
+) error {
 	for page := range maxAvailabilityPages {
-		path := "/Items?recursive=true&hasTmdbId=true&fields=ProviderIds&includeItemTypes=" + itemType +
-			"&limit=" + strconv.Itoa(availabilityPageSize) + "&startIndex=" + strconv.Itoa(page*availabilityPageSize)
+		pagePath := path + "&limit=" + strconv.Itoa(availabilityPageSize) +
+			"&startIndex=" + strconv.Itoa(page*availabilityPageSize)
 		var result jellyfinapi.BaseItemDtoQueryResult
-		if _, err := c.getJSON(ctx, "provider_id_lookup", path, &result); err != nil {
-			return jellyfinapi.BaseItemDto{}, false, err
+		if _, err := c.getJSON(ctx, operation, pagePath, &result); err != nil {
+			return err
 		}
 		if result.Items == nil {
-			return jellyfinapi.BaseItemDto{}, false, nil
+			return nil
 		}
 		for _, item := range *result.Items {
-			if providerIDMatches(item.ProviderIds, "tmdb", providerID) {
-				return item, true, nil
+			if !visit(item) {
+				return nil
 			}
 		}
 		if len(*result.Items) < availabilityPageSize {
-			return jellyfinapi.BaseItemDto{}, false, nil
+			return nil
 		}
 	}
-	return jellyfinapi.BaseItemDto{}, false, mediaError(
-		"provider_id_lookup", core.MediaServerMalformed, errors.New("provider-id result exceeds page bound"),
-	)
-}
-
-func (c *Client) availableSeasons(
-	ctx context.Context, series jellyfinapi.BaseItemDto, requested []int,
-) ([]int, error) {
-	if series.Id == nil {
-		return nil, mediaError("provider_id_lookup", core.MediaServerMalformed, errors.New("series id is missing"))
-	}
-	path := "/Items?parentId=" + url.QueryEscape(series.Id.String()) +
-		"&includeItemTypes=Season&limit=1000&recursive=false"
-	var result jellyfinapi.BaseItemDtoQueryResult
-	if _, err := c.getJSON(ctx, "season_availability", path, &result); err != nil {
-		return nil, err
-	}
-	if result.Items == nil {
-		return nil, nil
-	}
-	wanted := make(map[int]struct{}, len(requested))
-	for _, season := range requested {
-		wanted[season] = struct{}{}
-	}
-	available := make([]int, 0, len(requested))
-	for _, item := range *result.Items {
-		if item.IndexNumber == nil {
-			continue
-		}
-		if _, ok := wanted[int(*item.IndexNumber)]; ok {
-			available = append(available, int(*item.IndexNumber))
-		}
-	}
-	return available, nil
+	return mediaError(operation, core.MediaServerMalformed, errors.New("item listing exceeds its page bound"))
 }
 
 func providerIDMatches(values *map[string]*string, key, expected string) bool {

@@ -162,23 +162,9 @@ func (s *Server) handleDeclineRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, approve bool) {
-	id := r.PathValue("id")
-	if !core.ValidID(id) {
-		writeError(w, r, s.logger, core.ErrNotFound)
+	id, body, ok := s.decodeDecision(w, r)
+	if !ok {
 		return
-	}
-	body := decideRequestBody{}
-	if r.ContentLength != 0 {
-		if !loginContentTypeSupported(r.Header.Get("Content-Type")) {
-			writeError(w, r, s.logger, errUnsupportedMediaType)
-			return
-		}
-		decoded, err := httputil.DecodeJSON[decideRequestBody](w, r, s.maxBodyBytes)
-		if err != nil {
-			s.writeRequestError(w, r, core.ErrInvalidArgument)
-			return
-		}
-		body = decoded
 	}
 	account, _ := accountFrom(r.Context())
 	item, err := s.requestService.Decide(r.Context(), account.ID, id, approve, body.Reason)
@@ -195,6 +181,28 @@ func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, approve 
 	writeJSON(w, r, s.logger, http.StatusOK, requestDTO(item))
 }
 
+// decodeDecision reads the request being decided and the optional reason.
+func (s *Server) decodeDecision(w http.ResponseWriter, r *http.Request) (string, decideRequestBody, bool) {
+	id := r.PathValue("id")
+	if !core.ValidID(id) {
+		writeError(w, r, s.logger, core.ErrNotFound)
+		return "", decideRequestBody{}, false
+	}
+	if r.ContentLength == 0 {
+		return id, decideRequestBody{}, true
+	}
+	if !loginContentTypeSupported(r.Header.Get("Content-Type")) {
+		writeError(w, r, s.logger, errUnsupportedMediaType)
+		return "", decideRequestBody{}, false
+	}
+	body, err := httputil.DecodeJSON[decideRequestBody](w, r, s.maxBodyBytes)
+	if err != nil {
+		s.writeRequestError(w, r, core.ErrInvalidArgument)
+		return "", decideRequestBody{}, false
+	}
+	return id, body, true
+}
+
 func parseRequestFilter(r *http.Request) (core.RequestListFilter, error) {
 	filter := core.RequestListFilter{RequesterID: r.URL.Query().Get("requester_id"), PageSize: defaultRequestPageSize}
 	if filter.RequesterID != "" && !core.ValidID(filter.RequesterID) {
@@ -206,6 +214,20 @@ func parseRequestFilter(r *http.Request) (core.RequestListFilter, error) {
 			return filter, core.ErrInvalidArgument
 		}
 		filter.Status = &value
+	}
+	if raw := r.URL.Query().Get("kind"); raw != "" {
+		value := core.MediaKind(raw)
+		if !value.Valid() {
+			return filter, core.ErrInvalidArgument
+		}
+		filter.Kind = &value
+	}
+	switch r.URL.Query().Get("sort") {
+	case "", "newest":
+	case "oldest":
+		filter.OldestFirst = true
+	default:
+		return filter, core.ErrInvalidArgument
 	}
 	if raw := r.URL.Query().Get("page_size"); raw != "" {
 		value, err := strconv.Atoi(raw)

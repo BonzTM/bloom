@@ -38,7 +38,9 @@ it("searches from the top bar on any page and lands on the search page", async (
   expect(router.state.location.search).toBe("?q=heat");
   expect(document.title).toBe("Search | Bloom");
   const grid = await screen.findByRole("list", { name: "Results for heat" });
-  const link = within(grid).getByRole("link", { name: "Heat (1995) Movie" });
+  const link = within(grid).getByRole("link", {
+    name: "Heat (1995) Movie, Requested",
+  });
   expect(link).toHaveAttribute("href", "/requests/movies/949");
   expect(
     within(link).getByRole("presentation", { hidden: true }),

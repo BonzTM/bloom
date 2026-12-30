@@ -14,6 +14,7 @@ const profile = {
   quality_profile: "HD-1080p",
   root_folder: "/data/movies",
   tags: ["bloom"],
+  separate_copy: false,
 };
 
 describe("requestProfileInputSchema", () => {

@@ -31,7 +31,7 @@ func discoveryTestItems(count int) []core.MetadataDiscoverItem {
 
 func (p *personTestProvider) Person(_ context.Context, id int) (core.MetadataPerson, error) {
 	p.calls++
-	items := discoveryTestItems(45)
+	items := discoveryTestItems(core.MaxMetadataPersonCredits)
 	credits := make([]core.MetadataPersonCredit, 0, len(items))
 	for _, item := range items {
 		credits = append(credits, core.MetadataPersonCredit{MetadataDiscoverItem: item})
@@ -44,7 +44,7 @@ func TestPersonMarksALongFilmographyInBoundedLookups(t *testing.T) {
 	service, states := newDetailTestService(t, provider)
 	for range 2 {
 		person, err := service.Person(t.Context(), discoveryTestAccount, 31)
-		if err != nil || len(person.Credits) != 45 {
+		if err != nil || len(person.Credits) != core.MaxMetadataPersonCredits {
 			t.Fatalf("Person = %d credits, %v", len(person.Credits), err)
 		}
 		// The states fake knows a request for title 11 only.
@@ -54,9 +54,9 @@ func TestPersonMarksALongFilmographyInBoundedLookups(t *testing.T) {
 			t.Fatalf("states = %q %q", person.KnownFor[0].RequestState, person.Credits[10].RequestState)
 		}
 	}
-	// One lookup for the known-for row and three for 45 credits, each time.
-	if provider.calls != 1 || states.callCount() != 8 {
-		t.Fatalf("calls = provider %d states %d, want 1 and 8", provider.calls, states.callCount())
+	// One lookup for the known-for row and one for the whole filmography, each time.
+	if provider.calls != 1 || states.callCount() != 4 {
+		t.Fatalf("calls = provider %d states %d, want 1 and 4", provider.calls, states.callCount())
 	}
 }
 

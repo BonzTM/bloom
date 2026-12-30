@@ -635,7 +635,7 @@ func requestDependencies(
 	}
 	events := &requestapp.EventBus{}
 	fulfilmentManager, err := buildFulfilmentManager(
-		cfg, stores, managerService, mediaServers, clock, events, audit, logger,
+		cfg, stores, managerService, metadataService, mediaServers, clock, events, audit, logger,
 	)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
@@ -644,6 +644,7 @@ func requestDependencies(
 		Profiles: stores.profileReader, ProfileWriter: stores.profileWriter,
 		Requests: stores.requestReader, Usernames: requesterUsernames, RequestWriter: stores.requestWriter,
 		QuotaReader: stores.quotaReader, QuotaWriter: stores.quotaWriter, QuotaDeleter: stores.quotaDeleter,
+		Closer: stores.closer, Requesters: stores.requesters, Allowances: stores.allowances,
 		Metadata: metadataService, Clock: clock, Metrics: metrics,
 		Events: events, Managers: managerService, Progress: managerService, Fulfilment: fulfilmentManager,
 	})
@@ -695,12 +696,22 @@ func notificationDependencies(
 	return service, routing, worker, nil
 }
 
+// requestClosing is what the request store offers beyond reads and writes.
+type requestClosing interface {
+	core.RequestCloser
+	core.RequesterReader
+	core.RequestAllowanceReader
+}
+
 type requestStores struct {
 	profileReader       core.RequestProfileReader
 	profileWriter       core.RequestProfileWriter
 	requestReader       core.RequestReader
 	requestWriter       core.RequestWriter
-	metadataStates      core.MetadataRequestStateReader
+	metadataStates      metadata.TitleStates
+	closer              core.RequestCloser
+	requesters          core.RequesterReader
+	allowances          core.RequestAllowanceReader
 	dispatchWriter      core.RequestDispatchWriter
 	availabilityClaimer core.RequestAvailabilityClaimer
 	quotaReader         core.RequestQuotaReader
@@ -710,7 +721,7 @@ type requestStores struct {
 
 func buildMetadataService(
 	pool *sql.DB, cfg config.Config, metrics *telemetry.PromMetrics, clock core.Clock,
-	cipher *secrets.Cipher, states core.MetadataRequestStateReader, logger *slog.Logger,
+	cipher *secrets.Cipher, states metadata.TitleStates, logger *slog.Logger,
 ) (*metadata.Service, error) {
 	reader, writer, err := db.NewMetadataProviderStores(pool, cfg.Database.Driver)
 	if err != nil {
@@ -761,25 +772,36 @@ func buildRequestStores(pool *sql.DB, cfg config.Config) (requestStores, error) 
 	if !ok {
 		return requestStores{}, errors.New("build request stores: availability claimer is unavailable")
 	}
-	states, ok := reader.(core.MetadataRequestStateReader)
+	states, ok := reader.(metadata.TitleStates)
 	if !ok {
-		return requestStores{}, errors.New("build request stores: metadata request-state reader is unavailable")
+		return requestStores{}, errors.New("build request stores: title-state reader is unavailable")
+	}
+	closing, ok := writer.(requestClosing)
+	if !ok {
+		return requestStores{}, errors.New("build request stores: request closing is unavailable")
 	}
 	return requestStores{
 		profileReader: profiles, profileWriter: profileWriter, requestReader: reader, requestWriter: writer,
 		dispatchWriter: dispatch, availabilityClaimer: claimer, metadataStates: states,
+		closer: closing, requesters: closing, allowances: closing,
 		quotaReader: quotaReader, quotaWriter: quotaWriter, quotaDeleter: quotaDeleter,
 	}, nil
 }
 
 func buildFulfilmentManager(
-	cfg config.Config, stores requestStores, managers *downloadmanager.Service,
+	cfg config.Config, stores requestStores, managers *downloadmanager.Service, seriesMetadata *metadata.Service,
 	mediaServers *mediaserver.Service, clock core.Clock, events core.RequestEventPublisher,
 	audit *telemetry.AuditLogger, logger *slog.Logger,
 ) (*fulfilment.Manager, error) {
-	availability := fulfilment.Availability(fulfilment.MediaAvailability{MediaServers: mediaServers})
-	if cfg.Requests.AvailabilitySource == config.AvailabilityDownloadManager {
-		availability = fulfilment.DownloadAvailability{Download: managers}
+	downloads := fulfilment.DownloadAvailability{Download: managers}
+	availability := fulfilment.Availability(downloads)
+	if cfg.Requests.AvailabilitySource != config.AvailabilityDownloadManager {
+		availability = fulfilment.SeparateCopyAvailability{
+			Profiles: stores.profileReader, Download: downloads,
+			Next: fulfilment.MediaAvailability{
+				MediaServers: mediaServers, Metadata: seriesMetadata, Download: managers, Logger: logger,
+			},
+		}
 	}
 	interval := cfg.Requests.AvailabilityInterval
 	if interval == 0 {

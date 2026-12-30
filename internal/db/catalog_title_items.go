@@ -53,3 +53,47 @@ func (s *postgresCatalogStore) ListCatalogTitleItemIDs(ctx context.Context, quer
 	}
 	return ids, nil
 }
+
+func (s *sqliteCatalogStore) ListTitleCopies(
+	ctx context.Context, kind core.MediaKind, tmdbID int64, limit int,
+) ([]core.TitleCopy, error) {
+	if !kind.Valid() || tmdbID < 1 || limit < 1 || limit > core.MaxTitleCopies {
+		return nil, core.ErrInvalidArgument
+	}
+	rows, err := s.q.ListTitleCopies(ctx, sqlite.ListTitleCopiesParams{
+		ItemType: core.CatalogItemType(kind), TmdbID: sql.NullInt64{Int64: tmdbID, Valid: true}, RowLimit: int64(limit),
+	})
+	if err != nil {
+		return nil, catalogStoreError("list title copies", err)
+	}
+	copies := make([]core.TitleCopy, 0, len(rows))
+	for _, row := range rows {
+		copies = append(copies, core.TitleCopy{ItemID: row.ItemID, Server: core.MediaServer{
+			ID: row.MediaServerID, Kind: core.MediaServerKind(row.Kind), Name: row.Name,
+			BaseURL: row.BaseUrl, PublicURL: row.PublicUrl,
+		}})
+	}
+	return copies, nil
+}
+
+func (s *postgresCatalogStore) ListTitleCopies(
+	ctx context.Context, kind core.MediaKind, tmdbID int64, limit int,
+) ([]core.TitleCopy, error) {
+	if !kind.Valid() || tmdbID < 1 || limit < 1 || limit > core.MaxTitleCopies {
+		return nil, core.ErrInvalidArgument
+	}
+	rows, err := s.q.ListTitleCopies(ctx, postgres.ListTitleCopiesParams{
+		ItemType: core.CatalogItemType(kind), TmdbID: sql.NullInt64{Int64: tmdbID, Valid: true}, RowLimit: int64(limit),
+	})
+	if err != nil {
+		return nil, catalogStoreError("list title copies", err)
+	}
+	copies := make([]core.TitleCopy, 0, len(rows))
+	for _, row := range rows {
+		copies = append(copies, core.TitleCopy{ItemID: row.ItemID, Server: core.MediaServer{
+			ID: row.MediaServerID, Kind: core.MediaServerKind(row.Kind), Name: row.Name,
+			BaseURL: row.BaseUrl, PublicURL: row.PublicUrl,
+		}})
+	}
+	return copies, nil
+}

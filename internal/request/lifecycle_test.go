@@ -10,8 +10,12 @@ import (
 )
 
 type lifecycleStore struct {
-	profile core.RequestProfile
-	request core.MediaRequest
+	profile      core.RequestProfile
+	request      core.MediaRequest
+	cancelEvents []core.RequestEvent
+	deleted      []string
+	allowance    core.RequestAllowance
+	admission    core.RequestAdmission
 }
 
 func (s *lifecycleStore) GetRequestProfile(context.Context, string) (core.RequestProfile, error) {
@@ -41,9 +45,9 @@ func (*lifecycleStore) UsernamesByAccountIDs(context.Context, []string) (map[str
 }
 
 func (s *lifecycleStore) CreateRequest(
-	_ context.Context, request core.MediaRequest, _ time.Time, _ bool, _ ...core.RequestEvent,
+	_ context.Context, request core.MediaRequest, _ time.Time, admission core.RequestAdmission, _ ...core.RequestEvent,
 ) error {
-	s.request = request
+	s.request, s.admission = request, admission
 	return nil
 }
 
@@ -110,7 +114,7 @@ func TestAutoApprovalAndFailedReapprovalPublishAndEnqueue(t *testing.T) {
 	recorder := &lifecycleRecorder{}
 	service, err := NewService(Dependencies{
 		Profiles: store, ProfileWriter: store, Requests: store, Usernames: store, RequestWriter: store,
-		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store,
+		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store, Closer: store, Requesters: store, Allowances: store,
 		Metadata: &lifecycleMetadata{movie: core.MetadataTitle{
 			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "10", Title: "Film", Year: 2026,
 		}},
@@ -133,4 +137,33 @@ func TestAutoApprovalAndFailedReapprovalPublishAndEnqueue(t *testing.T) {
 		len(recorder.enqueued) != 2 || recorder.events[len(recorder.events)-1].Type != core.RequestEventApproved {
 		t.Fatalf("Decide = %+v, %v; events=%+v enqueued=%v", reapproved, err, recorder.events, recorder.enqueued)
 	}
+}
+
+func (s *lifecycleStore) CancelRequest(
+	_ context.Context, _, actorID string, at time.Time, events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	s.request.Status, s.request.DecidedBy, s.request.CancelledAt = core.RequestCancelled, actorID, &at
+	s.cancelEvents = events
+	return s.request, nil
+}
+
+func (s *lifecycleStore) DeleteRequest(_ context.Context, id string) error {
+	s.deleted = append(s.deleted, id)
+	return nil
+}
+
+func (*lifecycleStore) ListRequesters(context.Context, int) ([]core.Requester, error) {
+	return []core.Requester{{AccountID: "11111111-1111-4111-8111-111111111111", Username: "alice"}}, nil
+}
+
+func (s *lifecycleStore) RequestAllowance(context.Context, string, time.Time) (core.RequestAllowance, error) {
+	return s.allowance, nil
+}
+
+func (s *lifecycleStore) CloseRequest(
+	_ context.Context, _, actorID, reason string, at time.Time, events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	s.request.Status, s.request.DecidedBy, s.request.DecisionReason, s.request.DecidedAt = core.RequestDeclined, actorID, reason, &at
+	s.cancelEvents = events
+	return s.request, nil
 }

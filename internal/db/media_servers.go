@@ -35,6 +35,9 @@ func validateMediaServerRecord(record core.MediaServerRecord) error {
 	if err != nil || baseURL != record.BaseURL {
 		return core.ErrInvalidArgument
 	}
+	if publicURL, err := core.ValidateMediaServerPublicURL(record.PublicURL); err != nil || publicURL != record.PublicURL {
+		return core.ErrInvalidArgument
+	}
 	return nil
 }
 

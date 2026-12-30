@@ -129,8 +129,13 @@ func (s *Server) handleCatalogItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
+	links, err := s.itemWatchLinks(r, detail.Item.Item)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
 	writeJSON(w, r, s.logger, http.StatusOK, map[string]any{
-		"item": catalogItemDTO(detail.Item), "children": catalogChildDTOs(detail.Children),
+		"item": catalogItemDTO(detail.Item), "children": catalogChildDTOs(detail.Children), "watch_links": links,
 	})
 }
 

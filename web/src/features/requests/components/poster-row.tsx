@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { MediaRow } from "../../../components/media-row.js";
 import type {
-  MetadataRequestState,
   MetadataTitle,
+  TitleAvailability,
 } from "../api/metadata-schemas.js";
 import { TitleCard } from "./title-card.js";
 
-// A title with the caller's request state when the server sent one.
+// A title with its availability when the server sent one.
 export type RowTitle = MetadataTitle &
-  Readonly<{ request_state?: MetadataRequestState | undefined }>;
+  Readonly<{ availability?: TitleAvailability | undefined }>;
 
 type PosterRowProps = Readonly<{
   title: string;
@@ -42,7 +42,7 @@ export function PosterRow({
     >
       {titles.map((item) => (
         <li key={`${item.kind}-${item.provider_id}`}>
-          <TitleCard title={item} state={item.request_state} />
+          <TitleCard title={item} state={item.availability} />
         </li>
       ))}
       {trailing}

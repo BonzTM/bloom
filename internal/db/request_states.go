@@ -15,7 +15,10 @@ import (
 func (s *requests) MetadataRequestStates(
 	ctx context.Context, accountID string, titles []core.MetadataTitle,
 ) (map[core.MetadataTitleKey]core.RequestStatus, error) {
-	encoded, err := metadataTitleKeysJSON(accountID, titles)
+	if !core.ValidID(accountID) {
+		return nil, core.ErrInvalidArgument
+	}
+	encoded, err := metadataTitleKeysJSON(titles)
 	if err != nil {
 		return nil, err
 	}
@@ -28,8 +31,8 @@ func (s *requests) MetadataRequestStates(
 	return s.postgresMetadataRequestStates(ctx, accountID, encoded)
 }
 
-func metadataTitleKeysJSON(accountID string, titles []core.MetadataTitle) ([]byte, error) {
-	if !core.ValidID(accountID) || len(titles) > core.MetadataPageSize {
+func metadataTitleKeysJSON(titles []core.MetadataTitle) ([]byte, error) {
+	if len(titles) > core.MaxTitleStates {
 		return nil, core.ErrInvalidArgument
 	}
 	keys := make([]string, 0, len(titles))

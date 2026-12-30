@@ -396,11 +396,11 @@ func (c *Client) Queue(ctx context.Context, managerID string, seasons []int) (co
 	if requestErr := c.http.GetJSON(ctx, "series", "/api/v3/series/"+managerID, &series); requestErr != nil {
 		return core.DownloadProgress{}, requestErr
 	}
-	hasFile, err := requestedSeasonsHaveFiles(series, seasons)
+	hasFile, files, err := requestedSeasonFiles(series, seasons)
 	if err != nil {
 		return progress, err
 	}
-	progress.HasFile = hasFile
+	progress.HasFile, progress.SeasonFiles = hasFile, files
 	if progress.Status == "not_queued" {
 		progress.Complete = hasFile
 	}
@@ -470,23 +470,25 @@ func queueProgress(item sonarrapi.QueueResource) core.DownloadProgress {
 	}
 }
 
-func requestedSeasonsHaveFiles(series sonarrapi.SeriesResource, requested []int) (bool, error) {
+// requestedSeasonFiles counts the files of each requested season and reports
+// whether every requested season has a file for each aired, monitored episode.
+func requestedSeasonFiles(series sonarrapi.SeriesResource, requested []int) (bool, map[int]int, error) {
 	if len(requested) == 0 {
-		return false, core.ErrInvalidArgument
+		return false, nil, core.ErrInvalidArgument
 	}
 	if series.Seasons == nil {
-		return false, managerError("series", core.DownloadManagerMalformed, errors.New("missing seasons"))
+		return false, nil, managerError("series", core.DownloadManagerMalformed, errors.New("missing seasons"))
 	}
+	complete, files := true, make(map[int]int, len(requested))
 	for _, number := range requested {
 		statistics, found := requestedSeasonStatistics(*series.Seasons, number)
 		if !found || statistics == nil || statistics.EpisodeCount == nil || statistics.EpisodeFileCount == nil {
-			return false, managerError("series", core.DownloadManagerMalformed, errors.New("missing requested season statistics"))
+			return false, nil, managerError("series", core.DownloadManagerMalformed, errors.New("missing requested season statistics"))
 		}
-		if !seasonStatisticsComplete(statistics) {
-			return false, nil
-		}
+		files[number] = int(*statistics.EpisodeFileCount)
+		complete = complete && seasonStatisticsComplete(statistics)
 	}
-	return true, nil
+	return complete, files, nil
 }
 
 func requestedSeasonStatistics(

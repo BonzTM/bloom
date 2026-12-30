@@ -175,7 +175,7 @@ func fulfilRequestForNotification(
 	t *testing.T, writer core.RequestWriter, request core.MediaRequest, actorID string, at time.Time,
 ) {
 	t.Helper()
-	if err := writer.CreateRequest(t.Context(), request, at, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), request, at, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("CreateRequest: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), request.ID, core.RequestPending, core.RequestApproved, actorID, "", at); err != nil {
@@ -370,7 +370,7 @@ func createAndAssertRequestEvent(
 	request core.MediaRequest, at time.Time, eventType core.RequestEventType,
 ) {
 	t.Helper()
-	if err := writer.CreateRequest(t.Context(), request, at, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), request, at, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("CreateRequest: %v", err)
 	}
 	assertNextRequestEvent(t, events, request.ID, eventType, at)
@@ -790,7 +790,7 @@ func createNotificationRequestEvent(
 		t.Fatalf("NewRequestStores: %v", err)
 	}
 	request := requestFixture(t, account.ID, profile.ID, "991", at)
-	if createErr := requestWriter.CreateRequest(t.Context(), request, at, true); createErr != nil {
+	if createErr := requestWriter.CreateRequest(t.Context(), request, at, core.RequestAdmission{QuotaExempt: true}); createErr != nil {
 		t.Fatalf("CreateRequest: %v", createErr)
 	}
 	event, err := notificationEventStore(t, pool, driver).GetUnfannedNotificationEvent(t.Context())

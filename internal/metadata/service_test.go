@@ -193,6 +193,8 @@ type serviceTestStates struct {
 	mu        sync.Mutex
 	calls     int
 	byAccount map[string]core.RequestStatus
+	holdings  map[core.MetadataTitleKey]core.TitleHoldings
+	claims    []core.ProfileClaim
 }
 
 func (s *serviceTestStates) MetadataRequestStates(
@@ -420,7 +422,7 @@ func newServiceTestService(
 
 func newServiceTestServiceWithStates(
 	t *testing.T, store *serviceTestStore, factory *serviceTestFactory,
-	states core.MetadataRequestStateReader, logger *slog.Logger,
+	states TitleStates, logger *slog.Logger,
 ) *Service {
 	t.Helper()
 	clock := testutil.NewFakeClock(time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC))
@@ -429,4 +431,14 @@ func newServiceTestServiceWithStates(
 		t.Fatalf("NewService: %v", err)
 	}
 	return service
+}
+
+func (s *serviceTestStates) TitleHoldings(
+	context.Context, []core.MetadataTitle,
+) (map[core.MetadataTitleKey]core.TitleHoldings, error) {
+	return s.holdings, nil
+}
+
+func (s *serviceTestStates) TitleProfileClaims(context.Context, core.MetadataTitle) ([]core.ProfileClaim, error) {
+	return s.claims, nil
 }

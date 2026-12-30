@@ -16,7 +16,7 @@ func (s *metadataReaderStub) Person(_ context.Context, accountID string, id int)
 	s.accountID = accountID
 	item := core.MetadataDiscoverItem{
 		Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "11", Title: "Film",
-		RequestState: core.MetadataRequestAvailable,
+		RequestState: core.MetadataRequestAvailable, Availability: core.TitleNone,
 	}
 	born := time.Date(1956, 7, 9, 0, 0, 0, 0, time.UTC)
 	return core.MetadataPerson{

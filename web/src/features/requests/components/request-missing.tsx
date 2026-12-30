@@ -1,5 +1,4 @@
 import { useId, type ReactNode, type SyntheticEvent } from "react";
-import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
 import type { MetadataTitle } from "../api/metadata-schemas.js";
 import type { RequestProfile } from "../api/requests-schemas.js";
@@ -9,6 +8,7 @@ import {
   type FilmOutcomes,
 } from "../hooks/request-many.js";
 import type { useRequestProfiles } from "../hooks/requests-queries.js";
+import { MyRequestsLink } from "./my-requests-link.js";
 import { describeCreateError } from "./request-errors.js";
 import { titleWithYear } from "./request-format.js";
 
@@ -86,7 +86,7 @@ export function RequestMissing({
           one.
         </p>
       ) : left.length === 0 ? (
-        <Link to="/requests">See your requests</Link>
+        <MyRequestsLink />
       ) : (
         <>
           <ProfileChoice id={`${id}-profile`} choices={choices} />
@@ -149,6 +149,8 @@ function Outcome({
       return <span className="badge badge-success">Requested</span>;
     case "already":
       return <span className="badge badge-success">Already requested</span>;
+    case "held":
+      return <span className="badge badge-success">In the library</span>;
     case "skipped":
       return <span className="badge badge-neutral">Not sent</span>;
     case "failed":
@@ -171,15 +173,24 @@ export function summary(
   if (settled.length === 0) {
     return "";
   }
-  const requested = settled.filter((film) =>
+  const done = settled.filter((film) =>
     isDone(outcomes[film.provider_id]),
   ).length;
   const total = String(films.length);
   if (running) {
-    return `Requesting: ${String(requested)} of ${total} done.`;
+    return `Requesting: ${String(done)} of ${total} done.`;
   }
-  const failed = films.length - requested;
-  return failed === 0
-    ? `All ${total} requested.`
-    : `${String(requested)} of ${total} requested. ${String(failed)} not requested.`;
+  const failed = films.length - done;
+  const held = settled.filter(
+    (film) => outcomes[film.provider_id]?.status === "held",
+  ).length;
+  const requested = done - held;
+  const parts = [
+    failed + held === 0
+      ? `All ${total} requested.`
+      : `${String(requested)} of ${total} requested.`,
+    held === 0 ? "" : `${String(held)} already in the library.`,
+    failed === 0 ? "" : `${String(failed)} not requested.`,
+  ];
+  return parts.filter((part) => part !== "").join(" ");
 }

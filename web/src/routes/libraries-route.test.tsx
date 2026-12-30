@@ -76,6 +76,9 @@ it("shows an item with its facts, play summary, and history", async () => {
   signInMockSession();
   renderApp(`/admin/libraries/${CABIN}/items/i-4`);
   expect(
+    await screen.findByRole("link", { name: "Watch on Living room" }),
+  ).toHaveAttribute("target", "_blank");
+  expect(
     await screen.findByRole("heading", { name: "Ronin (1998)", level: 1 }),
   ).toBeVisible();
   expect(screen.getByText("2 h 2 min")).toBeVisible();

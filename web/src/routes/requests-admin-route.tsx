@@ -1,19 +1,21 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
 import { hasAnyPermission, permissions } from "../features/auth/permissions.js";
-import {
-  requestStatusSchema,
-  type RequestStatus,
-} from "../features/requests/api/requests-schemas.js";
 import { SignInNotConfirmed } from "../features/requests/components/list-states.js";
-import { statusLabel } from "../features/requests/components/request-format.js";
+import {
+  RequestFilters,
+  toRequestsFilter,
+  type FilterChoice,
+} from "../features/requests/components/request-filters.js";
 import { RequestsTable } from "../features/requests/components/requests-table.js";
 import {
+  useCloseRequest,
   useDecideRequest,
+  useRequesters,
   useRequestProfiles,
   useRequests,
 } from "../features/requests/hooks/requests-queries.js";
@@ -43,27 +45,43 @@ export default function RequestsAdminRoute(): ReactNode {
       key={accountId}
       accountId={accountId}
       canReadProfiles={canReadProfiles}
+      canOpenTitles={hasAnyPermission(session.data?.permissions ?? [], [
+        permissions.requestsCreate,
+      ])}
     />
   );
 }
 
-type StatusChoice = RequestStatus | "all";
-
 function RequestsPage({
   accountId,
   canReadProfiles,
-}: Readonly<{ accountId: string; canReadProfiles: boolean }>): ReactNode {
-  const [status, setStatus] = useState<StatusChoice>("pending");
-  const requests = useRequests(accountId, status === "all" ? {} : { status });
+  canOpenTitles,
+}: Readonly<{
+  accountId: string;
+  canReadProfiles: boolean;
+  canOpenTitles: boolean;
+}>): ReactNode {
+  const [filter, setFilter] = useState<FilterChoice>({
+    status: "pending",
+    kind: "all",
+    requesterId: "",
+    sort: "newest",
+  });
+  const requests = useRequests(accountId, toRequestsFilter(filter));
+  const requesters = useRequesters(accountId);
   const decide = useDecideRequest(accountId);
+  const close = useCloseRequest(accountId);
   const profileNames = useProfileNames(accountId, canReadProfiles);
-  const denial = accessDenial(requests.error) ?? accessDenial(decide.error);
+  const denial =
+    accessDenial(requests.error) ??
+    accessDenial(decide.error) ??
+    accessDenial(close.error);
   // The server denied something the cached session says is allowed: the
   // session is gone, or a permission was taken away. Re-reading the session
   // lets the route guard send the person to sign in or off this page.
   useSessionRecheck(
     denial !== undefined,
-    Math.max(requests.errorUpdatedAt, decide.submittedAt),
+    Math.max(requests.errorUpdatedAt, decide.submittedAt, close.submittedAt),
   );
   if (denial === "forbidden") {
     return <AccessDeniedRoute />;
@@ -84,7 +102,11 @@ function RequestsPage({
       </p>
       <section aria-labelledby="requests-heading" className="card">
         <h2 id="requests-heading">Requests</h2>
-        <StatusFilter value={status} onChange={setStatus} />
+        <RequestFilters
+          value={filter}
+          onChange={setFilter}
+          requesters={requesters.data ?? []}
+        />
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed noun="requests" onRetry={requests.refetch} />
         ) : (
@@ -97,6 +119,9 @@ function RequestsPage({
             onDecide={(decision) => {
               decide.mutate(decision);
             }}
+            close={close}
+            oldestFirst={filter.sort === "oldest"}
+            linkTitles={canOpenTitles}
           />
         )}
       </section>
@@ -146,35 +171,5 @@ function useProfileNames(
         ),
       ),
     [profiles.data],
-  );
-}
-
-function StatusFilter({
-  value,
-  onChange,
-}: Readonly<{
-  value: StatusChoice;
-  onChange: (value: StatusChoice) => void;
-}>): ReactNode {
-  const id = useId();
-  return (
-    <div className="filter">
-      <label htmlFor={id}>Status</label>
-      <select
-        id={id}
-        value={value}
-        onChange={(event) => {
-          const next = event.target.value;
-          onChange(next === "all" ? "all" : requestStatusSchema.parse(next));
-        }}
-      >
-        <option value="all">All statuses</option>
-        {requestStatusSchema.options.map((option) => (
-          <option key={option} value={option}>
-            {statusLabel(option)}
-          </option>
-        ))}
-      </select>
-    </div>
   );
 }

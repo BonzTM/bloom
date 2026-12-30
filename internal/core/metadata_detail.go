@@ -143,13 +143,20 @@ type MetadataDetails struct {
 // MetadataMovieDetail is a movie with its rich detail.
 type MetadataMovieDetail struct {
 	MetadataTitle
-	Details MetadataDetails
+	RequestState MetadataRequestState
+	Availability TitleAvailability
+	// ClaimedProfiles cannot request the movie again.
+	ClaimedProfiles []string
+	Details         MetadataDetails
 }
 
 // MetadataSeriesDetail is a series with its seasons and rich detail.
 type MetadataSeriesDetail struct {
 	MetadataSeries
-	Details MetadataDetails
+	RequestState MetadataRequestState
+	Availability TitleAvailability
+	Holdings     []SeasonHolding
+	Details      MetadataDetails
 }
 
 // MetadataDetailProvider retrieves a title with its rich detail in one bounded call.

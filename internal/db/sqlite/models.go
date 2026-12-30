@@ -153,6 +153,15 @@ type InviteRedemption struct {
 	RedeemedAt    string
 }
 
+type LibraryEpisodeFile struct {
+	MediaServerID string
+	ItemID        string
+	SeriesID      string
+	SeasonNumber  int64
+	FirstEpisode  int64
+	LastEpisode   int64
+}
+
 type LibraryItem struct {
 	MediaServerID   string
 	ItemID          string
@@ -191,17 +200,18 @@ type LibraryItemGenre struct {
 }
 
 type LibrarySync struct {
-	MediaServerID  string
-	State          string
-	Cursor         string
-	SeenCount      int64
-	UpsertedCount  int64
-	ArchivedCount  int64
-	LastError      string
-	LeaseToken     string
-	LeaseExpiresAt sql.NullString
-	StartedAt      sql.NullString
-	FinishedAt     sql.NullString
+	MediaServerID          string
+	State                  string
+	Cursor                 string
+	SeenCount              int64
+	UpsertedCount          int64
+	ArchivedCount          int64
+	LastError              string
+	LeaseToken             string
+	LeaseExpiresAt         sql.NullString
+	StartedAt              sql.NullString
+	FinishedAt             sql.NullString
+	CompletedWalkStartedAt sql.NullString
 }
 
 type MediaServer struct {
@@ -214,6 +224,7 @@ type MediaServer struct {
 	CredentialCiphertext []byte
 	CreatedAt            string
 	UpdatedAt            string
+	PublicUrl            string
 }
 
 type MediaServerExclusion struct {
@@ -323,6 +334,7 @@ type Request struct {
 	DispatchLeaseExpiresAt  sql.NullString
 	DispatchLeaseToken      string
 	LastAvailabilityCheckAt sql.NullString
+	CancelledAt             sql.NullString
 }
 
 type RequestProfile struct {
@@ -336,6 +348,7 @@ type RequestProfile struct {
 	RootFolder              string
 	CreatedAt               string
 	UpdatedAt               string
+	SeparateCopy            int64
 }
 
 type RequestProfileTag struct {

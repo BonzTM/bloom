@@ -5,12 +5,13 @@ import type { MetadataTitle } from "../api/metadata-schemas.js";
 import { useRequestsApi } from "../requests-context.js";
 import { invalidateRequestStates } from "./browse-queries.js";
 
-// What became of one film. "already" means someone had asked for it, which
-// is as good as asking. "skipped" was never sent, because an earlier
+// What became of one film. "already" means someone had asked for it and
+// "held" that the library has it; both are as good as asking. "skipped" was never sent, because an earlier
 // answer meant every later one would be refused too.
 export type FilmOutcome =
   | Readonly<{
-      status: "waiting" | "sending" | "requested" | "already" | "skipped";
+      status:
+        "waiting" | "sending" | "requested" | "already" | "held" | "skipped";
     }>
   | Readonly<{ status: "failed"; error: unknown }>;
 
@@ -30,7 +31,21 @@ export function refusesEveryFilm(error: unknown): boolean {
 
 // True once the film needs nothing more.
 export function isDone(outcome: FilmOutcome | undefined): boolean {
-  return outcome?.status === "requested" || outcome?.status === "already";
+  return (
+    outcome?.status === "requested" ||
+    outcome?.status === "already" ||
+    outcome?.status === "held"
+  );
+}
+
+// A conflict means the film needs no request. Its code says why.
+function refusedOutcome(error: unknown): FilmOutcome {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return { status: "failed", error };
+  }
+  return {
+    status: error.code === "title_already_available" ? "held" : "already",
+  };
 }
 
 // Requests films one at a time through the ordinary request endpoint, a few
@@ -86,12 +101,7 @@ export function useRequestMany(accountId: string) {
             mark(film, { status: "requested" });
           } catch (error) {
             refusal.met ||= refusesEveryFilm(error);
-            mark(
-              film,
-              error instanceof ApiError && error.status === 409
-                ? { status: "already" }
-                : { status: "failed", error },
-            );
+            mark(film, refusedOutcome(error));
           }
         }
       };

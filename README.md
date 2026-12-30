@@ -211,6 +211,13 @@ EOF
 unset JELLYFIN_API_KEY
 ```
 
+Titles the library holds link to the media server's own web client. The
+registered address may work only inside the operator's network, so set the
+address people use with `PUT /api/v1/media-servers/{id}/public-url`, or under
+Settings, Media servers. It accepts an HTTP or HTTPS address; an empty value
+removes it. Without it, only accounts with `admin.settings` see the link, with
+the registered address.
+
 Use `GET /api/v1/media-servers` to list registrations. Use
 `POST /api/v1/media-servers/{id}/probe` to recheck a connection and
 `GET /api/v1/media-servers/{id}/libraries` to list its libraries. Administrators
@@ -644,6 +651,23 @@ folder, and tags. List profiles from the collection and update a profile with
 `PUT /api/v1/request-profiles/{id}`. Delete a profile with `DELETE` on the same
 item route. Bloom refuses deletion after a request references the profile.
 
+Set `separate_copy` on a profile that fills a second copy, such as 4K. Bloom
+does not know the quality of a file, so the profile decides what counts:
+
+- An ordinary profile accepts any copy. A movie in the library, or a season
+  with every aired episode, needs no request, and Bloom answers `409` with
+  `title_already_available`.
+- A `separate_copy` profile ignores copies it did not deliver. It is satisfied
+  only by its own earlier request, and only while the library still holds the
+  title. Its requests become available when the download manager reports the
+  files as well.
+- An open request blocks only its own profile. `claimed_profile_ids` on a movie
+  and on each season of a series names the profiles that would be refused.
+
+Migration 00034 sets the flag on existing profiles whose name or quality
+profile mentions 4K, UHD, 2160, or Ultra HD when another profile accepts the
+same kind. Check it under Settings, Request settings after the upgrade.
+
 Accounts with `requests.create` or `requests.read.own` can search TMDB and
 browse the cursor-paged discover rows at `/api/v1/metadata/discover/`: weekly
 trending movies and series from TMDB `/trending/all/week`, popular movies from
@@ -696,7 +720,15 @@ this field existed gain it on the next catalog sync.
 If a metadata error reports the `unreachable` reason, the Bloom server cannot
 reach `api.themoviedb.org`; a firewall or network policy is the usual cause.
 Accounts with `requests.create` or `requests.read.own` can open movie or series
-details. Submitting a movie or selected series seasons to
+details. Every title answer carries `availability`: `available`, `partial`,
+`processing`, `requested`, or `none`. It comes from the synced library catalog
+and from open requests by any account, and never says whose request it is;
+`request_state` is the caller's own request. Removed catalog items do not
+count, so a title that leaves the library can be requested again. A series is
+`available` when every aired episode of its regular seasons is present and
+`partial` when some are missing or TMDB did not say. A title a request just
+delivered counts as available until the next catalog sync has seen it.
+Submitting a movie or selected series seasons to
 `POST /api/v1/requests` still requires `requests.create`.
 Accounts with `requests.approve` are exempt from quotas and their own requests
 are approved immediately. Other requests remain pending until an approver uses
@@ -714,7 +746,13 @@ approver can retry it after correcting the profile.
 
 Bloom marks processing requests available from registered media servers by
 default. Set `BLOOM_REQUEST_AVAILABILITY_SOURCE=download_manager` to use the
-manager's completed-file signal instead. The poller runs only while processing
+manager's completed-file signal instead. A requested season is complete when
+the media servers hold every episode TMDB lists as aired; placeholder episodes
+without a file do not count. A season still airing is complete once it holds
+what has aired so far, and the download manager keeps following later
+episodes. TMDB and Sonarr can number a season differently, so a season also
+counts when Sonarr has a file for every aired episode it follows and the media
+servers show at least that many. The poller runs only while processing
 requests exist and uses `BLOOM_REQUEST_AVAILABILITY_INTERVAL` between checks.
 Queue completion never marks a request available. Radarr's movie file flag and
 Sonarr's requested-season file statistics are the download-manager authority.
@@ -725,15 +763,29 @@ Role quotas are managed at `/api/v1/roles/{id}/request-quota` with
 `admin.roles`, or from the Roles page in the web UI. Account overrides are managed at
 `/api/v1/accounts/{id}/request-quota` with `admin.settings`. Movie and season
 limits each use a rolling period in days. A zero limit and zero period disable
-that limit. Declined requests do not consume quota. When several assigned roles
+that limit. Declined and cancelled requests do not consume quota.
+`GET /api/v1/requests/quota` returns what the signed-in account has left. When several assigned roles
 define quotas, Bloom permits the request when any applicable role quota permits
 it; an account override replaces the role calculation.
 
 Accounts with `requests.read.own` see their own requests. Approvers see all
-requests and can filter by status or requester. Lists are cursor-paged newest
-first. Every request response includes `requester_account_id` and the account's
+requests and can filter by `status`, `kind`, or `requester_id`; `GET
+/api/v1/requests/requesters` lists the people to choose from. Lists are
+cursor-paged newest first, or oldest first with `sort=oldest`. Every request response includes `requester_account_id` and the account's
 current display name in `requester_username`. The username is empty if the
 account no longer exists; Bloom does not copy usernames into request records.
+
+`POST /api/v1/requests/{id}/cancel` takes back a pending request. Requesters
+cancel their own; approvers cancel any, and the requester is told as if it was
+declined. `POST /api/v1/requests/{id}/close` lets an approver give up on an
+approved or processing request that will not arrive. It becomes `declined` with
+the given reason, the requester is told, and the title can be requested again.
+A dispatch or availability check running at the same moment cannot undo it. `DELETE /api/v1/requests/{id}` lets an approver remove the record of
+an available, declined, cancelled, or failed request. None of these
+routes changes the download manager or the library. A pending request was never
+sent. Closing or deleting leaves files and manager entries in place, so remove
+an unwanted entry in the manager itself. A deleted
+record no longer counts against the quota.
 
 ### Notifications
 
@@ -1024,6 +1076,12 @@ Migration `00012_metadata_requests` adds encrypted metadata-provider settings,
 request profiles and tags, media requests and seasons, and role and account
 rolling request quotas on both engines. Apply it before enabling metadata and
 request routes.
+
+Migration `00036_library_aware_requests` adds the media server's public
+address, the cancellation time of requests, the separate-copy flag of request
+profiles, and a narrow table of the episodes a library holds, filled from the
+catalog. Until the first catalog sync after the upgrade, placeholder episodes
+count as present and a file with several episodes counts as one.
 
 ### Upgrading existing accounts to roles
 

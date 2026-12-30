@@ -707,6 +707,23 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedPostGet" }
+  /api/v1/media-servers/{id}/public-url:
+    put:
+      tags: [media-servers]
+      operationId: setMediaServerPublicURL
+      summary: Set or remove the address people open in a browser.
+      parameters: [{ $ref: "#/components/parameters/MediaServerID" }]
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MediaServerPublicURLInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/MediaServerReturned" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/media-servers/{id}:
     get:
       tags: [media-servers]
@@ -2079,6 +2096,9 @@ paths:
     post:
       tags: [requests]
       operationId: createMediaRequest
+      description: >-
+        Fails with 409 and title_already_available when the library already holds the movie, or every aired episode of a
+        requested season. A profile with separate_copy ignores copies it did not deliver.
       security: [{ sessionCookie: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateMediaRequest" } } } }
       responses:
@@ -2100,13 +2120,39 @@ paths:
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/RequestStatus" } }
         - { name: requester_id, in: query, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/MediaKind" } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, oldest], default: newest } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 140 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
-        "200": { description: Requests newest first., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequestsResponse" } } } }
+        "200": { description: Requests in creation order., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequestsResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/requests/requesters:
+    get:
+      tags: [requests]
+      operationId: listRequesters
+      description: Accounts with at least one request, by username. Needs requests.approve.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Requesters., content: { application/json: { schema: { $ref: "#/components/schemas/RequestersResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/requests/quota:
+    get:
+      tags: [requests]
+      operationId: getOwnRequestAllowance
+      description: What the signed-in account may still request. Approvers have no limit.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Remaining quota., content: { application/json: { schema: { $ref: "#/components/schemas/RequestAllowance" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/requests/{id}:
@@ -2120,6 +2166,60 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [requests]
+      operationId: deleteMediaRequest
+      description: >-
+        Removes the record of an available, declined, cancelled, or failed request. The library and the download manager
+        keep what they have. Needs requests.approve.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "204": { description: Request record removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/requests/{id}/cancel:
+    post:
+      tags: [requests]
+      operationId: cancelMediaRequest
+      description: >-
+        Takes back a pending request. The requester may cancel their own; an approver may cancel any. Nothing has reached
+        the download manager, so nothing is removed there. A cancelled request does not count against a quota.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: Request cancelled., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequest" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/requests/{id}/close:
+    post:
+      tags: [requests]
+      operationId: closeMediaRequest
+      description: >-
+        Gives up on an approved or processing request that will not arrive. It becomes declined with the given reason,
+        stops blocking the title, and does not count against the quota; the requester is told. The download manager keeps
+        what it has. Needs requests.approve.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RequestDecision" } } } }
+      responses:
+        "200": { description: Request closed., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequest" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/requests/{id}/progress:
@@ -3523,22 +3623,9 @@ components:
       additionalProperties: false
       properties:
         outcome: { type: string, const: sent }
-    MetadataTitle:
-      type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path]
-      additionalProperties: false
-      properties:
-        kind: { $ref: "#/components/schemas/MediaKind" }
-        provider: { type: string, enum: [tmdb] }
-        provider_id: { type: string, pattern: "^[1-9][0-9]{0,19}$" }
-        title: { type: string, minLength: 1, x-max-bytes: 500 }
-        year: { type: integer, minimum: 0, maximum: 9999 }
-        overview: { type: string, x-max-bytes: 10000 }
-        poster_path: { type: string, x-max-bytes: 500 }
-        backdrop_path: { type: string, x-max-bytes: 500 }
     MetadataTitleDetail:
       type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, subscribed, details]
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability, subscribed, watch_links, claimed_profile_ids, details]
       additionalProperties: false
       properties:
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -3549,7 +3636,11 @@ components:
         overview: { type: string, x-max-bytes: 10000 }
         poster_path: { type: string, x-max-bytes: 500 }
         backdrop_path: { type: string, x-max-bytes: 500 }
+        request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        availability: { $ref: "#/components/schemas/TitleAvailability" }
         subscribed: { type: boolean }
+        watch_links: { $ref: "#/components/schemas/WatchLinks" }
+        claimed_profile_ids: { $ref: "#/components/schemas/ClaimedProfileIDs" }
         details: { $ref: "#/components/schemas/MetadataDetails" }
     MetadataSearchResponse:
       type: object
@@ -3575,12 +3666,40 @@ components:
         known_for_department: { type: string, x-max-bytes: 100 }
         profile_path: { type: string, x-max-bytes: 500 }
         known_for: { type: array, maxItems: 3, items: { type: string, minLength: 1, x-max-bytes: 500 } }
+    TitleAvailability:
+      type: string
+      enum: [none, requested, processing, partial, available]
+      description: >-
+        What anyone can expect of the title. available means the library holds the movie, or every aired episode of
+        the series. partial means it holds some of a series and is not known to hold the rest. processing and requested
+        describe an open request by any account and never say whose it is.
+    ClaimedProfileIDs:
+      type: array
+      maxItems: 1000
+      description: >-
+        Request profiles that would be refused here: each has an open request, or keeps a separate copy it already
+        delivered. Everything else about a request profile is the same for every account.
+      items: { type: string, format: uuid }
+    WatchLinks:
+      type: array
+      maxItems: 100
+      description: >-
+        Where the viewer can open the title, one link per media server. A server without a public address is listed only
+        for viewers with admin.settings, with its registered address.
+      items:
+        type: object
+        required: [server_name, url]
+        additionalProperties: false
+        properties:
+          server_name: { type: string, minLength: 1, x-max-bytes: 100 }
+          url: { type: string, format: uri }
     MetadataRequestState:
       type: string
+      description: The signed-in account's own latest request for the title. A cancelled request does not count.
       enum: [none, pending, approved, processing, available, declined, failed]
     MetadataDiscoverTitle:
       type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state]
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability]
       additionalProperties: false
       properties:
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -3592,6 +3711,7 @@ components:
         poster_path: { type: string, x-max-bytes: 500 }
         backdrop_path: { type: string, x-max-bytes: 500 }
         request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        availability: { $ref: "#/components/schemas/TitleAvailability" }
     MetadataDiscoverResponse:
       type: object
       required: [items, next_cursor]
@@ -3669,7 +3789,7 @@ components:
         credits: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/MetadataPersonCredit" } }
     MetadataPersonCredit:
       type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, characters, jobs, popularity]
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability, characters, jobs, popularity]
       additionalProperties: false
       properties:
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -3681,6 +3801,7 @@ components:
         poster_path: { type: string, x-max-bytes: 500 }
         backdrop_path: { type: string, x-max-bytes: 500 }
         request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        availability: { $ref: "#/components/schemas/TitleAvailability" }
         characters: { type: array, maxItems: 5, items: { type: string, minLength: 1, x-max-bytes: 500 } }
         jobs: { type: array, maxItems: 5, items: { type: string, minLength: 1, x-max-bytes: 500 } }
         release_date: { type: string, format: date-time }
@@ -3707,7 +3828,7 @@ components:
         parts: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/MetadataCollectionPart" } }
     MetadataCollectionPart:
       type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state]
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability]
       additionalProperties: false
       properties:
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -3719,6 +3840,7 @@ components:
         poster_path: { type: string, x-max-bytes: 500 }
         backdrop_path: { type: string, x-max-bytes: 500 }
         request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        availability: { $ref: "#/components/schemas/TitleAvailability" }
         release_date: { type: string, format: date-time }
     MetadataGenresResponse:
       type: object
@@ -3731,16 +3853,21 @@ components:
           items: { $ref: "#/components/schemas/MetadataGenre" }
     MetadataSeason:
       type: object
-      required: [number, name, episode_count]
+      required: [number, name, episode_count, availability, requested, episodes_available, episodes_aired, claimed_profile_ids]
       additionalProperties: false
       properties:
         number: { type: integer, minimum: 0, maximum: 999 }
         name: { type: string, minLength: 1, x-max-bytes: 500 }
         episode_count: { type: integer, minimum: 0, maximum: 9999 }
         air_date: { type: string, format: date-time }
+        availability: { type: string, enum: [missing, partial, available] }
+        requested: { type: string, enum: [none, requested, processing], description: Furthest open request for the season by any account. }
+        episodes_available: { type: integer, minimum: 0, description: Distinct episodes with a file across every media server. }
+        episodes_aired: { type: integer, minimum: 0, maximum: 9999 }
+        claimed_profile_ids: { $ref: "#/components/schemas/ClaimedProfileIDs" }
     MetadataSeries:
       type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, subscribed, seasons, details]
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability, subscribed, watch_links, seasons, details]
       additionalProperties: false
       properties:
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -3751,7 +3878,10 @@ components:
         overview: { type: string, x-max-bytes: 10000 }
         poster_path: { type: string, x-max-bytes: 500 }
         backdrop_path: { type: string, x-max-bytes: 500 }
+        request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        availability: { $ref: "#/components/schemas/TitleAvailability" }
         subscribed: { type: boolean }
+        watch_links: { $ref: "#/components/schemas/WatchLinks" }
         seasons:
           type: array
           maxItems: 100
@@ -3935,9 +4065,13 @@ components:
           maxItems: 32
           uniqueItems: true
           items: { type: string, minLength: 1, x-max-bytes: 100 }
+        separate_copy:
+          type: boolean
+          default: false
+          description: The profile fills its own copy (for example 4K), so a copy already in the library does not satisfy it.
     RequestProfile:
       type: object
-      required: [id, name, kinds, download_manager_kind, download_manager_instance, quality_profile, root_folder, tags, created_at, updated_at]
+      required: [id, name, kinds, download_manager_kind, download_manager_instance, quality_profile, root_folder, tags, separate_copy, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -3957,6 +4091,9 @@ components:
           maxItems: 32
           uniqueItems: true
           items: { type: string, minLength: 1, x-max-bytes: 100 }
+        separate_copy:
+          type: boolean
+          description: The profile fills its own copy (for example 4K), so a copy already in the library does not satisfy it.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     RequestProfilesResponse:
@@ -3971,10 +4108,10 @@ components:
         next_cursor: { type: string, maxLength: 100 }
     RequestStatus:
       type: string
-      enum: [pending, approved, declined, processing, available, failed]
+      enum: [pending, approved, declined, processing, available, failed, cancelled]
     SeasonStatus:
       type: string
-      enum: [pending, approved, declined, processing, available, failed]
+      enum: [pending, approved, declined, processing, available, failed, cancelled]
     CreateMediaRequest:
       type: object
       required: [kind, provider_id, profile_id, seasons]
@@ -4053,6 +4190,38 @@ components:
           maxItems: 100
           items: { $ref: "#/components/schemas/MediaRequest" }
         next_cursor: { type: string, maxLength: 140 }
+    RequestersResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [account_id, username]
+            additionalProperties: false
+            properties:
+              account_id: { type: string, format: uuid }
+              username: { type: string, x-max-bytes: 256 }
+    QuotaAllowance:
+      type: [object, "null"]
+      required: [limit, used, remaining, period_days]
+      additionalProperties: false
+      properties:
+        limit: { type: integer, minimum: 1 }
+        used: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        period_days: { type: integer, minimum: 0 }
+    RequestAllowance:
+      type: object
+      required: [movies, seasons]
+      additionalProperties: false
+      description: What the signed-in account may still request. A null side has no limit.
+      properties:
+        movies: { $ref: "#/components/schemas/QuotaAllowance" }
+        seasons: { $ref: "#/components/schemas/QuotaAllowance" }
     RequestDecision:
       type: object
       additionalProperties: false
@@ -4261,7 +4430,7 @@ components:
         provider_id_lookup: { type: boolean }
     MediaServer:
       type: object
-      required: [id, kind, name, base_url, allow_insecure, created_at, updated_at, capabilities]
+      required: [id, kind, name, base_url, allow_insecure, public_url, created_at, updated_at, capabilities]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -4277,6 +4446,10 @@ components:
           x-max-bytes: 2048
           description: Normalized URL whose length is measured in UTF-8 bytes and does not exceed 2048.
         allow_insecure: { type: boolean }
+        public_url:
+          type: string
+          x-max-bytes: 2048
+          description: Address people open in a browser, or empty when the operator has not set one.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         capabilities: { $ref: "#/components/schemas/Capabilities" }
@@ -4288,6 +4461,15 @@ components:
         name: { type: string, minLength: 1 }
         version: { type: string, minLength: 1 }
         id: { type: string, minLength: 1 }
+    MediaServerPublicURLInput:
+      type: object
+      required: [public_url]
+      additionalProperties: false
+      properties:
+        public_url:
+          type: string
+          x-max-bytes: 2048
+          description: HTTP or HTTPS address without credentials, query, or fragment. An empty value removes it.
     CreateMediaServerResponse:
       type: object
       required: [server, info]
@@ -4425,11 +4607,12 @@ components:
         items: { type: integer, format: int64, minimum: 0 }
     CatalogItemDetailResponse:
       type: object
-      required: [item, children]
+      required: [item, children, watch_links]
       additionalProperties: false
       properties:
         item: { $ref: "#/components/schemas/CatalogItem" }
         children: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/CatalogChildSummary" } }
+        watch_links: { $ref: "#/components/schemas/WatchLinks" }
     CatalogHistoryResponse:
       type: object
       required: [items, limit, next_cursor]
@@ -5161,6 +5344,7 @@ components:
       enum:
         - not_found
         - already_exists
+        - title_already_available
         - invalid_argument
         - unavailable
         - internal

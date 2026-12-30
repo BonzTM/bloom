@@ -38,11 +38,13 @@ type mediaServerReader interface {
 	Libraries(ctx context.Context, id string) ([]core.Library, error)
 	Users(ctx context.Context, id string) ([]core.MediaUser, error)
 	ItemImage(ctx context.Context, id, itemID string, imageType core.ItemImageType, maxWidth int, ifNoneMatch string) (core.ItemImage, error)
+	WatchLinks(ctx context.Context, kind core.MediaKind, providerID string, operator bool) ([]core.WatchLink, error)
 }
 
 type mediaServerManager interface {
 	Register(ctx context.Context, kind core.MediaServerKind, name, baseURL, credential string, allowInsecure bool) (core.MediaServerConnection, error)
 	Probe(ctx context.Context, id string) (core.ServerInfo, error)
+	SetPublicURL(ctx context.Context, id, publicURL string) (core.MediaServerConnection, error)
 	Delete(ctx context.Context, id string) (core.MediaServer, error)
 }
 

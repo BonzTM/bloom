@@ -43,6 +43,7 @@ describe("readProfileInput", () => {
         quality_profile: "HD-1080p",
         root_folder: "/data/movies",
         tags: ["bloom", "4k"],
+        separate_copy: false,
       },
     });
   });

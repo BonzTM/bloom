@@ -32,7 +32,7 @@ export function TitleGrid({
     <ul className="poster-grid" aria-label={label}>
       {titles.map((title) => (
         <li key={`${title.kind}-${title.provider_id}`}>
-          <TitleCard title={title} state={title.request_state} />
+          <TitleCard title={title} state={title.availability} />
         </li>
       ))}
       {children}

@@ -35,8 +35,8 @@ func TestCollectionIsCachedAndMarksEveryFilm(t *testing.T) {
 			t.Fatalf("Collection = %+v, %v", collection, err)
 		}
 	}
-	if provider.calls != 1 || states.callCount() != 4 {
-		t.Fatalf("calls = provider %d states %d, want 1 and 4", provider.calls, states.callCount())
+	if provider.calls != 1 || states.callCount() != 2 {
+		t.Fatalf("calls = provider %d states %d, want 1 and 2", provider.calls, states.callCount())
 	}
 }
 

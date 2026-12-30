@@ -117,7 +117,7 @@ var (
 	expectedRoleColumns                      = []string{"built_in", "created_at", "description", "id", "name"}
 	expectedRolePermissionColumns            = []string{"permission", "role_id"}
 	expectedAccountRoleColumns               = []string{"account_id", "role_id", "source"}
-	expectedMediaServerColumns               = []string{"allow_insecure", "base_url", "created_at", "credential_ciphertext", "id", "kind", "name", "name_key", "updated_at"}
+	expectedMediaServerColumns               = []string{"allow_insecure", "base_url", "created_at", "credential_ciphertext", "id", "kind", "name", "name_key", "public_url", "updated_at"}
 	expectedAccountMediaUserColumns          = []string{"account_id", "created_at", "media_server_id", "media_user_id", "source", "suppressed_at", "updated_at", "username"}
 	expectedIdentityColumns                  = []string{"account_id", "created_at", "issuer", "last_login_at", "mapped_roles", "provider", "subject", "username_claim"}
 	expectedInviteColumns                    = []string{"code_hash", "created_at", "created_by_account_id", "expires_at", "id", "label", "max_uses", "media_server_id", "revoked_at", "updated_at", "use_count"}
@@ -129,10 +129,10 @@ var (
 	expectedImportUploadColumns              = []string{"bytes", "chunk_index", "created_at", "id", "import_id"}
 	expectedWatchSegmentColumns              = []string{"ended_at", "source", "started_at", "watch_id"}
 	expectedWatchPositionColumns             = []string{"is_transition", "observed_at", "paused", "play_method", "position_ms", "source", "stream_audio_channels", "stream_audio_codec", "stream_bitrate", "stream_container", "stream_framerate_hundredths", "stream_height", "stream_is_audio_direct", "stream_is_video_direct", "stream_transcode_reasons", "stream_video_codec", "stream_width", "watch_id"}
-	expectedRequestColumns                   = []string{"created_at", "decided_at", "decided_by_account_id", "decision_reason", "dispatch_lease_expires_at", "dispatch_lease_token", "dispatch_quality_profile", "dispatch_root_folder", "dispatch_tags", "download_manager_id", "download_manager_item_id", "failure_reason", "id", "kind", "last_availability_check_at", "poster_path", "profile_id", "provider", "provider_id", "release_year", "requester_account_id", "status", "title", "updated_at"}
+	expectedRequestColumns                   = []string{"cancelled_at", "created_at", "decided_at", "decided_by_account_id", "decision_reason", "dispatch_lease_expires_at", "dispatch_lease_token", "dispatch_quality_profile", "dispatch_root_folder", "dispatch_tags", "download_manager_id", "download_manager_item_id", "failure_reason", "id", "kind", "last_availability_check_at", "poster_path", "profile_id", "provider", "provider_id", "release_year", "requester_account_id", "status", "title", "updated_at"}
 	expectedLibraryItemColumns               = []string{"archived", "community_rating", "date_created", "first_played_at", "first_seen_at", "genres", "index_number", "item_id", "item_type", "last_played_at", "last_seen_at", "library_id", "media_server_id", "name", "parent_id", "plays", "premiere_date", "primary_image_tag", "production_year", "runtime_ms", "season_id", "season_number", "series_id", "series_name", "tmdb_id", "unique_users", "updated_at", "watch_seconds"}
 	expectedLibraryItemGenreColumns          = []string{"genre", "item_id", "media_server_id"}
-	expectedLibrarySyncColumns               = []string{"archived_count", "cursor", "finished_at", "last_error", "lease_expires_at", "lease_token", "media_server_id", "seen_count", "started_at", "state", "upserted_count"}
+	expectedLibrarySyncColumns               = []string{"archived_count", "completed_walk_started_at", "cursor", "finished_at", "last_error", "lease_expires_at", "lease_token", "media_server_id", "seen_count", "started_at", "state", "upserted_count"}
 	expectedExclusionColumns                 = []string{"external_id", "kind", "media_server_id"}
 )
 

@@ -23,6 +23,7 @@ type requestProfileBody struct {
 	QualityProfile          string           `json:"quality_profile"`
 	RootFolder              string           `json:"root_folder"`
 	Tags                    []string         `json:"tags"`
+	SeparateCopy            bool             `json:"separate_copy"`
 }
 
 type requestProfileResponse struct {
@@ -136,6 +137,7 @@ func profileFromBody(id string, body requestProfileBody) core.RequestProfile {
 	return core.RequestProfile{
 		ID: id, Name: body.Name, Kinds: body.Kinds, DownloadManagerKind: body.DownloadManagerKind,
 		DownloadManagerInstance: body.DownloadManagerInstance, QualityProfile: body.QualityProfile, RootFolder: body.RootFolder, Tags: body.Tags,
+		SeparateCopy: body.SeparateCopy,
 	}
 }
 
@@ -144,7 +146,8 @@ func requestProfileDTO(profile core.RequestProfile) requestProfileResponse {
 		ID: profile.ID, Name: profile.Name, Kinds: profile.Kinds,
 		DownloadManagerKind: profile.DownloadManagerKind, DownloadManagerInstance: profile.DownloadManagerInstance,
 		QualityProfile: profile.QualityProfile, RootFolder: profile.RootFolder, Tags: profile.Tags,
-		CreatedAt: profile.CreatedAt, UpdatedAt: profile.UpdatedAt,
+		SeparateCopy: profile.SeparateCopy,
+		CreatedAt:    profile.CreatedAt, UpdatedAt: profile.UpdatedAt,
 	}
 }
 

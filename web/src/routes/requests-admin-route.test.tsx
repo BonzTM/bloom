@@ -6,6 +6,7 @@ import {
   envelope,
   jsonApi,
   mockRequests,
+  mockSession,
   setMockPermissions,
   signInMockSession,
 } from "../mocks/handlers.js";
@@ -86,7 +87,9 @@ it("filters by status and shows the decision made", async () => {
   expect(prestige).toHaveTextContent("Declined");
   expect(prestige).toHaveTextContent("2026-09-21");
   expect(prestige).toHaveTextContent("Already on the shelf.");
-  expect(within(prestige).queryByRole("button")).not.toBeInTheDocument();
+  expect(
+    within(prestige).queryByRole("button", { name: /pprove|Decline/ }),
+  ).not.toBeInTheDocument();
   expect(
     within(declined).queryByRole("row", { name: /^Heat/ }),
   ).not.toBeInTheDocument();
@@ -301,7 +304,7 @@ it("shows a failed request's reason and lets an approver retry it", async () => 
   ).toHaveTextContent("Approved");
 });
 
-it("reads queue progress for a processing request on demand", async () => {
+it("shows queue progress inline for a processing request", async () => {
   const user = userEvent.setup();
   let reads = 0;
   server.use(
@@ -319,16 +322,131 @@ it("reads queue progress for a processing request on demand", async () => {
   const row = await within(table).findByRole("row", {
     name: /^The Matrix \(1999\)/,
   });
-  expect(reads).toBe(0);
-
-  await user.click(
-    within(row).getByRole("button", { name: "Progress of The Matrix (1999)" }),
-  );
-
   expect(
     await within(row).findByLabelText("Progress of The Matrix (1999)"),
   ).toHaveTextContent("downloading, 75% done, expected 2026-09-23 13:30");
-  // Strict Mode's double mount may cancel and repeat the first read; the
-  // point is that nothing was read before the click.
   expect(reads).toBeGreaterThanOrEqual(1);
+});
+
+it("filters by kind and requester and turns the order around", async () => {
+  const user = userEvent.setup();
+  await openRequests();
+  await user.selectOptions(screen.getByLabelText("Status"), "All statuses");
+  await user.selectOptions(screen.getByLabelText("Kind"), "Movie");
+  await user.selectOptions(await screen.findByLabelText("Requester"), "bob");
+  await user.selectOptions(screen.getByLabelText("Sort"), "Oldest first");
+  const table = await screen.findByRole("table", {
+    name: "Requests, oldest first",
+  });
+  const rows = await within(table).findAllByRole("rowheader");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("Pulp Fiction (1994)");
+  expect(
+    within(table).getByRole("link", { name: "Pulp Fiction (1994)" }),
+  ).toHaveAttribute("href", "/requests/movies/680");
+});
+
+it("deletes a finished record after saying what stays", async () => {
+  const user = userEvent.setup();
+  await openRequests();
+  await user.selectOptions(screen.getByLabelText("Status"), "Declined");
+  const row = await screen.findByRole("row", { name: /^The Prestige/ });
+  await user.click(
+    within(row).getByRole("button", { name: "Delete The Prestige (2006)" }),
+  );
+  expect(
+    within(row).getByRole("group", { name: /Only this record is removed/ }),
+  ).toBeVisible();
+  await user.click(
+    within(row).getByRole("button", {
+      name: "Keep record The Prestige (2006)",
+    }),
+  );
+  const remove = within(row).getByRole("button", {
+    name: "Delete The Prestige (2006)",
+  });
+  expect(remove).toHaveFocus();
+  await user.click(remove);
+  await user.click(
+    within(row).getByRole("button", {
+      name: "Confirm deletion The Prestige (2006)",
+    }),
+  );
+  expect(await screen.findByText("No requests match.")).toBeVisible();
+});
+
+it("offers to cancel only the approver's own pending request", async () => {
+  const user = userEvent.setup();
+  const [, heat] = mockRequests;
+  server.use(
+    http.get(
+      "*/api/v1/requests",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            heat,
+            {
+              ...heat,
+              id: "5e4d3c2b-0000-4000-8000-0000000000aa",
+              title: "Ronin",
+              requester_account_id: mockSession.account.id,
+            },
+          ],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  const { table } = await openRequests();
+  // Declining is how an approver ends someone else's request.
+  expect(
+    within(table).queryByRole("button", { name: "Cancel request Heat (1995)" }),
+  ).not.toBeInTheDocument();
+  await user.click(
+    within(table).getByRole("button", { name: "Cancel request Ronin (1995)" }),
+  );
+  expect(
+    within(table).getByRole("button", {
+      name: "Confirm cancellation Ronin (1995)",
+    }),
+  ).toHaveFocus();
+});
+
+it("closes a request that will never arrive, with a reason", async () => {
+  const user = userEvent.setup();
+  await openRequests();
+  await user.selectOptions(screen.getByLabelText("Status"), "Processing");
+  const row = await screen.findByRole("row", { name: /^The Matrix/ });
+  await user.click(
+    within(row).getByRole("button", { name: "Close The Matrix (1999)" }),
+  );
+  const reason = within(row).getByLabelText("Reason (optional)");
+  expect(reason).toHaveFocus();
+  expect(reason).toHaveAccessibleDescription(
+    /The download manager keeps what it has/,
+  );
+  await user.click(
+    within(row).getByRole("button", {
+      name: "Cancel closing The Matrix (1999)",
+    }),
+  );
+  const close = within(row).getByRole("button", {
+    name: "Close The Matrix (1999)",
+  });
+  expect(close).toHaveFocus();
+  await user.click(close);
+  await user.type(
+    within(row).getByLabelText("Reason (optional)"),
+    "Never released",
+  );
+  await user.click(
+    within(row).getByRole("button", {
+      name: "Confirm closing The Matrix (1999)",
+    }),
+  );
+  await screen.findByText("No requests match.");
+  await user.selectOptions(screen.getByLabelText("Status"), "Declined");
+  expect(
+    await screen.findByRole("row", { name: /^The Matrix/ }),
+  ).toHaveTextContent("Never released");
 });

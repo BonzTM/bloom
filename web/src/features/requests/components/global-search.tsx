@@ -10,12 +10,14 @@ import { NavIcon } from "../../../app/nav-icons.js";
 import { useDebounced } from "../../../lib/react/use-debounced.js";
 import { useSession } from "../../auth/hooks/auth-queries.js";
 import { personPath } from "../api/person-schemas.js";
+import type { MetadataDiscoverTitle } from "../api/metadata-schemas.js";
 import type { MetadataSearchResponse } from "../api/search-schemas.js";
 import { useSearchSuggestions } from "../hooks/search-queries.js";
 import { personDetail } from "./person-card.js";
 import { Poster } from "./poster.js";
 import { ProfilePhoto } from "./profile-photo.js";
 import { kindLabel, titleWithYear } from "./request-format.js";
+import { markLabel, titleMark } from "./title-card.js";
 import { titlePath } from "./title-grid.js";
 
 const DEBOUNCE_MS = 250;
@@ -190,6 +192,13 @@ function SuggestionOption({
   );
 }
 
+// "Movie", or "Movie · Available" when Bloom knows more about it.
+function titleDetail(title: MetadataDiscoverTitle): string {
+  const mark = titleMark(title.availability);
+  const kind = kindLabel(title.kind);
+  return mark === undefined ? kind : `${kind} · ${markLabel(mark)}`;
+}
+
 function searchPath(query: string): string {
   return `/search?q=${encodeURIComponent(query)}`;
 }
@@ -206,7 +215,7 @@ function suggest(
     key: `${title.kind}-${title.provider_id}`,
     to: titlePath(title),
     name: titleWithYear(title),
-    detail: kindLabel(title.kind),
+    detail: titleDetail(title),
     art: (
       <Poster posterPath={title.poster_path} title={title.title} size="w342" />
     ),

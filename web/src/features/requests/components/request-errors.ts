@@ -74,6 +74,7 @@ const createMessages: Messages = {
   503: "Requests are not available right now. Try again in a moment.",
 };
 
+const ALREADY_AVAILABLE = "title_already_available";
 const QUOTA_EXCEEDED = "request_quota_exceeded";
 const METADATA_NOT_CONFIGURED = "metadata_not_configured";
 
@@ -104,6 +105,9 @@ export function describeSearchError(error: unknown): string | undefined {
 export function describeCreateError(error: unknown): string | undefined {
   if (error instanceof ApiError && error.code === QUOTA_EXCEEDED) {
     return "You have reached your request limit for now.";
+  }
+  if (error instanceof ApiError && error.code === ALREADY_AVAILABLE) {
+    return "The library already has this. Reload the page to see what is missing.";
   }
   if (error instanceof ApiError && error.code === METADATA_NOT_CONFIGURED) {
     return "Requesting needs a TMDB key, which no administrator has set yet.";
@@ -155,6 +159,36 @@ export function describeProfileError(error: unknown): string | undefined {
 
 export function describeDecisionError(error: unknown): string | undefined {
   return describe(error, decisionMessages, "The decision could not be saved.");
+}
+
+const closingMessages: Readonly<Record<ClosingVerb, Messages>> = {
+  cancel: {
+    401: SIGN_IN_AGAIN,
+    403: "You no longer have permission to cancel requests.",
+    404: "That request no longer exists.",
+    409: "That request has already been decided, so it cannot be cancelled.",
+  },
+  delete: {
+    401: SIGN_IN_AGAIN,
+    403: "You no longer have permission to delete requests.",
+    404: "That request no longer exists.",
+    409: "Only a finished request can be deleted.",
+  },
+};
+
+type ClosingVerb = "cancel" | "delete";
+
+export function describeClosingError(
+  error: unknown,
+  verb: ClosingVerb,
+): string | undefined {
+  return describe(
+    error,
+    closingMessages[verb],
+    verb === "cancel"
+      ? "The request could not be cancelled."
+      : "The request could not be deleted.",
+  );
 }
 
 export function describeKeyError(

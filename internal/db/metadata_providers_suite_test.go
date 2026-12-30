@@ -145,3 +145,13 @@ func (metadataEngineProvider) Movie(context.Context, string) (core.MetadataTitle
 func (metadataEngineProvider) Series(context.Context, string, bool) (core.MetadataSeries, error) {
 	return core.MetadataSeries{}, nil
 }
+
+func (metadataEngineStates) TitleHoldings(
+	context.Context, []core.MetadataTitle,
+) (map[core.MetadataTitleKey]core.TitleHoldings, error) {
+	return map[core.MetadataTitleKey]core.TitleHoldings{}, nil
+}
+
+func (metadataEngineStates) TitleProfileClaims(context.Context, core.MetadataTitle) ([]core.ProfileClaim, error) {
+	return nil, nil
+}

@@ -14,6 +14,7 @@ const maxMetadataCursorBytes = 4
 type metadataDiscoverItemResponse struct {
 	metadataTitleResponse
 	RequestState core.MetadataRequestState `json:"request_state"`
+	Availability core.TitleAvailability    `json:"availability"`
 }
 
 type metadataDiscoverResponse struct {

@@ -20,8 +20,8 @@ func (s *metadataReaderStub) Collection(_ context.Context, accountID string, id 
 		ID: id, Name: "Collection", PosterPath: "/set.jpg",
 		Parts: []core.MetadataCollectionPart{{
 			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "11", Title: "First",
-			RequestState: core.MetadataRequestPending,
-			ReleaseDate:  &released,
+			RequestState: core.MetadataRequestPending, Availability: core.TitleNone,
+			ReleaseDate: &released,
 		}},
 	}, s.detailErr
 }

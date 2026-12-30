@@ -92,7 +92,11 @@ func TestRequestSliceOpenAPIDocumentsRequiredFailures(t *testing.T) {
 		"/api/v1/request-profiles":                       {"get": {"401", "403"}, "post": {"401", "403", "409", "415", "422"}},
 		"/api/v1/request-profiles/{id}":                  {"put": {"401", "403", "404", "409", "415", "422"}, "delete": {"401", "403", "404", "409"}},
 		"/api/v1/requests":                               {"get": {"401", "403", "422"}, "post": {"401", "403", "404", "409", "415", "422", "502", "503"}},
-		"/api/v1/requests/{id}":                          {"get": {"401", "403", "404"}},
+		"/api/v1/requests/{id}":                          {"get": {"401", "403", "404"}, "delete": {"401", "403", "404", "409"}},
+		"/api/v1/requests/{id}/cancel":                   {"post": {"401", "403", "404", "409"}},
+		"/api/v1/requests/{id}/close":                    {"post": {"401", "403", "404", "409", "415", "422"}},
+		"/api/v1/requests/requesters":                    {"get": {"401", "403"}},
+		"/api/v1/requests/quota":                         {"get": {"401", "403"}},
 		"/api/v1/requests/{id}/progress":                 {"get": {"401", "403", "404", "502", "503"}},
 		"/api/v1/requests/{id}/approve":                  {"post": {"401", "403", "404", "409", "415", "422"}},
 		"/api/v1/requests/{id}/decline":                  {"post": {"401", "403", "404", "409", "415", "422"}},
@@ -204,11 +208,13 @@ const emptyDetailsWire = `{"tagline":"","status":"","certification":"","runtime_
 func TestRequestSliceResponseSchemasAcceptWireFixtures(t *testing.T) {
 	document := loadOpenAPI(t)
 	fixtures := map[string]string{
-		"#/components/schemas/MetadataTitleDetail":      `{"kind":"movie","provider":"tmdb","provider_id":"11","title":"Film","year":2026,"overview":"Plot","poster_path":"/film.jpg","backdrop_path":"/film-wide.jpg","subscribed":true,"details":` + emptyDetailsWire + `}`,
-		"#/components/schemas/MetadataSeries":           `{"kind":"series","provider":"tmdb","provider_id":"12","title":"Show","year":2026,"overview":"Plot","poster_path":"/show.jpg","backdrop_path":"/show-wide.jpg","subscribed":false,"seasons":[{"number":1,"name":"Season 1","episode_count":8,"air_date":"2026-01-02T00:00:00Z"}],"details":` + emptyDetailsWire[:len(emptyDetailsWire)-1] + `,"series":{"creators":[],"networks":[],"season_count":1,"episode_count":8,"in_production":false}}}`,
-		"#/components/schemas/MetadataDiscoverResponse": `{"items":[{"kind":"movie","provider":"tmdb","provider_id":"11","title":"Film","year":2026,"overview":"Plot","poster_path":"/film.jpg","backdrop_path":"/film-wide.jpg","request_state":"pending"}],"next_cursor":"Mg"}`,
+		"#/components/schemas/RequestersResponse":       `{"items":[{"account_id":"11111111-1111-4111-8111-111111111111","username":"alice"}]}`,
+		"#/components/schemas/RequestAllowance":         `{"movies":{"limit":5,"used":2,"remaining":3,"period_days":7},"seasons":null}`,
+		"#/components/schemas/MetadataTitleDetail":      `{"kind":"movie","provider":"tmdb","provider_id":"11","title":"Film","year":2026,"overview":"Plot","poster_path":"/film.jpg","backdrop_path":"/film-wide.jpg","request_state":"none","availability":"available","subscribed":true,"watch_links":[{"server_name":"Home","url":"https://watch.example.test/web/#/details?id=1"}],"claimed_profile_ids":["22222222-2222-4222-8222-222222222222"],"details":` + emptyDetailsWire + `}`,
+		"#/components/schemas/MetadataSeries":           `{"kind":"series","provider":"tmdb","provider_id":"12","title":"Show","year":2026,"overview":"Plot","poster_path":"/show.jpg","backdrop_path":"/show-wide.jpg","request_state":"none","availability":"partial","subscribed":false,"watch_links":[],"seasons":[{"number":1,"name":"Season 1","episode_count":8,"availability":"partial","requested":"processing","episodes_available":2,"episodes_aired":4,"claimed_profile_ids":[],"air_date":"2026-01-02T00:00:00Z"}],"details":` + emptyDetailsWire[:len(emptyDetailsWire)-1] + `,"series":{"creators":[],"networks":[],"season_count":1,"episode_count":8,"in_production":false}}}`,
+		"#/components/schemas/MetadataDiscoverResponse": `{"items":[{"kind":"movie","provider":"tmdb","provider_id":"11","title":"Film","year":2026,"overview":"Plot","poster_path":"/film.jpg","backdrop_path":"/film-wide.jpg","request_state":"pending","availability":"requested"}],"next_cursor":"Mg"}`,
 		"#/components/schemas/MetadataGenresResponse":   `{"items":[{"id":28,"name":"Action"}]}`,
-		"#/components/schemas/RequestProfile":           `{"id":"33333333-3333-4333-8333-333333333333","name":"Default","kinds":["movie"],"download_manager_kind":"radarr","download_manager_instance":"main","quality_profile":"Any","root_folder":"/media","tags":[],"created_at":"2026-09-23T12:00:00Z","updated_at":"2026-09-23T12:00:00Z"}`,
+		"#/components/schemas/RequestProfile":           `{"id":"33333333-3333-4333-8333-333333333333","name":"Default","kinds":["movie"],"download_manager_kind":"radarr","download_manager_instance":"main","quality_profile":"Any","root_folder":"/media","tags":[],"separate_copy":false,"created_at":"2026-09-23T12:00:00Z","updated_at":"2026-09-23T12:00:00Z"}`,
 		"#/components/schemas/MediaRequest":             `{"id":"33333333-3333-4333-8333-333333333333","kind":"movie","provider":"tmdb","provider_id":"11","title":"Film","year":2026,"poster_path":"/film.jpg","requester_account_id":"11111111-1111-4111-8111-111111111111","requester_username":"alice","profile_id":"22222222-2222-4222-8222-222222222222","status":"pending","seasons":[],"decision_reason":"","failure_reason":"","download_manager_id":"","download_manager_item_id":"","dispatch_quality_profile":"","dispatch_root_folder":"","dispatch_tags":[],"decided_by_account_id":"","created_at":"2026-09-23T12:00:00Z","updated_at":"2026-09-23T12:00:00Z"}`,
 		"#/components/schemas/RequestQuota":             `{"scope_id":"33333333-3333-4333-8333-333333333333","movie_limit":5,"movie_period_days":30,"season_limit":10,"season_period_days":30}`,
 	}

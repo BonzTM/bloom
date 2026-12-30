@@ -37,7 +37,7 @@ export function Filmography({
       <ul className="poster-grid" aria-label="Filmography">
         {orderCredits(credits, order).map((credit) => (
           <li key={`${credit.kind}-${credit.provider_id}`}>
-            <TitleCard title={credit} state={credit.request_state} />
+            <TitleCard title={credit} state={credit.availability} />
             <CreditRoles credit={credit} />
           </li>
         ))}

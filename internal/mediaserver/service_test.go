@@ -1117,3 +1117,15 @@ func seedEncryptedRecord(t *testing.T, store *memoryStore, service *Service) {
 		t.Fatalf("seed Register: %v", err)
 	}
 }
+
+func (s *memoryStore) UpdateMediaServerPublicURL(_ context.Context, id, publicURL string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index := range s.records {
+		if s.records[index].ID == id {
+			s.records[index].PublicURL, s.records[index].UpdatedAt = publicURL, at
+			return nil
+		}
+	}
+	return core.ErrNotFound
+}

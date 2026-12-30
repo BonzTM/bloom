@@ -1,11 +1,15 @@
 import { expect, it } from "@jest/globals";
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
+import type { MetadataSeries } from "../features/requests/api/metadata-schemas.js";
 import {
   envelope,
   jsonApi,
+  HELD_MOVIE_ID,
   MISSING_TITLE_ID,
+  mockRequestProfiles,
+  mockSession,
   QUOTA_MOVIE_ID,
   setMockOmdbKeyConfigured,
   setMockPermissions,
@@ -74,7 +78,12 @@ it("lets a series request pick seasons and refuses none", async () => {
   await user.click(within(form).getByRole("button", { name: "Request" }));
 
   expect(seasons).toHaveAccessibleDescription("Choose at least one season.");
-  expect(within(seasons).getByLabelText(/Season 1/)).toHaveFocus();
+  // Season 1 is complete and season 2 is on its way, so neither is offered.
+  const complete = within(seasons).getByLabelText(/Season 1/);
+  expect(complete).toBeDisabled();
+  expect(complete).toHaveAccessibleName(/8 of 8 episodes Available/);
+  expect(within(seasons).getByLabelText(/Season 2/)).toBeDisabled();
+  expect(within(seasons).getByLabelText(/Season 3/)).toHaveFocus();
 
   await user.click(within(seasons).getByLabelText(/Season 3/));
   await user.click(within(form).getByRole("button", { name: "Request" }));
@@ -85,19 +94,25 @@ it("lets a series request pick seasons and refuses none", async () => {
   ).toBeVisible();
 });
 
-it("explains a season that is already requested", async () => {
+it("explains a season someone requested in the meantime", async () => {
   const user = userEvent.setup();
+  server.use(
+    http.post(
+      "*/api/v1/requests",
+      jsonApi(() => envelope(409, "already_exists", "already requested")),
+    ),
+  );
   signInMockSession();
   renderApp("/requests/series/1396");
   const form = await screen.findByRole("form", {
     name: "Request The Arrival",
   });
-  await user.click(within(form).getByLabelText(/Season 2/));
+  await user.click(within(form).getByLabelText(/Season 3/));
   await user.click(within(form).getByRole("button", { name: "Request" }));
   const alert = await within(form).findByRole("alert");
   expect(alert).toHaveTextContent("This title is already requested.");
   expect(alert).toHaveFocus();
-  expect(within(form).getByLabelText(/Season 2/)).toBeChecked();
+  expect(within(form).getByLabelText(/Season 3/)).toBeChecked();
 });
 
 it("explains a reached quota with a link to the requests", async () => {
@@ -110,7 +125,7 @@ it("explains a reached quota with a link to the requests", async () => {
   expect(alert).toHaveTextContent("You have reached your request limit");
   expect(
     within(alert).getByRole("link", { name: "See your requests." }),
-  ).toHaveAttribute("href", "/requests");
+  ).toHaveAttribute("href", "/my-requests");
 });
 
 it("says when no profile accepts the kind", async () => {
@@ -334,4 +349,216 @@ it("says where a title streams and credits the source", async () => {
   expect(
     screen.queryByRole("link", { name: "Legendary Pictures" }),
   ).not.toBeInTheDocument();
+});
+
+it("offers watching instead of requesting a movie the library holds", async () => {
+  signInMockSession();
+  renderApp(`/requests/movies/${HELD_MOVIE_ID}`);
+  const watch = await screen.findByRole("link", {
+    name: "Watch on Living room",
+  });
+  expect(watch).toHaveAttribute(
+    "href",
+    "https://watch.example/web/#/details?id=11111111111141118111111111111111",
+  );
+  expect(
+    await screen.findByRole("heading", { name: "In the library", level: 2 }),
+  ).toBeVisible();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /^(Request|Notify me)/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("offers only a separate-copy profile for a movie the library holds", async () => {
+  const user = userEvent.setup();
+  const [movies] = mockRequestProfiles;
+  server.use(
+    http.get(
+      "*/api/v1/request-profiles",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            movies,
+            {
+              ...movies,
+              id: "9c1d2e3f-0000-4000-8000-0000000000aa",
+              name: "Movies 4K",
+              separate_copy: true,
+            },
+          ],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  signInMockSession();
+  renderApp(`/requests/movies/${HELD_MOVIE_ID}`);
+  const form = await screen.findByRole("form", { name: "Request Inception" });
+  const options = within(form).getAllByRole("option");
+  expect(options.map((option) => option.textContent)).toEqual(["Movies 4K"]);
+  // The movie was held before the page could tell: the server's word is final.
+  server.use(
+    http.post(
+      "*/api/v1/requests",
+      jsonApi(() => envelope(409, "title_already_available", "held")),
+    ),
+  );
+  await user.click(within(form).getByRole("button", { name: "Request" }));
+  expect(await within(form).findByRole("alert")).toHaveTextContent(
+    "The library already has this.",
+  );
+});
+
+it("offers to follow a movie someone else requested", async () => {
+  const user = userEvent.setup();
+  setMockPermissions(["requests.create", "notifications.manage.own"]);
+  signInMockSession();
+  renderApp("/requests/movies/949");
+  expect(
+    await screen.findByRole("heading", { name: "Already requested" }),
+  ).toBeVisible();
+  // Nothing says who asked.
+  expect(document.body).not.toHaveTextContent("alice");
+  await user.click(
+    screen.getByRole("button", { name: /^Notify me when available/ }),
+  );
+  expect(
+    await screen.findByRole("button", { name: /^Stop notifying me/ }),
+  ).toBeVisible();
+});
+
+it("selects every missing season at once and leaves unaired ones alone", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  const { router } = renderApp("/admin/requests");
+  // Declining the open request makes season 2 missing again.
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Decline The Arrival (2021)",
+    }),
+  );
+  await user.click(
+    screen.getByRole("button", {
+      name: "Confirm declining The Arrival (2021)",
+    }),
+  );
+  await screen.findByRole("row", { name: /^Heat/ });
+  await act(() => router.navigate("/requests/series/1396"));
+  const seasons = await screen.findByRole("group", { name: "Seasons" });
+  const all = within(seasons).getByLabelText("All missing seasons");
+  await user.click(all);
+  expect(within(seasons).getByLabelText(/Season 2/)).toBeChecked();
+  expect(within(seasons).getByLabelText(/Season 3/)).toBeChecked();
+  expect(within(seasons).getByLabelText(/Season 4/)).not.toBeChecked();
+  expect(all).toBeChecked();
+  await user.click(within(seasons).getByLabelText(/Season 2/));
+  expect(all).not.toBeChecked();
+});
+
+it("shows what is left of the request limit", async () => {
+  setMockPermissions(["requests.create"]);
+  signInMockSession();
+  renderApp("/requests/movies/438631");
+  const form = await screen.findByRole("form", { name: "Request Dune" });
+  expect(
+    await within(form).findByText("5 of 5 movie requests left in 7 days."),
+  ).toBeVisible();
+});
+
+// Every profile the page offers, with and without a separate copy.
+function offerSeparateCopy(kind: "movie" | "series"): string {
+  const base = mockRequestProfiles.find((item) => item.kinds.includes(kind));
+  const id = "9c1d2e3f-0000-4000-8000-0000000000aa";
+  server.use(
+    http.get(
+      "*/api/v1/request-profiles",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [base, { ...base, id, name: "4K", separate_copy: true }],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  return id;
+}
+
+it("offers each profile what the server would accept from it", async () => {
+  const user = userEvent.setup();
+  const separate = offerSeparateCopy("series");
+  // Season 3 is already asked for as a separate copy, and season 2 through
+  // the ordinary profile.
+  signInMockSession();
+  const { queryClient } = renderApp("/requests/series/1396");
+  const form = await screen.findByRole("form", {
+    name: "Request The Arrival",
+  });
+  const key = ["requests", "title", mockSession.account.id, "series", "1396"];
+  act(() => {
+    queryClient.setQueryData<MetadataSeries>(key, (series) =>
+      series === undefined
+        ? undefined
+        : {
+            ...series,
+            seasons: series.seasons.map((season) =>
+              season.number === 3
+                ? {
+                    ...season,
+                    requested: "requested",
+                    claimed_profile_ids: [separate],
+                  }
+                : season,
+            ),
+          },
+    );
+  });
+  const season = (number: number) =>
+    within(form).getByLabelText(new RegExp(`Season ${String(number)}`));
+  await user.selectOptions(within(form).getByLabelText("Profile"), "Series");
+  expect(season(1)).toBeDisabled();
+  expect(season(2)).toBeDisabled();
+  expect(season(3)).toBeEnabled();
+  await user.selectOptions(within(form).getByLabelText("Profile"), "4K");
+  expect(season(1)).toBeEnabled();
+  expect(season(2)).toBeEnabled();
+  expect(season(3)).toBeDisabled();
+});
+
+it("offers a requested movie only through a profile that has not asked", async () => {
+  offerSeparateCopy("movie");
+  signInMockSession();
+  renderApp("/requests/movies/949");
+  const form = await screen.findByRole("form", { name: "Request Heat" });
+  expect(
+    within(form)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["4K"]);
+  expect(
+    screen.getByText(/You can still ask through another profile/),
+  ).toBeVisible();
+});
+
+// The header's primary actions, by name.
+async function primaryActions(path: string, heading: string) {
+  signInMockSession();
+  renderApp(path);
+  await screen.findByRole("heading", { name: heading, level: 1 });
+  await screen.findByRole("heading", {
+    name: /^(Request this|In the library|Already requested)/,
+    level: 2,
+  });
+  return [...document.querySelectorAll(".title-actions .btn-primary")].map(
+    (action) => action.textContent,
+  );
+}
+
+it.each([
+  ["/requests/movies/27205", "Inception (2010)", ["Watch on Living room"]],
+  ["/requests/series/1396", "The Arrival (2021)", ["Watch on Living room"]],
+  ["/requests/movies/438631", "Dune (2021)", ["Request Dune"]],
+  ["/requests/movies/949", "Heat (1995)", []],
+])("gives %s one main action at most", async (path, heading, actions) => {
+  expect(await primaryActions(path, heading)).toEqual(actions);
 });

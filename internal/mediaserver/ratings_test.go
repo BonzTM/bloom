@@ -38,6 +38,7 @@ type catalogTitles struct {
 	itemIDs []string
 	err     error
 	asked   []core.CatalogTitleQuery
+	copies  []core.TitleCopy
 }
 
 func (c *catalogTitles) ListCatalogTitleItemIDs(_ context.Context, query core.CatalogTitleQuery) ([]string, error) {
@@ -168,4 +169,8 @@ func TestOwnedTitleRatingsSkipsTheCatalogForAnUnstorableTMDBID(t *testing.T) {
 	if len(titles.asked) != 0 || len(adapter.asked) != 1 || adapter.asked[0] != "1000000001 Game of Thrones" {
 		t.Fatalf("catalog asked = %v, adapter asked = %v", titles.asked, adapter.asked)
 	}
+}
+
+func (c *catalogTitles) ListTitleCopies(context.Context, core.MediaKind, int64, int) ([]core.TitleCopy, error) {
+	return c.copies, c.err
 }

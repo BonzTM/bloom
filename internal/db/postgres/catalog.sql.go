@@ -500,7 +500,7 @@ func (q *Queries) ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncPara
 
 const completeLibrarySync = `-- name: CompleteLibrarySync :execrows
 UPDATE library_syncs
-SET state = 'completed', cursor = '',
+SET state = 'completed', cursor = '', completed_walk_started_at = started_at,
     last_error = '', lease_token = '', lease_expires_at = NULL, finished_at = $1
 WHERE media_server_id = $2
   AND state = 'running' AND lease_token = $3
@@ -703,7 +703,7 @@ func (q *Queries) GetLibraryItemAncestors(ctx context.Context, arg GetLibraryIte
 
 const getLibrarySync = `-- name: GetLibrarySync :one
 SELECT media_server_id, state, cursor, seen_count, upserted_count, archived_count,
-       last_error, lease_token, lease_expires_at, started_at, finished_at
+       last_error, lease_token, lease_expires_at, started_at, finished_at, completed_walk_started_at
 FROM library_syncs WHERE media_server_id = $1
 `
 
@@ -722,6 +722,7 @@ func (q *Queries) GetLibrarySync(ctx context.Context, mediaServerID string) (Lib
 		&i.LeaseExpiresAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.CompletedWalkStartedAt,
 	)
 	return i, err
 }
@@ -3833,7 +3834,7 @@ func (q *Queries) RequestLibrarySync(ctx context.Context, mediaServerID string) 
 
 const selectClaimableLibrarySync = `-- name: SelectClaimableLibrarySync :one
 SELECT media_server_id, state, cursor, seen_count, upserted_count, archived_count,
-       last_error, lease_token, lease_expires_at, started_at, finished_at
+       last_error, lease_token, lease_expires_at, started_at, finished_at, completed_walk_started_at
 FROM library_syncs
 WHERE state = 'pending'
    OR (state = 'running' AND lease_expires_at <= $1)
@@ -3863,6 +3864,7 @@ func (q *Queries) SelectClaimableLibrarySync(ctx context.Context, arg SelectClai
 		&i.LeaseExpiresAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.CompletedWalkStartedAt,
 	)
 	return i, err
 }

@@ -168,5 +168,6 @@ func metadataWatchProviderDTO(provider core.MetadataWatchProvider) metadataWatch
 func metadataDiscoverItemDTO(item core.MetadataDiscoverItem) metadataDiscoverItemResponse {
 	return metadataDiscoverItemResponse{
 		metadataTitleResponse: metadataTitleDTO(item.MetadataTitle), RequestState: item.RequestState,
+		Availability: item.Availability,
 	}
 }

@@ -26,6 +26,8 @@ contracts) gets an entry here.
 
 ### Changed
 
+- `GET /api/v1/metadata/search` returns `request_state` and `availability` with
+  every title, and `RequestStatus` gains `cancelled`.
 - A media server's Rotten Tomatoes critics score is read from the library
   catalog's items for the title, by TMDB ID, so a title the media server
   stores under another name keeps its owned score instead of spending OMDb
@@ -74,6 +76,10 @@ contracts) gets an entry here.
   set only on a series counts its episodes. Migration
   `00033_descendant_rollups` corrects stored totals during the upgrade.
 - A completed library walk writes only the items whose play totals change.
+- Deleting a request profile that requests still use answers `409` on
+  PostgreSQL 18 as well, not `500`.
+- A series request becomes available when every aired episode of its seasons is
+  present, not when the first one arrives.
 - Live playback now stores each item's library. The lookup asked Jellyfin in a
   way that never returns a library for an API key, so every new watch had none,
   and excluding one library stopped collection for the whole server.
@@ -160,6 +166,25 @@ contracts) gets an entry here.
 - Long title lists load the next page as their end comes near, never repeat a
   title, and return to the same place after opening one. Metadata cursors now
   reach page 500, the last page TMDB serves, instead of page 20.
+- Every title shows whether the library holds it, holds part of it, or has it
+  on its way, whoever asked. The request form offers only what is missing,
+  marks complete seasons, selects all missing seasons at once, and shows the
+  remaining quota. The server refuses the rest with `title_already_available`.
+  "Request missing films" on a collection leaves out films the library holds or
+  anyone asked for. A profile marked `separate_copy`, such as 4K, can still be requested.
+  Migration 00034 adds the columns and the episode table this needs.
+- Requesters cancel their own pending requests, and approvers cancel pending
+  requests, close approved ones that will never arrive, and delete finished
+  records. New routes: `POST /api/v1/requests/{id}/close`,
+  `POST /api/v1/requests/{id}/cancel`, `DELETE /api/v1/requests/{id}`,
+  `GET /api/v1/requests/requesters`, and `GET /api/v1/requests/quota`.
+- My requests is a page of its own. Request lists show posters and live
+  download progress and can be filtered by kind and requester and sorted by
+  age.
+- Titles and items the library holds link to the media server's web client. An
+  optional public address per server,
+  `PUT /api/v1/media-servers/{id}/public-url`, is what people without
+  `admin.settings` are sent to.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

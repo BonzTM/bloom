@@ -24,6 +24,7 @@ import {
   useCatalogItem,
   useItemHistory,
 } from "../features/catalog/hooks/catalog-queries.js";
+import { WatchLinks } from "../features/media-servers/components/watch-links.js";
 import { ItemImage } from "../features/playback/components/item-image.js";
 import { ReportFailed } from "../features/playback/components/stats-panels.js";
 import { accessDenial } from "../lib/api/errors.js";
@@ -185,6 +186,11 @@ function ItemHero({
             </p>
           )}
         </div>
+        {detail.watch_links.length === 0 ? null : (
+          <div className="title-actions">
+            <WatchLinks links={detail.watch_links} />
+          </div>
+        )}
       </div>
     </header>
   );

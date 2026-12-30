@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db/sqlite"
@@ -29,8 +30,8 @@ func (s *sqliteMediaServers) CreateMediaServer(ctx context.Context, record core.
 		ID: record.ID, Kind: string(record.Kind), Name: record.Name,
 		NameKey: core.MediaServerNameKey(record.Name), BaseUrl: record.BaseURL,
 		AllowInsecure:        boolToInt64(record.AllowInsecure),
-		CredentialCiphertext: record.CredentialCiphertext,
-		CreatedAt:            formatSQLiteTime(record.CreatedAt), UpdatedAt: formatSQLiteTime(record.UpdatedAt),
+		CredentialCiphertext: record.CredentialCiphertext, PublicUrl: record.PublicURL,
+		CreatedAt: formatSQLiteTime(record.CreatedAt), UpdatedAt: formatSQLiteTime(record.UpdatedAt),
 	})
 	if isSQLiteUnique(err) {
 		return fmt.Errorf("insert media server: %w", core.ErrAlreadyExists)
@@ -58,7 +59,7 @@ func (s *sqliteMediaServers) GetMediaServer(ctx context.Context, id string) (cor
 		return core.MediaServerRecord{}, fmt.Errorf("parse media server updated_at: %w", err)
 	}
 	return core.MediaServerRecord{
-		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name,
+		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl,
 		BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0,
 		CreatedAt: createdAt, UpdatedAt: updatedAt, CredentialCiphertext: row.CredentialCiphertext,
 	}, nil
@@ -85,12 +86,28 @@ func (s *sqliteMediaServers) ListMediaServers(ctx context.Context, afterNameKey 
 			return nil, fmt.Errorf("parse media server updated_at: %w", parseErr)
 		}
 		servers = append(servers, core.MediaServer{
-			ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name,
+			ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl,
 			BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0,
 			CreatedAt: createdAt, UpdatedAt: updatedAt,
 		})
 	}
 	return servers, nil
+}
+
+func (s *sqliteMediaServers) UpdateMediaServerPublicURL(ctx context.Context, id, publicURL string, at time.Time) error {
+	if normalized, err := core.ValidateMediaServerPublicURL(publicURL); err != nil || normalized != publicURL {
+		return core.ErrInvalidArgument
+	}
+	rows, err := s.q.UpdateMediaServerPublicURL(ctx, sqlite.UpdateMediaServerPublicURLParams{
+		PublicUrl: publicURL, UpdatedAt: formatSQLiteTime(at), ID: id,
+	})
+	if err != nil {
+		return fmt.Errorf("update media server public URL: %w", err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("update media server public URL: %w", core.ErrNotFound)
+	}
+	return nil
 }
 
 func (s *sqliteMediaServers) DeleteMediaServer(ctx context.Context, id string) error {

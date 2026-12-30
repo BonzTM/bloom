@@ -26,6 +26,7 @@ import {
 import {
   useDiscover,
   useGenres,
+  useCloseRequest,
   useRequests,
 } from "../features/requests/hooks/requests-queries.js";
 import { accessDenial } from "../lib/api/errors.js";
@@ -224,6 +225,7 @@ function MyRequestsPanel({
   canRequest,
 }: Readonly<{ accountId: string; canRequest: boolean }>): ReactNode {
   const query = useRequests(accountId, { requesterId: accountId });
+  const close = useCloseRequest(accountId);
   useSessionRecheck(
     accessDenial(query.error) !== undefined,
     query.errorUpdatedAt,
@@ -232,9 +234,14 @@ function MyRequestsPanel({
     <section aria-labelledby="home-requests-heading" className="card">
       <div className="section-head">
         <h2 id="home-requests-heading">My requests</h2>
-        {canRequest ? <Link to="/search">Search for a title</Link> : null}
+        <Link to="/my-requests">All my requests</Link>
       </div>
-      <MyRequests query={query} accountId={accountId} linkTitles={canRequest} />
+      <MyRequests
+        query={query}
+        close={close}
+        accountId={accountId}
+        linkTitles={canRequest}
+      />
     </section>
   );
 }

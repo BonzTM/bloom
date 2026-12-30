@@ -14,7 +14,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
 FROM requests
 WHERE status = 'processing'
 ORDER BY
@@ -59,6 +59,7 @@ func (q *Queries) ListRequestsForAvailability(ctx context.Context, pageSize int6
 			&i.DispatchLeaseExpiresAt,
 			&i.DispatchLeaseToken,
 			&i.LastAvailabilityCheckAt,
+			&i.CancelledAt,
 		); err != nil {
 			return nil, err
 		}
@@ -107,6 +108,7 @@ JOIN requests AS request ON request.id = (
     FROM requests AS latest
     WHERE latest.requester_account_id = ?2
       AND latest.provider = 'tmdb'
+      AND latest.cancelled_at IS NULL
       AND latest.kind = title_keys.kind
       AND latest.provider_id = title_keys.provider_id
     ORDER BY latest.created_at DESC, latest.id DESC

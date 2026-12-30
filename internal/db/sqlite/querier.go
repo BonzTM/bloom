@@ -23,6 +23,8 @@ type Querier interface {
 	BackfillWatchCatalogItem(ctx context.Context, arg BackfillWatchCatalogItemParams) (int64, error)
 	BackfillWatchLibrary(ctx context.Context, arg BackfillWatchLibraryParams) (int64, error)
 	CancelImport(ctx context.Context, arg CancelImportParams) (int64, error)
+	// A cancelled request keeps the stored status 'declined'; cancelled_at tells the two apart.
+	CancelRequest(ctx context.Context, arg CancelRequestParams) (int64, error)
 	CatalogChildSummary(ctx context.Context, arg CatalogChildSummaryParams) ([]CatalogChildSummaryRow, error)
 	CatalogItemPlaySummary(ctx context.Context, arg CatalogItemPlaySummaryParams) (CatalogItemPlaySummaryRow, error)
 	CatalogItemWindowSummary(ctx context.Context, arg CatalogItemWindowSummaryParams) (CatalogItemWindowSummaryRow, error)
@@ -38,11 +40,15 @@ type Querier interface {
 	ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncParams) (int64, error)
 	ClaimNotificationOutbox(ctx context.Context, arg ClaimNotificationOutboxParams) (NotificationOutbox, error)
 	ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error)
+	// An approver gives up on a request that will not arrive. Clearing the lease makes a dispatch still
+	// under way fail to record itself, and the status guard makes the availability check lose or win whole.
+	CloseOpenRequest(ctx context.Context, arg CloseOpenRequestParams) (int64, error)
 	CloseOpenWatchSegment(ctx context.Context, arg CloseOpenWatchSegmentParams) (int64, error)
 	CompleteInviteProvisioningCleanup(ctx context.Context, arg CompleteInviteProvisioningCleanupParams) (int64, error)
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
 	CountAccounts(ctx context.Context) (int64, error)
+	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
 	CountRequestProfilesForDownloadManager(ctx context.Context, arg CountRequestProfilesForDownloadManagerParams) (int64, error)
 	CountRequestedMoviesSince(ctx context.Context, arg CountRequestedMoviesSinceParams) (int64, error)
@@ -79,10 +85,12 @@ type Querier interface {
 	CreateWatchSegment(ctx context.Context, arg CreateWatchSegmentParams) error
 	DeleteAccountRequestQuota(ctx context.Context, accountID string) (int64, error)
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
+	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
 	DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error
+	DeleteLibraryEpisodeFile(ctx context.Context, arg DeleteLibraryEpisodeFileParams) error
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
 	DeleteMediaServer(ctx context.Context, id string) (int64, error)
 	DeleteMediaServerExclusions(ctx context.Context, mediaServerID string) error
@@ -216,6 +224,8 @@ type Querier interface {
 	ListNowPlaying(ctx context.Context, arg ListNowPlayingParams) ([]ListNowPlayingRow, error)
 	ListOpenPlaybackWatches(ctx context.Context, mediaServerID string) ([]ListOpenPlaybackWatchesRow, error)
 	ListPlaybackHistory(ctx context.Context, arg ListPlaybackHistoryParams) ([]ListPlaybackHistoryRow, error)
+	// Seasons a profile has already filled for one title. A movie answers season 0.
+	ListProfileFulfilledSeasons(ctx context.Context, arg ListProfileFulfilledSeasonsParams) ([]int64, error)
 	ListRecentCatalogItems(ctx context.Context, arg ListRecentCatalogItemsParams) ([]LibraryItem, error)
 	ListRecentPlaybackWatches(ctx context.Context, arg ListRecentPlaybackWatchesParams) ([]ListRecentPlaybackWatchesRow, error)
 	// Newest active movies and series across every media server, for the home
@@ -225,8 +235,10 @@ type Querier interface {
 	ListRequestProfileTags(ctx context.Context, profileID string) ([]string, error)
 	ListRequestProfiles(ctx context.Context, arg ListRequestProfilesParams) ([]RequestProfile, error)
 	ListRequestSeasons(ctx context.Context, requestID string) ([]ListRequestSeasonsRow, error)
+	ListRequesters(ctx context.Context, rowLimit int64) ([]ListRequestersRow, error)
 	ListRequests(ctx context.Context, arg ListRequestsParams) ([]Request, error)
 	ListRequestsForAvailability(ctx context.Context, pageSize int64) ([]Request, error)
+	ListRequestsOldest(ctx context.Context, arg ListRequestsOldestParams) ([]Request, error)
 	ListRoleRequestQuotasForAccount(ctx context.Context, accountID string) ([]RoleRequestQuota, error)
 	ListRolesWithPermissions(ctx context.Context, arg ListRolesWithPermissionsParams) ([]ListRolesWithPermissionsRow, error)
 	ListSeasonEpisodes(ctx context.Context, arg ListSeasonEpisodesParams) ([]LibraryItem, error)
@@ -239,6 +251,18 @@ type Querier interface {
 	// Per-user timeline query shared by SQLite and PostgreSQL. Activity title
 	// matching is engine-specific so q remains a literal substring.
 	ListTimelineWatches(ctx context.Context, arg ListTimelineWatchesParams) ([]ListTimelineWatchesRow, error)
+	// What the library holds and what is on its way for one bounded page of titles, in one round trip.
+	// signal 'copy' marks a title with an active movie or series item. signal 'season' counts the
+	// distinct episodes of one season across every copy; an episode file may span several numbers, and
+	// the window keeps a span from counting numbers another file already covers. signal 'request' is an
+	// open request by anyone. signal 'fulfilled' is a request completed after the last completed walk of
+	// some server began, so the catalog may not hold the title yet. Without any walk it is the only word.
+	ListTitleAvailability(ctx context.Context, titleKeysJson string) ([]ListTitleAvailabilityRow, error)
+	// Active copies of one movie or series on every server, with the addresses a viewer may open.
+	ListTitleCopies(ctx context.Context, arg ListTitleCopiesParams) ([]ListTitleCopiesRow, error)
+	// Which profiles already have a claim on one title: an open request, or for a profile that keeps its
+	// own copy, one it delivered. A movie answers season 0.
+	ListTitleProfileClaims(ctx context.Context, arg ListTitleProfileClaimsParams) ([]ListTitleProfileClaimsRow, error)
 	ListUnresolvedWatchItemIDs(ctx context.Context, arg ListUnresolvedWatchItemIDsParams) ([]string, error)
 	ListUserActivityWatches(ctx context.Context, arg ListUserActivityWatchesParams) ([]ListUserActivityWatchesRow, error)
 	ListWatchPositions(ctx context.Context, watchID string) ([]WatchPosition, error)
@@ -310,9 +334,12 @@ type Querier interface {
 	TrimWatchPositions(ctx context.Context, watchID string) error
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)
+	UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error)
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (int64, error)
 	UpdateRequestProfile(ctx context.Context, arg UpdateRequestProfileParams) (int64, error)
 	UpsertAccountRequestQuota(ctx context.Context, arg UpsertAccountRequestQuotaParams) error
+	// The episodes a library really holds, kept beside the catalog for title availability.
+	UpsertLibraryEpisodeFile(ctx context.Context, arg UpsertLibraryEpisodeFileParams) error
 	UpsertLibraryItem(ctx context.Context, arg UpsertLibraryItemParams) (int64, error)
 	UpsertMetadataProvider(ctx context.Context, arg UpsertMetadataProviderParams) error
 	UpsertPlaybackWatch(ctx context.Context, arg UpsertPlaybackWatchParams) error
