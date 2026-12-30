@@ -84,7 +84,7 @@ func (s *postgresCatalogStore) postgresCatalogWindowStats(
 	ctx context.Context, item core.CatalogItemStats, window core.CatalogWindow,
 ) (core.CatalogItemStats, error) {
 	row, err := s.q.CatalogItemWindowSummary(ctx, postgres.CatalogItemWindowSummaryParams{
-		MediaServerID: item.Item.MediaServerID, ItemID: item.Item.ItemID,
+		ServerKey: item.Item.MediaServerID, CatalogKey: item.Item.ItemID,
 		WindowStart: core.NormalizeTime(window.Start), WindowEnd: core.NormalizeTime(window.End),
 	})
 	if err != nil {

@@ -195,7 +195,7 @@ func (s *postgresCatalogStore) FinishLibrarySync(
 	if fenceErr := postgresFenceCatalog(ctx, q, sync); fenceErr != nil {
 		return updated, fenceErr
 	}
-	if err = q.RebuildLibraryItemRollups(ctx, sync.MediaServerID); err != nil {
+	if err = (postgresCatalogRollups{q}).rebuildAll(ctx, sync.MediaServerID); err != nil {
 		return updated, catalogStoreError("rebuild catalog rollups", err)
 	}
 	if _, err = q.DeleteArchivedLibraryItemGenres(ctx, sync.MediaServerID); err != nil {

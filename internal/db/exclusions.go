@@ -74,7 +74,7 @@ func (s *sqliteExclusionStore) ReplaceExclusions(
 		if insertErr := insertSQLiteExclusions(ctx, queries, value); insertErr != nil {
 			return insertErr
 		}
-		return queries.RebuildLibraryItemRollups(ctx, value.MediaServerID)
+		return sqliteCatalogRollups{queries}.rebuildAll(ctx, value.MediaServerID)
 	})
 	if err != nil {
 		return fmt.Errorf("replace media server exclusions: %w", err)
@@ -152,7 +152,7 @@ func (s *postgresExclusionStore) ReplaceExclusions(
 	if err := insertPostgresExclusions(ctx, queries, value); err != nil {
 		return fmt.Errorf("insert media server exclusions: %w", err)
 	}
-	if err := queries.RebuildLibraryItemRollups(ctx, value.MediaServerID); err != nil {
+	if err := (postgresCatalogRollups{queries}).rebuildAll(ctx, value.MediaServerID); err != nil {
 		return fmt.Errorf("rebuild catalog rollups: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

@@ -52,6 +52,7 @@ func runCatalogEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("sync completion clears rollups left on unwatched items", func(t *testing.T) {
 		testCatalogRollupClearsUnwatched(t, pool, driver)
 	})
+	runCatalogRollupTests(t, pool, driver)
 	t.Run("catalog backfill keeps open watches saveable", func(t *testing.T) {
 		testCatalogBackfillKeepsWatchesValid(t, pool, driver)
 	})
@@ -731,44 +732,19 @@ func testCatalogPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 	}
 }
 
-const catalogTargetPlanCTE = `WITH root AS (
-    SELECT item_id,item_type FROM library_items WHERE media_server_id=$1 AND item_id=$2
-), target_items AS (
-    SELECT item_id,item_type AS root_type FROM root
-    UNION ALL
-    SELECT li.item_id,root.item_type FROM root
-    JOIN library_items li ON li.media_server_id=$1 AND li.season_id=root.item_id AND li.item_id<>root.item_id
-    WHERE root.item_type='Season'
-    UNION ALL
-    SELECT li.item_id,root.item_type FROM root
-    JOIN library_items li ON li.media_server_id=$1 AND li.series_id=root.item_id AND li.item_id<>root.item_id
-    WHERE root.item_type='Series'
-), target_watches AS (
-    SELECT w.id,w.media_server_id,w.item_id,w.started_at FROM target_items ti
-    JOIN watches w ON w.media_server_id=$1 AND w.item_id=ti.item_id WHERE ti.root_type<>'Series'
-    UNION ALL
-    SELECT w.id,w.media_server_id,w.item_id,w.started_at FROM root
-    JOIN watches w ON w.media_server_id=$1 AND w.item_id=root.item_id WHERE root.item_type='Series'
-    UNION ALL
-    SELECT w.id,w.media_server_id,w.item_id,w.started_at FROM root
-    JOIN watches w ON w.media_server_id=$1 AND w.series_id=root.item_id
-    JOIN target_items ti ON ti.item_id=w.item_id AND ti.root_type='Series'
-    WHERE root.item_type='Series' AND w.item_id<>root.item_id
-)
-`
-
+// testCatalogDetailHistoryPlans explains the SQL the store runs, so a rewrite
+// that reads every watch on the server fails here.
 func testCatalogDetailHistoryPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
 	seedCatalogPlanFixture(t, pool, driver)
 	analyzeCatalogPlanTables(t, pool, driver)
-	detail := explainCatalogQuery(t, pool, driver, catalogTargetPlanCTE+`SELECT COUNT(*) FROM target_watches`,
-		catalogPlanServerID, catalogPlanSeriesID)
-	assertCatalogWatchSeeks(t, detail, "detail")
-	history := explainCatalogQuery(t, pool, driver, catalogTargetPlanCTE+`SELECT * FROM target_watches
-WHERE started_at<$3 OR (started_at=$3 AND id<$4)
-ORDER BY started_at DESC,id DESC LIMIT 10`, catalogPlanServerID, catalogPlanSeriesID,
-		time.Date(2026, 9, 27, 23, 0, 0, 0, time.UTC), "z")
-	assertCatalogWatchSeeks(t, history, "history")
+	for name, run := range catalogTargetReads(driver) {
+		capture := &capturingDB{DB: pool}
+		if err := run(t.Context(), capture); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		assertCatalogWatchSeeks(t, explainCatalogQuery(t, pool, driver, capture.query, capture.args...), name)
+	}
 }
 
 func seedCatalogPlanFixture(t *testing.T, pool *sql.DB, driver config.Driver) {
@@ -921,7 +897,12 @@ func assertCatalogWatchSeeks(t *testing.T, plan, query string) {
 	if !itemSeek {
 		t.Errorf("%s plan = %q; want item index seeks", query, plan)
 	}
-	for _, walk := range []string{"SCAN w", "Seq Scan on watches", "watches_server_state_idx"} {
+	// SQLite prints one "SCAN w" for the pass over the already selected target
+	// watches, which share the alias.
+	if strings.Count(plan, "SCAN w") > 1 {
+		t.Errorf("%s plan walks watches: %q", query, plan)
+	}
+	for _, walk := range []string{"Seq Scan on watches", "watches_server_state_idx"} {
 		if strings.Contains(plan, walk) {
 			t.Errorf("%s plan walks watches (%s): %q", query, walk, plan)
 		}

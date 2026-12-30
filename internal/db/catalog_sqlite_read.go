@@ -85,7 +85,7 @@ func (s *sqliteCatalogStore) sqliteCatalogWindowStats(
 	ctx context.Context, item core.CatalogItemStats, window core.CatalogWindow,
 ) (core.CatalogItemStats, error) {
 	row, err := s.q.CatalogItemWindowSummary(ctx, sqlite.CatalogItemWindowSummaryParams{
-		MediaServerID: item.Item.MediaServerID, ItemID: item.Item.ItemID,
+		ServerKey: item.Item.MediaServerID, CatalogKey: item.Item.ItemID,
 		WindowStart: formatSQLiteTime(window.Start), WindowEnd: formatSQLiteTime(window.End),
 	})
 	if err != nil {

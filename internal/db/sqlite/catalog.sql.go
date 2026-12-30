@@ -110,52 +110,42 @@ func (q *Queries) CatalogChildSummary(ctx context.Context, arg CatalogChildSumma
 }
 
 const catalogItemPlaySummary = `-- name: CatalogItemPlaySummary :one
-WITH visible_watches AS (
-    SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name, w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name, w.season_number, w.episode_number, w.play_method, w.state, w.started_at, w.last_seen_at, w.ended_at, w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at, w.library_id, w.library_name, w.stream_container, w.stream_video_codec, w.stream_audio_codec, w.stream_bitrate, w.stream_width, w.stream_height, w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct, w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id, w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id FROM watches w
-    WHERE NOT EXISTS (
-        SELECT 1 FROM media_server_exclusions e
-        WHERE e.media_server_id = w.media_server_id
-          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
-                SELECT 1 FROM library_items excluded_item
-                WHERE excluded_item.media_server_id = w.media_server_id
-                  AND excluded_item.item_id = w.item_id
-                  AND excluded_item.library_id = e.external_id))))
-    )
-), root AS (
-    SELECT library_items.item_id, library_items.item_type FROM library_items
-    WHERE library_items.media_server_id = ?1
-      AND library_items.item_id = ?2
-), target_items AS (
-    SELECT item_id, item_type AS root_type FROM root
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = ?1 AND r.item_id = ?2
+), target_watches AS (
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = root.item_id
     UNION ALL
-    SELECT li.item_id, root.item_type FROM root
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
     JOIN library_items li ON li.media_server_id = ?1
         AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
     WHERE root.item_type = 'Season'
     UNION ALL
-    SELECT li.item_id, root.item_type FROM root
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
     JOIN library_items li ON li.media_server_id = ?1
         AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
     WHERE root.item_type = 'Series'
-), target_watches AS (
-    SELECT w.active_seconds, w.media_user_id, w.started_at FROM target_items ti
-    JOIN visible_watches w ON w.media_server_id = ?1 AND w.item_id = ti.item_id
-    WHERE ti.root_type <> 'Series'
-    UNION ALL
-    SELECT w.active_seconds, w.media_user_id, w.started_at FROM root
-    JOIN visible_watches w ON w.media_server_id = ?1 AND w.item_id = root.item_id
-    WHERE root.item_type = 'Series'
-    UNION ALL
-    SELECT w.active_seconds, w.media_user_id, w.started_at FROM root
-    JOIN visible_watches w ON w.media_server_id = ?1 AND w.series_id = root.item_id
-    JOIN target_items ti ON ti.item_id = w.item_id AND ti.root_type = 'Series'
-    WHERE root.item_type = 'Series' AND w.item_id <> root.item_id
 )
-SELECT COUNT(*) AS plays, COALESCE(SUM(active_seconds), 0) AS watch_seconds,
-       COUNT(DISTINCT media_user_id) AS unique_users,
-       MIN(started_at) AS first_played_at, MAX(started_at) AS last_played_at
-FROM target_watches
+SELECT COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+       COUNT(DISTINCT w.media_user_id) AS unique_users,
+       MIN(w.started_at) AS first_played_at, MAX(w.started_at) AS last_played_at
+FROM target_watches w
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+)
 `
 
 type CatalogItemPlaySummaryParams struct {
@@ -185,12 +175,33 @@ func (q *Queries) CatalogItemPlaySummary(ctx context.Context, arg CatalogItemPla
 }
 
 const catalogItemWindowSummary = `-- name: CatalogItemWindowSummary :one
-SELECT COUNT(*) AS plays, COALESCE(SUM(active_seconds), 0) AS watch_seconds,
-       COUNT(DISTINCT media_user_id) AS unique_users,
-       MIN(started_at) AS first_played_at, MAX(started_at) AS last_played_at
-FROM watches w
-WHERE w.media_server_id = ?1 AND w.item_id = ?2
-  AND w.started_at >= ?3 AND w.started_at < ?4
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = ?1 AND r.item_id = ?2
+), target_watches AS (
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = root.item_id
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
+    WHERE root.item_type = 'Season'
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
+    WHERE root.item_type = 'Series'
+)
+SELECT COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+       COUNT(DISTINCT w.media_user_id) AS unique_users,
+       MIN(w.started_at) AS first_played_at, MAX(w.started_at) AS last_played_at
+FROM target_watches w
+WHERE w.started_at >= ?3 AND w.started_at < ?4
   AND NOT EXISTS (
       SELECT 1 FROM media_server_exclusions e
       WHERE e.media_server_id = w.media_server_id
@@ -204,10 +215,10 @@ WHERE w.media_server_id = ?1 AND w.item_id = ?2
 `
 
 type CatalogItemWindowSummaryParams struct {
-	MediaServerID string
-	ItemID        string
-	WindowStart   string
-	WindowEnd     string
+	ServerKey   string
+	CatalogKey  string
+	WindowStart string
+	WindowEnd   string
 }
 
 type CatalogItemWindowSummaryRow struct {
@@ -220,8 +231,8 @@ type CatalogItemWindowSummaryRow struct {
 
 func (q *Queries) CatalogItemWindowSummary(ctx context.Context, arg CatalogItemWindowSummaryParams) (CatalogItemWindowSummaryRow, error) {
 	row := q.db.QueryRowContext(ctx, catalogItemWindowSummary,
-		arg.MediaServerID,
-		arg.ItemID,
+		arg.ServerKey,
+		arg.CatalogKey,
 		arg.WindowStart,
 		arg.WindowEnd,
 	)
@@ -598,6 +609,28 @@ func (q *Queries) GetCatalogItemLibrary(ctx context.Context, arg GetCatalogItemL
 	return library_id, err
 }
 
+const getLibraryItemAncestors = `-- name: GetLibraryItemAncestors :one
+SELECT season_id, series_id FROM library_items
+WHERE media_server_id = ?1 AND item_id = ?2
+`
+
+type GetLibraryItemAncestorsParams struct {
+	MediaServerID string
+	ItemID        string
+}
+
+type GetLibraryItemAncestorsRow struct {
+	SeasonID string
+	SeriesID string
+}
+
+func (q *Queries) GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error) {
+	row := q.db.QueryRowContext(ctx, getLibraryItemAncestors, arg.MediaServerID, arg.ItemID)
+	var i GetLibraryItemAncestorsRow
+	err := row.Scan(&i.SeasonID, &i.SeriesID)
+	return i, err
+}
+
 const getLibrarySync = `-- name: GetLibrarySync :one
 SELECT media_server_id, state, cursor, seen_count, upserted_count, archived_count,
        last_error, lease_token, lease_expires_at, started_at, finished_at
@@ -640,46 +673,74 @@ func (q *Queries) InsertLibraryItemGenre(ctx context.Context, arg InsertLibraryI
 }
 
 const listCatalogGenreRows = `-- name: ListCatalogGenreRows :many
-SELECT lig.genre, COUNT(DISTINCT lig.item_id) AS item_count,
-       COUNT(w.id) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
-FROM library_item_genres lig
-JOIN library_items li ON li.media_server_id = lig.media_server_id AND li.item_id = lig.item_id
-LEFT JOIN watches w ON w.media_server_id = lig.media_server_id AND w.item_id = lig.item_id
-  AND (CAST(?1 AS INTEGER) = 0
-       OR (w.started_at >= ?2 AND w.started_at < ?3))
-  AND NOT EXISTS (
-      SELECT 1 FROM media_server_exclusions e
-      WHERE e.media_server_id = w.media_server_id
-        AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-          OR (e.kind = 'library' AND e.external_id = li.library_id))
-  )
-WHERE lig.media_server_id = ?4 AND li.library_id = ?5
-  AND li.archived = FALSE
-GROUP BY lig.genre ORDER BY lig.genre LIMIT 1001
+WITH tagged AS (
+    SELECT lig.genre, li.item_id, li.item_type
+    FROM library_items li
+    JOIN library_item_genres lig ON lig.media_server_id = li.media_server_id AND lig.item_id = li.item_id
+    WHERE li.media_server_id = ?1 AND li.library_id = ?2
+      AND li.archived = FALSE
+), item_plays AS (
+    SELECT w.item_id, COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
+    FROM watches w
+    WHERE w.media_server_id = ?1
+      AND (CAST(?3 AS INTEGER) = 0
+           OR (w.started_at >= ?4 AND w.started_at < ?5))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                  SELECT 1 FROM library_items excluded_item
+                  WHERE excluded_item.media_server_id = w.media_server_id
+                    AND excluded_item.item_id = w.item_id
+                    AND excluded_item.library_id = e.external_id))))
+      )
+    GROUP BY w.item_id
+), genre_plays AS (
+    SELECT t.genre, p.plays, p.watch_seconds FROM tagged t
+    JOIN item_plays p ON p.item_id = t.item_id
+    UNION ALL
+    SELECT t.genre, p.plays, p.watch_seconds FROM tagged t
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.series_id = t.item_id AND li.item_id <> t.item_id
+    JOIN item_plays p ON p.item_id = li.item_id
+    WHERE t.item_type = 'Series'
+      AND NOT EXISTS (SELECT 1 FROM tagged own WHERE own.item_id = p.item_id AND own.genre = t.genre)
+), genre_items AS (
+    SELECT genre, COUNT(*) AS item_count FROM tagged GROUP BY genre
+), genre_totals AS (
+    SELECT genre, SUM(plays) AS plays, SUM(watch_seconds) AS watch_seconds FROM genre_plays GROUP BY genre
+)
+SELECT gi.genre, gi.item_count, CAST(COALESCE(gt.plays, 0) AS BIGINT) AS plays,
+       CAST(COALESCE(gt.watch_seconds, 0) AS BIGINT) AS watch_seconds
+FROM genre_items gi LEFT JOIN genre_totals gt ON gt.genre = gi.genre
+ORDER BY gi.genre LIMIT 1001
 `
 
 type ListCatalogGenreRowsParams struct {
+	MediaServerID string
+	LibraryID     string
 	WindowEnabled int64
 	WindowStart   string
 	WindowEnd     string
-	MediaServerID string
-	LibraryID     string
 }
 
 type ListCatalogGenreRowsRow struct {
 	Genre        string
 	ItemCount    int64
 	Plays        int64
-	WatchSeconds any
+	WatchSeconds int64
 }
 
+// Genres often sit on the series alone, so an episode's watches count toward
+// its own genres and its series' genres, once per genre.
 func (q *Queries) ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCatalogGenreRows,
+		arg.MediaServerID,
+		arg.LibraryID,
 		arg.WindowEnabled,
 		arg.WindowStart,
 		arg.WindowEnd,
-		arg.MediaServerID,
-		arg.LibraryID,
 	)
 	if err != nil {
 		return nil, err
@@ -768,34 +829,9 @@ func (q *Queries) ListCatalogImportItems(ctx context.Context, arg ListCatalogImp
 }
 
 const listCatalogItemHistory = `-- name: ListCatalogItemHistory :many
-WITH visible_watches AS (
-    SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name, w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name, w.season_number, w.episode_number, w.play_method, w.state, w.started_at, w.last_seen_at, w.ended_at, w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at, w.library_id, w.library_name, w.stream_container, w.stream_video_codec, w.stream_audio_codec, w.stream_bitrate, w.stream_width, w.stream_height, w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct, w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id, w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id FROM watches w
-    WHERE NOT EXISTS (
-        SELECT 1 FROM media_server_exclusions e
-        WHERE e.media_server_id = w.media_server_id
-          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
-                SELECT 1 FROM library_items excluded_item
-                WHERE excluded_item.media_server_id = w.media_server_id
-                  AND excluded_item.item_id = w.item_id
-                  AND excluded_item.library_id = e.external_id))))
-    )
-), root AS (
-    SELECT library_items.item_id, library_items.item_type FROM library_items
-    WHERE library_items.media_server_id = ?1
-      AND library_items.item_id = ?2
-), target_items AS (
-    SELECT item_id, item_type AS root_type FROM root
-    UNION ALL
-    SELECT li.item_id, root.item_type FROM root
-    JOIN library_items li ON li.media_server_id = ?1
-        AND li.season_id = root.item_id AND li.item_id <> root.item_id
-    WHERE root.item_type = 'Season'
-    UNION ALL
-    SELECT li.item_id, root.item_type FROM root
-    JOIN library_items li ON li.media_server_id = ?1
-        AND li.series_id = root.item_id AND li.item_id <> root.item_id
-    WHERE root.item_type = 'Series'
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = ?1 AND r.item_id = ?2
 ), target_watches AS (
     SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
            w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -806,9 +842,8 @@ WITH visible_watches AS (
            w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
            w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
            w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
-    FROM target_items ti
-    JOIN visible_watches w ON w.media_server_id = ?1 AND w.item_id = ti.item_id
-    WHERE ti.root_type <> 'Series'
+    FROM root
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = root.item_id
     UNION ALL
     SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
            w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -820,22 +855,25 @@ WITH visible_watches AS (
            w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
            w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
     FROM root
-    JOIN visible_watches w ON w.media_server_id = ?1 AND w.item_id = root.item_id
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
+    WHERE root.item_type = 'Season'
+    UNION ALL
+    SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
+           w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
+           w.season_number, w.episode_number, w.play_method, w.state, w.started_at, w.last_seen_at,
+           w.ended_at, w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at,
+           w.library_id, w.library_name, w.stream_container, w.stream_video_codec,
+           w.stream_audio_codec, w.stream_bitrate, w.stream_width, w.stream_height,
+           w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
+           w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
+           w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
+    FROM root
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
     WHERE root.item_type = 'Series'
-    UNION ALL
-    SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
-           w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
-           w.season_number, w.episode_number, w.play_method, w.state, w.started_at, w.last_seen_at,
-           w.ended_at, w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at,
-           w.library_id, w.library_name, w.stream_container, w.stream_video_codec,
-           w.stream_audio_codec, w.stream_bitrate, w.stream_width, w.stream_height,
-           w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
-           w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
-           w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
-    FROM root
-    JOIN visible_watches w ON w.media_server_id = ?1 AND w.series_id = root.item_id
-    JOIN target_items ti ON ti.item_id = w.item_id AND ti.root_type = 'Series'
-    WHERE root.item_type = 'Series' AND w.item_id <> root.item_id
 )
 SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
        w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -849,8 +887,18 @@ SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.devi
        ms.name AS media_server_name
 FROM target_watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
-WHERE w.started_at < ?3
-   OR (w.started_at = ?3 AND w.id < ?4)
+WHERE (w.started_at < ?3
+       OR (w.started_at = ?3 AND w.id < ?4))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_server_exclusions e
+      WHERE e.media_server_id = w.media_server_id
+        AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+          OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+              SELECT 1 FROM library_items excluded_item
+              WHERE excluded_item.media_server_id = w.media_server_id
+                AND excluded_item.item_id = w.item_id
+                AND excluded_item.library_id = e.external_id))))
+  )
 ORDER BY w.started_at DESC, w.id DESC
 LIMIT CAST(?5 AS BIGINT)
 `
@@ -3259,90 +3307,134 @@ func (q *Queries) ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalo
 }
 
 const rebuildLibraryItemRollup = `-- name: RebuildLibraryItemRollup :exec
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = ?1 AND r.item_id = ?2
+), target_watches AS (
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = root.item_id
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
+    WHERE root.item_type = 'Season'
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = ?1
+        AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = ?1 AND w.item_id = li.item_id
+    WHERE root.item_type = 'Series'
+), totals AS (
+    SELECT COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+           COUNT(DISTINCT w.media_user_id) AS unique_users,
+           MIN(w.started_at) AS first_played_at, MAX(w.started_at) AS last_played_at
+    FROM target_watches w
+    WHERE NOT EXISTS (
+        SELECT 1 FROM media_server_exclusions e
+        WHERE e.media_server_id = w.media_server_id
+          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                SELECT 1 FROM library_items excluded_item
+                WHERE excluded_item.media_server_id = w.media_server_id
+                  AND excluded_item.item_id = w.item_id
+                  AND excluded_item.library_id = e.external_id))))
+    )
+)
 UPDATE library_items
-SET plays = (SELECT COUNT(*) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    watch_seconds = COALESCE((SELECT SUM(w.active_seconds) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))), 0),
-    unique_users = (SELECT COUNT(DISTINCT w.media_user_id) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    first_played_at = (SELECT MIN(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    last_played_at = (SELECT MAX(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id))))
+SET plays = totals.plays, watch_seconds = totals.watch_seconds, unique_users = totals.unique_users,
+    first_played_at = totals.first_played_at, last_played_at = totals.last_played_at
+FROM totals
 WHERE library_items.media_server_id = ?1
   AND library_items.item_id = ?2
+  AND (library_items.plays <> totals.plays OR library_items.watch_seconds <> totals.watch_seconds
+    OR library_items.unique_users <> totals.unique_users
+    OR library_items.first_played_at IS DISTINCT FROM totals.first_played_at
+    OR library_items.last_played_at IS DISTINCT FROM totals.last_played_at)
 `
 
 type RebuildLibraryItemRollupParams struct {
-	MediaServerID string
-	ItemID        string
+	ServerKey  string
+	CatalogKey string
 }
 
+// A rollup counts the watches of the item itself and, for a season or series,
+// of every episode below it, as CatalogItemPlaySummary does. Watches carry the
+// episode's ID, so a caller that changes one also rebuilds the episode's season
+// and series. Exclusions apply after the target's watches are selected, so the
+// plan seeks them by index instead of reading every watch on the server.
 func (q *Queries) RebuildLibraryItemRollup(ctx context.Context, arg RebuildLibraryItemRollupParams) error {
-	_, err := q.db.ExecContext(ctx, rebuildLibraryItemRollup, arg.MediaServerID, arg.ItemID)
+	_, err := q.db.ExecContext(ctx, rebuildLibraryItemRollup, arg.ServerKey, arg.CatalogKey)
 	return err
 }
 
-const rebuildLibraryItemRollups = `-- name: RebuildLibraryItemRollups :exec
+const rebuildLibraryItemRollups = `-- name: RebuildLibraryItemRollups :execrows
+WITH visible_watches AS (
+    SELECT w.item_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM watches w
+    WHERE w.media_server_id = ?1
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                  SELECT 1 FROM library_items excluded_item
+                  WHERE excluded_item.media_server_id = w.media_server_id
+                    AND excluded_item.item_id = w.item_id
+                    AND excluded_item.library_id = e.external_id))))
+      )
+), attributed AS (
+    SELECT w.item_id, w.active_seconds, w.media_user_id, w.started_at FROM visible_watches w
+    UNION ALL
+    SELECT season.item_id, w.active_seconds, w.media_user_id, w.started_at FROM visible_watches w
+    JOIN library_items li ON li.media_server_id = ?1 AND li.item_id = w.item_id
+    JOIN library_items season ON season.media_server_id = ?1
+        AND season.item_id = li.season_id AND season.item_type = 'Season'
+    WHERE li.season_id <> li.item_id
+    UNION ALL
+    SELECT series.item_id, w.active_seconds, w.media_user_id, w.started_at FROM visible_watches w
+    JOIN library_items li ON li.media_server_id = ?1 AND li.item_id = w.item_id
+    JOIN library_items series ON series.media_server_id = ?1
+        AND series.item_id = li.series_id AND series.item_type = 'Series'
+    WHERE li.series_id <> li.item_id
+), computed AS (
+    SELECT item_id, COUNT(*) AS plays, COALESCE(SUM(active_seconds), 0) AS watch_seconds,
+           COUNT(DISTINCT media_user_id) AS unique_users,
+           MIN(started_at) AS first_played_at, MAX(started_at) AS last_played_at
+    FROM attributed GROUP BY item_id
+), totals AS (
+    SELECT item_id, plays, watch_seconds, unique_users, first_played_at, last_played_at FROM computed
+    UNION ALL
+    SELECT p.item_id, 0, 0, 0, NULL, NULL FROM library_items p
+    WHERE p.media_server_id = ?1
+      AND (p.plays <> 0 OR p.watch_seconds <> 0 OR p.unique_users <> 0
+        OR p.first_played_at IS NOT NULL OR p.last_played_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM computed c WHERE c.item_id = p.item_id)
+)
 UPDATE library_items
-SET plays = (SELECT COUNT(*) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    watch_seconds = COALESCE((SELECT SUM(w.active_seconds) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))), 0),
-    unique_users = (SELECT COUNT(DISTINCT w.media_user_id) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    first_played_at = (SELECT MIN(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    last_played_at = (SELECT MAX(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id))))
+SET plays = totals.plays, watch_seconds = totals.watch_seconds, unique_users = totals.unique_users,
+    first_played_at = totals.first_played_at, last_played_at = totals.last_played_at
+FROM totals
 WHERE library_items.media_server_id = ?1
-  AND library_items.item_id IN (
-      SELECT w.item_id FROM watches w WHERE w.media_server_id = ?1
-      UNION
-      SELECT p.item_id FROM library_items p
-      WHERE p.media_server_id = ?1
-        AND (p.plays <> 0 OR p.watch_seconds <> 0 OR p.unique_users <> 0
-          OR p.first_played_at IS NOT NULL OR p.last_played_at IS NOT NULL))
+  AND library_items.item_id = totals.item_id
+  AND (library_items.plays <> totals.plays OR library_items.watch_seconds <> totals.watch_seconds
+    OR library_items.unique_users <> totals.unique_users
+    OR library_items.first_played_at IS DISTINCT FROM totals.first_played_at
+    OR library_items.last_played_at IS DISTINCT FROM totals.last_played_at)
 `
 
-// Only items with a watch or a nonzero rollup can change: every other item
-// already holds the zero rollup. Rewriting all of them costs one write per
-// catalog index per item, and the planner's estimate for a full rewrite pays
-// for JIT compilation as well.
-func (q *Queries) RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) error {
-	_, err := q.db.ExecContext(ctx, rebuildLibraryItemRollups, mediaServerID)
-	return err
+// One pass over the server's watches yields every total. Only an item with a
+// watch at or below it or a nonzero rollup can change, and only a row whose
+// totals differ is written: each write touches every catalog index.
+func (q *Queries) RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rebuildLibraryItemRollups, mediaServerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const requestLibrarySync = `-- name: RequestLibrarySync :execrows

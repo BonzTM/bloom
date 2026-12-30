@@ -129,6 +129,7 @@ type Querier interface {
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
 	GetInvite(ctx context.Context, id string) (GetInviteRow, error)
 	GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error)
+	GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error)
 	GetLibrarySync(ctx context.Context, mediaServerID string) (LibrarySync, error)
 	GetMediaServer(ctx context.Context, id string) (GetMediaServerRow, error)
 	// Metadata, request profile, request, and quota queries shared by both engines.
@@ -166,6 +167,8 @@ type Querier interface {
 	// PostgreSQL account queries whose parameter syntax is engine-specific.
 	// The accounts table is small; explicit C ordering guarantees engine parity without a collation-specific index.
 	ListAdminAccounts(ctx context.Context, arg ListAdminAccountsParams) ([]ListAdminAccountsRow, error)
+	// Genres often sit on the series alone, so an episode's watches count toward
+	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
 	ListCatalogImportItems(ctx context.Context, arg ListCatalogImportItemsParams) ([]ListCatalogImportItemsRow, error)
 	ListCatalogItemHistory(ctx context.Context, arg ListCatalogItemHistoryParams) ([]ListCatalogItemHistoryRow, error)
@@ -256,12 +259,16 @@ type Querier interface {
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
+	// A rollup counts the watches of the item itself and, for a season or series,
+	// of every episode below it, as CatalogItemPlaySummary does. Watches carry the
+	// episode's ID, so a caller that changes one also rebuilds the episode's season
+	// and series. Exclusions apply after the target's watches are selected, so the
+	// plan seeks them by index instead of reading every watch on the server.
 	RebuildLibraryItemRollup(ctx context.Context, arg RebuildLibraryItemRollupParams) error
-	// Only items with a watch or a nonzero rollup can change: every other item
-	// already holds the zero rollup. Rewriting all of them costs one write per
-	// catalog index per item, and the planner's estimate for a full rewrite pays
-	// for JIT compilation as well.
-	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) error
+	// One pass over the server's watches yields every total. Only an item with a
+	// watch at or below it or a nonzero rollup can change, and only a row whose
+	// totals differ is written: each write touches every catalog index.
+	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error)
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)

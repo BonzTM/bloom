@@ -102,6 +102,9 @@ func (s *postgresPlaybackStore) SaveWatches(
 			return err
 		}
 	}
+	if err := refreshCatalogRollups(ctx, postgresCatalogRollups{queries}, playbackRollupKeys(mutations)); err != nil {
+		return playbackStoreError("refresh catalog rollups", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return playbackStoreError("commit playback transaction", err)
 	}
@@ -126,11 +129,6 @@ func (s *postgresPlaybackStore) savePostgresMutation(
 	}
 	if err := s.deletePostgresImportDuplicates(ctx, queries, mutation.Watch); err != nil {
 		return err
-	}
-	if err := queries.RebuildLibraryItemRollup(ctx, postgres.RebuildLibraryItemRollupParams{
-		MediaServerID: mutation.Watch.MediaServerID, ItemID: mutation.Watch.ItemID,
-	}); err != nil {
-		return playbackStoreError("rebuild catalog item rollup", err)
 	}
 	if mutation.SegmentEnd != nil {
 		params := postgres.CloseOpenWatchSegmentParams{
