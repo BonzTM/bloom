@@ -181,11 +181,15 @@ func testAvailabilityFollowsCatalog(t *testing.T, f availabilityFixture) {
 	f.walk(t, availabilityServerID, f.now,
 		availabilityTitle("av-movie", "Movie", 7001), availabilityTitle("av-series", "Series", 7002),
 		availabilityEpisode("av-e1", "av-series", 1, 1, nil), availabilityEpisode("av-e2", "av-series", 1, 2, new(int32(3))),
-		virtual, availabilityEpisode("av-s2", "av-series", 2, 1, nil))
-	// A second copy overlaps the first and adds one episode.
+		virtual, availabilityEpisode("av-s2", "av-series", 2, 1, nil),
+		availabilityEpisode("av-s3", "av-series", 3, 1, new(int32(5))))
+	// A second copy overlaps the first and adds one episode. In season 3 one of
+	// its files lies inside the first copy's range and one reaches past it.
 	f.walk(t, availabilityOtherID, f.now,
 		availabilityTitle("av-series-2", "Series", 7002),
-		availabilityEpisode("av2-e3", "av-series-2", 1, 3, nil), availabilityEpisode("av2-e5", "av-series-2", 1, 5, nil))
+		availabilityEpisode("av2-e3", "av-series-2", 1, 3, nil), availabilityEpisode("av2-e5", "av-series-2", 1, 5, nil),
+		availabilityEpisode("av2-s3-e2", "av-series-2", 3, 2, nil),
+		availabilityEpisode("av2-s3-e4", "av-series-2", 3, 4, new(int32(6))))
 	if got := f.holding(t, core.MediaKindMovie, "7001"); !got.HoldsMovie() {
 		t.Fatalf("movie holdings = %+v", got)
 	}
@@ -195,6 +199,9 @@ func testAvailabilityFollowsCatalog(t *testing.T, f availabilityFixture) {
 	series := f.holding(t, core.MediaKindSeries, "7002")
 	if series.Copies != 2 || series.Episodes[1] != 4 || series.Episodes[2] != 1 {
 		t.Fatalf("series holdings = %+v, want episodes 1,2,3,5 of season 1", series)
+	}
+	if series.Episodes[3] != 6 {
+		t.Fatalf("season 3 episodes = %d, want 1 through 6 once each", series.Episodes[3])
 	}
 	later := f.now.Add(time.Hour)
 	f.walk(t, availabilityServerID, later, availabilityTitle("av-series", "Series", 7002),

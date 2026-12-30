@@ -37,7 +37,9 @@ episode_spans AS (
 ),
 bounded_spans AS (
     SELECT provider_id, season_number, first_episode, last_episode,
-           LEAD(first_episode) OVER (PARTITION BY provider_id, season_number ORDER BY first_episode) AS next_episode
+           COALESCE(MAX(last_episode) OVER (
+               PARTITION BY provider_id, season_number ORDER BY first_episode
+               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), first_episode - 1) AS covered_through
     FROM episode_spans
 )
 SELECT 'copy' AS signal, copies.kind AS kind, copies.provider_id AS provider_id,
@@ -46,8 +48,9 @@ FROM copies
 GROUP BY copies.kind, copies.provider_id
 UNION ALL
 SELECT 'season', 'series', provider_id, CAST(season_number AS BIGINT),
-       CAST(SUM(CASE WHEN next_episode IS NOT NULL AND next_episode <= last_episode
-                     THEN next_episode - first_episode ELSE last_episode - first_episode + 1 END) AS BIGINT), ''
+       CAST(SUM(CASE WHEN last_episode <= covered_through THEN 0
+                     WHEN first_episode <= covered_through THEN last_episode - covered_through
+                     ELSE last_episode - first_episode + 1 END) AS BIGINT), ''
 FROM bounded_spans
 GROUP BY provider_id, season_number
 UNION ALL
