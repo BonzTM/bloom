@@ -309,7 +309,16 @@ func wrapProfileRead(profile core.RequestProfile, err error) error {
 
 func isUniqueError(err error) bool { return isSQLiteUnique(err) || isPostgresUnique(err) }
 
+// PostgreSQL 18 reports a delete refused by ON DELETE RESTRICT as a restrict
+// violation; earlier versions report it as a foreign key violation.
+const (
+	postgresForeignKeyViolation = "23503"
+	postgresRestrictViolation   = "23001"
+)
+
 func isForeignKeyError(err error) bool {
-	var pgErr *pgconn.PgError
-	return isSQLiteForeignKey(err) || errors.As(err, &pgErr) && pgErr.Code == "23503"
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return pgErr.Code == postgresForeignKeyViolation || pgErr.Code == postgresRestrictViolation
+	}
+	return isSQLiteForeignKey(err)
 }
