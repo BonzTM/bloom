@@ -30,6 +30,7 @@ import {
   useRequests,
 } from "../features/requests/hooks/requests-queries.js";
 import { accessDenial } from "../lib/api/errors.js";
+import { SetupChecklist } from "./home-setup.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
 // Signed out, the home page introduces Bloom. Signed in, it works like
@@ -99,8 +100,11 @@ function Dashboard({
   return (
     <div className="dashboard">
       <p className="page-intro">
-        What is playing, what just arrived, and what to watch or request next.
+        What is playing, what just arrived, and what to ask for next.
       </p>
+      <PermissionGate anyOf={[permissions.adminSettings]}>
+        <SetupChecklist accountId={accountId} />
+      </PermissionGate>
       <PermissionGate anyOf={[permissions.statsReadAll]}>
         <NowPlayingPanel accountId={accountId} />
       </PermissionGate>
