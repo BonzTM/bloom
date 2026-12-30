@@ -1,4 +1,8 @@
-import type { ApiClient } from "../../../lib/api/http-client.js";
+import { z } from "zod/v4";
+import {
+  PROBE_TIMEOUT_MS,
+  type ApiClient,
+} from "../../../lib/api/http-client.js";
 import {
   authProvidersResponseSchema,
   sessionResponseSchema,
@@ -21,6 +25,15 @@ export class AuthApi {
       "api/v1/auth/login",
       sessionResponseSchema,
       { method: "POST", body: input },
+    );
+  }
+
+  // The password goes to Bloom once, in this body; Bloom asks the media server.
+  loginWithMediaServer(serverId: string, input: LoginInput): Promise<Session> {
+    return this.#client.requestJson(
+      `api/v1/auth/media-servers/${encodeURIComponent(z.uuid().parse(serverId))}/login`,
+      sessionResponseSchema,
+      { method: "POST", body: input, timeoutMs: PROBE_TIMEOUT_MS },
     );
   }
 

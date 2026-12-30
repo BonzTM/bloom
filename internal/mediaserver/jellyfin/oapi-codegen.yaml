@@ -23,3 +23,5 @@ output-options:
     - UpdateUserPolicy
     - UpdateUserPassword
     - DeleteUser
+    - AuthenticateUserByName
+    - ReportSessionEnded

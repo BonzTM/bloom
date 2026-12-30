@@ -19,6 +19,12 @@ import {
   type RegisterMediaServerInput,
   type ReplaceExclusionsInput,
 } from "./media-servers-schemas.js";
+import {
+  mediaServerSignInInputSchema,
+  mediaServerSignInSchema,
+  type MediaServerSignIn,
+  type MediaServerSignInInput,
+} from "./sign-in-schemas.js";
 
 const BASE_PATH = "api/v1/media-servers";
 
@@ -61,6 +67,25 @@ export class MediaServersApi {
       `${serverPath(id)}/public-url`,
       mediaServerSchema,
       { method: "PUT", body: { public_url: publicUrlSchema.parse(publicUrl) } },
+    );
+  }
+
+  signIn(id: string, signal: AbortSignal): Promise<MediaServerSignIn> {
+    return this.#client.requestJson(
+      `${serverPath(id)}/sign-in`,
+      mediaServerSignInSchema,
+      { signal },
+    );
+  }
+
+  setSignIn(
+    id: string,
+    input: MediaServerSignInInput,
+  ): Promise<MediaServerSignIn> {
+    return this.#client.requestJson(
+      `${serverPath(id)}/sign-in`,
+      mediaServerSignInSchema,
+      { method: "PUT", body: mediaServerSignInInputSchema.parse(input) },
     );
   }
 

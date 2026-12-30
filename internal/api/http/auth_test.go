@@ -83,7 +83,7 @@ func (s *authAccountStore) GetAccountByUsername(_ context.Context, username stri
 	return account, nil
 }
 
-func (s *authAccountStore) UpdateAccountPasswordHash(_ context.Context, id, hash string) error {
+func (s *authAccountStore) UpdateAccountPasswordHash(_ context.Context, id, _, hash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for username, account := range s.accounts {

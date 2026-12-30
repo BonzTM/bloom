@@ -105,8 +105,10 @@ type MediaServer struct {
 	// PublicURL is the address people open in a browser, or empty when the
 	// operator has not set one.
 	PublicURL string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// MatchUsernames links accounts to media users with an equal username.
+	MatchUsernames bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // MediaServerRecord is the storage-only value that includes encrypted credentials.
@@ -179,6 +181,14 @@ type MediaUserLookup interface {
 // MediaUserIDLookup is an optional adapter capability for verifying a user identifier.
 type MediaUserIDLookup interface {
 	FindUserByID(ctx context.Context, id string) (MediaUser, bool, error)
+}
+
+// MediaUserPasswordVerifier is an optional adapter capability for media-server
+// sign-in. It returns the user that the server confirmed. A refused credential
+// is a *CredentialFailure; every other failure means the server gave no answer.
+// The password is used for one upstream call and is never retained.
+type MediaUserPasswordVerifier interface {
+	VerifyUserPassword(ctx context.Context, username, password string) (MediaUser, error)
 }
 
 // MediaUserLister is an optional adapter capability for listing linkable users.

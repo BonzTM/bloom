@@ -67,7 +67,7 @@ const getAccountIdentity = `-- name: GetAccountIdentity :one
 
 SELECT ai.account_id, ai.provider, ai.issuer, ai.subject, ai.username_claim,
        ai.mapped_roles, ai.created_at, ai.last_login_at,
-       a.username, a.password_hash, a.disabled, a.created_at AS account_created_at
+       a.username, a.password_hash, a.disabled, a.created_at AS account_created_at, a.session_generation, a.created_by_media_sign_in, a.never_match_username
 FROM account_identities ai
 JOIN accounts a ON a.id = ai.account_id
 WHERE ai.issuer = ?1 AND ai.subject = ?2
@@ -79,18 +79,21 @@ type GetAccountIdentityParams struct {
 }
 
 type GetAccountIdentityRow struct {
-	AccountID        string
-	Provider         string
-	Issuer           string
-	Subject          string
-	UsernameClaim    string
-	MappedRoles      string
-	CreatedAt        string
-	LastLoginAt      string
-	Username         string
-	PasswordHash     sql.NullString
-	Disabled         int64
-	AccountCreatedAt string
+	AccountID            string
+	Provider             string
+	Issuer               string
+	Subject              string
+	UsernameClaim        string
+	MappedRoles          string
+	CreatedAt            string
+	LastLoginAt          string
+	Username             string
+	PasswordHash         sql.NullString
+	Disabled             int64
+	AccountCreatedAt     string
+	SessionGeneration    int64
+	CreatedByMediaSignIn int64
+	NeverMatchUsername   int64
 }
 
 // OIDC identity queries are shared by SQLite and PostgreSQL.
@@ -110,6 +113,9 @@ func (q *Queries) GetAccountIdentity(ctx context.Context, arg GetAccountIdentity
 		&i.PasswordHash,
 		&i.Disabled,
 		&i.AccountCreatedAt,
+		&i.SessionGeneration,
+		&i.CreatedByMediaSignIn,
+		&i.NeverMatchUsername,
 	)
 	return i, err
 }

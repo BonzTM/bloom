@@ -134,10 +134,7 @@ func createAccountAdminMediaLink(
 	if createErr := serverWriter.CreateMediaServer(t.Context(), server); createErr != nil {
 		t.Fatalf("create account admin media server: %v", createErr)
 	}
-	_, linkWriter, err := db.NewAccountMediaUserStores(pool, driver)
-	if err != nil {
-		t.Fatalf("NewAccountMediaUserStores: %v", err)
-	}
+	linkWriter := testLinkWriter{pool: pool, driver: driver}
 	link := core.AccountMediaUser{
 		AccountID: account.ID, MediaServerID: server.ID, MediaUserID: "account-admin-user",
 		Username: "linked-admin", Source: core.AccountMediaUserSourceAdmin, CreatedAt: now, UpdatedAt: now,
@@ -161,8 +158,8 @@ func assertAccountAdminDetail(t *testing.T, reader core.AccountAdminReader, fixt
 		t.Fatalf("GetAdminAccount: %v", err)
 	}
 	wantRoles := []core.AccountRoleAssignment{
-		{Name: "owner", Source: core.AccountRoleSourceManual},
-		{Name: "owner", Source: core.AccountRoleSourceOIDC},
+		{ID: "00000000-0000-4000-8000-000000000001", Name: "owner", Source: core.AccountRoleSourceManual},
+		{ID: "00000000-0000-4000-8000-000000000001", Name: "owner", Source: core.AccountRoleSourceOIDC},
 	}
 	if detail.SignInMethod != core.AccountSignInBoth || !slices.Equal(detail.Roles, wantRoles) ||
 		len(detail.MediaUsers) != 1 || detail.MediaUsers[0].SuppressedAt == nil ||

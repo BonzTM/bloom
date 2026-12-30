@@ -9,12 +9,15 @@ import (
 )
 
 type Account struct {
-	ID           string
-	Username     string
-	CreatedAt    string
-	PasswordHash sql.NullString
-	Disabled     int64
-	UsernameKey  string
+	ID                   string
+	Username             string
+	CreatedAt            string
+	PasswordHash         sql.NullString
+	Disabled             int64
+	UsernameKey          string
+	CreatedByMediaSignIn int64
+	SessionGeneration    int64
+	NeverMatchUsername   int64
 }
 
 type AccountIdentity struct {
@@ -28,15 +31,22 @@ type AccountIdentity struct {
 	LastLoginAt   string
 }
 
-type AccountMediaUser struct {
+type AccountMediaMatchBlock struct {
 	AccountID     string
 	MediaServerID string
-	MediaUserID   string
-	Username      string
-	Source        string
-	CreatedAt     string
-	UpdatedAt     string
-	SuppressedAt  sql.NullString
+}
+
+type AccountMediaUser struct {
+	AccountID          string
+	MediaServerID      string
+	MediaUserID        string
+	Username           string
+	Source             string
+	CreatedAt          string
+	UpdatedAt          string
+	SuppressedAt       sql.NullString
+	SignInAuthorizedAt sql.NullString
+	HolderRemovedAt    sql.NullString
 }
 
 type AccountNotificationPreference struct {
@@ -242,6 +252,9 @@ type MediaServer struct {
 	CreatedAt            string
 	UpdatedAt            string
 	PublicUrl            string
+	SignInEnabled        int64
+	SignInDefaultRoleID  sql.NullString
+	MatchUsernames       int64
 }
 
 type MediaServerExclusion struct {
@@ -437,9 +450,12 @@ type RoleRequestQuota struct {
 }
 
 type Session struct {
-	Token  string
-	Data   []byte
-	Expiry int64
+	Token         string
+	Data          []byte
+	Expiry        int64
+	AccountID     sql.NullString
+	MediaServerID sql.NullString
+	MediaUserID   sql.NullString
 }
 
 type TitleAvailabilitySubscription struct {

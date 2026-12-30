@@ -48,6 +48,45 @@ type AccountMediaUser struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	SuppressedAt    *time.Time
+	// SignInAuthorizedAt records when Bloom allowed the media user to sign in as
+	// the account: its password was proven, or an administrator linked it.
+	SignInAuthorizedAt *time.Time
+	// HolderRemovedAt equals SuppressedAt when the account holder removed the link.
+	HolderRemovedAt *time.Time
+	// MatchTrusted reports that the server lets equal usernames stand for the same
+	// person and that the account may be matched that way.
+	MatchTrusted bool
+}
+
+// AllowsSignIn reports whether the media user may sign in as the account. An
+// authorization that is not from the row's last change does not count: a binary
+// from before the authorization existed rewrote the link.
+func (l AccountMediaUser) AllowsSignIn() bool {
+	return l.SuppressedAt == nil && l.SignInAuthorizedAt != nil && l.SignInAuthorizedAt.Equal(l.UpdatedAt)
+}
+
+// ServesData reports whether the account may see the media user's personal data.
+// The playback-notification query states the same rule in SQL.
+func (l AccountMediaUser) ServesData() bool {
+	return l.SuppressedAt == nil &&
+		(l.Source != AccountMediaUserSourceMatch || l.AllowsSignIn() || l.MatchTrusted)
+}
+
+// RemovedByHolder reports whether the account holder removed the link, so that
+// they may add it again themselves.
+func (l AccountMediaUser) RemovedByHolder() bool {
+	return l.SuppressedAt != nil && l.HolderRemovedAt != nil && l.HolderRemovedAt.Equal(*l.SuppressedAt)
+}
+
+// YieldsToProof reports whether someone who proves the media-server password
+// takes the media user from this link. A link that rests on an equal username
+// never outweighs the person who holds the password.
+func (l AccountMediaUser) YieldsToProof() bool {
+	if l.RemovedByHolder() {
+		return true
+	}
+	return l.Source == AccountMediaUserSourceMatch && !l.AllowsSignIn() &&
+		(l.SuppressedAt == nil || l.SignInAuthorizedAt == nil)
 }
 
 // ValidateAccountMediaUser validates a link before persistence.
@@ -87,15 +126,22 @@ func validBoundedText(value string, maxBytes int) bool {
 		strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
-// AccountMediaUserReader reads account-to-media-user links.
+// AccountMediaUserReader reads account-to-media-user links. It leaves out links
+// that serve no data, except when the caller asks for every link.
 type AccountMediaUserReader interface {
 	GetAccountMediaUser(ctx context.Context, accountID, mediaServerID string) (AccountMediaUser, error)
-	ListAccountMediaUsers(ctx context.Context, accountID string, includeSuppressed bool, limit int) ([]AccountMediaUser, error)
+	ListAccountMediaUsers(ctx context.Context, accountID string, every bool, limit int) ([]AccountMediaUser, error)
 }
 
-// AccountMediaUserWriter changes account-to-media-user links.
-type AccountMediaUserWriter interface {
-	SetAccountMediaUser(ctx context.Context, link AccountMediaUser) error
-	CreateAccountMediaUserIfAbsent(ctx context.Context, link AccountMediaUser) (bool, error)
-	SuppressAccountMediaUser(ctx context.Context, accountID, mediaServerID string, suppressedAt time.Time) error
+// AccountMediaUserMatcher stores a link that rests on an equal username. It
+// writes nothing unless the server and the account allow matching.
+type AccountMediaUserMatcher interface {
+	CreateMatchedAccountMediaUser(ctx context.Context, link AccountMediaUser) (bool, error)
+}
+
+// AccountMediaLinkManager changes links for an operator. Each method authorizes
+// and writes in one transaction.
+type AccountMediaLinkManager interface {
+	SetMediaLink(ctx context.Context, actorID string, link AccountMediaUser) error
+	RemoveMediaLink(ctx context.Context, actorID, accountID, mediaServerID string, now time.Time) error
 }

@@ -230,7 +230,7 @@ func insertSQLiteInviteLink(
 		return false, fmt.Errorf("validate invite account media user: %w", err)
 	}
 	rows, err := q.CreateAccountMediaUserIfAbsent(ctx,
-		sqlite.CreateAccountMediaUserIfAbsentParams(sqliteAccountMediaUserParams(link)))
+		sqliteAccountMediaUserParams(link))
 	if err != nil {
 		return false, fmt.Errorf("insert invite account media user: %w", err)
 	}

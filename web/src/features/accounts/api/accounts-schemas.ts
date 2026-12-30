@@ -24,11 +24,18 @@ export const accountCursorSchema = z
   .min(1)
   .max(MAX_ACCOUNT_CURSOR_LENGTH);
 
-export const signInMethodSchema = z.enum(["local", "oidc", "both"]);
+export const signInMethodSchema = z.enum([
+  "local",
+  "oidc",
+  "both",
+  "media_server",
+  "none",
+]);
 
 export type SignInMethod = z.output<typeof signInMethodSchema>;
 
 export const accountRoleAssignmentSchema = z.object({
+  id: z.uuid(),
   name: z.string().min(1),
   source: z.enum(["manual", "oidc"]),
 });
@@ -43,6 +50,11 @@ export const accountLinkedMediaUserSchema = z.object({
   media_user_id: z.string().min(1),
   username: z.string().min(1),
   suppressed: z.boolean(),
+  source: z.enum(["invite", "match", "admin"]),
+  // Whether the account sees the media user's data, and whether the media user
+  // may sign in as the account.
+  active: z.boolean(),
+  sign_in_authorized: z.boolean(),
 });
 
 export type AccountLinkedMediaUser = z.output<
@@ -53,7 +65,9 @@ export const adminAccountSchema = z.object({
   id: z.uuid(),
   username: z.string().min(1),
   created_at: z.string().min(1),
+  disabled: z.boolean(),
   sign_in_method: signInMethodSchema,
+  sign_in_methods: z.array(z.enum(["local", "oidc", "media_server"])),
   roles: z.array(accountRoleAssignmentSchema).max(100),
   media_users: z.array(accountLinkedMediaUserSchema).max(100),
   is_self: z.boolean(),
@@ -69,3 +83,40 @@ export const adminAccountsResponseSchema = z.object({
 export type AdminAccountsPage = z.output<typeof adminAccountsResponseSchema>;
 
 export const accountIdSchema = z.uuid();
+
+export const createAccountInputSchema = z.object({
+  username: z.string().trim().min(3, "Use at least 3 characters.").max(64),
+  password: z.string().min(1, "Enter a password.").max(1024),
+  role_ids: z.array(z.uuid()).max(25),
+});
+
+export type CreateAccountInput = z.output<typeof createAccountInputSchema>;
+
+export const ownSessionsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        user_agent: z.string(),
+        started_at: z.string().optional(),
+        expires_at: z.string(),
+        current: z.boolean(),
+      }),
+    )
+    .max(100),
+});
+
+export type OwnSession = z.output<typeof ownSessionsSchema>["items"][number];
+
+export type ChangePasswordInput = Readonly<{
+  current_password: string;
+  new_password: string;
+  unlink_media_server_ids: readonly string[];
+}>;
+
+export type OwnLinkInput = Readonly<{
+  username: string;
+  password: string;
+  // The Bloom password, for an account that has one.
+  current_password?: string;
+}>;

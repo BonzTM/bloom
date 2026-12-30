@@ -4356,3 +4356,101 @@ td > .row-actions button {
 .dashboard > .card + .card {
   margin-top: var(--space-2);
 }
+
+/* ---------- accounts, roles, and ways to sign in ---------- */
+
+.sign-in-choices {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sign-in-choices button {
+  width: 100%;
+}
+
+.sign-in-method {
+  margin: 0 0 var(--space-3);
+}
+
+.sign-in-back {
+  margin-top: var(--space-3);
+}
+
+.sign-in-settings,
+.confirm-panel {
+  margin-top: var(--space-4);
+}
+
+.confirm-panel h3 {
+  margin-top: 0;
+}
+
+/* A form opened from a page's main action. */
+.task-form {
+  margin-bottom: var(--space-5);
+  max-width: 48rem;
+}
+
+.task-form h2 {
+  margin: 0;
+}
+
+.permission-groups {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+}
+
+.permission-groups fieldset {
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-lg);
+  margin: 0;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+.permission-groups code {
+  background: transparent;
+  font-size: 0.75rem;
+  padding: 0;
+}
+
+/* Short facts, each with its own action at the end of the line. */
+.entry-list {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  max-width: 40rem;
+  padding: 0;
+}
+
+.entry-list li {
+  align-items: center;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  min-height: 3.25rem;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-2);
+}
+
+.entry-list button {
+  flex-shrink: 0;
+}
+
+.inline-form {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  max-width: 40rem;
+}
+
+.inline-form > div {
+  flex: 1 1 12rem;
+}
+
+.promotion-note {
+  flex-basis: 100%;
+  margin: 0;
+}

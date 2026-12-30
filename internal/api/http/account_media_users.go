@@ -21,6 +21,10 @@ type accountMediaUserResponse struct {
 	CreatedAt       time.Time                   `json:"created_at"`
 	UpdatedAt       time.Time                   `json:"updated_at"`
 	SuppressedAt    *time.Time                  `json:"suppressed_at,omitempty"`
+	// Active reports that the account may see the media user's data.
+	Active bool `json:"active"`
+	// SignInAuthorized reports that the media user may sign in as the account.
+	SignInAuthorized bool `json:"sign_in_authorized"`
 }
 
 type accountMediaUsersResponse struct {
@@ -80,7 +84,8 @@ func (s *Server) handleSetAccountMediaUser(w http.ResponseWriter, r *http.Reques
 		s.auditAccountMediaUser(r, "account_media_user.set", accountID, serverID, telemetry.AuditFailure, "invalid_input")
 		return
 	}
-	link, err := s.accountMediaUsers.Set(r.Context(), accountID, serverID, request.MediaUserID)
+	actor, _ := accountFrom(r.Context())
+	link, err := s.accountMediaUsers.Set(r.Context(), actor.ID, accountID, serverID, request.MediaUserID)
 	if err != nil {
 		s.auditAccountMediaUser(r, "account_media_user.set", accountID, serverID, telemetry.AuditFailure, mediaLinkFailureReason(err))
 		writeError(w, r, s.logger, err)
@@ -114,7 +119,8 @@ func (s *Server) handleDeleteAccountMediaUser(w http.ResponseWriter, r *http.Req
 		s.auditAccountMediaUser(r, "account_media_user.delete", accountID, serverID, telemetry.AuditFailure, "invalid_input")
 		return
 	}
-	err := s.accountMediaUsers.Delete(r.Context(), accountID, serverID)
+	actor, _ := accountFrom(r.Context())
+	err := s.accountMediaUsers.Delete(r.Context(), actor.ID, accountID, serverID)
 	if err != nil {
 		s.auditAccountMediaUser(r, "account_media_user.delete", accountID, serverID, telemetry.AuditFailure, mediaLinkFailureReason(err))
 		writeError(w, r, s.logger, err)
@@ -157,6 +163,7 @@ func accountMediaUserDTO(link core.AccountMediaUser) accountMediaUserResponse {
 		AccountID: link.AccountID, MediaServerID: link.MediaServerID, MediaServerName: link.MediaServerName,
 		MediaUserID: link.MediaUserID, Username: link.Username, Source: link.Source,
 		CreatedAt: link.CreatedAt, UpdatedAt: link.UpdatedAt, SuppressedAt: link.SuppressedAt,
+		Active: link.ServesData(), SignInAuthorized: link.AllowsSignIn(),
 	}
 }
 
@@ -180,6 +187,8 @@ func mediaLinkFailureReason(err error) string {
 		return "not_found"
 	case errors.Is(err, core.ErrAlreadyExists):
 		return "conflict"
+	case errors.Is(err, core.ErrPermissionNotHeld):
+		return codePermissionNotHeld
 	default:
 		return "internal_error"
 	}

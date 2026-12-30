@@ -81,9 +81,14 @@ const addPlaybackNotificationRecipients = `-- name: AddPlaybackNotificationRecip
 INSERT INTO notification_event_recipients (event_id, account_id)
 SELECT ?1, link.account_id
 FROM account_media_users AS link
+JOIN media_servers AS server ON server.id = link.media_server_id
+JOIN accounts AS account ON account.id = link.account_id
 WHERE link.media_server_id = ?2
   AND link.media_user_id = ?3
   AND link.suppressed_at IS NULL
+  -- core.AccountMediaUser.ServesData states the same rule.
+  AND (link.source <> 'match' OR link.sign_in_authorized_at = link.updated_at
+       OR (server.match_usernames = ?4 AND account.never_match_username <> ?4))
 ON CONFLICT DO NOTHING
 `
 
@@ -91,10 +96,16 @@ type AddPlaybackNotificationRecipientsParams struct {
 	EventID       string
 	MediaServerID string
 	MediaUserID   string
+	Matching      int64
 }
 
 func (q *Queries) AddPlaybackNotificationRecipients(ctx context.Context, arg AddPlaybackNotificationRecipientsParams) error {
-	_, err := q.db.ExecContext(ctx, addPlaybackNotificationRecipients, arg.EventID, arg.MediaServerID, arg.MediaUserID)
+	_, err := q.db.ExecContext(ctx, addPlaybackNotificationRecipients,
+		arg.EventID,
+		arg.MediaServerID,
+		arg.MediaUserID,
+		arg.Matching,
+	)
 	return err
 }
 

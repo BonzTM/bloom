@@ -57,6 +57,8 @@ type authProviderResponse struct {
 type authProvider struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
+	// MediaServerID is set only for a media_server entry.
+	MediaServerID string `json:"media_server_id,omitempty"`
 }
 
 type oidcFlow struct {
@@ -73,7 +75,9 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	if s.oidcProvider != nil && s.oidcConfig.Enabled {
 		providers = append(providers, authProvider{ID: "oidc", DisplayName: s.oidcConfig.DisplayName})
 	}
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	providers = append(providers, s.mediaSignInProviders(r.Context())...)
+	// An operator turns media-server sign-in on and off at run time.
+	w.Header().Set("Cache-Control", "no-cache")
 	writeJSON(w, r, s.logger, http.StatusOK, authProviderResponse{Providers: providers})
 }
 
@@ -174,11 +178,10 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.emitOIDCRoleChanges(r, result)
-	if err := s.sessions.RenewToken(r.Context()); err != nil {
+	if err := s.putAccountSession(r, result.Account, core.MediaSession{}); err != nil {
 		s.writeOIDCInternalError(w, r, err)
 		return
 	}
-	s.sessions.Put(r.Context(), sessionAccountIDKey, result.Account.ID)
 	s.completeOIDCLogin(r, result.Account)
 	writeRedirect(w, flow.returnPath)
 }

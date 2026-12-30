@@ -115,3 +115,41 @@ func createOIDCAccount(
 	}
 	return account, nil
 }
+
+// lastAdministratorRoles names the just-removed roles that must be given back
+// because their removal left no enabled account able to administer roles. The
+// caller keeps them mapped, so a later sign-in removes them once another
+// administrator exists.
+func lastAdministratorRoles(
+	ctx context.Context, q authorityQueries, issuer string, before int64, removed []string,
+) ([]string, error) {
+	after, err := q.countRoleAdministrators(ctx, issuer)
+	if err != nil {
+		return nil, fmt.Errorf("count role administrators: %w", err)
+	}
+	if core.CheckRoleAdministratorsRemain(before, after) == nil {
+		return nil, nil
+	}
+	names, err := q.roleNames(ctx, core.MaxRoles)
+	if err != nil {
+		return nil, fmt.Errorf("list role names: %w", err)
+	}
+	restored := make([]string, 0, 1)
+	for id, name := range names {
+		if !slices.Contains(removed, name) {
+			continue
+		}
+		role, err := q.role(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(role.Permissions, core.PermissionAdminRoles) {
+			restored = append(restored, name)
+		}
+	}
+	return restored, nil
+}
+
+func withoutRoles(roles, excluded []string) []string {
+	return slices.DeleteFunc(roles, func(role string) bool { return slices.Contains(excluded, role) })
+}

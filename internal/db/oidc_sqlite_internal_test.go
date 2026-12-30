@@ -18,6 +18,7 @@ func TestSQLiteOIDCSignInsSerializeIdentityReconciliation(t *testing.T) {
 		UsernameClaim: "sqlite-user", MappedRoles: []string{"owner"}, DefaultRole: "member",
 		AutoProvision: true, Now: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
 	}
+	keepAnotherRoleAdministrator(t, newSQLiteAuthorization(pool))
 	created, err := store.SignInOIDC(t.Context(), base)
 	if err != nil {
 		t.Fatalf("provision identity: %v", err)
@@ -76,5 +77,20 @@ GROUP BY ai.mapped_roles`, accountID).Scan(&mappedRoles, &role, &count)
 	wantMapped := `["` + role + `"]`
 	if err != nil || count != 1 || (role != "member" && role != "owner") || mappedRoles != wantMapped {
 		t.Fatalf("OIDC snapshot and grant = %q %q, %v", mappedRoles, role, err)
+	}
+}
+
+// keepAnotherRoleAdministrator lets claims remove a mapped owner role: Bloom
+// keeps the role of the last account able to administer roles.
+func keepAnotherRoleAdministrator(t *testing.T, accounts core.AdminAccountStore) {
+	t.Helper()
+	id, err := core.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	hash := "hash"
+	account := core.Account{ID: id, Username: "another-owner", PasswordHash: &hash, CreatedAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if err := accounts.CreateAccountWithRole(t.Context(), account, "owner"); err != nil {
+		t.Fatalf("create another role administrator: %v", err)
 	}
 }

@@ -67,7 +67,7 @@ func (s *postgresAccounts) CreateAccount(ctx context.Context, a core.Account) er
 // GetAccount loads an account by id, mapping sql.ErrNoRows to core.ErrNotFound.
 func (s *postgresAccounts) GetAccount(ctx context.Context, id string) (core.Account, error) {
 	row, err := s.q.GetAccount(ctx, id)
-	return postgresAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, err, "select account")
+	return postgresAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, err, "select account")
 }
 
 // GetAccountByUsername loads an account by username, mapping sql.ErrNoRows to
@@ -78,7 +78,7 @@ func (s *postgresAccounts) GetAccountByUsername(ctx context.Context, username st
 		return core.Account{}, fmt.Errorf("select account by username: %w", errors.Join(core.ErrInvalidArgument, err))
 	}
 	row, err := s.q.GetAccountByUsername(ctx, key)
-	return postgresAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, err, "select account by username")
+	return postgresAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, err, "select account by username")
 }
 
 // UsernamesByAccountIDs resolves current display usernames for one bounded request page.
@@ -101,14 +101,14 @@ func (s *postgresAccounts) UsernamesByAccountIDs(ctx context.Context, accountIDs
 	return usernames, nil
 }
 
-// UpdateAccountPasswordHash replaces the local credential after a successful legacy-profile login.
-func (s *postgresAccounts) UpdateAccountPasswordHash(ctx context.Context, id, hash string) error {
-	rows, err := s.q.UpdateAccountPasswordHash(ctx, postgres.UpdateAccountPasswordHashParams{PasswordHash: sql.NullString{String: hash, Valid: true}, ID: id})
+// UpdateAccountPasswordHash upgrades the verified credential. No row changes when the
+// password changed since the caller verified it, and that is not an error.
+func (s *postgresAccounts) UpdateAccountPasswordHash(ctx context.Context, id, verifiedHash, hash string) error {
+	_, err := s.q.UpdateAccountPasswordHash(ctx, postgres.UpdateAccountPasswordHashParams{
+		PasswordHash: nullableString(&hash), VerifiedPasswordHash: nullableString(&verifiedHash), ID: id,
+	})
 	if err != nil {
 		return fmt.Errorf("update account password hash: %w", err)
-	}
-	if rows != 1 {
-		return fmt.Errorf("update account password hash: %w", core.ErrNotFound)
 	}
 	return nil
 }
@@ -121,6 +121,8 @@ func postgresAccountFromRow(
 	passwordHash sql.NullString,
 	disabled bool,
 	created time.Time,
+	sessionGeneration int64,
+	createdByMediaSignIn, neverMatchUsername bool,
 	err error,
 	op string,
 ) (core.Account, error) {
@@ -132,7 +134,9 @@ func postgresAccountFromRow(
 	}
 	return core.Account{
 		ID: id, Username: username, PasswordHash: stringFromNull(passwordHash),
-		Disabled: disabled, CreatedAt: core.NormalizeTime(created),
+		Disabled: disabled, CreatedAt: core.NormalizeTime(created), SessionGeneration: sessionGeneration,
+		CreatedByMediaSignIn: createdByMediaSignIn,
+		NeverMatchUsername:   neverMatchUsername,
 	}, nil
 }
 

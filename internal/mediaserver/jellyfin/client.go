@@ -53,26 +53,31 @@ type Config struct {
 type Client struct {
 	baseURL       string
 	authorization string
-	httpClient    *http.Client
-	observer      Observer
-	callTimeout   time.Duration
-	sleep         func(context.Context, time.Duration) error
-	randomInt64N  func(int64) int64
-	now           func() time.Time
+	// signInAuthorization identifies Bloom without a token, for requests that
+	// check another person's password.
+	signInAuthorization string
+	httpClient          *http.Client
+	observer            Observer
+	callTimeout         time.Duration
+	sleep               func(context.Context, time.Duration) error
+	randomInt64N        func(int64) int64
+	now                 func() time.Time
 }
 
 var (
-	_ core.MediaServerAdapter      = (*Client)(nil)
-	_ core.MediaUserProvisioner    = (*Client)(nil)
-	_ core.MediaUserDirectory      = (*Client)(nil)
-	_ core.MediaUserPasswordSetter = (*Client)(nil)
-	_ core.MediaUserLookup         = (*Client)(nil)
-	_ core.MediaUserIDLookup       = (*Client)(nil)
-	_ core.MediaUserLister         = (*Client)(nil)
-	_ core.MediaAvailabilityLookup = (*Client)(nil)
-	_ core.LibraryResolver         = (*Client)(nil)
-	_ core.MediaItemImageReader    = (*Client)(nil)
-	_ core.PlaybackReportingReader = (*Client)(nil)
+	_ core.MediaServerAdapter        = (*Client)(nil)
+	_ core.MediaUserProvisioner      = (*Client)(nil)
+	_ core.MediaUserDirectory        = (*Client)(nil)
+	_ core.MediaUserPasswordSetter   = (*Client)(nil)
+	_ core.MediaUserLookup           = (*Client)(nil)
+	_ core.MediaUserIDLookup         = (*Client)(nil)
+	_ core.MediaUserLister           = (*Client)(nil)
+	_ core.MediaUserStatusReader     = (*Client)(nil)
+	_ core.MediaUserPasswordVerifier = (*Client)(nil)
+	_ core.MediaAvailabilityLookup   = (*Client)(nil)
+	_ core.LibraryResolver           = (*Client)(nil)
+	_ core.MediaItemImageReader      = (*Client)(nil)
+	_ core.PlaybackReportingReader   = (*Client)(nil)
 )
 
 // New validates cfg and returns a bounded Jellyfin client.
@@ -89,7 +94,8 @@ func New(cfg Config) (*Client, error) {
 	}
 	httpClient := configuredHTTPClient(cfg.HTTPClient, cfg.CallTimeout)
 	return &Client{
-		baseURL: baseURL, authorization: authorizationHeader(cfg), httpClient: httpClient,
+		baseURL: baseURL, authorization: authorizationHeader(cfg),
+		signInAuthorization: signInAuthorizationHeader(cfg), httpClient: httpClient,
 		observer: cfg.Observer, callTimeout: cfg.CallTimeout,
 		sleep: sleepContext, randomInt64N: rand.Int64N, now: time.Now,
 	}, nil
@@ -121,6 +127,16 @@ func authorizationHeader(cfg Config) string {
 		`", DeviceId="` + encodeHeaderValue(cfg.DeviceID) +
 		`", Version="` + encodeHeaderValue(cfg.Version) +
 		`", Token="` + encodeHeaderValue(cfg.APIKey) + `"`
+}
+
+// signInAuthorizationHeader uses its own device id. Jellyfin ends every session
+// of a device when its token is released, and that must not touch the sessions
+// of Bloom's API key.
+func signInAuthorizationHeader(cfg Config) string {
+	return `MediaBrowser Client="` + encodeHeaderValue("bloom") +
+		`", Device="` + encodeHeaderValue("bloom-sign-in") +
+		`", DeviceId="` + encodeHeaderValue(cfg.DeviceID+"-sign-in") +
+		`", Version="` + encodeHeaderValue(cfg.Version) + `"`
 }
 
 func encodeHeaderValue(value string) string {

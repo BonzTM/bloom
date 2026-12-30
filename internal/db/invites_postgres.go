@@ -218,7 +218,7 @@ func insertPostgresInviteLink(
 		return false, fmt.Errorf("validate invite account media user: %w", err)
 	}
 	rows, err := q.CreateAccountMediaUserIfAbsent(ctx,
-		postgres.CreateAccountMediaUserIfAbsentParams(postgresAccountMediaUserParams(link)))
+		postgresAccountMediaUserParams(link))
 	if err != nil {
 		return false, fmt.Errorf("insert invite account media user: %w", err)
 	}

@@ -92,8 +92,8 @@ type peopleManager interface {
 type accountMediaUserManager interface {
 	EnsureLinks(ctx context.Context, account core.Account, mediaServerID string) ([]core.AccountMediaUser, error)
 	List(ctx context.Context, accountID string, includeSuppressed bool) ([]core.AccountMediaUser, error)
-	Set(ctx context.Context, accountID, mediaServerID, mediaUserID string) (core.AccountMediaUser, error)
-	Delete(ctx context.Context, accountID, mediaServerID string) error
+	Set(ctx context.Context, actorID, accountID, mediaServerID, mediaUserID string) (core.AccountMediaUser, error)
+	Delete(ctx context.Context, actorID, accountID, mediaServerID string) error
 }
 
 type playbackReader interface {
@@ -245,6 +245,15 @@ type Server struct {
 	notificationTester     notificationTester
 	notificationRouting    notificationRouting
 	clock                  core.Clock
+	mediaIdentity          mediaIdentity
+	roleManager            core.RoleManager
+	accountRoles           core.AccountRoleManager
+	accountManager         core.AccountManager
+	ownAccounts            core.OwnAccountManager
+	ownSessions            core.AccountSessionStore
+	mediaSignIn            core.MediaSignInSettings
+	mediaSignIns           chan struct{}
+	mediaSessions          mediaSessionGuard
 	oidcProvider           core.OIDCProvider
 	oidcAccounts           core.OIDCAccountStore
 	oidcFlows              core.OIDCFlowStore
@@ -341,6 +350,22 @@ type Deps struct {
 	Clock core.Clock
 	// Auth contains validated session and rate-limit settings.
 	Auth config.AuthConfig
+	// RoleManager changes custom roles. Optional.
+	RoleManager core.RoleManager
+	// AccountRoles changes who holds which role. Optional.
+	AccountRoles core.AccountRoleManager
+	// AccountManager creates, disables, and deletes accounts. Optional.
+	AccountManager core.AccountManager
+	// OwnAccounts changes the signed-in account's own credentials. Optional.
+	OwnAccounts core.OwnAccountManager
+	// OwnSessions lists and ends the signed-in account's sessions. Optional.
+	OwnSessions core.AccountSessionStore
+	// MediaIdentity signs people in with media-server credentials. Optional.
+	MediaIdentity mediaIdentity
+	// MediaSignIn reads and changes per-server sign-in settings. Optional.
+	MediaSignIn core.MediaSignInSettings
+	// MediaSessions rechecks sessions that began with a media-server sign-in. Optional.
+	MediaSessions mediaSessionGuard
 	// OIDC is the optional generic OpenID Connect protocol adapter.
 	OIDC core.OIDCProvider
 	// OIDCAccounts resolves and provisions linked Bloom accounts atomically.
@@ -479,6 +504,14 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		notificationRouting:    deps.NotificationRouting,
 		mediaOperationTimeout:  derivedAuthOperationTimeout(cfg.WriteTimeout),
 		clock:                  deps.Clock,
+		mediaIdentity:          deps.MediaIdentity,
+		roleManager:            deps.RoleManager,
+		accountRoles:           deps.AccountRoles,
+		accountManager:         deps.AccountManager,
+		ownAccounts:            deps.OwnAccounts,
+		ownSessions:            deps.OwnSessions,
+		mediaSignIn:            deps.MediaSignIn,
+		mediaSessions:          deps.MediaSessions,
 		oidcProvider:           deps.OIDC,
 		oidcAccounts:           deps.OIDCAccounts,
 		oidcFlows:              deps.OIDCFlows,
@@ -499,6 +532,7 @@ func (s *Server) configureAuthentication(writeTimeout time.Duration, deps Deps) 
 			deps.Auth.LoginRateBurst, deps.Auth.LoginRateMaxKeys,
 		)
 		s.passwordVerifications = make(chan struct{}, deps.Auth.LoginMaxConcurrent)
+		s.mediaSignIns = make(chan struct{}, deps.Auth.LoginMaxConcurrent)
 		s.oidcExchanges = make(chan struct{}, oidcMaxConcurrentExchanges)
 		s.authOperationTimeout = derivedAuthOperationTimeout(writeTimeout)
 	}
@@ -673,6 +707,8 @@ func csrfAuditResource(path string) string {
 	switch inventoryPattern(path) {
 	case "/api/v1/auth/login":
 		return auditResourceAuthLogin
+	case "/api/v1/auth/media-servers/{id}/login":
+		return auditResourceAuthMediaLogin
 	case "/api/v1/auth/logout":
 		return auditResourceAuthLogout
 	case "/api/v1/auth/me":
@@ -681,11 +717,16 @@ func csrfAuditResource(path string) string {
 		return auditResourceAuthPermissions
 	case "/api/v1/auth/oidc/start":
 		return auditResourceAuthOIDCStart
-	case "/api/v1/roles":
+	case "/api/v1/roles", "/api/v1/roles/{id}":
 		return auditResourceRoles
+	case "/api/v1/accounts", "/api/v1/accounts/{id}", "/api/v1/accounts/{id}/roles/{role_id}":
+		return auditResourceAccounts
+	case "/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}",
+		"/api/v1/me/media-users/{media_server_id}":
+		return auditResourceOwnAccount
 	case "/api/v1/media-servers", "/api/v1/media-servers/{id}",
 		"/api/v1/media-servers/{id}/probe", "/api/v1/media-servers/{id}/libraries",
-		"/api/v1/media-servers/{id}/users",
+		"/api/v1/media-servers/{id}/users", "/api/v1/media-servers/{id}/sign-in",
 		"/api/v1/media-servers/{id}/items/{item_id}/image":
 		return auditResourceMediaServers
 	case "/api/v1/download-managers", "/api/v1/download-managers/{id}", "/api/v1/download-managers/{id}/options":

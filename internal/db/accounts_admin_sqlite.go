@@ -45,7 +45,10 @@ func (s *sqliteAccountAdminReader) ListAccounts(
 		if parseErr != nil {
 			return core.AccountPage{}, fmt.Errorf("parse account timestamp %q: %w", row.ID, parseErr)
 		}
-		account, mapErr := newAdminAccount(row.ID, row.Username, row.UsernameKey, createdAt, row.HasLocal != 0, row.HasOidc)
+		account, mapErr := newAdminAccount(adminAccountRow{
+			id: row.ID, username: row.Username, usernameKey: row.UsernameKey, createdAt: createdAt,
+			disabled: row.Disabled != 0, hasLocal: row.HasLocal != 0, hasOIDC: row.HasOidc, hasMediaServer: row.HasMediaServer,
+		})
 		if mapErr != nil {
 			return core.AccountPage{}, mapErr
 		}
@@ -72,7 +75,10 @@ func (s *sqliteAccountAdminReader) GetAdminAccount(ctx context.Context, id strin
 	if err != nil {
 		return core.AdminAccount{}, fmt.Errorf("parse account timestamp %q: %w", row.ID, err)
 	}
-	account, err := newAdminAccount(row.ID, row.Username, row.UsernameKey, createdAt, row.HasLocal != 0, row.HasOidc)
+	account, err := newAdminAccount(adminAccountRow{
+		id: row.ID, username: row.Username, usernameKey: row.UsernameKey, createdAt: createdAt,
+		disabled: row.Disabled != 0, hasLocal: row.HasLocal != 0, hasOIDC: row.HasOidc, hasMediaServer: row.HasMediaServer,
+	})
 	if err != nil {
 		return core.AdminAccount{}, err
 	}
@@ -115,7 +121,7 @@ func (s *sqliteAccountAdminReader) enrichRoles(
 		return err
 	}
 	for _, role := range roles {
-		if roleErr := appendAdminRole(accounts, indexes, role.AccountID, role.Name, role.Source); roleErr != nil {
+		if roleErr := appendAdminRole(accounts, indexes, role.AccountID, role.RoleID, role.Name, role.Source); roleErr != nil {
 			return roleErr
 		}
 	}
@@ -139,10 +145,7 @@ func (s *sqliteAccountAdminReader) enrichMediaUsers(
 		return err
 	}
 	for _, row := range links {
-		link, mapErr := sqliteAccountMediaUser(
-			row.AccountID, row.MediaServerID, row.MediaServerName, row.MediaUserID, row.Username,
-			row.Source, row.CreatedAt, row.UpdatedAt, row.SuppressedAt,
-		)
+		link, mapErr := sqliteAccountMediaUser(sqlite.ListAccountMediaUsersRow(row))
 		if mapErr != nil {
 			return mapErr
 		}

@@ -202,6 +202,10 @@ type serviceWiring struct {
 	accountMediaUsers   *accountmedia.Service
 	exclusions          *exclusionapp.Service
 	watchDeleter        *playback.Deleter
+	authority           db.AuthorityStore
+	accountSessions     core.AccountSessionStore
+	mediaIdentity       *core.MediaIdentityProvider
+	mediaSessions       *core.MediaSessionGuard
 	oidcProvider        oidcLifecycle
 	oidcAccounts        core.OIDCAccountStore
 	oidcFlows           core.OIDCFlowStore
@@ -220,12 +224,24 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	mediaServers, err := mediaServerDependencies(pool, cfg, metrics, deps.Clock)
+	authority, err := authorityDependency(ctx, pool, cfg, logger)
+	if err != nil {
+		return serviceWiring{}, err
+	}
+	mediaServers, err := mediaServerDependencies(pool, cfg, metrics, deps.Clock, authority)
 	if err != nil {
 		return serviceWiring{}, err
 	}
 	ownership.media = mediaServers
-	accountMediaUsers, err := accountMediaDependencies(pool, cfg, accounts, mediaServers, deps.Clock, logger, metrics)
+	accountMediaUsers, err := accountMediaDependencies(pool, cfg, accounts, authority, mediaServers, deps.Clock, logger, metrics)
+	if err != nil {
+		return serviceWiring{}, err
+	}
+	accountSessions, err := db.NewAccountSessionStore(pool, cfg.Database.Driver, deps.Clock)
+	if err != nil {
+		return serviceWiring{}, fmt.Errorf("build account session store: %w", err)
+	}
+	mediaIdentity, mediaSessions, err := mediaSignInDependencies(authority, mediaServers, deps.Clock)
 	if err != nil {
 		return serviceWiring{}, err
 	}
@@ -269,7 +285,7 @@ func wireServiceDependencies(
 	wiring := serviceWiring{
 		people: people, accessExpirer: accessExpirer,
 		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin,
-		authorizer: authorizer, roles: roles,
+		authorizer: authorizer, roles: roles, authority: authority, mediaIdentity: mediaIdentity, mediaSessions: mediaSessions, accountSessions: accountSessions,
 		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers,
 		metadata: metadataService, ratings: ratingsService, requests: requestService, downloadManagers: downloadManagers,
 		fulfilment: fulfilmentManager, notifications: notifications, notificationRouting: notificationRouting,
@@ -627,6 +643,14 @@ func assembleHTTPServer(
 		AuditCorrelationKey:    cfg.SecretKey.Bytes(),
 		Clock:                  clock,
 		Auth:                   cfg.Auth,
+		MediaIdentity:          wiring.mediaIdentity,
+		MediaSessions:          wiring.mediaSessions,
+		MediaSignIn:            wiring.authority,
+		RoleManager:            wiring.authority,
+		AccountRoles:           wiring.authority,
+		AccountManager:         wiring.authority,
+		OwnAccounts:            wiring.authority,
+		OwnSessions:            wiring.accountSessions,
 		OIDC:                   wiring.oidcProvider,
 		OIDCAccounts:           wiring.oidcAccounts,
 		OIDCFlows:              wiring.oidcFlows,
@@ -892,15 +916,15 @@ func inviteDependencies(
 }
 
 func accountMediaDependencies(
-	pool *sql.DB, cfg config.Config, accounts core.AccountStore, mediaServers *mediaserver.Service,
+	pool *sql.DB, cfg config.Config, accounts core.AccountStore, links core.AccountMediaLinkManager, mediaServers *mediaserver.Service,
 	clock core.Clock, logger *slog.Logger, metrics *telemetry.PromMetrics,
 ) (*accountmedia.Service, error) {
-	reader, writer, err := db.NewAccountMediaUserStores(pool, cfg.Database.Driver)
+	reader, matcher, err := db.NewAccountMediaUserStores(pool, cfg.Database.Driver)
 	if err != nil {
 		return nil, fmt.Errorf("build account media user stores: %w", err)
 	}
 	service, err := accountmedia.NewService(accountmedia.Dependencies{
-		Reader: reader, Writer: writer, Accounts: accounts, Servers: mediaServers,
+		Reader: reader, Matcher: matcher, Links: links, Accounts: accounts, Servers: mediaServers,
 		Clock: clock, Logger: logger, Metrics: metrics,
 	})
 	if err != nil {
@@ -985,6 +1009,7 @@ func mediaServerDependencies(
 	cfg config.Config,
 	metrics *telemetry.PromMetrics,
 	clock core.Clock,
+	authority db.AuthorityStore,
 ) (*mediaserver.Service, error) {
 	reader, writer, err := db.NewMediaServerStores(pool, cfg.Database.Driver)
 	if err != nil {
@@ -999,7 +1024,7 @@ func mediaServerDependencies(
 		return nil, fmt.Errorf("derive Jellyfin device id: %w", err)
 	}
 	registry := mediaserver.NewRegistry(buildinfo.Version, deviceID, metrics)
-	service, err := mediaserver.NewService(reader, writer, cipher, registry, clock)
+	service, err := mediaserver.NewService(reader, authorityMediaServerWriter{MediaServerWriter: writer, authority: authority}, cipher, registry, clock)
 	if err != nil {
 		return nil, fmt.Errorf("build media server service: %w", err)
 	}
@@ -1038,12 +1063,73 @@ func oidcDependencies(
 	return provider, accounts, flows, nil
 }
 
-func validateOIDCRoles(ctx context.Context, roles core.RoleReader, cfg config.OIDCConfig) error {
+// authorityMediaServerWriter deletes servers under the account authority lock,
+// because the deletion can remove the last way for an administrator to sign in.
+type authorityMediaServerWriter struct {
+	core.MediaServerWriter
+	authority db.AuthorityStore
+}
+
+func (w authorityMediaServerWriter) DeleteMediaServer(ctx context.Context, id string) error {
+	return w.authority.DeleteMediaServer(ctx, id)
+}
+
+func authorityDependency(
+	ctx context.Context, pool *sql.DB, cfg config.Config, logger *slog.Logger,
+) (db.AuthorityStore, error) {
+	state := db.OIDCState{Roles: configuredOIDCRoles(cfg.OIDC)}
+	if cfg.OIDC.Enabled {
+		state.Issuer = cfg.OIDC.IssuerURL
+	}
+	authority, err := db.NewAuthorityStore(pool, cfg.Database.Driver, state)
+	if err != nil {
+		return nil, fmt.Errorf("build authority store: %w", err)
+	}
+	warnWithoutRoleAdministrator(ctx, authority, cfg.OIDC.Enabled, logger)
+	return authority, nil
+}
+
+type roleAdministratorCounter interface {
+	CountRoleAdministrators(ctx context.Context) (int64, error)
+}
+
+// warnWithoutRoleAdministrator covers what no request can refuse: configuration
+// that takes away the way in, such as single sign-on turned off.
+func warnWithoutRoleAdministrator(
+	ctx context.Context, counter roleAdministratorCounter, oidcEnabled bool, logger *slog.Logger,
+) {
+	countCtx, cancel := context.WithTimeout(ctx, oidcRoleValidationTimeout)
+	defer cancel()
+	administrators, err := counter.CountRoleAdministrators(countCtx)
+	if err != nil {
+		logger.WarnContext(ctx, "count role administrators at startup failed", "error", err)
+		return
+	}
+	if administrators == 0 {
+		logger.WarnContext(ctx, "no enabled account can sign in and manage roles; run the create-admin command to add one",
+			"single_sign_on_enabled", oidcEnabled)
+	}
+}
+
+func mediaSignInDependencies(
+	authority db.AuthorityStore, mediaServers *mediaserver.Service, clock core.Clock,
+) (*core.MediaIdentityProvider, *core.MediaSessionGuard, error) {
+	identity, err := core.NewMediaIdentityProvider(authority, authority, mediaServers, clock)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build media identity provider: %w", err)
+	}
+	sessions, err := core.NewMediaSessionGuard(authority, mediaServers, clock)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build media session guard: %w", err)
+	}
+	return identity, sessions, nil
+}
+
+// configuredOIDCRoles lists the role names that startup validation requires.
+func configuredOIDCRoles(cfg config.OIDCConfig) []string {
 	if !cfg.Enabled {
 		return nil
 	}
-	validationCtx, cancel := context.WithTimeout(ctx, oidcRoleValidationTimeout)
-	defer cancel()
 	targets := make([]string, 0, len(cfg.RoleMap)+1)
 	if cfg.DefaultRole != "" {
 		targets = append(targets, cfg.DefaultRole)
@@ -1052,7 +1138,16 @@ func validateOIDCRoles(ctx context.Context, roles core.RoleReader, cfg config.OI
 		targets = append(targets, role)
 	}
 	slices.Sort(targets)
-	for _, role := range slices.Compact(targets) {
+	return slices.Compact(targets)
+}
+
+func validateOIDCRoles(ctx context.Context, roles core.RoleReader, cfg config.OIDCConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	validationCtx, cancel := context.WithTimeout(ctx, oidcRoleValidationTimeout)
+	defer cancel()
+	for _, role := range configuredOIDCRoles(cfg) {
 		exists, err := roles.RoleExists(validationCtx, role)
 		if err != nil {
 			return fmt.Errorf("validate configured OIDC role %q: %w", role, err)

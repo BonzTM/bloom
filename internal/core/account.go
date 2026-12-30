@@ -58,6 +58,13 @@ type Account struct {
 	// Disabled prevents the account from authenticating and invalidates any
 	// existing browser session at its next request.
 	Disabled bool
+	// SessionGeneration rises when every earlier browser session of the account
+	// must end. A session carries the value it was created with.
+	SessionGeneration int64
+	// CreatedByMediaSignIn marks an account that a media-server sign-in created.
+	CreatedByMediaSignIn bool
+	// NeverMatchUsername keeps the account out of username matching.
+	NeverMatchUsername bool
 	// CreatedAt is the UTC creation instant at microsecond precision, which is
 	// the finest resolution both engines round-trip without loss (ADR 0004
 	// item 5): PostgreSQL TIMESTAMPTZ carries microseconds; the SQLite adapter

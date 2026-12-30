@@ -34,6 +34,10 @@ const (
 	AccountSignInOIDC AccountSignInMethod = "oidc"
 	// AccountSignInBoth means the account has local and OIDC credentials.
 	AccountSignInBoth AccountSignInMethod = "both"
+	// AccountSignInMediaServer means a linked media user is the only sign-in method.
+	AccountSignInMediaServer AccountSignInMethod = "media_server"
+	// AccountSignInNone means no enabled method can sign the account in.
+	AccountSignInNone AccountSignInMethod = "none"
 )
 
 // AccountRoleSource records how one role was assigned to an account.
@@ -48,6 +52,7 @@ const (
 
 // AccountRoleAssignment is one role and its independent assignment source.
 type AccountRoleAssignment struct {
+	ID     string
 	Name   string
 	Source AccountRoleSource
 }
@@ -57,6 +62,8 @@ type AdminAccount struct {
 	ID, Username, UsernameKey string
 	CreatedAt                 time.Time
 	SignInMethod              AccountSignInMethod
+	SignInMethods             []AccountSignInMethod
+	Disabled                  bool
 	Roles                     []AccountRoleAssignment
 	MediaUsers                []AccountMediaUser
 }
@@ -142,6 +149,33 @@ func SignInMethod(hasLocal, hasOIDC bool) (AccountSignInMethod, error) {
 	default:
 		return "", ErrInvalidArgument
 	}
+}
+
+// SignInMethods lists each credential kind that can sign the account in.
+func SignInMethods(hasLocal, hasOIDC, hasMediaServer bool) []AccountSignInMethod {
+	methods := make([]AccountSignInMethod, 0, 3)
+	if hasLocal {
+		methods = append(methods, AccountSignInLocal)
+	}
+	if hasOIDC {
+		methods = append(methods, AccountSignInOIDC)
+	}
+	if hasMediaServer {
+		methods = append(methods, AccountSignInMediaServer)
+	}
+	return methods
+}
+
+// SignInSummary folds the credential kinds into the original single value. A
+// local or OIDC credential hides a media-server one, which SignInMethods lists.
+func SignInSummary(hasLocal, hasOIDC, hasMediaServer bool) AccountSignInMethod {
+	if method, err := SignInMethod(hasLocal, hasOIDC); err == nil {
+		return method
+	}
+	if hasMediaServer {
+		return AccountSignInMediaServer
+	}
+	return AccountSignInNone
 }
 
 // Valid reports whether the stored role-assignment source is recognized.

@@ -47,11 +47,58 @@ func (q *Queries) CreateAccountMediaUserIfAbsent(ctx context.Context, arg Create
 	return result.RowsAffected()
 }
 
+const createMatchedAccountMediaUser = `-- name: CreateMatchedAccountMediaUser :execrows
+INSERT INTO account_media_users (
+    account_id, media_server_id, media_user_id, username, source, created_at, updated_at
+)
+SELECT a.id, ms.id, $1, $2, 'match', $3, $4
+FROM accounts AS a
+JOIN media_servers AS ms ON ms.id = $5
+WHERE a.id = $6
+  AND ms.match_usernames = $7
+  AND a.never_match_username <> $7
+  AND NOT EXISTS (
+      SELECT 1 FROM account_media_match_blocks AS block
+      WHERE block.account_id = a.id AND block.media_server_id = ms.id
+  )
+ON CONFLICT DO NOTHING
+`
+
+type CreateMatchedAccountMediaUserParams struct {
+	MediaUserID   string
+	Username      string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	MediaServerID string
+	AccountID     string
+	Matching      bool
+}
+
+// The settings are read by the insert itself, so a match never outlives a change
+// that turned matching off.
+func (q *Queries) CreateMatchedAccountMediaUser(ctx context.Context, arg CreateMatchedAccountMediaUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createMatchedAccountMediaUser,
+		arg.MediaUserID,
+		arg.Username,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.MediaServerID,
+		arg.AccountID,
+		arg.Matching,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAccountMediaUser = `-- name: GetAccountMediaUser :one
 SELECT amu.account_id, amu.media_server_id, ms.name AS media_server_name,
-       amu.media_user_id, amu.username, amu.source, amu.created_at, amu.updated_at, amu.suppressed_at
+       amu.media_user_id, amu.username, amu.source, amu.created_at, amu.updated_at, amu.suppressed_at,
+       amu.sign_in_authorized_at, amu.holder_removed_at, ms.match_usernames, a.never_match_username
 FROM account_media_users AS amu
 JOIN media_servers AS ms ON ms.id = amu.media_server_id
+JOIN accounts AS a ON a.id = amu.account_id
 WHERE amu.account_id = $1
   AND amu.media_server_id = $2
   AND amu.suppressed_at IS NULL
@@ -63,15 +110,19 @@ type GetAccountMediaUserParams struct {
 }
 
 type GetAccountMediaUserRow struct {
-	AccountID       string
-	MediaServerID   string
-	MediaServerName string
-	MediaUserID     string
-	Username        string
-	Source          string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	SuppressedAt    sql.NullTime
+	AccountID          string
+	MediaServerID      string
+	MediaServerName    string
+	MediaUserID        string
+	Username           string
+	Source             string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	SuppressedAt       sql.NullTime
+	SignInAuthorizedAt sql.NullTime
+	HolderRemovedAt    sql.NullTime
+	MatchUsernames     bool
+	NeverMatchUsername bool
 }
 
 func (q *Queries) GetAccountMediaUser(ctx context.Context, arg GetAccountMediaUserParams) (GetAccountMediaUserRow, error) {
@@ -87,15 +138,21 @@ func (q *Queries) GetAccountMediaUser(ctx context.Context, arg GetAccountMediaUs
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.SuppressedAt,
+		&i.SignInAuthorizedAt,
+		&i.HolderRemovedAt,
+		&i.MatchUsernames,
+		&i.NeverMatchUsername,
 	)
 	return i, err
 }
 
 const listAccountMediaUsers = `-- name: ListAccountMediaUsers :many
 SELECT amu.account_id, amu.media_server_id, ms.name AS media_server_name,
-       amu.media_user_id, amu.username, amu.source, amu.created_at, amu.updated_at, amu.suppressed_at
+       amu.media_user_id, amu.username, amu.source, amu.created_at, amu.updated_at, amu.suppressed_at,
+       amu.sign_in_authorized_at, amu.holder_removed_at, ms.match_usernames, a.never_match_username
 FROM account_media_users AS amu
 JOIN media_servers AS ms ON ms.id = amu.media_server_id
+JOIN accounts AS a ON a.id = amu.account_id
 WHERE amu.account_id = $1
   AND (CAST($2 AS INTEGER) = 1 OR amu.suppressed_at IS NULL)
 ORDER BY ms.name_key, amu.media_server_id
@@ -109,15 +166,19 @@ type ListAccountMediaUsersParams struct {
 }
 
 type ListAccountMediaUsersRow struct {
-	AccountID       string
-	MediaServerID   string
-	MediaServerName string
-	MediaUserID     string
-	Username        string
-	Source          string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	SuppressedAt    sql.NullTime
+	AccountID          string
+	MediaServerID      string
+	MediaServerName    string
+	MediaUserID        string
+	Username           string
+	Source             string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	SuppressedAt       sql.NullTime
+	SignInAuthorizedAt sql.NullTime
+	HolderRemovedAt    sql.NullTime
+	MatchUsernames     bool
+	NeverMatchUsername bool
 }
 
 func (q *Queries) ListAccountMediaUsers(ctx context.Context, arg ListAccountMediaUsersParams) ([]ListAccountMediaUsersRow, error) {
@@ -139,6 +200,10 @@ func (q *Queries) ListAccountMediaUsers(ctx context.Context, arg ListAccountMedi
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SuppressedAt,
+			&i.SignInAuthorizedAt,
+			&i.HolderRemovedAt,
+			&i.MatchUsernames,
+			&i.NeverMatchUsername,
 		); err != nil {
 			return nil, err
 		}
@@ -157,14 +222,18 @@ const listMediaServerAccountLinks = `-- name: ListMediaServerAccountLinks :many
 SELECT amu.account_id, accounts.username AS account_username, amu.media_user_id
 FROM account_media_users AS amu
 JOIN accounts ON accounts.id = amu.account_id
+JOIN media_servers AS ms ON ms.id = amu.media_server_id
 WHERE amu.media_server_id = $1
   AND amu.suppressed_at IS NULL
+  AND (amu.source <> 'match' OR amu.sign_in_authorized_at = amu.updated_at
+       OR (ms.match_usernames = $2 AND accounts.never_match_username <> $2))
 ORDER BY amu.media_user_id
-LIMIT $2
+LIMIT $3
 `
 
 type ListMediaServerAccountLinksParams struct {
 	MediaServerID string
+	Matching      bool
 	PageSize      int32
 }
 
@@ -175,7 +244,7 @@ type ListMediaServerAccountLinksRow struct {
 }
 
 func (q *Queries) ListMediaServerAccountLinks(ctx context.Context, arg ListMediaServerAccountLinksParams) ([]ListMediaServerAccountLinksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listMediaServerAccountLinks, arg.MediaServerID, arg.PageSize)
+	rows, err := q.db.QueryContext(ctx, listMediaServerAccountLinks, arg.MediaServerID, arg.Matching, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -195,71 +264,4 @@ func (q *Queries) ListMediaServerAccountLinks(ctx context.Context, arg ListMedia
 		return nil, err
 	}
 	return items, nil
-}
-
-const setAccountMediaUser = `-- name: SetAccountMediaUser :exec
-INSERT INTO account_media_users (
-    account_id, media_server_id, media_user_id, username, source, created_at, updated_at
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6, $7
-)
-ON CONFLICT (account_id, media_server_id) DO UPDATE SET
-    media_user_id = excluded.media_user_id,
-    username = excluded.username,
-    source = excluded.source,
-    updated_at = excluded.updated_at,
-    suppressed_at = NULL
-`
-
-type SetAccountMediaUserParams struct {
-	AccountID     string
-	MediaServerID string
-	MediaUserID   string
-	Username      string
-	Source        string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
-
-func (q *Queries) SetAccountMediaUser(ctx context.Context, arg SetAccountMediaUserParams) error {
-	_, err := q.db.ExecContext(ctx, setAccountMediaUser,
-		arg.AccountID,
-		arg.MediaServerID,
-		arg.MediaUserID,
-		arg.Username,
-		arg.Source,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	return err
-}
-
-const suppressAccountMediaUser = `-- name: SuppressAccountMediaUser :execrows
-UPDATE account_media_users
-SET suppressed_at = $1,
-    updated_at = $2
-WHERE account_id = $3
-  AND media_server_id = $4
-  AND suppressed_at IS NULL
-`
-
-type SuppressAccountMediaUserParams struct {
-	SuppressedAt  sql.NullTime
-	UpdatedAt     time.Time
-	AccountID     string
-	MediaServerID string
-}
-
-func (q *Queries) SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, suppressAccountMediaUser,
-		arg.SuppressedAt,
-		arg.UpdatedAt,
-		arg.AccountID,
-		arg.MediaServerID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }

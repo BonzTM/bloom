@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,11 @@ func (s *Server) handleCreateNotificationChannel(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
+	if err := authorizeChannelEvents(r, input); err != nil {
+		s.emitNotificationAudit(r, "notification_channel.create", "notification_channel:unresolved", input.Kind, telemetry.AuditFailure)
+		writeError(w, r, s.logger, err)
+		return
+	}
 	created, err := s.notificationManager.Register(r.Context(), input)
 	if err != nil {
 		s.emitNotificationAudit(r, "notification_channel.create", "notification_channel:unresolved", input.Kind, telemetry.AuditFailure)
@@ -164,6 +170,11 @@ func (s *Server) handleUpdateNotificationChannel(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
+	if err := authorizeChannelEvents(r, input); err != nil {
+		s.emitNotificationAudit(r, "notification_channel.update", "notification_channel:"+id, input.Kind, telemetry.AuditFailure)
+		writeError(w, r, s.logger, err)
+		return
+	}
 	updated, err := s.notificationManager.Update(r.Context(), id, input)
 	if err != nil {
 		s.emitNotificationAudit(r, "notification_channel.update", "notification_channel:"+id, input.Kind, telemetry.AuditFailure)
@@ -172,6 +183,16 @@ func (s *Server) handleUpdateNotificationChannel(w http.ResponseWriter, r *http.
 	}
 	s.emitNotificationAudit(r, "notification_channel.update", "notification_channel:"+id, updated.Kind, telemetry.AuditSuccess)
 	writeJSON(w, r, s.logger, http.StatusOK, notificationChannelDTO(updated))
+}
+
+// authorizeChannelEvents protects personal history: a playback event tells the
+// channel who watches what and on which device.
+func authorizeChannelEvents(r *http.Request, input notifyapp.RegistrationInput) error {
+	if !slices.Contains(input.Subscriptions, core.NotificationEventPlaybackSessionStarted) {
+		return nil
+	}
+	permissions, _ := permissionsFrom(r.Context())
+	return core.AuthorizeMediaDataGrant(core.Authority{Permissions: permissions})
 }
 
 func (s *Server) handleDeleteNotificationChannel(w http.ResponseWriter, r *http.Request) {

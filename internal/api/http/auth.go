@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
 const (
-	sessionCookieName   = "bloom_session"
-	sessionAccountIDKey = "account_id"
+	sessionCookieName    = "bloom_session"
+	sessionAccountIDKey  = core.SessionAccountIDKey
+	maxSessionAgentBytes = 256
 )
 
 var (
@@ -150,6 +153,15 @@ func (s *Server) loadSessionAccount(ctx context.Context) (core.Account, string, 
 	if account.Disabled {
 		return account, "account_disabled", s.destroyInvalidSession(ctx)
 	}
+	if s.sessions.GetInt64(ctx, core.SessionGenerationKey) != account.SessionGeneration {
+		return account, "session_revoked", s.destroyInvalidSession(ctx)
+	}
+	if err = s.checkMediaSession(ctx, account.ID); err != nil {
+		if errors.Is(err, core.ErrMediaSessionEnded) {
+			return account, "media_sign_in_ended", s.destroyInvalidSession(ctx)
+		}
+		return account, "internal_error", err
+	}
 	return account, "", nil
 }
 
@@ -158,4 +170,48 @@ func (s *Server) destroyInvalidSession(ctx context.Context) error {
 		return err
 	}
 	return errAuthenticationRequired
+}
+
+func (s *Server) checkMediaSession(ctx context.Context, accountID string) error {
+	serverID := s.sessions.GetString(ctx, core.SessionMediaServerKey)
+	if serverID == "" || s.mediaSessions == nil {
+		return nil
+	}
+	return s.mediaSessions.Check(ctx, core.MediaSession{
+		AccountID: accountID, MediaServerID: serverID,
+		MediaUserID:     s.sessions.GetString(ctx, core.SessionMediaUserKey),
+		AuthenticatedAt: time.UnixMicro(s.sessions.GetInt64(ctx, core.SessionAuthenticatedKey)),
+	})
+}
+
+// putAccountSession starts a new browser session for an account under a fresh
+// token. The generation comes from the same read that authenticated the
+// account, so a password change or a disable that commits in between ends this
+// session too.
+func (s *Server) putAccountSession(r *http.Request, account core.Account, media core.MediaSession) error {
+	ctx := r.Context()
+	if err := s.sessions.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.sessions.Put(ctx, sessionAccountIDKey, account.ID)
+	s.sessions.Put(ctx, core.SessionGenerationKey, account.SessionGeneration)
+	s.sessions.Put(ctx, core.SessionStartedKey, s.clockNow().UnixMicro())
+	s.sessions.Put(ctx, core.SessionAuthenticatedKey, s.clockNow().UnixMicro())
+	if media.MediaServerID != "" {
+		s.sessions.Put(ctx, core.SessionMediaServerKey, media.MediaServerID)
+		s.sessions.Put(ctx, core.SessionMediaUserKey, media.MediaUserID)
+	} else {
+		s.sessions.Remove(ctx, core.SessionMediaServerKey)
+		s.sessions.Remove(ctx, core.SessionMediaUserKey)
+	}
+	s.sessions.Put(ctx, core.SessionUserAgentKey, boundedUserAgent(r.UserAgent()))
+	return nil
+}
+
+func boundedUserAgent(value string) string {
+	value = strings.ToValidUTF8(value, "")
+	if len(value) > maxSessionAgentBytes {
+		value = strings.ToValidUTF8(value[:maxSessionAgentBytes], "")
+	}
+	return value
 }

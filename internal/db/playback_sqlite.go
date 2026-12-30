@@ -178,7 +178,8 @@ func createSQLitePlaybackNotification(
 		return nil
 	}
 	if err := queries.AddPlaybackNotificationRecipients(ctx, sqlite.AddPlaybackNotificationRecipientsParams{
-		EventID: id, MediaServerID: event.MediaServerID, MediaUserID: event.MediaUserID,
+		Matching: 1,
+		EventID:  id, MediaServerID: event.MediaServerID, MediaUserID: event.MediaUserID,
 	}); err != nil {
 		return playbackStoreError("address playback notification", err)
 	}

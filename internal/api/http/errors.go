@@ -144,6 +144,9 @@ func specializedErrorClass(err error) (int, string, bool) {
 	if status, code, ok := mediaUserErrorClass(err); ok {
 		return status, code, true
 	}
+	if status, code, ok := authorityErrorClass(err); ok {
+		return status, code, true
+	}
 	if errors.Is(err, core.ErrMediaUserNotLinked) {
 		return http.StatusNotFound, codeMediaUserNotLinked, true
 	}

@@ -18,6 +18,41 @@ export const roleSchema = z.object({
 
 export type Role = z.output<typeof roleSchema>;
 
+// The permission catalog from `GET /api/v1/auth/permissions`: every permission
+// with a plain sentence about what it allows.
+export const permissionCatalogSchema = z.object({
+  permissions: z.array(
+    z.object({
+      id: permissionSchema,
+      module: z.string().min(1),
+      description: z.string(),
+    }),
+  ),
+});
+
+export type PermissionEntry = z.output<
+  typeof permissionCatalogSchema
+>["permissions"][number];
+
+export const roleInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Enter a name.")
+    .refine((value) => new TextEncoder().encode(value).byteLength <= 64, {
+      error: "A name is at most 64 bytes.",
+    }),
+  description: z
+    .string()
+    .trim()
+    .refine((value) => new TextEncoder().encode(value).byteLength <= 256, {
+      error: "A description is at most 256 bytes.",
+    }),
+  permissions: z.array(permissionSchema),
+});
+
+export type RoleInput = z.output<typeof roleInputSchema>;
+
 // An empty `next_cursor` marks the final page.
 export const rolesPageSchema = z.object({
   items: z.array(roleSchema).max(MAX_PAGE_ITEMS),

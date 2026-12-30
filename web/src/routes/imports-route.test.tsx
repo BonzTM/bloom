@@ -288,3 +288,12 @@ it("gives a refused Jellystat backup its own advice", async () => {
   expect(alert).toHaveTextContent("A Jellystat import takes the .jsonl backup");
   expect(alert).not.toHaveTextContent(".zip");
 });
+
+it("offers the export only with permission to see everyone's history", async () => {
+  setMockPermissions(["admin.settings"]);
+  await openImports();
+  expect(screen.getByText(/The export holds everyone's/)).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Download export" }),
+  ).not.toBeInTheDocument();
+});

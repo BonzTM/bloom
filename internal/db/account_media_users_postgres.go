@@ -5,17 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db/postgres"
 )
 
-type postgresAccountMediaUsers struct{ q *postgres.Queries }
+type postgresAccountMediaUsers struct {
+	q *postgres.Queries
+}
 
 var (
 	_ core.AccountMediaUserReader       = (*postgresAccountMediaUsers)(nil)
-	_ core.AccountMediaUserWriter       = (*postgresAccountMediaUsers)(nil)
+	_ core.AccountMediaUserMatcher      = (*postgresAccountMediaUsers)(nil)
 	_ core.MediaServerAccountLinkReader = (*postgresAccountMediaUsers)(nil)
 )
 
@@ -38,18 +39,21 @@ func (s *postgresAccountMediaUsers) GetAccountMediaUser(
 	if err != nil {
 		return core.AccountMediaUser{}, fmt.Errorf("select account media user: %w", err)
 	}
-	return postgresAccountMediaUser(row.AccountID, row.MediaServerID, row.MediaServerName,
-		row.MediaUserID, row.Username, row.Source, row.CreatedAt, row.UpdatedAt, row.SuppressedAt), nil
+	link := postgresAccountMediaUser(postgres.ListAccountMediaUsersRow(row))
+	if !link.ServesData() {
+		return core.AccountMediaUser{}, core.ErrNotFound
+	}
+	return link, nil
 }
 
 func (s *postgresAccountMediaUsers) ListAccountMediaUsers(
-	ctx context.Context, accountID string, includeSuppressed bool, limit int,
+	ctx context.Context, accountID string, every bool, limit int,
 ) ([]core.AccountMediaUser, error) {
 	if err := validateAccountMediaUserList(accountID, limit); err != nil {
 		return nil, err
 	}
 	rows, err := s.q.ListAccountMediaUsers(ctx, postgres.ListAccountMediaUsersParams{
-		AccountID: accountID, IncludeSuppressed: boolInt32(includeSuppressed),
+		AccountID: accountID, IncludeSuppressed: boolInt32(every),
 		PageSize: int32(limit), //nolint:gosec // validated at 100.
 	})
 	if err != nil {
@@ -57,83 +61,46 @@ func (s *postgresAccountMediaUsers) ListAccountMediaUsers(
 	}
 	links := make([]core.AccountMediaUser, 0, len(rows))
 	for _, row := range rows {
-		links = append(links, postgresAccountMediaUser(row.AccountID, row.MediaServerID, row.MediaServerName,
-			row.MediaUserID, row.Username, row.Source, row.CreatedAt, row.UpdatedAt, row.SuppressedAt))
+		if link := postgresAccountMediaUser(row); every || link.ServesData() {
+			links = append(links, link)
+		}
 	}
 	return links, nil
 }
 
-func (s *postgresAccountMediaUsers) SetAccountMediaUser(ctx context.Context, link core.AccountMediaUser) error {
-	if err := core.ValidateAccountMediaUser(link); err != nil {
-		return err
-	}
-	err := s.q.SetAccountMediaUser(ctx, postgresAccountMediaUserParams(link))
-	if isPostgresUnique(err) {
-		return fmt.Errorf("set account media user: %w", core.ErrAlreadyExists)
-	}
-	if err != nil {
-		return fmt.Errorf("set account media user: %w", err)
-	}
-	return nil
-}
-
-func (s *postgresAccountMediaUsers) CreateAccountMediaUserIfAbsent(
+func (s *postgresAccountMediaUsers) CreateMatchedAccountMediaUser(
 	ctx context.Context, link core.AccountMediaUser,
 ) (bool, error) {
+	link.Source = core.AccountMediaUserSourceMatch
 	if err := core.ValidateAccountMediaUser(link); err != nil {
 		return false, err
 	}
-	rows, err := s.q.CreateAccountMediaUserIfAbsent(ctx, postgres.CreateAccountMediaUserIfAbsentParams(postgresAccountMediaUserParams(link)))
+	rows, err := s.q.CreateMatchedAccountMediaUser(ctx, postgres.CreateMatchedAccountMediaUserParams{
+		AccountID: link.AccountID, MediaServerID: link.MediaServerID, MediaUserID: link.MediaUserID,
+		Username: link.Username, CreatedAt: core.NormalizeTime(link.CreatedAt), UpdatedAt: core.NormalizeTime(link.UpdatedAt), Matching: true,
+	})
 	if err != nil {
-		return false, fmt.Errorf("insert account media user: %w", err)
+		return false, fmt.Errorf("insert matched account media user: %w", err)
 	}
 	return rows == 1, nil
 }
 
-func (s *postgresAccountMediaUsers) SuppressAccountMediaUser(
-	ctx context.Context, accountID, serverID string, suppressedAt time.Time,
-) error {
-	if err := validateAccountMediaUserQuery(accountID, serverID); err != nil {
-		return err
-	}
-	if suppressedAt.IsZero() {
-		return core.ErrInvalidArgument
-	}
-	value := core.NormalizeTime(suppressedAt)
-	rows, err := s.q.SuppressAccountMediaUser(ctx, postgres.SuppressAccountMediaUserParams{
-		SuppressedAt: sql.NullTime{Time: value, Valid: true}, UpdatedAt: value,
-		AccountID: accountID, MediaServerID: serverID,
-	})
-	if err != nil {
-		return fmt.Errorf("suppress account media user: %w", err)
-	}
-	if rows != 1 {
-		return core.ErrNotFound
-	}
-	return nil
-}
-
-func postgresAccountMediaUserParams(link core.AccountMediaUser) postgres.SetAccountMediaUserParams {
-	return postgres.SetAccountMediaUserParams{
+func postgresAccountMediaUserParams(link core.AccountMediaUser) postgres.CreateAccountMediaUserIfAbsentParams {
+	return postgres.CreateAccountMediaUserIfAbsentParams{
 		AccountID: link.AccountID, MediaServerID: link.MediaServerID, MediaUserID: link.MediaUserID,
 		Username: link.Username, Source: string(link.Source), CreatedAt: core.NormalizeTime(link.CreatedAt),
 		UpdatedAt: core.NormalizeTime(link.UpdatedAt),
 	}
 }
 
-func postgresAccountMediaUser(
-	accountID, serverID, serverName, mediaUserID, username, source string,
-	createdAt, updatedAt time.Time, suppressed sql.NullTime,
-) core.AccountMediaUser {
-	var suppressedAt *time.Time
-	if suppressed.Valid {
-		value := core.NormalizeTime(suppressed.Time)
-		suppressedAt = &value
-	}
+func postgresAccountMediaUser(row postgres.ListAccountMediaUsersRow) core.AccountMediaUser {
 	return core.AccountMediaUser{
-		AccountID: accountID, MediaServerID: serverID, MediaServerName: serverName,
-		MediaUserID: mediaUserID, Username: username, Source: core.AccountMediaUserSource(source),
-		CreatedAt: core.NormalizeTime(createdAt), UpdatedAt: core.NormalizeTime(updatedAt), SuppressedAt: suppressedAt,
+		AccountID: row.AccountID, MediaServerID: row.MediaServerID, MediaServerName: row.MediaServerName,
+		MediaUserID: row.MediaUserID, Username: row.Username, Source: core.AccountMediaUserSource(row.Source),
+		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
+		SuppressedAt: pointerTime(row.SuppressedAt), SignInAuthorizedAt: pointerTime(row.SignInAuthorizedAt),
+		HolderRemovedAt: pointerTime(row.HolderRemovedAt),
+		MatchTrusted:    row.MatchUsernames && !row.NeverMatchUsername,
 	}
 }
 
@@ -151,7 +118,7 @@ func (s *postgresAccountMediaUsers) ListMediaServerAccountLinks(
 		return nil, core.ErrInvalidArgument
 	}
 	rows, err := s.q.ListMediaServerAccountLinks(ctx, postgres.ListMediaServerAccountLinksParams{
-		MediaServerID: mediaServerID, PageSize: core.MaxMediaServerAccountLinks,
+		MediaServerID: mediaServerID, Matching: true, PageSize: core.MaxMediaServerAccountLinks,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list media server account links: %w", err)

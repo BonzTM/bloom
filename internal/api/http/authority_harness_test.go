@@ -1,0 +1,303 @@
+package http
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/accountmedia"
+	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
+	"github.com/BonzTM/bloom/internal/telemetry"
+	"github.com/BonzTM/bloom/internal/testutil"
+)
+
+const (
+	authorityPassword  = "a long enough passphrase"
+	authorityOwnerRole = "00000000-0000-4000-8000-000000000001"
+	authorityMember    = "00000000-0000-4000-8000-000000000002"
+	authorityServerID  = "33333333-3333-4333-8333-333333333333"
+)
+
+// fakeMediaAuthenticator stands in for a media server's password check.
+type fakeMediaAuthenticator struct {
+	users map[string]core.MediaUser
+	err   error
+	calls int
+	// disabled answers the periodic status check; statusErr makes it fail.
+	disabled     map[string]bool
+	statusErr    error
+	statusChecks int
+}
+
+func (f *fakeMediaAuthenticator) MediaUserStatuses(context.Context, string) (map[string]bool, error) {
+	f.statusChecks++
+	statuses := map[string]bool{"someone-else": false}
+	for _, user := range f.users {
+		statuses[user.ID] = f.disabled[user.ID]
+	}
+	return statuses, f.statusErr
+}
+
+func (f *fakeMediaAuthenticator) AuthenticateUser(_ context.Context, _, username, password string) (core.MediaUser, error) {
+	f.calls++
+	if f.err != nil {
+		return core.MediaUser{}, f.err
+	}
+	user, ok := f.users[username]
+	if !ok || password != authorityPassword {
+		return core.MediaUser{}, &core.CredentialFailure{Reason: core.CredentialBadPassword}
+	}
+	return user, nil
+}
+
+type authorityServers struct {
+	*fakeMediaServerService
+	h *authorityHarness
+}
+
+func (authorityServers) FindUserByName(context.Context, string, string) (core.MediaUser, bool, bool, error) {
+	return core.MediaUser{}, false, true, nil
+}
+
+func (s authorityServers) FindUserByID(_ context.Context, _, id string) (core.MediaUser, bool, bool, error) {
+	if s.h.duringLookup != nil {
+		s.h.duringLookup()
+	}
+	return core.MediaUser{ID: id, Name: "name-" + id}, true, true, nil
+}
+
+// authorityHarness runs the real handlers, rules, and session store on SQLite.
+// Every response is checked against the OpenAPI document.
+type authorityHarness struct {
+	t        *testing.T
+	pool     *sql.DB
+	handler  http.Handler
+	document openAPIDocument
+	audit    *recordingAudit
+	metrics  *countingMetrics
+	media    *fakeMediaAuthenticator
+	logs     *strings.Builder
+	accounts core.AccountStore
+	admin    core.AdminAccountStore
+	clock    *testutil.FakeClock
+	// duringLookup runs while the media server is asked about a user.
+	duringLookup func()
+}
+
+func newAuthorityHarness(t *testing.T) *authorityHarness {
+	t.Helper()
+	pool, err := db.Open(t.Context(), config.DatabaseConfig{
+		Driver: config.DriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "bloom.db"),
+		MaxOpenConns: 2, MaxIdleConns: 2, ConnMaxLifetime: time.Hour, ConnMaxIdleTime: time.Hour,
+	}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("open SQLite: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	if err := db.Migrate(t.Context(), pool, config.DriverSQLite); err != nil {
+		t.Fatalf("migrate SQLite: %v", err)
+	}
+	h := &authorityHarness{
+		t: t, pool: pool, document: loadOpenAPI(t), audit: &recordingAudit{}, metrics: &countingMetrics{},
+		media: &fakeMediaAuthenticator{users: map[string]core.MediaUser{}}, logs: &strings.Builder{},
+		clock: testutil.NewFakeClock(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)),
+	}
+	h.handler = New(config.HTTPConfig{WriteTimeout: 10 * time.Second, MaxBodyBytes: 1 << 16}, h.deps()).Handler()
+	h.addServer(authorityServerID, "Living Room")
+	return h
+}
+
+func (h *authorityHarness) deps() Deps {
+	h.t.Helper()
+	const driver = config.DriverSQLite
+	accounts, identities, err := db.NewAccountStores(h.pool, driver)
+	h.must(err)
+	admin, err := db.NewAdminAccountStore(h.pool, driver)
+	h.must(err)
+	reader, err := db.NewAccountAdminReader(h.pool, driver)
+	h.must(err)
+	authorizer, roles, err := db.NewAuthorizationStores(h.pool, driver)
+	h.must(err)
+	authority, err := db.NewAuthorityStore(h.pool, driver, db.OIDCState{})
+	h.must(err)
+	identity, err := core.NewMediaIdentityProvider(authority, authority, h.media, h.clock)
+	h.must(err)
+	guard, err := core.NewMediaSessionGuard(authority, h.media, h.clock)
+	h.must(err)
+	linkReader, matcher, err := db.NewAccountMediaUserStores(h.pool, driver)
+	h.must(err)
+	servers := newFakeMediaServerService()
+	links, err := accountmedia.NewService(accountmedia.Dependencies{
+		Reader: linkReader, Matcher: matcher, Links: authority, Accounts: accounts,
+		Servers: authorityServers{servers, h}, Clock: h.clock, Logger: slog.New(slog.DiscardHandler), Metrics: noMatchMetrics{},
+	})
+	h.must(err)
+	logger := slog.New(slog.NewJSONHandler(h.logs, nil))
+	store, err := db.NewSessionStore(h.pool, driver, nil, logger, h.clock)
+	h.must(err)
+	ownSessions, err := db.NewAccountSessionStore(h.pool, driver, h.clock)
+	h.must(err)
+	authConfig := newAuthHarnessConfig(nil)
+	h.accounts, h.admin = accounts, admin
+	return Deps{
+		Logger: logger, Metrics: h.metrics, Readiness: telemetry.NewReadiness(true), Pinger: h.pool,
+		Identity: core.NewLocalIdentityProvider(identities), Accounts: accounts, Authorizer: authorizer, Roles: roles,
+		AccountAdmin: reader, MediaServerReader: servers, MediaServerManager: servers, AccountMediaUsers: links,
+		MediaSessions: guard, MediaIdentity: identity, MediaSignIn: authority, RoleManager: authority, AccountRoles: authority,
+		AccountManager: authority, OwnAccounts: authority, OwnSessions: ownSessions, Sessions: newSessionManager(authConfig, store),
+		Audit: h.audit, AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"), Clock: h.clock, Auth: authConfig,
+	}
+}
+
+type noMatchMetrics struct{}
+
+func (noMatchMetrics) IncMediaUserMatch(string) {}
+
+func (h *authorityHarness) must(err error) {
+	h.t.Helper()
+	if err != nil {
+		h.t.Fatalf("build authority harness: %v", err)
+	}
+}
+
+func (h *authorityHarness) addServer(id, name string) {
+	h.t.Helper()
+	_, writer, err := db.NewMediaServerStores(h.pool, config.DriverSQLite)
+	h.must(err)
+	now := h.clock.Now()
+	h.must(writer.CreateMediaServer(h.t.Context(), core.MediaServerRecord{
+		ID: id, Kind: core.MediaServerKindJellyfin, Name: name, BaseURL: "https://media.example.test",
+		CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("sealed"),
+	}))
+}
+
+func (h *authorityHarness) addAccount(username, role string) core.Account {
+	h.t.Helper()
+	account, err := core.NewManagedAccount(username, authorityPassword, h.clock.Now())
+	h.must(err)
+	h.must(h.admin.CreateAccountWithRole(h.t.Context(), account, role))
+	return account
+}
+
+// call sends one request and checks the response against the OpenAPI document.
+func (h *authorityHarness) call(method, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
+	h.t.Helper()
+	var payload string
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		h.must(err)
+		payload = string(encoded)
+	}
+	request := httptest.NewRequestWithContext(h.t.Context(), method, path, strings.NewReader(payload))
+	request.RemoteAddr = "192.0.2.10:1234"
+	request.Header.Set("User-Agent", "Test Browser")
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != nil {
+		request.AddCookie(cookie)
+	}
+	recorder := httptest.NewRecorder()
+	h.handler.ServeHTTP(recorder, request)
+	h.assertDocumented(method, path, recorder)
+	return recorder
+}
+
+func (h *authorityHarness) assertDocumented(method, path string, recorder *httptest.ResponseRecorder) {
+	h.t.Helper()
+	parsed, err := url.Parse(path)
+	h.must(err)
+	pattern := inventoryPattern(parsed.Path)
+	item := h.document.validator.Paths.Find(pattern)
+	if item == nil || item.GetOperation(method) == nil {
+		h.t.Fatalf("%s %s is not documented", method, pattern)
+	}
+	response := item.GetOperation(method).Responses.Status(recorder.Code)
+	if response == nil {
+		h.t.Fatalf("%s %s answered an undocumented %d: %s", method, pattern, recorder.Code, recorder.Body)
+	}
+	media := response.Value.Content.Get("application/json")
+	if media == nil {
+		if recorder.Body.Len() != 0 {
+			h.t.Fatalf("%s %s %d has an undocumented body: %s", method, pattern, recorder.Code, recorder.Body)
+		}
+		return
+	}
+	if recorder.Code >= http.StatusBadRequest {
+		assertJSONMatchesSchema(h.t, h.document, recorder.Body.Bytes(), errorSchema)
+		return
+	}
+	assertJSONMatchesSchema(h.t, h.document, recorder.Body.Bytes(), media.Schema.Ref)
+}
+
+func (h *authorityHarness) want(recorder *httptest.ResponseRecorder, status int, code string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	got := ""
+	if status >= http.StatusBadRequest {
+		got = decodeEnvelope(h.t, recorder).Code
+	}
+	if recorder.Code != status || got != code {
+		h.t.Fatalf("response = %d %q, want %d %q: %s", recorder.Code, got, status, code, recorder.Body)
+	}
+	return recorder
+}
+
+func (h *authorityHarness) login(username string) *http.Cookie {
+	h.t.Helper()
+	recorder := h.call(http.MethodPost, "/api/v1/auth/login", loginRequest{Username: username, Password: authorityPassword}, nil)
+	return sessionCookie(h.t, h.want(recorder, http.StatusOK, ""))
+}
+
+func (h *authorityHarness) mediaLogin(username, password string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.call(http.MethodPost, "/api/v1/auth/media-servers/"+authorityServerID+"/login",
+		loginRequest{Username: username, Password: password}, nil)
+}
+
+func (h *authorityHarness) enableMediaSignIn(owner *http.Cookie, roleID string) {
+	h.t.Helper()
+	h.want(h.call(http.MethodPut, "/api/v1/media-servers/"+authorityServerID+"/sign-in",
+		map[string]any{"enabled": true, "match_usernames": false, "default_role_id": roleID}, owner), http.StatusOK, "")
+}
+
+func decodeBody[T any](t *testing.T, recorder *httptest.ResponseRecorder) T {
+	t.Helper()
+	var value T
+	if err := json.Unmarshal(recorder.Body.Bytes(), &value); err != nil {
+		t.Fatalf("decode %s: %v", recorder.Body, err)
+	}
+	return value
+}
+
+// assertNoSecrets proves that neither stream recorded a credential.
+func (h *authorityHarness) assertNoSecrets(secrets ...string) {
+	h.t.Helper()
+	streams := h.logs.String() + fmt.Sprintf("%+v", h.audit.snapshot())
+	for _, secret := range secrets {
+		if strings.Contains(streams, secret) {
+			h.t.Fatalf("logs or audit events contain %q", secret)
+		}
+	}
+}
+
+func (h *authorityHarness) findAudit(action string) telemetry.AuditEvent {
+	h.t.Helper()
+	for _, event := range h.audit.snapshot() {
+		if event.Action == action && event.Result == telemetry.AuditSuccess {
+			return event
+		}
+	}
+	h.t.Fatalf("no successful %s audit event in %+v", action, h.audit.snapshot())
+	return telemetry.AuditEvent{}
+}

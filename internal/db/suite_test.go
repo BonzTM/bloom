@@ -2097,6 +2097,8 @@ ORDER BY tc.table_name, kcu.column_name`
 func expectedForeignKeys() []string {
 	return []string{
 		"account_identities:account_id:accounts:id:CASCADE",
+		"account_media_match_blocks:account_id:accounts:id:CASCADE",
+		"account_media_match_blocks:media_server_id:media_servers:id:CASCADE",
 		"account_media_users:account_id:accounts:id:CASCADE",
 		"account_media_users:media_server_id:media_servers:id:CASCADE",
 		"account_notification_preferences:account_id:accounts:id:CASCADE",
@@ -2194,7 +2196,7 @@ func testUsernameMigrationRoundTrip(t *testing.T, pool *sql.DB, driver config.Dr
 
 func assertCanonicalUsernameMigration(t *testing.T, pool *sql.DB, driver config.Driver, legacy map[string]string) {
 	t.Helper()
-	assertMigrationVersion(t, pool, 37)
+	assertMigrationVersion(t, pool, 38)
 	assertUsernameMigrationVersions(t, pool, 3)
 	for id, original := range legacy {
 		want, err := core.UsernameKey(original)
@@ -2315,7 +2317,7 @@ func testUsernameMigrationVersionFailure(t *testing.T, pool *sql.DB, driver conf
 	if err := db.Migrate(ctx, pool, driver); err != nil {
 		t.Fatalf("migration after removing version failure: %v", err)
 	}
-	assertMigrationVersion(t, pool, 37)
+	assertMigrationVersion(t, pool, 38)
 	if username, key := rawUsernameIdentity(t, pool, id); username != "élodie" || key != "élodie" {
 		t.Fatalf("committed identity = (%q, %q), want (élodie, élodie)", username, key)
 	}
@@ -2470,12 +2472,20 @@ func testPasswordHashUpdate(t *testing.T, store core.AccountStore, identities co
 	if err := store.CreateAccount(context.Background(), account); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	if err := identities.UpdateAccountPasswordHash(context.Background(), id, "new"); err != nil {
+	if err := identities.UpdateAccountPasswordHash(context.Background(), id, "old", "new"); err != nil {
 		t.Fatalf("UpdateAccountPasswordHash: %v", err)
 	}
 	got, err := store.GetAccount(context.Background(), id)
 	if err != nil || got.PasswordHash == nil || *got.PasswordHash != "new" {
 		t.Fatalf("GetAccount after update = %+v, %v", got, err)
+	}
+	// A slow sign-in verified "old" before someone changed the password. Its hash
+	// upgrade must not bring the old password back.
+	if err = identities.UpdateAccountPasswordHash(context.Background(), id, "old", "old-upgraded"); err != nil {
+		t.Fatalf("late UpdateAccountPasswordHash: %v", err)
+	}
+	if got, err = store.GetAccount(context.Background(), id); err != nil || *got.PasswordHash != "new" {
+		t.Fatalf("a late hash upgrade restored the old password: %+v, %v", got, err)
 	}
 }
 

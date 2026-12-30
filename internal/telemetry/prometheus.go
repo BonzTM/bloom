@@ -758,7 +758,7 @@ func (m *PromMetrics) IncLoginAttempt(provider, outcome string) {
 
 func boundedLoginProvider(value string) string {
 	switch value {
-	case "local", "oidc":
+	case "local", "oidc", "media_server":
 		return value
 	default:
 		return "invalid"

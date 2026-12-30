@@ -1,10 +1,12 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   accountSearchSchema,
   MAX_ACCOUNT_SEARCH_BYTES,
 } from "../features/accounts/api/accounts-schemas.js";
 import { AccountsTable } from "../features/accounts/components/accounts-table.js";
+import { CreateAccountForm } from "../features/accounts/components/create-account-form.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { useAccounts } from "../features/accounts/hooks/accounts-queries.js";
 import {
   useSession,
@@ -23,7 +25,16 @@ export default function AccountsRoute(): ReactNode {
   if (viewerId === undefined) {
     return null;
   }
-  return <AccountsPage key={viewerId} viewerId={viewerId} />;
+  return (
+    <AccountsPage
+      key={viewerId}
+      viewerId={viewerId}
+      canGrant={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.adminRoles,
+      )}
+    />
+  );
 }
 
 function readSearch(value: string | null): string {
@@ -34,7 +45,12 @@ function readSearch(value: string | null): string {
   return parsed.success ? parsed.data : "";
 }
 
-function AccountsPage({ viewerId }: Readonly<{ viewerId: string }>): ReactNode {
+function AccountsPage({
+  viewerId,
+  canGrant,
+}: Readonly<{ viewerId: string; canGrant: boolean }>): ReactNode {
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<string | undefined>(undefined);
   const [params, setParams] = useSearchParams();
   const search = readSearch(params.get("q"));
   const accounts = useAccounts(viewerId, search);
@@ -45,11 +61,35 @@ function AccountsPage({ viewerId }: Readonly<{ viewerId: string }>): ReactNode {
   }
   return (
     <>
-      <h1>Accounts</h1>
+      <div className="page-head">
+        <h1>Accounts</h1>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            setCreating(true);
+          }}
+        >
+          Create account
+        </button>
+      </div>
       <p className="page-intro">
         Who has a Bloom account, which roles they hold, how they sign in, and
         which media-server users they are linked to. Passwords and identity
         provider details are never shown.
+      </p>
+      {creating ? (
+        <CreateAccountForm
+          viewerId={viewerId}
+          canGrant={canGrant}
+          onDone={(username) => {
+            setCreating(false);
+            setCreated(username);
+          }}
+        />
+      ) : null}
+      <p role="status">
+        {created === undefined || creating ? "" : `${created} can sign in now.`}
       </p>
       <SearchForm
         search={search}

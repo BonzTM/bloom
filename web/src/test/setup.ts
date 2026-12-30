@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/jest-globals";
 import { afterAll, afterEach, beforeAll } from "@jest/globals";
 import { cleanup } from "@testing-library/react";
 import {
+  resetMockAuthority,
   resetMockCatalog,
   resetMockImports,
   resetMockInvites,
@@ -23,6 +24,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockSession();
+  resetMockAuthority();
   resetMockMediaServers();
   resetMockInvites();
   resetMockRequests();

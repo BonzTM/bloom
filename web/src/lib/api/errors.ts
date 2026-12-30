@@ -18,6 +18,9 @@ const envelopeSchema = z.object({
   code: z.string().min(1).max(100),
   message: z.string().min(1).max(1000),
   request_id: z.string().max(200).optional(),
+  fields: z
+    .array(z.object({ field: z.string(), message: z.string() }))
+    .optional(),
   // Present only when an upstream probe failed; says which way it failed.
   reason: probeFailureReasonSchema.optional(),
 });
@@ -31,7 +34,11 @@ type ApiErrorOptions = Readonly<{
   requestId?: string;
   retryAfterSeconds?: number;
   reason?: ProbeFailureReason;
+  fields?: readonly FieldFailure[];
 }>;
+
+// One field the server refused, with its own sentence about why.
+export type FieldFailure = Readonly<{ field: string; message: string }>;
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
@@ -40,6 +47,7 @@ export class ApiError extends Error {
   readonly requestId: string | undefined;
   readonly retryAfterSeconds: number | undefined;
   readonly reason: ProbeFailureReason | undefined;
+  readonly fields: readonly FieldFailure[];
 
   constructor(
     kind: ApiErrorKind,
@@ -54,6 +62,7 @@ export class ApiError extends Error {
     this.requestId = options.requestId;
     this.retryAfterSeconds = options.retryAfterSeconds;
     this.reason = options.reason;
+    this.fields = options.fields ?? [];
   }
 }
 
@@ -65,7 +74,8 @@ export const CSRF_REJECTED = "csrf_rejected";
 // not do this (403). Both are terminal for the caller: retrying the same
 // request cannot succeed until the person signs in again or gains the right.
 // A 403 that rejects the request as cross-site says nothing about the
-// account, so it is not a denial.
+// account, and one that names a permission the change itself needs leaves the
+// page usable, so neither is a denial.
 export function accessDenial(error: unknown): AccessDenial | undefined {
   if (!(error instanceof ApiError)) {
     return undefined;
@@ -73,7 +83,11 @@ export function accessDenial(error: unknown): AccessDenial | undefined {
   if (error.status === 401) {
     return "unauthenticated";
   }
-  if (error.status === 403 && error.code !== CSRF_REJECTED) {
+  if (
+    error.status === 403 &&
+    error.code !== CSRF_REJECTED &&
+    error.code !== "permission_not_held"
+  ) {
     return "forbidden";
   }
   return undefined;
@@ -104,6 +118,9 @@ export function mapHttpError(
   options.code = envelope.data.code;
   if (envelope.data.request_id !== undefined) {
     options.requestId = envelope.data.request_id;
+  }
+  if (envelope.data.fields !== undefined) {
+    options.fields = envelope.data.fields;
   }
   if (envelope.data.reason !== undefined) {
     options.reason = envelope.data.reason;

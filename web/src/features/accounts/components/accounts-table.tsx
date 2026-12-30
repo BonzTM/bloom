@@ -92,6 +92,9 @@ function AccountRow({
           {account.is_self ? (
             <span className="badge badge-neutral">You</span>
           ) : null}
+          {account.disabled ? (
+            <span className="badge badge-danger">Disabled</span>
+          ) : null}
         </span>
       </th>
       <td>{rolesLabel(account.roles)}</td>

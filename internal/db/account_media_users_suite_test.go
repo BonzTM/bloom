@@ -37,10 +37,12 @@ func runAccountMediaUserEngineTests(
 	if createErr := mediaWriter.CreateMediaServer(ctx, server); createErr != nil {
 		t.Fatalf("create linked server: %v", createErr)
 	}
-	reader, writer, err := db.NewAccountMediaUserStores(pool, driver)
+	reader, matcher, err := db.NewAccountMediaUserStores(pool, driver)
 	if err != nil {
 		t.Fatalf("NewAccountMediaUserStores: %v", err)
 	}
+	setUsernameMatching(t, pool, server.ID, true)
+	writer := testLinkWriter{AccountMediaUserMatcher: matcher, pool: pool, driver: driver}
 	link := core.AccountMediaUser{
 		AccountID: account.ID, MediaServerID: server.ID, MediaUserID: "media-user-1",
 		Username: "linked-user", Source: core.AccountMediaUserSourceMatch, CreatedAt: now, UpdatedAt: now,
@@ -74,20 +76,24 @@ func (s accountMediaMatchServer) FindUserByID(context.Context, string, string) (
 	return s.user, true, true, nil
 }
 
+type unusedLinkManager struct{ core.AccountMediaLinkManager }
+
 type accountMediaMatchMetrics struct{}
 
 func (accountMediaMatchMetrics) IncMediaUserMatch(string) {}
 
 func testSuppressedLinkIsNotEnsured(
-	t *testing.T, reader core.AccountMediaUserReader, writer core.AccountMediaUserWriter,
+	t *testing.T, reader core.AccountMediaUserReader, writer testLinkWriter,
 	accounts core.AccountStore, account core.Account, server core.MediaServerRecord, now time.Time,
 ) {
 	t.Helper()
 	service, err := accountmedia.NewService(accountmedia.Dependencies{
-		Reader: reader, Writer: writer, Accounts: accounts,
+		Reader: reader, Matcher: writer, Links: unusedLinkManager{}, Accounts: accounts,
 		Servers: accountMediaMatchServer{
-			connection: core.MediaServerConnection{Server: server.MediaServer},
-			user:       core.MediaUser{ID: "media-user-2", Name: account.Username},
+			connection: core.MediaServerConnection{Server: core.MediaServer{
+				ID: server.ID, Name: server.Name, MatchUsernames: true,
+			}},
+			user: core.MediaUser{ID: "media-user-2", Name: account.Username},
 		},
 		Clock:  testutil.NewFakeClock(now.Add(5 * time.Second)),
 		Logger: slog.New(slog.DiscardHandler), Metrics: accountMediaMatchMetrics{},
@@ -102,16 +108,16 @@ func testSuppressedLinkIsNotEnsured(
 }
 
 func testAccountMediaUserCRUD(
-	t *testing.T, reader core.AccountMediaUserReader, writer core.AccountMediaUserWriter,
+	t *testing.T, reader core.AccountMediaUserReader, writer testLinkWriter,
 	link core.AccountMediaUser, otherAccountID string, now time.Time,
 ) {
 	t.Helper()
 	ctx := t.Context()
-	created, err := writer.CreateAccountMediaUserIfAbsent(ctx, link)
+	created, err := writer.CreateMatchedAccountMediaUser(ctx, link)
 	if err != nil || !created {
 		t.Fatalf("CreateAccountMediaUserIfAbsent = %t, %v", created, err)
 	}
-	created, err = writer.CreateAccountMediaUserIfAbsent(ctx, link)
+	created, err = writer.CreateMatchedAccountMediaUser(ctx, link)
 	if err != nil || created {
 		t.Fatalf("duplicate CreateAccountMediaUserIfAbsent = %t, %v", created, err)
 	}
@@ -155,11 +161,11 @@ func testAccountMediaUserCRUD(
 }
 
 func assertSuppressedLinkCannotRematch(
-	t *testing.T, reader core.AccountMediaUserReader, writer core.AccountMediaUserWriter,
+	t *testing.T, reader core.AccountMediaUserReader, writer testLinkWriter,
 	link core.AccountMediaUser, suppressedAt time.Time,
 ) {
 	t.Helper()
-	created, err := writer.CreateAccountMediaUserIfAbsent(t.Context(), link)
+	created, err := writer.CreateMatchedAccountMediaUser(t.Context(), link)
 	if err != nil || created {
 		t.Fatalf("match after suppression = %t, %v", created, err)
 	}
@@ -174,7 +180,7 @@ func assertSuppressedLinkCannotRematch(
 }
 
 func assertConcurrentSuppressionWins(
-	t *testing.T, reader core.AccountMediaUserReader, writer core.AccountMediaUserWriter,
+	t *testing.T, reader core.AccountMediaUserReader, writer testLinkWriter,
 	link core.AccountMediaUser, suppressedAt time.Time,
 ) {
 	t.Helper()
@@ -188,7 +194,7 @@ func assertConcurrentSuppressionWins(
 	}()
 	go func() {
 		<-start
-		created, err := writer.CreateAccountMediaUserIfAbsent(t.Context(), link)
+		created, err := writer.CreateMatchedAccountMediaUser(t.Context(), link)
 		matched <- created
 		matchErr <- err
 	}()
@@ -206,7 +212,7 @@ func assertConcurrentSuppressionWins(
 }
 
 func testMediaServerAccountLinks(
-	t *testing.T, pool *sql.DB, driver config.Driver, writer core.AccountMediaUserWriter,
+	t *testing.T, pool *sql.DB, driver config.Driver, writer testLinkWriter,
 	link core.AccountMediaUser, accountUsername string,
 ) {
 	t.Helper()
@@ -229,4 +235,48 @@ func testMediaServerAccountLinks(
 	if err != nil || len(links) != 0 {
 		t.Fatalf("links after suppression = %+v, %v", links, err)
 	}
+}
+
+// testLinkWriter changes links the way a binary from before the sign-in
+// authorization does: it does not know the authorization columns.
+type testLinkWriter struct {
+	core.AccountMediaUserMatcher
+	pool   *sql.DB
+	driver config.Driver
+}
+
+func (w testLinkWriter) time(value time.Time) any {
+	if w.driver == config.DriverSQLite {
+		return core.NormalizeTime(value).Format("2006-01-02T15:04:05.000000Z")
+	}
+	return core.NormalizeTime(value)
+}
+
+func (w testLinkWriter) SetAccountMediaUser(ctx context.Context, link core.AccountMediaUser) error {
+	_, err := w.pool.ExecContext(ctx, `INSERT INTO account_media_users
+        (account_id, media_server_id, media_user_id, username, source, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (account_id, media_server_id) DO UPDATE SET media_user_id = excluded.media_user_id,
+        username = excluded.username, source = excluded.source, updated_at = excluded.updated_at, suppressed_at = NULL`,
+		link.AccountID, link.MediaServerID, link.MediaUserID, link.Username, string(link.Source),
+		w.time(link.CreatedAt), w.time(link.UpdatedAt))
+	if err != nil {
+		return errors.Join(core.ErrAlreadyExists, err)
+	}
+	return nil
+}
+
+func (w testLinkWriter) SuppressAccountMediaUser(ctx context.Context, accountID, serverID string, at time.Time) error {
+	_, err := w.pool.ExecContext(ctx, `UPDATE account_media_users SET suppressed_at = $1, updated_at = $1
+        WHERE account_id = $2 AND media_server_id = $3 AND suppressed_at IS NULL`, w.time(at), accountID, serverID)
+	return err
+}
+
+func setUsernameMatching(t *testing.T, pool *sql.DB, serverID string, trusted bool) {
+	t.Helper()
+	value := "TRUE"
+	if !trusted {
+		value = "FALSE"
+	}
+	execTestSQL(t, pool, "UPDATE media_servers SET match_usernames = "+value+" WHERE id = $1", serverID)
 }

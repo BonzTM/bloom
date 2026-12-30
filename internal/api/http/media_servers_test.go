@@ -692,7 +692,7 @@ func mediaOperationContracts() []mediaOperationContract {
 		},
 		{
 			method: "delete", path: "/api/v1/media-servers/{id}", success: 204,
-			statuses: []int{204, 401, 403, 404, 422, 500, 405},
+			statuses: []int{204, 401, 403, 404, 409, 422, 500, 405},
 		},
 		{
 			method: "post", path: "/api/v1/media-servers/{id}/probe", schema: probeMediaServerSchema, success: 200,

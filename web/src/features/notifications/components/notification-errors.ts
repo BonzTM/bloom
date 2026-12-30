@@ -22,6 +22,9 @@ export function describeChannelError(error: unknown): string | undefined {
   if (error.status === 403 && error.code === CSRF_REJECTED) {
     return "The request was refused as cross-site. Reload the page and try again.";
   }
+  if (error.code === "permission_not_held") {
+    return "Playback events need the permission to see everyone's statistics.";
+  }
   if (error.code === NOTIFICATION_CHANNEL_FAILURE) {
     return messages[502];
   }

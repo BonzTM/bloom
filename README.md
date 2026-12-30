@@ -136,7 +136,46 @@ its sorted effective permissions. `GET /api/v1/roles` requires `admin.roles`
 and returns roles with their permissions using cursor pagination. The default
 page size is 50 roles and the enforced maximum is 100. A missing session gets
 `401 unauthorized`; a signed-in account without the required permission gets
-`403 forbidden`. Roles are read-only over the API; there are no role-editing endpoints.
+`403 forbidden`.
+
+An account with `admin.roles` can create, change, and delete custom roles on the
+Roles page, or with `POST /api/v1/roles` and `PUT` or `DELETE
+/api/v1/roles/{id}`. `GET /api/v1/auth/permissions` describes every permission.
+A change applies to the next request of everyone who holds the role. These rules
+hold for every change to roles and accounts, and Bloom checks them in the same
+database transaction as the change:
+
+- Nobody can give, change, or remove permissions that they do not hold.
+- At least one enabled account that can sign in can always administer roles. A
+  password, an identity of the configured single sign-on provider, or an authorized
+  link on a server with sign-in turned on counts. Turning a server's sign-in off,
+  removing a link, and deleting a server follow this rule too. Bloom cannot refuse a
+  configuration change: when nobody is left at startup, for example after single
+  sign-on is turned off, it logs a warning. Run `create-admin` to recover.
+- Built-in roles cannot change. A role that the OIDC configuration or a media
+  server's sign-in settings use cannot be deleted, and a role that single sign-on
+  assigned cannot be renamed.
+
+An account with `users.manage` can create accounts with a Bloom password, disable
+and enable them, and delete them on the Accounts page, or with `POST
+/api/v1/accounts` and `PATCH` or `DELETE /api/v1/accounts/{id}`. Disabling ends
+every session at once, and enabling does not bring old sessions back. An account
+that has requests, invites, or imports cannot be deleted; disable it instead.
+Assigning roles to accounts needs `admin.roles` and uses `PUT` and `DELETE
+/api/v1/accounts/{id}/roles/{role_id}`. A role that single sign-on claims assign
+stays until the claims change. While single sign-on is off, an operator can remove
+it.
+
+Everyone can open My account from the avatar menu. It shows the account and its
+media users, changes the Bloom password, and lists the browsers that are signed
+in. A password change needs the current password and ends every other session. A
+person can link a media user by entering its media-server password together with
+their Bloom password, or within ten minutes of signing in when the account has no
+Bloom password. They can remove a link unless it is their only way to sign in, and
+a password change offers to remove links. The routes are
+`GET /api/v1/me/account`, `PUT /api/v1/me/password`, `GET` and `DELETE
+/api/v1/me/sessions`, `DELETE /api/v1/me/sessions/{id}`, and `PUT` and `DELETE
+/api/v1/me/media-users/{media_server_id}`.
 
 Browser sessions and logout revocations are stored in the configured database,
 so they persist across process and container restarts. Persist the database and
@@ -164,6 +203,57 @@ Failed browser callbacks redirect to the configured public URL at
 `provider_unavailable`, `disabled`, and `internal_error`. Provider error text is
 never copied into the redirect. Callers whose `Accept` header does not include
 `text/html` receive the documented JSON error envelope instead.
+
+### Signing in with a media server
+
+People can sign in to Bloom with their Jellyfin username and password. It is off
+until an operator with `admin.settings` opens Settings, Media servers, chooses
+"Sign-in" on a server, turns it on, and picks the role for new accounts. The API
+is `GET` and `PUT /api/v1/media-servers/{id}/sign-in`.
+
+WARNING: Anyone who can reset a linked media user's password on the media server
+can sign in as the Bloom account that is linked to it. Link administrators' Bloom
+accounts only to media users that they control.
+
+WARNING: Failed attempts through Bloom count toward Jellyfin's own lockout. Jellyfin
+does not lock users by default. When a Jellyfin user policy turns lockout on with
+the standard limit, Jellyfin disables a normal user after 3 failed attempts and an
+administrator after 5. Bloom allows 5 attempts at once for one address and
+username (`BLOOM_LOGIN_RATE_BURST`), and then one more each minute. Someone who
+knows a username can therefore lock that user in Jellyfin before Bloom stops them.
+Set `BLOOM_LOGIN_RATE_BURST` below the Jellyfin limit to make this slower. Several
+addresses still share the limit for one username, but waiting restores attempts.
+
+- A first sign-in creates a Bloom account with the chosen role and links the
+  media user to it. Without a role, only people whose account is already linked
+  can sign in.
+- A username that an existing Bloom account uses is refused. Bloom never signs the
+  media user in to that account. The person can sign in to Bloom and link the
+  media user from My account. When the username belongs to an account that a
+  sign-in on another server created, the newcomer gets an account of their own
+  with a suffix, because two servers may have different people with one name.
+- A name that Bloom has to change in more than letter case also gets a suffix.
+- An administrator of the media server gets no extra permissions in Bloom.
+- A disabled media user cannot sign in. For sessions that began with a media-server
+  sign-in, Bloom asks the server at most every 5 minutes, when the person uses
+  Bloom, and ends the session once the server reports the user as disabled or
+  deleted. A server that does not answer never signs anyone out; Bloom asks again
+  after one minute. Removing or replacing the link ends the session at once.
+- An operator cannot choose a default role that holds permissions they lack.
+- Bloom sends the password to the media server once. It never stores or logs the
+  password, and it releases the access token that Jellyfin issues at once.
+- The `BLOOM_LOGIN_RATE_*` limits apply. When the media server does not answer,
+  the page says so instead of reporting a wrong password.
+
+The same settings hold "Link accounts to users with the same username". It trusts
+that equal names are the same person: a Bloom account then sees the statistics and
+playback notifications of the media user with its name. It is on for servers that
+were registered before this setting existed and off for new ones. Turning it on
+needs `stats.read.all`. Turning it off hides that data at once and keeps the links,
+so that turning it on again restores them. It never lets anyone sign in, and it
+never applies to an account that a media-server sign-in created, or that an operator
+without `stats.read.all` created. After a link was removed or a proven password
+replaced it, that account is not matched on that server again.
 
 ### Running against PostgreSQL
 
@@ -449,8 +539,10 @@ same transaction. Each worker scan also deletes a bounded batch of unlinked
 uploads older than `BLOOM_IMPORT_TRANSFER_TIMEOUT`. Bloom does not create an
 import data directory or stage uploads on the pod filesystem.
 
-`GET /api/v1/exports/watches` streams one `application/zip` download directly
-from bounded database pages. The optional `media_server_id` filter remains;
+`GET /api/v1/exports/watches` requires both `admin.settings` and
+`stats.read.all`, because it holds everyone's history. It streams one
+`application/zip` download directly from bounded database pages. The optional
+`media_server_id` filter remains;
 there are no `cursor` or `limit` parameters. The archive contains
 `manifest.json`, every watch in newest-first `(started_at, id)` order as
 `watches.jsonl`, import-job provenance as `imports.jsonl`, and record counts and
@@ -568,16 +660,23 @@ disabled, it is rounded down to the second.
 so a dashboard can trail a newly recorded watch by at most the configured TTL.
 
 Bloom links an account to at most one media user on each server. A link is
-created from a signed-in invite acceptance, an exact username match during an
-own-data request, or an administrator assignment. Anonymous invite acceptance
+created from a signed-in invite acceptance, a first media-server sign-in, an
+exact username match during an own-data request, or an administrator assignment.
+A media user may sign in as the account only
+after someone proved its password or an administrator linked it in this version or
+later. Links from before, links from invites, and username matches serve
+statistics only, and the account's page says so and lets an administrator allow
+sign-in. Anonymous invite acceptance
 does not create an account link. An invite acceptance carrying an invalid,
 expired, deleted-account, or disabled-account session is rejected with `401`;
 clear the cookie or sign in again before accepting. A media user can belong to
-at most one Bloom account on a server.
+at most one Bloom account on a server. Linking a media user to an account needs
+`stats.read.all`, also for the administrator's own account, because the link shows
+that person's statistics.
 
 An account with `stats.read.own` can list its links with
 `GET /api/v1/me/media-users` and read its per-user dashboard with
-`GET /api/v1/stats/me`. Both routes try an exact username match on each
+`GET /api/v1/stats/me`. Where a server allows it, both routes try an exact username match on each
 unlinked server before responding. The statistics route accepts the same
 `days`, `tz`, `media_server_id`, and server-scoped `library_id` parameters as
 the administrator reports. Without `media_server_id`, it uses the account's
@@ -954,7 +1053,8 @@ Each channel subscribes to one or more events: `created`, `approved`,
 `declined`, `dispatched`, `available`, `failed`, or
 `playback.session_started`. Playback session events are emitted once when a
 new collected watch is committed. Their payload includes the media user, item,
-client, and device. Imported watches do not emit them. Credentials and full
+client, and device, so subscribing a channel to it, or changing such a channel,
+also needs `stats.read.all`. Imported watches do not emit them. Credentials and full
 webhook URLs are encrypted under `BLOOM_SECRET_KEY`. Read routes return only
 credential-presence flags. Creating a channel requires its kind-specific
 credentials: a webhook URL and shared secret, a Discord webhook URL, or an SMTP

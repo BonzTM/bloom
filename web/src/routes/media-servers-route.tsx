@@ -65,8 +65,8 @@ function MediaServersPage({
           <SignInNotConfirmed onRetry={servers.refetch} />
         ) : (
           <MediaServersTable
-            query={servers}
             accountId={accountId}
+            query={servers}
             removing={remove.isPending ? remove.variables : undefined}
             removeError={remove.error}
             onRemove={(id) => {

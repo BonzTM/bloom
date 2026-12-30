@@ -12,7 +12,7 @@ import (
 // NewAccountMediaUserStores returns account-to-media-user persistence for one engine.
 func NewAccountMediaUserStores(
 	pool *sql.DB, driver config.Driver,
-) (core.AccountMediaUserReader, core.AccountMediaUserWriter, error) {
+) (core.AccountMediaUserReader, core.AccountMediaUserMatcher, error) {
 	if pool == nil {
 		return nil, nil, fmt.Errorf("account media user stores: %w", core.ErrInvalidArgument)
 	}

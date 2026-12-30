@@ -52,7 +52,7 @@ func (f *fakeAccountMediaUsers) List(_ context.Context, _ string, includeSuppres
 }
 
 func (f *fakeAccountMediaUsers) Set(
-	_ context.Context, accountID, serverID, mediaUserID string,
+	_ context.Context, _, accountID, serverID, mediaUserID string,
 ) (core.AccountMediaUser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -69,7 +69,7 @@ func (f *fakeAccountMediaUsers) Set(
 	return link, nil
 }
 
-func (f *fakeAccountMediaUsers) Delete(context.Context, string, string) error {
+func (f *fakeAccountMediaUsers) Delete(context.Context, string, string, string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {

@@ -43,6 +43,9 @@ func (s *postgresOIDCStore) SignInOIDC(ctx context.Context, signIn core.OIDCSign
 func (s *postgresOIDCStore) signInTx(
 	ctx context.Context, tx *sql.Tx, q *postgres.Queries, signIn core.OIDCSignIn, collision int,
 ) (core.OIDCSignInResult, error) {
+	if err := lockPostgresAuthority(ctx, tx); err != nil {
+		return core.OIDCSignInResult{}, err
+	}
 	if err := lockPostgresIdentity(ctx, tx, signIn.Issuer, signIn.Subject); err != nil {
 		return core.OIDCSignInResult{}, err
 	}
@@ -79,7 +82,7 @@ func (s *postgresOIDCStore) existingIdentity(
 ) (core.OIDCSignInResult, error) {
 	account, err := postgresAccountFromRow(
 		row.AccountID, row.Username, row.PasswordHash, row.Disabled,
-		row.AccountCreatedAt, nil, "select OIDC account",
+		row.AccountCreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, nil, "select OIDC account",
 	)
 	if err != nil {
 		return core.OIDCSignInResult{}, err
@@ -91,11 +94,24 @@ func (s *postgresOIDCStore) existingIdentity(
 	if err != nil {
 		return core.OIDCSignInResult{}, err
 	}
-	roles := signIn.MappedRoles
-	added, removed, err := syncPostgresRoles(ctx, q, account.ID, oldRoles, roles)
+	authority := postgresAuthorityQueries{q: q}
+	administrators, err := authority.countRoleAdministrators(ctx, signIn.Issuer)
+	if err != nil {
+		return core.OIDCSignInResult{}, fmt.Errorf("count role administrators: %w", err)
+	}
+	added, removed, err := syncPostgresRoles(ctx, q, account.ID, oldRoles, signIn.MappedRoles)
 	if err != nil {
 		return core.OIDCSignInResult{}, err
 	}
+	restored, err := lastAdministratorRoles(ctx, authority, signIn.Issuer, administrators, removed)
+	if err != nil {
+		return core.OIDCSignInResult{}, err
+	}
+	if _, err := assignPostgresRoles(ctx, q, account.ID, restored); err != nil {
+		return core.OIDCSignInResult{}, err
+	}
+	removed = withoutRoles(removed, restored)
+	roles := slices.Concat(signIn.MappedRoles, restored)
 	if err := updatePostgresIdentity(ctx, q, signIn, roles); err != nil {
 		return core.OIDCSignInResult{}, err
 	}

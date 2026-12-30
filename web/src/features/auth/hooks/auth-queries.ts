@@ -48,8 +48,15 @@ export function useSession() {
 }
 
 type LoginCallbacks = Readonly<{
+  // Signs in with this media server's account instead of a Bloom password.
+  mediaServerId?: string;
   onError?: (error: Error) => void;
   onSettled?: () => void;
+}>;
+
+type PendingLogin = Readonly<{
+  input: LoginInput;
+  mediaServerId: string | undefined;
 }>;
 
 // Sign in. The credentials never become mutation variables: they sit in a ref
@@ -58,16 +65,18 @@ type LoginCallbacks = Readonly<{
 export function useLogin() {
   const api = useAuthApi();
   const queryClient = useQueryClient();
-  const pending = useRef<LoginInput | null>(null);
+  const pending = useRef<PendingLogin | null>(null);
   const inFlight = useRef(false);
   const mutation = useMutation({
     mutationFn: () => {
-      const input = pending.current;
+      const attempt = pending.current;
       pending.current = null;
-      if (input === null) {
+      if (attempt === null) {
         throw new Error("login called without credentials");
       }
-      return api.login(input);
+      return attempt.mediaServerId === undefined
+        ? api.login(attempt.input)
+        : api.loginWithMediaServer(attempt.mediaServerId, attempt.input);
     },
     onMutate: () => cancelSessionCheck(queryClient),
     // Cancel again right before writing: a focus-triggered check may have
@@ -87,7 +96,7 @@ export function useLogin() {
         return;
       }
       inFlight.current = true;
-      pending.current = input;
+      pending.current = { input, mediaServerId: callbacks.mediaServerId };
       mutate(undefined, {
         onError: (error) => {
           callbacks.onError?.(error);

@@ -68,6 +68,9 @@ const LazyMediaUserRoute = lazy(() => import("../routes/media-user-route.js"));
 const LazyPasswordResetRoute = lazy(
   () => import("../routes/password-reset-route.js"),
 );
+const LazyOwnAccountRoute = lazy(
+  () => import("../routes/own-account-route.js"),
+);
 const LazyAccountsRoute = lazy(() => import("../routes/accounts-route.js"));
 const LazyAccountRoute = lazy(() => import("../routes/account-route.js"));
 const LazyLibraryRoute = lazy(() => import("../routes/library-route.js"));
@@ -134,6 +137,16 @@ const routes: RouteObject[] = [
           <LazyPage loading="Loading your invite…">
             <LazyInviteAcceptRoute />
           </LazyPage>
+        ),
+      },
+      {
+        path: "account",
+        element: (
+          <RequirePermission>
+            <LazyPage loading="Loading your account…">
+              <LazyOwnAccountRoute />
+            </LazyPage>
+          </RequirePermission>
         ),
       },
       {

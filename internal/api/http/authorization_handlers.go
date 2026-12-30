@@ -19,8 +19,9 @@ const (
 )
 
 type permissionResponse struct {
-	ID     core.Permission `json:"id"`
-	Module string          `json:"module"`
+	ID          core.Permission `json:"id"`
+	Module      string          `json:"module"`
+	Description string          `json:"description"`
 }
 
 type permissionsResponse struct {
@@ -51,7 +52,7 @@ func (s *Server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	catalog := core.PermissionCatalog()
 	permissions := make([]permissionResponse, 0, len(catalog))
 	for _, definition := range catalog {
-		permissions = append(permissions, permissionResponse{ID: definition.ID, Module: definition.Module})
+		permissions = append(permissions, permissionResponse{ID: definition.ID, Module: definition.Module, Description: definition.Description})
 	}
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	writeJSON(w, r, s.logger, http.StatusOK, permissionsResponse{Permissions: permissions})
@@ -73,14 +74,18 @@ func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
 	roles, nextCursor := rolePage(roles, pageSize)
 	response := make([]roleResponse, 0, len(roles))
 	for _, role := range roles {
-		permissions := slices.Clone(role.Permissions)
-		slices.Sort(permissions)
-		response = append(response, roleResponse{
-			ID: role.ID, Name: role.Name, Description: role.Description,
-			BuiltIn: role.BuiltIn, CreatedAt: role.CreatedAt, Permissions: permissions,
-		})
+		response = append(response, roleDTO(role))
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, rolesResponse{Items: response, NextCursor: nextCursor})
+}
+
+func roleDTO(role core.Role) roleResponse {
+	permissions := append([]core.Permission{}, role.Permissions...)
+	slices.Sort(permissions)
+	return roleResponse{
+		ID: role.ID, Name: role.Name, Description: role.Description,
+		BuiltIn: role.BuiltIn, CreatedAt: role.CreatedAt, Permissions: permissions,
+	}
 }
 
 func rolePageParams(r *http.Request) (string, int, []httputil.FieldError) {

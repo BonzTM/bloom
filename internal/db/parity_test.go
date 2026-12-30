@@ -112,13 +112,13 @@ func assertSQLiteSchema(t *testing.T, pool *sql.DB) {
 // expectedAccountColumns is the column set ADR 0004 item 2 requires both
 // engines to expose for the accounts table.
 var (
-	expectedAccountColumns                   = []string{"created_at", "disabled", "id", "password_hash", "username", "username_key"}
-	expectedSessionColumns                   = []string{"data", "expiry", "token"}
+	expectedAccountColumns                   = []string{"created_at", "created_by_media_sign_in", "disabled", "id", "never_match_username", "password_hash", "session_generation", "username", "username_key"}
+	expectedSessionColumns                   = []string{"account_id", "data", "expiry", "media_server_id", "media_user_id", "token"}
 	expectedRoleColumns                      = []string{"built_in", "created_at", "description", "id", "name"}
 	expectedRolePermissionColumns            = []string{"permission", "role_id"}
 	expectedAccountRoleColumns               = []string{"account_id", "role_id", "source"}
-	expectedMediaServerColumns               = []string{"allow_insecure", "base_url", "created_at", "credential_ciphertext", "id", "kind", "name", "name_key", "public_url", "updated_at"}
-	expectedAccountMediaUserColumns          = []string{"account_id", "created_at", "media_server_id", "media_user_id", "source", "suppressed_at", "updated_at", "username"}
+	expectedMediaServerColumns               = []string{"allow_insecure", "base_url", "created_at", "credential_ciphertext", "id", "kind", "match_usernames", "name", "name_key", "public_url", "sign_in_default_role_id", "sign_in_enabled", "updated_at"}
+	expectedAccountMediaUserColumns          = []string{"account_id", "created_at", "holder_removed_at", "media_server_id", "media_user_id", "sign_in_authorized_at", "source", "suppressed_at", "updated_at", "username"}
 	expectedIdentityColumns                  = []string{"account_id", "created_at", "issuer", "last_login_at", "mapped_roles", "provider", "subject", "username_claim"}
 	expectedInviteColumns                    = []string{"account_duration_days", "allow_downloads", "allow_live_tv", "code_hash", "created_at", "created_by_account_id", "expires_at", "id", "label", "max_active_sessions", "max_uses", "media_server_id", "remote_bitrate_limit", "revoked_at", "updated_at", "use_count"}
 	expectedInviteLibraryColumns             = []string{"invite_id", "library_id"}

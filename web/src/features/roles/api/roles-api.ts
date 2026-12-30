@@ -6,9 +6,15 @@ import {
   type RequestQuotaInput,
 } from "./quota-schemas.js";
 import {
+  permissionCatalogSchema,
   roleIdSchema,
+  roleInputSchema,
+  roleSchema,
   rolesCursorSchema,
   rolesPageSchema,
+  type PermissionEntry,
+  type Role,
+  type RoleInput,
   type RolesPage,
 } from "./roles-schemas.js";
 
@@ -27,27 +33,73 @@ export class RolesApi {
     });
   }
 
-  // The role's request quota; a 404 means none is set.
-  quota(roleId: string, signal: AbortSignal): Promise<RequestQuota> {
-    return this.#client.requestJson(quotaPath(roleId), requestQuotaSchema, {
+  async permissionCatalog(
+    signal: AbortSignal,
+  ): Promise<readonly PermissionEntry[]> {
+    const catalog = await this.#client.requestJson(
+      "api/v1/auth/permissions",
+      permissionCatalogSchema,
+      { signal },
+    );
+    return catalog.permissions;
+  }
+
+  create(input: RoleInput): Promise<Role> {
+    return this.#client.requestJson("api/v1/roles", roleSchema, {
+      method: "POST",
+      body: roleInputSchema.parse(input),
+    });
+  }
+
+  update(roleId: string, input: RoleInput): Promise<Role> {
+    return this.#client.requestJson(rolePath(roleId), roleSchema, {
+      method: "PUT",
+      body: roleInputSchema.parse(input),
+    });
+  }
+
+  remove(roleId: string): Promise<void> {
+    return this.#client.requestEmpty(rolePath(roleId), { method: "DELETE" });
+  }
+
+  // The request quota of a role or an account; a 404 means none is set.
+  quota(
+    scope: QuotaScope,
+    id: string,
+    signal: AbortSignal,
+  ): Promise<RequestQuota> {
+    return this.#client.requestJson(quotaPath(scope, id), requestQuotaSchema, {
       signal,
     });
   }
 
-  setQuota(roleId: string, input: RequestQuotaInput): Promise<RequestQuota> {
-    return this.#client.requestJson(quotaPath(roleId), requestQuotaSchema, {
+  setQuota(
+    scope: QuotaScope,
+    id: string,
+    input: RequestQuotaInput,
+  ): Promise<RequestQuota> {
+    return this.#client.requestJson(quotaPath(scope, id), requestQuotaSchema, {
       method: "PUT",
       body: requestQuotaInputSchema.parse(input),
     });
   }
 
-  removeQuota(roleId: string): Promise<void> {
-    return this.#client.requestEmpty(quotaPath(roleId), { method: "DELETE" });
+  removeQuota(scope: QuotaScope, id: string): Promise<void> {
+    return this.#client.requestEmpty(quotaPath(scope, id), {
+      method: "DELETE",
+    });
   }
 }
 
-function quotaPath(roleId: string): string {
-  return `api/v1/roles/${encodeURIComponent(roleIdSchema.parse(roleId))}/request-quota`;
+function rolePath(roleId: string): string {
+  return `api/v1/roles/${encodeURIComponent(roleIdSchema.parse(roleId))}`;
+}
+
+// Roles and accounts carry the same kind of quota.
+export type QuotaScope = "roles" | "accounts";
+
+function quotaPath(scope: QuotaScope, id: string): string {
+  return `api/v1/${scope}/${encodeURIComponent(roleIdSchema.parse(id))}/request-quota`;
 }
 
 function rolesPath(cursor: string | undefined): string {
