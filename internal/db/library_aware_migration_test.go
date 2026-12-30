@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	beforeLibraryAware = 35
+	beforeLibraryAware = 33
 	backfillServer     = "8a000000-0000-4000-8000-0000000000aa"
 )
 
