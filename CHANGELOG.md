@@ -11,6 +11,11 @@ contracts) gets an entry here.
 
 ### Security
 
+- The image builds with Go 1.27.5 and `golang.org/x/net` 0.65.0, which
+  close reachable flaws in the HTTP server and client (GO-2026-6859,
+  GO-2026-7051, GO-2026-7052). The web app uses `react-router-dom` 7.18.8,
+  and the frontend build tooling resolves patched releases, including Vite
+  8.3.7.
 - The image builds with Go 1.27.3, which distrusts compromised
   intermediate certificates in `crypto/x509` (GO-2026-6809). Email
   delivery over TLS verifies certificates through that package.
