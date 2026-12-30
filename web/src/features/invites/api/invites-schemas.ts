@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { limitsSchema } from "../../people/api/people-schemas.js";
 
 // Wire contract for `/api/v1/invites` and the public `/api/v1/invite/{code}`
 // routes, mirroring `Invite`, `CreateInviteRequest`, `CreateInviteResponse`,
@@ -42,6 +43,20 @@ export const libraryIdsSchema = z
   .max(MAX_LIBRARY_IDS)
   .refine((ids) => new Set(ids).size === ids.length);
 
+const MAX_ACCOUNT_DAYS = 3650;
+
+// What a new user gets beside libraries. A limit left out keeps the media
+// server's default.
+const grantsShape = {
+  account_duration_days: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_ACCOUNT_DAYS)
+    .optional(),
+  ...limitsSchema.partial().shape,
+} as const;
+
 export const inviteSchema = z.object({
   id: z.uuid(),
   media_server_id: z.uuid(),
@@ -55,6 +70,7 @@ export const inviteSchema = z.object({
   library_ids: libraryIdsSchema,
   status: inviteStatusSchema,
   created_at: z.iso.datetime({ offset: true }),
+  ...grantsShape,
 });
 
 export type Invite = z.output<typeof inviteSchema>;
@@ -103,6 +119,7 @@ export const createInviteRequestSchema = z.strictObject({
   expires_at: z.iso.datetime({ offset: true }).optional(),
   max_uses: z.number().int().min(1).max(MAX_USES).optional(),
   library_ids: libraryIdsSchema.optional(),
+  ...grantsShape,
 });
 
 export type CreateInviteRequest = z.output<typeof createInviteRequestSchema>;
@@ -155,6 +172,7 @@ export const inviteIdSchema = z.uuid();
 export const inviteLimits = {
   maxLabelBytes: MAX_LABEL_BYTES,
   maxUses: MAX_USES,
+  maxAccountDays: MAX_ACCOUNT_DAYS,
   maxUsernameBytes: MAX_USERNAME_BYTES,
   minPasswordCharacters: MIN_PASSWORD_CHARACTERS,
   maxPasswordCharacters: MAX_PASSWORD_CHARACTERS,

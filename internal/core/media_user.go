@@ -138,8 +138,12 @@ type ManagedMediaUsers struct {
 }
 
 // CompactMediaID returns the lowercase, hyphen-free form of a media-server
-// GUID, so identifiers from different upstream responses compare equal.
+// GUID, so identifiers from different upstream responses compare equal. Any
+// other identifier is returned as it is.
 func CompactMediaID(id string) string {
+	if !ValidMediaItemID(id) {
+		return id
+	}
 	return strings.ToLower(strings.ReplaceAll(id, "-", ""))
 }
 

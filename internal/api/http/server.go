@@ -64,6 +64,7 @@ type inviteReader interface {
 	Get(ctx context.Context, id string) (core.Invite, error)
 	Preview(ctx context.Context, code string) (inviteapp.Preview, error)
 	ListServers(ctx context.Context, afterNameKey string, pageSize int) ([]core.InviteServer, error)
+	ListLibraries(ctx context.Context, serverID string) ([]core.Library, error)
 	ListProvisioningFailures(ctx context.Context, after *core.InviteProvisioningFailureCursor, pageSize int) ([]core.InviteProvisioningFailure, error)
 }
 
@@ -674,6 +675,7 @@ func csrfAuditResource(path string) string {
 		"/api/v1/me/notification-preferences":
 		return auditResourceNotifications
 	case "/api/v1/invites", "/api/v1/invites/{id}", "/api/v1/invites/servers",
+		"/api/v1/invites/servers/{media_server_id}/libraries",
 		"/api/v1/invites/provisioning-failures", "/api/v1/invites/provisioning-failures/{id}":
 		return auditResourceInvites
 	case "/api/v1/invite/{code}", "/api/v1/invite/{code}/accept":

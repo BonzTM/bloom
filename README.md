@@ -616,6 +616,15 @@ cannot recover it later.
 administrative media-server list, but returns only each server's `id` and
 `name`. It requires `users.invite`, not `admin.settings`, and never returns a
 base URL, credential, or capability detail.
+`GET /api/v1/invites/servers/{media_server_id}/libraries` lists that server's
+library choices under the same permission, with identifiers and names only.
+
+An invite can also set what the new user may do: `allow_downloads`,
+`allow_live_tv`, `max_active_sessions`, and `remote_bitrate_limit`, with the
+meaning they have under People. A value left out keeps the media server's
+default. `account_duration_days`, 1 through 3650, disables the new user that
+many days after signup; Bloom stores the end date in the same transaction as
+the signup. Duplicate in the web UI starts a new invite from any existing one.
 
 Use `GET /api/v1/invites` to review status and use counts. Use
 `DELETE /api/v1/invites/{id}` to revoke an invite. Revocation retains the invite
@@ -629,8 +638,8 @@ characters, must not exceed 4096 UTF-8 bytes, and must not appear in Bloom's
 offline common-password denylist. Bloom sends the password to Jellyfin for user
 creation. It never stores, logs, or audits the password.
 
-Bloom applies the invite's library access immediately after creating the
-Jellyfin user. If that update fails, Bloom deletes the user only when the create
+Bloom applies the invite's library access and limits in one policy update
+immediately after creating the Jellyfin user. If that update fails, Bloom deletes the user only when the create
 response confirmed that this request created it, then returns an upstream
 failure. A malformed, non-canonical, used, expired, exhausted, revoked, or
 unknown code performs the same fixed database work and returns the same public
@@ -1094,6 +1103,8 @@ Apply it before running the reconciliation worker.
 Migration `00036_media_user_expiries` adds the dates media users' access ends,
 with retry and lease state, on both engines. Deleting a media server cascades
 to them. Its down migration removes the table, so those dates are lost.
+Migration `00037_invite_access_and_password_resets` adds nullable limit and
+duration columns to invites and the table of one-time password reset links.
 
 Migration `00011_playback_collection` adds watches, active-time segments, and
 bounded position samples on both engines. Apply it before enabling this binary.

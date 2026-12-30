@@ -58,6 +58,6 @@ it("reaches the region and then the row controls in order by keyboard", async ()
   await user.tab();
 
   expect(
-    within(wrapper).getByRole("button", { name: "Revoke Family" }),
+    within(wrapper).getByRole("button", { name: "Duplicate Family" }),
   ).toHaveFocus();
 });

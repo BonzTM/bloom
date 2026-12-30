@@ -4025,3 +4025,45 @@ form.library-search[role="search"]:not(.global-search) {
   display: grid;
   gap: var(--space-1);
 }
+
+/* ---------- invites ---------- */
+
+.page-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.invite-form {
+  gap: var(--space-4) var(--space-5);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  max-width: 48rem;
+}
+
+.invite-form > * {
+  align-content: start;
+  min-width: 0;
+}
+
+.invite-form-wide {
+  grid-column: 1 / -1;
+}
+
+.qr-code {
+  border-radius: var(--radius-md);
+  display: block;
+  height: 11rem;
+  margin-block: var(--space-4);
+  width: 11rem;
+}
+
+.invites-table td {
+  white-space: nowrap;
+}
+
+.invites-table button {
+  font-size: 0.875rem;
+  padding: 0.35rem 0.75rem;
+}

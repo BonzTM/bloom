@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { QrCode } from "./qr-code.js";
 import type { CreatedInvite } from "../api/invites-schemas.js";
 
 type InviteLinkProps = Readonly<{
@@ -43,6 +44,10 @@ export function InviteLink({
       <p>
         <code>{link}</code>
       </p>
+      <QrCode
+        text={link}
+        label={`QR code for the ${created.invite.label} invite`}
+      />
       <div className="invite-link-actions">
         <button
           type="button"

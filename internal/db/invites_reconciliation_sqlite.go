@@ -37,6 +37,10 @@ func (s *sqliteInvites) ClaimInviteProvisioningFailure(
 		if err != nil {
 			return err
 		}
+		failure.Limits, err = s.inviteLimits(ctx, q, failure.InviteID)
+		if err != nil {
+			return err
+		}
 		failure.LibraryIDs, err = q.ListInviteLibraries(ctx, failure.InviteID)
 		return err
 	})
@@ -81,7 +85,8 @@ func (s *sqliteInvites) completeSQLitePolicy(
 		return mapNotFound("lock invite for provisioning completion", err)
 	}
 	invite, err := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	if err != nil {
 		return err
 	}
@@ -92,6 +97,7 @@ func (s *sqliteInvites) completeSQLitePolicy(
 		func(ctx context.Context, value core.InviteRedemption) (bool, error) {
 			return insertSQLiteInviteLink(ctx, q, value)
 		},
+		func(expiry core.MediaUserExpiry) error { return setSQLiteMediaUserExpiry(ctx, q, expiry) },
 		func(ctx context.Context) error {
 			rows, incErr := q.IncrementInviteUse(ctx, sqlite.IncrementInviteUseParams{ID: invite.ID, UpdatedAt: formatSQLiteTime(at)})
 			return provisioningRows("increment reconciled invite use", rows, incErr)
@@ -233,4 +239,14 @@ func sqliteFailure(
 		NextAttemptAt: nextAt, LeaseToken: token, LeaseExpiresAt: leaseAt, LastError: lastError,
 		Terminal: terminal != 0, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	}, nil
+}
+
+// inviteLimits reads the limits a recovered signup must get.
+func (*sqliteInvites) inviteLimits(ctx context.Context, q *sqlite.Queries, inviteID string) (core.MediaUserLimits, error) {
+	row, err := q.GetInvite(ctx, inviteID)
+	if err != nil {
+		return core.MediaUserLimits{}, mapNotFound("read invite limits", err)
+	}
+	access := sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays}
+	return access.limits(), nil
 }

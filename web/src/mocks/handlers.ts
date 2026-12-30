@@ -1,4 +1,4 @@
-import { createPeopleHandlers } from "./people-handlers.js";
+import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
 import {
   http,
   HttpResponse,
@@ -651,7 +651,12 @@ export const mockInvites: readonly Invite[] = [
     media_server_id: "3d7f1a2b-0000-4000-8000-000000000002",
     label: "Old link",
     use_count: 2,
-    library_ids: [],
+    library_ids: ["f137a2dd21bbc1b99aa5c0f6bf02a805"],
+    account_duration_days: 30,
+    allow_downloads: false,
+    allow_live_tv: true,
+    max_active_sessions: 2,
+    remote_bitrate_limit: 0,
     status: "revoked",
     created_at: "2026-09-01T09:00:00Z",
   },
@@ -696,6 +701,25 @@ function nextInviteCode(): string {
   return `ABCDEFGHIJKLMNOPQRSTUVWXA${String.fromCharCode(65 + createdInvites)}`;
 }
 
+function pickGrants(input: CreateInviteRequest) {
+  const {
+    account_duration_days,
+    allow_downloads,
+    allow_live_tv,
+    max_active_sessions,
+    remote_bitrate_limit,
+  } = input;
+  return JSON.parse(
+    JSON.stringify({
+      account_duration_days,
+      allow_downloads,
+      allow_live_tv,
+      max_active_sessions,
+      remote_bitrate_limit,
+    }),
+  ) as Partial<Invite>;
+}
+
 function createMockInvite(input: CreateInviteRequest): Invite {
   createdInvites += 1;
   const ordinal = String(createdInvites).padStart(2, "0");
@@ -707,6 +731,7 @@ function createMockInvite(input: CreateInviteRequest): Invite {
     library_ids: input.library_ids ?? [],
     status: "active",
     created_at: `2026-09-24T12:${ordinal}:00Z`,
+    ...pickGrants(input),
   };
   if (input.expires_at !== undefined) {
     invite.expires_at = input.expires_at;
@@ -4866,6 +4891,12 @@ export const handlers = [
           mediaServersQuerySchema,
           mediaServers.map((server) => ({ id: server.id, name: server.name })),
         ),
+    ),
+  ),
+  http.get(
+    "*/api/v1/invites/servers/:id/libraries",
+    jsonApi(
+      () => inviteDenial() ?? HttpResponse.json({ items: mockLibraryChoices }),
     ),
   ),
   http.get(

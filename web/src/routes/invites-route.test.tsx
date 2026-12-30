@@ -1,8 +1,9 @@
 import { expect, it } from "@jest/globals";
 import type { QueryClient } from "@tanstack/react-query";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { endOfLocalDay, localDay } from "../lib/day.js";
 import {
   envelope,
   jsonApi,
@@ -24,9 +25,19 @@ async function openInvites(): Promise<AppRender & { table: HTMLElement }> {
   return { ...rendered, table };
 }
 
+async function openForm(user: User): Promise<void> {
+  await user.click(screen.getByRole("button", { name: "New invite" }));
+  await screen.findByRole("heading", { name: "Create an invite" });
+}
+
 async function fillInvite(user: User, label: string): Promise<void> {
-  await user.selectOptions(screen.getByLabelText("Media server"), "Cabin");
+  await openForm(user);
+  await user.selectOptions(
+    await screen.findByLabelText("Media server"),
+    "Cabin",
+  );
   await user.type(screen.getByLabelText("Label"), label);
+  await screen.findByLabelText("All libraries, including new ones");
 }
 
 function cachedMutationText(queryClient: QueryClient): string {
@@ -75,7 +86,10 @@ it("lists invites with their server, status, uses, and dates", async () => {
   expect(old).toHaveTextContent("Revoked");
   expect(old).toHaveTextContent("2, no limit");
   expect(old).toHaveTextContent("Never");
-  expect(within(old).queryByRole("button")).not.toBeInTheDocument();
+  expect(old).toHaveTextContent("1 library, 30 days");
+  expect(
+    within(old).queryByRole("button", { name: /Revoke/ }),
+  ).not.toBeInTheDocument();
   expect(within(table).getAllByRole("rowheader")[0]).toHaveTextContent(
     "Family",
   );
@@ -107,7 +121,10 @@ it("creates an invite, shows its link once, and keeps the code out of the cache"
   expect(screen.getByRole("row", { name: /^Friends / })).toHaveTextContent(
     "0 of 2",
   );
-  expect(screen.getByLabelText("Label")).toHaveValue("");
+  expect(screen.queryByLabelText("Label")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("img", { name: "QR code for the Friends invite" }),
+  ).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Copy link" }));
   expect(await screen.findByText("Link copied.")).toBeVisible();
@@ -118,8 +135,11 @@ it("creates an invite, shows its link once, and keeps the code out of the cache"
 it("explains what is missing before sending anything", async () => {
   const user = userEvent.setup();
   await openInvites();
+  await openForm(user);
 
-  await user.click(screen.getByRole("button", { name: "Create invite" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Create invite" }),
+  );
 
   const serverField = screen.getByLabelText("Media server");
   expect(serverField).toBeInvalid();
@@ -177,13 +197,17 @@ it("revokes an invite after an in-row confirmation", async () => {
     name: /^Family .*Revoked/,
   });
   expect(family).toHaveTextContent("Revoked");
-  expect(within(family).queryByRole("button")).not.toBeInTheDocument();
+  expect(
+    within(family).queryByRole("button", { name: /revok/i }),
+  ).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("lets an inviter without admin.settings choose a server", async () => {
+  const user = userEvent.setup();
   setMockPermissions(["users.invite"]);
   await openInvites();
+  await openForm(user);
   const select = await screen.findByLabelText("Media server");
   expect(within(select).getByRole("option", { name: "Cabin" })).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -199,6 +223,7 @@ it("offers a retry when the servers cannot be listed", async () => {
     ),
   );
   await openInvites();
+  await openForm(user);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The media servers could not be loaded",
   );
@@ -282,6 +307,7 @@ it("stops paging servers at a failed later page and resumes on retry", async () 
     ),
   );
   await openInvites();
+  await openForm(user);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The media servers could not be loaded",
   );
@@ -293,6 +319,7 @@ it("stops paging servers at a failed later page and resumes on retry", async () 
 });
 
 it("points at registration when no server exists yet", async () => {
+  const user = userEvent.setup();
   server.use(
     http.get(
       "*/api/v1/invites/servers",
@@ -300,7 +327,125 @@ it("points at registration when no server exists yet", async () => {
     ),
   );
   await openInvites();
+  await openForm(user);
   expect(
     await screen.findByRole("link", { name: "Register one first." }),
   ).toHaveAttribute("href", "/admin/media-servers");
+});
+
+// Records what the page sends while the shared mock still answers.
+function recordCreated(): unknown[] {
+  const sent: unknown[] = [];
+  server.use(
+    http.post(
+      "*/api/v1/invites",
+      jsonApi(async ({ request }) => {
+        sent.push(await request.clone().json());
+        return undefined;
+      }),
+    ),
+  );
+  return sent;
+}
+
+it("limits an invite to chosen libraries, limits, a day, and a duration", async () => {
+  const user = userEvent.setup();
+  const sent = recordCreated();
+  await openInvites();
+  await fillInvite(user, "Guests");
+  await user.selectOptions(screen.getByLabelText("Expires"), "On a date");
+  const wanted = localDay(new Date(Date.now() + 5 * 24 * 60 * 60 * 1000));
+  const submit = screen.getByRole("button", { name: "Create invite" });
+  await user.click(submit);
+  const day = screen.getByLabelText("Last day the invite works");
+  expect(day).toHaveFocus();
+  fireEvent.change(day, { target: { value: wanted } });
+
+  await user.type(screen.getByLabelText("Days of access after signup"), "30");
+  await user.click(screen.getByLabelText("Only these libraries"));
+  for (const name of ["Movies", "Shows", "Music"]) {
+    await user.click(screen.getByLabelText(name));
+  }
+  await user.click(submit);
+  // An empty list would mean every library, so it is never sent.
+  expect(screen.getByText("Choose at least one library.")).toBeVisible();
+  expect(sent).toEqual([]);
+
+  await user.click(screen.getByLabelText("Shows"));
+  await user.click(screen.getByLabelText("Allow downloads"));
+  await user.type(screen.getByLabelText("Devices signed in at once"), "2");
+  await user.click(submit);
+  await screen.findByRole("heading", { name: "Invite Guests is ready" });
+  expect(sent).toEqual([
+    {
+      media_server_id: "3d7f1a2b-0000-4000-8000-000000000001",
+      label: "Guests",
+      expires_at: endOfLocalDay(wanted)?.toISOString(),
+      account_duration_days: 30,
+      library_ids: ["a656b907eb3a73532e40e44b968d0225"],
+      allow_downloads: false,
+      allow_live_tv: true,
+      max_active_sessions: 2,
+      remote_bitrate_limit: 0,
+    },
+  ]);
+});
+
+it("starts a new invite from an existing one", async () => {
+  const user = userEvent.setup();
+  const { table } = await openInvites();
+  await user.click(
+    within(table).getByRole("button", { name: "Duplicate Old link" }),
+  );
+  expect(
+    await screen.findByRole("heading", {
+      name: "Create an invite like Old link",
+    }),
+  ).toHaveFocus();
+  expect(await screen.findByLabelText("Only these libraries")).toBeChecked();
+  expect(screen.getByLabelText("Movies")).toBeChecked();
+  expect(screen.getByLabelText("Shows")).not.toBeChecked();
+  expect(screen.getByLabelText("Media server")).toHaveDisplayValue(
+    "Living room",
+  );
+  expect(screen.getByLabelText("Label")).toHaveValue("Old link");
+  expect(screen.getByLabelText("Expires")).toHaveDisplayValue("Never");
+  expect(screen.getByLabelText("Days of access after signup")).toHaveValue(
+    "30",
+  );
+  expect(screen.getByLabelText("Allow downloads")).not.toBeChecked();
+  expect(screen.getByLabelText("Devices signed in at once")).toHaveValue("2");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "New invite" })).toHaveFocus();
+});
+
+it("creates nothing while the libraries cannot be loaded", async () => {
+  const user = userEvent.setup();
+  let failing = true;
+  const sent = recordCreated();
+  server.use(
+    http.get(
+      "*/api/v1/invites/servers/:id/libraries",
+      jsonApi(() =>
+        failing
+          ? envelope(502, "media_server_failure", "x", {}, "unreachable")
+          : undefined,
+      ),
+    ),
+  );
+  const { table } = await openInvites();
+  await user.click(
+    within(table).getByRole("button", { name: "Duplicate Old link" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The libraries on this server could not be loaded",
+  );
+  await user.click(screen.getByRole("button", { name: "Create invite" }));
+  expect(
+    screen.getByText("Wait until the libraries are loaded."),
+  ).toBeVisible();
+  expect(sent).toEqual([]);
+  failing = false;
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByLabelText("Movies")).toBeChecked();
 });

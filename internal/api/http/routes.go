@@ -87,6 +87,7 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleCreateInvite},
 	{method: http.MethodGet, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInvites},
 	{method: http.MethodGet, path: "/api/v1/invites/servers", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInviteServers},
+	{method: http.MethodGet, path: "/api/v1/invites/servers/{media_server_id}/libraries", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInviteLibraries},
 	{method: http.MethodGet, path: "/api/v1/invites/provisioning-failures", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListProvisioningFailures},
 	{method: http.MethodDelete, path: "/api/v1/invites/provisioning-failures/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDismissProvisioningFailure},
 	{method: http.MethodGet, path: "/api/v1/invites/{id}", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleGetInvite},

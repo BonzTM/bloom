@@ -1236,6 +1236,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
@@ -1312,6 +1313,25 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/invites/servers/{media_server_id}/libraries:
+    get:
+      tags: [invites]
+      operationId: listInviteLibraries
+      summary: List library choices for invite creation.
+      description: Requires `users.invite`; this view omits everything but identifiers and names.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+      responses:
+        "200": { $ref: "#/components/responses/LibraryChoicesListed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
   /api/v1/invites/provisioning-failures:
     get:
       tags: [invites]
@@ -1365,7 +1385,7 @@ paths:
     post:
       tags: [invites]
       operationId: acceptInvite
-      summary: Create a Jellyfin user and apply this invite's library access.
+      summary: Create a Jellyfin user and apply this invite's library access, limits, and duration.
       security: [{}, { sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/InviteCode"
@@ -4729,6 +4749,11 @@ components:
           uniqueItems: true
           items: { type: string, minLength: 1, x-max-bytes: 128 }
           description: Empty means all libraries.
+        account_duration_days: { type: integer, minimum: 1, maximum: 3650, description: "Ends the new user's access that many days after signup by disabling them." }
+        allow_downloads: { type: boolean }
+        allow_live_tv: { type: boolean }
+        max_active_sessions: { type: integer, minimum: 0, maximum: 100, description: "Zero means no limit." }
+        remote_bitrate_limit: { type: integer, format: int64, minimum: 0, maximum: 2147483647, description: "Bits per second: zero for no limit, or at least 64000." }
         status: { $ref: "#/components/schemas/InviteStatus" }
         created_at: { type: string, format: date-time }
     CreateInviteRequest:
@@ -4749,6 +4774,11 @@ components:
           uniqueItems: true
           items: { type: string, minLength: 1, x-max-bytes: 128 }
           description: Omit or provide an empty array to grant all libraries.
+        account_duration_days: { type: integer, minimum: 1, maximum: 3650, description: "Ends the new user's access that many days after signup by disabling them." }
+        allow_downloads: { type: boolean }
+        allow_live_tv: { type: boolean }
+        max_active_sessions: { type: integer, minimum: 0, maximum: 100, description: "Zero means no limit." }
+        remote_bitrate_limit: { type: integer, format: int64, minimum: 0, maximum: 2147483647, description: "Bits per second: zero for no limit, or at least 64000." }
     CreateInviteResponse:
       type: object
       required: [invite, code, accept_path]

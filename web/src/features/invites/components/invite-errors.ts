@@ -18,7 +18,8 @@ const createMessages: Messages = {
   401: SIGN_IN_AGAIN,
   403: NO_PERMISSION,
   404: "That media server no longer exists.",
-  422: "Check the label, expiry, and use limit and try again.",
+  409: "That media server does not support limits or timed accounts.",
+  422: "Check the values and try again. A library may have been removed.",
   502: "The media server could not be reached, so the invite was not created.",
 };
 

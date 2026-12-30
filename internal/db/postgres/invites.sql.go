@@ -101,24 +101,32 @@ func (q *Queries) CompleteInviteProvisioningCleanup(ctx context.Context, arg Com
 const createInvite = `-- name: CreateInvite :exec
 INSERT INTO invites (
     id, media_server_id, created_by_account_id, code_hash, label,
-    expires_at, max_uses, use_count, revoked_at, created_at, updated_at
+    expires_at, max_uses, use_count, revoked_at, created_at, updated_at,
+    allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 ) VALUES (
     $1, $2, $3,
     $4, $5, $6, $7,
-    0, NULL, $8, $9
+    0, NULL, $8, $9,
+    $10, $11, $12,
+    $13, $14
 )
 `
 
 type CreateInviteParams struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	CodeHash           []byte
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	CodeHash            []byte
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
 }
 
 func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) error {
@@ -132,6 +140,11 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) erro
 		arg.MaxUses,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.AllowDownloads,
+		arg.AllowLiveTv,
+		arg.MaxActiveSessions,
+		arg.RemoteBitrateLimit,
+		arg.AccountDurationDays,
 	)
 	return err
 }
@@ -228,22 +241,28 @@ func (q *Queries) GetClaimedInviteProvisioningFailure(ctx context.Context, arg G
 
 const getInvite = `-- name: GetInvite :one
 SELECT id, media_server_id, created_by_account_id, label, expires_at,
-       max_uses, use_count, revoked_at, created_at, updated_at
+       max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 FROM invites
 WHERE id = $1
 `
 
 type GetInviteRow struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	UseCount           int32
-	RevokedAt          sql.NullTime
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	UseCount            int32
+	RevokedAt           sql.NullTime
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
 }
 
 func (q *Queries) GetInvite(ctx context.Context, id string) (GetInviteRow, error) {
@@ -260,6 +279,11 @@ func (q *Queries) GetInvite(ctx context.Context, id string) (GetInviteRow, error
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowDownloads,
+		&i.AllowLiveTv,
+		&i.MaxActiveSessions,
+		&i.RemoteBitrateLimit,
+		&i.AccountDurationDays,
 	)
 	return i, err
 }
@@ -267,6 +291,7 @@ func (q *Queries) GetInvite(ctx context.Context, id string) (GetInviteRow, error
 const getInviteByCodeHash = `-- name: GetInviteByCodeHash :one
 SELECT id, media_server_id, created_by_account_id, code_hash, label, expires_at,
        max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days,
        EXISTS (SELECT 1 FROM invite_provisioning_failures AS failure
                WHERE failure.invite_id = invites.id) AS blocked
 FROM invites
@@ -274,18 +299,23 @@ WHERE code_hash = $1
 `
 
 type GetInviteByCodeHashRow struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	CodeHash           []byte
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	UseCount           int32
-	RevokedAt          sql.NullTime
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Blocked            bool
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	CodeHash            []byte
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	UseCount            int32
+	RevokedAt           sql.NullTime
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
+	Blocked             bool
 }
 
 func (q *Queries) GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error) {
@@ -303,6 +333,11 @@ func (q *Queries) GetInviteByCodeHash(ctx context.Context, codeHash []byte) (Get
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowDownloads,
+		&i.AllowLiveTv,
+		&i.MaxActiveSessions,
+		&i.RemoteBitrateLimit,
+		&i.AccountDurationDays,
 		&i.Blocked,
 	)
 	return i, err
@@ -538,7 +573,8 @@ func (q *Queries) ListInviteProvisioningFailures(ctx context.Context, arg ListIn
 
 const listInvites = `-- name: ListInvites :many
 SELECT id, media_server_id, created_by_account_id, label, expires_at,
-       max_uses, use_count, revoked_at, created_at, updated_at
+       max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 FROM invites
 WHERE CAST($1 AS INTEGER) = 0
    OR created_at < $2
@@ -555,16 +591,21 @@ type ListInvitesParams struct {
 }
 
 type ListInvitesRow struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	UseCount           int32
-	RevokedAt          sql.NullTime
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	UseCount            int32
+	RevokedAt           sql.NullTime
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
 }
 
 func (q *Queries) ListInvites(ctx context.Context, arg ListInvitesParams) ([]ListInvitesRow, error) {
@@ -592,6 +633,11 @@ func (q *Queries) ListInvites(ctx context.Context, arg ListInvitesParams) ([]Lis
 			&i.RevokedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AllowDownloads,
+			&i.AllowLiveTv,
+			&i.MaxActiveSessions,
+			&i.RemoteBitrateLimit,
+			&i.AccountDurationDays,
 		); err != nil {
 			return nil, err
 		}
@@ -643,7 +689,8 @@ SET revoked_at = COALESCE(revoked_at, $1),
     updated_at = $2
 WHERE id = $3
 RETURNING id, media_server_id, created_by_account_id, label, expires_at,
-          max_uses, use_count, revoked_at, created_at, updated_at
+          max_uses, use_count, revoked_at, created_at, updated_at,
+          allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 `
 
 type RevokeInviteParams struct {
@@ -653,16 +700,21 @@ type RevokeInviteParams struct {
 }
 
 type RevokeInviteRow struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	UseCount           int32
-	RevokedAt          sql.NullTime
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	UseCount            int32
+	RevokedAt           sql.NullTime
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
 }
 
 func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error) {
@@ -679,6 +731,11 @@ func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (Rev
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowDownloads,
+		&i.AllowLiveTv,
+		&i.MaxActiveSessions,
+		&i.RemoteBitrateLimit,
+		&i.AccountDurationDays,
 	)
 	return i, err
 }

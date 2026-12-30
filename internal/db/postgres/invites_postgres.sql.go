@@ -27,7 +27,8 @@ func (q *Queries) InviteHasProvisioningFailure(ctx context.Context, inviteID str
 
 const lockInviteByCodeHash = `-- name: LockInviteByCodeHash :one
 SELECT id, media_server_id, created_by_account_id, code_hash, label, expires_at,
-       max_uses, use_count, revoked_at, created_at, updated_at
+       max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 FROM invites
 WHERE code_hash = $1
 FOR UPDATE
@@ -48,28 +49,39 @@ func (q *Queries) LockInviteByCodeHash(ctx context.Context, codeHash []byte) (In
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowDownloads,
+		&i.AllowLiveTv,
+		&i.MaxActiveSessions,
+		&i.RemoteBitrateLimit,
+		&i.AccountDurationDays,
 	)
 	return i, err
 }
 
 const lockInviteByID = `-- name: LockInviteByID :one
 SELECT id, media_server_id, created_by_account_id, label, expires_at,
-       max_uses, use_count, revoked_at, created_at, updated_at
+       max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 FROM invites WHERE id = $1
 FOR UPDATE
 `
 
 type LockInviteByIDRow struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	UseCount           int32
-	RevokedAt          sql.NullTime
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	UseCount            int32
+	RevokedAt           sql.NullTime
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
 }
 
 func (q *Queries) LockInviteByID(ctx context.Context, id string) (LockInviteByIDRow, error) {
@@ -86,6 +98,11 @@ func (q *Queries) LockInviteByID(ctx context.Context, id string) (LockInviteByID
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowDownloads,
+		&i.AllowLiveTv,
+		&i.MaxActiveSessions,
+		&i.RemoteBitrateLimit,
+		&i.AccountDurationDays,
 	)
 	return i, err
 }

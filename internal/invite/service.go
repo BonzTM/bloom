@@ -53,6 +53,8 @@ type CreateInput struct {
 	ExpiresAt     *time.Time
 	MaxUses       *int
 	LibraryIDs    []string
+	Limits        core.MediaUserLimits
+	AccountDays   *int
 }
 
 // Created carries the only copy of the plaintext invite code.
@@ -105,8 +107,12 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Created, error
 	if err != nil {
 		return Created{}, err
 	}
-	if _, getErr := s.servers.Get(ctx, invite.MediaServerID); getErr != nil {
-		return Created{}, fmt.Errorf("get invite media server: %w", getErr)
+	server, err := s.servers.Get(ctx, invite.MediaServerID)
+	if err != nil {
+		return Created{}, fmt.Errorf("get invite media server: %w", err)
+	}
+	if (invite.AccountDays != nil || !invite.Limits.Empty()) && !server.Capabilities.ManageUsers {
+		return Created{}, core.ErrMediaUserManagementUnsupported
 	}
 	libraries, err := s.servers.Libraries(ctx, invite.MediaServerID)
 	if err != nil {
@@ -133,7 +139,8 @@ func newInvite(input CreateInput, now time.Time) (core.Invite, error) {
 	invite := core.Invite{
 		ID: id, MediaServerID: input.MediaServerID, CreatedBy: input.CreatedBy,
 		Label: input.Label, ExpiresAt: normalizeOptionalTime(input.ExpiresAt), MaxUses: input.MaxUses,
-		LibraryIDs: slices.Clone(input.LibraryIDs), CreatedAt: now, UpdatedAt: now,
+		LibraryIDs: slices.Clone(input.LibraryIDs), Limits: input.Limits, AccountDays: input.AccountDays,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := core.ValidateInvite(invite, now); err != nil {
 		return core.Invite{}, err
@@ -155,10 +162,10 @@ func librariesContain(available []core.Library, selected []string) bool {
 	}
 	known := make(map[string]struct{}, len(available))
 	for _, library := range available {
-		known[library.ID] = struct{}{}
+		known[core.CompactMediaID(library.ID)] = struct{}{}
 	}
 	for _, id := range selected {
-		if _, exists := known[id]; !exists {
+		if _, exists := known[core.CompactMediaID(id)]; !exists {
 			return false
 		}
 	}
@@ -181,6 +188,20 @@ func (s *Service) ListServers(ctx context.Context, afterNameKey string, pageSize
 		return nil, fmt.Errorf("list invite servers: %w", err)
 	}
 	return servers, nil
+}
+
+// ListLibraries returns the library choices of one server, with only what an
+// invite form needs.
+func (s *Service) ListLibraries(ctx context.Context, serverID string) ([]core.Library, error) {
+	libraries, err := s.servers.Libraries(ctx, serverID)
+	if err != nil {
+		return nil, fmt.Errorf("list invite libraries: %w", err)
+	}
+	result := make([]core.Library, 0, len(libraries))
+	for _, library := range libraries {
+		result = append(result, core.Library{ID: core.CompactMediaID(library.ID), Name: library.Name})
+	}
+	return result, nil
 }
 
 // Get returns one invite by identifier.

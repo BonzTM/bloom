@@ -150,6 +150,7 @@ type fakeProvisioner struct {
 	createErr, policyErr, deleteErr error
 	created, policies, deleted      int
 	lastPassword                    string
+	lastPolicy                      core.MediaUserPolicyChange
 	deleteContextCanceled           bool
 	panicCreate, panicPolicy        bool
 	panicDelete, live               bool
@@ -167,8 +168,9 @@ func (p *fakeProvisioner) CreateUser(_ context.Context, name, password string) (
 	}, p.createErr
 }
 
-func (p *fakeProvisioner) UpdateUserPolicy(context.Context, string, core.MediaUserPolicyChange) error {
+func (p *fakeProvisioner) UpdateUserPolicy(_ context.Context, _ string, change core.MediaUserPolicyChange) error {
 	p.policies++
+	p.lastPolicy = change
 	if p.panicPolicy {
 		panic("policy panic with " + p.lastPassword)
 	}

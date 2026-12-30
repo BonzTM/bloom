@@ -741,6 +741,9 @@ func runInviteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, acco
 	t.Run("signed-in redemption links atomically and keeps conflicts", func(t *testing.T) {
 		testInviteAccountLink(t, pool, driver, store, account.ID, server.ID, now)
 	})
+	t.Run("timed invites schedule the end of access", func(t *testing.T) {
+		testInviteAccountDuration(t, pool, driver, store, account.ID, server.ID, now)
+	})
 	t.Run("redemption rejects unsafe media user ids", func(t *testing.T) {
 		testInviteRejectsUnsafeMediaUserIDs(t, reader, store, account.ID, server.ID, now)
 	})
@@ -838,10 +841,16 @@ func testInviteRoundTrip(
 		t.Fatalf("NewInviteCode = %q, %v", code, codeErr)
 	}
 	expires, uses := now.Add(time.Hour), 2
+	days := 30
 	invite := core.Invite{
 		ID: mustID(t), MediaServerID: serverID, CreatedBy: accountID, Label: "Friends",
 		ExpiresAt: &expires, MaxUses: &uses, LibraryIDs: []string{"11111111-1111-4111-8111-111111111111"},
-		CreatedAt: now, UpdatedAt: now,
+		Limits: core.MediaUserLimits{
+			AllowDownloads: new(false), AllowLiveTV: new(true),
+			MaxActiveSessions: new(0), RemoteBitrateLimit: new(int64(8_000_000)),
+		},
+		AccountDays: &days,
+		CreatedAt:   now, UpdatedAt: now,
 	}
 	if err := store.CreateInvite(context.Background(), invite, hash); err != nil {
 		t.Fatalf("CreateInvite: %v", err)
@@ -1133,6 +1142,7 @@ type inviteReconcileProvisioner struct {
 	user        core.MediaUser
 	found       bool
 	policyUsers []string
+	policy      core.MediaUserPolicyChange
 	nameLookups int
 }
 
@@ -1140,8 +1150,9 @@ func (*inviteReconcileProvisioner) CreateUser(context.Context, string, string) (
 	return core.MediaUser{}, errors.New("unexpected create")
 }
 
-func (p *inviteReconcileProvisioner) UpdateUserPolicy(_ context.Context, userID string, _ core.MediaUserPolicyChange) error {
+func (p *inviteReconcileProvisioner) UpdateUserPolicy(_ context.Context, userID string, change core.MediaUserPolicyChange) error {
 	p.policyUsers = append(p.policyUsers, userID)
+	p.policy = change
 	return nil
 }
 
@@ -2108,6 +2119,8 @@ func expectedForeignKeys() []string {
 		"library_syncs:media_server_id:media_servers:id:CASCADE",
 		"media_server_exclusions:media_server_id:media_servers:id:CASCADE",
 		"media_user_expiries:media_server_id:media_servers:id:CASCADE",
+		"media_user_password_resets:created_by_account_id:accounts:id:CASCADE",
+		"media_user_password_resets:media_server_id:media_servers:id:CASCADE",
 		"notification_channel_subscriptions:channel_id:notification_channels:id:CASCADE",
 		"notification_event_recipients:account_id:accounts:id:CASCADE",
 		"notification_event_recipients:event_id:notification_events:id:CASCADE",
@@ -2178,7 +2191,7 @@ func testUsernameMigrationRoundTrip(t *testing.T, pool *sql.DB, driver config.Dr
 
 func assertCanonicalUsernameMigration(t *testing.T, pool *sql.DB, driver config.Driver, legacy map[string]string) {
 	t.Helper()
-	assertMigrationVersion(t, pool, 36)
+	assertMigrationVersion(t, pool, 37)
 	assertUsernameMigrationVersions(t, pool, 3)
 	for id, original := range legacy {
 		want, err := core.UsernameKey(original)
@@ -2299,7 +2312,7 @@ func testUsernameMigrationVersionFailure(t *testing.T, pool *sql.DB, driver conf
 	if err := db.Migrate(ctx, pool, driver); err != nil {
 		t.Fatalf("migration after removing version failure: %v", err)
 	}
-	assertMigrationVersion(t, pool, 36)
+	assertMigrationVersion(t, pool, 37)
 	if username, key := rawUsernameIdentity(t, pool, id); username != "élodie" || key != "élodie" {
 		t.Fatalf("committed identity = (%q, %q), want (élodie, élodie)", username, key)
 	}

@@ -120,17 +120,22 @@ type ImportUpload struct {
 }
 
 type Invite struct {
-	ID                 string
-	MediaServerID      string
-	CreatedByAccountID string
-	CodeHash           []byte
-	Label              string
-	ExpiresAt          sql.NullTime
-	MaxUses            sql.NullInt32
-	UseCount           int32
-	RevokedAt          sql.NullTime
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  string
+	MediaServerID       string
+	CreatedByAccountID  string
+	CodeHash            []byte
+	Label               string
+	ExpiresAt           sql.NullTime
+	MaxUses             sql.NullInt32
+	UseCount            int32
+	RevokedAt           sql.NullTime
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	AllowDownloads      sql.NullBool
+	AllowLiveTv         sql.NullBool
+	MaxActiveSessions   sql.NullInt32
+	RemoteBitrateLimit  sql.NullInt64
+	AccountDurationDays sql.NullInt32
 }
 
 type InviteLibrary struct {
@@ -261,6 +266,16 @@ type MediaUserExpiry struct {
 	LastError      string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type MediaUserPasswordReset struct {
+	MediaServerID      string
+	MediaUserID        string
+	Username           string
+	CodeHash           []byte
+	CreatedByAccountID string
+	ExpiresAt          time.Time
+	CreatedAt          time.Time
 }
 
 type MetadataProvider struct {

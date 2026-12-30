@@ -28,6 +28,7 @@ contracts) gets an entry here.
 
 - `GET /api/v1/metadata/search` returns `request_state` and `availability` with
   every title, and `RequestStatus` gains `cancelled`.
+- The invites page opens on the list. New invite opens the form.
 - A media server's Rotten Tomatoes critics score is read from the library
   catalog's items for the title, by TMDB ID, so a title the media server
   stores under another name keeps its owned score instead of spending OMDb
@@ -254,6 +255,16 @@ contracts) gets an entry here.
   `DELETE .../users/{media_user_id}/expiry`. Migration 00036 adds
   `media_user_expiries`, and `bloom_media_user_expiries_total{action,outcome}`
   counts how due dates end.
+- An invite can name the libraries, permissions, device and bitrate limits,
+  and number of days of access a new user gets, and can expire on a chosen
+  date. The limits are applied with the library access in one step before the
+  signup succeeds, and again by the worker that finishes an interrupted
+  signup. Duplicate starts a new invite from an existing one, and a new link
+  comes with a QR code. `POST /api/v1/invites` accepts
+  `account_duration_days`, `allow_downloads`, `allow_live_tv`,
+  `max_active_sessions`, and `remote_bitrate_limit`. New route:
+  `GET /api/v1/invites/servers/{media_server_id}/libraries`, which needs only
+  `users.invite`. Migration 00037 adds the invite columns.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

@@ -1,5 +1,9 @@
 import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
+  libraryChoicesSchema,
+  type LibraryChoice,
+} from "../../people/api/people-schemas.js";
+import {
   acceptedInviteSchema,
   acceptInviteRequestSchema,
   createdInviteSchema,
@@ -54,6 +58,19 @@ export class InvitesApi {
       inviteServersPageSchema,
       { signal },
     );
+  }
+
+  // The libraries an invite for this server may name.
+  async libraries(
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<readonly LibraryChoice[]> {
+    const page = await this.#client.requestJson(
+      `${ADMIN_PATH}/servers/${encodeURIComponent(inviteIdSchema.parse(serverId))}/libraries`,
+      libraryChoicesSchema,
+      { signal },
+    );
+    return page.items;
   }
 
   // Creates an invite and returns its code exactly once.

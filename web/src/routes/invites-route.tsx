@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
-import type { CreatedInvite } from "../features/invites/api/invites-schemas.js";
+import type {
+  CreatedInvite,
+  Invite,
+} from "../features/invites/api/invites-schemas.js";
+import type { ServerChoice } from "../features/invites/components/create-invite-form.js";
 import {
-  CreateInviteForm,
-  type ServerChoice,
-} from "../features/invites/components/create-invite-form.js";
+  CreateInviteSection,
+  type ServerListState,
+} from "../features/invites/components/create-invite-section.js";
 import { InviteLink } from "../features/invites/components/invite-link.js";
 import { InvitesTable } from "../features/invites/components/invites-table.js";
 import {
@@ -35,6 +38,9 @@ export default function InvitesRoute(): ReactNode {
   return <InvitesPage key={accountId} accountId={accountId} />;
 }
 
+// A form being filled in, blank or started from another invite.
+type Draft = Readonly<{ key: number; template: Invite | undefined }>;
+
 function InvitesPage({
   accountId,
 }: Readonly<{ accountId: string }>): ReactNode {
@@ -42,6 +48,9 @@ function InvitesPage({
   const servers = useInviteServers(accountId);
   const create = useCreateInvite(accountId);
   const revoke = useRevokeInvite(accountId);
+  const [draft, setDraft] = useState<Draft>();
+  const [created, setCreated] = useState<CreatedInvite | null>(null);
+  const newInviteRef = useRef<HTMLButtonElement>(null);
   const denial =
     accessDenial(invites.error) ??
     accessDenial(servers.error) ??
@@ -93,22 +102,66 @@ function InvitesPage({
   if (denial === "forbidden") {
     return <AccessDeniedRoute />;
   }
+
+  // Each opening gets its own key, so the form starts from its template.
+  function openDraft(template?: Invite): void {
+    setCreated(null);
+    setDraft((current) => ({ key: (current?.key ?? 0) + 1, template }));
+  }
+
   return (
     <>
-      <h1>Invites</h1>
+      <div className="page-head">
+        <h1>Invites</h1>
+        <button
+          ref={newInviteRef}
+          type="button"
+          className="btn-primary"
+          aria-expanded={draft !== undefined}
+          onClick={() => {
+            openDraft();
+          }}
+        >
+          New invite
+        </button>
+      </div>
       <p className="page-intro">
         An invite link lets someone create their own account on one of your
         media servers. Each link is shown once, can expire, and can be limited
         to a number of uses.
       </p>
-      <CreateSection
-        create={create}
-        servers={serverChoices}
-        serversState={serverListState(servers)}
-        onRetryServers={
-          servers.isFetchNextPageError ? servers.fetchNextPage : servers.refetch
-        }
-      />
+      {draft === undefined ? null : (
+        <CreateInviteSection
+          key={draft.key}
+          accountId={accountId}
+          create={create}
+          servers={serverChoices}
+          serversState={serverListState(servers)}
+          template={draft.template}
+          onRetryServers={
+            servers.isFetchNextPageError
+              ? servers.fetchNextPage
+              : servers.refetch
+          }
+          onCreated={(result) => {
+            setCreated(result);
+            setDraft(undefined);
+          }}
+          onClose={() => {
+            setDraft(undefined);
+            newInviteRef.current?.focus();
+          }}
+        />
+      )}
+      {created === null ? null : (
+        <InviteLink
+          created={created}
+          origin={window.location.origin}
+          onDismiss={() => {
+            setCreated(null);
+          }}
+        />
+      )}
       <section aria-labelledby="invites-heading" className="card">
         <h2 id="invites-heading">Invites</h2>
         {denial === "unauthenticated" ? (
@@ -122,6 +175,7 @@ function InvitesPage({
             onRevoke={(id) => {
               revoke.mutate(id);
             }}
+            onDuplicate={openDraft}
           />
         )}
       </section>
@@ -139,8 +193,6 @@ function serverList(
     page.items.map((server) => ({ id: server.id, name: server.name })),
   );
 }
-
-type ServerListState = "loading" | "failed" | "empty" | "ready";
 
 const MAX_SERVER_PAGES = 20;
 
@@ -160,78 +212,6 @@ function serverListState(
     return "loading";
   }
   return serverList(servers.data).length === 0 ? "empty" : "ready";
-}
-
-type CreateSectionProps = Readonly<{
-  create: ReturnType<typeof useCreateInvite>;
-  servers: readonly ServerChoice[];
-  serversState: ServerListState;
-  onRetryServers: () => Promise<unknown>;
-}>;
-
-function CreateSection({
-  create,
-  servers,
-  serversState,
-  onRetryServers,
-}: CreateSectionProps): ReactNode {
-  const [created, setCreated] = useState<CreatedInvite | null>(null);
-  // Remounting the form after a success clears it for the next invite.
-  const [formKey, setFormKey] = useState(0);
-  return (
-    <section aria-labelledby="create-invite-heading" className="card panel">
-      <h2 id="create-invite-heading">Create an invite</h2>
-      {serversState === "loading" ? (
-        <AsyncStatus>Loading media servers…</AsyncStatus>
-      ) : serversState === "failed" ? (
-        <>
-          <AsyncStatus kind="alert">
-            The media servers could not be loaded, so no server can be chosen
-            yet.
-          </AsyncStatus>
-          <button
-            type="button"
-            onClick={() => {
-              void onRetryServers();
-            }}
-          >
-            Retry
-          </button>
-        </>
-      ) : serversState === "empty" ? (
-        <p>
-          No media server is registered yet.{" "}
-          <Link to="/admin/media-servers">Register one first.</Link>
-        </p>
-      ) : (
-        <CreateInviteForm
-          key={formKey}
-          servers={servers}
-          pending={create.isPending}
-          serverError={create.error}
-          now={() => new Date()}
-          onSubmit={(input) => {
-            setCreated(null);
-            create.create(input, {
-              onCreated: (result) => {
-                setCreated(result);
-                setFormKey((current) => current + 1);
-              },
-            });
-          }}
-        />
-      )}
-      {created === null ? null : (
-        <InviteLink
-          created={created}
-          origin={window.location.origin}
-          onDismiss={() => {
-            setCreated(null);
-          }}
-        />
-      )}
-    </section>
-  );
 }
 
 function SignInNotConfirmed({
