@@ -481,8 +481,11 @@ const statsMusicTitles = `-- name: StatsMusicTitles :many
 SELECT w.media_server_id, w.item_id AS title_key, MAX(w.item_name) AS title_name,
 	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
 	   COUNT(DISTINCT w.media_user_id) AS unique_users,
-	   MAX(w.started_at) AS last_watched_at
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
 FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.item_id
 WHERE NOT EXISTS (
     SELECT 1 FROM media_server_exclusions e
     WHERE e.media_server_id = w.media_server_id
@@ -526,6 +529,7 @@ type StatsMusicTitlesRow struct {
 	WatchSeconds  any
 	UniqueUsers   int64
 	LastWatchedAt any
+	ItemID        string
 }
 
 func (q *Queries) StatsMusicTitles(ctx context.Context, arg StatsMusicTitlesParams) ([]StatsMusicTitlesRow, error) {
@@ -553,6 +557,7 @@ func (q *Queries) StatsMusicTitles(ctx context.Context, arg StatsMusicTitlesPara
 			&i.WatchSeconds,
 			&i.UniqueUsers,
 			&i.LastWatchedAt,
+			&i.ItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -571,8 +576,11 @@ const statsMusicTitlesByUniqueUsers = `-- name: StatsMusicTitlesByUniqueUsers :m
 SELECT w.media_server_id, w.item_id AS title_key, MAX(w.item_name) AS title_name,
 	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
 	   COUNT(DISTINCT w.media_user_id) AS unique_users,
-	   MAX(w.started_at) AS last_watched_at
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
 FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.item_id
 WHERE NOT EXISTS (
     SELECT 1 FROM media_server_exclusions e
     WHERE e.media_server_id = w.media_server_id
@@ -617,6 +625,7 @@ type StatsMusicTitlesByUniqueUsersRow struct {
 	WatchSeconds  any
 	UniqueUsers   int64
 	LastWatchedAt any
+	ItemID        string
 }
 
 func (q *Queries) StatsMusicTitlesByUniqueUsers(ctx context.Context, arg StatsMusicTitlesByUniqueUsersParams) ([]StatsMusicTitlesByUniqueUsersRow, error) {
@@ -644,6 +653,7 @@ func (q *Queries) StatsMusicTitlesByUniqueUsers(ctx context.Context, arg StatsMu
 			&i.WatchSeconds,
 			&i.UniqueUsers,
 			&i.LastWatchedAt,
+			&i.ItemID,
 		); err != nil {
 			return nil, err
 		}

@@ -357,7 +357,8 @@ An account with `admin.settings` can delete wrong history rows with `POST
 time. The response lists each watch under `deleted`, `still_active`, or
 `not_found`. A collected watch that is open, or that ended within
 `BLOOM_PLAYBACK_RESUME_WINDOW` and one more minute, is kept because the collector
-may still reopen it. Catalog totals are rebuilt in the same transaction and the
+may still reopen it. Catalog totals of the item, its season, and its series are
+rebuilt in the same transaction and the
 statistics and catalog caches are cleared. Each deleted row writes a
 `playback.watch.delete` audit event.
 

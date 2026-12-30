@@ -192,6 +192,7 @@ func mapPostgresMusicTitles(rows []postgres.StatsMusicTitlesRow, queryErr error)
 		if err != nil {
 			return nil, statsStoreError("map statistics music titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -210,6 +211,7 @@ func mapPostgresMusicTitlesByUniqueUsers(
 		if err != nil {
 			return nil, statsStoreError("map statistics music titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil

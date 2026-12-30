@@ -192,6 +192,8 @@ type Querier interface {
 	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
 	ListCatalogImportItems(ctx context.Context, arg ListCatalogImportItemsParams) ([]ListCatalogImportItemsRow, error)
+	// The item's own watches do not need its catalog row: history outlives an item
+	// that left the library.
 	ListCatalogItemHistory(ctx context.Context, arg ListCatalogItemHistoryParams) ([]ListCatalogItemHistoryRow, error)
 	ListCatalogItemsDateAsc(ctx context.Context, arg ListCatalogItemsDateAscParams) ([]LibraryItem, error)
 	ListCatalogItemsDateAscFiltered(ctx context.Context, arg ListCatalogItemsDateAscFilteredParams) ([]LibraryItem, error)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +28,15 @@ func runWatchDeletionEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 	t.Run("a deleted collected watch blocks its export and user data", func(t *testing.T) {
 		testDeletedCollectedBlocksImports(t, pool, driver, deletionFixture(t, pool, driver))
 	})
+	t.Run("deleting the only watch of an episode clears its season and series", func(t *testing.T) {
+		testDeleteOnlyEpisodeWatch(t, pool, driver)
+	})
+	t.Run("deleting one of two episode watches corrects the series", func(t *testing.T) {
+		testDeleteOneOfTwoEpisodeWatches(t, pool, driver)
+	})
+	t.Run("a deletion and a collector write on one series both count", func(t *testing.T) {
+		testConcurrentEpisodeDeletion(t, pool, driver)
+	})
 	t.Run("deletion rejects bad requests", func(t *testing.T) {
 		testDeletionValidation(t, pool, driver)
 	})
@@ -36,16 +46,21 @@ func runWatchDeletionEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 func deletionFixture(t *testing.T, pool *sql.DB, driver config.Driver) importFixture {
 	t.Helper()
 	fixture := newImportFixture(t, pool, driver)
+	deleteServerAfterTest(t, pool, driver, fixture.serverID)
+	return fixture
+}
+
+func deleteServerAfterTest(t *testing.T, pool *sql.DB, driver config.Driver, serverID string) {
+	t.Helper()
 	_, writer, err := db.NewMediaServerStores(pool, driver)
 	if err != nil {
 		t.Fatalf("NewMediaServerStores: %v", err)
 	}
 	t.Cleanup(func() {
-		if deleteErr := writer.DeleteMediaServer(context.Background(), fixture.serverID); deleteErr != nil {
+		if deleteErr := writer.DeleteMediaServer(context.Background(), serverID); deleteErr != nil {
 			t.Errorf("DeleteMediaServer: %v", deleteErr)
 		}
 	})
-	return fixture
 }
 
 func deletionStore(t *testing.T, pool *sql.DB, driver config.Driver) core.WatchDeletionStore {
@@ -215,4 +230,113 @@ func testDeletionValidation(t *testing.T, pool *sql.DB, driver config.Driver) {
 			t.Errorf("%s = %v, want ErrInvalidArgument", name, err)
 		}
 	}
+}
+
+// deletionRollupFixture is a series catalog that leaves no watches behind.
+func deletionRollupFixture(t *testing.T, pool *sql.DB, driver config.Driver, name string) rollupFixture {
+	t.Helper()
+	fixture := newRollupFixture(t, pool, driver, name)
+	deleteServerAfterTest(t, pool, driver, fixture.serverID)
+	return fixture
+}
+
+func (f rollupFixture) finishedPlay(t *testing.T, itemID, userID string, after time.Duration) core.PlaybackMutation {
+	t.Helper()
+	mutation := f.watch(t, itemID, userID, after)
+	ended := mutation.Watch.StartedAt.Add(time.Minute)
+	mutation.Watch.State, mutation.Watch.EndedAt, mutation.Watch.LastSeenAt = core.WatchStopped, &ended, ended
+	return mutation
+}
+
+func (f rollupFixture) save(t *testing.T, mutations ...core.PlaybackMutation) {
+	t.Helper()
+	if err := f.playback.SaveWatches(t.Context(), mutations); err != nil {
+		t.Fatalf("SaveWatches: %v", err)
+	}
+}
+
+func (f rollupFixture) staleItems(t *testing.T) []string {
+	t.Helper()
+	stale, err := f.store.ListStaleCatalogItems(t.Context(), core.CatalogStaleQuery{
+		MediaServerID: f.serverID, LibraryID: "library-1", Before: f.now, Limit: 100,
+	})
+	if err != nil {
+		t.Fatalf("ListStaleCatalogItems: %v", err)
+	}
+	ids := make([]string, 0, len(stale))
+	for _, item := range stale {
+		ids = append(ids, item.Item.ItemID)
+	}
+	return ids
+}
+
+func testDeleteOnlyEpisodeWatch(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	fixture := deletionRollupFixture(t, pool, driver, "Deletion Only Watch")
+	only := fixture.finishedPlay(t, rollupFirstID, "user-1", time.Hour)
+	fixture.save(t, only)
+	fixture.assertRollup(t, rollupSeriesID, rollupWant{1, 60, 1, time.Hour, time.Hour})
+	if got := fixture.staleItems(t); slices.Contains(got, rollupSeriesID) || slices.Contains(got, rollupSeasonID) {
+		t.Fatalf("stale before deletion = %v; want no watched series or season", got)
+	}
+	deleteFixtureWatches(t, pool, driver, fixture.now.Add(24*time.Hour), only.Watch.ID)
+	for _, itemID := range []string{rollupFirstID, rollupSeasonID, rollupSeriesID} {
+		fixture.assertRollup(t, itemID, rollupWant{})
+	}
+	if got := fixture.staleItems(t); !slices.Contains(got, rollupSeriesID) || !slices.Contains(got, rollupSeasonID) ||
+		!slices.Contains(got, rollupFirstID) {
+		t.Fatalf("stale after deletion = %v; want episode, season, and series", got)
+	}
+}
+
+func testDeleteOneOfTwoEpisodeWatches(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	fixture := deletionRollupFixture(t, pool, driver, "Deletion One Of Two")
+	kept := fixture.finishedPlay(t, rollupFirstID, "user-1", time.Hour)
+	wrong := fixture.finishedPlay(t, rollupFirstID, "user-2", 3*time.Hour)
+	fixture.save(t, kept, wrong)
+	ancestry := []string{rollupFirstID, rollupSeasonID, rollupSeriesID}
+	for _, itemID := range ancestry {
+		fixture.assertRollup(t, itemID, rollupWant{2, 120, 2, time.Hour, 3 * time.Hour})
+	}
+	deleteFixtureWatches(t, pool, driver, fixture.now.Add(24*time.Hour), wrong.Watch.ID)
+	for _, itemID := range ancestry {
+		fixture.assertRollup(t, itemID, rollupWant{1, 60, 1, time.Hour, time.Hour})
+	}
+}
+
+// testConcurrentEpisodeDeletion runs deletions against collector writes of other
+// episodes of one series. A wrong lock order would deadlock, a missing lock would
+// leave a total that lost one side.
+func testConcurrentEpisodeDeletion(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	const rounds = 12
+	fixture := deletionRollupFixture(t, pool, driver, "Deletion Concurrency")
+	wrong, added := make([]core.PlaybackMutation, rounds), make([]core.PlaybackMutation, rounds)
+	for index := range rounds {
+		at := time.Duration(index) * time.Hour
+		wrong[index] = fixture.finishedPlay(t, rollupFirstID, "user-1", at)
+		added[index] = fixture.finishedPlay(t, rollupSecondID, "user-1", at)
+	}
+	fixture.save(t, wrong...)
+	store, now := deletionStore(t, pool, driver), fixture.now.Add(48*time.Hour)
+	errs := make(chan error, 2*rounds)
+	var group sync.WaitGroup
+	for index := range rounds {
+		group.Go(func() {
+			_, err := store.DeleteWatches(t.Context(), core.WatchDeletion{
+				WatchIDs: []string{wrong[index].Watch.ID}, ActiveAfter: now, Now: now,
+			})
+			errs <- err
+		})
+		group.Go(func() { errs <- fixture.playback.SaveWatches(t.Context(), added[index:index+1]) })
+	}
+	group.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("concurrent write: %v", err)
+		}
+	}
+	fixture.assertRollup(t, rollupSeriesID, rollupWant{rounds, rounds * 60, 1, 0, (rounds - 1) * time.Hour})
 }

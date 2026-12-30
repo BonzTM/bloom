@@ -108,3 +108,20 @@ it("links an episode to its series and lists the series' descendants", async () 
     `/admin/libraries/${CABIN}/items/s-1`,
   );
 });
+
+it("says an item left the library and still shows who watched it", async () => {
+  signInMockSession();
+  renderApp(`/admin/libraries/${CABIN}/items/i-3`);
+  expect(
+    await screen.findByText(/This item is no longer in the library\./),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "The Arrival", level: 1 }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Find it in Activity" }),
+  ).toHaveAttribute("href", `/admin/activity?server=${CABIN}&q=The+Arrival`);
+  expect(
+    screen.getByRole("table", { name: "Watches, newest first" }),
+  ).toBeVisible();
+});

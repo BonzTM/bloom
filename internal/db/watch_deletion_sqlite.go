@@ -59,7 +59,7 @@ func (t sqliteWatchDeletionTx) remove(ctx context.Context, id string, now time.T
 	return rows == 1, err
 }
 
-func (t sqliteWatchDeletionTx) rollups() catalogRollupQueries { return sqliteCatalogRollups{t.q} }
+func (t sqliteWatchDeletionTx) rollups() catalogRollupQueries { return sqliteCatalogRollups(t) }
 
 func sqliteDeletedLookup(
 	ctx context.Context, q *sqlite.Queries, serverID string, record core.ImportedWatch,

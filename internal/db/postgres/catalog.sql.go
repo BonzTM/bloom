@@ -913,8 +913,8 @@ WITH root AS (
            w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
            w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
            w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
-    FROM root
-    JOIN watches w ON w.media_server_id = $1 AND w.item_id = root.item_id
+    FROM watches w
+    WHERE w.media_server_id = $1 AND w.item_id = $2
     UNION ALL
     SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
            w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -1029,6 +1029,8 @@ type ListCatalogItemHistoryRow struct {
 	MediaServerName           string
 }
 
+// The item's own watches do not need its catalog row: history outlives an item
+// that left the library.
 func (q *Queries) ListCatalogItemHistory(ctx context.Context, arg ListCatalogItemHistoryParams) ([]ListCatalogItemHistoryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCatalogItemHistory,
 		arg.ServerKey,

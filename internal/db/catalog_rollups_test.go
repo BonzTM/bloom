@@ -36,6 +36,9 @@ func runCatalogRollupTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("series genres count episode watches once", func(t *testing.T) {
 		testSeriesGenrePlays(t, pool, driver)
 	})
+	t.Run("an item outside the catalog keeps its history", func(t *testing.T) {
+		testHistoryWithoutCatalogItem(t, pool, driver)
+	})
 	t.Run("full rebuild of a large catalog writes only changed rows", func(t *testing.T) {
 		testLargeRollupRebuild(t, pool, driver)
 	})
@@ -523,5 +526,20 @@ first_played_at=NULL,last_played_at=NULL WHERE media_server_id=$1 AND item_type<
 	execTestSQL(t, pool, "DELETE FROM media_servers WHERE id=$1", fixture.serverID)
 	if err := db.MigrateDownAll(ctx, pool, driver); err != nil {
 		t.Fatalf("clean descendant rollup migration fixture: %v", err)
+	}
+}
+
+func testHistoryWithoutCatalogItem(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	fixture := newRollupFixture(t, pool, driver, "Rollup Missing Item")
+	gone := fixture.watch(t, "gone-from-library", "user-1", time.Hour)
+	if err := fixture.playback.SaveWatches(t.Context(), []core.PlaybackMutation{gone}); err != nil {
+		t.Fatalf("SaveWatches: %v", err)
+	}
+	watches, err := fixture.store.ListCatalogHistory(t.Context(), core.CatalogHistoryQuery{
+		MediaServerID: fixture.serverID, ItemID: "gone-from-library", Limit: 10,
+	})
+	if err != nil || len(watches) != 1 || watches[0].ID != gone.Watch.ID {
+		t.Fatalf("history of a missing item = %+v, %v", watches, err)
 	}
 }

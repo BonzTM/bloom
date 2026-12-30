@@ -2658,6 +2658,7 @@ const statsTitles = [
     kind: "music",
     media_server_id: CABIN,
     key: "i-20",
+    item_id: "i-20",
     name: "So What",
     plays: 5,
     watch_seconds: 2_700,

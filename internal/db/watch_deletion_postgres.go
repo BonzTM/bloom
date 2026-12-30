@@ -65,7 +65,7 @@ func (t postgresWatchDeletionTx) remove(ctx context.Context, id string, now time
 	return rows == 1, err
 }
 
-func (t postgresWatchDeletionTx) rollups() catalogRollupQueries { return postgresCatalogRollups{t.q} }
+func (t postgresWatchDeletionTx) rollups() catalogRollupQueries { return postgresCatalogRollups(t) }
 
 func postgresDeletedLookup(
 	ctx context.Context, q *postgres.Queries, serverID string, record core.ImportedWatch,

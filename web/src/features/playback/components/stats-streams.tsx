@@ -61,7 +61,8 @@ export function TranscodeReasons({
 }
 
 // Tracks have no poster of their own, so music is a list and not tiles; a
-// library without music shows nothing at all.
+// library without music shows nothing at all. A track the catalog does not
+// know has no page to open.
 export function MusicList({
   titles,
   linked,
@@ -81,7 +82,10 @@ export function MusicList({
         name: track.name || track.key,
         value: track.plays,
         text: playsText(track.plays),
-        to: linked ? itemPath(track.media_server_id, track.key) : undefined,
+        to:
+          linked && track.item_id !== undefined
+            ? itemPath(track.media_server_id, track.item_id)
+            : undefined,
       }))}
     />
   );

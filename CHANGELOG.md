@@ -70,6 +70,9 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A link to a title that is no longer in the library opens a page that says so
+  and shows who watched it, instead of an error. Its history route returns the
+  watches recorded for it.
 - A season or series counts the plays of its episodes. Library lists used to
   show a watched series with no plays, sort it last, and list it as not played
   in 90 days. Plays by genre and `days` windows follow the same rule, so a genre
@@ -191,6 +194,7 @@ contracts) gets an entry here.
 - An account with `admin.settings` can delete wrong history rows, one from its
   watch page or several from Activity. Statistics and catalog totals follow at
   once, each row is audited, and a later import does not bring it back.
+  Deleting an episode corrects its season and series too.
   `POST /api/v1/playback/watches/delete` is new. Migration 00037 adds the
   `deleted_watches` table that remembers what was removed.
 - Statistics cover a custom range of days or all time as well as the rolling
