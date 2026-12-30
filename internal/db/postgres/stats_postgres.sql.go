@@ -43,9 +43,11 @@ WITH measured AS (
            SUM(c.delta) OVER (ORDER BY c.moment, c.delta ROWS UNBOUNDED PRECEDING) AS level
     FROM changes c
 )
-SELECT CAST(CASE WHEN moment < CAST($7 AS TIMESTAMPTZ) THEN -1
+SELECT CAST(CASE WHEN moment < CAST($7 AS TIMESTAMPTZ) OR (delta < 0 AND moment = CAST($7 AS TIMESTAMPTZ)) THEN -1
+            WHEN delta < 0
+            THEN CAST(CEIL(EXTRACT(EPOCH FROM moment) / CAST($8 AS BIGINT)) AS BIGINT) - 1
             ELSE CAST(FLOOR(EXTRACT(EPOCH FROM moment) / CAST($8 AS BIGINT)) AS BIGINT) END AS BIGINT) AS slot,
-       CAST(MAX(CASE WHEN delta < 0 THEN level + 1 ELSE level END) AS BIGINT) AS peak,
+       CAST(MAX(level) AS BIGINT) AS peak,
        CAST(SUM(delta) AS BIGINT) AS net
 FROM levels
 WHERE moment < CAST($2 AS TIMESTAMPTZ)
@@ -72,8 +74,8 @@ type StatsConcurrencySlotsRow struct {
 	Net  int64
 }
 
-// A running sum over the starts and ends of playing intervals. An end counts the
-// level before it, so a stream that crosses into a slot is part of its peak.
+// A running sum over the starts and ends of playing intervals. A stream that ends
+// exactly where a slot opens never played in it, so its end belongs to the slot before.
 // lead_start reaches back for watches that began before the window.
 // Slot -1 gathers what happened before the window; net is how many more streams
 // started than ended, so the reader can carry a stream through quiet slots.

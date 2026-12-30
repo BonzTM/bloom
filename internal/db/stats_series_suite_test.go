@@ -104,6 +104,19 @@ func assertStatsConcurrency(t *testing.T, reader core.StatsReader, serverID stri
 	if err != nil || len(result.Concurrency) != 1 || result.Concurrency[0].Peak != 2 {
 		t.Fatalf("concurrency across midnight = %+v, %v", result.Concurrency, err)
 	}
+	// Two hours west of UTC the last stream ends exactly at midnight, so the 23rd
+	// has none, whether it opens the window or follows another day.
+	for from, want := range map[string][]core.StatsConcurrencyBucket{
+		"2026-09-22": {{Date: "2026-09-22", Peak: 2}, {Date: "2026-09-23"}},
+		"2026-09-23": {{Date: "2026-09-23"}},
+	} {
+		result, err = reader.ReadStats(t.Context(), core.StatsQuery{
+			Window: seriesRange(t, serverID, from, "Etc/GMT+2", end), Report: core.StatsReportConcurrency,
+		})
+		if err != nil || !slices.Equal(result.Concurrency, want) {
+			t.Fatalf("concurrency from %s after a stream ended at midnight = %+v, %v; want %+v", from, result.Concurrency, err, want)
+		}
+	}
 	// Fifteen minutes into the 23rd nothing has started or ended yet that day,
 	// but the stream from the evening before is still playing.
 	window, err := core.NewStatsWindow(1, serverID, "UTC", time.Date(2026, 9, 23, 0, 15, 0, 0, time.UTC))

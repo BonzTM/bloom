@@ -332,8 +332,8 @@ type Querier interface {
 	SetAccountMediaUser(ctx context.Context, arg SetAccountMediaUserParams) error
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
-	// A running sum over the starts and ends of playing intervals. An end counts the
-	// level before it, so a stream that crosses into a slot is part of its peak.
+	// A running sum over the starts and ends of playing intervals. A stream that ends
+	// exactly where a slot opens never played in it, so its end belongs to the slot before.
 	// lead_start reaches back for watches that began before the window.
 	// Slot -1 gathers what happened before the window; net is how many more streams
 	// started than ended, so the reader can carry a stream through quiet slots.

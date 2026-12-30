@@ -154,6 +154,16 @@ export function resolveScope(
   next: ScopedSelection,
   previous: ScopedSelection,
 ): Pick<ActivityFilter, "mediaServerId" | "mediaUserId" | "libraryId"> {
+  // "All servers" lets go of the person and library it was scoped to, as
+  // removing the server's chip does, unless one was picked in the same step.
+  if (
+    next.server === "" &&
+    previous.server !== "" &&
+    next.person === previous.person &&
+    next.library === previous.library
+  ) {
+    return {};
+  }
   const person = splitScoped(next.person);
   const library = splitScoped(next.library);
   const candidates = [

@@ -32,6 +32,18 @@ it("lets go of what lives on another server than the one just chosen", () => {
   });
 });
 
+it("lets go of the person and library when all servers are chosen", () => {
+  const before = {
+    server: CABIN,
+    person: `${CABIN}|alice`,
+    library: `${CABIN}|shows`,
+  };
+  expect(resolveScope({ ...before, server: "" }, before)).toEqual({});
+  expect(
+    resolveScope({ ...before, server: "", person: `${LOFT}|bob` }, before),
+  ).toEqual({ mediaServerId: LOFT, mediaUserId: "bob" });
+});
+
 it("removes a server together with its person and library", () => {
   const filter = {
     mediaServerId: CABIN,
