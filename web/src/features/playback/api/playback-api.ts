@@ -6,6 +6,7 @@ import {
   linkMediaUserRequestSchema,
   mediaServerUsersSchema,
   mediaUserIdSchema,
+  statsConcurrencySchema,
   statsDailySchema,
   statsDaysSchema,
   statsLibrariesSchema,
@@ -21,6 +22,7 @@ import {
   type AccountMediaUser,
   type AccountMediaUsers,
   type MediaServerUsers,
+  type StatsConcurrency,
   type StatsDaily,
   type StatsLibraries,
   type StatsOverview,
@@ -181,6 +183,17 @@ export class PlaybackApi {
     );
   }
 
+  statsConcurrency(
+    params: StatsParams,
+    signal: AbortSignal,
+  ): Promise<StatsConcurrency> {
+    return this.#client.requestJson(
+      statsPath("concurrency", params),
+      statsConcurrencySchema,
+      { signal },
+    );
+  }
+
   statsPatterns(
     params: StatsParams,
     signal: AbortSignal,
@@ -293,13 +306,24 @@ export class PlaybackApi {
   }
 }
 
+function setWindow(query: URLSearchParams, params: StatsParams): void {
+  if (params.range !== undefined) {
+    query.set("range", params.range);
+  } else if (params.from !== undefined || params.to !== undefined) {
+    query.set("from", z.iso.date().parse(params.from));
+    query.set("to", z.iso.date().parse(params.to));
+  } else {
+    query.set("days", String(statsDaysSchema.parse(params.days)));
+  }
+}
+
 function statsPath(
   report: string,
   params: StatsParams,
   extra: Readonly<Record<string, string>> = {},
 ): string {
   const query = new URLSearchParams(extra);
-  query.set("days", String(statsDaysSchema.parse(params.days)));
+  setWindow(query, params);
   query.set("tz", statsZoneSchema.parse(params.timeZone));
   if (params.mediaServerId !== undefined) {
     query.set(

@@ -49,6 +49,13 @@ func (s *sqliteStatsBackend) titles(
 			MediaUserFilter: filter.user, RowLimit: int64(limit),
 		})
 		return mapSQLiteMovieTitles(rows, err)
+	case core.StatsTitleMusic:
+		rows, err := s.q.StatsMusicTitles(ctx, sqlite.StatsMusicTitlesParams{
+			WindowStart: filter.start, WindowEnd: filter.end, MediaServerFilter: filter.server,
+			LibraryFilter: filter.library, UserServerFilter: filter.userServer,
+			MediaUserFilter: filter.user, RowLimit: int64(limit),
+		})
+		return mapSQLiteMusicTitles(rows, err)
 	case core.StatsTitleSeries:
 		rows, err := s.q.StatsSeriesTitles(ctx, sqlite.StatsSeriesTitlesParams{
 			WindowStart: filter.start, WindowEnd: filter.end, MediaServerFilter: filter.server,
@@ -80,6 +87,9 @@ func (s *sqliteStatsBackend) titlesByUniqueUsers(
 	case core.StatsTitleMovie:
 		rows, err := s.q.StatsMovieTitlesByUniqueUsers(ctx, params)
 		return mapSQLiteMovieTitlesByUniqueUsers(rows, err)
+	case core.StatsTitleMusic:
+		rows, err := s.q.StatsMusicTitlesByUniqueUsers(ctx, sqlite.StatsMusicTitlesByUniqueUsersParams(params))
+		return mapSQLiteMusicTitlesByUniqueUsers(rows, err)
 	case core.StatsTitleSeries:
 		rows, err := s.q.StatsSeriesTitlesByUniqueUsers(ctx, sqlite.StatsSeriesTitlesByUniqueUsersParams(params))
 		return mapSQLiteSeriesTitlesByUniqueUsers(rows, err)
@@ -167,30 +177,6 @@ func (s *sqliteStatsBackend) breakdowns(
 	}
 	methodRows, err := mapSQLiteMethodBreakdowns(methods)
 	return clientRows, deviceRows, methodRows, err
-}
-
-func (s *sqliteStatsBackend) bucketRows(ctx context.Context, query core.StatsQuery) ([]core.StatsBucketRow, error) {
-	filter := sqliteStatsFilter(query)
-	rows, err := s.q.StatsBucketRows(ctx, sqlite.StatsBucketRowsParams{
-		WindowStart: filter.start, WindowEnd: filter.end, MediaServerFilter: filter.server,
-		LibraryFilter: filter.library, UserServerFilter: filter.userServer, MediaUserFilter: filter.user,
-		RowLimit: core.MaxStatsBucketRows + 1,
-	})
-	if err != nil {
-		return nil, statsStoreError("query statistics buckets", err)
-	}
-	if err := enforceStatsBucketRowLimit(len(rows)); err != nil {
-		return nil, err
-	}
-	result := make([]core.StatsBucketRow, 0, len(rows))
-	for _, row := range rows {
-		started, parseErr := parseSQLiteTime(row.StartedAt)
-		if parseErr != nil {
-			return nil, statsStoreError("map statistics buckets", parseErr)
-		}
-		result = append(result, core.StatsBucketRow{StartedAt: started, WatchSeconds: row.ActiveSeconds})
-	}
-	return result, nil
 }
 
 func (s *sqliteStatsBackend) recentWatches(ctx context.Context, query core.StatsQuery) ([]core.PlaybackWatch, error) {

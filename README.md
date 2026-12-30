@@ -507,7 +507,9 @@ An account with `stats.read.all` can also read the statistics dashboards at
 Watch time is the row's recorded `active_seconds`. A watch belongs to the
 half-open window when `started_at` is at or after the window start and before
 the response's end time. The `days` parameter defaults to 30 and accepts 1
-through 365 rolling 24-hour days. The optional `media_server_id` limits the SQL
+through 365 rolling 24-hour days. Instead of `days`, `from` and `to` choose whole
+local calendar days in `tz`, both included, and `range=all` starts at the
+earliest recorded watch; either reaches back thirty years at most. The optional `media_server_id` limits the SQL
 query to one server. Every report also accepts `library_id` when
 `media_server_id` is present. The `/libraries` report returns at most 50 ranked
 library rows. Watches whose library is unresolved appear in one row with empty
@@ -518,10 +520,21 @@ title. `GET /api/v1/stats/titles` accepts `order=plays|unique_users` and
 defaults to `plays`, so clients can request most-viewed and most-popular title
 rankings separately. The selected order is part of the statistics cache key.
 
+`GET /api/v1/stats/titles` also accepts `kind=music`, which ranks audio tracks.
+Overview and per-user reports carry `transcode_reasons`, where a watch counts
+once for each reason it has. `GET /api/v1/stats/concurrency` returns the most
+streams playing at the same time in each bucket. It counts recorded playing
+intervals, so paused streams do not count. Imported history has no intervals, and
+`unmeasured_plays` says how many watches are missing for that reason.
+
 Every response states its resolved window and time zone. `tz` defaults to UTC
 and accepts an IANA time-zone name of at most 64 bytes; the host-dependent
 `Local` value is rejected. Bloom converts
-`started_at` to that zone in Go for daily, weekday, and hour buckets; totals,
+`started_at` to that zone in Go for daily, weekday, and hour buckets. The
+database first counts watches in slots of an hour, or of 30 or 15 minutes where
+the zone's offset needs it, so a long window returns few rows. The window's
+`bucket` says how long one point in a series is: a day up to 366 days, a week
+from Monday up to five years, and a month beyond that. Totals,
 rankings, and breakdowns remain portable SQL on both database engines. A
 bounded in-process LRU caches complete results for 30 seconds by default. A
 cached window end is rounded down to its cache-TTL boundary; with caching

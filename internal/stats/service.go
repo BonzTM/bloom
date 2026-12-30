@@ -66,7 +66,12 @@ func (s *Service) ReadStats(ctx context.Context, query core.StatsQuery) (core.St
 // Invalidate clears cached reports after visibility settings change.
 func (s *Service) Invalidate(serverID string) { s.cache.clear(serverID) }
 
+// canonicalQuery rounds a window that ends now so requests share a cache entry.
+// A chosen range already has fixed ends.
 func canonicalQuery(query core.StatsQuery, ttl time.Duration) core.StatsQuery {
+	if query.Window.Kind == core.StatsWindowRange {
+		return query
+	}
 	resolution := ttl
 	if resolution == 0 {
 		resolution = time.Second

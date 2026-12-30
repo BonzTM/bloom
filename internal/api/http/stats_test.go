@@ -276,6 +276,7 @@ func TestStatsOpenAPIContract(t *testing.T) {
 		{"/api/v1/stats/overview", "/api/v1/stats/overview", statsOverviewSchema},
 		{"/api/v1/stats/daily", "/api/v1/stats/daily", statsDailySchema},
 		{"/api/v1/stats/patterns", "/api/v1/stats/patterns", statsPatternsSchema},
+		{"/api/v1/stats/concurrency", "/api/v1/stats/concurrency", statsConcurrencySchema},
 		{"/api/v1/stats/titles", "/api/v1/stats/titles?kind=movie", statsTitlesSchema},
 		{"/api/v1/stats/users", "/api/v1/stats/users", statsUsersSchema},
 		{"/api/v1/stats/libraries", "/api/v1/stats/libraries", statsLibrariesSchema},

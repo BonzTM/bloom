@@ -313,21 +313,36 @@ type Querier interface {
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)
 	SetAccountMediaUser(ctx context.Context, arg SetAccountMediaUserParams) error
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
-	StatsBucketRows(ctx context.Context, arg StatsBucketRowsParams) ([]StatsBucketRowsRow, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
+	// A running sum over the starts and ends of playing intervals. An end counts the
+	// level before it, so a stream that crosses into a slot is part of its peak.
+	// lead_start reaches back for watches that began before the window.
+	StatsConcurrencySlots(ctx context.Context, arg StatsConcurrencySlotsParams) ([]StatsConcurrencySlotsRow, error)
 	StatsDevices(ctx context.Context, arg StatsDevicesParams) ([]StatsDevicesRow, error)
+	StatsEarliestUserWatch(ctx context.Context, arg StatsEarliestUserWatchParams) (time.Time, error)
+	StatsEarliestWatch(ctx context.Context, mediaServerFilter string) (time.Time, error)
 	StatsLibraries(ctx context.Context, arg StatsLibrariesParams) ([]StatsLibrariesRow, error)
 	// item_id is the title's catalog item, for a link and artwork. A name can cover
 	// several items after a series is replaced; one still on the server wins.
 	StatsMovieTitles(ctx context.Context, arg StatsMovieTitlesParams) ([]StatsMovieTitlesRow, error)
 	StatsMovieTitlesByUniqueUsers(ctx context.Context, arg StatsMovieTitlesByUniqueUsersParams) ([]StatsMovieTitlesByUniqueUsersRow, error)
+	StatsMusicTitles(ctx context.Context, arg StatsMusicTitlesParams) ([]StatsMusicTitlesRow, error)
+	StatsMusicTitlesByUniqueUsers(ctx context.Context, arg StatsMusicTitlesByUniqueUsersParams) ([]StatsMusicTitlesByUniqueUsersRow, error)
 	StatsOtherTitles(ctx context.Context, arg StatsOtherTitlesParams) ([]StatsOtherTitlesRow, error)
 	StatsOtherTitlesByUniqueUsers(ctx context.Context, arg StatsOtherTitlesByUniqueUsersParams) ([]StatsOtherTitlesByUniqueUsersRow, error)
 	StatsPlayMethods(ctx context.Context, arg StatsPlayMethodsParams) ([]StatsPlayMethodsRow, error)
 	StatsSeriesTitles(ctx context.Context, arg StatsSeriesTitlesParams) ([]StatsSeriesTitlesRow, error)
 	StatsSeriesTitlesByUniqueUsers(ctx context.Context, arg StatsSeriesTitlesByUniqueUsersParams) ([]StatsSeriesTitlesByUniqueUsersRow, error)
+	// PostgreSQL statistics over time. Watches are counted in slots of the epoch short
+	// enough to belong to one local hour, so a long window returns few rows and the
+	// reader can still place each one on the viewer's calendar.
+	StatsSlotRows(ctx context.Context, arg StatsSlotRowsParams) ([]StatsSlotRowsRow, error)
 	// Statistics queries are portable across SQLite and PostgreSQL.
 	StatsTotals(ctx context.Context, arg StatsTotalsParams) (StatsTotalsRow, error)
+	// Rows group by the stored list of reasons; the reader splits each list.
+	StatsTranscodeReasons(ctx context.Context, arg StatsTranscodeReasonsParams) ([]StatsTranscodeReasonsRow, error)
+	// Watches without a single playing interval, such as imported history.
+	StatsUnmeasuredPlays(ctx context.Context, arg StatsUnmeasuredPlaysParams) (int64, error)
 	StatsUserRecentWatches(ctx context.Context, arg StatsUserRecentWatchesParams) ([]StatsUserRecentWatchesRow, error)
 	// The inner query ranks and bounds the people; each one's latest visible watch
 	// is then one seek on watches_server_user_started_idx.

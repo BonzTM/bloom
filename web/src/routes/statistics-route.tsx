@@ -8,10 +8,20 @@ import {
 import type { StatsParams } from "../features/playback/api/stats-schemas.js";
 import {
   browserTimeZone,
+  MetricSwitch,
   StatsControls,
   type LibraryFilter,
-  type WindowDays,
 } from "../features/playback/components/stats-controls.js";
+import {
+  ConcurrencyChart,
+  MusicList,
+  TranscodeReasons,
+} from "../features/playback/components/stats-streams.js";
+import {
+  DEFAULT_WINDOW,
+  windowParams,
+  type StatsMetric,
+} from "../features/playback/components/stats-window.js";
 import {
   BreakdownCharts,
   DailyCharts,
@@ -24,6 +34,7 @@ import {
 } from "../features/playback/components/stats-panels.js";
 import { useMediaServers } from "../features/media-servers/hooks/media-servers-queries.js";
 import {
+  useStatsConcurrency,
   useStatsDaily,
   useStatsLibraries,
   useStatsOverview,
@@ -60,13 +71,13 @@ function StatisticsPage({
   accountId,
   canListServers,
 }: Readonly<{ accountId: string; canListServers: boolean }>): ReactNode {
-  const [days, setDays] = useState<WindowDays>(30);
+  const [window, setWindow] = useState(DEFAULT_WINDOW);
   const [serverId, setServerId] = useState<string | undefined>(undefined);
   const [library, setLibrary] = useState<LibraryFilter | undefined>(undefined);
   const timeZone = useMemo(() => browserTimeZone(), []);
   const params: StatsParams = useMemo(
     () => ({
-      days,
+      ...windowParams(window),
       timeZone,
       ...(library === undefined
         ? serverId === undefined
@@ -74,21 +85,23 @@ function StatisticsPage({
           : { mediaServerId: serverId }
         : { mediaServerId: library.serverId, libraryId: library.id }),
     }),
-    [days, library, serverId, timeZone],
+    [window, library, serverId, timeZone],
   );
   // The library ranking is never filtered by library: it is the list the
   // filter chooses from and shows how the chosen one compares.
   const libraryParams: StatsParams = useMemo(
     () => ({
-      days,
+      ...windowParams(window),
       timeZone,
       ...(serverId === undefined ? {} : { mediaServerId: serverId }),
     }),
-    [days, serverId, timeZone],
+    [window, serverId, timeZone],
   );
   const overview = useStatsOverview(accountId, params);
   const daily = useStatsDaily(accountId, params);
+  const concurrency = useStatsConcurrency(accountId, params);
   const patterns = useStatsPatterns(accountId, params);
+  const [metric, setMetric] = useState<StatsMetric>("plays");
   const libraries = useStatsLibraries(accountId, libraryParams);
   const popularMovies = useStatsTitles(
     accountId,
@@ -107,6 +120,7 @@ function StatisticsPage({
     accessDenial(overview.error) ??
     accessDenial(daily.error) ??
     accessDenial(patterns.error) ??
+    accessDenial(concurrency.error) ??
     accessDenial(libraries.error);
   useSessionRecheck(
     denial !== undefined,
@@ -114,6 +128,7 @@ function StatisticsPage({
       overview.errorUpdatedAt,
       daily.errorUpdatedAt,
       patterns.errorUpdatedAt,
+      concurrency.errorUpdatedAt,
       libraries.errorUpdatedAt,
     ),
   );
@@ -139,8 +154,8 @@ function StatisticsPage({
         <Link to="/admin/playback">See what is playing now.</Link>
       </p>
       <StatsControls
-        days={days}
-        onDaysChange={setDays}
+        window={window}
+        onWindowChange={setWindow}
         servers={serverOptions}
         serverId={serverId}
         onServerChange={(id) => {
@@ -174,11 +189,19 @@ function StatisticsPage({
               <>
                 <TotalsCards totals={overview.data.totals} />
                 <TitleCharts titles={overview.data.titles} />
+                <MusicList titles={overview.data.titles} linked />
                 <UsersChart users={overview.data.users} />
                 <BreakdownCharts
                   clients={overview.data.clients}
                   devices={overview.data.devices}
                   playMethods={overview.data.play_methods}
+                />
+                <TranscodeReasons
+                  reasons={overview.data.transcode_reasons}
+                  history={{
+                    window: overview.data.window,
+                    libraryId: library?.id,
+                  }}
                 />
               </>
             )}
@@ -202,14 +225,42 @@ function StatisticsPage({
             )}
           </section>
           <section aria-labelledby="daily-heading" className="card">
-            <h2 id="daily-heading">Over time</h2>
-            {daily.status === "pending" ? (
-              <AsyncStatus>Loading the daily series…</AsyncStatus>
-            ) : daily.status === "error" ? (
-              <ReportFailed what="The daily series" onRetry={daily.refetch} />
-            ) : (
-              <DailyCharts items={daily.data.items} />
-            )}
+            <div className="section-head">
+              <h2 id="daily-heading">Over time</h2>
+              <MetricSwitch metric={metric} onChange={setMetric} />
+            </div>
+            <div className="chart-grid">
+              <div>
+                {" "}
+                {daily.status === "pending" ? (
+                  <AsyncStatus>Loading the daily series…</AsyncStatus>
+                ) : daily.status === "error" ? (
+                  <ReportFailed
+                    what="The daily series"
+                    onRetry={daily.refetch}
+                  />
+                ) : (
+                  <DailyCharts
+                    items={daily.data.items}
+                    metric={metric}
+                    bucket={daily.data.window.bucket}
+                  />
+                )}
+              </div>
+              <div>
+                {" "}
+                {concurrency.status === "pending" ? (
+                  <AsyncStatus>Loading simultaneous streams…</AsyncStatus>
+                ) : concurrency.status === "error" ? (
+                  <ReportFailed
+                    what="Simultaneous streams"
+                    onRetry={concurrency.refetch}
+                  />
+                ) : (
+                  <ConcurrencyChart report={concurrency.data} />
+                )}
+              </div>
+            </div>
           </section>
           <section aria-labelledby="patterns-heading" className="card">
             <h2 id="patterns-heading">When people watch</h2>
@@ -218,7 +269,7 @@ function StatisticsPage({
             ) : patterns.status === "error" ? (
               <ReportFailed what="Patterns" onRetry={patterns.refetch} />
             ) : (
-              <PatternCharts patterns={patterns.data} />
+              <PatternCharts patterns={patterns.data} metric={metric} />
             )}
           </section>
         </>

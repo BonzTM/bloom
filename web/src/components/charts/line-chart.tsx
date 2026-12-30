@@ -66,29 +66,31 @@ export function LineChart({
         aria-hidden="true"
         focusable="false"
       >
-        {[0, 0.5, 1].map((fraction) => {
-          const y = PAD_TOP + plotHeight - fraction * plotHeight;
-          return (
-            <g key={fraction}>
-              <line
-                x1={PAD_LEFT}
-                x2={WIDTH - 8}
-                y1={y}
-                y2={y}
-                className="chart-gridline"
-              />
-              <text
-                x={PAD_LEFT - 6}
-                y={y}
-                className="chart-label"
-                textAnchor="end"
-                dominantBaseline="middle"
-              >
-                {format(ceiling * fraction)}
-              </text>
-            </g>
-          );
-        })}
+        {(Number.isInteger(ceiling / 2) ? [0, 0.5, 1] : [0, 1]).map(
+          (fraction) => {
+            const y = PAD_TOP + plotHeight - fraction * plotHeight;
+            return (
+              <g key={fraction}>
+                <line
+                  x1={PAD_LEFT}
+                  x2={WIDTH - 8}
+                  y1={y}
+                  y2={y}
+                  className="chart-gridline"
+                />
+                <text
+                  x={PAD_LEFT - 6}
+                  y={y}
+                  className="chart-label"
+                  textAnchor="end"
+                  dominantBaseline="middle"
+                >
+                  {format(ceiling * fraction)}
+                </text>
+              </g>
+            );
+          },
+        )}
         <path d={area} className="chart-area" />
         <path d={line} className="chart-line" fill="none" />
         {data.length <= 62
@@ -122,6 +124,8 @@ function AxisLabels({
 }: Readonly<{ data: readonly ChartPoint[]; step: number }>): ReactNode {
   const every = Math.max(1, Math.ceil(data.length / 6));
   const lastIndex = data.length - 1;
+  const oneYear =
+    data[0]?.label.slice(0, 4) === data[lastIndex]?.label.slice(0, 4);
   return (
     <>
       {data.map((point, index) => {
@@ -140,7 +144,7 @@ function AxisLabels({
             className="chart-label"
             textAnchor={index === 0 ? "start" : last ? "end" : "middle"}
           >
-            {shortDate(point.label)}
+            {shortDate(point.label, oneYear)}
           </text>
         );
       })}
@@ -148,7 +152,11 @@ function AxisLabels({
   );
 }
 
-// An ISO date shows as month and day; anything else as itself.
-function shortDate(label: string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(label) ? label.slice(5) : label;
+// An ISO date shows as month and day, or as year and month on an axis that
+// crosses years; anything else as itself.
+function shortDate(label: string, oneYear: boolean): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(label)) {
+    return label;
+  }
+  return oneYear ? label.slice(5) : label.slice(0, 7);
 }

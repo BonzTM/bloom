@@ -32,6 +32,7 @@ func runStatsEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		assertStatsRejectsUnsafeUserIDs(t, reader, fixture)
 		assertStatsTitleOrdering(t, pool, driver, reader, fixture)
 		assertStatsExclusions(t, pool, driver, reader, fixture)
+		assertStatsSeries(t, pool, driver, reader, fixture.end)
 	})
 }
 
@@ -161,7 +162,7 @@ func assertStatsOverview(t *testing.T, reader core.StatsReader, fixture statsFix
 	if result.Totals != (core.StatsTotals{Plays: 4, WatchSeconds: 1000, UniqueUsers: 3, UniqueTitles: 3}) {
 		t.Fatalf("overview totals = %+v", result.Totals)
 	}
-	if len(result.Titles) != 3 || len(result.Users) != 3 || len(result.Clients) != 3 ||
+	if len(result.Titles) != 4 || len(result.Users) != 3 || len(result.Clients) != 3 ||
 		len(result.Devices) != 3 || len(result.PlayMethods) != 3 {
 		t.Fatalf("overview rankings = titles %d users %d clients %d devices %d methods %d",
 			len(result.Titles), len(result.Users), len(result.Clients), len(result.Devices), len(result.PlayMethods))
@@ -183,6 +184,7 @@ func assertStatsTitleQueries(t *testing.T, reader core.StatsReader, fixture stat
 		{core.StatsTitleMovie, "movie-1"},
 		{core.StatsTitleSeries, "Show"},
 		{core.StatsTitleOther, "Audio"},
+		{core.StatsTitleMusic, "track-1"},
 	} {
 		query := statsQuery(t, fixture, core.StatsReportTitles, "UTC")
 		query.TitleKind = test.kind

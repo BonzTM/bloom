@@ -185,6 +185,14 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- Statistics cover a custom range of days or all time as well as the rolling
+  windows. Long windows are charted by week or month. A switch turns the charts
+  over time, by weekday, and by hour from plays to watch time. New are the
+  reasons streams are transcoded, the most streams at once per day, and the
+  most played music. The statistics routes accept `from` with `to`, or
+  `range=all`; windows report their `bucket`; `GET /api/v1/stats/concurrency` and
+  `kind=music` are new; overview and per-user reports add `transcode_reasons`;
+  and weekday and hour buckets add `watch_seconds`.
 - An account with `admin.settings` can stop a stream or show a message on its
   device from a playing-now card. `POST /api/v1/playback/watches/{id}/stop` and
   `POST /api/v1/playback/watches/{id}/message` read the live session again

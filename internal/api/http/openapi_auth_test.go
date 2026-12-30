@@ -41,6 +41,7 @@ const (
 	statsOverviewSchema     = "#/components/schemas/StatsOverviewResponse"
 	statsDailySchema        = "#/components/schemas/StatsDailyResponse"
 	statsPatternsSchema     = "#/components/schemas/StatsPatternsResponse"
+	statsConcurrencySchema  = "#/components/schemas/StatsConcurrencyResponse"
 	statsTitlesSchema       = "#/components/schemas/StatsTitlesResponse"
 	statsUsersSchema        = "#/components/schemas/StatsUsersResponse"
 	statsLibrariesSchema    = "#/components/schemas/StatsLibrariesResponse"
@@ -510,7 +511,7 @@ func assertResponseSchema(
 		createMediaServerSchema, mediaServersSchema, mediaServerSchema,
 		probeMediaServerSchema, librariesSchema, mediaUsersSchema, providersSchema,
 		playbackNowSchema, playbackHistorySchema, playbackWatchSchema, playbackPositionsSchema, statsOverviewSchema,
-		statsDailySchema, statsPatternsSchema, statsTitlesSchema,
+		statsDailySchema, statsPatternsSchema, statsConcurrencySchema, statsTitlesSchema,
 		statsUsersSchema, statsLibrariesSchema, statsUserSchema:
 		assertJSONMatchesSchema(t, document, recorder.Body.Bytes(), schema)
 	case adminAccountSchema, adminAccountsSchema:

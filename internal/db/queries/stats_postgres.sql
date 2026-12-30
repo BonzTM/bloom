@@ -1,0 +1,75 @@
+-- PostgreSQL statistics over time. Watches are counted in slots of the epoch short
+-- enough to belong to one local hour, so a long window returns few rows and the
+-- reader can still place each one on the viewer's calendar.
+
+-- name: StatsSlotRows :many
+SELECT CAST(FLOOR(EXTRACT(EPOCH FROM w.started_at) / CAST(sqlc.arg(slot_seconds) AS BIGINT)) AS BIGINT) AS slot,
+       COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
+FROM watches w
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+)
+  AND w.started_at >= sqlc.arg(window_start)
+  AND w.started_at < sqlc.arg(window_end)
+  AND (CAST(sqlc.arg(media_server_filter) AS TEXT) = ''
+       OR w.media_server_id = CAST(sqlc.arg(media_server_filter) AS TEXT))
+  AND (CAST(sqlc.arg(library_filter) AS TEXT) = ''
+       OR w.library_id = CAST(sqlc.arg(library_filter) AS TEXT))
+  AND (CAST(sqlc.arg(user_server_filter) AS TEXT) = ''
+       OR (w.media_server_id = CAST(sqlc.arg(user_server_filter) AS TEXT)
+           AND w.media_user_id = CAST(sqlc.arg(media_user_filter) AS TEXT)))
+GROUP BY slot
+ORDER BY slot
+LIMIT sqlc.arg(row_limit);
+
+-- name: StatsConcurrencySlots :many
+-- A running sum over the starts and ends of playing intervals. An end counts the
+-- level before it, so a stream that crosses into a slot is part of its peak.
+-- lead_start reaches back for watches that began before the window.
+WITH measured AS (
+    SELECT s.started_at AS began, COALESCE(s.ended_at, w.last_seen_at) AS finished
+    FROM watches w
+    JOIN watch_segments s ON s.watch_id = w.id
+    WHERE NOT EXISTS (
+        SELECT 1 FROM media_server_exclusions e
+        WHERE e.media_server_id = w.media_server_id
+          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                SELECT 1 FROM library_items excluded_item
+                WHERE excluded_item.media_server_id = w.media_server_id
+                  AND excluded_item.item_id = w.item_id
+                  AND excluded_item.library_id = e.external_id))))
+    )
+      AND w.started_at >= sqlc.arg(lead_start)
+      AND w.started_at < sqlc.arg(window_end)
+      AND (CAST(sqlc.arg(media_server_filter) AS TEXT) = ''
+           OR w.media_server_id = CAST(sqlc.arg(media_server_filter) AS TEXT))
+      AND (CAST(sqlc.arg(library_filter) AS TEXT) = ''
+           OR w.library_id = CAST(sqlc.arg(library_filter) AS TEXT))
+      AND (CAST(sqlc.arg(user_server_filter) AS TEXT) = ''
+           OR (w.media_server_id = CAST(sqlc.arg(user_server_filter) AS TEXT)
+               AND w.media_user_id = CAST(sqlc.arg(media_user_filter) AS TEXT)))
+), changes AS (
+    SELECT m.began AS moment, 1 AS delta FROM measured m
+    UNION ALL
+    SELECT m.finished AS moment, -1 AS delta FROM measured m
+), levels AS (
+    SELECT c.moment, c.delta,
+           SUM(c.delta) OVER (ORDER BY c.moment, c.delta ROWS UNBOUNDED PRECEDING) AS level
+    FROM changes c
+)
+SELECT CAST(FLOOR(EXTRACT(EPOCH FROM moment) / CAST(sqlc.arg(slot_seconds) AS BIGINT)) AS BIGINT) AS slot,
+       CAST(MAX(CASE WHEN delta < 0 THEN level + 1 ELSE level END) AS BIGINT) AS peak
+FROM levels
+WHERE moment >= CAST(sqlc.arg(window_start) AS TIMESTAMPTZ)
+  AND moment < CAST(sqlc.arg(window_end) AS TIMESTAMPTZ)
+GROUP BY slot
+ORDER BY slot
+LIMIT sqlc.arg(row_limit);

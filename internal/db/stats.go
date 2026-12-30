@@ -17,6 +17,10 @@ const (
 	statsListLimit     = 50
 )
 
+var statsRankedKinds = []core.StatsTitleKind{
+	core.StatsTitleMovie, core.StatsTitleSeries, core.StatsTitleMusic, core.StatsTitleOther,
+}
+
 type statsAggregateBackend interface {
 	totals(context.Context, core.StatsQuery) (core.StatsTotals, error)
 	titles(context.Context, core.StatsQuery, core.StatsTitleKind, int32) ([]core.StatsTitle, error)
@@ -36,11 +40,23 @@ type statsRecentBackend interface {
 	recentWatches(context.Context, core.StatsQuery) ([]core.PlaybackWatch, error)
 }
 
+type statsEarliestBackend interface {
+	earliestWatch(context.Context, core.StatsQuery) (*time.Time, error)
+}
+
+type statsStreamBackend interface {
+	transcodeReasons(context.Context, core.StatsQuery) ([]core.StatsBreakdown, error)
+	concurrencySlots(context.Context, core.StatsQuery) ([]statsConcurrencySlot, error)
+	unmeasuredPlays(context.Context, core.StatsQuery) (int64, error)
+}
+
 type statsStore struct {
 	aggregates statsAggregateBackend
 	breakdowns statsBreakdownBackend
 	buckets    statsBucketBackend
 	recent     statsRecentBackend
+	earliest   statsEarliestBackend
+	streams    statsStreamBackend
 }
 
 var _ core.StatsReader = (*statsStore)(nil)
@@ -53,29 +69,37 @@ func NewStatsReader(pool *sql.DB, driver config.Driver) (core.StatsReader, error
 	switch driver {
 	case config.DriverSQLite:
 		backend := newSQLiteStatsBackend(pool)
-		return newStatsStore(backend, backend, backend, backend), nil
+		return newStatsStore(backend), nil
 	case config.DriverPostgres:
 		backend := newPostgresStatsBackend(pool)
-		return newStatsStore(backend, backend, backend, backend), nil
+		return newStatsStore(backend), nil
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
 }
 
-func newStatsStore(
-	aggregates statsAggregateBackend,
-	breakdowns statsBreakdownBackend,
-	buckets statsBucketBackend,
-	recent statsRecentBackend,
-) *statsStore {
+type statsBackend interface {
+	statsAggregateBackend
+	statsBreakdownBackend
+	statsBucketBackend
+	statsRecentBackend
+	statsEarliestBackend
+	statsStreamBackend
+}
+
+func newStatsStore(backend statsBackend) *statsStore {
 	return &statsStore{
-		aggregates: aggregates, breakdowns: breakdowns, buckets: buckets, recent: recent,
+		aggregates: backend, breakdowns: backend, buckets: backend, recent: backend,
+		earliest: backend, streams: backend,
 	}
 }
 
 func (s *statsStore) ReadStats(ctx context.Context, query core.StatsQuery) (core.StatsResult, error) {
 	if err := query.Validate(); err != nil {
 		return core.StatsResult{}, fmt.Errorf("read statistics: %w", err)
+	}
+	if err := s.resolveWindow(ctx, &query); err != nil {
+		return core.StatsResult{}, fmt.Errorf("read statistics %s: %w", query.Report, err)
 	}
 	result := core.StatsResult{Window: query.Window}
 	var err error
@@ -86,6 +110,8 @@ func (s *statsStore) ReadStats(ctx context.Context, query core.StatsQuery) (core
 		err = s.readDaily(ctx, query, &result)
 	case core.StatsReportPatterns:
 		err = s.readPatterns(ctx, query, &result)
+	case core.StatsReportConcurrency:
+		err = s.readConcurrency(ctx, query, &result)
 	case core.StatsReportTitles:
 		result.Titles, err = s.aggregates.titles(ctx, query, query.TitleKind, statsListLimit)
 	case core.StatsReportUsers:
@@ -103,13 +129,26 @@ func (s *statsStore) ReadStats(ctx context.Context, query core.StatsQuery) (core
 	return result, nil
 }
 
+// resolveWindow gives an all-time window its real start.
+func (s *statsStore) resolveWindow(ctx context.Context, query *core.StatsQuery) error {
+	if query.Window.Kind != core.StatsWindowAllTime {
+		return nil
+	}
+	earliest, err := s.earliest.earliestWatch(ctx, *query)
+	if err != nil {
+		return err
+	}
+	query.Window = query.Window.StartingAt(earliest)
+	return nil
+}
+
 func (s *statsStore) readOverview(ctx context.Context, query core.StatsQuery, result *core.StatsResult) error {
 	var err error
 	result.Totals, err = s.aggregates.totals(ctx, query)
 	if err != nil {
 		return err
 	}
-	for _, kind := range []core.StatsTitleKind{core.StatsTitleMovie, core.StatsTitleSeries, core.StatsTitleOther} {
+	for _, kind := range statsRankedKinds {
 		rows, titleErr := s.aggregates.titles(ctx, query, kind, statsOverviewLimit)
 		if titleErr != nil {
 			return titleErr
@@ -121,6 +160,10 @@ func (s *statsStore) readOverview(ctx context.Context, query core.StatsQuery, re
 		return err
 	}
 	result.Clients, result.Devices, result.PlayMethods, err = s.breakdowns.breakdowns(ctx, query)
+	if err != nil {
+		return err
+	}
+	result.TranscodeReasons, err = s.streams.transcodeReasons(ctx, query)
 	return err
 }
 
@@ -148,7 +191,7 @@ func (s *statsStore) readUser(ctx context.Context, query core.StatsQuery, result
 	if err != nil {
 		return err
 	}
-	for _, kind := range []core.StatsTitleKind{core.StatsTitleMovie, core.StatsTitleSeries, core.StatsTitleOther} {
+	for _, kind := range statsRankedKinds {
 		rows, titleErr := s.aggregates.titles(ctx, query, kind, statsOverviewLimit)
 		if titleErr != nil {
 			return titleErr
@@ -159,58 +202,14 @@ func (s *statsStore) readUser(ctx context.Context, query core.StatsQuery, result
 	if err != nil {
 		return err
 	}
+	if result.TranscodeReasons, err = s.streams.transcodeReasons(ctx, query); err != nil {
+		return err
+	}
 	if err = s.readDaily(ctx, query, result); err != nil {
 		return err
 	}
 	result.Watches, err = s.recent.recentWatches(ctx, query)
 	return err
-}
-
-func dailyBuckets(window core.StatsWindow, rows []core.StatsBucketRow) []core.StatsDailyBucket {
-	byDate := make(map[string]core.StatsDailyBucket, window.Days+1)
-	for _, row := range rows {
-		date := row.StartedAt.In(window.Location).Format(time.DateOnly)
-		bucket := byDate[date]
-		bucket.Date, bucket.Plays = date, bucket.Plays+1
-		bucket.WatchSeconds += row.WatchSeconds
-		byDate[date] = bucket
-	}
-	buckets := make([]core.StatsDailyBucket, 0, window.Days+1)
-	day := civilDateCounter(window.Start, window.Location)
-	lastDay := civilDateCounter(window.End.Add(-time.Nanosecond), window.Location)
-	for range core.MaxStatsDays + 2 {
-		if day.After(lastDay) {
-			break
-		}
-		key := day.Format(time.DateOnly)
-		bucket := byDate[key]
-		bucket.Date = key
-		buckets = append(buckets, bucket)
-		day = day.AddDate(0, 0, 1)
-	}
-	return buckets
-}
-
-func civilDateCounter(value time.Time, location *time.Location) time.Time {
-	year, month, day := value.In(location).Date()
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-}
-
-func patternBuckets(location *time.Location, rows []core.StatsBucketRow) ([]core.StatsWeekdayBucket, []core.StatsHourBucket) {
-	weekdays := make([]core.StatsWeekdayBucket, 7)
-	hours := make([]core.StatsHourBucket, 24)
-	for index := range weekdays {
-		weekdays[index].Weekday = index
-	}
-	for index := range hours {
-		hours[index].Hour = index
-	}
-	for _, row := range rows {
-		local := row.StartedAt.In(location)
-		weekdays[int(local.Weekday())].Plays++
-		hours[local.Hour()].Plays++
-	}
-	return weekdays, hours
 }
 
 func statsValueInt64(value any) (int64, error) {

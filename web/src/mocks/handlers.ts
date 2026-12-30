@@ -2598,6 +2598,9 @@ const requestHandlers = [
 const STATS_ZONE_MAX_BYTES = 64;
 
 function statsWindow(url: URL) {
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  const allTime = url.searchParams.get("range") === "all";
   const daysRaw = url.searchParams.get("days") ?? "30";
   const tz = url.searchParams.get("tz") ?? "UTC";
   const serverId = url.searchParams.get("media_server_id") ?? "";
@@ -2613,8 +2616,23 @@ function statsWindow(url: URL) {
   ) {
     return undefined;
   }
-  const days = Number(daysRaw);
-  const end = new Date("2026-09-24T00:00:00Z");
+  if ((from === null) !== (to === null)) {
+    return undefined;
+  }
+  // The mock's history began two years before its last day.
+  const days = allTime
+    ? 730
+    : from !== null && to !== null
+      ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
+      : Number(daysRaw);
+  if (!Number.isInteger(days) || days < 1) {
+    return undefined;
+  }
+  const end = new Date(
+    to === null
+      ? "2026-09-24T00:00:00Z"
+      : Date.parse(`${to}T00:00:00Z`) + 86_400_000,
+  );
   const start = new Date(end.getTime() - days * 86_400_000);
   return {
     days,
@@ -2622,10 +2640,21 @@ function statsWindow(url: URL) {
     end: end.toISOString(),
     media_server_id: serverId,
     time_zone: tz,
+    bucket: days <= 366 ? "day" : days <= 1827 ? "week" : "month",
   };
 }
 
 const statsTitles = [
+  {
+    kind: "music",
+    media_server_id: CABIN,
+    key: "i-20",
+    name: "So What",
+    plays: 5,
+    watch_seconds: 2_700,
+    unique_users: 1,
+    last_watched_at: "2026-09-19T08:00:00Z",
+  },
   {
     kind: "movie",
     media_server_id: LIVING_ROOM,
@@ -2703,12 +2732,20 @@ const statsBreakdowns = {
     { name: "direct_play", plays: 20, watch_seconds: 90_000 },
     { name: "transcode", plays: 3, watch_seconds: 14_520 },
   ],
+  transcode_reasons: [
+    { name: "AudioCodecNotSupported", plays: 3, watch_seconds: 14_520 },
+    { name: "ContainerNotSupported", plays: 1, watch_seconds: 3_600 },
+  ],
 };
 
-function statsDailyItems(days: number) {
-  const end = new Date("2026-09-24T00:00:00Z");
-  return Array.from({ length: days }, (_, index) => {
-    const day = new Date(end.getTime() - (days - index) * 86_400_000);
+// One point per day, or per seven days in a long window.
+function statsDailyItems(window: Readonly<{ days: number; end: string }>) {
+  const step = window.days <= 366 ? 1 : 7;
+  const count = Math.ceil(window.days / step);
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(
+      Date.parse(window.end) - (count - index) * step * 86_400_000,
+    );
     const plays = index % 3 === 0 ? 0 : (index % 5) + 1;
     return {
       date: day.toISOString().slice(0, 10),
@@ -2904,7 +2941,22 @@ const statsHandlers = [
         statsDenial() ??
         statsReport(new URL(request.url), (window) => ({
           window,
-          items: statsDailyItems(window.days),
+          items: statsDailyItems(window),
+        })),
+    ),
+  ),
+  http.get(
+    "*/api/v1/stats/concurrency",
+    jsonApi(
+      ({ request }) =>
+        statsDenial() ??
+        statsReport(new URL(request.url), (window) => ({
+          window,
+          items: statsDailyItems(window).map((item) => ({
+            date: item.date,
+            peak: Math.min(item.plays, 3),
+          })),
+          unmeasured_plays: window.days > 366 ? 1_240 : 0,
         })),
     ),
   ),
@@ -2918,10 +2970,12 @@ const statsHandlers = [
           weekdays: Array.from({ length: 7 }, (_, weekday) => ({
             weekday,
             plays: weekday === 6 ? 9 : weekday === 0 ? 7 : 1,
+            watch_seconds: weekday === 6 ? 32_400 : 3_600,
           })),
           hours: Array.from({ length: 24 }, (_, hour) => ({
             hour,
             plays: hour === 21 ? 12 : hour >= 18 && hour <= 23 ? 3 : 0,
+            watch_seconds: hour >= 18 && hour <= 23 ? 7_200 : 0,
           })),
         })),
     ),
@@ -2935,7 +2989,12 @@ const statsHandlers = [
       }
       const url = new URL(request.url);
       const kind = url.searchParams.get("kind");
-      if (kind !== "movie" && kind !== "series" && kind !== "other") {
+      if (
+        kind !== "movie" &&
+        kind !== "series" &&
+        kind !== "music" &&
+        kind !== "other"
+      ) {
         return envelope(422, "validation_failed", "invalid kind");
       }
       const order = url.searchParams.get("order") ?? "plays";
@@ -3031,7 +3090,7 @@ const statsHandlers = [
           media_server_id: link.media_server_id,
           media_user_id: link.media_user_id,
         },
-        ...userReport(user, window.days),
+        ...userReport(user, window),
       }));
     }),
   ),
@@ -3052,13 +3111,16 @@ const statsHandlers = [
       }
       return statsReport(new URL(request.url), (window) => ({
         window,
-        ...userReport(user, window.days),
+        ...userReport(user, window),
       }));
     }),
   ),
 ];
 
-function userReport(user: (typeof statsUsers)[number], days: number) {
+function userReport(
+  user: (typeof statsUsers)[number],
+  window: Readonly<{ days: number; end: string }>,
+) {
   return {
     totals: {
       plays: user.plays,
@@ -3070,7 +3132,7 @@ function userReport(user: (typeof statsUsers)[number], days: number) {
       (t) => t.media_server_id === user.media_server_id,
     ),
     ...statsBreakdowns,
-    daily: statsDailyItems(days),
+    daily: statsDailyItems(window),
     watches: mockPlaybackHistory.filter(
       (watch) => watch.media_user_id === user.media_user_id,
     ),

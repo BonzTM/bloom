@@ -21,7 +21,7 @@ export const statsKeys = {
       "stats",
       report,
       accountId,
-      params.days,
+      params.range ?? params.days ?? `${params.from ?? ""}/${params.to ?? ""}`,
       params.mediaServerId ?? "",
       params.libraryId ?? "",
       params.timeZone,
@@ -46,6 +46,16 @@ export function useStatsDaily(accountId: string, params: StatsParams) {
   return useQuery({
     queryKey: statsKeys.report(accountId, "daily", params),
     queryFn: ({ signal }) => api.statsDaily(params, signal),
+    staleTime: STALE_MS,
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useStatsConcurrency(accountId: string, params: StatsParams) {
+  const api = usePlaybackApi();
+  return useQuery({
+    queryKey: statsKeys.report(accountId, "concurrency", params),
+    queryFn: ({ signal }) => api.statsConcurrency(params, signal),
     staleTime: STALE_MS,
     meta: { sessionScoped: true },
   });

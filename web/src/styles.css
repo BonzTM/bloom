@@ -3839,3 +3839,114 @@ form.library-search[role="search"]:not(.global-search) {
   display: grid;
   gap: var(--space-2);
 }
+
+.metric-switch {
+  background: var(--bg-control);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  margin: 0;
+  padding: 2px;
+}
+
+.metric-switch label {
+  align-items: center;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.875rem;
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  position: relative;
+}
+
+.metric-switch input {
+  inset: 0;
+  opacity: 0;
+  position: absolute;
+}
+
+.metric-switch label:has(:checked) {
+  background: var(--button-primary);
+  color: var(--accent-contrast);
+}
+
+.metric-switch label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.stats-controls {
+  flex-wrap: wrap;
+}
+
+.stats-controls input[type="date"] {
+  width: auto;
+}
+
+.ranked-list {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  max-width: 40rem;
+  padding: 0;
+}
+
+.ranked-list > li {
+  display: grid;
+  gap: var(--space-1) var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ranked-list-name {
+  overflow-wrap: anywhere;
+}
+
+.ranked-list-name::first-letter {
+  text-transform: uppercase;
+}
+
+.ranked-list-value {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.ranked-list-bar {
+  background: var(--track);
+  block-size: 0.25rem;
+  border-radius: var(--radius-pill);
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+
+.ranked-list-bar > span {
+  background: var(--accent);
+  block-size: 100%;
+  display: block;
+}
+
+.chart-single {
+  margin-top: var(--space-3);
+  max-width: 44rem;
+}
+
+.people-grid + .section-intro {
+  margin-top: var(--space-3);
+}
+
+/* On a phone each label stays beside its own control. */
+@media (width <= 40rem) {
+  .stats-controls {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .stats-controls > :is(select, input[type="date"]) {
+    width: 100%;
+  }
+
+  .stats-controls > :is(.row-detail, .field-error) {
+    grid-column: 1 / -1;
+  }
+}

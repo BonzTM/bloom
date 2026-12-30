@@ -10,6 +10,9 @@ const MAX_BREAKDOWN = 1024;
 export const MAX_STATS_USERS = 500;
 const int64 = () => z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
+// All time and a chosen range reach back thirty years at most.
+const MAX_WINDOW_DAYS = 10_958;
+const MAX_SERIES = 370;
 export const statsDaysSchema = z.number().int().min(1).max(MAX_DAYS);
 
 export const statsZoneSchema = z
@@ -17,12 +20,22 @@ export const statsZoneSchema = z
   .min(1)
   .refine((value) => new TextEncoder().encode(value).length <= MAX_ZONE_BYTES);
 
-export const statsTitleKindSchema = z.enum(["movie", "series", "other"]);
+export const statsTitleKindSchema = z.enum([
+  "movie",
+  "series",
+  "music",
+  "other",
+]);
 
 export type StatsTitleKind = z.output<typeof statsTitleKindSchema>;
 
 export type StatsParams = Readonly<{
-  days: number;
+  // Exactly one of days, range, or from with to; days alone means a window
+  // that ends now.
+  days?: number;
+  range?: "all";
+  from?: string;
+  to?: string;
   mediaServerId?: string;
   // A library belongs to one server, so a library filter always carries
   // the server it lives on.
@@ -43,7 +56,9 @@ export const statsLibraryIdSchema = z
   );
 
 export const statsWindowSchema = z.object({
-  days: statsDaysSchema,
+  days: z.number().int().min(1).max(MAX_WINDOW_DAYS),
+  // The length of one point in a series over this window.
+  bucket: z.enum(["day", "week", "month"]),
   start: z.iso.datetime({ offset: true }),
   end: z.iso.datetime({ offset: true }),
   media_server_id: z.union([z.literal(""), z.uuid()]),
@@ -120,12 +135,13 @@ const breakdowns = {
   clients: z.array(statsBreakdownSchema).max(MAX_BREAKDOWN),
   devices: z.array(statsBreakdownSchema).max(MAX_BREAKDOWN),
   play_methods: z.array(statsBreakdownSchema).max(8),
+  transcode_reasons: z.array(statsBreakdownSchema).max(64),
 };
 
 export const statsOverviewSchema = z.object({
   window: statsWindowSchema,
   totals: statsTotalsSchema,
-  titles: z.array(statsTitleSchema).max(15),
+  titles: z.array(statsTitleSchema).max(20),
   users: z.array(statsUserSchema).max(5),
   ...breakdowns,
 });
@@ -134,20 +150,42 @@ export type StatsOverview = z.output<typeof statsOverviewSchema>;
 
 export const statsDailySchema = z.object({
   window: statsWindowSchema,
-  items: z.array(statsDailyBucketSchema).max(367),
+  items: z.array(statsDailyBucketSchema).max(MAX_SERIES),
 });
 
 export type StatsDaily = z.output<typeof statsDailySchema>;
+
+// The most streams playing at once per bucket. Watches without recorded
+// playing times cannot be seen by it and are counted apart.
+export const statsConcurrencySchema = z.object({
+  window: statsWindowSchema,
+  items: z
+    .array(z.object({ date: z.iso.date(), peak: int64() }))
+    .max(MAX_SERIES),
+  unmeasured_plays: int64(),
+});
+
+export type StatsConcurrency = z.output<typeof statsConcurrencySchema>;
 
 export const statsPatternsSchema = z.object({
   window: statsWindowSchema,
   weekdays: z
     .array(
-      z.object({ weekday: z.number().int().min(0).max(6), plays: int64() }),
+      z.object({
+        weekday: z.number().int().min(0).max(6),
+        plays: int64(),
+        watch_seconds: int64(),
+      }),
     )
     .length(7),
   hours: z
-    .array(z.object({ hour: z.number().int().min(0).max(23), plays: int64() }))
+    .array(
+      z.object({
+        hour: z.number().int().min(0).max(23),
+        plays: int64(),
+        watch_seconds: int64(),
+      }),
+    )
     .length(24),
 });
 
@@ -231,9 +269,9 @@ export const linkMediaUserRequestSchema = z.strictObject({
 export const statsUserDetailSchema = z.object({
   window: statsWindowSchema,
   totals: statsTotalsSchema,
-  titles: z.array(statsTitleSchema).max(15),
+  titles: z.array(statsTitleSchema).max(20),
   ...breakdowns,
-  daily: z.array(statsDailyBucketSchema).max(367),
+  daily: z.array(statsDailyBucketSchema).max(MAX_SERIES),
   watches: z.array(watchSchema).max(20),
 });
 

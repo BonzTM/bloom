@@ -10,8 +10,11 @@ import { PeopleTable } from "../features/playback/components/people-table.js";
 import {
   browserTimeZone,
   StatsControls,
-  type WindowDays,
 } from "../features/playback/components/stats-controls.js";
+import {
+  DEFAULT_WINDOW,
+  windowParams,
+} from "../features/playback/components/stats-window.js";
 import { useStatsUsers } from "../features/playback/hooks/stats-queries.js";
 import {
   LoadFailed,
@@ -33,11 +36,11 @@ export default function StatisticsPeopleRoute(): ReactNode {
 }
 
 function PeoplePage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
-  const [days, setDays] = useState<WindowDays>(30);
+  const [window, setWindow] = useState(DEFAULT_WINDOW);
   const timeZone = useMemo(() => browserTimeZone(), []);
   const params: StatsParams = useMemo(
-    () => ({ days, timeZone }),
-    [days, timeZone],
+    () => ({ ...windowParams(window), timeZone }),
+    [window, timeZone],
   );
   const people = useStatsUsers(accountId, params);
   const denial = accessDenial(people.error);
@@ -52,8 +55,8 @@ function PeoplePage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
       </p>
       <h1>Everyone</h1>
       <StatsControls
-        days={days}
-        onDaysChange={setDays}
+        window={window}
+        onWindowChange={setWindow}
         servers={[]}
         serverId={undefined}
         onServerChange={() => undefined}

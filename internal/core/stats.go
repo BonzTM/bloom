@@ -39,6 +39,8 @@ const (
 	StatsReportDaily StatsReport = "daily"
 	// StatsReportPatterns selects local weekday and hour buckets.
 	StatsReportPatterns StatsReport = "patterns"
+	// StatsReportConcurrency selects the peak of simultaneous streams per bucket.
+	StatsReportConcurrency StatsReport = "concurrency"
 	// StatsReportTitles selects one ranked title kind.
 	StatsReportTitles StatsReport = "titles"
 	// StatsReportUsers selects ranked media-server users.
@@ -60,6 +62,8 @@ const (
 	StatsTitleMovie StatsTitleKind = "movie"
 	// StatsTitleSeries groups episodes by series name.
 	StatsTitleSeries StatsTitleKind = "series"
+	// StatsTitleMusic groups audio tracks by media-server item ID.
+	StatsTitleMusic StatsTitleKind = "music"
 	// StatsTitleOther groups remaining watches by item type.
 	StatsTitleOther StatsTitleKind = "other"
 	// StatsTitleOrderPlays ranks titles by total watch rows.
@@ -70,7 +74,7 @@ const (
 
 // Valid reports whether kind is a supported title grouping.
 func (k StatsTitleKind) Valid() bool {
-	return k == StatsTitleMovie || k == StatsTitleSeries || k == StatsTitleOther
+	return k == StatsTitleMovie || k == StatsTitleSeries || k == StatsTitleMusic || k == StatsTitleOther
 }
 
 // Valid reports whether order is a supported title ranking.
@@ -86,6 +90,7 @@ type StatsWindow struct {
 	MediaServerID string
 	Zone          string
 	Location      *time.Location
+	Kind          StatsWindowKind
 }
 
 // NewStatsWindow validates a rolling whole-day window ending at now.
@@ -123,10 +128,7 @@ type StatsQuery struct {
 
 // Validate enforces report-specific parameters.
 func (q StatsQuery) Validate() error {
-	if q.Window.Days < MinStatsDays || q.Window.Days > MaxStatsDays ||
-		q.Window.Start.IsZero() || q.Window.End.IsZero() || q.Window.Location == nil ||
-		!q.Window.Start.Before(q.Window.End) ||
-		q.Window.End.Sub(q.Window.Start) != time.Duration(q.Window.Days)*24*time.Hour ||
+	if !q.Window.validSpan() || q.Window.Location == nil ||
 		q.Window.Zone == "" || q.Window.Zone == "Local" || len(q.Window.Zone) > MaxStatsZoneBytes ||
 		q.Window.Location.String() != q.Window.Zone ||
 		(q.Window.MediaServerID != "" && !ValidID(q.Window.MediaServerID)) ||
@@ -134,7 +136,8 @@ func (q StatsQuery) Validate() error {
 		return ErrInvalidArgument
 	}
 	switch q.Report {
-	case StatsReportOverview, StatsReportDaily, StatsReportPatterns, StatsReportUsers, StatsReportLibraries:
+	case StatsReportOverview, StatsReportDaily, StatsReportPatterns, StatsReportUsers, StatsReportLibraries,
+		StatsReportConcurrency:
 		return nil
 	case StatsReportTitles:
 		if !q.TitleKind.Valid() || !q.TitleOrder.Valid() {
@@ -225,7 +228,8 @@ type StatsBreakdown struct {
 	WatchSeconds int64
 }
 
-// StatsDailyBucket is one local calendar day.
+// StatsDailyBucket is one point of a series over time. Date names the first
+// local day of the bucket, whose length is StatsWindow.Bucket.
 type StatsDailyBucket struct {
 	Date         string
 	Plays        int64
@@ -234,19 +238,29 @@ type StatsDailyBucket struct {
 
 // StatsWeekdayBucket is one local weekday, Sunday zero through Saturday six.
 type StatsWeekdayBucket struct {
-	Weekday int
-	Plays   int64
+	Weekday      int
+	Plays        int64
+	WatchSeconds int64
+}
+
+// StatsConcurrencyBucket is the highest number of simultaneous streams in one bucket.
+type StatsConcurrencyBucket struct {
+	Date string
+	Peak int64
 }
 
 // StatsHourBucket is one local hour, zero through 23.
 type StatsHourBucket struct {
-	Hour  int
-	Plays int64
+	Hour         int
+	Plays        int64
+	WatchSeconds int64
 }
 
-// StatsBucketRow is bounded SQL input for zone-dependent aggregation.
+// StatsBucketRow is bounded SQL input for zone-dependent aggregation: the
+// watches that started in one short slot of time.
 type StatsBucketRow struct {
 	StartedAt    time.Time
+	Plays        int64
 	WatchSeconds int64
 }
 
@@ -264,6 +278,12 @@ type StatsResult struct {
 	Weekdays    []StatsWeekdayBucket
 	Hours       []StatsHourBucket
 	Watches     []PlaybackWatch
+	// TranscodeReasons counts each watch once for every reason it carries.
+	TranscodeReasons []StatsBreakdown
+	Concurrency      []StatsConcurrencyBucket
+	// UnmeasuredPlays counts watches without playing intervals, which
+	// Concurrency cannot see.
+	UnmeasuredPlays int64
 }
 
 // StatsReader is the consumer-owned read seam for dashboard projections.

@@ -5,6 +5,7 @@ import { BarChart } from "../../../components/charts/bar-chart.js";
 import {
   formatCount,
   formatDuration,
+  type ChartFormat,
   type ChartPoint,
 } from "../../../components/charts/chart-data.js";
 import { LineChart } from "../../../components/charts/line-chart.js";
@@ -16,9 +17,16 @@ import type {
   StatsTitle,
   StatsTotals,
   StatsUser,
+  StatsWindow,
 } from "../api/stats-schemas.js";
 import { libraryPath } from "../../catalog/components/catalog-format.js";
 import { activityHref } from "./activity-filter-url.js";
+import {
+  BUCKET_HEADINGS,
+  bucketLabel,
+  seriesTitle,
+  type StatsMetric,
+} from "./stats-window.js";
 import { TitleTiles, type TitleMetric } from "./title-tiles.js";
 import { playMethodLabel } from "./watch-format.js";
 
@@ -47,58 +55,64 @@ export function TotalsCards({
 
 export function DailyCharts({
   items,
-}: Readonly<{ items: readonly StatsDailyBucket[] }>): ReactNode {
-  const plays: ChartPoint[] = items.map((b) => ({
-    label: b.date,
-    value: b.plays,
-  }));
-  const time: ChartPoint[] = items.map((b) => ({
-    label: b.date,
-    value: b.watch_seconds,
-  }));
+  metric,
+  bucket,
+}: Readonly<{
+  items: readonly StatsDailyBucket[];
+  metric: StatsMetric;
+  bucket: StatsWindow["bucket"];
+}>): ReactNode {
   return (
-    <div className="chart-grid">
-      <LineChart
-        title="Plays per day"
-        labelHeading="Day"
-        valueHeading="Plays"
-        points={plays}
-      />
-      <LineChart
-        title="Watch time per day"
-        labelHeading="Day"
-        valueHeading="Watch time"
-        points={time}
-        format={formatDuration}
-      />
-    </div>
+    <LineChart
+      title={seriesTitle(metric, bucket)}
+      labelHeading={BUCKET_HEADINGS[bucket]}
+      valueHeading={METRIC_NAMES[metric]}
+      points={items.map((item) => ({
+        label: bucketLabel(item.date, bucket),
+        value: item[metric],
+      }))}
+      format={METRIC_FORMATS[metric]}
+    />
   );
 }
 
+const METRIC_NAMES: Readonly<Record<StatsMetric, string>> = {
+  plays: "Plays",
+  watch_seconds: "Watch time",
+};
+
+const METRIC_FORMATS: Readonly<Record<StatsMetric, ChartFormat>> = {
+  plays: formatCount,
+  watch_seconds: formatDuration,
+};
+
 export function PatternCharts({
   patterns,
-}: Readonly<{ patterns: StatsPatterns }>): ReactNode {
+  metric,
+}: Readonly<{ patterns: StatsPatterns; metric: StatsMetric }>): ReactNode {
   return (
     <div className="chart-grid">
       <BarChart
-        title="Plays by weekday"
+        title={`${METRIC_NAMES[metric]} by weekday`}
         labelHeading="Weekday"
-        valueHeading="Plays"
+        valueHeading={METRIC_NAMES[metric]}
         orientation="vertical"
         points={patterns.weekdays.map((b) => ({
           label: WEEKDAYS[b.weekday] ?? String(b.weekday),
-          value: b.plays,
+          value: b[metric],
         }))}
+        format={METRIC_FORMATS[metric]}
       />
       <BarChart
-        title="Plays by hour"
+        title={`${METRIC_NAMES[metric]} by hour`}
         labelHeading="Hour"
-        valueHeading="Plays"
+        valueHeading={METRIC_NAMES[metric]}
         orientation="vertical"
         points={patterns.hours.map((b) => ({
           label: `${String(b.hour).padStart(2, "0")}:00`,
-          value: b.plays,
+          value: b[metric],
         }))}
+        format={METRIC_FORMATS[metric]}
       />
     </div>
   );

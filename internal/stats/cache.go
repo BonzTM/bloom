@@ -161,6 +161,8 @@ func cloneResult(value core.StatsResult) core.StatsResult {
 	value.Daily = append([]core.StatsDailyBucket(nil), value.Daily...)
 	value.Weekdays = append([]core.StatsWeekdayBucket(nil), value.Weekdays...)
 	value.Hours = append([]core.StatsHourBucket(nil), value.Hours...)
+	value.TranscodeReasons = append([]core.StatsBreakdown(nil), value.TranscodeReasons...)
+	value.Concurrency = append([]core.StatsConcurrencyBucket(nil), value.Concurrency...)
 	value.Watches = clonePlaybackWatches(value.Watches)
 	return value
 }

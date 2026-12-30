@@ -1,5 +1,5 @@
 import { expect, it } from "@jest/globals";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import {
@@ -130,6 +130,100 @@ it("recomputes for a different window and says which zone applies", async () => 
   ).toHaveLength(7);
   expect(requested.some((q) => q.includes("days=7"))).toBe(true);
   expect(requested.every((q) => /tz=[^&]+/.test(q))).toBe(true);
+});
+
+it("switches the charts over time to watch time", async () => {
+  const user = userEvent.setup();
+  await openStatistics();
+  await screen.findByRole("figure", { name: "Plays by weekday" });
+  await user.click(screen.getByRole("radio", { name: "Watch time" }));
+  expect(
+    screen.getByRole("figure", { name: "Watch time per day" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("figure", { name: "Watch time by hour" }),
+  ).toBeVisible();
+  expect(
+    within(
+      screen.getByRole("figure", { name: "Watch time by weekday" }),
+    ).getByRole("row", { name: /^Sat / }),
+  ).toHaveTextContent("9h");
+});
+
+it("charts all time by week and admits what the peak cannot see", async () => {
+  const user = userEvent.setup();
+  await openStatistics();
+  expect(
+    await screen.findByRole("figure", { name: "Most streams at once per day" }),
+  ).toBeVisible();
+  expect(screen.queryByText(/missing from this chart/)).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Window"), "All time");
+  expect(
+    await screen.findByRole("figure", { name: "Plays per week" }),
+  ).toBeVisible();
+  expect(
+    await screen.findByText(/^1,240 watches in this window, such as imported/),
+  ).toBeVisible();
+});
+
+it("asks for a custom range once both days are usable", async () => {
+  const requested: string[] = [];
+  server.use(
+    http.get(
+      "*/api/v1/stats/daily",
+      jsonApi(({ request }) => {
+        requested.push(new URL(request.url).search);
+        return undefined;
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  await openStatistics();
+  await user.selectOptions(screen.getByLabelText("Window"), "Custom range");
+  fireEvent.change(screen.getByLabelText("First day"), {
+    target: { value: "2026-01-05" },
+  });
+  const asked = requested.length;
+  fireEvent.change(screen.getByLabelText("Last day"), {
+    target: { value: "2026-01-01" },
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The last day must not be before the first day.",
+  );
+  fireEvent.change(screen.getByLabelText("Last day"), {
+    target: { value: "2026-01-11" },
+  });
+  await waitFor(() => {
+    expect(requested.slice(asked).at(-1)).toContain(
+      "from=2026-01-05&to=2026-01-11",
+    );
+  });
+  expect(requested.some((query) => query.includes("to=2026-01-01"))).toBe(
+    false,
+  );
+  expect(requested.at(-1)).not.toContain("days=");
+});
+
+it("leads from a transcode reason to the watches behind it", async () => {
+  await openStatistics();
+  const reasons = await screen.findByRole("figure", {
+    name: "Why streams are transcoded",
+  });
+  const link = within(reasons).getByRole("link", {
+    name: "audio codec not supported",
+  });
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringMatching(
+      /^\/admin\/activity\?reason=AudioCodecNotSupported&after=/,
+    ),
+  );
+  expect(
+    within(screen.getByRole("figure", { name: "Most played music" })).getByRole(
+      "link",
+      { name: "So What" },
+    ),
+  ).toBeVisible();
 });
 
 it("offers a retry when one report fails", async () => {

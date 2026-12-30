@@ -2500,6 +2500,9 @@ paths:
       security: [{ sessionCookie: [] }]
       parameters: &StatsWindowParameters
         - { $ref: "#/components/parameters/StatsDays" }
+        - { $ref: "#/components/parameters/StatsFrom" }
+        - { $ref: "#/components/parameters/StatsTo" }
+        - { $ref: "#/components/parameters/StatsRange" }
         - { $ref: "#/components/parameters/StatsMediaServerID" }
         - { $ref: "#/components/parameters/StatsLibraryID" }
         - { $ref: "#/components/parameters/StatsTimeZone" }
@@ -2520,6 +2523,19 @@ paths:
       responses:
         <<: *StatsOverviewResponses
         "200": { $ref: "#/components/responses/StatsDailyReturned" }
+  /api/v1/stats/concurrency:
+    get:
+      tags: [stats]
+      operationId: getStatsConcurrency
+      summary: Return the highest number of streams playing at the same time in each bucket.
+      description: >-
+        Counts recorded playing intervals, so a paused stream does not count. Imported history has no
+        intervals; `unmeasured_plays` says how many watches in the window are missing for that reason.
+      security: [{ sessionCookie: [] }]
+      parameters: *StatsWindowParameters
+      responses:
+        <<: *StatsOverviewResponses
+        "200": { $ref: "#/components/responses/StatsConcurrencyReturned" }
   /api/v1/stats/patterns:
     get:
       tags: [stats]
@@ -2703,6 +2719,21 @@ components:
       name: days
       in: query
       schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+    StatsFrom:
+      name: from
+      in: query
+      description: First local calendar day of a chosen range in `tz`. Sent with `to` and without `days` or `range`.
+      schema: { type: string, format: date }
+    StatsTo:
+      name: to
+      in: query
+      description: Last local calendar day of the range, included. A later day than today means today. A range covers at most thirty years.
+      schema: { type: string, format: date }
+    StatsRange:
+      name: range
+      in: query
+      description: "`all` starts the window at the earliest recorded watch, at most thirty years back."
+      schema: { type: string, enum: [all] }
     StatsMediaServerID:
       name: media_server_id
       in: query
@@ -3125,6 +3156,10 @@ components:
       description: At most 50 ranked title groups.
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/StatsTitlesResponse" } } }
+    StatsConcurrencyReturned:
+      description: Peak simultaneous streams per bucket, quiet buckets included.
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/StatsConcurrencyResponse" } } }
     StatsUsersReturned:
       description: At most 500 ranked media-server users.
       headers: *AuthenticatedHeaders
@@ -4944,13 +4979,14 @@ components:
         excluded_library_ids: { type: array, maxItems: 500, uniqueItems: true, items: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
     StatsTitleKind:
       type: string
-      enum: [movie, series, other]
+      enum: [movie, series, music, other]
     StatsWindow:
       type: object
-      required: [days, start, end, media_server_id, time_zone]
+      required: [days, start, end, media_server_id, time_zone, bucket]
       additionalProperties: false
       properties:
-        days: { type: integer, minimum: 1, maximum: 365 }
+        days: { type: integer, minimum: 1, maximum: 10958 }
+        bucket: { type: string, enum: [day, week, month], description: "Length of one point in a series over this window: days up to 366 days, weeks from Monday up to five years, then months." }
         start: { type: string, format: date-time }
         end: { type: string, format: date-time }
         media_server_id:
@@ -5028,42 +5064,62 @@ components:
       required: [date, plays, watch_seconds]
       additionalProperties: false
       properties:
-        date: { type: string, format: date }
+        date: { type: string, format: date, description: First local day of the bucket. }
         plays: { type: integer, format: int64, minimum: 0 }
         watch_seconds: { type: integer, format: int64, minimum: 0 }
     StatsWeekdayBucket:
       type: object
-      required: [weekday, plays]
+      required: [weekday, plays, watch_seconds]
       additionalProperties: false
       properties:
         weekday: { type: integer, minimum: 0, maximum: 6 }
+        watch_seconds: { type: integer, format: int64, minimum: 0 }
         plays: { type: integer, format: int64, minimum: 0 }
     StatsHourBucket:
       type: object
-      required: [hour, plays]
+      required: [hour, plays, watch_seconds]
       additionalProperties: false
       properties:
         hour: { type: integer, minimum: 0, maximum: 23 }
+        watch_seconds: { type: integer, format: int64, minimum: 0 }
         plays: { type: integer, format: int64, minimum: 0 }
     StatsOverviewResponse:
       type: object
-      required: [window, totals, titles, users, clients, devices, play_methods]
+      required: [window, totals, titles, users, clients, devices, play_methods, transcode_reasons]
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
         totals: { $ref: "#/components/schemas/StatsTotals" }
-        titles: { type: array, maxItems: 15, items: { $ref: "#/components/schemas/StatsTitle" } }
+        titles: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/StatsTitle" } }
         users: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/StatsUser" } }
         clients: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         devices: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         play_methods: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/StatsBreakdown" } }
+        transcode_reasons: { type: array, maxItems: 64, description: "Watches per transcode reason, most first. A watch counts once for each reason it carries.", items: { $ref: "#/components/schemas/StatsBreakdown" } }
     StatsDailyResponse:
       type: object
       required: [window, items]
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
-        items: { type: array, maxItems: 367, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
+        items: { type: array, maxItems: 370, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
+    StatsConcurrencyResponse:
+      type: object
+      required: [window, items, unmeasured_plays]
+      additionalProperties: false
+      properties:
+        window: { $ref: "#/components/schemas/StatsWindow" }
+        items:
+          type: array
+          maxItems: 370
+          items:
+            type: object
+            required: [date, peak]
+            additionalProperties: false
+            properties:
+              date: { type: string, format: date }
+              peak: { type: integer, format: int64, minimum: 0 }
+        unmeasured_plays: { type: integer, format: int64, minimum: 0, description: Watches in the window without recorded playing intervals. }
     StatsPatternsResponse:
       type: object
       required: [window, weekdays, hours]
@@ -5096,16 +5152,17 @@ components:
         items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/StatsLibrary" } }
     StatsUserResponse:
       type: object
-      required: [window, totals, titles, clients, devices, play_methods, daily, watches]
+      required: [window, totals, titles, clients, devices, play_methods, transcode_reasons, daily, watches]
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
         totals: { $ref: "#/components/schemas/StatsTotals" }
-        titles: { type: array, maxItems: 15, items: { $ref: "#/components/schemas/StatsTitle" } }
+        titles: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/StatsTitle" } }
         clients: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         devices: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         play_methods: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/StatsBreakdown" } }
-        daily: { type: array, maxItems: 367, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
+        transcode_reasons: { type: array, maxItems: 64, description: "Watches per transcode reason, most first. A watch counts once for each reason it carries.", items: { $ref: "#/components/schemas/StatsBreakdown" } }
+        daily: { type: array, maxItems: 370, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
         watches: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/PlaybackWatch" } }
     AccountMediaUser:
       type: object

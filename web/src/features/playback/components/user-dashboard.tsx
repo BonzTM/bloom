@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { StatsUserDetail } from "../api/stats-schemas.js";
 import {
   BreakdownCharts,
@@ -6,6 +6,9 @@ import {
   TitleCharts,
   TotalsCards,
 } from "./stats-panels.js";
+import { MetricSwitch } from "./stats-controls.js";
+import { MusicList, TranscodeReasons } from "./stats-streams.js";
+import type { StatsMetric } from "./stats-window.js";
 import {
   formatActiveTime,
   itemTitle,
@@ -16,24 +19,42 @@ import {
 // One media-server user's dashboard: totals, rankings, breakdowns, the
 // daily series, and the latest watches. Shared by the administrator's
 // per-person page and the caller's own page.
+// `mediaUserId` is given where the reader may open the full history, which
+// one's own page does not promise.
 export function UserDashboard({
   data,
-}: Readonly<{ data: StatsUserDetail }>): ReactNode {
+  mediaUserId,
+}: Readonly<{ data: StatsUserDetail; mediaUserId?: string }>): ReactNode {
+  const [metric, setMetric] = useState<StatsMetric>("plays");
   return (
     <>
       <section aria-labelledby="user-totals-heading" className="card">
         <h2 id="user-totals-heading">Totals</h2>
         <TotalsCards totals={data.totals} />
         <TitleCharts titles={data.titles} />
+        <MusicList titles={data.titles} linked={mediaUserId !== undefined} />
         <BreakdownCharts
           clients={data.clients}
           devices={data.devices}
           playMethods={data.play_methods}
         />
+        <TranscodeReasons
+          reasons={data.transcode_reasons}
+          {...(mediaUserId === undefined
+            ? {}
+            : { history: { window: data.window, mediaUserId } })}
+        />
       </section>
       <section aria-labelledby="user-daily-heading" className="card">
         <h2 id="user-daily-heading">Over time</h2>
-        <DailyCharts items={data.daily} />
+        <MetricSwitch metric={metric} onChange={setMetric} />
+        <div className="chart-single">
+          <DailyCharts
+            items={data.daily}
+            metric={metric}
+            bucket={data.window.bucket}
+          />
+        </div>
       </section>
       <section aria-labelledby="user-watches-heading" className="card">
         <h2 id="user-watches-heading">Latest watches</h2>
