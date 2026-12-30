@@ -252,6 +252,7 @@ export const errorCodeSchema = z.enum([
   "media_user_not_linked",
   "media_user_administrator",
   "media_user_unsupported",
+  "media_user_expiry_leased",
 ]);
 
 export type ErrorCode = z.output<typeof errorCodeSchema>;

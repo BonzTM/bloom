@@ -210,6 +210,8 @@ func personFailureReason(err error) string {
 		return "not_found"
 	case errors.Is(err, core.ErrInvalidArgument):
 		return "invalid_input"
+	case errors.Is(err, core.ErrMediaUserExpiryLeased):
+		return "expiry_in_progress"
 	default:
 		return "internal_error"
 	}

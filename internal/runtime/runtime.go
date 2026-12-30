@@ -157,6 +157,7 @@ func runService(
 		ctx, srv, wiring.oidcProvider, wiring.playbackManager, wiring.fulfilment,
 		wiring.notificationWorker,
 		wiring.inviteReconciler,
+		wiring.accessExpirer,
 		wiring.importWorker,
 		wiring.catalogWorker,
 		connectionGroup{wiring.mediaServers, wiring.metadata, wiring.downloadManagers},
@@ -196,6 +197,7 @@ type serviceWiring struct {
 	playbackManager     *playback.Manager
 	stats               *statsapp.Service
 	people              *mediauser.Service
+	accessExpirer       *mediauser.Expirer
 	accountMediaUsers   *accountmedia.Service
 	exclusions          *exclusionapp.Service
 	watchDeleter        *playback.Deleter
@@ -253,12 +255,14 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	people, err := peopleDependencies(pool, cfg, mediaServers)
+	people, accessExpirer, err := peopleDependencies(
+		pool, cfg, mediaServers, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
+	)
 	if err != nil {
 		return serviceWiring{}, err
 	}
 	wiring := serviceWiring{
-		people:   people,
+		people: people, accessExpirer: accessExpirer,
 		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin,
 		authorizer: authorizer, roles: roles,
 		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers,
@@ -1141,7 +1145,7 @@ func serve(
 	listen func(context.Context, string, string) (net.Listener, error),
 ) (bool, error) {
 	return serveWithFulfilment(
-		ctx, srv, oidcProvider, playbackManager, nil, nil, nil, nil, nil, media, pool, tp, logger, grace, listenerReady, listen,
+		ctx, srv, oidcProvider, playbackManager, nil, nil, nil, nil, nil, nil, media, pool, tp, logger, grace, listenerReady, listen,
 	)
 }
 
@@ -1153,6 +1157,7 @@ func serveWithFulfilment(
 	fulfilmentManager *fulfilment.Manager,
 	notificationWorker *notifyapp.Worker,
 	inviteReconciler *inviteapp.Reconciler,
+	accessExpirer *mediauser.Expirer,
 	importWorker *importapp.Worker,
 	catalogWorker *catalogapp.Worker,
 	media mediaConnectionCloser,
@@ -1177,7 +1182,7 @@ func serveWithFulfilment(
 	serving := make(chan struct{})
 	startRuntimeWorkers(
 		gctx, g, serving, listener, srv, oidcProvider, playbackManager,
-		fulfilmentManager, notificationWorker, inviteReconciler, importWorker, catalogWorker,
+		fulfilmentManager, notificationWorker, inviteReconciler, accessExpirer, importWorker, catalogWorker,
 		media, pool, tp, logger, grace, listenerReady,
 	)
 	<-serving
@@ -1194,6 +1199,7 @@ func startRuntimeWorkers(
 	srv *httpapi.Server, oidcProvider oidcLifecycle, playbackManager playbackLifecycle,
 	fulfilmentManager *fulfilment.Manager, notificationWorker *notifyapp.Worker,
 	inviteReconciler *inviteapp.Reconciler,
+	accessExpirer *mediauser.Expirer,
 	importWorker *importapp.Worker,
 	catalogWorker *catalogapp.Worker,
 	media mediaConnectionCloser, pool *sql.DB,
@@ -1234,6 +1240,12 @@ func startRuntimeWorkers(
 		g.Go(func() error {
 			<-serving
 			return inviteReconciler.Run(ctx)
+		})
+	}
+	if accessExpirer != nil {
+		g.Go(func() error {
+			<-serving
+			return accessExpirer.Run(ctx)
 		})
 	}
 	if importWorker != nil {

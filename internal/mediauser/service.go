@@ -26,6 +26,15 @@ type Servers interface {
 type Dependencies struct {
 	Servers Servers
 	Links   core.MediaServerAccountLinkReader
+	// Expiries reads and schedules the end of a person's access.
+	Expiries ExpiryStore
+	Clock    core.Clock
+}
+
+// ExpiryStore is the access-expiry persistence this package needs.
+type ExpiryStore interface {
+	core.MediaUserExpiryReader
+	core.MediaUserExpiryWriter
 }
 
 // Service owns the people-management use cases.
@@ -43,6 +52,7 @@ type Server struct {
 type Person struct {
 	User    core.ManagedMediaUser
 	Account *core.MediaServerAccountLink
+	Expiry  *core.MediaUserExpiry
 }
 
 // People is one server's users. Skipped counts records Bloom could not read.
@@ -53,7 +63,7 @@ type People struct {
 
 // NewService validates dependencies.
 func NewService(deps Dependencies) (*Service, error) {
-	if deps.Servers == nil || deps.Links == nil {
+	if deps.Servers == nil || deps.Links == nil || deps.Expiries == nil || deps.Clock == nil {
 		return nil, errors.New("media user service: all dependencies are required")
 	}
 	return &Service{deps: deps}, nil
@@ -104,11 +114,18 @@ func (s *Service) List(ctx context.Context, serverID string) (People, error) {
 	for _, link := range links {
 		accounts[core.CompactMediaID(link.MediaUserID)] = link
 	}
+	expiries, err := s.expiriesByUser(ctx, serverID)
+	if err != nil {
+		return People{}, err
+	}
 	people := People{Items: make([]Person, 0, len(users.Users)), Skipped: users.Skipped}
 	for _, user := range users.Users {
 		person := Person{User: user}
 		if link, ok := accounts[core.CompactMediaID(user.ID)]; ok {
 			person.Account = &link
+		}
+		if expiry, ok := expiries[core.CompactMediaID(user.ID)]; ok {
+			person.Expiry = &expiry
 		}
 		people.Items = append(people.Items, person)
 	}

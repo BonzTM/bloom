@@ -55,6 +55,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	})
 	runMediaServerEngineTests(t, pool, driver)
 	runAccountMediaUserEngineTests(t, pool, driver, store)
+	runMediaUserExpiryEngineTests(t, pool, driver)
 	runInviteEngineTests(t, pool, driver, store)
 	runPlaybackEngineTests(t, pool, driver)
 	runActivityEngineTests(t, pool, driver)
@@ -2106,6 +2107,7 @@ func expectedForeignKeys() []string {
 		"library_items:media_server_id:media_servers:id:CASCADE",
 		"library_syncs:media_server_id:media_servers:id:CASCADE",
 		"media_server_exclusions:media_server_id:media_servers:id:CASCADE",
+		"media_user_expiries:media_server_id:media_servers:id:CASCADE",
 		"notification_channel_subscriptions:channel_id:notification_channels:id:CASCADE",
 		"notification_event_recipients:account_id:accounts:id:CASCADE",
 		"notification_event_recipients:event_id:notification_events:id:CASCADE",
@@ -2176,7 +2178,7 @@ func testUsernameMigrationRoundTrip(t *testing.T, pool *sql.DB, driver config.Dr
 
 func assertCanonicalUsernameMigration(t *testing.T, pool *sql.DB, driver config.Driver, legacy map[string]string) {
 	t.Helper()
-	assertMigrationVersion(t, pool, 35)
+	assertMigrationVersion(t, pool, 36)
 	assertUsernameMigrationVersions(t, pool, 3)
 	for id, original := range legacy {
 		want, err := core.UsernameKey(original)
@@ -2297,7 +2299,7 @@ func testUsernameMigrationVersionFailure(t *testing.T, pool *sql.DB, driver conf
 	if err := db.Migrate(ctx, pool, driver); err != nil {
 		t.Fatalf("migration after removing version failure: %v", err)
 	}
-	assertMigrationVersion(t, pool, 35)
+	assertMigrationVersion(t, pool, 36)
 	if username, key := rawUsernameIdentity(t, pool, id); username != "élodie" || key != "élodie" {
 		t.Fatalf("committed identity = (%q, %q), want (élodie, élodie)", username, key)
 	}

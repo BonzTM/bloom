@@ -247,6 +247,13 @@ contracts) gets an entry here.
   media-server administrator, and every change is audited. New routes: `PATCH`
   and `DELETE /api/v1/people/servers/{media_server_id}/users/{media_user_id}`,
   with the error codes `media_user_administrator` and `media_user_unsupported`.
+- A person's access can end on a date, after which Bloom disables or deletes
+  their user. A worker checks every minute, retries for as long as the media
+  server is down, runs safely on several replicas, and leaves a user who has
+  become an administrator alone. New routes: `PUT` and
+  `DELETE .../users/{media_user_id}/expiry`. Migration 00036 adds
+  `media_user_expiries`, and `bloom_media_user_expiries_total{action,outcome}`
+  counts how due dates end.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

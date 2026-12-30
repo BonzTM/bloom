@@ -7,6 +7,7 @@ import {
 } from "msw";
 import {
   personChangeSchema,
+  personExpiryRequestSchema,
   personSchema,
   type PeopleServer,
   type Person,
@@ -79,7 +80,18 @@ const mockPeople: Readonly<Record<string, readonly Person[]>> = {
       remote_bitrate_limit: 8_000_000,
     }),
   ],
-  [LIVING_ROOM]: [person({ id: PERSON_KIM, name: "Kim", disabled: true })],
+  [LIVING_ROOM]: [
+    person({
+      id: PERSON_KIM,
+      name: "Kim",
+      disabled: true,
+      expiry: {
+        expires_at: "2026-09-01T12:00:00Z",
+        action: "disable",
+        state: "applied",
+      },
+    }),
+  ],
 };
 
 let people = new Map<string, readonly Person[]>();
@@ -158,6 +170,26 @@ export function createPeopleHandlers(kit: MockKit) {
           personSchema.parse({ ...found, ...change }),
         );
       }),
+    ),
+    http.put(
+      `${PERSON}/expiry`,
+      kit.jsonApi(async ({ params, request }) => {
+        const expiry = personExpiryRequestSchema.parse(await request.json());
+        return changePerson(kit, params, (found) => ({
+          ...found,
+          expiry: { ...expiry, state: "scheduled" },
+        }));
+      }),
+    ),
+    http.delete(
+      `${PERSON}/expiry`,
+      kit.jsonApi(({ params }) =>
+        changePerson(kit, params, (found) => {
+          const next = { ...found };
+          delete next.expiry;
+          return next;
+        }),
+      ),
     ),
     http.delete(
       PERSON,

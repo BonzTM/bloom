@@ -1,5 +1,6 @@
 import { ApiError } from "../../../lib/api/errors.js";
-import type { LibraryAccess } from "../api/people-schemas.js";
+import { localDay } from "../../../lib/day.js";
+import type { LibraryAccess, PersonExpiry } from "../api/people-schemas.js";
 
 export function libraryAccessLabel(access: LibraryAccess): string {
   if (access.all) {
@@ -10,6 +11,22 @@ export function libraryAccessLabel(access: LibraryAccess): string {
     return "No libraries";
   }
   return count === 1 ? "1 library" : `${String(count)} libraries`;
+}
+
+// "2027-01-31", with what happened once the day has passed.
+export function expiryLabel(expiry: PersonExpiry | undefined): string {
+  if (expiry === undefined) {
+    return "Never";
+  }
+  const day = localDay(new Date(expiry.expires_at));
+  switch (expiry.state) {
+    case "applied":
+      return `Ended ${day}`;
+    case "skipped":
+      return `${day}, not applied`;
+    case "scheduled":
+      return expiry.last_error === undefined ? day : `${day}, retrying`;
+  }
 }
 
 export function formatDay(timestamp: string): string {

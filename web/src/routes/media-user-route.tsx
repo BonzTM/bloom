@@ -14,6 +14,7 @@ import {
 } from "../features/people/api/people-schemas.js";
 import { AccessForm } from "../features/people/components/access-form.js";
 import { DeletePerson } from "../features/people/components/delete-person.js";
+import { ExpiryForm } from "../features/people/components/expiry-form.js";
 import { describePersonError } from "../features/people/components/people-errors.js";
 import { describeServerFailure } from "../features/people/components/people-format.js";
 import {
@@ -22,6 +23,7 @@ import {
 } from "../features/people/components/people-table.js";
 import {
   useDeletePerson,
+  usePersonExpiry,
   usePeopleLibraries,
   usePeopleServers,
   useServerPeople,
@@ -34,6 +36,7 @@ import {
   LoadFailed,
   RetryButton,
 } from "../features/requests/components/list-states.js";
+import { localDay } from "../lib/day.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { NotFoundRoute } from "./not-found-route.js";
@@ -207,6 +210,7 @@ function PersonDetails({
         <>
           <SignInSection viewerId={viewerId} server={server} person={person} />
           <AccessSection viewerId={viewerId} server={server} person={person} />
+          <ExpirySection viewerId={viewerId} server={server} person={person} />
           <DeleteSection viewerId={viewerId} server={server} person={person} />
         </>
       )}
@@ -285,6 +289,52 @@ function AccessSection({ viewerId, server, person }: PersonProps): ReactNode {
       )}
     </section>
   );
+}
+
+function ExpirySection({ viewerId, server, person }: PersonProps): ReactNode {
+  const change = usePersonExpiry(viewerId, server.id, person.id);
+  return (
+    <section aria-labelledby="expiry-heading" className="card">
+      <h2 id="expiry-heading">End of access</h2>
+      <p>{expirySentence(person)}</p>
+      <ExpiryForm
+        // A saved or removed date starts the form again from what is stored.
+        key={person.expiry?.expires_at ?? "none"}
+        person={person}
+        pending={change.isPending}
+        failure={describePersonError(
+          change.error,
+          "The end date could not be saved.",
+        )}
+        onSet={(request) => {
+          change.mutate(request);
+        }}
+        onClear={() => {
+          change.mutate(null);
+        }}
+      />
+      <p role="status">{change.isSuccess ? "End date saved." : ""}</p>
+    </section>
+  );
+}
+
+function expirySentence({ name, disabled, expiry }: Person): string {
+  if (expiry === undefined) {
+    return `${name}'s access has no end date.`;
+  }
+  const day = localDay(new Date(expiry.expires_at));
+  switch (expiry.state) {
+    case "applied":
+      return disabled
+        ? `${name}'s access ended on ${day}. A new date does not enable them; use Enable above.`
+        : `${name}'s access ended on ${day}, and they were enabled again since.`;
+    case "skipped":
+      return `${name} was an administrator on ${day}, so nothing was changed.`;
+    case "scheduled":
+      return expiry.last_error === undefined
+        ? `${name}'s access ends after ${day}.`
+        : `${name}'s access was to end after ${day}. Bloom keeps trying: ${expiry.last_error}.`;
+  }
 }
 
 function DeleteSection({ viewerId, server, person }: PersonProps): ReactNode {

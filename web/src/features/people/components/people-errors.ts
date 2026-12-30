@@ -30,6 +30,9 @@ export function describePersonError(
   if (error.code === "media_user_administrator") {
     return "Bloom never changes a media-server administrator. Manage them on the server.";
   }
+  if (error.code === "media_user_expiry_leased") {
+    return "Bloom is ending this person's access right now. Reload in a minute.";
+  }
   return (
     (error.status === undefined ? undefined : MESSAGES[error.status]) ??
     fallback

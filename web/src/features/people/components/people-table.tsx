@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { userStatsPath } from "../../playback/components/stats-panels.js";
 import type { PeopleServer, Person } from "../api/people-schemas.js";
 import {
+  expiryLabel,
   formatDay,
   lastSeenLabel,
   libraryAccessLabel,
@@ -37,6 +38,7 @@ export function PeopleTable({
             <th scope="col">State</th>
             <th scope="col">Last seen</th>
             <th scope="col">Libraries</th>
+            <th scope="col">Access ends</th>
             <th scope="col">Bloom account</th>
             <th scope="col">Actions</th>
           </tr>
@@ -66,6 +68,7 @@ export function PeopleTable({
                 <LastSeen at={person.last_seen_at} />
               </td>
               <td>{libraryAccessLabel(person.library_access)}</td>
+              <td>{expiryLabel(person.expiry)}</td>
               <td>
                 {person.account === undefined ? (
                   "None"

@@ -5,11 +5,13 @@ import {
   peopleServerIdSchema,
   peopleServersPageSchema,
   personChangeSchema,
+  personExpiryRequestSchema,
   personIdSchema,
   type LibraryChoice,
   type People,
   type PeopleServersPage,
   type PersonChange,
+  type PersonExpiryRequest,
 } from "./people-schemas.js";
 
 const SERVERS_PATH = "api/v1/people/servers";
@@ -67,6 +69,24 @@ export class PeopleApi {
       method: "PATCH",
       body: personChangeSchema.parse(change),
     });
+  }
+
+  setExpiry(
+    serverId: string,
+    personId: string,
+    request: PersonExpiryRequest,
+  ): Promise<void> {
+    return this.#client.requestEmpty(
+      `${personPath(serverId, personId)}/expiry`,
+      { method: "PUT", body: personExpiryRequestSchema.parse(request) },
+    );
+  }
+
+  clearExpiry(serverId: string, personId: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `${personPath(serverId, personId)}/expiry`,
+      { method: "DELETE" },
+    );
   }
 
   delete(serverId: string, personId: string): Promise<void> {

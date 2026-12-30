@@ -1488,6 +1488,48 @@ paths:
         "502": { $ref: "#/components/responses/MediaServerFailure" }
         "503": { $ref: "#/components/responses/MediaServerBusy" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedPatchDelete" }
+  /api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry:
+    put:
+      tags: [people]
+      operationId: setPersonExpiry
+      summary: Set or extend the date one user's access ends.
+      description: Requires `users.manage`. A worker applies the action within a minute of the date and retries while the media server is down. Setting a date replaces the previous one and does not enable a disabled user.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+        - $ref: "#/components/parameters/PersonID"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SetPersonExpiryRequest" } } }
+      responses:
+        "204": { $ref: "#/components/responses/PersonChanged" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPutDelete" }
+    delete:
+      tags: [people]
+      operationId: clearPersonExpiry
+      summary: Let one user's access continue without an end date.
+      description: Requires `users.manage`. Clearing a date that is not set succeeds.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+        - $ref: "#/components/parameters/PersonID"
+      responses:
+        "204": { $ref: "#/components/responses/PersonChanged" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPutDelete" }
   /api/v1/playback/now:
     get:
       tags: [playback]
@@ -3213,7 +3255,7 @@ components:
       description: The media server applied the change.
       headers: *AuthenticatedHeaders
     PersonChangeRefused:
-      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`).
+      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`), or a worker is ending the user's access at this moment (`media_user_expiry_leased`).
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
     MediaServerCreated:
@@ -3538,6 +3580,17 @@ components:
         Allow:
           description: Allowed methods for this route.
           schema: { type: string, const: "GET, DELETE" }
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    AuthMethodNotAllowedPutDelete:
+      description: The route accepts only `PUT` or `DELETE`.
+      headers:
+        Allow:
+          description: Allowed methods for this route.
+          schema: { type: string, const: "PUT, DELETE" }
         Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
         X-Request-ID: { $ref: "#/components/headers/XRequestID" }
       content:
@@ -4604,6 +4657,7 @@ components:
         allow_live_tv: { type: boolean }
         max_active_sessions: { type: integer, minimum: 0, description: "Zero means no limit." }
         remote_bitrate_limit: { type: integer, format: int64, minimum: 0, description: "Bits per second. Zero means no limit." }
+        expiry: { $ref: "#/components/schemas/PersonExpiry" }
         account:
           type: object
           description: The Bloom account linked to this user.
@@ -4612,6 +4666,28 @@ components:
           properties:
             id: { type: string, format: uuid }
             username: { type: string, minLength: 1 }
+    PersonExpiry:
+      type: object
+      required: [expires_at, action, state]
+      additionalProperties: false
+      properties:
+        expires_at: { type: string, format: date-time }
+        action: { $ref: "#/components/schemas/PersonExpiryAction" }
+        state:
+          type: string
+          enum: [scheduled, applied, skipped]
+          description: "`skipped` means the user had become a media-server administrator, so Bloom left them alone."
+        last_error: { type: string, x-max-bytes: 512, description: "Why the last attempt after the date failed. Another attempt follows." }
+    PersonExpiryAction:
+      type: string
+      enum: [disable, delete]
+    SetPersonExpiryRequest:
+      type: object
+      required: [expires_at]
+      additionalProperties: false
+      properties:
+        expires_at: { type: string, format: date-time, description: "In the future and at most 3650 days away." }
+        action: { allOf: [{ $ref: "#/components/schemas/PersonExpiryAction" }], default: disable }
     UpdatePersonRequest:
       type: object
       minProperties: 1
@@ -5792,6 +5868,7 @@ components:
         - invite_provisioning_failure_leased
         - media_user_administrator
         - media_user_unsupported
+        - media_user_expiry_leased
         - import_in_progress
         - session_ended
         - session_not_controllable

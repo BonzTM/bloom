@@ -52,6 +52,14 @@ type personResponse struct {
 	MaxActiveSessions  int                    `json:"max_active_sessions"`
 	RemoteBitrateLimit int64                  `json:"remote_bitrate_limit"`
 	Account            *personAccountResponse `json:"account,omitempty"`
+	Expiry             *personExpiryResponse  `json:"expiry,omitempty"`
+}
+
+type personExpiryResponse struct {
+	ExpiresAt time.Time                  `json:"expires_at"`
+	Action    core.MediaUserExpiryAction `json:"action"`
+	State     core.MediaUserExpiryState  `json:"state"`
+	LastError string                     `json:"last_error,omitempty"`
 }
 
 type peopleResponse struct {
@@ -131,6 +139,12 @@ func personDTO(person mediauser.Person) personResponse {
 	}
 	if person.Account != nil {
 		response.Account = &personAccountResponse{ID: person.Account.AccountID, Username: person.Account.Username}
+	}
+	if person.Expiry != nil {
+		response.Expiry = &personExpiryResponse{
+			ExpiresAt: person.Expiry.ExpiresAt, Action: person.Expiry.Action,
+			State: person.Expiry.State, LastError: person.Expiry.LastError,
+		}
 	}
 	return response
 }

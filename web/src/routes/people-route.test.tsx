@@ -50,6 +50,7 @@ it("lists everyone on every server from the first Users tab", async () => {
   const kim = within(table).getByRole("row", { name: /Kim/ });
   expect(kim).toHaveTextContent("Disabled");
   expect(kim).toHaveTextContent("Never");
+  expect(kim).toHaveTextContent("Ended 2026-09-01");
   const alice = within(table).getByRole("row", { name: /alice/ });
   const links = within(alice).getAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual([

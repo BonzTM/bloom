@@ -22,6 +22,9 @@ func (s *fakeServers) ManagedUser(_ context.Context, _, userID string) (core.Man
 }
 
 func (s *fakeServers) UpdateUserPolicy(_ context.Context, _, userID string, change core.MediaUserPolicyChange) error {
+	if s.panicOnWrite {
+		panic("adapter bug")
+	}
 	s.writes = append(s.writes, "policy "+userID)
 	if s.writeErr != nil {
 		return s.writeErr

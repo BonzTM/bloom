@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/mediauser"
+	"github.com/BonzTM/bloom/internal/testutil"
 )
 
 const (
@@ -17,17 +19,21 @@ const (
 	accountID = "11111111-1111-4111-8111-111111111111"
 )
 
+var testNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
 // fakeServers holds the users of one media server.
 type fakeServers struct {
 	users  map[string]core.ManagedMediaUser
 	err    error
 	writes []string
 	// writeErr fails every write after it is recorded.
-	writeErr error
+	writeErr     error
+	panicOnWrite bool
+	skipped      int
 }
 
 func newFakeServers() *fakeServers {
-	return &fakeServers{users: map[string]core.ManagedMediaUser{
+	return &fakeServers{skipped: 1, users: map[string]core.ManagedMediaUser{
 		samID:  {ID: samID, Name: "sam", AllowDownloads: true, Libraries: core.MediaUserLibraryAccess{All: true}},
 		rootID: {ID: rootID, Name: "Root", Administrator: true, Libraries: core.MediaUserLibraryAccess{All: true}},
 	}}
@@ -45,7 +51,7 @@ func (s *fakeServers) Libraries(context.Context, string) ([]core.Library, error)
 }
 
 func (s *fakeServers) ManagedUsers(context.Context, string) (core.ManagedMediaUsers, error) {
-	users := core.ManagedMediaUsers{Skipped: 1}
+	users := core.ManagedMediaUsers{Skipped: s.skipped}
 	for _, user := range s.users {
 		users.Users = append(users.Users, user)
 	}
@@ -63,8 +69,15 @@ func (l fakeLinks) ListMediaServerAccountLinks(context.Context, string) ([]core.
 
 func newTestService(t *testing.T, servers *fakeServers) *mediauser.Service {
 	t.Helper()
+	return newTestServiceWith(t, servers, newMemoryExpiries(), testutil.NewFakeClock(testNow))
+}
+
+func newTestServiceWith(
+	t *testing.T, servers *fakeServers, expiries mediauser.ExpiryStore, clock core.Clock,
+) *mediauser.Service {
+	t.Helper()
 	service, err := mediauser.NewService(mediauser.Dependencies{
-		Servers: servers,
+		Servers: servers, Expiries: expiries, Clock: clock,
 		// The link stores the identifier without hyphens.
 		Links: fakeLinks{links: []core.MediaServerAccountLink{{AccountID: accountID, Username: "alice", MediaUserID: core.CompactMediaID(samID)}}},
 	})

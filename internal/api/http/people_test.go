@@ -25,6 +25,8 @@ type fakePeople struct {
 	err     error
 	refs    []mediauser.Ref
 	changes []core.MediaUserPolicyChange
+	expires []time.Time
+	actions []core.MediaUserExpiryAction
 }
 
 func newFakePeople() *fakePeople {
@@ -37,6 +39,10 @@ func newFakePeople() *fakePeople {
 				Libraries: core.MediaUserLibraryAccess{IDs: []string{"f137a2dd21bbc1b99aa5c0f6bf02a805"}}, MaxActiveSessions: 2,
 			},
 			Account: &core.MediaServerAccountLink{AccountID: "11111111-1111-4111-8111-111111111111", Username: "alice", MediaUserID: peopleUserID},
+			Expiry: &core.MediaUserExpiry{
+				ExpiresAt: seen.AddDate(1, 0, 0), Action: core.MediaUserExpiryDisable,
+				State: core.MediaUserExpiryScheduled, LastError: "media server get_user: unavailable",
+			},
 		},
 	}
 }
@@ -59,6 +65,16 @@ func (f *fakePeople) Update(_ context.Context, ref mediauser.Ref, change core.Me
 }
 
 func (f *fakePeople) Delete(_ context.Context, ref mediauser.Ref) error {
+	f.refs = append(f.refs, ref)
+	return f.err
+}
+
+func (f *fakePeople) SetExpiry(_ context.Context, ref mediauser.Ref, at time.Time, action core.MediaUserExpiryAction) error {
+	f.refs, f.expires, f.actions = append(f.refs, ref), append(f.expires, at), append(f.actions, action)
+	return f.err
+}
+
+func (f *fakePeople) ClearExpiry(_ context.Context, ref mediauser.Ref) error {
 	f.refs = append(f.refs, ref)
 	return f.err
 }
@@ -90,6 +106,8 @@ func peopleRoutes() []peopleRoute {
 		{http.MethodGet, peopleUsers, peopleSpecUsers, "", "PeopleResponse", http.StatusOK},
 		{http.MethodPatch, peopleUser, peopleSpecUser, `{"disabled":true}`, "", http.StatusNoContent},
 		{http.MethodDelete, peopleUser, peopleSpecUser, "", "", http.StatusNoContent},
+		{http.MethodPut, peopleUser + "/expiry", peopleSpecUser + "/expiry", `{"expires_at":"2026-12-01T00:00:00Z"}`, "", http.StatusNoContent},
+		{http.MethodDelete, peopleUser + "/expiry", peopleSpecUser + "/expiry", "", "", http.StatusNoContent},
 	}
 }
 

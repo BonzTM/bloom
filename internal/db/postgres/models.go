@@ -246,6 +246,23 @@ type MediaServerExclusion struct {
 	ExternalID    string
 }
 
+type MediaUserExpiry struct {
+	ID             string
+	MediaServerID  string
+	MediaUserID    string
+	Username       string
+	ExpiresAt      time.Time
+	Action         string
+	State          string
+	Attempts       int32
+	NextAttemptAt  time.Time
+	LeaseToken     string
+	LeaseExpiresAt sql.NullTime
+	LastError      string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type MetadataProvider struct {
 	Kind                 string
 	CredentialCiphertext []byte

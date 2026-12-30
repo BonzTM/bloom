@@ -56,6 +56,7 @@ const (
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
 	codeMediaUserAdministrator  = "media_user_administrator"
 	codeMediaUserUnsupported    = "media_user_unsupported"
+	codeMediaUserExpiryLeased   = "media_user_expiry_leased"
 	codeImportInProgress        = "import_in_progress"
 	codeSessionEnded            = "session_ended"
 	codeSessionNotControllable  = "session_not_controllable"
@@ -190,6 +191,8 @@ func mediaUserErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeMediaUserAdministrator, true
 	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
 		return http.StatusConflict, codeMediaUserUnsupported, true
+	case errors.Is(err, core.ErrMediaUserExpiryLeased):
+		return http.StatusConflict, codeMediaUserExpiryLeased, true
 	default:
 		return 0, "", false
 	}

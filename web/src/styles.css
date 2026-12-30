@@ -3989,6 +3989,10 @@ form.library-search[role="search"]:not(.global-search) {
   flex: 1 1 14rem;
 }
 
+.people-table td {
+  white-space: nowrap;
+}
+
 /* Positioned so the hidden name inside stays within the scrolling table. */
 .people-table .btn {
   font-size: 0.875rem;

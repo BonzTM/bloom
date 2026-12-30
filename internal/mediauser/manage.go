@@ -36,6 +36,14 @@ func (s *Service) Update(ctx context.Context, ref Ref, change core.MediaUserPoli
 	if err := s.deps.Servers.UpdateUserPolicy(ctx, ref.ServerID, ref.UserID, change); err != nil {
 		return fmt.Errorf("update media user policy: %w", err)
 	}
+	if change.Disabled == nil || *change.Disabled {
+		return nil
+	}
+	// An operator who enables someone again has answered an expiry that
+	// already ran; one still ahead stays.
+	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, true); err != nil {
+		return fmt.Errorf("forget settled media user expiry: %w", err)
+	}
 	return nil
 }
 
@@ -46,6 +54,9 @@ func (s *Service) Delete(ctx context.Context, ref Ref) error {
 	}
 	if err := s.deps.Servers.DeleteUser(ctx, ref.ServerID, ref.UserID); err != nil {
 		return fmt.Errorf("delete media user: %w", err)
+	}
+	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, false); err != nil {
+		return fmt.Errorf("forget deleted media user expiry: %w", err)
 	}
 	return nil
 }

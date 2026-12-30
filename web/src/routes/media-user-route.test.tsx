@@ -1,7 +1,8 @@
 import { expect, it } from "@jest/globals";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { localDay } from "../lib/day.js";
 import { envelope, jsonApi, signInMockSession } from "../mocks/handlers.js";
 import {
   PERSON_KIM,
@@ -111,6 +112,40 @@ it("shows and saves library access and limits", async () => {
       remote_bitrate_limit: 0,
     },
   ]);
+});
+
+it("sets, changes, and removes the end of access", async () => {
+  const user = userEvent.setup();
+  await openPerson("sam", PERSON_SAM);
+  const form = screen.getByRole("form", { name: "When sam's access ends" });
+  const day = within(form).getByLabelText("Last day of access");
+  await user.click(within(form).getByRole("button", { name: "Save end date" }));
+  expect(day).toHaveAccessibleDescription("Choose a day.");
+  fireEvent.change(day, { target: { value: "2020-01-01" } });
+  await user.click(within(form).getByRole("button", { name: "Save end date" }));
+  expect(day).toHaveAccessibleDescription("Choose today or a later day.");
+
+  const wanted = localDay(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
+  fireEvent.change(day, { target: { value: wanted } });
+  await user.selectOptions(within(form).getByLabelText("After that"), "delete");
+  await user.click(within(form).getByRole("button", { name: "Save end date" }));
+  expect(
+    await screen.findByText(`sam's access ends after ${wanted}.`),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Last day of access")).toHaveValue(wanted);
+  expect(screen.getByLabelText("After that")).toHaveValue("delete");
+
+  await user.click(screen.getByRole("button", { name: "Remove end date" }));
+  expect(
+    await screen.findByText("sam's access has no end date."),
+  ).toBeVisible();
+});
+
+it("says that a new date does not enable someone whose access ended", async () => {
+  await openPerson("Kim", PERSON_KIM, LIVING_ROOM);
+  expect(
+    screen.getByText(/Kim's access ended on 2026-09-01. A new date does not/),
+  ).toBeVisible();
 });
 
 it("deletes only after the name is typed", async () => {

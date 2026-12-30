@@ -5,7 +5,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { PeopleApi } from "../api/people-api.js";
-import type { PeopleServer, PersonChange } from "../api/people-schemas.js";
+import type {
+  PeopleServer,
+  PersonChange,
+  PersonExpiryRequest,
+} from "../api/people-schemas.js";
 import { usePeopleApi } from "../people-context.js";
 
 // Keys carry the viewer's account id so one administrator's cache is never
@@ -106,6 +110,23 @@ export function useUpdatePerson(
   return useMutation({
     mutationFn: (change: PersonChange) =>
       api.update(serverId, personId, change),
+    onSuccess: refresh,
+  });
+}
+
+// Sets the end date, or removes it when called with null.
+export function usePersonExpiry(
+  viewerId: string,
+  serverId: string,
+  personId: string,
+) {
+  const api = usePeopleApi();
+  const refresh = useRefreshPeople(viewerId, serverId);
+  return useMutation({
+    mutationFn: (request: PersonExpiryRequest | null) =>
+      request === null
+        ? api.clearExpiry(serverId, personId)
+        : api.setExpiry(serverId, personId, request),
     onSuccess: refresh,
   });
 }

@@ -54,6 +54,27 @@ export const libraryAccessSchema = z.object({
 
 export type LibraryAccess = z.output<typeof libraryAccessSchema>;
 
+export const MAX_ACCESS_DAYS = 3650;
+
+export const expiryActionSchema = z.enum(["disable", "delete"]);
+
+// `skipped`: the person had become an administrator, so Bloom left them alone.
+const expirySchema = z.object({
+  expires_at: z.iso.datetime({ offset: true }),
+  action: expiryActionSchema,
+  state: z.enum(["scheduled", "applied", "skipped"]),
+  last_error: z.string().optional(),
+});
+
+export type PersonExpiry = z.output<typeof expirySchema>;
+
+export const personExpiryRequestSchema = z.strictObject({
+  expires_at: z.iso.datetime({ offset: true }),
+  action: expiryActionSchema,
+});
+
+export type PersonExpiryRequest = z.output<typeof personExpiryRequestSchema>;
+
 export const personSchema = z.object({
   id: personIdSchema,
   name: z.string().min(1),
@@ -65,6 +86,7 @@ export const personSchema = z.object({
   allow_live_tv: z.boolean(),
   max_active_sessions: z.number().int().min(0),
   remote_bitrate_limit: z.number().int().min(0),
+  expiry: expirySchema.optional(),
   account: z.object({ id: z.uuid(), username: z.string().min(1) }).optional(),
 });
 
