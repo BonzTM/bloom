@@ -735,8 +735,8 @@ claims due dates every minute under a lease, so several replicas never apply
 one twice at the same time, and a crashed worker's claim is taken over once the
 lease lapses. While the media server is down the worker retries with a growing
 delay of up to one hour and never gives up. It leaves a user who has become an
-administrator alone and marks the date `skipped`. A
-change made while a worker holds the lease returns
+administrator alone and marks the date `skipped`. A change made while a worker
+holds the lease returns
 `409 media_user_expiry_leased`. Setting a new date does not enable a user whose
 access already ended; enabling them drops every date that has passed, even one
 whose result a crashed worker had not recorded. The worker's audit
@@ -1143,7 +1143,8 @@ optional accepting-account identity to provisioning failures on both engines.
 Apply it before running the reconciliation worker.
 
 Migration `00036_media_user_expiries` adds the dates media users' access ends,
-with retry and lease state, on both engines. Deleting a media server cascades
+with retry and lease state, and the locks that serialize changes to one media
+user, on both engines. Deleting a media server cascades
 to them. Its down migration removes the table, so those dates are lost.
 Migration `00037_invite_access_and_password_resets` adds nullable limit and
 duration columns to invites and the table of one-time password reset links.
