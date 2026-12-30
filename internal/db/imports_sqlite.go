@@ -205,6 +205,14 @@ func commitSQLiteImportBatch(
 func insertSQLiteImportRecords(ctx context.Context, q *sqlite.Queries, batch core.ImportBatch) (int64, int64, error) {
 	var imported, duplicate int64
 	for _, record := range batch.Records {
+		deleted, err := importWasDeleted(batch, record, sqliteDeletedLookup(ctx, q, batch.MediaServerID, record))
+		if err != nil {
+			return 0, 0, err
+		}
+		if deleted {
+			duplicate++
+			continue
+		}
 		crossDuplicate, err := sqliteCrossSourceDuplicate(ctx, q, batch, record)
 		if err != nil {
 			return 0, 0, err

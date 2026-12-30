@@ -290,6 +290,7 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/playback/watches/{id}/positions", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/playback/watches/delete", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/playback/watches/{id}/stop", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/playback/watches/{id}/message", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/activity", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},

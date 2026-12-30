@@ -82,6 +82,23 @@ export function useNowPlaying(accountId: string) {
   });
 }
 
+// A deleted watch is part of every list, total, and catalog count, so all of
+// them are read again.
+export function useDeleteWatches() {
+  const api = usePlaybackApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (watchIds: readonly string[]) => api.deleteWatches(watchIds),
+    // Not awaited: the page of a deleted watch leaves before its reads run
+    // again and find nothing.
+    onSuccess: () => {
+      for (const area of ["playback", "stats", "catalog"]) {
+        void queryClient.invalidateQueries({ queryKey: [area] });
+      }
+    },
+  });
+}
+
 // Neither command is retried: a second one could reach whatever the player
 // started in the meantime. The list is read again so a stopped stream goes as
 // soon as the server has noticed.

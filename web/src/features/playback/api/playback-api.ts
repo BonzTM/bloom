@@ -38,6 +38,8 @@ import {
   activityCursorSchema,
   activityFilterSchema,
   activityPageSchema,
+  deletedWatchesSchema,
+  deleteWatchesRequestSchema,
   historyCursorSchema,
   historyPageSchema,
   mediaServerIdSchema,
@@ -51,6 +53,7 @@ import {
   watchSchema,
   type ActivityFilter,
   type ActivityPage,
+  type DeletedWatches,
   type HistoryPage,
   type NowPlaying,
   type PlaybackPositions,
@@ -91,6 +94,18 @@ export class PlaybackApi {
       `api/v1/playback/watches/${id}/positions`,
       playbackPositionsSchema,
       { signal },
+    );
+  }
+
+  // Delete finished watches for good (admin.settings).
+  deleteWatches(watchIds: readonly string[]): Promise<DeletedWatches> {
+    return this.#client.requestJson(
+      "api/v1/playback/watches/delete",
+      deletedWatchesSchema,
+      {
+        method: "POST",
+        body: deleteWatchesRequestSchema.parse({ watch_ids: watchIds }),
+      },
     );
   }
 

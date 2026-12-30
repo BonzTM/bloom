@@ -105,6 +105,8 @@ type Querier interface {
 	DeleteRoleRequestQuota(ctx context.Context, roleID string) (int64, error)
 	DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error
 	DeleteTombstonedNotificationChannel(ctx context.Context, arg DeleteTombstonedNotificationChannelParams) (int64, error)
+	DeleteWatch(ctx context.Context, id string) (int64, error)
+	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	EnsureLibrarySyncRows(ctx context.Context) error
@@ -116,6 +118,12 @@ type Querier interface {
 	FenceLibrarySync(ctx context.Context, arg FenceLibrarySyncParams) (string, error)
 	FindAnyWatchForUserItem(ctx context.Context, arg FindAnyWatchForUserItemParams) (bool, error)
 	FindCollectedImportDuplicate(ctx context.Context, arg FindCollectedImportDuplicateParams) (bool, error)
+	FindDeletedOrigin(ctx context.Context, arg FindDeletedOriginParams) (bool, error)
+	// The same person and item at the same time, whichever source tells of it.
+	FindDeletedPlay(ctx context.Context, arg FindDeletedPlayParams) (bool, error)
+	// The same upstream record. A record ID names one person's item in user data, so
+	// the person is part of the match there.
+	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
 	FindJellystatImportDuplicate(ctx context.Context, arg FindJellystatImportDuplicateParams) (bool, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
@@ -152,6 +160,8 @@ type Querier interface {
 	GetRoleIDByName(ctx context.Context, roleName string) (string, error)
 	GetRoleRequestQuota(ctx context.Context, roleID string) (RoleRequestQuota, error)
 	GetUnfannedNotificationEvent(ctx context.Context) (NotificationEvent, error)
+	// History deletion queries shared by SQLite and PostgreSQL.
+	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
 	InsertImportUploadChunk(ctx context.Context, arg InsertImportUploadChunkParams) error
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)
@@ -296,6 +306,7 @@ type Querier interface {
 	// watch at or below it or a nonzero rollup can change, and only a row whose
 	// totals differ is written: each write touches every catalog index.
 	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error)
+	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)

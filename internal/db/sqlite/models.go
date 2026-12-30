@@ -64,6 +64,18 @@ type AccountUsernameMigrationBackup struct {
 	OriginalUsername string
 }
 
+type DeletedWatch struct {
+	WatchID              string
+	MediaServerID        string
+	MediaUserID          string
+	ItemID               string
+	StartedAt            string
+	ImportSource         string
+	ImportRecordID       string
+	ImportOriginRecordID string
+	DeletedAt            string
+}
+
 type DownloadManager struct {
 	ID                   string
 	Kind                 string

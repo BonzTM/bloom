@@ -3950,3 +3950,23 @@ form.library-search[role="search"]:not(.global-search) {
     grid-column: 1 / -1;
   }
 }
+
+.delete-watches {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.delete-watches p {
+  margin: 0;
+}
+
+.delete-watches-note:empty {
+  display: none;
+}

@@ -35,7 +35,10 @@ import type {
   Watch,
   TimelineEntry,
 } from "../features/playback/api/playback-schemas.js";
-import { sessionMessageSchema } from "../features/playback/api/playback-schemas.js";
+import {
+  deleteWatchesRequestSchema,
+  sessionMessageSchema,
+} from "../features/playback/api/playback-schemas.js";
 import {
   registerDownloadManagerRequestSchema,
   type DownloadManager,
@@ -197,6 +200,7 @@ export function resetMockSession(): void {
   granted = allPermissions;
   providers = [localProvider];
   resetMockExclusions();
+  resetMockDeletedWatches();
   resetMockNotificationPreferences();
 }
 
@@ -1067,6 +1071,7 @@ function playbackActivity(url: URL) {
   const items = [...mockNowPlaying, ...mockPlaybackHistory]
     .filter(
       (w) =>
+        !deletedWatches.has(w.id) &&
         (serverId === null || w.media_server_id === serverId) &&
         (q === undefined ||
           w.item_name.toLowerCase().includes(q) ||
@@ -1165,7 +1170,11 @@ function playbackHistory(url: URL) {
     serverId === undefined
       ? mockPlaybackHistory
       : mockPlaybackHistory.filter((w) => w.media_server_id === serverId);
-  return pagedItems(url, playbackHistoryQuerySchema, items);
+  return pagedItems(
+    url,
+    playbackHistoryQuerySchema,
+    items.filter((w) => !deletedWatches.has(w.id)),
+  );
 }
 
 // Requests: profiles, the TMDB key's presence, and the requests themselves.
@@ -4559,6 +4568,13 @@ const accountHandlers = [
   ),
 ];
 
+// History rows an administrator removed in this session.
+const deletedWatches = new Set<string>();
+
+export function resetMockDeletedWatches(): void {
+  deletedWatches.clear();
+}
+
 // Stop and message: accepted for a watch that is playing now. The mock keeps
 // the card, as the server does until the next poll.
 function sessionCommandDenial(id: unknown) {
@@ -4577,6 +4593,36 @@ function sessionCommandDenial(id: unknown) {
 }
 
 const sessionControlHandlers = [
+  http.post(
+    "*/api/v1/playback/watches/delete",
+    jsonApi(async ({ request }) => {
+      if (!signedIn) {
+        return envelope(401, "unauthorized", "sign in required");
+      }
+      if (!granted.includes("admin.settings")) {
+        return envelope(403, "forbidden", "missing permission admin.settings");
+      }
+      const body = deleteWatchesRequestSchema.safeParse(await request.json());
+      if (!body.success) {
+        return envelope(422, "validation_failed", "invalid watch_ids");
+      }
+      const ids = body.data.watch_ids;
+      const known = (list: readonly Watch[], id: string): boolean =>
+        list.some((candidate) => candidate.id === id);
+      const active = ids.filter((id) => known(mockNowPlaying, id));
+      const deleted = ids.filter(
+        (id) => !deletedWatches.has(id) && known(mockPlaybackHistory, id),
+      );
+      deleted.forEach((id) => deletedWatches.add(id));
+      return HttpResponse.json({
+        deleted,
+        still_active: active,
+        not_found: ids.filter(
+          (id) => !deleted.includes(id) && !active.includes(id),
+        ),
+      });
+    }),
+  ),
   http.post(
     "*/api/v1/playback/watches/:id/stop",
     jsonApi(

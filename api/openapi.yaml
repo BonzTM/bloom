@@ -2352,6 +2352,34 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/playback/watches/delete:
+    post:
+      tags: [playback]
+      operationId: deletePlaybackWatches
+      summary: Delete finished watches from history for good.
+      description: >-
+        Requires `admin.settings`. Statistics and catalog totals are recomputed at once, and a later
+        import does not bring the watches back. A collected watch that is open, or that ended so recently
+        that it may still resume, is left alone and listed in `still_active`.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [watch_ids]
+              additionalProperties: false
+              properties:
+                watch_ids: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/WatchesDeleted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPost" }
   /api/v1/playback/watches/{id}/stop:
     post:
       tags: [playback]
@@ -3214,6 +3242,19 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    WatchesDeleted:
+      description: What happened to every requested watch.
+      headers: *AuthenticatedHeaders
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [deleted, still_active, not_found]
+            additionalProperties: false
+            properties:
+              deleted: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+              still_active: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+              not_found: { type: array, maxItems: 100, items: { type: string, format: uuid } }
     SessionCommandSent:
       description: The media server accepted the command.
       headers: *AuthenticatedHeaders

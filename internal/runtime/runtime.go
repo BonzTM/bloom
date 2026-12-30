@@ -196,6 +196,7 @@ type serviceWiring struct {
 	stats               *statsapp.Service
 	accountMediaUsers   *accountmedia.Service
 	exclusions          *exclusionapp.Service
+	watchDeleter        *playback.Deleter
 	oidcProvider        oidcLifecycle
 	oidcAccounts        core.OIDCAccountStore
 	oidcFlows           core.OIDCFlowStore
@@ -297,6 +298,10 @@ func wirePlaybackAndIdentity(
 	}
 	exclusions.AddInvalidator(catalog.Invalidate)
 	exclusions.AddInvalidator(statsService.Invalidate)
+	watchDeleter, err := watchDeleterDependency(pool, cfg, deps.Clock, catalog.Invalidate, statsService.Invalidate)
+	if err != nil {
+		return serviceWiring{}, err
+	}
 	if roleErr := validateOIDCRoles(ctx, wiring.roles, cfg.OIDC); roleErr != nil {
 		return serviceWiring{}, roleErr
 	}
@@ -308,6 +313,7 @@ func wirePlaybackAndIdentity(
 	wiring.imports, wiring.importWorker = imports, importWorker
 	wiring.catalog, wiring.catalogWorker, wiring.recentlyAdded = catalog, catalogWorker, recentlyAdded
 	wiring.exclusions = exclusions
+	wiring.watchDeleter = watchDeleter
 	wiring.playbackStore, wiring.playbackManager, wiring.stats = playbackStore, playbackManager, statsService
 	wiring.oidcProvider, wiring.oidcAccounts, wiring.oidcFlows = provider, oidcAccounts, oidcFlows
 	return wiring, nil
@@ -352,6 +358,20 @@ func importDependencies(
 		return nil, nil, fmt.Errorf("build import worker: %w", err)
 	}
 	return service, worker, nil
+}
+
+func watchDeleterDependency(
+	pool *sql.DB, cfg config.Config, clock core.Clock, invalidate ...func(string),
+) (*playback.Deleter, error) {
+	store, err := db.NewWatchDeletionStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build watch deletion store: %w", err)
+	}
+	deleter, err := playback.NewDeleter(store, clock, cfg.Playback.ResumeWindow, invalidate...)
+	if err != nil {
+		return nil, fmt.Errorf("build watch deleter: %w", err)
+	}
+	return deleter, nil
 }
 
 func recentlyAddedDependency(pool *sql.DB, cfg config.Config) (*catalogapp.RecentlyAdded, error) {
@@ -572,6 +592,7 @@ func assembleHTTPServer(
 		PlaybackReader:         wiring.playbackStore,
 		ActivityReader:         wiring.playbackStore,
 		SessionController:      wiring.mediaServers,
+		WatchDeleter:           wiring.watchDeleter,
 		StatsReader:            wiring.stats,
 		MetadataReader:         wiring.metadata,
 		MetadataDiscovery:      wiring.metadata,

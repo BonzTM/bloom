@@ -132,6 +132,43 @@ it("filters by a person and an item type from the form", async () => {
   expect(chips).toHaveTextContent("Type: Movie");
 });
 
+it("deletes the chosen watches after saying it is for good", async () => {
+  const user = userEvent.setup();
+  const { table } = await openActivity();
+  await user.click(
+    within(table).getByRole("checkbox", { name: /^Select Ronin by bob/ }),
+  );
+  await user.click(
+    within(table).getByRole("checkbox", { name: /^Select Heat by bob/ }),
+  );
+  const group = screen.getByRole("group", { name: "Selected watches" });
+  expect(group).toHaveTextContent("2 watches selected");
+  await user.click(within(group).getByRole("button", { name: "Delete" }));
+  expect(group).toHaveTextContent(
+    "This removes 2 watches from history and statistics for good. A later import does not bring them back.",
+  );
+  expect(within(table).getByText("Ronin")).toBeVisible();
+  await user.click(
+    within(group).getByRole("button", { name: "Delete 2 watches" }),
+  );
+  expect(
+    await screen.findByText(/^1 watch deleted\. 1 watch kept: still playing/),
+  ).toHaveRole("status");
+  await waitFor(() => {
+    expect(screen.queryByText("Ronin")).not.toBeInTheDocument();
+  });
+  expect(screen.getByText("Heat")).toBeVisible();
+  expect(
+    screen.queryByRole("group", { name: "Selected watches" }),
+  ).not.toBeInTheDocument();
+});
+
+it("offers no deletion to someone who may only read statistics", async () => {
+  setMockPermissions(["stats.read.all"]);
+  const { table } = await openActivity();
+  expect(within(table).queryByRole("checkbox")).not.toBeInTheDocument();
+});
+
 it("says so when nothing matches", async () => {
   signInMockSession();
   renderApp("/admin/activity?q=zzzz-nothing");

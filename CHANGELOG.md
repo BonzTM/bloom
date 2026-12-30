@@ -185,6 +185,11 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- An account with `admin.settings` can delete wrong history rows, one from its
+  watch page or several from Activity. Statistics and catalog totals follow at
+  once, each row is audited, and a later import does not bring it back.
+  `POST /api/v1/playback/watches/delete` is new. Migration 00037 adds the
+  `deleted_watches` table that remembers what was removed.
 - Statistics cover a custom range of days or all time as well as the rolling
   windows. Long windows are charted by week or month. A switch turns the charts
   over time, by weekday, and by hour from plays to watch time. New are the

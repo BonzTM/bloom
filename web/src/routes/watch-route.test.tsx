@@ -73,3 +73,23 @@ it("rejects an id that is not a uuid", async () => {
   ).toBeVisible();
   expect(WATCH_WITH_SERIES).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+it("deletes a finished watch from its own page and returns to the list", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp("/admin/playback/watches/7b2c3d4e-0000-4000-8000-000000000012");
+  await user.click(await screen.findByRole("button", { name: "Delete" }));
+  await user.click(screen.getByRole("button", { name: "Delete 1 watch" }));
+  expect(
+    await screen.findByRole("heading", { name: "Activity", level: 1 }),
+  ).toBeVisible();
+});
+
+it("offers no deletion for a watch that is still playing", async () => {
+  signInMockSession();
+  renderApp("/admin/playback/watches/7b2c3d4e-0000-4000-8000-000000000001");
+  await screen.findByRole("list", { name: "Watch timeline" });
+  expect(
+    screen.queryByRole("button", { name: "Delete" }),
+  ).not.toBeInTheDocument();
+});

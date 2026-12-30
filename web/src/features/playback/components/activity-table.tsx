@@ -19,6 +19,12 @@ import {
   watchPath,
 } from "./watch-format.js";
 
+// The rows marked for an action; given only to someone who may act on them.
+export type WatchSelection = Readonly<{
+  ids: ReadonlySet<string>;
+  toggle: (watchId: string) => void;
+}>;
+
 type ActivityQuery = ReturnType<typeof useActivity>;
 
 // Every watch that matches the page's filter, newest first. The route owns
@@ -28,7 +34,12 @@ type ActivityQuery = ReturnType<typeof useActivity>;
 export function ActivityTable({
   query,
   filter,
-}: Readonly<{ query: ActivityQuery; filter: ActivityFilter }>): ReactNode {
+  selection,
+}: Readonly<{
+  query: ActivityQuery;
+  filter: ActivityFilter;
+  selection?: WatchSelection | undefined;
+}>): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading activity…</AsyncStatus>;
   }
@@ -49,7 +60,7 @@ export function ActivityTable({
       {items.length === 0 ? (
         <p role="status">Nothing matches these filters.</p>
       ) : (
-        <Table watches={items} filter={filter} />
+        <Table watches={items} filter={filter} selection={selection} />
       )}
       <Pager
         noun="activity"
@@ -65,7 +76,12 @@ export function ActivityTable({
 function Table({
   watches,
   filter,
-}: Readonly<{ watches: readonly Watch[]; filter: ActivityFilter }>): ReactNode {
+  selection,
+}: Readonly<{
+  watches: readonly Watch[];
+  filter: ActivityFilter;
+  selection: WatchSelection | undefined;
+}>): ReactNode {
   return (
     <div
       className="table-scroll"
@@ -77,6 +93,11 @@ function Table({
         <caption>Watches matching the filters, newest first</caption>
         <thead>
           <tr>
+            {selection === undefined ? null : (
+              <th scope="col">
+                <span className="visually-hidden">Select</span>
+              </th>
+            )}
             <th scope="col">Started</th>
             <th scope="col">Person</th>
             <th scope="col">Item</th>
@@ -92,6 +113,18 @@ function Table({
         <tbody>
           {watches.map((watch) => (
             <tr key={watch.id}>
+              {selection === undefined ? null : (
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${itemTitle(watch)} by ${watch.username || watch.media_user_id}, ${watch.started_at.slice(0, 16).replace("T", " ")}`}
+                    checked={selection.ids.has(watch.id)}
+                    onChange={() => {
+                      selection.toggle(watch.id);
+                    }}
+                  />
+                </td>
+              )}
               <td>
                 <time dateTime={watch.started_at}>
                   {watch.started_at.slice(0, 16).replace("T", " ")}

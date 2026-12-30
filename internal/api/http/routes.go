@@ -97,6 +97,7 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackHistory},
 	{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackWatch},
 	{method: http.MethodGet, path: "/api/v1/playback/watches/{id}/positions", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackPositions},
+	{method: http.MethodPost, path: "/api/v1/playback/watches/delete", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteWatches},
 	{method: http.MethodPost, path: "/api/v1/playback/watches/{id}/stop", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleStopWatch},
 	{method: http.MethodPost, path: "/api/v1/playback/watches/{id}/message", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleMessageWatch},
 	{method: http.MethodGet, path: "/api/v1/activity", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handleActivity},
@@ -274,6 +275,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			continue
 		}
 		if strings.HasPrefix(route.path, "/api/v1/playback") && s.playbackReader == nil {
+			continue
+		}
+		if route.path == "/api/v1/playback/watches/delete" && s.watchDeleter == nil {
 			continue
 		}
 		if (strings.HasSuffix(route.path, "/stop") || strings.HasSuffix(route.path, "/message")) && s.sessionController == nil {

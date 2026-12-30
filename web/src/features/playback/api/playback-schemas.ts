@@ -132,6 +132,23 @@ export const historyCursorSchema = z.string().min(1).max(MAX_CURSOR_LENGTH);
 
 export const mediaServerIdSchema = z.uuid();
 
+// ---- deleting history (admin.settings)
+
+export const MAX_WATCH_DELETIONS = 100;
+
+export const deleteWatchesRequestSchema = z.object({
+  watch_ids: z.array(z.uuid()).min(1).max(MAX_WATCH_DELETIONS),
+});
+
+// What happened to each requested watch.
+export const deletedWatchesSchema = z.object({
+  deleted: z.array(z.uuid()).max(MAX_WATCH_DELETIONS),
+  still_active: z.array(z.uuid()).max(MAX_WATCH_DELETIONS),
+  not_found: z.array(z.uuid()).max(MAX_WATCH_DELETIONS),
+});
+
+export type DeletedWatches = z.output<typeof deletedWatchesSchema>;
+
 export const MAX_SESSION_MESSAGE_BYTES = 500;
 
 export const sessionMessageSchema = z

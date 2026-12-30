@@ -1,9 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
+import { DeleteSelected } from "../features/playback/components/delete-watches.js";
 import type { StatsParams } from "../features/playback/api/stats-schemas.js";
 import { filterOptions } from "../features/playback/components/activity-filter-options.js";
 import {
@@ -37,15 +39,42 @@ export default function ActivityRoute(): ReactNode {
   if (accountId === undefined) {
     return null;
   }
-  return <ActivityPage key={accountId} accountId={accountId} />;
+  return (
+    <ActivityPage
+      key={accountId}
+      accountId={accountId}
+      canDelete={
+        session.data !== undefined &&
+        session.data !== null &&
+        hasPermission(session.data.permissions, permissions.adminSettings)
+      }
+    />
+  );
 }
 
 function ActivityPage({
   accountId,
-}: Readonly<{ accountId: string }>): ReactNode {
+  canDelete,
+}: Readonly<{ accountId: string; canDelete: boolean }>): ReactNode {
   const [params, setParams] = useSearchParams();
   const filter = readFilter(params);
   const activity = useActivity(accountId, filter);
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  // Only rows still in view count, so a changed filter never deletes a row
+  // that cannot be seen.
+  const selected = (activity.data?.pages ?? [])
+    .flatMap((page) => page.items)
+    .filter((watch) => marked.has(watch.id))
+    .map((watch) => watch.id);
+  function toggleMarked(watchId: string): void {
+    setMarked((now) => {
+      const next = new Set(now);
+      if (!next.delete(watchId)) {
+        next.add(watchId);
+      }
+      return next;
+    });
+  }
   const users = useStatsUsers(accountId, OPTIONS_WINDOW);
   const libraries = useStatsLibraries(accountId, OPTIONS_WINDOW);
   const options = filterOptions(
@@ -89,7 +118,21 @@ function ActivityPage({
                 </Link>
               </p>
             )}
-            <ActivityTable query={activity} filter={filter} />
+            {canDelete ? (
+              <DeleteSelected
+                watchIds={selected}
+                onDeleted={() => {
+                  setMarked(new Set());
+                }}
+              />
+            ) : null}
+            <ActivityTable
+              query={activity}
+              filter={filter}
+              selection={
+                canDelete ? { ids: marked, toggle: toggleMarked } : undefined
+              }
+            />
           </>
         )}
       </section>

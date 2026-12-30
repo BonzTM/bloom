@@ -344,6 +344,24 @@ reads, catalog activity rollups, the activity list, and per-user timelines
 exclude matching users and libraries. Changing exclusions rebuilds stored
 catalog rollups and clears the statistics and catalog result caches.
 
+### Deleting history
+
+An account with `admin.settings` can delete wrong history rows with `POST
+/api/v1/playback/watches/delete` and `{"watch_ids": [...]}`, 1 through 100 at a
+time. The response lists each watch under `deleted`, `still_active`, or
+`not_found`. A collected watch that is open, or that ended within
+`BLOOM_PLAYBACK_RESUME_WINDOW` and one more minute, is kept because the collector
+may still reopen it. Catalog totals are rebuilt in the same transaction and the
+statistics and catalog caches are cleared. Each deleted row writes a
+`playback.watch.delete` audit event.
+
+Deletion is permanent. Bloom keeps a tombstone with the row's identifiers and
+start time, without titles, names, or devices, so that no import brings it back:
+not the same upstream record, not its copy in another source, not another record
+of the same person playing the same item within the resume window, and not a
+media server's played mark for that person and item. An import counts such a
+record as a duplicate. Removing the media server removes its tombstones.
+
 ### Importing history
 
 An account with `admin.settings` can create and monitor import jobs through
