@@ -3431,3 +3431,23 @@ a.cast-card:hover {
   color: var(--text-muted);
   font-size: 0.8125rem;
 }
+
+.title-keywords a,
+.title-genres a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.title-keywords > li:has(a:hover) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.title-genres a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.title-providers .field-hint {
+  margin-top: var(--space-2);
+}

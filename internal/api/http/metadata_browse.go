@@ -223,7 +223,11 @@ func (s *Server) handleMetadataFilterName(w http.ResponseWriter, r *http.Request
 		writeError(w, r, s.logger, err)
 		return
 	}
-	writeJSON(w, r, s.logger, http.StatusOK, metadataNamedResponse{ID: named.ID, Name: named.Name})
+	writeJSON(w, r, s.logger, http.StatusOK, metadataNamedDTO(named))
+}
+
+func metadataNamedDTO(named core.MetadataNamed) metadataNamedResponse {
+	return metadataNamedResponse{ID: named.ID, Name: named.Name}
 }
 
 func (s *Server) writeInvalidMetadataID(w http.ResponseWriter, r *http.Request) {

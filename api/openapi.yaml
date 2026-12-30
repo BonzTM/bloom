@@ -3760,6 +3760,9 @@ components:
         recommendations: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/MetadataDiscoverTitle" } }
         similar: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/MetadataDiscoverTitle" } }
         series: { $ref: "#/components/schemas/MetadataSeriesFacts" }
+        genre_refs: { type: array, maxItems: 10, description: "The genres with the identifiers browse filters accept.", items: { $ref: "#/components/schemas/MetadataNamed" } }
+        keyword_refs: { type: array, maxItems: 40, description: "The keywords with the identifiers browse filters accept.", items: { $ref: "#/components/schemas/MetadataNamed" } }
+        watch_region: { type: string, pattern: "^[A-Z]{2}$", description: "The country watch_providers describes. The data comes from JustWatch." }
         collection: { $ref: "#/components/schemas/MetadataCollectionRef" }
     MetadataCredit:
       type: object

@@ -201,7 +201,7 @@ function TitleSummary({ title, details }: TitleSummaryProps): ReactNode {
         <Overview title={title} />
       </section>
       <CrewGrid crew={[...creators, ...details.crew]} title={title} />
-      <KeywordChips keywords={details.keywords} />
+      <KeywordChips kind={title.kind} details={details} />
       <CollectionLink collection={details.collection} />
     </div>
   );

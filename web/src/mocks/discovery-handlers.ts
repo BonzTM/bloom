@@ -29,7 +29,11 @@ const FILTER_NAMES: Readonly<Record<string, Readonly<Record<string, string>>>> =
   {
     studios: { "923": "Legendary Pictures" },
     networks: { "49": "HBO" },
-    keywords: { "818": "based on novel or book", "404": "nothing at all" },
+    keywords: {
+      "1826": "desert",
+      "818": "based on novel or book",
+      "404": "nothing at all",
+    },
   };
 
 const WATCH_PROVIDERS = [

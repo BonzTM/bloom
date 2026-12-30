@@ -40,6 +40,11 @@ func mapDetails(raw rawDetail, kind core.MediaKind, region string) (core.Metadat
 	dropped += count
 	details.Keywords, count = mapBounded(slices.Concat(raw.Keywords.Keywords, raw.Keywords.Results), core.MaxMetadataKeywords, keywordName)
 	dropped += count
+	details.GenreRefs, _ = mapBounded(raw.Genres, core.MaxMetadataGenres, namedRef(core.MaxMetadataGenreNameBytes))
+	details.KeywordRefs, _ = mapBounded(
+		slices.Concat(raw.Keywords.Keywords, raw.Keywords.Results), core.MaxMetadataKeywords, namedRef(core.MaxMetadataShortTextBytes),
+	)
+	details.WatchRegion = region
 	details.Countries, count = mapBounded(raw.Countries, core.MaxMetadataCountries, mapCountry)
 	dropped += count
 	details.Studios, count = mapBounded(raw.Companies, core.MaxMetadataCompanies, mapCompany)
@@ -114,6 +119,16 @@ func mapBounded[R, T any](items []R, limit int, mapItem func(R) (T, bool)) ([]T,
 func genreName(raw rawNamed) (string, bool) {
 	name := strings.TrimSpace(raw.Name)
 	return name, core.MetadataTextValid(name, core.MaxMetadataGenreNameBytes)
+}
+
+// namedRef keeps an item only when it can be linked. The name lists already
+// count what is dropped.
+func namedRef(maximum int) func(rawNamed) (core.MetadataNamed, bool) {
+	return func(raw rawNamed) (core.MetadataNamed, bool) {
+		name := strings.TrimSpace(raw.Name)
+		ok := raw.ID > 0 && raw.ID <= core.MaxMetadataFilterID && core.MetadataTextValid(name, maximum)
+		return core.MetadataNamed{ID: raw.ID, Name: name}, ok
+	}
 }
 
 func keywordName(raw rawNamed) (string, bool) {

@@ -1655,6 +1655,15 @@ function mockTitleDetails(
     revenue: movie ? 402_027_830 : 0,
     genres: ["Science Fiction", "Adventure"],
     keywords: ["desert", "based on novel or book"],
+    genre_refs: [
+      { id: 878, name: "Science Fiction" },
+      { id: 12, name: "Adventure" },
+    ],
+    keyword_refs: [
+      { id: 1826, name: "desert" },
+      { id: 818, name: "based on novel or book" },
+    ],
+    watch_region: "US",
     production_countries: [{ code: "US", name: "United States of America" }],
     studios: [
       { id: 923, name: "Legendary Pictures", logo_path: "/legendary.png" },

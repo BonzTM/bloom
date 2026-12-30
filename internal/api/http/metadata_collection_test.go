@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,22 @@ func TestMetadataCollectionMatchesTheContract(t *testing.T) {
 		if reader.accountID == "" || !strings.Contains(recorder.Body.String(), `"request_state":"pending"`) {
 			t.Fatalf("response = %s", recorder.Body.String())
 		}
+	}
+}
+
+func TestMetadataDetailsCarryBrowseReferences(t *testing.T) {
+	got := metadataDetailsDTO(core.MetadataDetails{
+		GenreRefs: []core.MetadataNamed{{ID: 28, Name: "Action"}}, KeywordRefs: []core.MetadataNamed{{ID: 818, Name: "book"}},
+		WatchRegion: "DE",
+	}, core.MediaKindMovie)
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), encoded, "#/components/schemas/MetadataDetails")
+	want := `"genre_refs":[{"id":28,"name":"Action"}],"keyword_refs":[{"id":818,"name":"book"}],"watch_region":"DE"`
+	if !strings.Contains(string(encoded), want) {
+		t.Fatalf("details = %s, want %s", encoded, want)
 	}
 }
 

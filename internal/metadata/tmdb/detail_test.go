@@ -116,6 +116,10 @@ func assertMovieLists(t *testing.T, details core.MetadataDetails) {
 	if fmt.Sprint(details.Genres) != "[Action Thriller]" || fmt.Sprint(details.Keywords) != "[dystopia pandemic]" {
 		t.Fatalf("genres = %v, keywords = %v", details.Genres, details.Keywords)
 	}
+	if fmt.Sprint(details.GenreRefs) != "[{28 Action} {53 Thriller}]" ||
+		fmt.Sprint(details.KeywordRefs) != "[{1 dystopia} {2 pandemic}]" || details.WatchRegion != "US" {
+		t.Fatalf("refs = %v %v, region = %q", details.GenreRefs, details.KeywordRefs, details.WatchRegion)
+	}
 	if len(details.Countries) != 1 || details.Countries[0].Code != "US" || len(details.Studios) != 1 ||
 		details.Studios[0].LogoPath != "/fox.png" {
 		t.Fatalf("countries = %+v, studios = %+v", details.Countries, details.Studios)

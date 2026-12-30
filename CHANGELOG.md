@@ -133,6 +133,10 @@ contracts) gets an entry here.
   people in a list the arrow keys move through. `GET /api/v1/metadata/search`
   accepts `kind=person` and `cursor`, and its answer gains `people`,
   `next_cursor`, and a `request_state` on every title.
+- A title page names the country its streaming services are for, credits
+  JustWatch for that data, and links genres, keywords, the original language,
+  studios, networks, and streaming services to the matching browse page.
+  Title details gain `genre_refs`, `keyword_refs`, and `watch_region`.
 - `BLOOM_METADATA_REGION` sets the country for streaming services,
   certifications, and release dates. The default stays `US`.
 - Long title lists load the next page as their end comes near, never repeat a

@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { MediaRow } from "../../../components/media-row.js";
-import type { MetadataCredit, MetadataTitle } from "../api/metadata-schemas.js";
+import { browseTitlesPath } from "../api/browse-schemas.js";
+import type {
+  MetadataCredit,
+  MetadataDetails,
+  MetadataTitle,
+} from "../api/metadata-schemas.js";
+import type { MediaKind } from "../api/requests-schemas.js";
 import { personPath } from "../api/person-schemas.js";
 import { tmdbCreditsUrl } from "./detail-format.js";
 import { ProfilePhoto } from "./profile-photo.js";
@@ -40,17 +46,29 @@ export function CrewGrid({ crew, title }: CrewGridProps): ReactNode {
   );
 }
 
+// The keywords, each leading to the other titles that carry it.
 export function KeywordChips({
-  keywords,
-}: Readonly<{ keywords: readonly string[] }>): ReactNode {
-  if (keywords.length === 0) {
+  kind,
+  details,
+}: Readonly<{
+  kind: MediaKind;
+  details: Pick<MetadataDetails, "keywords" | "keyword_refs">;
+}>): ReactNode {
+  if (details.keywords.length === 0) {
     return null;
   }
   return (
     <ul className="title-keywords" aria-label="Keywords">
-      {keywords.map((keyword, index) => (
-        <li key={`${String(index)}-${keyword}`}>{keyword}</li>
-      ))}
+      {details.keyword_refs?.map((keyword) => (
+        <li key={keyword.id}>
+          <Link to={browseTitlesPath(kind, { keyword: keyword.id })}>
+            {keyword.name}
+          </Link>
+        </li>
+      )) ??
+        details.keywords.map((keyword, index) => (
+          <li key={`${String(index)}-${keyword}`}>{keyword}</li>
+        ))}
     </ul>
   );
 }

@@ -131,6 +131,11 @@ type MetadataDetails struct {
 	Recommendations  []MetadataDiscoverItem
 	Similar          []MetadataDiscoverItem
 	Series           MetadataSeriesFacts
+	// GenreRefs and KeywordRefs carry the identifiers a browse filter needs.
+	GenreRefs   []MetadataNamed
+	KeywordRefs []MetadataNamed
+	// WatchRegion is the country WatchProviders describes.
+	WatchRegion string
 	// Collection is the collection a movie belongs to, or nil.
 	Collection *MetadataCollectionRef
 }

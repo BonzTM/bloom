@@ -1,9 +1,11 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type {
   MetadataDetails,
   MetadataTitle,
 } from "../api/metadata-schemas.js";
+import { browseTitlesPath } from "../api/browse-schemas.js";
+import type { MediaKind } from "../api/requests-schemas.js";
 import { formatMinutes, youTubeUrl } from "./detail-format.js";
 import { backdropUrl, Poster } from "./poster.js";
 
@@ -51,7 +53,7 @@ export function TitleHero({
               <span className="title-year"> ({String(title.year)})</span>
             )}
           </h1>
-          <TitleMeta details={details} />
+          <TitleMeta kind={title.kind} details={details} />
         </div>
         <div className="title-actions">{actions}</div>
       </div>
@@ -60,8 +62,9 @@ export function TitleHero({
 }
 
 function TitleMeta({
+  kind,
   details,
-}: Readonly<{ details: MetadataDetails }>): ReactNode {
+}: Readonly<{ kind: MediaKind; details: MetadataDetails }>): ReactNode {
   const runtime = formatMinutes(details.runtime_minutes);
   return (
     <>
@@ -77,7 +80,19 @@ function TitleMeta({
         </p>
       )}
       {details.genres.length === 0 ? null : (
-        <p className="title-genres">{details.genres.join(", ")}</p>
+        <p className="title-genres">
+          {/* One run of text: the line lays its children out apart. */}
+          <span>
+            {details.genre_refs?.map((genre, index) => (
+              <Fragment key={genre.id}>
+                {index === 0 ? "" : ", "}
+                <Link to={browseTitlesPath(kind, { genres: [genre.id] })}>
+                  {genre.name}
+                </Link>
+              </Fragment>
+            )) ?? details.genres.join(", ")}
+          </span>
+        </p>
       )}
     </>
   );

@@ -31,6 +31,9 @@ type metadataDetailsResponse struct {
 	Recommendations  []metadataDiscoverItemResponse  `json:"recommendations"`
 	Similar          []metadataDiscoverItemResponse  `json:"similar"`
 	Series           *metadataSeriesFactsResponse    `json:"series,omitempty"`
+	GenreRefs        []metadataNamedResponse         `json:"genre_refs,omitempty"`
+	KeywordRefs      []metadataNamedResponse         `json:"keyword_refs,omitempty"`
+	WatchRegion      string                          `json:"watch_region,omitempty"`
 	Collection       *metadataCollectionRefResponse  `json:"collection,omitempty"`
 }
 
@@ -95,6 +98,9 @@ func metadataDetailsDTO(details core.MetadataDetails, kind core.MediaKind) metad
 		Crew:            mapDTOs(details.Crew, metadataCreditDTO),
 		Recommendations: mapDTOs(details.Recommendations, metadataDiscoverItemDTO),
 		Similar:         mapDTOs(details.Similar, metadataDiscoverItemDTO),
+		GenreRefs:       mapDTOs(details.GenreRefs, metadataNamedDTO),
+		KeywordRefs:     mapDTOs(details.KeywordRefs, metadataNamedDTO),
+		WatchRegion:     details.WatchRegion,
 	}
 	if kind == core.MediaKindSeries {
 		facts := metadataSeriesFactsDTO(details.Series)

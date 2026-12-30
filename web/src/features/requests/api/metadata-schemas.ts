@@ -203,6 +203,12 @@ export type MetadataCollectionRef = z.output<
   typeof metadataCollectionRefSchema
 >;
 
+// A genre or keyword with the identifier the browse filters accept.
+const namedRefSchema = z.object({
+  id: discoverFilterIdSchema,
+  name: namedText,
+});
+
 export const metadataDetailsSchema = z.object({
   tagline: shortText,
   status: boundedBytes(100),
@@ -230,6 +236,12 @@ export const metadataDetailsSchema = z.object({
   recommendations: z.array(metadataDiscoverTitleSchema).max(MAX_DISCOVER_PAGE),
   similar: z.array(metadataDiscoverTitleSchema).max(MAX_DISCOVER_PAGE),
   series: metadataSeriesFactsSchema.optional(),
+  genre_refs: z.array(namedRefSchema).max(10).optional(),
+  keyword_refs: z.array(namedRefSchema).max(40).optional(),
+  watch_region: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
   collection: metadataCollectionRefSchema.optional(),
 });
 

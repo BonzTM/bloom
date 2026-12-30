@@ -80,6 +80,17 @@ export function languageName(code: string): string {
   }
 }
 
+const REGIONS = new Intl.DisplayNames(["en"], { type: "region" });
+
+// "Germany" for "DE"; the code itself when the runtime does not know it.
+export function regionName(code: string): string {
+  try {
+    return REGIONS.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 // The flag emoji for an ISO 3166-1 alpha-2 code, built from regional
 // indicator symbols, or nothing for anything else.
 export function countryFlag(code: string): string {
@@ -108,6 +119,14 @@ const TMDB_SEGMENTS: Readonly<Record<MetadataTitle["kind"], string>> = {
 
 export function tmdbUrl(title: Pick<MetadataTitle, "kind" | "provider_id">) {
   return `https://www.themoviedb.org/${TMDB_SEGMENTS[title.kind]}/${encodeURIComponent(title.provider_id)}`;
+}
+
+// TMDB's page of every way to watch a title in a country.
+export function tmdbWatchUrl(
+  title: Pick<MetadataTitle, "kind" | "provider_id">,
+  region: string,
+): string {
+  return `${tmdbUrl(title)}/watch?locale=${encodeURIComponent(region)}`;
 }
 
 // TMDB's full cast and crew page, which Bloom links instead of copying.

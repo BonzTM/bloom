@@ -118,6 +118,8 @@ func (s *Service) relatedStates(
 func cloneDetails(details core.MetadataDetails) core.MetadataDetails {
 	details.Genres = slices.Clone(details.Genres)
 	details.Keywords = slices.Clone(details.Keywords)
+	details.GenreRefs = slices.Clone(details.GenreRefs)
+	details.KeywordRefs = slices.Clone(details.KeywordRefs)
 	details.Countries = slices.Clone(details.Countries)
 	details.Studios = slices.Clone(details.Studios)
 	details.ReleaseDates = slices.Clone(details.ReleaseDates)
