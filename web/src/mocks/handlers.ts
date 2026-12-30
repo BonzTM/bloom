@@ -39,7 +39,10 @@ import {
   type DownloadManager,
   type DownloadManagerOptions,
 } from "../features/requests/api/download-manager-schemas.js";
-import { createDiscoveryHandlers } from "./discovery-handlers.js";
+import {
+  createDiscoveryHandlers,
+  mockCollectionRef,
+} from "./discovery-handlers.js";
 import {
   createMediaRequestSchema,
   type MetadataSeries,
@@ -1691,6 +1694,7 @@ function mockTitleDetails(
     ],
     recommendations: related("movie", ["available", "none"]),
     similar: related("series", ["pending"]),
+    collection: id === MOCK_MOVIE_ID ? mockCollectionRef : undefined,
     series: movie
       ? undefined
       : {

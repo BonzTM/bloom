@@ -29,6 +29,10 @@ import {
   type WatchRegions,
 } from "./browse-schemas.js";
 import {
+  metadataCollectionSchema,
+  type MetadataCollection,
+} from "./collection-schemas.js";
+import {
   createMediaRequestSchema,
   discoverCursorSchema,
   discoverFilterIdSchema,
@@ -293,6 +297,14 @@ export class RequestsApi {
     return this.#client.requestJson(
       `${METADATA_PATH}/people/${String(discoverFilterIdSchema.parse(id))}`,
       metadataPersonSchema,
+      { signal },
+    );
+  }
+
+  collection(id: number, signal: AbortSignal): Promise<MetadataCollection> {
+    return this.#client.requestJson(
+      `${METADATA_PATH}/collections/${String(discoverFilterIdSchema.parse(id))}`,
+      metadataCollectionSchema,
       { signal },
     );
   }

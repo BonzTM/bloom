@@ -25,6 +25,7 @@ type cacheValue struct {
 	watch        core.MetadataWatchOptions
 	named        core.MetadataNamed
 	person       core.MetadataPerson
+	collection   core.MetadataCollection
 }
 
 type cacheEntry struct {

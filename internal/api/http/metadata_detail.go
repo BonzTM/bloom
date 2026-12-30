@@ -31,6 +31,7 @@ type metadataDetailsResponse struct {
 	Recommendations  []metadataDiscoverItemResponse  `json:"recommendations"`
 	Similar          []metadataDiscoverItemResponse  `json:"similar"`
 	Series           *metadataSeriesFactsResponse    `json:"series,omitempty"`
+	Collection       *metadataCollectionRefResponse  `json:"collection,omitempty"`
 }
 
 type metadataCreditResponse struct {
@@ -98,6 +99,10 @@ func metadataDetailsDTO(details core.MetadataDetails, kind core.MediaKind) metad
 	if kind == core.MediaKindSeries {
 		facts := metadataSeriesFactsDTO(details.Series)
 		response.Series = &facts
+	}
+	if details.Collection != nil {
+		collection := metadataCollectionRefDTO(*details.Collection)
+		response.Collection = &collection
 	}
 	return response
 }

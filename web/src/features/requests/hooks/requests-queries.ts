@@ -28,6 +28,7 @@ import type {
   RequestProfilesPage,
 } from "../api/requests-schemas.js";
 import { useRequestsApi } from "../requests-context.js";
+import { invalidateRequestStates } from "./browse-queries.js";
 
 // Keys carry the account id: what one principal may see must never be served
 // from another's cache. The `sessionScoped` meta flag lets the session owner
@@ -445,16 +446,13 @@ export function useTitleRatings(
 }
 
 // Create a request. The input is not secret, so it may be a mutation
-// variable; a success makes every request list stale.
+// variable; a success makes every list that shows request states stale.
 export function useCreateRequest(accountId: string) {
   const api = useRequestsApi();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateMediaRequest) => api.create(input),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["requests", "list", accountId],
-      }),
+    onSuccess: () => invalidateRequestStates(queryClient, accountId),
   });
 }
 

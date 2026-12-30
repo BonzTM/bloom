@@ -33,3 +33,4 @@ output-options:
     - network-details
     - keyword-details
     - person-details
+    - collection-details

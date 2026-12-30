@@ -3263,3 +3263,75 @@ a.cast-card:hover {
   font-size: 0.8125rem;
   margin: var(--space-1) 0 0;
 }
+
+.collection-link {
+  background: var(--surface) center 30% / cover;
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  display: grid;
+  gap: var(--space-1);
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--space-4) var(--space-5);
+  position: relative;
+  text-decoration: none;
+  transition: border-color var(--motion) ease;
+}
+
+.collection-link.has-backdrop::before {
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  content: "";
+  inset: 0;
+  position: absolute;
+  z-index: -1;
+}
+
+.collection-link:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.collection-link-label {
+  font-size: 0.8125rem;
+}
+
+.collection-link-name {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.request-missing {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  max-width: none;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.request-missing p {
+  margin: 0;
+}
+
+.film-outcomes {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.film-outcomes li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  justify-content: space-between;
+}
+
+.film-failure {
+  color: var(--danger);
+  flex-basis: 100%;
+  font-size: 0.875rem;
+}

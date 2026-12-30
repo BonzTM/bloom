@@ -131,6 +131,7 @@ type metadataDiscoveryReader interface {
 	Genres(context.Context, core.MediaKind) ([]core.MetadataGenre, error)
 	core.MetadataFilterProvider
 	Person(ctx context.Context, accountID string, id int) (core.MetadataPerson, error)
+	Collection(ctx context.Context, accountID string, id int) (core.MetadataCollection, error)
 }
 
 type metadataManager interface {

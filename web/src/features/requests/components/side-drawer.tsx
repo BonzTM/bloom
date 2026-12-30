@@ -26,9 +26,12 @@ export function SideDrawer({
     }
     return () => {
       element?.close();
-      if (opener instanceof HTMLElement) {
-        opener.focus({ preventScroll: true });
-      }
+      // The button may be gone, for one because its work is done.
+      const next =
+        opener instanceof HTMLElement && opener.isConnected
+          ? opener
+          : document.querySelector("main");
+      next?.focus({ preventScroll: true });
     };
   }, []);
   return (

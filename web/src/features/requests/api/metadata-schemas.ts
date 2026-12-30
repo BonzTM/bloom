@@ -193,6 +193,17 @@ export const metadataSeriesFactsSchema = z.object({
 
 export type MetadataSeriesFacts = z.output<typeof metadataSeriesFactsSchema>;
 
+export const metadataCollectionRefSchema = z.object({
+  id: discoverFilterIdSchema,
+  name: namedText,
+  poster_path: shortText,
+  backdrop_path: shortText,
+});
+
+export type MetadataCollectionRef = z.output<
+  typeof metadataCollectionRefSchema
+>;
+
 export const metadataDetailsSchema = z.object({
   tagline: shortText,
   status: boundedBytes(100),
@@ -220,6 +231,7 @@ export const metadataDetailsSchema = z.object({
   recommendations: z.array(metadataDiscoverTitleSchema).max(MAX_DISCOVER_PAGE),
   similar: z.array(metadataDiscoverTitleSchema).max(MAX_DISCOVER_PAGE),
   series: metadataSeriesFactsSchema.optional(),
+  collection: metadataCollectionRefSchema.optional(),
 });
 
 export type MetadataDetails = z.output<typeof metadataDetailsSchema>;

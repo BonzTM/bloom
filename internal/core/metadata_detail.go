@@ -131,6 +131,8 @@ type MetadataDetails struct {
 	Recommendations  []MetadataDiscoverItem
 	Similar          []MetadataDiscoverItem
 	Series           MetadataSeriesFacts
+	// Collection is the collection a movie belongs to, or nil.
+	Collection *MetadataCollectionRef
 }
 
 // MetadataMovieDetail is a movie with its rich detail.

@@ -134,6 +134,11 @@ func (e TrendingAllParamsTimeWindow) Valid() bool {
 	}
 }
 
+// CollectionDetailsParams defines parameters for CollectionDetails.
+type CollectionDetailsParams struct {
+	Language *string `form:"language,omitempty" json:"language,omitempty"`
+}
+
 // DiscoverMovieParams defines parameters for DiscoverMovie.
 type DiscoverMovieParams struct {
 	// Certification use in conjunction with `region`
@@ -464,6 +469,13 @@ type ClientInterface interface {
 	// Corresponds with GET /3/authentication (the `AuthenticationValidateKey` operationId).
 	AuthenticationValidateKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CollectionDetails Details
+	//
+	// Get collection details by ID.
+	//
+	// Corresponds with GET /3/collection/{collection_id} (the `CollectionDetails` operationId).
+	CollectionDetails(ctx context.Context, collectionId int32, params *CollectionDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CompanyDetails Details
 	//
 	// Get the company details by ID.
@@ -615,6 +627,23 @@ type ClientInterface interface {
 // Corresponds with GET /3/authentication (the `AuthenticationValidateKey` operationId).
 func (c *Client) AuthenticationValidateKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAuthenticationValidateKeyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectionDetails Details
+//
+// Get collection details by ID.
+//
+// Corresponds with GET /3/collection/{collection_id} (the `CollectionDetails` operationId).
+func (c *Client) CollectionDetails(ctx context.Context, collectionId int32, params *CollectionDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectionDetailsRequest(c.Server, collectionId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -995,6 +1024,67 @@ func NewAuthenticationValidateKeyRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCollectionDetailsRequest constructs an http.Request for the CollectionDetails method
+func NewCollectionDetailsRequest(server string, collectionId int32, params *CollectionDetailsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "collection_id", collectionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/collection/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -3288,6 +3378,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /3/authentication (the `AuthenticationValidateKey` operationId).
 	AuthenticationValidateKeyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*AuthenticationValidateKeyResponse, error)
 
+	// CollectionDetailsWithResponse Details
+	//
+	// Get collection details by ID.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/collection/{collection_id} (the `CollectionDetails` operationId).
+	CollectionDetailsWithResponse(ctx context.Context, collectionId int32, params *CollectionDetailsParams, reqEditors ...RequestEditorFn) (*CollectionDetailsResponse, error)
+
 	// CompanyDetailsWithResponse Details
 	//
 	// Get the company details by ID.
@@ -3552,6 +3651,177 @@ func (r AuthenticationValidateKeyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AuthenticationValidateKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CollectionDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// BackdropPath Example: /4z9ijhgEthfRHShoOvMaBlpciXS.jpg
+		BackdropPath *string `json:"backdrop_path,omitempty"`
+
+		// Id Example: 10
+		Id *int `json:"id,omitempty"`
+
+		// Name Example: Star Wars Collection
+		Name *string `json:"name,omitempty"`
+
+		// OriginalLanguage Example: en
+		OriginalLanguage *string `json:"original_language,omitempty"`
+
+		// OriginalName Example: Star Wars Collection
+		OriginalName *string `json:"original_name,omitempty"`
+
+		// Overview Example: An epic space-opera theatrical film series, which depicts the adventures of various characters "a long time ago in a galaxy far, far away…."
+		Overview *string `json:"overview,omitempty"`
+		Parts    *[]struct {
+			// Adult Example: false
+			Adult *bool `json:"adult,omitempty"`
+
+			// BackdropPath Example: /2w4xG178RpB4MDAIfTkqAuSJzec.jpg
+			BackdropPath *string `json:"backdrop_path,omitempty"`
+			GenreIds     *[]int  `json:"genre_ids,omitempty"`
+
+			// Id Example: 11
+			Id *int `json:"id,omitempty"`
+
+			// MediaType Example: movie
+			MediaType *string `json:"media_type,omitempty"`
+
+			// Name Example: Star Wars
+			Name *string `json:"name,omitempty"`
+
+			// OriginalLanguage Example: en
+			OriginalLanguage *string `json:"original_language,omitempty"`
+
+			// OriginalName Example: Star Wars
+			OriginalName *string `json:"original_name,omitempty"`
+
+			// Overview Example: Princess Leia is captured and held hostage by the evil Imperial forces in their effort to take over the galactic Empire. Venturesome Luke Skywalker and dashing captain Han Solo team together with the loveable robot duo R2-D2 and C-3PO to rescue the beautiful princess and restore peace and justice in the Empire.
+			Overview *string `json:"overview,omitempty"`
+
+			// Popularity Example: 15.8557
+			Popularity *float32 `json:"popularity,omitempty"`
+
+			// PosterPath Example: /6FfCtAuVAW8XJjZ7eWeLibRLWTw.jpg
+			PosterPath *string `json:"poster_path,omitempty"`
+
+			// ReleaseDate Example: 1977-05-25
+			ReleaseDate *string `json:"release_date,omitempty"`
+
+			// Video Example: false
+			Video *bool `json:"video,omitempty"`
+
+			// VoteAverage Example: 8.205
+			VoteAverage *float32 `json:"vote_average,omitempty"`
+
+			// VoteCount Example: 21522
+			VoteCount *int `json:"vote_count,omitempty"`
+		} `json:"parts,omitempty"`
+
+		// PosterPath Example: /22dj38IckjzEEUZwN1tPU5VJ1qq.jpg
+		PosterPath *string `json:"poster_path,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CollectionDetailsResponse) GetJSON200() *struct {
+	// BackdropPath Example: /4z9ijhgEthfRHShoOvMaBlpciXS.jpg
+	BackdropPath *string `json:"backdrop_path,omitempty"`
+
+	// Id Example: 10
+	Id *int `json:"id,omitempty"`
+
+	// Name Example: Star Wars Collection
+	Name *string `json:"name,omitempty"`
+
+	// OriginalLanguage Example: en
+	OriginalLanguage *string `json:"original_language,omitempty"`
+
+	// OriginalName Example: Star Wars Collection
+	OriginalName *string `json:"original_name,omitempty"`
+
+	// Overview Example: An epic space-opera theatrical film series, which depicts the adventures of various characters "a long time ago in a galaxy far, far away…."
+	Overview *string `json:"overview,omitempty"`
+	Parts    *[]struct {
+		// Adult Example: false
+		Adult *bool `json:"adult,omitempty"`
+
+		// BackdropPath Example: /2w4xG178RpB4MDAIfTkqAuSJzec.jpg
+		BackdropPath *string `json:"backdrop_path,omitempty"`
+		GenreIds     *[]int  `json:"genre_ids,omitempty"`
+
+		// Id Example: 11
+		Id *int `json:"id,omitempty"`
+
+		// MediaType Example: movie
+		MediaType *string `json:"media_type,omitempty"`
+
+		// Name Example: Star Wars
+		Name *string `json:"name,omitempty"`
+
+		// OriginalLanguage Example: en
+		OriginalLanguage *string `json:"original_language,omitempty"`
+
+		// OriginalName Example: Star Wars
+		OriginalName *string `json:"original_name,omitempty"`
+
+		// Overview Example: Princess Leia is captured and held hostage by the evil Imperial forces in their effort to take over the galactic Empire. Venturesome Luke Skywalker and dashing captain Han Solo team together with the loveable robot duo R2-D2 and C-3PO to rescue the beautiful princess and restore peace and justice in the Empire.
+		Overview *string `json:"overview,omitempty"`
+
+		// Popularity Example: 15.8557
+		Popularity *float32 `json:"popularity,omitempty"`
+
+		// PosterPath Example: /6FfCtAuVAW8XJjZ7eWeLibRLWTw.jpg
+		PosterPath *string `json:"poster_path,omitempty"`
+
+		// ReleaseDate Example: 1977-05-25
+		ReleaseDate *string `json:"release_date,omitempty"`
+
+		// Video Example: false
+		Video *bool `json:"video,omitempty"`
+
+		// VoteAverage Example: 8.205
+		VoteAverage *float32 `json:"vote_average,omitempty"`
+
+		// VoteCount Example: 21522
+		VoteCount *int `json:"vote_count,omitempty"`
+	} `json:"parts,omitempty"`
+
+	// PosterPath Example: /22dj38IckjzEEUZwN1tPU5VJ1qq.jpg
+	PosterPath *string `json:"poster_path,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r CollectionDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CollectionDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CollectionDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CollectionDetailsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7088,6 +7358,21 @@ func (c *ClientWithResponses) AuthenticationValidateKeyWithResponse(ctx context.
 	return ParseAuthenticationValidateKeyResponse(rsp)
 }
 
+// CollectionDetailsWithResponse Details
+//
+// Get collection details by ID.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/collection/{collection_id} (the `CollectionDetails` operationId).
+func (c *ClientWithResponses) CollectionDetailsWithResponse(ctx context.Context, collectionId int32, params *CollectionDetailsParams, reqEditors ...RequestEditorFn) (*CollectionDetailsResponse, error) {
+	rsp, err := c.CollectionDetails(ctx, collectionId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectionDetailsResponse(rsp)
+}
+
 // CompanyDetailsWithResponse Details
 //
 // Get the company details by ID.
@@ -7444,6 +7729,97 @@ func ParseAuthenticationValidateKeyResponse(rsp *http.Response) (*Authentication
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCollectionDetailsResponse parses an HTTP response from a CollectionDetailsWithResponse call
+func ParseCollectionDetailsResponse(rsp *http.Response) (*CollectionDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CollectionDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// BackdropPath Example: /4z9ijhgEthfRHShoOvMaBlpciXS.jpg
+			BackdropPath *string `json:"backdrop_path,omitempty"`
+
+			// Id Example: 10
+			Id *int `json:"id,omitempty"`
+
+			// Name Example: Star Wars Collection
+			Name *string `json:"name,omitempty"`
+
+			// OriginalLanguage Example: en
+			OriginalLanguage *string `json:"original_language,omitempty"`
+
+			// OriginalName Example: Star Wars Collection
+			OriginalName *string `json:"original_name,omitempty"`
+
+			// Overview Example: An epic space-opera theatrical film series, which depicts the adventures of various characters "a long time ago in a galaxy far, far away…."
+			Overview *string `json:"overview,omitempty"`
+			Parts    *[]struct {
+				// Adult Example: false
+				Adult *bool `json:"adult,omitempty"`
+
+				// BackdropPath Example: /2w4xG178RpB4MDAIfTkqAuSJzec.jpg
+				BackdropPath *string `json:"backdrop_path,omitempty"`
+				GenreIds     *[]int  `json:"genre_ids,omitempty"`
+
+				// Id Example: 11
+				Id *int `json:"id,omitempty"`
+
+				// MediaType Example: movie
+				MediaType *string `json:"media_type,omitempty"`
+
+				// Name Example: Star Wars
+				Name *string `json:"name,omitempty"`
+
+				// OriginalLanguage Example: en
+				OriginalLanguage *string `json:"original_language,omitempty"`
+
+				// OriginalName Example: Star Wars
+				OriginalName *string `json:"original_name,omitempty"`
+
+				// Overview Example: Princess Leia is captured and held hostage by the evil Imperial forces in their effort to take over the galactic Empire. Venturesome Luke Skywalker and dashing captain Han Solo team together with the loveable robot duo R2-D2 and C-3PO to rescue the beautiful princess and restore peace and justice in the Empire.
+				Overview *string `json:"overview,omitempty"`
+
+				// Popularity Example: 15.8557
+				Popularity *float32 `json:"popularity,omitempty"`
+
+				// PosterPath Example: /6FfCtAuVAW8XJjZ7eWeLibRLWTw.jpg
+				PosterPath *string `json:"poster_path,omitempty"`
+
+				// ReleaseDate Example: 1977-05-25
+				ReleaseDate *string `json:"release_date,omitempty"`
+
+				// Video Example: false
+				Video *bool `json:"video,omitempty"`
+
+				// VoteAverage Example: 8.205
+				VoteAverage *float32 `json:"vote_average,omitempty"`
+
+				// VoteCount Example: 21522
+				VoteCount *int `json:"vote_count,omitempty"`
+			} `json:"parts,omitempty"`
+
+			// PosterPath Example: /22dj38IckjzEEUZwN1tPU5VJ1qq.jpg
+			PosterPath *string `json:"poster_path,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

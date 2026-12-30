@@ -151,6 +151,42 @@ function mockPerson(
   };
 }
 
+export const mockCollectionRef = {
+  id: 726871,
+  name: "Dune Collection",
+  poster_path: "/dune-collection.jpg",
+  backdrop_path: "/dune-backdrop.jpg",
+};
+
+// Three films the mock catalogue can request, one of which always meets the
+// quota, and one already in the library.
+function mockCollection(
+  requestState: DiscoveryMockDependencies["requestState"],
+) {
+  const film = (providerId: string, title: string, year: number) => ({
+    kind: "movie",
+    provider: "tmdb",
+    provider_id: providerId,
+    title,
+    year,
+    overview: "",
+    poster_path: `/collection-${providerId}.jpg`,
+    backdrop_path: "",
+    request_state: requestState("movie", providerId),
+    release_date: `${String(year)}-01-01T00:00:00Z`,
+  });
+  return {
+    ...mockCollectionRef,
+    overview: "Noble houses fight over a desert planet and what it holds.",
+    parts: [
+      film("949", "Heat", 1995),
+      film("550", "Fight Club", 1999),
+      film("27205", "Inception", 2010),
+      film("438631", "Dune", 2021),
+    ],
+  };
+}
+
 export function createDiscoveryHandlers({
   jsonApi,
   envelope,
@@ -219,6 +255,16 @@ export function createDiscoveryHandlers({
             : HttpResponse.json(mockPerson(id, requestState)))
         );
       }),
+    ),
+    http.get(
+      "*/api/v1/metadata/collections/:id",
+      jsonApi(
+        ({ params }) =>
+          denial() ??
+          (Number(params.id) === mockCollectionRef.id
+            ? HttpResponse.json(mockCollection(requestState))
+            : envelope(404, "not_found", "unknown collection")),
+      ),
     ),
     ...Object.entries(FILTER_NAMES).map(([collection, names]) =>
       http.get(

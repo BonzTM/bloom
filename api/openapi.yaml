@@ -1770,6 +1770,24 @@ paths:
         "503": { $ref: "#/components/responses/MetadataNotConfigured" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/collections/{id}:
+    get:
+      tags: [metadata]
+      operationId: getMetadataCollection
+      description: A collection with its films in release order, undated films last.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, description: Canonical decimal TMDB collection identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+      responses:
+        "200": { description: The collection with the caller's request state on every film., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataCollection" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/metadata/genres:
     get:
       tags: [metadata]
@@ -3622,6 +3640,41 @@ components:
         jobs: { type: array, maxItems: 5, items: { type: string, minLength: 1, x-max-bytes: 500 } }
         release_date: { type: string, format: date-time }
         popularity: { type: number, minimum: 0 }
+    MetadataCollectionRef:
+      type: object
+      required: [id, name, poster_path, backdrop_path]
+      additionalProperties: false
+      properties:
+        id: { type: integer, minimum: 1, maximum: 1000000000 }
+        name: { type: string, minLength: 1, x-max-bytes: 500 }
+        poster_path: { type: string, x-max-bytes: 500 }
+        backdrop_path: { type: string, x-max-bytes: 500 }
+    MetadataCollection:
+      type: object
+      required: [id, name, poster_path, backdrop_path, overview, parts]
+      additionalProperties: false
+      properties:
+        id: { type: integer, minimum: 1, maximum: 1000000000 }
+        name: { type: string, minLength: 1, x-max-bytes: 500 }
+        poster_path: { type: string, x-max-bytes: 500 }
+        backdrop_path: { type: string, x-max-bytes: 500 }
+        overview: { type: string, x-max-bytes: 10000 }
+        parts: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/MetadataCollectionPart" } }
+    MetadataCollectionPart:
+      type: object
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state]
+      additionalProperties: false
+      properties:
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider: { type: string, enum: [tmdb] }
+        provider_id: { type: string, pattern: "^[1-9][0-9]{0,19}$" }
+        title: { type: string, minLength: 1, x-max-bytes: 500 }
+        year: { type: integer, minimum: 0, maximum: 9999 }
+        overview: { type: string, x-max-bytes: 10000 }
+        poster_path: { type: string, x-max-bytes: 500 }
+        backdrop_path: { type: string, x-max-bytes: 500 }
+        request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        release_date: { type: string, format: date-time }
     MetadataGenresResponse:
       type: object
       required: [items]
@@ -3691,6 +3744,7 @@ components:
         recommendations: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/MetadataDiscoverTitle" } }
         similar: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/MetadataDiscoverTitle" } }
         series: { $ref: "#/components/schemas/MetadataSeriesFacts" }
+        collection: { $ref: "#/components/schemas/MetadataCollectionRef" }
     MetadataCredit:
       type: object
       required: [person_id, name, role, profile_path]

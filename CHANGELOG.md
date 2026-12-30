@@ -122,6 +122,12 @@ contracts) gets an entry here.
 - People have pages: photo, biography, best known titles, and every title they
   worked on, once each with all roles. The cast and crew on a title page link
   there. The API gains `GET /api/v1/metadata/people/{id}`.
+- A movie's title page links to its collection, which lists every film in
+  release order and can request all missing films at once. Films go through
+  the ordinary request endpoint a few at a time, each reports its own outcome,
+  and a reached quota stops the rest. The API gains
+  `GET /api/v1/metadata/collections/{id}` and an optional `collection` in a
+  movie's details.
 - `BLOOM_METADATA_REGION` sets the country for streaming services,
   certifications, and release dates. The default stays `US`.
 - Long title lists load the next page as their end comes near, never repeat a

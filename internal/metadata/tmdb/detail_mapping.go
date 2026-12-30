@@ -73,6 +73,7 @@ func mapFacts(raw rawDetail, kind core.MediaKind, region string) core.MetadataDe
 		return details
 	}
 	details.Budget, details.Revenue = max(raw.Budget, 0), max(raw.Revenue, 0)
+	details.Collection = mapCollectionRef(raw.Collection)
 	releases := regionReleases(raw.ReleaseDates.Results, region)
 	details.Certification = movieCertification(releases)
 	details.ReleaseDates = releaseDates(releases)

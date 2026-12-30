@@ -201,16 +201,10 @@ func newestCredits(entries []*filmographyEntry) []core.MetadataPersonCredit {
 	slices.SortStableFunc(kept, func(a, b *filmographyEntry) int { return cmp.Compare(b.Popularity, a.Popularity) })
 	kept = kept[:min(len(kept), core.MaxMetadataPersonCredits)]
 	slices.SortStableFunc(kept, func(a, b *filmographyEntry) int {
-		switch {
-		case a.ReleaseDate == nil && b.ReleaseDate == nil:
-			return 0
-		case a.ReleaseDate == nil:
-			return 1
-		case b.ReleaseDate == nil:
-			return -1
-		default:
+		if a.ReleaseDate != nil && b.ReleaseDate != nil {
 			return b.ReleaseDate.Compare(*a.ReleaseDate)
 		}
+		return compareDates(a.ReleaseDate, b.ReleaseDate)
 	})
 	credits := make([]core.MetadataPersonCredit, 0, len(kept))
 	for _, entry := range kept {

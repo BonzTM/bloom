@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   browseParams,
   type BrowseFilter,
@@ -97,4 +101,39 @@ export function usePerson(accountId: string, id: number) {
     staleTime: 60_000,
     meta: { sessionScoped: true },
   });
+}
+
+export function useCollection(accountId: string, id: number) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: ["requests", "collection", accountId, id],
+    queryFn: ({ signal }) => api.collection(id, signal),
+    staleTime: 60_000,
+    meta: { sessionScoped: true },
+  });
+}
+
+// Every list that shows the account's request state on a title.
+const STATE_LISTS = [
+  "list",
+  "discover",
+  "browse",
+  "person",
+  "collection",
+] as const;
+
+// A new request changes the mark on its title wherever that title is listed.
+// Pages in view refresh now and the rest when they are next opened, showing
+// what they had meanwhile, so a long list keeps its place.
+export async function invalidateRequestStates(
+  queryClient: QueryClient,
+  accountId: string,
+): Promise<void> {
+  await Promise.all(
+    STATE_LISTS.map((list) =>
+      queryClient.invalidateQueries({
+        queryKey: ["requests", list, accountId],
+      }),
+    ),
+  );
 }
