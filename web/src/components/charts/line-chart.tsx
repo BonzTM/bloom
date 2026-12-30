@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { formatCalendarDay, formatMonth } from "../../lib/when.js";
 import {
   formatCount,
   maxValue,
@@ -110,7 +111,10 @@ export function LineChart({
         caption={title}
         labelHeading={labelHeading}
         valueHeading={valueHeading}
-        points={data}
+        points={data.map((point) => ({
+          ...point,
+          label: fullLabel(point.label),
+        }))}
         format={format}
       />
     </figure>
@@ -144,7 +148,7 @@ function AxisLabels({
             className="chart-label"
             textAnchor={index === 0 ? "start" : last ? "end" : "middle"}
           >
-            {shortDate(point.label, oneYear)}
+            {axisLabel(point.label, oneYear)}
           </text>
         );
       })}
@@ -152,11 +156,22 @@ function AxisLabels({
   );
 }
 
-// An ISO date shows as month and day, or as year and month on an axis that
-// crosses years; anything else as itself.
-function shortDate(label: string, oneYear: boolean): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(label)) {
-    return label;
-  }
-  return oneYear ? label.slice(5) : label.slice(0, 7);
+// "Sep 23", or "Sep 2026" on an axis that crosses years; anything that is
+// not a date as itself.
+function axisLabel(label: string, oneYear: boolean): string {
+  return DAY.test(label) && oneYear
+    ? formatCalendarDay(label, false)
+    : MONTH.test(label.slice(0, 7))
+      ? formatMonth(label.slice(0, 7))
+      : label;
 }
+
+function fullLabel(label: string): string {
+  if (DAY.test(label)) {
+    return formatCalendarDay(label);
+  }
+  return MONTH.test(label) ? formatMonth(label) : label;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-\d{2}$/;

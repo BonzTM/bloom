@@ -5,7 +5,8 @@ import { ItemImage } from "../../playback/components/item-image.js";
 import { LoadFailed, Pager } from "../../requests/components/list-states.js";
 import type { CatalogItem } from "../api/catalog-schemas.js";
 import { useItemChildren } from "../hooks/catalog-queries.js";
-import { itemPath, lastPlayedLabel, playsLabel } from "./catalog-format.js";
+import { itemPath, playsLabel } from "./catalog-format.js";
+import { LastPlayed } from "./last-played.js";
 
 type ItemChildrenProps = Readonly<{
   accountId: string;
@@ -90,7 +91,9 @@ function ChildRow({ child }: Readonly<{ child: CatalogItem }>): ReactNode {
               : child.name}
           </span>
           <span className="tile-metric">{playsLabel(child.plays)}</span>
-          <span className="tile-metric">{lastPlayedLabel(child)}</span>
+          <span className="tile-metric">
+            <LastPlayed item={child} />
+          </span>
         </span>
       </Link>
     </li>

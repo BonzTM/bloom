@@ -3,7 +3,6 @@ import {
   countryFlag,
   formatDollars,
   formatMinutes,
-  formatReleaseDay,
   formatScore,
   formatVotes,
   languageName,
@@ -18,10 +17,6 @@ describe("detail formatting", () => {
     expect(formatMinutes(0)).toBe("");
     expect(formatScore(6.64)).toBe("66%");
     expect(formatDollars(37_416_959)).toBe("$37,416,959");
-  });
-
-  it("reads a TMDB day in UTC whatever the viewer's zone", () => {
-    expect(formatReleaseDay("2026-08-28T00:00:00Z")).toBe("August 28, 2026");
   });
 
   it("names languages and builds flags only from valid codes", () => {

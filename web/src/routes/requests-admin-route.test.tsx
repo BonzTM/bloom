@@ -63,7 +63,7 @@ it("shows pending requests first, with seasons, profile, and requester", async (
   expect(arrival).toHaveTextContent("Series");
   expect(arrival).toHaveTextContent("bob");
   expect(arrival).toHaveTextContent("Pending");
-  expect(arrival).toHaveTextContent("2026-09-23");
+  expect(arrival).toHaveTextContent(/Sep 2[23], 2026/);
   expect(
     within(arrival).getByRole("button", { name: "Approve The Arrival (2021)" }),
   ).toBeVisible();
@@ -85,7 +85,7 @@ it("filters by status and shows the decision made", async () => {
     name: /^The Prestige \(2006\)/,
   });
   expect(prestige).toHaveTextContent("Declined");
-  expect(prestige).toHaveTextContent("2026-09-21");
+  expect(prestige).toHaveTextContent("Sep 21, 2026");
   expect(prestige).toHaveTextContent("Already on the shelf.");
   expect(
     within(prestige).queryByRole("button", { name: /pprove|Decline/ }),
@@ -324,7 +324,7 @@ it("shows queue progress inline for a processing request", async () => {
   });
   expect(
     await within(row).findByLabelText("Progress of The Matrix (1999)"),
-  ).toHaveTextContent("downloading, 75% done, expected 2026-09-23 13:30");
+  ).toHaveTextContent("downloading, 75% done, expected Sep 23, 2026, ");
   expect(reads).toBeGreaterThanOrEqual(1);
 });
 

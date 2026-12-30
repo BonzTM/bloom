@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import {
   requestDecisionSchema,
@@ -238,9 +239,7 @@ function RequestRow({
         ) : null}
       </td>
       <td>
-        <time dateTime={request.created_at}>
-          {request.created_at.slice(0, 10)}
-        </time>
+        <When at={request.created_at} />
       </td>
       <td>{decisionSummary(request)}</td>
       <td>
@@ -319,9 +318,7 @@ function decisionSummary(request: MediaRequest): ReactNode {
   return (
     <>
       {request.decided_at === undefined ? null : (
-        <time dateTime={request.decided_at}>
-          {request.decided_at.slice(0, 10)}
-        </time>
+        <When at={request.decided_at} />
       )}
       {request.decision_reason === "" ? null : (
         <span className="row-detail">{request.decision_reason}</span>

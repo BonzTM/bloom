@@ -25,7 +25,7 @@ it("opens from a cast member and shows who they are", async () => {
   ).toBeVisible();
   expect(router.state.location.pathname).toBe("/people/1");
   expect(document.title).toBe("Timothée Chalamet | Bloom");
-  expect(screen.getByText("Born December 27, 1995")).toBeVisible();
+  expect(screen.getByText("Born Dec 27, 1995")).toBeVisible();
   const known = within(screen.getByRole("list", { name: "Known for" }));
   expect(known.getByRole("link", { name: /^Dune \(2021\)/ })).toHaveAttribute(
     "href",

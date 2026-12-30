@@ -76,18 +76,6 @@ export function playsLabel(plays: number): string {
   return `${formatCount(plays)} ${plays === 1 ? "play" : "plays"}`;
 }
 
-export function lastPlayedLabel(
-  item: Pick<CatalogItem, "last_played_at">,
-): string {
-  return item.last_played_at === undefined
-    ? "Never played"
-    : `Last played ${formatDay(item.last_played_at)}`;
-}
-
-export function formatDay(value: string | undefined): string {
-  return value === undefined ? "" : value.slice(0, 10);
-}
-
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }

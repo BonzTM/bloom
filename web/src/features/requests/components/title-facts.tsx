@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { formatCalendarDay } from "../../../lib/when.js";
 import { browseTitlesPath } from "../api/browse-schemas.js";
 import type {
   MetadataCompany,
@@ -11,7 +12,6 @@ import type {
 import {
   countryFlag,
   formatDollars,
-  formatReleaseDay,
   imdbUrl,
   languageName,
   regionName,
@@ -82,7 +82,7 @@ function MovieFacts({
       <Fact label="Release dates">
         {details.release_dates.map((release) => (
           <span key={release.type} className="title-fact-line">
-            {formatReleaseDay(release.date)}{" "}
+            {formatCalendarDay(release.date)}{" "}
             <span className="title-fact-note">
               ({releaseTypeLabel(release.type)})
             </span>
@@ -114,12 +114,12 @@ function SeriesFacts({
       <Fact label="First aired">
         {facts.first_air_date === undefined
           ? ""
-          : formatReleaseDay(facts.first_air_date)}
+          : formatCalendarDay(facts.first_air_date)}
       </Fact>
       <Fact label="Last aired">
         {facts.last_air_date === undefined
           ? ""
-          : formatReleaseDay(facts.last_air_date)}
+          : formatCalendarDay(facts.last_air_date)}
       </Fact>
       <Fact label="Next episode">
         {next === undefined ? "" : nextEpisodeLabel(next)}
@@ -138,7 +138,7 @@ function nextEpisodeLabel(
 ): string {
   const code = `S${String(next.season)} E${String(next.episode)}`;
   const day =
-    next.air_date === undefined ? "" : `, ${formatReleaseDay(next.air_date)}`;
+    next.air_date === undefined ? "" : `, ${formatCalendarDay(next.air_date)}`;
   return next.name === "" ? `${code}${day}` : `${code} “${next.name}”${day}`;
 }
 

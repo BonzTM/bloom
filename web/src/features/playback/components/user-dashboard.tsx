@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import type { StatsUserDetail } from "../api/stats-schemas.js";
 import {
   BreakdownCharts,
@@ -86,9 +87,7 @@ export function UserDashboard({
                     <td>{playMethodLabel(watch.play_method)}</td>
                     <td>{formatActiveTime(watch.active_seconds)}</td>
                     <td>
-                      <time dateTime={watch.started_at}>
-                        {watch.started_at.slice(0, 16).replace("T", " ")}
-                      </time>
+                      <When at={watch.started_at} />
                     </td>
                   </tr>
                 ))}

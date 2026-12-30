@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { EmptyState } from "../../../components/create-flow.js";
 import type { DownloadManager } from "../api/download-manager-schemas.js";
@@ -122,9 +123,7 @@ function Table({
                 )}
               </td>
               <td>
-                <time dateTime={manager.created_at}>
-                  {manager.created_at.slice(0, 10)}
-                </time>
+                <When at={manager.created_at} />
               </td>
               <td>
                 <ConfirmControls

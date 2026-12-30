@@ -60,7 +60,7 @@ it("lists jobs with their source, server, state, and counters", async () => {
   });
   expect(done).toHaveTextContent("Cabin");
   expect(done).toHaveTextContent("Completed");
-  expect(done).toHaveTextContent("2026-09-26 09:07");
+  expect(done).toHaveTextContent("Sep 26, 2026");
   expect(within(done).queryByRole("button")).not.toBeInTheDocument();
 });
 

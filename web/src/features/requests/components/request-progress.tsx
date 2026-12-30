@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { formatExact } from "../../../lib/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import type { RequestProgress as Progress } from "../api/download-manager-schemas.js";
@@ -91,9 +92,7 @@ export function describeProgress(progress: Progress): string {
   }
   const parts = [`${progress.status}, ${String(percentDone(progress))}% done`];
   if (progress.estimated_completion !== undefined) {
-    parts.push(
-      `expected ${progress.estimated_completion.slice(0, 16).replace("T", " ")}`,
-    );
+    parts.push(`expected ${formatExact(progress.estimated_completion)}`);
   }
   return parts.join(", ");
 }

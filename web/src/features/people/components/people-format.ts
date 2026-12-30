@@ -1,5 +1,6 @@
 import { ApiError } from "../../../lib/api/errors.js";
-import { endOfLocalDay, localDay, localTime } from "../../../lib/day.js";
+import { endOfLocalDay, localDay } from "../../../lib/day.js";
+import { formatDate, formatExact } from "../../../lib/when.js";
 import type {
   LibraryAccess,
   Person,
@@ -17,7 +18,7 @@ export function libraryAccessLabel(access: LibraryAccess): string {
   return count === 1 ? "1 library" : `${String(count)} libraries`;
 }
 
-// "2027-01-31", with what happened once the day has passed.
+// "Jan 31, 2027", with what happened once the day has passed.
 export function expiryLabel(expiry: PersonExpiry | undefined): string {
   if (expiry === undefined) {
     return "Never";
@@ -41,37 +42,13 @@ export function personLibrariesLabel(person: Person): string {
     : `All except ${String(blocked)}`;
 }
 
-// "2027-01-31", or with the time when access ends before that day does.
+// "Jan 31, 2027", or with the time when access ends before that day does.
 export function endLabel(expiresAt: string): string {
   const end = new Date(expiresAt);
   const day = localDay(end);
   return end.getTime() === endOfLocalDay(day)?.getTime()
-    ? day
-    : `${day} ${localTime(end)}`;
-}
-
-export function formatDay(timestamp: string): string {
-  return timestamp.slice(0, 10);
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// "Today", "Yesterday", "12 days ago", then the date itself.
-export function lastSeenLabel(
-  lastSeenAt: string | undefined,
-  now: Date,
-): string {
-  if (lastSeenAt === undefined) {
-    return "Never";
-  }
-  const days = Math.floor((now.getTime() - Date.parse(lastSeenAt)) / DAY_MS);
-  if (days < 1) {
-    return "Today";
-  }
-  if (days === 1) {
-    return "Yesterday";
-  }
-  return days <= 30 ? `${String(days)} days ago` : formatDay(lastSeenAt);
+    ? formatDate(end)
+    : formatExact(end);
 }
 
 // Why one server's people are missing, in a sentence that names the server.

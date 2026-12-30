@@ -115,7 +115,7 @@ describe("LineChart", () => {
     const figure = screen.getByRole("figure", { name: "Plays per day" });
     expect(figure.querySelector("path.chart-line")).not.toBeNull();
     expect(
-      within(figure).getByRole("row", { name: /^2026-09-22 / }),
+      within(figure).getByRole("row", { name: /^Sep 22, 2026 / }),
     ).toHaveTextContent("5");
   });
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { EmptyState } from "../../../components/create-flow.js";
 import { libraryAccessLabel } from "../../people/components/people-format.js";
@@ -172,15 +173,11 @@ function InviteRow({
         {invite.expires_at === undefined ? (
           "Never"
         ) : (
-          <time dateTime={invite.expires_at}>
-            {invite.expires_at.slice(0, 10)}
-          </time>
+          <When at={invite.expires_at} />
         )}
       </td>
       <td>
-        <time dateTime={invite.created_at}>
-          {invite.created_at.slice(0, 10)}
-        </time>
+        <When at={invite.created_at} />
       </td>
       <td>
         <span className="row-actions">

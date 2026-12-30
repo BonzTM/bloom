@@ -1,14 +1,10 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { When } from "../../../components/when.js";
 import { userStatsPath } from "../../playback/components/stats-panels.js";
 import type { PeopleServer, Person } from "../api/people-schemas.js";
 import { personPath } from "./person-path.js";
-import {
-  expiryLabel,
-  formatDay,
-  lastSeenLabel,
-  personLibrariesLabel,
-} from "./people-format.js";
+import { expiryLabel, personLibrariesLabel } from "./people-format.js";
 
 export type PersonRow = Readonly<{ server: PeopleServer; person: Person }>;
 
@@ -115,13 +111,5 @@ export function PersonState({
 export function LastSeen({
   at,
 }: Readonly<{ at: string | undefined }>): ReactNode {
-  const [now] = useState(() => new Date());
-  const label = lastSeenLabel(at, now);
-  return at === undefined ? (
-    label
-  ) : (
-    <time dateTime={at} title={formatDay(at)}>
-      {label}
-    </time>
-  );
+  return at === undefined ? "Never" : <When at={at} />;
 }

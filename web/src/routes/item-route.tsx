@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { When } from "../components/when.js";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   formatCount,
@@ -11,7 +12,6 @@ import {
 } from "../features/auth/hooks/auth-queries.js";
 import type { CatalogItemDetail } from "../features/catalog/api/catalog-schemas.js";
 import {
-  formatDay,
   formatRuntime,
   itemPath,
   itemTitle,
@@ -28,6 +28,7 @@ import { WatchLinks } from "../features/media-servers/components/watch-links.js"
 import { activityHref } from "../features/playback/components/activity-filter-url.js";
 import { ItemImage } from "../features/playback/components/item-image.js";
 import { ReportFailed } from "../features/playback/components/stats-panels.js";
+import { formatCalendarDay } from "../lib/when.js";
 import { accessDenial, ApiError } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { NotFoundRoute } from "./not-found-route.js";
@@ -176,7 +177,7 @@ function ItemHero({
             {item.premiere_date === undefined ? null : (
               <div>
                 <dt>Released</dt>
-                <dd>{formatDay(item.premiere_date)}</dd>
+                <dd>{formatCalendarDay(item.premiere_date)}</dd>
               </div>
             )}
             {item.community_rating === undefined ? null : (
@@ -188,7 +189,9 @@ function ItemHero({
             {item.date_created === undefined ? null : (
               <div>
                 <dt>Added</dt>
-                <dd>{formatDay(item.date_created)}</dd>
+                <dd>
+                  <When at={item.date_created} />
+                </dd>
               </div>
             )}
           </dl>
@@ -232,6 +235,10 @@ function ItemHero({
   );
 }
 
+function moment(at: string | undefined): ReactNode {
+  return at === undefined ? "Never" : <When at={at} />;
+}
+
 function PlaySummary({
   detail,
 }: Readonly<{ detail: CatalogItemDetail }>): ReactNode {
@@ -242,9 +249,9 @@ function PlaySummary({
     { label: "People", value: formatCount(item.unique_users) },
     {
       label: "First played",
-      value: formatDay(item.first_played_at) || "Never",
+      value: moment(item.first_played_at),
     },
-    { label: "Last played", value: formatDay(item.last_played_at) || "Never" },
+    { label: "Last played", value: moment(item.last_played_at) },
   ];
   return (
     <ul className="stat-cards" aria-label="Play summary">

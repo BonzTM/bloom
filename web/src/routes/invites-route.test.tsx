@@ -79,7 +79,8 @@ it("lists invites with their server, status, uses, and dates", async () => {
   expect(family).toHaveTextContent("Cabin");
   expect(family).toHaveTextContent("Active");
   expect(family).toHaveTextContent("1 of 5");
-  expect(family).toHaveTextContent("2026-12-31");
+  // The exact moment is on hover; the text depends on how far off it is.
+  expect(within(family).getByTitle(/^Dec 3[01], 2026, /)).toBeVisible();
   expect(
     within(family).getByRole("button", { name: "Revoke Family" }),
   ).toBeVisible();

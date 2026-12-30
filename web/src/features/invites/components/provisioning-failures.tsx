@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { ConfirmControls } from "../../requests/components/confirm-controls.js";
 import {
   ActionFailed,
@@ -50,10 +51,8 @@ export function ProvisioningFailures({
             </h3>
             <p>{nextStep(failure)}</p>
             <p className="row-detail">
-              <time dateTime={failure.created_at}>
-                {failure.created_at.slice(0, 10)}
-              </time>
-              , {attemptsLabel(failure.attempts)}
+              <When at={failure.created_at} />,{" "}
+              {attemptsLabel(failure.attempts)}
               {failure.last_error === "" ? "" : `, ${failure.last_error}`}
             </p>
             <ConfirmControls

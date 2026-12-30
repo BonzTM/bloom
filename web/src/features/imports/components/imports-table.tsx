@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { EmptyState } from "../../../components/create-flow.js";
 import { formatCount } from "../../../components/charts/chart-data.js";
@@ -11,12 +12,7 @@ import {
 import type { ImportJob } from "../api/imports-schemas.js";
 import { isActive, type useImports } from "../hooks/imports-queries.js";
 import { describeImportError } from "./import-errors.js";
-import {
-  formatStamp,
-  sourceLabel,
-  stateBadgeClass,
-  stateLabel,
-} from "./import-format.js";
+import { sourceLabel, stateBadgeClass, stateLabel } from "./import-format.js";
 
 type ImportsTableProps = Readonly<{
   query: ReturnType<typeof useImports>;
@@ -136,14 +132,10 @@ function JobRow({
       <td>{formatCount(job.skipped)}</td>
       <td>{formatCount(job.duplicate)}</td>
       <td>
-        <time dateTime={job.started_at ?? job.created_at}>
-          {formatStamp(job.started_at ?? job.created_at)}
-        </time>
+        <When at={job.started_at ?? job.created_at} />
       </td>
       <td>
-        {job.finished_at === undefined ? null : (
-          <time dateTime={job.finished_at}>{formatStamp(job.finished_at)}</time>
-        )}
+        {job.finished_at === undefined ? null : <When at={job.finished_at} />}
       </td>
       <td>
         {isActive(job) ? (
