@@ -165,7 +165,7 @@ function ProfileRow({
               onEdit(profile);
             }}
           >
-            Edit {profile.name}
+            Edit <span className="visually-hidden">{profile.name}</span>
           </button>
           <ConfirmControls
             action="Remove"

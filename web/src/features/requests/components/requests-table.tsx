@@ -525,7 +525,10 @@ function DecisionForm({
           <span className="visually-hidden">{title}</span>
         </button>
         <button type="button" className="btn-ghost" onClick={onCancel}>
-          Cancel {labels.doing} <span className="visually-hidden">{title}</span>
+          Cancel{" "}
+          <span className="visually-hidden">
+            {labels.doing} {title}
+          </span>
         </button>
       </span>
     </form>
