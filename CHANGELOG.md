@@ -195,7 +195,7 @@ contracts) gets an entry here.
   watch page or several from Activity. Statistics and catalog totals follow at
   once, each row is audited, and a later import does not bring it back.
   Deleting an episode corrects its season and series too.
-  `POST /api/v1/playback/watches/delete` is new. Migration 00037 adds the
+  `POST /api/v1/playback/watches/delete` is new. Migration 00035 adds the
   `deleted_watches` table that remembers what was removed.
 - Statistics cover a custom range of days or all time as well as the rolling
   windows. Long windows are charted by week or month. A switch turns the charts

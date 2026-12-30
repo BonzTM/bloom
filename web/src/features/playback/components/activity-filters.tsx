@@ -60,12 +60,12 @@ function FilterChips({
     return null;
   }
   return (
-    <ul className="filter-chips" aria-label="Active filters">
+    <ul className="activity-chips" aria-label="Active filters">
       {facts.map((fact) => (
         <li key={fact.key}>
           <Link
             to={activityHref(withoutFilter(filter, fact.key))}
-            className="filter-chip"
+            className="activity-chip"
           >
             <span className="visually-hidden">Remove filter </span>
             {fact.label}: {fact.value}

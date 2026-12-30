@@ -3738,7 +3738,7 @@ form.library-search[role="search"]:not(.global-search) {
   margin-top: var(--space-3);
 }
 
-.filter-chips {
+.activity-chips {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
@@ -3748,7 +3748,7 @@ form.library-search[role="search"]:not(.global-search) {
   padding: 0;
 }
 
-.filter-chip {
+.activity-chip {
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
   color: var(--text);
@@ -3760,7 +3760,7 @@ form.library-search[role="search"]:not(.global-search) {
   text-decoration: none;
 }
 
-.filter-chip:hover {
+.activity-chip:hover {
   background: var(--bg-hover);
 }
 
