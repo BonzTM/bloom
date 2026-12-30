@@ -51,6 +51,9 @@ export function describePersonError(
   if (error.code === "media_user_administrator") {
     return "Bloom never changes a media-server administrator. Manage them on the server.";
   }
+  if (error.code === "media_user_libraries_blocked") {
+    return "The media server blocks libraries for this person, and only a new user can change that.";
+  }
   if (error.code === "media_user_expiry_leased") {
     return "Bloom is ending this person's access right now. Reload in a minute.";
   }

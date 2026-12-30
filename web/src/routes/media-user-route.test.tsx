@@ -10,6 +10,7 @@ import {
   PERSON_SAM,
   VALID_RESET_CODE,
 } from "../mocks/people-handlers.js";
+import type { Person } from "../features/people/api/people-schemas.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
 
@@ -108,8 +109,6 @@ it("shows and saves library access and limits", async () => {
         ],
       },
       allow_downloads: true,
-      allow_live_tv: true,
-      max_active_sessions: 2,
       remote_bitrate_limit: 0,
     },
   ]);
@@ -265,5 +264,94 @@ it("treats a malformed address as a missing page", async () => {
   renderApp(`/admin/people/${CABIN}/nobody`);
   expect(
     await screen.findByRole("heading", { name: "Page not found", level: 1 }),
+  ).toBeVisible();
+});
+
+// Answers the person list with one changed person.
+function showPerson(patch: Partial<Person>): void {
+  server.use(
+    http.get(
+      "*/api/v1/people/servers/:serverId/users",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            {
+              id: PERSON_SAM,
+              name: "sam",
+              administrator: false,
+              disabled: false,
+              library_access: { all: true, library_ids: [] },
+              allow_downloads: true,
+              allow_live_tv: true,
+              max_active_sessions: 0,
+              remote_bitrate_limit: 0,
+              ...patch,
+            },
+          ],
+          skipped: 0,
+        }),
+      ),
+    ),
+  );
+}
+
+it("saves a library change beside limits Bloom would not accept", async () => {
+  const user = userEvent.setup();
+  showPerson({ max_active_sessions: 250, remote_bitrate_limit: 1_234_567 });
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM);
+  await user.click(await screen.findByLabelText("Only these libraries"));
+  await user.click(screen.getByLabelText("Music"));
+  await user.click(screen.getByRole("button", { name: "Save access" }));
+  expect(await screen.findByText("Access saved.")).toBeVisible();
+  expect(sent).toEqual([
+    {
+      library_access: {
+        all: false,
+        library_ids: [
+          "f137a2dd21bbc1b99aa5c0f6bf02a805",
+          "a656b907eb3a73532e40e44b968d0225",
+        ],
+      },
+    },
+  ]);
+});
+
+it("sends nothing when nothing was changed", async () => {
+  const user = userEvent.setup();
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM);
+  await user.click(await screen.findByRole("button", { name: "Save access" }));
+  expect(await screen.findByText("Nothing was changed.")).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+it("explains a block list instead of offering libraries", async () => {
+  const user = userEvent.setup();
+  showPerson({ blocked_library_ids: ["7e64e319657a9516ec78490da03edccb"] });
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM);
+  expect(
+    await screen.findByText(/sam sees every library except Music/),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Only these libraries")).toBeNull();
+  await user.click(screen.getByLabelText("Allow downloads"));
+  await user.click(screen.getByRole("button", { name: "Save access" }));
+  await screen.findByText("Access saved.");
+  expect(sent).toEqual([{ allow_downloads: false }]);
+});
+
+it("shows the time when access ends before its day does", async () => {
+  const end = new Date(2099, 4, 6, 14, 5, 0);
+  showPerson({
+    expiry: {
+      expires_at: end.toISOString(),
+      action: "disable",
+      state: "scheduled",
+    },
+  });
+  await openPerson("sam", PERSON_SAM);
+  expect(
+    screen.getByText("sam's access ends at 2099-05-06 14:05."),
   ).toBeVisible();
 });

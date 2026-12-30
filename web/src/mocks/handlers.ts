@@ -254,6 +254,7 @@ export const errorCodeSchema = z.enum([
   "media_user_administrator",
   "media_user_unsupported",
   "media_user_expiry_leased",
+  "media_user_libraries_blocked",
   "invite_provisioning_failure_leased",
 ]);
 

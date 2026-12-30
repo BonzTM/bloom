@@ -6,7 +6,7 @@ import {
   expiryLabel,
   formatDay,
   lastSeenLabel,
-  libraryAccessLabel,
+  personLibrariesLabel,
 } from "./people-format.js";
 
 export type PersonRow = Readonly<{ server: PeopleServer; person: Person }>;
@@ -67,7 +67,7 @@ export function PeopleTable({
               <td>
                 <LastSeen at={person.last_seen_at} />
               </td>
-              <td>{libraryAccessLabel(person.library_access)}</td>
+              <td>{personLibrariesLabel(person)}</td>
               <td>{expiryLabel(person.expiry)}</td>
               <td>
                 {person.account === undefined ? (

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import type { Limits } from "../api/people-schemas.js";
-import { megabits, type LimitErrors } from "./limits-input.js";
+import { count, megabits, type LimitErrors } from "./limits-input.js";
 
 type LimitsFieldsProps = Readonly<{
   formId: string;
@@ -45,11 +45,7 @@ export function LimitsFields({
           inputMode="numeric"
           autoComplete="off"
           placeholder="No limit"
-          defaultValue={
-            initial.max_active_sessions === 0
-              ? ""
-              : String(initial.max_active_sessions)
-          }
+          defaultValue={count(initial.max_active_sessions)}
           aria-invalid={errors.max_active_sessions !== undefined}
           aria-describedby={fieldErrorId(formId, "max_active_sessions")}
         />

@@ -82,6 +82,8 @@ export const personSchema = z.object({
   disabled: z.boolean(),
   last_seen_at: z.iso.datetime({ offset: true }).optional(),
   library_access: libraryAccessSchema,
+  // A block list on the media server; it overrides library_access.
+  blocked_library_ids: z.array(z.string().min(1)).max(MAX_LIBRARIES).optional(),
   allow_downloads: z.boolean(),
   allow_live_tv: z.boolean(),
   max_active_sessions: z.number().int().min(0),

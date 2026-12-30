@@ -19,7 +19,7 @@ const sessionsSchema = z
 const bitrateSchema = z
   .string()
   .trim()
-  .regex(/^(?:\d{1,4}(?:[.,]\d{1,3})?)?$/u)
+  .regex(/^(?:\d{1,4}(?:[.,]\d{1,6})?)?$/u)
   .transform((text) =>
     Math.round(Number(text.replace(",", ".")) * BITS_PER_MEGABIT),
   )
@@ -29,10 +29,21 @@ const bitrateSchema = z
       (bits >= limitBounds.minBitrate && bits <= limitBounds.maxBitrate),
   );
 
-// Empty means no limit, which the server writes as zero.
-export function readLimits(data: FormData): ReadLimitsResult {
-  const sessions = sessionsSchema.safeParse(text(data, "max_active_sessions"));
-  const bitrate = bitrateSchema.safeParse(text(data, "remote_bitrate"));
+// Empty means no limit, which the server writes as zero. A value still as the
+// form showed it is kept without judging it: the media server may hold one
+// Bloom would not accept as new.
+export function readLimits(data: FormData, current?: Limits): ReadLimitsResult {
+  const sessionsText = text(data, "max_active_sessions");
+  const bitrateText = text(data, "remote_bitrate");
+  const sessions =
+    current !== undefined && sessionsText === count(current.max_active_sessions)
+      ? kept(current.max_active_sessions)
+      : sessionsSchema.safeParse(sessionsText);
+  const bitrate =
+    current !== undefined &&
+    bitrateText === megabits(current.remote_bitrate_limit)
+      ? kept(current.remote_bitrate_limit)
+      : bitrateSchema.safeParse(bitrateText);
   if (sessions.success && bitrate.success) {
     return {
       limits: {
@@ -54,8 +65,37 @@ export function readLimits(data: FormData): ReadLimitsResult {
   return { errors };
 }
 
+function kept(value: number) {
+  return { success: true, data: value } as const;
+}
+
+// The limits that differ from the current ones.
+export function changedLimits(next: Limits, current: Limits): Partial<Limits> {
+  const changed: Partial<Limits> = {};
+  if (next.allow_downloads !== current.allow_downloads) {
+    changed.allow_downloads = next.allow_downloads;
+  }
+  if (next.allow_live_tv !== current.allow_live_tv) {
+    changed.allow_live_tv = next.allow_live_tv;
+  }
+  if (next.max_active_sessions !== current.max_active_sessions) {
+    changed.max_active_sessions = next.max_active_sessions;
+  }
+  if (next.remote_bitrate_limit !== current.remote_bitrate_limit) {
+    changed.remote_bitrate_limit = next.remote_bitrate_limit;
+  }
+  return changed;
+}
+
+export function count(limit: number): string {
+  return limit === 0 ? "" : String(limit);
+}
+
+// Six decimals hold every whole number of bits per second.
 export function megabits(bitsPerSecond: number): string {
-  return bitsPerSecond === 0 ? "" : String(bitsPerSecond / BITS_PER_MEGABIT);
+  return bitsPerSecond === 0
+    ? ""
+    : (bitsPerSecond / BITS_PER_MEGABIT).toFixed(6).replace(/\.?0+$/u, "");
 }
 
 function text(data: FormData, name: string): string {

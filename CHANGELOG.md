@@ -249,7 +249,9 @@ contracts) gets an entry here.
   delete them after typing their name. Bloom refuses every change to a
   media-server administrator, and every change is audited. New routes: `PATCH`
   and `DELETE /api/v1/people/servers/{media_server_id}/users/{media_user_id}`,
-  with the error codes `media_user_administrator` and `media_user_unsupported`.
+  with the error codes `media_user_administrator`, `media_user_unsupported`,
+  and `media_user_libraries_blocked`. Changes to one user are serialized across
+  replicas through `media_user_locks`, which migration 00036 adds.
 - A person's access can end on a date, after which Bloom disables or deletes
   their user. A worker checks every minute, retries for as long as the media
   server is down, runs safely on several replicas, and leaves a user who has
@@ -262,7 +264,9 @@ contracts) gets an entry here.
   date. The limits are applied with the library access in one step before the
   signup succeeds, and again by the worker that finishes an interrupted
   signup. Duplicate starts a new invite from an existing one, and a new link
-  comes with a QR code. `POST /api/v1/invites` accepts
+  comes with a QR code. Upgrade every replica before creating an invite with
+  limits or a duration, and revoke such invites before a rollback: an older
+  version ignores both and gives the new user neither. `POST /api/v1/invites` accepts
   `account_duration_days`, `allow_downloads`, `allow_live_tv`,
   `max_active_sessions`, and `remote_bitrate_limit`. New route:
   `GET /api/v1/invites/servers/{media_server_id}/libraries`, which needs only

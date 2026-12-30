@@ -1,6 +1,10 @@
 import { ApiError } from "../../../lib/api/errors.js";
-import { localDay } from "../../../lib/day.js";
-import type { LibraryAccess, PersonExpiry } from "../api/people-schemas.js";
+import { endOfLocalDay, localDay, localTime } from "../../../lib/day.js";
+import type {
+  LibraryAccess,
+  Person,
+  PersonExpiry,
+} from "../api/people-schemas.js";
 
 export function libraryAccessLabel(access: LibraryAccess): string {
   if (access.all) {
@@ -18,7 +22,7 @@ export function expiryLabel(expiry: PersonExpiry | undefined): string {
   if (expiry === undefined) {
     return "Never";
   }
-  const day = localDay(new Date(expiry.expires_at));
+  const day = endLabel(expiry.expires_at);
   switch (expiry.state) {
     case "applied":
       return `Ended ${day}`;
@@ -27,6 +31,23 @@ export function expiryLabel(expiry: PersonExpiry | undefined): string {
     case "scheduled":
       return expiry.last_error === undefined ? day : `${day}, retrying`;
   }
+}
+
+// What the person can really open: a block list overrides the allowed ones.
+export function personLibrariesLabel(person: Person): string {
+  const blocked = person.blocked_library_ids?.length ?? 0;
+  return blocked === 0
+    ? libraryAccessLabel(person.library_access)
+    : `All except ${String(blocked)}`;
+}
+
+// "2027-01-31", or with the time when access ends before that day does.
+export function endLabel(expiresAt: string): string {
+  const end = new Date(expiresAt);
+  const day = localDay(end);
+  return end.getTime() === endOfLocalDay(day)?.getTime()
+    ? day
+    : `${day} ${localTime(end)}`;
 }
 
 export function formatDay(timestamp: string): string {

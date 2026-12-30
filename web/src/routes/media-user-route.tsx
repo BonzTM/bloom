@@ -19,7 +19,10 @@ import { OneTimeLink } from "../features/people/components/one-time-link.js";
 import { useCreatePasswordReset } from "../features/people/hooks/password-reset.js";
 import { ExpiryForm } from "../features/people/components/expiry-form.js";
 import { describePersonError } from "../features/people/components/people-errors.js";
-import { describeServerFailure } from "../features/people/components/people-format.js";
+import {
+  describeServerFailure,
+  endLabel,
+} from "../features/people/components/people-format.js";
 import {
   LastSeen,
   PersonState,
@@ -39,7 +42,6 @@ import {
   LoadFailed,
   RetryButton,
 } from "../features/requests/components/list-states.js";
-import { localDay } from "../lib/day.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { NotFoundRoute } from "./not-found-route.js";
@@ -328,7 +330,7 @@ function expirySentence({ name, disabled, expiry }: Person): string {
   if (expiry === undefined) {
     return `${name}'s access has no end date.`;
   }
-  const day = localDay(new Date(expiry.expires_at));
+  const day = endLabel(expiry.expires_at);
   switch (expiry.state) {
     case "applied":
       return disabled
@@ -338,8 +340,8 @@ function expirySentence({ name, disabled, expiry }: Person): string {
       return `${name} was an administrator on ${day}, so nothing was changed.`;
     case "scheduled":
       return expiry.last_error === undefined
-        ? `${name}'s access ends after ${day}.`
-        : `${name}'s access was to end after ${day}. Bloom keeps trying: ${expiry.last_error}.`;
+        ? `${name}'s access ends ${day.includes(":") ? "at" : "after"} ${day}.`
+        : `${name}'s access was to end on ${day}. Bloom keeps trying: ${expiry.last_error}.`;
   }
 }
 

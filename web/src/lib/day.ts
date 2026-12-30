@@ -9,6 +9,11 @@ export function localDay(moment: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+export function localTime(moment: Date): string {
+  const hours = String(moment.getHours()).padStart(2, "0");
+  return `${hours}:${String(moment.getMinutes()).padStart(2, "0")}`;
+}
+
 // The last second of that day, so "ends on Friday" includes Friday.
 // Undefined for text that is not a real day.
 export function endOfLocalDay(day: string): Date | undefined {

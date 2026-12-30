@@ -86,7 +86,7 @@ const mockPeople: Readonly<Record<string, readonly Person[]>> = {
       name: "Kim",
       disabled: true,
       expiry: {
-        expires_at: "2026-09-01T12:00:00Z",
+        expires_at: new Date(2026, 8, 1, 23, 59, 59).toISOString(),
         action: "disable",
         state: "applied",
       },

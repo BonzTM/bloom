@@ -626,6 +626,14 @@ default. `account_duration_days`, 1 through 3650, disables the new user that
 many days after signup; Bloom stores the end date in the same transaction as
 the signup. Duplicate in the web UI starts a new invite from any existing one.
 
+WARNING: An older Bloom version does not know these limits or the duration. If it
+accepts such an invite, the new user gets no limits and no end date.
+
+1. Upgrade every replica before you create an invite with limits or a duration.
+2. Before you roll back, revoke every invite with limits or a duration.
+3. Before you roll back, disable or delete people whose end date is near. An older
+   version does not apply end dates.
+
 Use `GET /api/v1/invites` to review status and use counts. Use
 `DELETE /api/v1/invites/{id}` to revoke an invite. Revocation retains the invite
 and its redemption history; Bloom does not offer invite deletion.
@@ -693,7 +701,29 @@ server; Bloom keeps their recorded statistics.
 
 Bloom never changes a media-server administrator. The service and the adapter
 both check the user as they are at that moment, and refuse with
-`409 media_user_administrator`. Audit events are `media_user.disable`,
+`409 media_user_administrator`. A retry after a failed attempt reads and checks
+the user again before it writes. One gap remains, because Jellyfin offers no
+conditional write: a user promoted in the milliseconds between Bloom's last
+read and Jellyfin's handling of that one request is not protected. Jellyfin
+itself refuses to disable an administrator.
+
+Changes to one user never overlap, on any replica: an operator's change, the
+expiry worker, an invite signup, and its recovery take the same short lock in
+the database. A second change waits up to two seconds and then gets a `503` to
+retry. A crashed replica's lock lapses after 30 seconds. Changes made in
+Jellyfin's own dashboard do not take this lock, so the expiry worker reads the
+user back and settles only when Jellyfin reports them disabled.
+
+A "not found" answer is not proof that a user is gone, since a proxy can answer
+that for everything. Bloom finishes a deletion, forgets an end date, or ends an
+invite rollback only when Jellyfin's complete user list no longer names the
+user. Until then it reports `502` or keeps retrying.
+
+Old Jellyfin versions could store a list of blocked libraries for a user. While
+one exists Jellyfin ignores the allowed libraries, and no Jellyfin API call can
+clear it. Bloom shows such a user as seeing all libraries except those, returns
+them in `blocked_library_ids`, and refuses a library change with
+`409 media_user_libraries_blocked`. Every other setting still works. Audit events are `media_user.disable`,
 `media_user.enable`, `media_user.library_access.set`, `media_user.limits.set`,
 and `media_user.delete`.
 
@@ -705,11 +735,11 @@ claims due dates every minute under a lease, so several replicas never apply
 one twice at the same time, and a crashed worker's claim is taken over once the
 lease lapses. While the media server is down the worker retries with a growing
 delay of up to one hour and never gives up. It leaves a user who has become an
-administrator alone and marks the date `skipped`. A user deleted on the media
-server is forgotten only when the server's complete user list confirms it. A
+administrator alone and marks the date `skipped`. A
 change made while a worker holds the lease returns
 `409 media_user_expiry_leased`. Setting a new date does not enable a user whose
-access already ended; enabling them drops the spent date. The worker's audit
+access already ended; enabling them drops every date that has passed, even one
+whose result a crashed worker had not recorded. The worker's audit
 events carry the actor `system` and the action `media_user.expire`, and
 `bloom_media_user_expiries_total{action,outcome}` counts them.
 
@@ -720,7 +750,7 @@ once within 24 hours, and a new link voids the earlier one. The public page
 `/reset/<code>` passes the new password to the media server, which then signs
 the user's devices out. Passwords follow the same rule as invites. Bloom stores
 a SHA-256 digest of the code and never stores, logs, or audits the password. If
-the media server fails, the link stays usable; an unknown, expired, replaced, or
+the media server fails, the link stays usable unless a newer one replaced it; an unknown, expired, replaced, or
 used link always gets the same not-found answer. Attempts are limited per client
 address and per code by the `BLOOM_LOGIN_RATE_*` settings. Audit events are
 `media_user.password_reset.create` and `media_user.password_reset.redeem`.
