@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
@@ -140,19 +139,6 @@ func (s *Service) RemoveKey(ctx context.Context, kind core.MetadataProviderKind)
 	return nil
 }
 
-// Search returns movie and series matches from the configured provider.
-func (s *Service) Search(ctx context.Context, input core.MetadataSearch) ([]core.MetadataTitle, error) {
-	provider, err := s.loadProvider(ctx, core.MetadataProviderTMDB)
-	if err != nil {
-		return nil, err
-	}
-	results, err := provider.Search(ctx, input)
-	if err != nil {
-		return nil, s.providerError(ctx, "search metadata", err)
-	}
-	return results, nil
-}
-
 // Movie returns cached or upstream movie details.
 func (s *Service) Movie(ctx context.Context, providerID string) (core.MetadataTitle, error) {
 	key := cacheKey{provider: core.MetadataProviderTMDB, id: providerID, kind: core.MediaKindMovie}
@@ -210,7 +196,7 @@ func (s *Service) Discover(
 func (s *Service) discoverPage(ctx context.Context, input core.MetadataDiscover) (core.MetadataPage, error) {
 	key := cacheKey{
 		provider: core.MetadataProviderTMDB, resource: "discover",
-		id: string(input.List) + ":" + strconv.Itoa(input.FilterID) + ":" + strconv.Itoa(input.Page),
+		id: discoverCacheID(input),
 	}
 	value, err := s.cachedLoad(key, cacheTTL, func() (cacheValue, error) {
 		provider, providerErr := s.discoveryProvider(ctx)

@@ -6,20 +6,20 @@ import {
   useState,
   type ReactNode,
   type RefObject,
-  type SyntheticEvent,
 } from "react";
 import {
   isRouteErrorResponse,
   Link,
   Outlet,
+  ScrollRestoration,
   useLocation,
-  useNavigate,
   useRouteError,
 } from "react-router-dom";
 import { PermissionGate } from "../features/auth/components/permission-gate.js";
 import { SessionControls } from "../features/auth/components/session-controls.js";
 import { useSession } from "../features/auth/hooks/auth-queries.js";
 import { permissions } from "../features/auth/permissions.js";
+import { GlobalSearch } from "../features/requests/components/global-search.js";
 import { VersionBadge } from "../features/system/components/version-badge.js";
 import { NavIcon, type IconName } from "./nav-icons.js";
 import {
@@ -53,6 +53,8 @@ export function AppLayout(): ReactNode {
   useDrawerFocus(open, setOpen, sidebar, toggle);
   return (
     <div className={open ? "shell nav-open" : "shell"}>
+      {/* A new page starts at the top; going back returns to the position. */}
+      <ScrollRestoration />
       <aside className="sidebar" id={navId} ref={sidebar}>
         <Link to="/" className="brand">
           <span className="brand-mark" aria-hidden="true" />
@@ -239,38 +241,6 @@ function tabCurrent(
     return undefined;
   }
   return pathname === page.to ? "page" : "location";
-}
-
-// One search box for the whole app: it lands on the search page with the
-// query, which owns the results and their states.
-function GlobalSearch(): ReactNode {
-  const navigate = useNavigate();
-  const id = useId();
-  function handleSubmit(event: SyntheticEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    const value = new FormData(event.currentTarget).get("q");
-    const query = typeof value === "string" ? value.trim() : "";
-    if (query === "") {
-      return;
-    }
-    void navigate(`/search?q=${encodeURIComponent(query)}`);
-  }
-  return (
-    <form role="search" className="global-search" onSubmit={handleSubmit}>
-      <label htmlFor={id} className="visually-hidden">
-        Search movies and series
-      </label>
-      <NavIcon name="search" />
-      <input
-        id={id}
-        name="q"
-        type="search"
-        placeholder="Search movies and series"
-        autoComplete="off"
-        maxLength={200}
-      />
-    </form>
-  );
 }
 
 // On narrow screens the drawer opens from a button that follows it in the

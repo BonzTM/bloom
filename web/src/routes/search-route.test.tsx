@@ -18,7 +18,7 @@ type User = ReturnType<typeof userEvent.setup>;
 // Searching starts from the top bar, the way Seerr does it; the search page
 // shows the results with a form to refine the kind.
 async function search(user: User, query: string): Promise<void> {
-  const box = await screen.findByRole("searchbox", {
+  const box = await screen.findByRole("combobox", {
     name: "Search movies and series",
   });
   await user.clear(box);
@@ -62,7 +62,7 @@ it("hides search from an account that cannot request", async () => {
     await screen.findByRole("heading", { name: "Access denied" }),
   ).toBeVisible();
   expect(
-    screen.queryByRole("searchbox", { name: "Search movies and series" }),
+    screen.queryByRole("combobox", { name: "Search movies and series" }),
   ).not.toBeInTheDocument();
 });
 
@@ -96,7 +96,9 @@ it("asks for a title before searching", async () => {
   signInMockSession();
   renderApp("/search");
   expect(
-    await screen.findByText("Type a title to search The Movie Database."),
+    await screen.findByText(
+      "Type a title or a name to search The Movie Database.",
+    ),
   ).toBeVisible();
 });
 
@@ -136,7 +138,7 @@ it("sends nothing for an empty query", async () => {
   );
   signInMockSession();
   const { router } = renderApp();
-  const box = await screen.findByRole("searchbox", {
+  const box = await screen.findByRole("combobox", {
     name: "Search movies and series",
   });
   await user.type(box, "{Enter}");
@@ -158,4 +160,51 @@ it("sends the old Discover address home", async () => {
   const { router } = renderApp("/requests");
   expect(await screen.findByRole("list", { name: "Trending" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
+});
+
+it("searches the page's own box as it is typed, once it settles", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  const queries: (string | null)[] = [];
+  server.events.on("request:start", ({ request }) => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/metadata/search")) {
+      queries.push(url.searchParams.get("q"));
+    }
+  });
+  const { router } = renderApp("/search");
+  const form = await screen.findByRole("search", { name: "Search titles" });
+  const box = within(form).getByRole("searchbox", { name: "Title or name" });
+  await user.type(box, "heat");
+  expect(
+    await screen.findByRole("list", { name: "Results for heat" }),
+  ).toBeVisible();
+  expect(queries).toEqual(["heat"]);
+  expect(router.state.location.search).toBe("?q=heat");
+  expect(box).toHaveFocus();
+  server.events.removeAllListeners();
+});
+
+it("finds people beside titles and on their own", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  const { router } = renderApp("/search?q=chal");
+  const people = await screen.findByRole("list", { name: "People" });
+  expect(
+    within(people).getByRole("link", { name: "Timothée Chalamet Dune, Wonka" }),
+  ).toHaveAttribute("href", "/people/1");
+  await user.selectOptions(screen.getByLabelText("Kind"), "People");
+  expect(router.state.location.search).toBe("?q=chal&kind=person");
+  expect(await screen.findByText("1 result for chal.")).toBeVisible();
+});
+
+it("goes past the first page", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp("/search?q=film");
+  expect(
+    await screen.findByText("Showing the first 20 results for film."),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Load more" }));
+  expect(await screen.findByText("39 results for film.")).toBeVisible();
 });

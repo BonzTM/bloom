@@ -78,6 +78,8 @@ type Config struct {
 	Imports ImportConfig
 	// Catalog configures the type-agnostic media library full walk.
 	Catalog CatalogConfig
+	// Metadata configures the metadata provider's regional answers.
+	Metadata MetadataConfig
 	// SecretKey is the operator-supplied master secret (ADR 0006 item 6). It is
 	// required and never logged: the Secret type redacts itself in every
 	// formatting path.
@@ -170,6 +172,13 @@ type ImportConfig struct {
 // CatalogConfig bounds the interval between complete library walks.
 type CatalogConfig struct {
 	SyncInterval time.Duration
+}
+
+// MetadataConfig selects the country metadata answers describe.
+type MetadataConfig struct {
+	// Region is the ISO 3166-1 alpha-2 country whose streaming services,
+	// certifications, and release dates titles show.
+	Region string
 }
 
 // AuthConfig configures local login protection and server-side sessions.
@@ -394,6 +403,7 @@ type rawFlags struct {
 	invites                                                         inviteRawFlags
 	imports                                                         importRawFlags
 	catalog                                                         catalogRawFlags
+	metadataRegion                                                  *string
 }
 
 type authRawFlags struct {
@@ -480,6 +490,8 @@ func bindFlags(fs *flag.FlagSet, env *envReader) rawFlags {
 		invites:          bindInviteFlags(fs, env),
 		imports:          bindImportFlags(fs, env),
 		catalog:          bindCatalogFlags(fs, env),
+		metadataRegion: fs.String("metadata-region", env.string("BLOOM_METADATA_REGION", core.DefaultMetadataRegion),
+			"country code for streaming services, certifications, and release dates"),
 
 		// Deliberately flag-only (no env seed): -migrate is how a one-shot
 		// migration Job invokes the binary, not a setting that varies by env.
@@ -616,6 +628,7 @@ func (r rawFlags) build() (Config, error) {
 		},
 		Imports:       ImportConfig{WorkerInterval: *r.imports.workerInterval},
 		Catalog:       CatalogConfig{SyncInterval: *r.catalog.syncInterval},
+		Metadata:      MetadataConfig{Region: *r.metadataRegion},
 		SecretKey:     NewSecret([]byte(r.secretKey)),
 		Migrate:       *r.migrateMode,
 		ShutdownGrace: *r.shutdownGrace,
@@ -777,6 +790,9 @@ func (c Config) Validate() error {
 		(c.Catalog.SyncInterval < minLibrarySyncInterval || c.Catalog.SyncInterval > maxLibrarySyncInterval) {
 		return fmt.Errorf("config: BLOOM_LIBRARY_SYNC_INTERVAL must be between %s and %s",
 			minLibrarySyncInterval, maxLibrarySyncInterval)
+	}
+	if c.Metadata.Region != "" && !core.ValidRegionCode(c.Metadata.Region) {
+		return fmt.Errorf("config: BLOOM_METADATA_REGION must be a two-letter uppercase country code, got %q", c.Metadata.Region)
 	}
 	if err := c.Bootstrap.validate(); err != nil {
 		return err

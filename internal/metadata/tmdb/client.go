@@ -2,6 +2,7 @@
 package tmdb
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,6 +55,9 @@ type Dependencies struct {
 	RandomInt64N     func(int64) int64
 	AttemptTimeout   time.Duration
 	OperationTimeout time.Duration
+	// Region is the country whose certification, release dates, and streaming
+	// providers are read; empty means core.DefaultMetadataRegion.
+	Region string
 }
 
 // Client implements the metadata provider seam with TMDB's v3 API and v4 Read Access Token.
@@ -63,6 +67,7 @@ type Client struct {
 	metrics          Metrics
 	clock            core.Clock
 	operationTimeout time.Duration
+	region           string
 }
 
 // New constructs a TMDB client with bounded network behavior.
@@ -85,6 +90,10 @@ func New(token string, deps Dependencies) (*Client, error) {
 	if err != nil || base.Scheme == "" || base.Host == "" {
 		return nil, fmt.Errorf("parse TMDB base URL: %w", core.ErrInvalidArgument)
 	}
+	region := cmp.Or(deps.Region, core.DefaultMetadataRegion)
+	if !core.ValidRegionCode(region) {
+		return nil, fmt.Errorf("tmdb client region: %w", core.ErrInvalidArgument)
+	}
 	metrics := deps.Metrics
 	if metrics == nil {
 		metrics = nopMetrics{}
@@ -105,7 +114,7 @@ func New(token string, deps Dependencies) (*Client, error) {
 	}
 	return &Client{
 		api: generated, http: httpClient, metrics: metrics, clock: deps.Clock,
-		operationTimeout: timeouts.operation,
+		operationTimeout: timeouts.operation, region: region,
 	}, nil
 }
 
@@ -285,36 +294,6 @@ func redirectPolicy(baseURL *url.URL, previous func(*http.Request, []*http.Reque
 func sameOrigin(candidate, base *url.URL) bool {
 	return candidate != nil && base != nil && strings.EqualFold(candidate.Scheme, base.Scheme) &&
 		strings.EqualFold(candidate.Host, base.Host)
-}
-
-// Search searches TMDB movies and series.
-func (c *Client) Search(ctx context.Context, input core.MetadataSearch) ([]core.MetadataTitle, error) {
-	if err := core.ValidateMetadataSearch(input); err != nil {
-		return nil, err
-	}
-	ctx, cancel := c.operationContext(ctx)
-	defer cancel()
-	started := c.clock.Now()
-	httpResponse, callErr := c.api.SearchMulti( //nolint:bodyclose // readProviderResponse closes every returned body.
-		ctx, &tmdbapi.SearchMultiParams{Query: input.Query},
-	)
-	response, err := readProviderResponse(httpResponse, callErr)
-	status := response.StatusCode()
-	if err != nil {
-		c.observe("search", started, status, err)
-		return nil, classifyCallError("search", err)
-	}
-	if statusErr := validateStatus("search", response.StatusCode()); statusErr != nil {
-		c.observe("search", started, status, statusErr)
-		return nil, statusErr
-	}
-	items, skipped, err := decodeSearchResults(response.GetBody(), input.Kind)
-	c.observe("search", started, status, err)
-	c.observeSkipped("search", skipped)
-	if err != nil {
-		return nil, classifyError("search", status, err)
-	}
-	return items, nil
 }
 
 // Movie returns TMDB movie details.
@@ -509,7 +488,8 @@ func unavailableStatus(status int) bool {
 
 func receivedStatusClassification(operation string, status int) error {
 	listNotFound := status == http.StatusNotFound &&
-		(strings.HasPrefix(operation, "discover_") || strings.HasPrefix(operation, "genres_"))
+		(strings.HasPrefix(operation, "discover_") || strings.HasPrefix(operation, "genres_") ||
+			strings.HasPrefix(operation, "watch_"))
 	if unavailableStatus(status) || listNotFound {
 		return core.ErrMetadataUnavailable
 	}

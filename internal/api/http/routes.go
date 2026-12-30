@@ -3,6 +3,7 @@ package http
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel"
@@ -128,6 +129,15 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/metadata/discover/movies/studios/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataMoviesStudio},
 	{method: http.MethodGet, path: "/api/v1/metadata/discover/series/networks/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataSeriesNetwork},
 	{method: http.MethodGet, path: "/api/v1/metadata/genres", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataGenres},
+	{method: http.MethodGet, path: "/api/v1/metadata/discover/movies", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataBrowseMovies},
+	{method: http.MethodGet, path: "/api/v1/metadata/discover/series", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataBrowseSeries},
+	{method: http.MethodGet, path: "/api/v1/metadata/watch-regions", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataWatchRegions},
+	{method: http.MethodGet, path: "/api/v1/metadata/watch-providers", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataWatchProviders},
+	{method: http.MethodGet, path: "/api/v1/metadata/studios/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataStudio},
+	{method: http.MethodGet, path: "/api/v1/metadata/networks/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataNetwork},
+	{method: http.MethodGet, path: "/api/v1/metadata/keywords/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataKeyword},
+	{method: http.MethodGet, path: "/api/v1/metadata/people/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataPerson},
+	{method: http.MethodGet, path: "/api/v1/metadata/collections/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataCollection},
 	{method: http.MethodGet, path: "/api/v1/metadata/movies/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataMovie},
 	{method: http.MethodGet, path: "/api/v1/metadata/series/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMetadataSeries},
 	{method: http.MethodGet, path: "/api/v1/metadata/movies/{id}/ratings", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleMovieRatings},
@@ -269,8 +279,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		if (strings.HasSuffix(route.path, "/ratings") || strings.Contains(route.path, "/omdb/")) && s.ratings == nil {
 			continue
 		}
-		if (strings.HasPrefix(route.path, "/api/v1/metadata/discover/") || route.path == "/api/v1/metadata/genres") &&
-			s.metadataDiscovery == nil {
+		if usesMetadataDiscovery(route.path) && s.metadataDiscovery == nil {
 			continue
 		}
 		if (strings.HasPrefix(route.path, "/api/v1/request") || strings.Contains(route.path, "/request-quota")) && s.requestService == nil {
@@ -285,6 +294,18 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		mux.Handle(path, s.dispatchMethods(handlers[path]))
 	}
 	return nil
+}
+
+// metadataDiscoveryPrefixes are the metadata routes the discovery reader answers.
+var metadataDiscoveryPrefixes = []string{
+	"search", "discover/", "genres", "watch-regions", "watch-providers", "studios/", "networks/", "keywords/", "collections/", "people/",
+}
+
+func usesMetadataDiscovery(path string) bool {
+	resource, found := strings.CutPrefix(path, "/api/v1/metadata/")
+	return found && slices.ContainsFunc(metadataDiscoveryPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(resource, prefix)
+	})
 }
 
 type methodHandler struct {

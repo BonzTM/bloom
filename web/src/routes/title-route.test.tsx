@@ -152,7 +152,7 @@ it("shows a movie's rich detail the way Seerr does", async () => {
   await screen.findByRole("heading", { name: "Dune (2021)", level: 1 });
   expect(screen.getByText("Rated")).toBeInTheDocument();
   expect(screen.getByText("155 minutes")).toBeVisible();
-  expect(screen.getByText("Science Fiction, Adventure")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Science Fiction" })).toBeVisible();
   expect(screen.getByText("Beyond fear, destiny awaits.")).toBeVisible();
   expect(
     screen.getByRole("link", { name: "Watch trailer on YouTube" }),
@@ -240,8 +240,8 @@ it("shows the cast and related titles with their state", async () => {
   signInMockSession();
   renderApp("/requests/movies/438631");
   const cast = await screen.findByRole("list", { name: "Cast" });
-  const members = within(cast).getAllByRole("figure");
-  expect(members[0]).toHaveTextContent("Timothée ChalametPaul");
+  const members = within(cast).getAllByRole("link");
+  expect(members[0]).toHaveTextContent("Timothée Chalamet Paul");
   expect(members[1]?.querySelector(".cast-photo-placeholder")).not.toBeNull();
   const recommended = screen.getByRole("list", { name: "Recommendations" });
   // Related titles use the home page's poster card and its state marks.
@@ -291,5 +291,47 @@ it("shows a series' creators, networks, and air dates", async () => {
   expect(within(facts).queryByText("Budget")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("link", { name: /Watch trailer/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("leads from a movie's facts to the browse page", async () => {
+  signInMockSession();
+  renderApp("/requests/movies/438631");
+  await screen.findByRole("heading", { name: "Dune (2021)", level: 1 });
+  const targets: readonly (readonly [string, string])[] = [
+    ["Science Fiction", "/movies?genres=878"],
+    ["based on novel or book", "/movies?keyword=818"],
+    ["English", "/movies?language=en"],
+    ["Legendary Pictures", "/movies?studio=923"],
+    ["Max", "/movies?providers=1899&region=US"],
+  ];
+  for (const [name, href] of targets) {
+    expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
+  }
+});
+
+it("says where a title streams and credits the source", async () => {
+  signInMockSession();
+  renderApp("/requests/series/1396");
+  expect(
+    await screen.findByRole("heading", { name: "Streaming in United States" }),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "JustWatch" })).toHaveAttribute(
+    "href",
+    "https://www.justwatch.com",
+  );
+  expect(
+    screen.getByRole("link", { name: "All watch options" }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.themoviedb.org/tv/1396/watch?locale=US",
+  );
+  expect(screen.getByRole("link", { name: "HBO" })).toHaveAttribute(
+    "href",
+    "/series?network=49",
+  );
+  // Series cannot be narrowed to a studio, so theirs is plain text.
+  expect(
+    screen.queryByRole("link", { name: "Legendary Pictures" }),
   ).not.toBeInTheDocument();
 });

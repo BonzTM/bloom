@@ -16,12 +16,29 @@ import {
   type RequestProgress,
 } from "./download-manager-schemas.js";
 import {
+  browseParams,
+  filterNameKindSchema,
+  metadataNamedSchema,
+  regionSchema,
+  watchProvidersSchema,
+  watchRegionsSchema,
+  type BrowseFilter,
+  type FilterNameKind,
+  type MetadataNamed,
+  type WatchProvidersList,
+  type WatchRegions,
+} from "./browse-schemas.js";
+import {
+  metadataCollectionSchema,
+  type MetadataCollection,
+} from "./collection-schemas.js";
+import {
   createMediaRequestSchema,
   discoverCursorSchema,
+  discoverFilterIdSchema,
   discoverSourcePath,
   metadataDiscoverResponseSchema,
   metadataGenresResponseSchema,
-  metadataSearchResponseSchema,
   metadataSeriesSchema,
   metadataTitleDetailSchema,
   providerIdSchema,
@@ -29,13 +46,19 @@ import {
   titleRatingsSchema,
   type CreateMediaRequest,
   type MetadataSeries,
-  type MetadataTitle,
   type MetadataTitleDetail,
   type DiscoverSource,
   type MetadataDiscoverResponse,
   type MetadataGenre,
   type TitleRatings,
 } from "./metadata-schemas.js";
+import {
+  metadataSearchResponseSchema,
+  searchKindSchema,
+  type MetadataSearchResponse,
+  type SearchKind,
+} from "./search-schemas.js";
+import { metadataPersonSchema, type MetadataPerson } from "./person-schemas.js";
 import {
   mediaKindSchema,
   mediaRequestSchema,
@@ -180,22 +203,29 @@ export class RequestsApi {
 
   // ---- metadata (requests.create)
 
+  // One page of matches; without a kind it finds movies, series, and people.
   search(
     query: string,
-    kind: MediaKind | undefined,
+    kind: SearchKind | undefined,
+    cursor: string | undefined,
     signal: AbortSignal,
-  ): Promise<readonly MetadataTitle[]> {
-    const params = new URLSearchParams({ q: searchQuerySchema.parse(query) });
+  ): Promise<MetadataSearchResponse> {
+    const params: Record<string, string> = {
+      q: searchQuerySchema.parse(query),
+    };
     if (kind !== undefined) {
-      params.set("kind", mediaKindSchema.parse(kind));
+      params.kind = searchKindSchema.parse(kind);
     }
-    return this.#client
-      .requestJson(
-        `${METADATA_PATH}/search?${params.toString()}`,
-        metadataSearchResponseSchema,
-        { signal },
-      )
-      .then((response) => response.items);
+    return this.#client.requestJson(
+      pagedPath(
+        `${METADATA_PATH}/search`,
+        params,
+        cursor,
+        discoverCursorSchema,
+      ),
+      metadataSearchResponseSchema,
+      { signal },
+    );
   }
 
   // One page of a discover row; `cursor` is the previous page's
@@ -213,6 +243,79 @@ export class RequestsApi {
     return this.#client.requestJson(
       `${METADATA_PATH}/discover/${discoverSourcePath(source)}${query}`,
       metadataDiscoverResponseSchema,
+      { signal },
+    );
+  }
+
+  // One page of movies or series narrowed by the browse page's filters.
+  browse(
+    kind: MediaKind,
+    filter: BrowseFilter,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<MetadataDiscoverResponse> {
+    const collection = kind === "movie" ? "movies" : "series";
+    return this.#client.requestJson(
+      pagedPath(
+        `${METADATA_PATH}/discover/${collection}`,
+        Object.fromEntries(browseParams(filter)),
+        cursor,
+        discoverCursorSchema,
+      ),
+      metadataDiscoverResponseSchema,
+      { signal },
+    );
+  }
+
+  watchRegions(signal: AbortSignal): Promise<WatchRegions> {
+    return this.#client.requestJson(
+      `${METADATA_PATH}/watch-regions`,
+      watchRegionsSchema,
+      { signal },
+    );
+  }
+
+  watchProviders(
+    kind: MediaKind,
+    region: string | undefined,
+    signal: AbortSignal,
+  ): Promise<WatchProvidersList> {
+    const params = new URLSearchParams({ kind: mediaKindSchema.parse(kind) });
+    if (region !== undefined) {
+      params.set("region", regionSchema.parse(region));
+    }
+    return this.#client.requestJson(
+      `${METADATA_PATH}/watch-providers?${params.toString()}`,
+      watchProvidersSchema,
+      { signal },
+    );
+  }
+
+  filterName(
+    kind: FilterNameKind,
+    id: number,
+    signal: AbortSignal,
+  ): Promise<MetadataNamed> {
+    const collection = filterNameKindSchema.parse(kind);
+    return this.#client.requestJson(
+      `${METADATA_PATH}/${collection}/${String(discoverFilterIdSchema.parse(id))}`,
+      metadataNamedSchema,
+      { signal },
+    );
+  }
+
+  person(id: number, signal: AbortSignal): Promise<MetadataPerson> {
+    return this.#client.requestJson(
+      `${METADATA_PATH}/people/${String(discoverFilterIdSchema.parse(id))}`,
+      metadataPersonSchema,
+      { signal },
+    );
+  }
+
+  collection(id: number, signal: AbortSignal): Promise<MetadataCollection> {
+    return this.#client.requestJson(
+      `${METADATA_PATH}/collections/${String(discoverFilterIdSchema.parse(id))}`,
+      metadataCollectionSchema,
       { signal },
     );
   }

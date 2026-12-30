@@ -47,8 +47,8 @@ func TestClientSearchMovieAndSeries(t *testing.T) {
 	}))
 	defer server.Close()
 	client := newTestClient(t, server.URL)
-	results, err := client.Search(t.Context(), core.MetadataSearch{Query: "title"})
-	if err != nil || len(results) != 2 || results[0].Title != "Film" || results[1].Title != "Show" {
+	results, err := client.Search(t.Context(), core.MetadataSearch{Query: "title", Page: 1})
+	if err != nil || len(results.Titles) != 2 || results.Titles[0].Title != "Film" || results.Titles[1].Title != "Show" {
 		t.Fatalf("Search = %+v, %v", results, err)
 	}
 	movie, err := client.Movie(t.Context(), "11")
@@ -404,12 +404,12 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 }
 
 const (
-	discoverMixedFixture = `{"page":2,"total_pages":50,"results":[` +
+	discoverMixedFixture = `{"page":2,"total_pages":900,"results":[` +
 		`{"id":11,"media_type":"movie","title":"Film","release_date":"2024-01-02","backdrop_path":"/backdrop.jpg"},` +
 		`{"id":12,"media_type":"tv","name":"Show","first_air_date":"2023-04-05","backdrop_path":"/show.jpg"},` +
 		`{"id":13,"media_type":"person","name":"Ignored"}]}`
-	discoverMovieFixture  = `{"page":2,"total_pages":50,"results":[{"id":11,"title":"Film","release_date":"2024-01-02","backdrop_path":"/backdrop.jpg"}]}`
-	discoverSeriesFixture = `{"page":2,"total_pages":50,"results":[{"id":12,"name":"Show","first_air_date":"2023-04-05","backdrop_path":"/backdrop.jpg"}]}`
+	discoverMovieFixture  = `{"page":2,"total_pages":900,"results":[{"id":11,"title":"Film","release_date":"2024-01-02","backdrop_path":"/backdrop.jpg"}]}`
+	discoverSeriesFixture = `{"page":2,"total_pages":900,"results":[{"id":12,"name":"Show","first_air_date":"2023-04-05","backdrop_path":"/backdrop.jpg"}]}`
 	realTVPopularFixture  = `{"page":1,"results":[` +
 		`{"adult":false,"backdrop_path":null,"first_air_date":"","genre_ids":[18],"id":108978,"name":"Reacher","overview":"Plot","poster_path":null,"vote_average":8.1,"unexpected":"ignored"},` +
 		`{"id":"not-an-integer","name":"Bad Item"}],"total_pages":4,"total_results":61,"unexpected_top":{"ignored":true}}`
@@ -596,7 +596,7 @@ func TestClientBoundsUnreachableOperation(t *testing.T) {
 	}
 	client.operationTimeout = 50 * time.Millisecond
 	started := time.Now()
-	_, err = client.Search(t.Context(), core.MetadataSearch{Query: "title"})
+	_, err = client.Search(t.Context(), core.MetadataSearch{Query: "title", Page: 1})
 	if !errors.Is(err, core.ErrMetadataUnreachable) {
 		t.Fatalf("Search error = %v, want %v", err, core.ErrMetadataUnreachable)
 	}

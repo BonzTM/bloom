@@ -27,6 +27,20 @@ export type NavGroup = Readonly<{
 // everyone.
 export const NAV_GROUPS: readonly NavGroup[] = [
   {
+    label: "Movies",
+    icon: "film",
+    pages: [
+      { to: "/movies", label: "Movies", anyOf: [permissions.requestsCreate] },
+    ],
+  },
+  {
+    label: "Series",
+    icon: "tv",
+    pages: [
+      { to: "/series", label: "Series", anyOf: [permissions.requestsCreate] },
+    ],
+  },
+  {
     label: "Requests",
     icon: "inbox",
     pages: [
@@ -131,8 +145,14 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 ];
 
 // Home holds discovery, so its link stays current on the pages discovery
-// leads to: search results, a row's full list, and a title's page.
-const HOME_AREA_PREFIXES = ["/browse/", "/requests/"] as const;
+// leads to: search results, a row's full list, and the page of a title, a
+// person, or a collection.
+const HOME_AREA_PREFIXES = [
+  "/browse/",
+  "/requests/",
+  "/people/",
+  "/collections/",
+] as const;
 
 export function isHomeArea(pathname: string): boolean {
   const path = normalizePath(pathname);

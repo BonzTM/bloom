@@ -27,7 +27,11 @@ export type IconName =
   | "chevron"
   | "chevron-left"
   | "chevron-right"
-  | "check";
+  | "check"
+  | "film"
+  | "tv"
+  | "filter"
+  | "close";
 
 const PATHS: Readonly<Record<IconName, string>> = {
   home: "M3 11.5 12 4l9 7.5M5 10v10h5v-6h4v6h5V10",
@@ -55,6 +59,10 @@ const PATHS: Readonly<Record<IconName, string>> = {
   "chevron-left": "m15 6-6 6 6 6",
   "chevron-right": "m9 6 6 6-6 6",
   check: "m5 12.5 4.5 4.5L19 7.5",
+  film: "M4 5h16v14H4zM8 5v14M16 5v14M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4",
+  tv: "M4 7h16v11H4zM8 21h8M8.5 3 12 7l3.5-4",
+  filter: "M4 6h16M7 12h10M10 18h4",
+  close: "m6 6 12 12M18 6 6 18",
 };
 
 export function NavIcon({ name }: IconProps): ReactNode {

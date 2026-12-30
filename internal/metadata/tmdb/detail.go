@@ -38,7 +38,7 @@ func (c *Client) MovieDetail(ctx context.Context, providerID string) (core.Metad
 	if err != nil {
 		return core.MetadataMovieDetail{}, err
 	}
-	details, skipped := decodeDetails(fetched.body, core.MediaKindMovie)
+	details, skipped := decodeDetails(fetched.body, core.MediaKindMovie, c.region)
 	c.observeSkipped("movie_detail", skipped)
 	return core.MetadataMovieDetail{MetadataTitle: title, Details: details}, nil
 }
@@ -63,7 +63,7 @@ func (c *Client) SeriesDetail(
 	if err != nil {
 		return core.MetadataSeriesDetail{}, err
 	}
-	details, detailSkipped := decodeDetails(fetched.body, core.MediaKindSeries)
+	details, detailSkipped := decodeDetails(fetched.body, core.MediaKindSeries, c.region)
 	c.observeSkipped("series_detail", skipped+detailSkipped)
 	return core.MetadataSeriesDetail{MetadataSeries: series, Details: details}, nil
 }
@@ -71,7 +71,7 @@ func (c *Client) SeriesDetail(
 // decodeDetails maps the appended detail leniently: the title already
 // decoded, so a malformed field costs that field, never the page. It
 // returns how many fields or items were dropped.
-func decodeDetails(body []byte, kind core.MediaKind) (core.MetadataDetails, int) {
+func decodeDetails(body []byte, kind core.MediaKind, region string) (core.MetadataDetails, int) {
 	var raw rawDetail
 	skipped := 0
 	if err := json.Unmarshal(body, &raw); err != nil {
@@ -81,6 +81,6 @@ func decodeDetails(body []byte, kind core.MediaKind) (core.MetadataDetails, int)
 		}
 		skipped++
 	}
-	details, dropped := mapDetails(raw, kind)
+	details, dropped := mapDetails(raw, kind, region)
 	return details, skipped + dropped
 }

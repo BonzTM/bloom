@@ -22,10 +22,6 @@ type metadataTitleResponse struct {
 	BackdropPath string                    `json:"backdrop_path"`
 }
 
-type metadataSearchResponse struct {
-	Items []metadataTitleResponse `json:"items"`
-}
-
 type metadataTitleDetailResponse struct {
 	metadataTitleResponse
 	Subscribed bool                    `json:"subscribed"`
@@ -54,30 +50,6 @@ type (
 		Configured bool `json:"configured"`
 	}
 )
-
-func (s *Server) handleMetadataSearch(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query().Get("q")
-	var kind *core.MediaKind
-	if raw := r.URL.Query().Get("kind"); raw != "" {
-		value := core.MediaKind(raw)
-		kind = &value
-	}
-	input := core.MetadataSearch{Query: query, Kind: kind}
-	if err := core.ValidateMetadataSearch(input); err != nil {
-		s.writeRequestError(w, r, err)
-		return
-	}
-	results, err := s.metadataReader.Search(r.Context(), input)
-	if err != nil {
-		writeError(w, r, s.logger, err)
-		return
-	}
-	items := make([]metadataTitleResponse, 0, len(results))
-	for _, result := range results {
-		items = append(items, metadataTitleDTO(result))
-	}
-	writeJSON(w, r, s.logger, http.StatusOK, metadataSearchResponse{Items: items})
-}
 
 func (s *Server) handleMetadataMovie(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")

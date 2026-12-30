@@ -716,7 +716,7 @@ func buildMetadataService(
 	if err != nil {
 		return nil, fmt.Errorf("build metadata provider stores: %w", err)
 	}
-	registry := metadata.NewRegistry(tmdb.Dependencies{Metrics: metrics, Clock: clock})
+	registry := metadata.NewRegistry(tmdb.Dependencies{Metrics: metrics, Clock: clock, Region: cfg.Metadata.Region})
 	service, err := metadata.NewService(reader, writer, states, cipher, registry, clock, logger)
 	if err != nil {
 		return nil, fmt.Errorf("build metadata service: %w", err)

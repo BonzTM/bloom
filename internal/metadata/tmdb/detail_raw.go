@@ -24,6 +24,7 @@ type rawDetail struct {
 	SeasonCount      int                   `json:"number_of_seasons"`
 	EpisodeCount     int                   `json:"number_of_episodes"`
 	InProduction     bool                  `json:"in_production"`
+	Collection       *rawCollection        `json:"belongs_to_collection"`
 	Credits          rawCredits            `json:"credits"`
 	Keywords         rawKeywords           `json:"keywords"`
 	ReleaseDates     rawResults[rawRegion] `json:"release_dates"`

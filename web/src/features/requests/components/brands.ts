@@ -1,3 +1,4 @@
+import { browseTitlesPath } from "../api/browse-schemas.js";
 import type { FilteredDiscoverList } from "../api/metadata-schemas.js";
 
 // A studio or network tile: TMDB's identifier, its name, and its logo on
@@ -53,11 +54,14 @@ export const NETWORKS: readonly Brand[] = [
   brand(3353, "Peacock", "gIAcGTjKKr0KOHL5s4O36roJ8p7.png"),
 ];
 
-// Which list a brand's tile opens: a studio's movies or a network's series.
-export const BRAND_LISTS = {
-  studios: "movies/studios",
-  networks: "series/networks",
-} as const satisfies Readonly<Record<string, FilteredDiscoverList>>;
+export type BrandList = "studios" | "networks";
+
+// Where a brand's tile leads: the studio's movies or the network's series.
+export function brandPath(list: BrandList, id: number): string {
+  return list === "studios"
+    ? browseTitlesPath("movie", { studio: id })
+    : browseTitlesPath("series", { network: id });
+}
 
 export function brandName(
   list: FilteredDiscoverList,
