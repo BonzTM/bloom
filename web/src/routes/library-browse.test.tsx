@@ -92,7 +92,7 @@ it("lists a series' seasons and a season's episodes with their plays", async () 
   renderApp(`/admin/libraries/${CABIN}/items/s-1`);
   const seasons = await screen.findByRole("list", { name: "Seasons" });
   const [first, second] = within(seasons).getAllByRole("listitem");
-  expect(first).toHaveTextContent("Season 114 playsLast played 2026-09-23");
+  expect(first).toHaveTextContent("Season 114 playsLast played Sep 23, 2026");
   expect(second).toHaveTextContent("Season 20 playsNever played");
   await user.click(within(seasons).getByRole("link", { name: /Season 1/ }));
   expect(
@@ -154,7 +154,7 @@ it("shows viewers, the last play, and an icon when a library has no artwork", as
     .getByRole("link", { name: "Movies" })
     .closest("li");
   expect(movies).toHaveTextContent("Viewers2");
-  expect(movies).toHaveTextContent("Last played2026-09-22");
+  expect(movies).toHaveTextContent("Last playedSep 22, 2026");
   const art = movies?.querySelector("img");
   expect(art?.getAttribute("src")).toContain("/items/lib-movies/image");
   if (art) {

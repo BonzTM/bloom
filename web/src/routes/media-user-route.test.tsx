@@ -11,6 +11,7 @@ import {
   VALID_RESET_CODE,
 } from "../mocks/people-handlers.js";
 import type { Person } from "../features/people/api/people-schemas.js";
+import { formatCalendarDay } from "../lib/when.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
 
@@ -144,7 +145,9 @@ it("sets, changes, and removes the end of access", async () => {
   await user.selectOptions(within(form).getByLabelText("After that"), "delete");
   await user.click(within(form).getByRole("button", { name: "Save end date" }));
   expect(
-    await screen.findByText(`sam's access ends after ${wanted}.`),
+    await screen.findByText(
+      `sam's access ends after ${formatCalendarDay(wanted)}.`,
+    ),
   ).toBeVisible();
   expect(screen.getByLabelText("Last day of access")).toHaveValue(wanted);
   expect(screen.getByLabelText("After that")).toHaveValue("delete");
@@ -158,7 +161,9 @@ it("sets, changes, and removes the end of access", async () => {
 it("says that a new date does not enable someone whose access ended", async () => {
   await openPerson("Kim", PERSON_KIM, LIVING_ROOM);
   expect(
-    screen.getByText(/Kim's access ended on 2026-09-01. A new date does not/),
+    screen.getByText(
+      /Kim's access ended on (Aug 31|Sep 1), 2026.* A new date does not/,
+    ),
   ).toBeVisible();
 });
 
@@ -393,6 +398,6 @@ it("shows the time when access ends before its day does", async () => {
   });
   await openPerson("sam", PERSON_SAM);
   expect(
-    screen.getByText("sam's access ends at 2099-05-06 14:05."),
+    screen.getByText(/^sam's access ends at May 6, 2099, 2:05\sPM\.$/),
   ).toBeVisible();
 });

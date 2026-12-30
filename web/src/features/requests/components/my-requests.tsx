@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import type { MediaRequest } from "../api/requests-schemas.js";
 import type {
@@ -134,9 +135,7 @@ function RequestCard({
           <span className={statusBadgeClass(request.status)}>
             {statusLabel(request.status)}
           </span>{" "}
-          <time dateTime={request.created_at}>
-            {request.created_at.slice(0, 10)}
-          </time>
+          <When at={request.created_at} />
         </p>
         {request.decision_reason === "" ? null : (
           <p className="row-detail">{request.decision_reason}</p>

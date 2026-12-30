@@ -191,7 +191,7 @@ it("lists a movie's facts in the side card", async () => {
     within(facts).getByText(label).nextElementSibling;
   expect(fact("Status")).toHaveTextContent("Released");
   expect(fact("Release dates")).toHaveTextContent(
-    "October 22, 2021 (Theatrical)December 3, 2021 (Digital)",
+    "Oct 22, 2021 (Theatrical)Dec 3, 2021 (Digital)",
   );
   expect(fact("Revenue")).toHaveTextContent("$402,027,830");
   expect(fact("Budget")).toHaveTextContent("$165,000,000");
@@ -298,10 +298,8 @@ it("shows a series' creators, networks, and air dates", async () => {
     within(facts).getByText(label).nextElementSibling;
   expect(fact("Seasons")).toHaveTextContent("3");
   expect(fact("Episodes")).toHaveTextContent("26");
-  expect(fact("First aired")).toHaveTextContent("March 1, 2021");
-  expect(fact("Next episode")).toHaveTextContent(
-    "S4 E1 “Return”, January 2, 2027",
-  );
+  expect(fact("First aired")).toHaveTextContent("Mar 1, 2021");
+  expect(fact("Next episode")).toHaveTextContent("S4 E1 “Return”, Jan 2, 2027");
   expect(fact("Networks")).toHaveTextContent("HBO");
   expect(within(facts).queryByText("Budget")).not.toBeInTheDocument();
   expect(

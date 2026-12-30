@@ -59,16 +59,6 @@ export function formatDollars(amount: number): string {
   return DOLLARS.format(amount);
 }
 
-const DAY = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "long",
-  timeZone: "UTC",
-});
-
-// "August 28, 2026". TMDB dates are calendar days, so they read in UTC.
-export function formatReleaseDay(value: string): string {
-  return DAY.format(new Date(value));
-}
-
 const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language" });
 
 // "English" for "en"; the code itself when the runtime does not know it.

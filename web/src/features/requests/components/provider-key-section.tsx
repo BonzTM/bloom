@@ -7,6 +7,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { clearAnswer } from "../../../components/create-flow.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import type { MetadataKeyProvider } from "../api/requests-api.js";
 import { metadataKeyRequestSchema } from "../api/requests-schemas.js";
@@ -30,6 +31,8 @@ type KeySectionProps = Readonly<{
 type KeyCopy = Readonly<{
   provider: MetadataKeyProvider;
   heading: string;
+  // One line on what it is for, and what to know before entering it.
+  purpose: string;
   intro: string;
   noun: string;
   name: string;
@@ -41,9 +44,10 @@ type KeyCopy = Readonly<{
 
 const TMDB_COPY: KeyCopy = {
   provider: "tmdb",
-  heading: "TMDB API Read Access Token",
+  heading: "TMDB",
+  purpose: "Finds titles. Searching and requests need it.",
   intro:
-    "Searching for titles and creating requests needs The Movie Database's API Read Access Token, shown under Settings, API on your TMDB account. The token is stored encrypted and is never shown again. The shorter v3 API key is not accepted.",
+    "Copy the API Read Access Token from Settings, API on your TMDB account. The shorter v3 API key is not accepted. It is stored encrypted and never shown again.",
   noun: "token",
   name: "TMDB token",
   label: "API Read Access Token",
@@ -59,9 +63,10 @@ const TMDB_COPY: KeyCopy = {
 
 const OMDB_COPY: KeyCopy = {
   provider: "omdb",
-  heading: "OMDb API key",
+  heading: "OMDb",
+  purpose: "Optional. Adds IMDb, Rotten Tomatoes, and Metacritic scores.",
   intro:
-    "Title pages show IMDb, Rotten Tomatoes, and Metacritic scores when an OMDb API key is stored. Bloom checks the key with OMDb, stores it encrypted, and never shows it again. Without a key, title pages show only TMDB's score.",
+    "Bloom checks the key with OMDb, stores it encrypted, and never shows it again.",
   noun: "key",
   name: "OMDb key",
   label: "OMDb API key",
@@ -72,46 +77,171 @@ const OMDB_COPY: KeyCopy = {
       : "An OMDb API key is 8 to 64 letters and digits.",
 };
 
-// Whether a TMDB token is stored, and the two things that can change that.
-// The token itself never comes back from the server and is cleared from the
-// form as soon as it has been sent.
-export function TmdbKeySection(props: KeySectionProps): ReactNode {
-  return <ProviderKeySection {...props} copy={TMDB_COPY} />;
-}
+type ConnectionsProps = Readonly<{
+  tmdb: KeySectionProps;
+  omdb: KeySectionProps;
+  // Which provider's form is open, if any.
+  open: MetadataKeyProvider | undefined;
+  onOpen: (provider: MetadataKeyProvider | undefined) => void;
+}>;
 
-// The same for the optional OMDb key behind outside ratings.
-export function OmdbKeySection(props: KeySectionProps): ReactNode {
-  return <ProviderKeySection {...props} copy={OMDB_COPY} />;
-}
-
-function ProviderKeySection({
-  presence,
-  set,
-  remove,
-  copy,
-}: KeySectionProps & Readonly<{ copy: KeyCopy }>): ReactNode {
-  const headingId = `${copy.provider}-key-heading`;
+// The outside services request pages depend on, one row each: what it is
+// for, whether it is set up, and a button that opens the form.
+export function Connections({
+  tmdb,
+  omdb,
+  open,
+  onOpen,
+}: ConnectionsProps): ReactNode {
   return (
-    <section aria-labelledby={headingId} className="card panel">
-      <h2 id={headingId}>{copy.heading}</h2>
-      <p>{copy.intro}</p>
-      <Presence presence={presence} remove={remove} copy={copy} />
-      <KeyForm
-        set={set}
-        configured={presence.data?.configured === true}
-        copy={copy}
-      />
+    <section aria-labelledby="connections-heading" className="card">
+      <h2 id="connections-heading">Connections</h2>
+      <ul className="connections">
+        <ConnectionRow
+          {...tmdb}
+          copy={TMDB_COPY}
+          open={open === "tmdb"}
+          onOpen={onOpen}
+        />
+        <ConnectionRow
+          {...omdb}
+          copy={OMDB_COPY}
+          open={open === "omdb"}
+          onOpen={onOpen}
+        />
+      </ul>
     </section>
   );
 }
 
-function Presence({
+// Stands above everything else while no token is stored: without one,
+// nothing can be searched for or requested.
+export function MissingTmdbToken({
+  onAdd,
+}: Readonly<{ onAdd: () => void }>): ReactNode {
+  return (
+    <div className="setup-callout">
+      <p>
+        <strong>Requests do not work yet.</strong> Bloom needs a TMDB token to
+        find titles.
+      </p>
+      <button type="button" className="btn-primary" onClick={onAdd}>
+        Add TMDB token
+      </button>
+    </div>
+  );
+}
+
+function ConnectionRow({
   presence,
+  set,
   remove,
+  copy,
+  open,
+  onOpen,
+}: KeySectionProps &
+  Readonly<{
+    copy: KeyCopy;
+    open: boolean;
+    onOpen: (provider: MetadataKeyProvider | undefined) => void;
+  }>): ReactNode {
+  const [saved, setSaved] = useState<"no" | "watched" | "elsewhere">("no");
+  // Whether this form is the open one when a slow request ends. If another
+  // form was opened meanwhile, the answer must not close it or take its focus.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const changeRef = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  const configured = presence.data?.configured === true;
+  useEffect(() => {
+    if (saved === "watched") {
+      noteRef.current?.focus();
+    }
+  }, [saved]);
+  return (
+    <li className="connection">
+      <div className="connection-head">
+        <div>
+          <h3>{copy.heading}</h3>
+          <p>{copy.purpose}</p>
+        </div>
+        <PresenceBadge presence={presence} copy={copy} />
+        <button
+          ref={changeRef}
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            setSaved("no");
+            clearAnswer(set);
+            onOpen(open ? undefined : copy.provider);
+          }}
+        >
+          {configured ? "Change" : "Add"}{" "}
+          <span className="visually-hidden">the {copy.name}</span>
+        </button>
+      </div>
+      {open ? (
+        <div className="connection-form">
+          <p>{copy.intro}</p>
+          <KeyFields
+            pending={set.isPending}
+            serverError={set.error}
+            configured={configured}
+            copy={copy}
+            onSubmit={(apiKey) => {
+              set.setKey(
+                { api_key: apiKey },
+                {
+                  onSuccess: () => {
+                    setSaved(openRef.current ? "watched" : "elsewhere");
+                    if (openRef.current) {
+                      onOpen(undefined);
+                    }
+                  },
+                },
+              );
+            }}
+            onCancel={() => {
+              onOpen(undefined);
+              changeRef.current?.focus();
+            }}
+          />
+          {configured ? (
+            <ConfirmControls
+              action="Remove"
+              confirming="removing"
+              subject={`the ${copy.name}`}
+              busy={remove.isPending}
+              busyLabel="Removing…"
+              onConfirm={() => {
+                remove.mutate(undefined, {
+                  onSuccess: () => {
+                    if (openRef.current) {
+                      onOpen(undefined);
+                      changeRef.current?.focus();
+                    }
+                  },
+                });
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      <ActionFailed summary={describeKeyError(remove.error, copy.provider)} />
+      <p ref={noteRef} role="status" tabIndex={-1} className="create-note">
+        {saved === "no" ? "" : `The ${copy.name} was saved.`}
+      </p>
+    </li>
+  );
+}
+
+function PresenceBadge({
+  presence,
   copy,
 }: Readonly<{
   presence: ReturnType<typeof useMetadataKeyPresence>;
-  remove: ReturnType<typeof useRemoveMetadataKey>;
   copy: KeyCopy;
 }>): ReactNode {
   if (presence.status === "pending") {
@@ -119,7 +249,7 @@ function Presence({
   }
   if (presence.status === "error") {
     return (
-      <>
+      <div>
         <AsyncStatus kind="alert">
           Whether a {copy.noun} is stored could not be checked.
         </AsyncStatus>
@@ -127,94 +257,44 @@ function Presence({
           retrying={presence.isRefetching}
           onRetry={presence.refetch}
         />
-      </>
+      </div>
     );
   }
   const configured = presence.data.configured;
+  const missing = copy.provider === "tmdb" ? "badge-warning" : "badge-neutral";
   return (
-    <>
-      <ActionFailed summary={describeKeyError(remove.error, copy.provider)} />
-      <p className="key-presence">
-        <span
-          className={configured ? "badge badge-success" : "badge badge-warning"}
-        >
-          {configured
-            ? `${capitalize(copy.noun)} stored`
-            : `No ${copy.noun} stored`}
-        </span>
-      </p>
-      {configured ? (
-        <ConfirmControls
-          action="Remove"
-          confirming="removing"
-          subject={`the ${copy.name}`}
-          busy={remove.isPending}
-          busyLabel="Removing…"
-          onConfirm={() => {
-            remove.mutate();
-          }}
-        />
-      ) : null}
-    </>
+    <span className={`badge ${configured ? "badge-success" : missing}`}>
+      {configured
+        ? `${capitalize(copy.noun)} stored`
+        : `No ${copy.noun} stored`}
+    </span>
   );
 }
 
 // Uncontrolled: the browser holds the typed key until submit, and the form
-// is remounted after a success so the key does not stay on screen.
-function KeyForm({
-  set,
-  configured,
-  copy,
-}: Readonly<{
-  set: ReturnType<typeof useSetMetadataKey>;
-  configured: boolean;
-  copy: KeyCopy;
-}>): ReactNode {
-  const [formKey, setFormKey] = useState(0);
-  const [saved, setSaved] = useState(false);
-  return (
-    <>
-      <KeyFields
-        key={formKey}
-        pending={set.isPending}
-        serverError={set.error}
-        configured={configured}
-        copy={copy}
-        onSubmit={(apiKey) => {
-          setSaved(false);
-          set.setKey(
-            { api_key: apiKey },
-            {
-              onSuccess: () => {
-                setSaved(true);
-                setFormKey((current) => current + 1);
-              },
-            },
-          );
-        }}
-      />
-      <p role="status">{saved ? `The ${copy.name} was saved.` : ""}</p>
-    </>
-  );
-}
-
+// goes away after a success so the key does not stay on screen.
 function KeyFields({
   pending,
   serverError,
   configured,
   copy,
   onSubmit,
+  onCancel,
 }: Readonly<{
   pending: boolean;
   serverError: unknown;
   configured: boolean;
   copy: KeyCopy;
   onSubmit: (apiKey: string) => void;
+  onCancel: () => void;
 }>): ReactNode {
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
   const summary = describeKeyError(serverError, copy.provider);
   useEffect(() => {
     if (summary !== undefined) {
@@ -282,13 +362,18 @@ function KeyFields({
         />
         <FieldError formId={formId} field="api_key" message={error} />
       </div>
-      <button type="submit" className="btn-primary" disabled={pending}>
-        {pending
-          ? "Saving…"
-          : configured
-            ? `Replace ${copy.noun}`
-            : `Store ${copy.noun}`}
-      </button>
+      <div className="form-actions">
+        <button type="submit" className="btn-primary" disabled={pending}>
+          {pending
+            ? "Saving…"
+            : configured
+              ? `Replace ${copy.noun}`
+              : `Store ${copy.noun}`}
+        </button>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
       <p role="status">{pending ? `Saving the ${copy.name}.` : ""}</p>
     </form>
   );

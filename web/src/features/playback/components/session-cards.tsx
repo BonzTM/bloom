@@ -20,7 +20,7 @@ import {
 // One card per active session, all the same size: a poster, who, what, how
 // far along, and where and how. Each card is an article named by the person, so
 // the list reads as "alice, bob" and each card's details follow. One line says
-// where and how; the stream itself is folded away under it. `asOf` is when the
+// where and how. `asOf` is when the
 // positions were read, which the expected end is counted from.
 export function SessionCards({
   watches,
@@ -80,25 +80,24 @@ function SessionCard({ watch, asOf }: SessionCardProps): ReactNode {
           {whereLabel(watch)} · {watch.media_server_name} ·{" "}
           {deliveryLabel(watch)}
         </p>
-        <StreamDetailsList watch={watch} />
-        <SessionControls watch={watch} />
-        <Link to={watchPath(watch.id)} className="session-card-link">
-          Details
-          <span className="visually-hidden">
-            {" "}
-            of {title} by {person}
-          </span>
-        </Link>
+        <StreamDetails watch={watch} />
       </div>
     </article>
   );
 }
 
-// Closed until asked for, so a page of streams stays calm.
-function StreamDetailsList({ watch }: Readonly<{ watch: Watch }>): ReactNode {
+// The stream and what can be done about it, closed until asked for, so a page
+// of streams stays calm.
+function StreamDetails({ watch }: Readonly<{ watch: Watch }>): ReactNode {
   return (
     <details className="session-card-more">
-      <summary>Stream</summary>
+      <summary>
+        Stream details
+        <span className="visually-hidden">
+          {" "}
+          of {watch.username || watch.media_user_id}
+        </span>
+      </summary>
       <dl className="facts">
         {streamFacts(watch).map(([label, value]) => (
           <div key={label}>
@@ -107,6 +106,7 @@ function StreamDetailsList({ watch }: Readonly<{ watch: Watch }>): ReactNode {
           </div>
         ))}
       </dl>
+      <SessionControls watch={watch} />
     </details>
   );
 }

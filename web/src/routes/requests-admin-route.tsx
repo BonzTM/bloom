@@ -90,18 +90,15 @@ function RequestsPage({
     <>
       <h1>Requests</h1>
       <p className="page-intro">
-        Pending requests wait here for a decision. An approved request is sent
-        to the download manager named by its profile; a declined one is closed
-        with the reason you give.
+        Approve or decline what people asked for.
         {canReadProfiles ? (
           <>
             {" "}
-            <Link to="/admin/request-profiles">Manage request settings.</Link>
+            <Link to="/admin/request-profiles">Request settings</Link>
           </>
         ) : null}
       </p>
-      <section aria-labelledby="requests-heading" className="card">
-        <h2 id="requests-heading">Requests</h2>
+      <section aria-label="Requests" className="card">
         <RequestFilters
           value={filter}
           onChange={setFilter}

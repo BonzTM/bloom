@@ -11,6 +11,7 @@ import {
   UNREACHABLE_MANAGER_HOST,
 } from "../mocks/handlers.js";
 import { renderApp, type AppRender } from "../test/render-app.js";
+import { createGate } from "../test/gate.js";
 import { openArea } from "../test/navigation.js";
 import { server } from "../test/server.js";
 
@@ -30,6 +31,9 @@ async function fillManager(
   name: string,
   address: string,
 ): Promise<void> {
+  await user.click(
+    screen.getByRole("button", { name: "Add download manager" }),
+  );
   const form = screen.getByRole("form", {
     name: "Register a download manager",
   });
@@ -99,9 +103,43 @@ it("registers an instance and keeps the key out of the cache", async () => {
   expect(
     await within(table).findByRole("row", { name: /^radarr-4k / }),
   ).toBeVisible();
-  expect(screen.getByLabelText("API key")).toHaveValue("");
+  // The form is gone, so the key is no longer on the page.
+  expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
+  expect(screen.getByText(/^Registered radarr-4k/)).toHaveFocus();
   expect(cachedText(queryClient)).not.toContain("manager-secret-key");
   expect(document.body.textContent).not.toContain("manager-secret-key");
+});
+
+it("keeps a form opened while the one before it was still saving", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(http.post("*/api/v1/download-managers", () => answer.wait));
+  await openManagers();
+  await fillManager(user, "radarr-4k", "https://radarr4k.example");
+  await user.click(
+    screen.getByRole("button", { name: "Register download manager" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(
+    screen.getByRole("button", { name: "Add download manager" }),
+  );
+  // The first save is still running, and the form says so.
+  expect(
+    screen.getByRole("button", { name: "Checking the instance…" }),
+  ).toBeDisabled();
+  const name = screen.getByLabelText("Name");
+  await user.type(name, "sonarr-new");
+
+  answer.open();
+
+  expect(
+    await screen.findByText("Registered radarr-4k: Radarr version 5.0.0."),
+  ).toBeVisible();
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue("sonarr-new");
+  expect(
+    screen.getByRole("button", { name: "Register download manager" }),
+  ).toBeEnabled();
 });
 
 it("refuses plaintext HTTP without the override before sending anything", async () => {

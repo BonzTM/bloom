@@ -62,8 +62,7 @@ function SearchPage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
     <>
       <h1>Search</h1>
       <p className="page-intro">
-        Find a movie, series, or person on The Movie Database, then open a title
-        to ask for it.
+        Find a movie, series, or person, then open a title to ask for it.
       </p>
       <SearchForm
         query={query}

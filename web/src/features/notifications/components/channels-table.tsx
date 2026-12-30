@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
 import { ConfirmControls } from "../../requests/components/confirm-controls.js";
 import {
   ActionFailed,
@@ -14,6 +15,8 @@ import { eventLabel, kindLabel } from "./notification-format.js";
 
 type ChannelsTableProps = Readonly<{
   query: ReturnType<typeof useChannels>;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   // The id of the channel whose removal or test is in flight, if any.
   removing: string | undefined;
   testing: string | undefined;
@@ -28,6 +31,7 @@ type ChannelsTableProps = Readonly<{
 
 export function ChannelsTable({
   query,
+  emptyAction,
   removing,
   testing,
   actionError,
@@ -56,7 +60,9 @@ export function ChannelsTable({
       ) : null}
       <ActionFailed summary={describeChannelError(actionError)} />
       {items.length === 0 ? (
-        <p>No channel is registered yet. Nothing is delivered until one is.</p>
+        <EmptyState action={emptyAction}>
+          No channel is registered yet. Nothing is delivered until one is.
+        </EmptyState>
       ) : (
         <div
           className="table-scroll"

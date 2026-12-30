@@ -1,5 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { AsyncStatus } from "../components/async-status.js";
+import {
+  CreateButton,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import {
   useSession,
   useSessionRecheck,
@@ -51,9 +62,6 @@ export default function InvitesRoute(): ReactNode {
   );
 }
 
-// A form being filled in, blank or started from another invite.
-type Draft = Readonly<{ key: number; template: Invite | undefined }>;
-
 function InvitesPage({
   accountId,
   mayManageServers,
@@ -64,9 +72,15 @@ function InvitesPage({
   const revoke = useRevokeInvite(accountId);
   const failures = useProvisioningFailures(accountId, mayManageServers);
   const dismiss = useDismissFailure(accountId);
-  const [draft, setDraft] = useState<Draft>();
   const [created, setCreated] = useState<CreatedInvite | null>(null);
-  const newInviteRef = useRef<HTMLButtonElement>(null);
+  const { reset: resetCreate } = create;
+  const flow = useCreateFlow<Invite>({
+    isPending: create.isPending,
+    reset: useCallback(() => {
+      setCreated(null);
+      resetCreate();
+    }, [resetCreate]),
+  });
   const denial =
     accessDenial(invites.error) ??
     accessDenial(servers.error) ??
@@ -119,41 +133,23 @@ function InvitesPage({
     return <AccessDeniedRoute />;
   }
 
-  // Each opening gets its own key, so the form starts from its template.
-  function openDraft(template?: Invite): void {
-    setCreated(null);
-    setDraft((current) => ({ key: (current?.key ?? 0) + 1, template }));
-  }
-
+  const isEmpty = invites.data?.pages[0]?.items.length === 0;
+  const button = <CreateButton flow={flow}>New invite</CreateButton>;
   return (
     <>
-      <div className="page-head">
-        <h1>Invites</h1>
-        <button
-          ref={newInviteRef}
-          type="button"
-          className="btn-primary"
-          aria-expanded={draft !== undefined}
-          onClick={() => {
-            openDraft();
-          }}
-        >
-          New invite
-        </button>
-      </div>
-      <p className="page-intro">
-        An invite link lets someone create their own account on one of your
-        media servers. Each link is shown once, can expire, and can be limited
-        to a number of uses.
-      </p>
-      {draft === undefined ? null : (
+      <PageHead
+        title="Invites"
+        intro="Links that let someone make their own account on one of your media servers."
+        action={isEmpty ? undefined : button}
+      />
+      {flow.draft === undefined ? null : (
         <CreateInviteSection
-          key={draft.key}
+          key={flow.draft.key}
           accountId={accountId}
           create={create}
           servers={serverChoices}
           serversState={serverListState(servers)}
-          template={draft.template}
+          template={flow.draft.subject}
           onRetryServers={
             servers.isFetchNextPageError
               ? servers.fetchNextPage
@@ -161,12 +157,9 @@ function InvitesPage({
           }
           onCreated={(result) => {
             setCreated(result);
-            setDraft(undefined);
+            flow.finish("");
           }}
-          onClose={() => {
-            setDraft(undefined);
-            newInviteRef.current?.focus();
-          }}
+          onClose={flow.cancel}
         />
       )}
       {created === null ? null : (
@@ -188,8 +181,7 @@ function InvitesPage({
           }}
         />
       ) : null}
-      <section aria-labelledby="invites-heading" className="card">
-        <h2 id="invites-heading">Invites</h2>
+      <section aria-label="Invites" className="card">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed onRetry={invites.refetch} />
         ) : (
@@ -201,7 +193,8 @@ function InvitesPage({
             onRevoke={(id) => {
               revoke.mutate(id);
             }}
-            onDuplicate={openDraft}
+            onDuplicate={flow.open}
+            emptyAction={button}
           />
         )}
       </section>

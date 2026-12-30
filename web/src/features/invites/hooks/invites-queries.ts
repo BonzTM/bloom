@@ -126,7 +126,7 @@ export function useCreateInvite(accountId: string) {
       inFlight.current = false;
     },
   });
-  const { mutate } = mutation;
+  const { mutate, reset } = mutation;
   // The guard is synchronous: a second call while one is in flight is dropped
   // before it can replace the callback that the first call's code needs.
   const create = useCallback(
@@ -145,6 +145,7 @@ export function useCreateInvite(accountId: string) {
     isPending: mutation.isPending,
     error: mutation.error,
     submittedAt: mutation.submittedAt,
+    reset,
   };
 }
 

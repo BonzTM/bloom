@@ -126,7 +126,7 @@ it("recomputes for a different window and says which zone applies", async () => 
 
   const daily = await screen.findByRole("figure", { name: "Plays per day" });
   expect(
-    await within(daily).findAllByRole("row", { name: /^2026-09/ }),
+    await within(daily).findAllByRole("row", { name: /^Sep \d+, 2026/ }),
   ).toHaveLength(7);
   expect(requested.some((q) => q.includes("days=7"))).toBe(true);
   expect(requested.every((q) => /tz=[^&]+/.test(q))).toBe(true);

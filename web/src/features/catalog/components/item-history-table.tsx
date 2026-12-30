@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import {
   formatActiveTime,
@@ -22,6 +23,8 @@ export function ItemHistoryTable({
   if (items.length === 0) {
     return <p>Nobody has watched this yet.</p>;
   }
+  // A movie has no episodes, so it needs no column for them.
+  const episodic = items.some((watch) => watch.series_name !== "");
   return (
     <>
       <div
@@ -35,7 +38,7 @@ export function ItemHistoryTable({
           <thead>
             <tr>
               <th scope="col">Person</th>
-              <th scope="col">Episode</th>
+              {episodic ? <th scope="col">Episode</th> : null}
               <th scope="col">Where</th>
               <th scope="col">Method</th>
               <th scope="col">Watched</th>
@@ -46,14 +49,14 @@ export function ItemHistoryTable({
             {items.map((watch) => (
               <tr key={watch.id}>
                 <th scope="row">{watch.username || watch.media_user_id}</th>
-                <td>{watch.series_name === "" ? "" : watch.item_name}</td>
+                {episodic ? (
+                  <td>{watch.series_name === "" ? "" : watch.item_name}</td>
+                ) : null}
                 <td>{whereLabel(watch)}</td>
                 <td>{playMethodLabel(watch.play_method)}</td>
                 <td>{formatActiveTime(watch.active_seconds)}</td>
                 <td>
-                  <time dateTime={watch.started_at}>
-                    {watch.started_at.slice(0, 16).replace("T", " ")}
-                  </time>
+                  <When at={watch.started_at} />
                 </td>
               </tr>
             ))}

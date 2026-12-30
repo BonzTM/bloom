@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { formatClock } from "../lib/when.js";
+import { When } from "../components/when.js";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   useSession,
@@ -11,6 +13,8 @@ import {
   type PlaybackPosition,
   type Watch,
 } from "../features/playback/api/playback-schemas.js";
+import { itemPath } from "../features/catalog/components/catalog-format.js";
+import { importSourceLabel } from "../features/playback/components/activity-facts.js";
 import { DeleteSelected } from "../features/playback/components/delete-watches.js";
 import { ItemImage } from "../features/playback/components/item-image.js";
 import {
@@ -145,13 +149,18 @@ function WatchHero({
   const stream = streamSummary(latest?.stream ?? watch.stream);
   const reasons = transcodeReasonsLabel(latest?.stream ?? watch.stream);
   const episode = watch.item_type === "Episode";
-  const facts: readonly (readonly [string, string])[] = [
+  const finished = watch.ended_at;
+  const facts: readonly (readonly [string, ReactNode])[] = [
     ["Watched", formatActiveTime(watch.active_seconds)],
     ["Position", positionLabel(watch)],
     ["Delivery", playMethodLabel(latest?.play_method ?? watch.play_method)],
     ["Stream", stream === "" ? "Unknown" : stream],
     ["Where", whereLabel(watch)],
     ["Server", watch.media_server_name],
+    ["Recorded", recordedLabel(watch)],
+    ...(finished === undefined
+      ? []
+      : ([["Finished", <When key="finished" at={finished} />]] as const)),
   ];
   return (
     <header className={episode ? "watch-hero watch-hero-wide" : "watch-hero"}>
@@ -177,10 +186,7 @@ function WatchHero({
           ) : (
             <span className="badge badge-neutral">Finished</span>
           )}{" "}
-          started{" "}
-          <time dateTime={watch.started_at}>
-            {watch.started_at.slice(0, 16).replace("T", " ")}
-          </time>
+          started <When at={watch.started_at} />
           {watch.library_name === "" ? "" : ` · ${watch.library_name}`}
         </p>
         <dl className="facts watch-facts">
@@ -194,9 +200,21 @@ function WatchHero({
         {reasons === "" ? null : (
           <p className="row-detail">Transcoding because: {reasons}</p>
         )}
+        <p>
+          <Link to={itemPath(watch.media_server_id, watch.item_id)}>
+            See it in the library
+          </Link>
+        </p>
       </div>
     </header>
   );
+}
+
+// Where the row came from: watched live by Bloom, or brought in later.
+function recordedLabel(watch: Watch): string {
+  return watch.import_source === undefined
+    ? "By Bloom, as it played"
+    : `Imported from ${importSourceLabel(watch.import_source)}`;
 }
 
 function isNotFound(error: unknown): boolean {
@@ -225,7 +243,7 @@ function Timeline({
       {events.map((event, index) => (
         <li key={`${event.at}-${String(index)}`} className="timeline-event">
           <time dateTime={event.at} className="timeline-time">
-            {event.at.slice(11, 19)}
+            {formatClock(event.at)}
           </time>
           <span className="timeline-what">
             <strong>{event.what}</strong> at {event.position}

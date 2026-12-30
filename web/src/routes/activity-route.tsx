@@ -93,8 +93,8 @@ function ActivityPage({
     <>
       <h1>Activity</h1>
       <p className="page-intro">
-        Every watch Bloom has recorded, across servers and people, newest first.
-        Press a person, library, client, or transcode reason to see only that.
+        Every recorded watch, newest first; press a person, library, client, or
+        reason to see only that.
       </p>
       <section aria-labelledby="activity-heading" className="card">
         <div className="section-head">

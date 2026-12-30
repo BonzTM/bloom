@@ -29,6 +29,21 @@ export function itemTitle(watch: Watch): string {
     : `${watch.series_name} ${numbering} · ${name}`;
 }
 
+// The same title over two lines: the series, then its episode.
+export function itemTitleParts(
+  watch: Watch,
+): Readonly<{ first: string; second: string }> {
+  const name = watch.item_name === "" ? watch.item_id : watch.item_name;
+  if (watch.series_name === "") {
+    return { first: name, second: "" };
+  }
+  const numbering = episodeNumbering(watch);
+  return {
+    first: watch.series_name,
+    second: numbering === "" ? name : `${numbering} · ${name}`,
+  };
+}
+
 function episodeNumbering(watch: Watch): string {
   if (watch.season_number === null || watch.episode_number === null) {
     return "";

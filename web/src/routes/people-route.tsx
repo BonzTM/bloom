@@ -59,13 +59,11 @@ function PeoplePage({ viewerId, showStats }: PeoplePageProps): ReactNode {
     <>
       <h1>People</h1>
       <p className="page-intro">
-        Everyone with a user on your media servers, what they can watch, and
-        when they were last there.
+        Everyone on your media servers and what they can watch.
         {showStats ? (
           <>
             {" "}
-            What they watched is under{" "}
-            <Link to={EVERYONE_PATH}>Everyone's statistics</Link>.
+            <Link to={EVERYONE_PATH}>Everyone's statistics</Link>
           </>
         ) : null}
       </p>

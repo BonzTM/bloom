@@ -32,6 +32,7 @@ async function fillWebhook(
   name: string,
   address: string,
 ): Promise<void> {
+  await user.click(screen.getByRole("button", { name: "Add channel" }));
   const form = screen.getByRole("form", { name: "Register a channel" });
   await user.selectOptions(within(form).getByLabelText("Kind"), "webhook");
   await user.type(within(form).getByLabelText("Name"), name);
@@ -99,7 +100,7 @@ it("registers a webhook and keeps the secret out of the cache", async () => {
   expect(
     await within(table).findByRole("row", { name: /^alerts / }),
   ).toBeVisible();
-  expect(screen.getByLabelText("Name")).toHaveValue("");
+  expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   expect(cachedText(queryClient)).not.toContain("hook-secret-key");
   expect(document.body.textContent).not.toContain("hook-secret-key");
 });
@@ -191,8 +192,8 @@ it("edits a channel without resending its stored secrets", async () => {
     webhook: { allow_insecure: false, allow_private: true },
   });
   expect(
-    screen.getByRole("form", { name: "Register a channel" }),
-  ).toBeVisible();
+    screen.queryByRole("form", { name: /channel/ }),
+  ).not.toBeInTheDocument();
 });
 
 it("reports a test send and its failure", async () => {

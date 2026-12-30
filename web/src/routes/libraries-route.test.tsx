@@ -1,7 +1,13 @@
 import { expect, it } from "@jest/globals";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { setMockPermissions, signInMockSession } from "../mocks/handlers.js";
+import { http, HttpResponse } from "msw";
+import {
+  mockPlaybackHistory,
+  setMockPermissions,
+  signInMockSession,
+} from "../mocks/handlers.js";
+import { server } from "../test/server.js";
 import { renderApp } from "../test/render-app.js";
 import { openArea } from "../test/navigation.js";
 
@@ -92,6 +98,31 @@ it("shows an item with its facts, play summary, and history", async () => {
   expect(within(history).getByRole("row", { name: /^bob / })).toHaveTextContent(
     "2 h 0 min",
   );
+  expect(
+    within(history).queryByRole("columnheader", { name: "Episode" }),
+  ).not.toBeInTheDocument();
+});
+
+it("names the episode in a series' history", async () => {
+  signInMockSession();
+  const series = mockPlaybackHistory.filter(
+    (watch) => watch.series_name !== "",
+  );
+  server.use(
+    http.get("*/api/v1/media-servers/:id/items/:itemId/history", () =>
+      HttpResponse.json({ items: series, limit: 50, next_cursor: "" }),
+    ),
+  );
+  renderApp(`/admin/libraries/${CABIN}/items/s-1`);
+  const history = await screen.findByRole("table", {
+    name: "Watches, newest first",
+  });
+  expect(
+    within(history).getByRole("columnheader", { name: "Episode" }),
+  ).toBeVisible();
+  expect(
+    within(history).getByRole("cell", { name: series[0]?.item_name ?? "" }),
+  ).toBeVisible();
 });
 
 it("links an episode to its series and lists the series' descendants", async () => {

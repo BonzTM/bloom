@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 type ConfirmControlsProps = Readonly<{
-  // "Remove Default", "Confirm removing Default", "Cancel removing Default".
+  // "Remove Default", "Confirm removing Default", "Cancel removing Default" to
+  // a screen reader; the row already shows the name, so the eye reads only
+  // "Remove", "Confirm removing", "Cancel".
   action: string;
   confirming: string;
   subject: string;
@@ -46,7 +48,7 @@ export function ConfirmControls({
           setOpen(true);
         }}
       >
-        {action} {subject}
+        {action} <span className="visually-hidden">{subject}</span>
       </button>
     );
   }
@@ -61,7 +63,7 @@ export function ConfirmControls({
           onConfirm();
         }}
       >
-        Confirm {confirming} {subject}
+        Confirm {confirming} <span className="visually-hidden">{subject}</span>
       </button>
       <button
         type="button"
@@ -71,7 +73,10 @@ export function ConfirmControls({
           setOpen(false);
         }}
       >
-        Cancel {confirming} {subject}
+        Cancel{" "}
+        <span className="visually-hidden">
+          {confirming} {subject}
+        </span>
       </button>
     </span>
   );

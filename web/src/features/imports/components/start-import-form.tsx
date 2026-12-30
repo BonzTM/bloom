@@ -27,6 +27,7 @@ type StartImportFormProps = Readonly<{
   // submit, so its own choice starts over.
   submittedSource: ImportSource | undefined;
   onSubmit: (input: StartImportInput) => void;
+  onCancel: () => void;
 }>;
 
 type Field = "media_server_id" | "source" | "file";
@@ -40,6 +41,7 @@ export function StartImportForm({
   serverError,
   submittedSource,
   onSubmit,
+  onCancel,
 }: StartImportFormProps): ReactNode {
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -164,9 +166,14 @@ export function StartImportForm({
           <FieldError formId={formId} field="file" message={errors.file} />
         </div>
       ) : null}
-      <button type="submit" disabled={pending}>
-        {pending ? "Starting…" : "Start import"}
-      </button>
+      <div className="form-actions">
+        <button type="submit" className="btn-primary" disabled={pending}>
+          {pending ? "Starting…" : "Start import"}
+        </button>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }

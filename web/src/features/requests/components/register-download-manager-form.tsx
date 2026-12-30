@@ -24,6 +24,7 @@ type RegisterDownloadManagerFormProps = Readonly<{
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: RegisterDownloadManagerRequest) => void;
+  onCancel: () => void;
 }>;
 
 const KIND_LABELS = { radarr: "Radarr (movies)", sonarr: "Sonarr (series)" };
@@ -35,6 +36,7 @@ export function RegisterDownloadManagerForm({
   pending,
   serverError,
   onSubmit,
+  onCancel,
 }: RegisterDownloadManagerFormProps): ReactNode {
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -115,9 +117,14 @@ export function RegisterDownloadManagerForm({
         error={errors.allow_insecure}
         inputRef={fieldRefs.allow_insecure}
       />
-      <button type="submit" className="btn-primary" disabled={pending}>
-        {pending ? "Checking the instance…" : "Register download manager"}
-      </button>
+      <div className="form-actions">
+        <button type="submit" className="btn-primary" disabled={pending}>
+          {pending ? "Checking the instance…" : "Register download manager"}
+        </button>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
       <p role="status">
         {pending ? "Contacting the instance to confirm the API key." : ""}
       </p>

@@ -33,8 +33,3 @@ export function stateLabel(state: ImportState): string {
 export function stateBadgeClass(state: ImportState): string {
   return `badge ${STATE_BADGES[state]}`;
 }
-
-// "2026-09-27 14:05" from an RFC 3339 timestamp; the API sends UTC.
-export function formatStamp(value: string | undefined): string {
-  return value === undefined ? "" : value.slice(0, 16).replace("T", " ");
-}

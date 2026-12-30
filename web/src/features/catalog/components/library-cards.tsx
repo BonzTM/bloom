@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { When } from "../../../components/when.js";
 import {
   formatCount,
   formatDuration,
 } from "../../../components/charts/chart-data.js";
 import type { CatalogLibrarySummary, Library } from "../api/catalog-schemas.js";
 import {
-  formatDay,
   headlineTypes,
   libraryPath,
   totalPlays,
@@ -73,7 +73,13 @@ export function LibraryCards({
                   </div>
                   <div>
                     <dt>Last played</dt>
-                    <dd>{formatDay(summary.last_played_at) || "Never"}</dd>
+                    <dd>
+                      {summary.last_played_at === undefined ? (
+                        "Never"
+                      ) : (
+                        <When at={summary.last_played_at} />
+                      )}
+                    </dd>
                   </div>
                 </>
               )}

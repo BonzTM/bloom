@@ -72,8 +72,7 @@ function PeoplePage({
         {manage ? (
           <>
             {" "}
-            <Link to="/admin/people">Manage people</Link> to change what they
-            can do.
+            <Link to="/admin/people">Manage people</Link>
           </>
         ) : null}
       </p>

@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import {
   LoadFailed,
@@ -113,9 +114,9 @@ function TimelineRow({ entry }: Readonly<{ entry: TimelineEntry }>): ReactNode {
     entry.play_count === 1 ? "1 play" : `${String(entry.play_count)} plays`;
   return (
     <li className="timeline-event">
-      <time className="timeline-time" dateTime={entry.first_started_at}>
-        {entry.first_started_at.slice(0, 16).replace("T", " ")}
-      </time>
+      <span className="timeline-time">
+        <When at={entry.first_started_at} />
+      </span>
       <span className="timeline-title">
         {entryTitle(entry)}
         {entry.item_type === "" ? null : (
@@ -125,9 +126,12 @@ function TimelineRow({ entry }: Readonly<{ entry: TimelineEntry }>): ReactNode {
       <span className="timeline-detail">
         {plays} · {formatActiveTime(entry.active_seconds)}
         {entry.library_name === "" ? "" : ` · ${entry.library_name}`}
-        {entry.last_ended_at === undefined
-          ? ""
-          : ` · until ${entry.last_ended_at.slice(0, 16).replace("T", " ")}`}
+        {entry.last_ended_at === undefined || entry.play_count === 1 ? null : (
+          <>
+            {" · last "}
+            <When at={entry.last_ended_at} />
+          </>
+        )}
       </span>
     </li>
   );

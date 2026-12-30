@@ -8,6 +8,7 @@ import {
   mockRecentlyAdded,
   setMockPermissions,
   signInMockSession,
+  setMockTmdbKeyConfigured,
 } from "../mocks/handlers.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
@@ -26,6 +27,8 @@ const ROW_ORDER = [
 ];
 
 it("lays out the home rows in Seerr's order", async () => {
+  // A finished setup: the checklist would come first otherwise.
+  setMockTmdbKeyConfigured(true);
   signInMockSession();
   renderApp();
   await screen.findByRole("list", { name: "Networks" });

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
 import { formatCount } from "../../../components/charts/chart-data.js";
 import {
   ActionFailed,
@@ -10,15 +12,12 @@ import {
 import type { ImportJob } from "../api/imports-schemas.js";
 import { isActive, type useImports } from "../hooks/imports-queries.js";
 import { describeImportError } from "./import-errors.js";
-import {
-  formatStamp,
-  sourceLabel,
-  stateBadgeClass,
-  stateLabel,
-} from "./import-format.js";
+import { sourceLabel, stateBadgeClass, stateLabel } from "./import-format.js";
 
 type ImportsTableProps = Readonly<{
   query: ReturnType<typeof useImports>;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   serverName: (id: string) => string;
   // The id of the job whose cancellation is in flight, if any.
   cancelling: string | undefined;
@@ -28,6 +27,7 @@ type ImportsTableProps = Readonly<{
 
 export function ImportsTable({
   query,
+  emptyAction,
   serverName,
   cancelling,
   actionError,
@@ -52,7 +52,9 @@ export function ImportsTable({
       ) : null}
       <ActionFailed summary={describeImportError(actionError)} />
       {items.length === 0 ? (
-        <p>No import has been started yet.</p>
+        <EmptyState action={emptyAction}>
+          No import has been started yet.
+        </EmptyState>
       ) : (
         <div
           className="table-scroll"
@@ -130,14 +132,10 @@ function JobRow({
       <td>{formatCount(job.skipped)}</td>
       <td>{formatCount(job.duplicate)}</td>
       <td>
-        <time dateTime={job.started_at ?? job.created_at}>
-          {formatStamp(job.started_at ?? job.created_at)}
-        </time>
+        <When at={job.started_at ?? job.created_at} />
       </td>
       <td>
-        {job.finished_at === undefined ? null : (
-          <time dateTime={job.finished_at}>{formatStamp(job.finished_at)}</time>
-        )}
+        {job.finished_at === undefined ? null : <When at={job.finished_at} />}
       </td>
       <td>
         {isActive(job) ? (

@@ -9,7 +9,7 @@ import {
   readEntityId,
   type MetadataPerson,
 } from "../features/requests/api/person-schemas.js";
-import { formatReleaseDay } from "../features/requests/components/detail-format.js";
+import { formatCalendarDay } from "../lib/when.js";
 import { Filmography } from "../features/requests/components/filmography.js";
 import { PosterRow } from "../features/requests/components/poster-row.js";
 import { ProfilePhoto } from "../features/requests/components/profile-photo.js";
@@ -106,10 +106,10 @@ function PersonFacts({
     person.known_for_department,
     person.birthday === undefined
       ? ""
-      : `Born ${formatReleaseDay(person.birthday)}`,
+      : `Born ${formatCalendarDay(person.birthday)}`,
     person.deathday === undefined
       ? ""
-      : `Died ${formatReleaseDay(person.deathday)}`,
+      : `Died ${formatCalendarDay(person.deathday)}`,
     person.birthplace,
   ].filter((fact) => fact !== "");
   return facts.length === 0 ? null : (

@@ -12,6 +12,7 @@ import {
   signInMockSession,
 } from "../mocks/handlers.js";
 import { renderApp, type AppRender } from "../test/render-app.js";
+import { createGate } from "../test/gate.js";
 import { openArea } from "../test/navigation.js";
 import { server } from "../test/server.js";
 
@@ -50,6 +51,25 @@ function cachedMutationText(queryClient: QueryClient): string {
   );
 }
 
+it("still shows the one-time link when the form was opened again", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(http.post("*/api/v1/invites", () => answer.wait));
+  await openInvites();
+  await fillInvite(user, "slow");
+  await user.click(screen.getByRole("button", { name: "Create invite" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await openForm(user);
+  await user.type(screen.getByLabelText("Label"), "next");
+
+  answer.open();
+
+  expect(
+    await screen.findByRole("button", { name: "Copy link" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Label")).toHaveValue("next");
+});
+
 it("offers the invites page from the Users tabs", async () => {
   const user = userEvent.setup();
   signInMockSession();
@@ -79,7 +99,8 @@ it("lists invites with their server, status, uses, and dates", async () => {
   expect(family).toHaveTextContent("Cabin");
   expect(family).toHaveTextContent("Active");
   expect(family).toHaveTextContent("1 of 5");
-  expect(family).toHaveTextContent("2026-12-31");
+  // The exact moment is on hover; the text depends on how far off it is.
+  expect(within(family).getByTitle(/^Dec 3[01], 2026, /)).toBeVisible();
   expect(
     within(family).getByRole("button", { name: "Revoke Family" }),
   ).toBeVisible();
@@ -417,7 +438,9 @@ it("starts a new invite from an existing one", async () => {
   expect(screen.getByLabelText("Allow downloads")).not.toBeChecked();
   expect(screen.getByLabelText("Devices signed in at once")).toHaveValue("2");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("button", { name: "New invite" })).toHaveFocus();
+  expect(
+    screen.getByRole("button", { name: "Duplicate Old link" }),
+  ).toHaveFocus();
 });
 
 it("creates nothing while the libraries cannot be loaded", async () => {

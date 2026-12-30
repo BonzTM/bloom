@@ -1,3 +1,4 @@
+import { When } from "../../../components/when.js";
 import type { Delivery } from "../api/notification-schemas.js";
 import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
@@ -75,13 +76,7 @@ export function DeliveriesPanel({
                   </td>
                   <td>{String(delivery.attempts)}</td>
                   <td>
-                    <time
-                      dateTime={delivery.sent_at ?? delivery.next_attempt_at}
-                    >
-                      {(delivery.sent_at ?? delivery.next_attempt_at)
-                        .slice(0, 16)
-                        .replace("T", " ")}
-                    </time>
+                    <When at={delivery.sent_at ?? delivery.next_attempt_at} />
                   </td>
                   <td>
                     {delivery.last_error === "" ? "—" : delivery.last_error}

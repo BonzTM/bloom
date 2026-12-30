@@ -2,12 +2,8 @@ import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ItemImage } from "../../playback/components/item-image.js";
 import type { CatalogItem } from "../api/catalog-schemas.js";
-import {
-  itemPath,
-  itemTitle,
-  lastPlayedLabel,
-  playsLabel,
-} from "./catalog-format.js";
+import { itemPath, itemTitle, playsLabel } from "./catalog-format.js";
+import { LastPlayed } from "./last-played.js";
 
 type ItemTilesProps = Readonly<{
   title: string;
@@ -48,7 +44,9 @@ export function ItemTiles({
                 <span className="tile-name">{itemTitle(item)}</span>
                 <span className="tile-metric">{playsLabel(item.plays)}</span>
                 {lastPlayed ? (
-                  <span className="tile-metric">{lastPlayedLabel(item)}</span>
+                  <span className="tile-metric">
+                    <LastPlayed item={item} />
+                  </span>
                 ) : null}
               </Link>
             </li>

@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { When } from "../../../components/when.js";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
+import { ConfirmControls } from "../../requests/components/confirm-controls.js";
 import { libraryAccessLabel } from "../../people/components/people-format.js";
 import type { Invite, InviteStatus } from "../api/invites-schemas.js";
 import type { useInvites } from "../hooks/invites-queries.js";
@@ -9,6 +12,8 @@ type InvitesQuery = ReturnType<typeof useInvites>;
 
 type InvitesTableProps = Readonly<{
   query: InvitesQuery;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   serverNames: ReadonlyMap<string, string>;
   // The id of the invite whose revocation is in flight, if any.
   revoking: string | undefined;
@@ -22,6 +27,7 @@ type InvitesTableProps = Readonly<{
 // rows, a failed later page that keeps the rows, and a failed first load.
 export function InvitesTable({
   query,
+  emptyAction,
   serverNames,
   revoking,
   revokeError,
@@ -43,7 +49,9 @@ export function InvitesTable({
       ) : null}
       <RevokeFailed error={revokeError} />
       {items.length === 0 ? (
-        <p>No invites have been created yet.</p>
+        <EmptyState action={emptyAction}>
+          No invites have been created yet.
+        </EmptyState>
       ) : (
         <Table
           invites={items}
@@ -166,15 +174,11 @@ function InviteRow({
         {invite.expires_at === undefined ? (
           "Never"
         ) : (
-          <time dateTime={invite.expires_at}>
-            {invite.expires_at.slice(0, 10)}
-          </time>
+          <When at={invite.expires_at} />
         )}
       </td>
       <td>
-        <time dateTime={invite.created_at}>
-          {invite.created_at.slice(0, 10)}
-        </time>
+        <When at={invite.created_at} />
       </td>
       <td>
         <span className="row-actions">
@@ -184,14 +188,18 @@ function InviteRow({
               onDuplicate(invite);
             }}
           >
-            Duplicate {invite.label}
+            Duplicate <span className="visually-hidden">{invite.label}</span>
           </button>
           {invite.status === "active" ? (
-            <RevokeControls
-              id={invite.id}
-              label={invite.label}
-              revoking={revoking}
-              onRevoke={onRevoke}
+            <ConfirmControls
+              action="Revoke"
+              confirming="revoking"
+              subject={invite.label}
+              busy={revoking}
+              busyLabel="Revoking…"
+              onConfirm={() => {
+                onRevoke(invite.id);
+              }}
             />
           ) : null}
         </span>
@@ -232,77 +240,6 @@ function usesLabel(invite: Invite): string {
   return invite.max_uses === undefined
     ? `${used}, no limit`
     : `${used} of ${String(invite.max_uses)}`;
-}
-
-type RevokeControlsProps = Readonly<{
-  id: string;
-  label: string;
-  revoking: boolean;
-  onRevoke: (id: string) => void;
-}>;
-
-// Revocation is two clicks so a stray click cannot kill a link that is
-// already in someone's inbox. Focus follows the confirmation and comes back
-// to Revoke on cancel.
-function RevokeControls({
-  id,
-  label,
-  revoking,
-  onRevoke,
-}: RevokeControlsProps): ReactNode {
-  const [confirming, setConfirming] = useState(false);
-  const revokeRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
-  useEffect(() => {
-    if (confirming) {
-      confirmRef.current?.focus();
-    } else if (returnFocus.current) {
-      returnFocus.current = false;
-      revokeRef.current?.focus();
-    }
-  }, [confirming]);
-  if (revoking) {
-    return <span role="status">Revoking…</span>;
-  }
-  if (!confirming) {
-    return (
-      <button
-        ref={revokeRef}
-        type="button"
-        onClick={() => {
-          setConfirming(true);
-        }}
-      >
-        Revoke {label}
-      </button>
-    );
-  }
-  return (
-    <span className="confirm-remove">
-      <button
-        ref={confirmRef}
-        type="button"
-        className="btn-danger"
-        onClick={() => {
-          setConfirming(false);
-          onRevoke(id);
-        }}
-      >
-        Confirm revoking {label}
-      </button>
-      <button
-        type="button"
-        className="btn-ghost"
-        onClick={() => {
-          returnFocus.current = true;
-          setConfirming(false);
-        }}
-      >
-        Cancel revoking {label}
-      </button>
-    </span>
-  );
 }
 
 type PagerProps = Readonly<{

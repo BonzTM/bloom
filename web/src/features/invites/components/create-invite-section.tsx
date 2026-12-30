@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { CreatePanel } from "../../../components/create-flow.js";
 import type { CreatedInvite, Invite } from "../api/invites-schemas.js";
 import type { useCreateInvite } from "../hooks/invites-queries.js";
 import { useInviteLibraries } from "../hooks/invites-queries.js";
@@ -23,21 +24,16 @@ type CreateInviteSectionProps = Readonly<{
 export function CreateInviteSection(
   props: CreateInviteSectionProps,
 ): ReactNode {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  // The form may open far above the row that asked for it: focus brings the
-  // reader and the view to it.
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
   return (
-    <section aria-labelledby="create-invite-heading" className="card panel">
-      <h2 id="create-invite-heading" tabIndex={-1} ref={headingRef}>
-        {props.template === undefined
+    <CreatePanel
+      heading={
+        props.template === undefined
           ? "Create an invite"
-          : `Create an invite like ${props.template.label}`}
-      </h2>
+          : `Create an invite like ${props.template.label}`
+      }
+    >
       <CreateInviteBody {...props} />
-    </section>
+    </CreatePanel>
   );
 }
 

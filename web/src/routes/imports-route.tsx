@@ -1,6 +1,13 @@
 import { useMemo, type ReactNode } from "react";
 import { AsyncStatus } from "../components/async-status.js";
 import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
+import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
@@ -37,6 +44,7 @@ function ImportsPage({
   const servers = useMediaServers(accountId);
   const start = useStartImport(accountId);
   const cancel = useCancelImport(accountId);
+  const flow = useCreateFlow(start);
   const denial =
     accessDenial(imports.error) ??
     accessDenial(servers.error) ??
@@ -74,36 +82,43 @@ function ImportsPage({
   }
   const serverName = (id: string): string =>
     serverOptions.find((server) => server.id === id)?.name ?? id;
+  const isEmpty = imports.data?.pages[0]?.items.length === 0;
+  const button = <CreateButton flow={flow}>New import</CreateButton>;
   return (
     <>
-      <h1>Imports</h1>
-      <p className="page-intro">
-        Bring watch history into Bloom from Jellyfin's Playback Reporting plugin
-        or from another Bloom's export. A job runs in the background, resumes
-        where it left off after a restart, and never records the same source row
-        twice.
-      </p>
-      <section aria-labelledby="start-import-heading" className="card panel">
-        <h2 id="start-import-heading">Start an import</h2>
-        {servers.status === "pending" ? (
-          <AsyncStatus>Loading servers…</AsyncStatus>
-        ) : (
-          <StartImportForm
-            key={start.submittedAt}
-            servers={serverOptions}
-            pending={start.isPending}
-            serverError={start.error}
-            submittedSource={start.variables?.source}
-            onSubmit={(input) => {
-              start.mutate(input);
-            }}
-          />
-        )}
-      </section>
-      <section aria-labelledby="imports-heading" className="card">
-        <h2 id="imports-heading">Import jobs</h2>
+      <PageHead
+        title="Imports"
+        intro="Bring in watch history from before Bloom; the same record is never counted twice."
+        action={isEmpty ? undefined : button}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel key={flow.draft.key} heading="Start an import">
+          {servers.status === "pending" ? (
+            <AsyncStatus>Loading servers…</AsyncStatus>
+          ) : (
+            <StartImportForm
+              key={start.submittedAt}
+              servers={serverOptions}
+              pending={start.isPending}
+              serverError={start.error}
+              submittedSource={start.variables?.source}
+              onSubmit={(input) => {
+                start.mutate(input, {
+                  onSuccess: () => {
+                    flow.finish("Import started. It runs in the background.");
+                  },
+                });
+              }}
+              onCancel={flow.cancel}
+            />
+          )}
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
+      <section aria-label="Import jobs" className="card">
         <ImportsTable
           query={imports}
+          emptyAction={button}
           serverName={serverName}
           cancelling={cancel.isPending ? cancel.variables : undefined}
           actionError={cancel.error}
@@ -115,9 +130,8 @@ function ImportsPage({
       <section aria-labelledby="export-heading" className="card">
         <h2 id="export-heading">Export</h2>
         <p>
-          Download everything Bloom has recorded as one zip, straight from the
-          database: every watch and every import job. Upload it to another Bloom
-          to move history, or keep it as a copy.
+          Every watch and import job as one zip, to keep as a copy or to move to
+          another Bloom.
         </p>
         <a href={exportWatchesPath(undefined)} download>
           Download export

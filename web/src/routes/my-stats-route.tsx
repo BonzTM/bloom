@@ -80,10 +80,7 @@ function MyStatsPage({
   return (
     <>
       <h1>My statistics</h1>
-      <p className="page-intro">
-        What you watched and when, from the media-server user linked to your
-        account.
-      </p>
+      <p className="page-intro">What you watched, and when.</p>
       <StatsControls
         window={window}
         onWindowChange={setWindow}

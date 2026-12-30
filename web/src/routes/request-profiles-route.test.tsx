@@ -14,6 +14,7 @@ import {
   signInMockSession,
 } from "../mocks/handlers.js";
 import { renderApp, type AppRender } from "../test/render-app.js";
+import { createGate } from "../test/gate.js";
 import { openArea } from "../test/navigation.js";
 import { server } from "../test/server.js";
 
@@ -30,6 +31,7 @@ async function openSettings(): Promise<AppRender & { table: HTMLElement }> {
 
 // Chooses the Radarr instance, waits for its options, and fills the rest.
 async function fillProfile(user: User, name: string): Promise<void> {
+  await user.click(screen.getByRole("button", { name: "New profile" }));
   const form = await screen.findByRole("form", { name: "Create a profile" });
   await user.type(within(form).getByLabelText("Name"), name);
   await user.selectOptions(
@@ -99,6 +101,9 @@ it("stores a TMDB key without keeping it anywhere on the client", async () => {
   const user = userEvent.setup();
   const { queryClient } = await openSettings();
   expect(await screen.findByText("No token stored")).toBeVisible();
+  await user.click(
+    await screen.findByRole("button", { name: "Add the TMDB token" }),
+  );
   const form = screen.getByRole("form", { name: "Store the TMDB token" });
   await user.type(
     within(form).getByLabelText("API Read Access Token"),
@@ -109,7 +114,8 @@ it("stores a TMDB key without keeping it anywhere on the client", async () => {
 
   expect(await screen.findByText("Token stored")).toBeVisible();
   expect(screen.getByText("The TMDB token was saved.")).toBeVisible();
-  expect(screen.getByLabelText("New API Read Access Token")).toHaveValue("");
+  expect(screen.getByText("The TMDB token was saved.")).toHaveFocus();
+  expect(screen.queryByLabelText(/API Read Access Token/)).toBeNull();
   expect(cachedText(queryClient)).not.toContain(
     "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.c2lnbmF0dXJlLXRlc3QtMTIz",
   );
@@ -131,9 +137,10 @@ it("refuses a v3 API key before sending anything", async () => {
     ),
   );
   await openSettings();
-  const form = await screen.findByRole("form", {
-    name: "Store the TMDB token",
-  });
+  await user.click(
+    await screen.findByRole("button", { name: "Add the TMDB token" }),
+  );
+  const form = screen.getByRole("form", { name: "Store the TMDB token" });
   await user.type(
     within(form).getByLabelText("API Read Access Token"),
     "0123456789abcdef0123456789abcdef",
@@ -151,9 +158,10 @@ it("refuses a v3 API key before sending anything", async () => {
 it("explains a token the server refuses and keeps it in the field", async () => {
   const user = userEvent.setup();
   await openSettings();
-  const form = await screen.findByRole("form", {
-    name: "Store the TMDB token",
-  });
+  await user.click(
+    await screen.findByRole("button", { name: "Add the TMDB token" }),
+  );
+  const form = screen.getByRole("form", { name: "Store the TMDB token" });
   await user.type(
     within(form).getByLabelText("API Read Access Token"),
     INVALID_TMDB_KEY,
@@ -175,6 +183,9 @@ it("removes a stored key after an in-row confirmation", async () => {
   await openSettings();
   expect(await screen.findByText("Token stored")).toBeVisible();
   await user.click(
+    screen.getByRole("button", { name: "Change the TMDB token" }),
+  );
+  await user.click(
     screen.getByRole("button", { name: "Remove the TMDB token" }),
   );
   await user.click(
@@ -186,7 +197,10 @@ it("removes a stored key after an in-row confirmation", async () => {
 it("stores an OMDb key for outside ratings and forgets it on the client", async () => {
   const user = userEvent.setup();
   const { queryClient } = await openSettings();
-  const form = await screen.findByRole("form", { name: "Store the OMDb key" });
+  await user.click(
+    await screen.findByRole("button", { name: "Add the OMDb key" }),
+  );
+  const form = screen.getByRole("form", { name: "Store the OMDb key" });
   expect(await screen.findByText("No key stored")).toBeVisible();
   await user.type(within(form).getByLabelText("OMDb API key"), "a1b2c3d4");
 
@@ -194,9 +208,62 @@ it("stores an OMDb key for outside ratings and forgets it on the client", async 
 
   expect(await screen.findByText("Key stored")).toBeVisible();
   expect(screen.getByText("The OMDb key was saved.")).toBeVisible();
-  expect(screen.getByLabelText("New OMDb API key")).toHaveValue("");
+  expect(screen.queryByLabelText(/OMDb API key/)).toBeNull();
   expect(cachedText(queryClient)).not.toContain("a1b2c3d4");
   expect(screen.getByText("No token stored")).toBeVisible();
+});
+
+it("leaves another form alone when a slow save ends", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(
+    http.put("*/api/v1/metadata/providers/tmdb/key", async () => {
+      await answer.wait;
+      return HttpResponse.json({ configured: true });
+    }),
+  );
+  await openSettings();
+  await user.click(
+    await screen.findByRole("button", { name: "Add the TMDB token" }),
+  );
+  await user.type(
+    screen.getByLabelText("API Read Access Token"),
+    "a-long-enough-token",
+  );
+  await user.click(screen.getByRole("button", { name: "Store token" }));
+  await user.click(screen.getByRole("button", { name: "Add the OMDb key" }));
+  const field = screen.getByLabelText("OMDb API key");
+  await user.type(field, "a1b2");
+
+  answer.open();
+
+  expect(await screen.findByText("The TMDB token was saved.")).toBeVisible();
+  expect(field).toBeInTheDocument();
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("a1b2");
+});
+
+it("shows a save that is still running when its form is opened again", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(
+    http.put("*/api/v1/metadata/providers/omdb/key", () => answer.wait),
+  );
+  await openSettings();
+  const toggle = await screen.findByRole("button", {
+    name: "Add the OMDb key",
+  });
+  await user.click(toggle);
+  await user.type(screen.getByLabelText("OMDb API key"), "a1b2c3d4");
+  await user.click(screen.getByRole("button", { name: "Store key" }));
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+  answer.open();
+
+  expect(await screen.findByText("The OMDb key was saved.")).toBeVisible();
+  expect(screen.getByText("Key stored")).toBeVisible();
 });
 
 it("refuses an OMDb key with the wrong shape before sending it", async () => {
@@ -212,7 +279,10 @@ it("refuses an OMDb key with the wrong shape before sending it", async () => {
     ),
   );
   await openSettings();
-  const form = await screen.findByRole("form", { name: "Store the OMDb key" });
+  await user.click(
+    await screen.findByRole("button", { name: "Add the OMDb key" }),
+  );
+  const form = screen.getByRole("form", { name: "Store the OMDb key" });
   await user.type(within(form).getByLabelText("OMDb API key"), "not a key!");
 
   await user.click(within(form).getByRole("button", { name: "Store key" }));
@@ -228,7 +298,10 @@ it("refuses an OMDb key with the wrong shape before sending it", async () => {
 it("says when OMDb does not accept a key", async () => {
   const user = userEvent.setup();
   await openSettings();
-  const form = await screen.findByRole("form", { name: "Store the OMDb key" });
+  await user.click(
+    await screen.findByRole("button", { name: "Add the OMDb key" }),
+  );
+  const form = screen.getByRole("form", { name: "Store the OMDb key" });
   await user.type(
     within(form).getByLabelText("OMDb API key"),
     REJECTED_OMDB_KEY,
@@ -247,6 +320,7 @@ it("removes a stored OMDb key without touching the TMDB token", async () => {
   setMockOmdbKeyConfigured(true);
   await openSettings();
   expect(await screen.findByText("Key stored")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Change the OMDb key" }));
   await user.click(screen.getByRole("button", { name: "Remove the OMDb key" }));
   await user.click(
     screen.getByRole("button", { name: "Confirm removing the OMDb key" }),
@@ -268,12 +342,13 @@ it("creates a profile from a registered instance's options", async () => {
   expect(row).toHaveTextContent("Ultra-HD");
   expect(row).toHaveTextContent("/data/movies4k");
   expect(row).toHaveTextContent("bloom, 4k");
-  expect(screen.getByLabelText("Name")).toHaveValue("");
+  expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
 });
 
 it("asks for an instance before showing its options", async () => {
   const user = userEvent.setup();
   await openSettings();
+  await user.click(screen.getByRole("button", { name: "New profile" }));
   const form = await screen.findByRole("form", { name: "Create a profile" });
   expect(
     within(form).getByText(
@@ -298,6 +373,7 @@ it("asks for an instance before showing its options", async () => {
 it("preselects the only choice an instance offers", async () => {
   const user = userEvent.setup();
   await openSettings();
+  await user.click(screen.getByRole("button", { name: "New profile" }));
   const form = await screen.findByRole("form", { name: "Create a profile" });
   await user.selectOptions(
     within(form).getByLabelText("Download manager"),
@@ -311,6 +387,7 @@ it("preselects the only choice an instance offers", async () => {
 });
 
 it("points at registration when no instance exists", async () => {
+  const user = userEvent.setup();
   server.use(
     http.get(
       "*/api/v1/download-managers",
@@ -318,6 +395,7 @@ it("points at registration when no instance exists", async () => {
     ),
   );
   await openSettings();
+  await user.click(screen.getByRole("button", { name: "New profile" }));
   expect(
     await screen.findByRole("link", { name: "Register one first." }),
   ).toHaveAttribute("href", "/admin/download-managers");
@@ -368,9 +446,7 @@ it("edits a profile with its instance and options preselected", async () => {
   expect(
     await within(table).findByRole("row", { name: /^Movies HD .*Ultra-HD/ }),
   ).toBeVisible();
-  expect(
-    screen.getByRole("heading", { name: "Create a profile", level: 2 }),
-  ).toBeVisible();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
 });
 
 it("removes a profile after an in-row confirmation", async () => {
@@ -429,4 +505,45 @@ it("offers a retry when the profiles cannot be listed", async () => {
       name: "Request profiles, ordered by name",
     }),
   ).toBeVisible();
+});
+
+it("puts a missing TMDB token above everything and opens its form", async () => {
+  const user = userEvent.setup();
+  await openSettings();
+  await user.click(
+    await screen.findByRole("button", { name: "Add TMDB token" }),
+  );
+  expect(screen.getByLabelText("API Read Access Token")).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(
+    screen.getByRole("button", { name: "Add the TMDB token" }),
+  ).toHaveFocus();
+});
+
+it("says nothing about the token once it is stored", async () => {
+  setMockTmdbKeyConfigured(true);
+  await openSettings();
+  expect(await screen.findByText("Token stored")).toBeVisible();
+  expect(screen.queryByText(/Requests do not work yet/)).toBeNull();
+});
+
+it("offers the first profile from the empty list", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(
+      "*/api/v1/request-profiles",
+      jsonApi(() => HttpResponse.json({ items: [], next_cursor: "" })),
+    ),
+  );
+  signInMockSession();
+  renderApp("/admin/request-profiles");
+  await screen.findByText(/No request profile exists yet/);
+  const buttons = screen.getAllByRole("button", { name: "New profile" });
+  expect(buttons).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "New profile" }));
+  expect(
+    await screen.findByRole("heading", { name: "Create a profile" }),
+  ).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "New profile" })).toHaveFocus();
 });

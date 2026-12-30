@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { When } from "../../../components/when.js";
 import {
   formatCount,
   formatDuration,
@@ -138,9 +139,7 @@ function PersonRow({
       <td>{formatCount(person.plays)}</td>
       <td>{formatDuration(person.watch_seconds)}</td>
       <td>
-        <time dateTime={person.last_watched_at}>
-          {person.last_watched_at.slice(0, 16).replace("T", " ")}
-        </time>
+        <When at={person.last_watched_at} />
       </td>
       <td>
         {person.last_client === "" ? null : (

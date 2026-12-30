@@ -66,9 +66,7 @@ function PlaybackPage({
     <>
       <h1>Playback</h1>
       <p className="page-intro">
-        What is playing on your media servers right now, and what finished
-        recently. Bloom polls each server and adds up the time a session was
-        actually playing.
+        What is playing right now, and what finished recently.
       </p>
       <section aria-labelledby="now-playing-heading" className="card">
         <h2 id="now-playing-heading">Playing now</h2>
