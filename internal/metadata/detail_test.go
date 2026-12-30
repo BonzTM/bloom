@@ -19,9 +19,9 @@ type detailTestProvider struct {
 
 func detailTestDetails() core.MetadataDetails {
 	related := func(id string) core.MetadataDiscoverItem {
-		return core.MetadataDiscoverItem{MetadataTitle: core.MetadataTitle{
-			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: id, Title: "Film " + id,
-		}, RequestState: core.MetadataRequestNone}
+		return core.MetadataDiscoverItem{
+			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: id, Title: "Film " + id, RequestState: core.MetadataRequestNone,
+		}
 	}
 	return core.MetadataDetails{
 		Tagline: "Tagline", Cast: []core.MetadataCredit{{PersonID: 1, Name: "Actor"}},
@@ -32,9 +32,9 @@ func detailTestDetails() core.MetadataDetails {
 
 func (p *detailTestProvider) MovieDetail(_ context.Context, providerID string) (core.MetadataMovieDetail, error) {
 	p.detailCalls.Add(1)
-	return core.MetadataMovieDetail{MetadataTitle: core.MetadataTitle{
-		Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: providerID, Title: "Film",
-	}, Details: detailTestDetails()}, nil
+	return core.MetadataMovieDetail{
+		Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: providerID, Title: "Film", Details: detailTestDetails(),
+	}, nil
 }
 
 func (p *detailTestProvider) SeriesDetail(
@@ -44,12 +44,10 @@ func (p *detailTestProvider) SeriesDetail(
 	if !includeSpecials {
 		return core.MetadataSeriesDetail{}, errors.New("the service caches specials and filters them itself")
 	}
-	return core.MetadataSeriesDetail{MetadataSeries: core.MetadataSeries{
-		MetadataTitle: core.MetadataTitle{
-			Kind: core.MediaKindSeries, Provider: core.MetadataProviderTMDB, ProviderID: providerID, Title: "Show",
-		},
-		Seasons: []core.MetadataSeason{{Number: 0, Name: "Specials"}, {Number: 1, Name: "Season 1"}},
-	}, Details: detailTestDetails()}, nil
+	return core.MetadataSeriesDetail{
+		Kind: core.MediaKindSeries, Provider: core.MetadataProviderTMDB, ProviderID: providerID, Title: "Show",
+		Seasons: []core.MetadataSeason{{Number: 0, Name: "Specials"}, {Number: 1, Name: "Season 1"}}, Details: detailTestDetails(),
+	}, nil
 }
 
 func newDetailTestService(t *testing.T, provider core.MetadataProvider) (*Service, *serviceTestStates) {

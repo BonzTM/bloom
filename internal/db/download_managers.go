@@ -176,17 +176,17 @@ func sqliteDownloadManagerRecord(row sqlite.GetDownloadManagerRow) (core.Downloa
 	if err != nil {
 		return core.DownloadManagerRecord{}, err
 	}
-	return core.DownloadManagerRecord{DownloadManager: core.DownloadManager{
+	return core.DownloadManagerRecord{
 		ID: row.ID, Kind: core.DownloadManagerKind(row.Kind), Name: row.Name, BaseURL: row.BaseUrl,
-		AllowInsecure: row.AllowInsecure != 0, CreatedAt: created, UpdatedAt: updated,
-	}, CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID}, nil
+		AllowInsecure: row.AllowInsecure != 0, CreatedAt: created, UpdatedAt: updated, CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID,
+	}, nil
 }
 
 func postgresDownloadManagerRecord(row postgres.GetDownloadManagerRow) core.DownloadManagerRecord {
-	return core.DownloadManagerRecord{DownloadManager: core.DownloadManager{
+	return core.DownloadManagerRecord{
 		ID: row.ID, Kind: core.DownloadManagerKind(row.Kind), Name: row.Name, BaseURL: row.BaseUrl,
-		AllowInsecure: row.AllowInsecure, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
-	}, CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID}
+		AllowInsecure: row.AllowInsecure, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt), CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID,
+	}
 }
 
 func mapSQLiteDownloadManagers(rows []sqlite.ListDownloadManagersRow) ([]core.DownloadManager, error) {

@@ -423,7 +423,7 @@ func newOutboundClient(timeout time.Duration, retryGET bool, operation string, d
 		TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: timeout,
 		ExpectContinueTimeout: time.Second,
 	}
-	var roundTripper http.RoundTripper = otelhttp.NewTransport(transport)
+	roundTripper := otelhttp.NewTransport(transport)
 	roundTripper = observedTransport{base: roundTripper, operation: operation, metrics: deps.Metrics, clock: deps.Clock}
 	if retryGET {
 		roundTripper = retryTransport{

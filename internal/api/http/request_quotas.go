@@ -176,9 +176,10 @@ func (s *Server) decodeQuota(w http.ResponseWriter, r *http.Request) (core.Reque
 }
 
 func quotaDTO(id string, quota core.RequestQuota) requestQuotaResponse {
-	return requestQuotaResponse{ScopeID: id, requestQuotaBody: requestQuotaBody{
+	return requestQuotaResponse{
+		ScopeID:         id,
 		MovieLimit:      quota.MovieLimit,
 		MoviePeriodDays: int(quota.MoviePeriod / (24 * time.Hour)), SeasonLimit: quota.SeasonLimit,
 		SeasonPeriodDays: int(quota.SeasonPeriod / (24 * time.Hour)),
-	}}
+	}
 }

@@ -18,7 +18,7 @@ ADR under [decisions/](decisions/).
 - **Shape**: service (HTTP JSON API plus an embedded SPA, [ADR 0002](decisions/0002-embed-spa-in-binary.md))
 - **Entrypoint**: `cmd/bloom/main.go`
 - **Module**: `github.com/BonzTM/bloom`
-- **Go**: 1.26+ (`go 1.26.0` in `go.mod`; tool pins may raise it)
+- **Go**: 1.27+ (`go 1.27.0` in `go.mod`; tool pins may raise it)
 - **Runtime surface**: HTTP `:8080` serving `/api/v1/*`, `/livez`, `/readyz`, `/metrics`
 - **Store**: SQLite by default, PostgreSQL at full parity ([ADR 0004](decisions/0004-sqlite-default-postgres-parity.md))
 

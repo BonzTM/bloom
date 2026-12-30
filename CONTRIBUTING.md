@@ -16,7 +16,7 @@ make verify
 
 `make verify` is the single gate: it runs tidy, fmt-check, lint, `go vet`, tests,
 `-race`, `govulncheck`, and build. It must be green before you open a PR.
-Coverage is a separate `make cover`. Requires Go 1.26 or newer; tool dependencies
+Coverage is a separate `make cover`. Requires Go 1.27 or newer; tool dependencies
 (golangci-lint, govulncheck, sqlc, goose) are managed via `go get -tool` /
 `go tool` (no `tools.go`).
 

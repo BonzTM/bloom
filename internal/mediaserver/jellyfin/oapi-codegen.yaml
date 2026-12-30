@@ -4,6 +4,12 @@ generate:
   models: true
   client: true
 output-options:
+  # Leave unset optional fields out of request bodies. By default the
+  # generator writes an explicit null for every nullable field.
+  struct-tags:
+    tags:
+      - name: json
+        template: '{{.FieldName}}{{if or .OmitEmpty .IsOptional}},omitempty{{end}}{{if .OmitZero}},omitzero{{end}}'
   include-operation-ids:
     - GetSessions
     - GetItems

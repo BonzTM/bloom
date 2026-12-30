@@ -57,11 +57,11 @@ func (s *sqliteMediaServers) GetMediaServer(ctx context.Context, id string) (cor
 	if err != nil {
 		return core.MediaServerRecord{}, fmt.Errorf("parse media server updated_at: %w", err)
 	}
-	return core.MediaServerRecord{MediaServer: core.MediaServer{
+	return core.MediaServerRecord{
 		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name,
 		BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0,
-		CreatedAt: createdAt, UpdatedAt: updatedAt,
-	}, CredentialCiphertext: row.CredentialCiphertext}, nil
+		CreatedAt: createdAt, UpdatedAt: updatedAt, CredentialCiphertext: row.CredentialCiphertext,
+	}, nil
 }
 
 func (s *sqliteMediaServers) ListMediaServers(ctx context.Context, afterNameKey string, pageSize int) ([]core.MediaServer, error) {

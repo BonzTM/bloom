@@ -147,10 +147,10 @@ func testCatalogUpsertArchivePaging(t *testing.T, pool *sql.DB, driver config.Dr
 	}
 	now := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 	serverID := "81000000-0000-4000-8000-000000000001"
-	record := core.MediaServerRecord{MediaServer: core.MediaServer{
+	record := core.MediaServerRecord{
 		ID: serverID, Kind: core.MediaServerKindJellyfin, Name: "Catalog Suite", BaseURL: "https://catalog.invalid",
-		CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte("encrypted")}
+		CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("encrypted"),
+	}
 	if err := writer.CreateMediaServer(t.Context(), record); err != nil {
 		t.Fatalf("CreateMediaServer: %v", err)
 	}
@@ -502,10 +502,10 @@ func createCatalogServer(
 	if err != nil {
 		t.Fatalf("NewMediaServerStores: %v", err)
 	}
-	record := core.MediaServerRecord{MediaServer: core.MediaServer{
+	record := core.MediaServerRecord{
 		ID: serverID, Kind: core.MediaServerKindJellyfin, Name: name, BaseURL: "https://catalog-page.invalid",
-		CreatedAt: now, UpdatedAt: now,
-	}, CredentialCiphertext: []byte("encrypted")}
+		CreatedAt: now, UpdatedAt: now, CredentialCiphertext: []byte("encrypted"),
+	}
 	if err := writer.CreateMediaServer(t.Context(), record); err != nil {
 		t.Fatalf("CreateMediaServer: %v", err)
 	}
