@@ -32,6 +32,11 @@ WHERE (LOWER(name || ' ' || quality_profile) LIKE '%4k%' OR LOWER(name || ' ' ||
 
 ALTER TABLE library_syncs ADD COLUMN completed_walk_started_at TIMESTAMPTZ;
 UPDATE library_syncs SET completed_walk_started_at = started_at WHERE state = 'completed';
+-- The backfill below cannot tell a placeholder from a file, or know the range of a file that spans
+-- episodes: the older catalog kept neither. A walk queued now corrects both as soon as Bloom starts.
+UPDATE library_syncs SET
+    state = 'pending', cursor = '', seen_count = 0, upserted_count = 0, archived_count = 0,
+    last_error = '', lease_token = '', lease_expires_at = NULL, started_at = NULL, finished_at = NULL;
 
 CREATE TABLE library_episode_files (
     media_server_id TEXT NOT NULL REFERENCES media_servers(id) ON DELETE CASCADE,

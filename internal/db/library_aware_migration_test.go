@@ -24,6 +24,8 @@ func TestLibraryAwareMigrationBackfillsExistingRows(t *testing.T) {
 	execTestSQL(t, pool, `INSERT INTO media_servers
 		(id, kind, name, name_key, base_url, allow_insecure, credential_ciphertext, created_at, updated_at)
 		VALUES ($1, 'jellyfin', 'Backfill', 'backfill', 'https://b.test', 0, X'01', $2, $2)`, backfillServer, stamp)
+	execTestSQL(t, pool, `INSERT INTO library_syncs (media_server_id, state, seen_count, started_at, finished_at)
+		VALUES ($1, 'completed', 9, $2, $2)`, backfillServer, stamp)
 	for index, name := range []string{"Standard", "Movies 4K", "Ultra HD"} {
 		execTestSQL(t, pool, `INSERT INTO request_profiles
 			(id, name, accepts_movies, accepts_series, download_manager_kind, download_manager_instance,
@@ -42,6 +44,9 @@ func TestLibraryAwareMigrationBackfillsExistingRows(t *testing.T) {
 		"SELECT COUNT(*) FROM request_profiles WHERE separate_copy = 1":                       2,
 		"SELECT COUNT(*) FROM request_profiles WHERE separate_copy = 1 AND name = 'Standard'": 0,
 		"SELECT COUNT(*) FROM library_episode_files":                                          2,
+		// The backfill counts placeholders too, so a full walk must follow at once.
+		`SELECT COUNT(*) FROM library_syncs WHERE state = 'pending' AND cursor = '' AND seen_count = 0
+			AND finished_at IS NULL AND completed_walk_started_at = '` + stamp + `'`: 1,
 	} {
 		var got int
 		if err := pool.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
