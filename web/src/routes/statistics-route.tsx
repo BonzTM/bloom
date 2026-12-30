@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   useSession,
@@ -149,9 +148,7 @@ function StatisticsPage({
     <>
       <h1>Statistics</h1>
       <p className="page-intro">
-        What people watch, who watches most, and when. A play is one recorded
-        watch; watch time is the time a session was actually playing.{" "}
-        <Link to="/admin/playback">See what is playing now.</Link>
+        What people watch, who watches most, and when.
       </p>
       <StatsControls
         window={window}

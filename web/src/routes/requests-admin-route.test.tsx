@@ -223,7 +223,7 @@ it("works for an approver who cannot list profiles", async () => {
     "Unknown profile",
   );
   expect(
-    screen.queryByRole("link", { name: "Manage request settings." }),
+    screen.queryByRole("link", { name: "Request settings" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
@@ -231,7 +231,7 @@ it("works for an approver who cannot list profiles", async () => {
 it("links to request settings for an administrator", async () => {
   await openRequests();
   expect(
-    screen.getByRole("link", { name: "Manage request settings." }),
+    screen.getByRole("link", { name: "Request settings" }),
   ).toHaveAttribute("href", "/admin/request-profiles");
 });
 

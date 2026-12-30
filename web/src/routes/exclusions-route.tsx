@@ -77,8 +77,7 @@ function ExclusionsPage({
       <h1>Exclusions</h1>
       <p className="page-intro">
         {server === undefined ? "This server" : server.name}: the people and
-        libraries Bloom leaves out of collection, imports, statistics, and the
-        catalog.
+        libraries Bloom leaves out.
       </p>
       <section aria-labelledby="exclusions-heading" className="card">
         <h2 id="exclusions-heading">What is left out</h2>

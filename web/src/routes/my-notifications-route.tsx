@@ -42,10 +42,7 @@ function MyNotificationsPage({
   return (
     <>
       <h1>My notifications</h1>
-      <p className="page-intro">
-        Choose what Bloom tells you about. Messages arrive through the channels
-        your administrator set up; you cannot see or change those here.
-      </p>
+      <p className="page-intro">Choose what Bloom tells you about.</p>
       <section aria-labelledby="preferences-heading" className="card">
         <h2 id="preferences-heading">What to tell you about</h2>
         {preferences.status === "pending" ? (

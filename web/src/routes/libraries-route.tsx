@@ -52,9 +52,7 @@ function LibrariesPage({
     <>
       <h1>Libraries</h1>
       <p className="page-intro">
-        What each library holds and how much of it people watch. Bloom walks
-        every library on a schedule; a card shows counts once the first walk has
-        finished. Plays, watch time, and viewers cover the last{" "}
+        What each library holds, and what was watched there in the last{" "}
         {String(WINDOW_DAYS)} days.
       </p>
       {servers.status === "pending" ? (
