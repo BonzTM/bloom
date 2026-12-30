@@ -81,6 +81,7 @@ func TestRequestSliceOpenAPIDocumentsRequiredFailures(t *testing.T) {
 		"/api/v1/metadata/studios/{id}":                  {"get": {"401", "403", "404", "422", "502", "503"}},
 		"/api/v1/metadata/networks/{id}":                 {"get": {"401", "403", "404", "422", "502", "503"}},
 		"/api/v1/metadata/keywords/{id}":                 {"get": {"401", "403", "404", "422", "502", "503"}},
+		"/api/v1/metadata/people/{id}":                   {"get": {"401", "403", "404", "422", "502", "503"}},
 		"/api/v1/metadata/movies/{id}":                   {"get": {"401", "403", "404", "422", "502", "503"}},
 		"/api/v1/metadata/series/{id}":                   {"get": {"401", "403", "404", "422", "502", "503"}},
 		"/api/v1/metadata/providers/tmdb/key":            {"get": {"401", "403"}, "put": {"401", "403", "415", "422", "502", "503"}, "delete": {"401", "403", "404"}},

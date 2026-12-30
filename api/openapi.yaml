@@ -1752,6 +1752,24 @@ paths:
         "503": { $ref: "#/components/responses/MetadataNotConfigured" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/people/{id}:
+    get:
+      tags: [metadata]
+      operationId: getMetadataPerson
+      description: A person with their biography and filmography. Each title appears once with every role, newest first and undated titles last. Guest appearances on news and talk shows are left out, and at most the 200 most popular titles are returned.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, description: Canonical decimal TMDB person identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+      responses:
+        "200": { description: The person with the caller's request state on every title., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataPerson" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/metadata/genres:
     get:
       tags: [metadata]
@@ -3570,6 +3588,40 @@ components:
       properties:
         region: { type: string, pattern: "^[A-Z]{2}$" }
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/MetadataWatchProvider" } }
+    MetadataPerson:
+      type: object
+      required: [id, name, biography, known_for_department, birthplace, profile_path, imdb_id, known_for, credits]
+      additionalProperties: false
+      properties:
+        id: { type: integer, minimum: 1, maximum: 1000000000 }
+        name: { type: string, minLength: 1, x-max-bytes: 500 }
+        biography: { type: string, x-max-bytes: 20000, description: "Paragraphs separated by line breaks, or empty." }
+        known_for_department: { type: string, x-max-bytes: 100 }
+        birthplace: { type: string, x-max-bytes: 500 }
+        profile_path: { type: string, x-max-bytes: 500 }
+        imdb_id: { type: string, pattern: "^(nm[0-9]{1,12})?$" }
+        birthday: { type: string, format: date-time }
+        deathday: { type: string, format: date-time }
+        known_for: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/MetadataDiscoverTitle" } }
+        credits: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/MetadataPersonCredit" } }
+    MetadataPersonCredit:
+      type: object
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, characters, jobs, popularity]
+      additionalProperties: false
+      properties:
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider: { type: string, enum: [tmdb] }
+        provider_id: { type: string, pattern: "^[1-9][0-9]{0,19}$" }
+        title: { type: string, minLength: 1, x-max-bytes: 500 }
+        year: { type: integer, minimum: 0, maximum: 9999 }
+        overview: { type: string, x-max-bytes: 10000 }
+        poster_path: { type: string, x-max-bytes: 500 }
+        backdrop_path: { type: string, x-max-bytes: 500 }
+        request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        characters: { type: array, maxItems: 5, items: { type: string, minLength: 1, x-max-bytes: 500 } }
+        jobs: { type: array, maxItems: 5, items: { type: string, minLength: 1, x-max-bytes: 500 } }
+        release_date: { type: string, format: date-time }
+        popularity: { type: number, minimum: 0 }
     MetadataGenresResponse:
       type: object
       required: [items]

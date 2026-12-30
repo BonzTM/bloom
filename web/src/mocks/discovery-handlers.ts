@@ -19,6 +19,8 @@ export type DiscoveryMockDependencies = Readonly<{
 // A keyword no title carries, for the empty state.
 export const EMPTY_KEYWORD_ID = 404;
 
+export const MISSING_PERSON_ID = 404;
+
 const PAGE_SIZE = 20;
 const TOTAL_PAGES = 3;
 
@@ -63,6 +65,90 @@ function browseItems(
       request_state: requestState(kind, providerId),
     };
   });
+}
+
+const LONG_BIOGRAPHY = Array.from(
+  { length: 4 },
+  (_, index) =>
+    `Paragraph ${String(index + 1)}. An actor whose work spans quiet dramas and large adventures, known for careful preparation and for returning to the same directors over the years.`,
+).join("\n\n");
+
+// A credit as a poster row's title, without what only a credit carries.
+function plainTitle(credit: object): object {
+  const extras = ["characters", "jobs", "release_date", "popularity"];
+  return Object.fromEntries(
+    Object.entries(credit).filter(([name]) => !extras.includes(name)),
+  );
+}
+
+// Any person: the well-known one has a long biography and a filmography in
+// both roles; the others have neither photo, facts, nor titles.
+function mockPerson(
+  id: number,
+  requestState: DiscoveryMockDependencies["requestState"],
+) {
+  if (id !== 1) {
+    return {
+      id,
+      name: "Unpictured Actor",
+      biography: "",
+      known_for_department: "",
+      birthplace: "",
+      profile_path: "",
+      imdb_id: "",
+      known_for: [],
+      credits: [],
+    };
+  }
+  const credit = (
+    kind: "movie" | "series",
+    providerId: string,
+    title: string,
+    year: number,
+    popularity: number,
+    characters: readonly string[],
+    jobs: readonly string[] = [],
+  ) => ({
+    kind,
+    provider: "tmdb",
+    provider_id: providerId,
+    title,
+    year,
+    overview: "",
+    poster_path: `/person-${providerId}.jpg`,
+    backdrop_path: "",
+    request_state: requestState(kind, providerId),
+    characters,
+    jobs,
+    ...(year === 0 ? {} : { release_date: `${String(year)}-06-01T00:00:00Z` }),
+    popularity,
+  });
+  const credits = [
+    credit(
+      "movie",
+      "693134",
+      "Dune: Part Two",
+      2024,
+      80,
+      ["Paul"],
+      ["Producer"],
+    ),
+    credit("movie", "438631", "Dune", 2021, 95, ["Paul"]),
+    credit("series", "1396", "The Arrival", 2021, 20, ["Stranger"]),
+    credit("movie", "9901", "Untitled Project", 0, 1, []),
+  ];
+  return {
+    id,
+    name: "Timothée Chalamet",
+    biography: LONG_BIOGRAPHY,
+    known_for_department: "Acting",
+    birthplace: "New York City, New York, USA",
+    profile_path: "/chalamet.jpg",
+    imdb_id: "nm3154303",
+    birthday: "1995-12-27T00:00:00Z",
+    known_for: credits.slice(0, 2).map(plainTitle),
+    credits,
+  };
 }
 
 export function createDiscoveryHandlers({
@@ -119,6 +205,18 @@ export function createDiscoveryHandlers({
             items:
               region === "US" ? WATCH_PROVIDERS : WATCH_PROVIDERS.slice(0, 1),
           })
+        );
+      }),
+    ),
+    http.get(
+      "*/api/v1/metadata/people/:id",
+      jsonApi(({ params }) => {
+        const id = Number(params.id);
+        return (
+          denial() ??
+          (id === MISSING_PERSON_ID
+            ? envelope(404, "not_found", "unknown person")
+            : HttpResponse.json(mockPerson(id, requestState)))
         );
       }),
     ),

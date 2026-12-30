@@ -88,3 +88,13 @@ export function useFilterName(
     meta: { sessionScoped: true },
   });
 }
+
+export function usePerson(accountId: string, id: number) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: ["requests", "person", accountId, id],
+    queryFn: ({ signal }) => api.person(id, signal),
+    staleTime: 60_000,
+    meta: { sessionScoped: true },
+  });
+}

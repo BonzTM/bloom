@@ -7,7 +7,7 @@ import type {
 // the SPA's content security policy allows.
 const IMAGE_ORIGIN = "https://image.tmdb.org/t/p";
 
-export type ImageSize = "w92" | "w185";
+export type ImageSize = "w92" | "w185" | "h632";
 
 export function tmdbImageUrl(path: string, size: ImageSize): string {
   return `${IMAGE_ORIGIN}/${size}${path}`;

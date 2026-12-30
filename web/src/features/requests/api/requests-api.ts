@@ -50,6 +50,7 @@ import {
   type MetadataGenre,
   type TitleRatings,
 } from "./metadata-schemas.js";
+import { metadataPersonSchema, type MetadataPerson } from "./person-schemas.js";
 import {
   mediaKindSchema,
   mediaRequestSchema,
@@ -284,6 +285,14 @@ export class RequestsApi {
     return this.#client.requestJson(
       `${METADATA_PATH}/${collection}/${String(discoverFilterIdSchema.parse(id))}`,
       metadataNamedSchema,
+      { signal },
+    );
+  }
+
+  person(id: number, signal: AbortSignal): Promise<MetadataPerson> {
+    return this.#client.requestJson(
+      `${METADATA_PATH}/people/${String(discoverFilterIdSchema.parse(id))}`,
+      metadataPersonSchema,
       { signal },
     );
   }

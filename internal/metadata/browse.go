@@ -91,8 +91,9 @@ func discoverCacheID(input core.MetadataDiscover) string {
 	return id
 }
 
-func cloneFilterValues(value cacheValue) cacheValue {
+func cloneDiscoveryValues(value cacheValue) cacheValue {
 	value.regions.Items = slices.Clone(value.regions.Items)
 	value.watch.Items = slices.Clone(value.watch.Items)
+	value.person = clonePerson(value.person)
 	return value
 }

@@ -145,8 +145,9 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 ];
 
 // Home holds discovery, so its link stays current on the pages discovery
-// leads to: search results, a row's full list, and a title's page.
-const HOME_AREA_PREFIXES = ["/browse/", "/requests/"] as const;
+// leads to: search results, a row's full list, and the page of a title or a
+// person.
+const HOME_AREA_PREFIXES = ["/browse/", "/requests/", "/people/"] as const;
 
 export function isHomeArea(pathname: string): boolean {
   const path = normalizePath(pathname);

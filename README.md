@@ -671,6 +671,11 @@ countries and streaming services the filters accept; that data comes from
 JustWatch through TMDB and is credited where it shows. `BLOOM_METADATA_REGION`
 is the country used when a request names none.
 
+`GET /api/v1/metadata/people/{id}` returns a person's biography and
+filmography: each title once with every character and job, newest first. Guest
+appearances on news and talk shows are left out, and the 200 most popular
+titles are kept.
+
 The same accounts can read `GET /api/v1/library/recently-added`: the newest
 active movies and series in the synced library catalog across every media
 server, newest first by the media server's creation time, leaving out

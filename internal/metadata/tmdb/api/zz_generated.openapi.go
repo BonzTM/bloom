@@ -297,6 +297,13 @@ type MovieDetailsParams struct {
 	Language         *string `form:"language,omitempty" json:"language,omitempty"`
 }
 
+// PersonDetailsParams defines parameters for PersonDetails.
+type PersonDetailsParams struct {
+	// AppendToResponse comma separated list of endpoints within this namespace, 20 items max
+	AppendToResponse *string `form:"append_to_response,omitempty" json:"append_to_response,omitempty"`
+	Language         *string `form:"language,omitempty" json:"language,omitempty"`
+}
+
 // SearchMovieParams defines parameters for SearchMovie.
 type SearchMovieParams struct {
 	Query              string  `form:"query" json:"query"`
@@ -522,6 +529,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
 	NetworkDetails(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PersonDetails Details
+	//
+	// Query the top level details of a person.
+	//
+	// Corresponds with GET /3/person/{person_id} (the `PersonDetails` operationId).
+	PersonDetails(ctx context.Context, personId int32, params *PersonDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SearchMovie Movie
 	//
@@ -767,6 +781,23 @@ func (c *Client) MovieDetails(ctx context.Context, movieId int32, params *MovieD
 // Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
 func (c *Client) NetworkDetails(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewNetworkDetailsRequest(c.Server, networkId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PersonDetails Details
+//
+// Query the top level details of a person.
+//
+// Corresponds with GET /3/person/{person_id} (the `PersonDetails` operationId).
+func (c *Client) PersonDetails(ctx context.Context, personId int32, params *PersonDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPersonDetailsRequest(c.Server, personId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2349,6 +2380,79 @@ func NewNetworkDetailsRequest(server string, networkId int32) (*http.Request, er
 	return req, nil
 }
 
+// NewPersonDetailsRequest constructs an http.Request for the PersonDetails method
+func NewPersonDetailsRequest(server string, personId int32, params *PersonDetailsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "person_id", personId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/person/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.AppendToResponse != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "append_to_response", *params.AppendToResponse, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewSearchMovieRequest constructs an http.Request for the SearchMovie method
 func NewSearchMovieRequest(server string, params *SearchMovieParams) (*http.Request, error) {
 	var err error
@@ -3269,6 +3373,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
 	NetworkDetailsWithResponse(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*NetworkDetailsResponse, error)
+
+	// PersonDetailsWithResponse Details
+	//
+	// Query the top level details of a person.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/person/{person_id} (the `PersonDetails` operationId).
+	PersonDetailsWithResponse(ctx context.Context, personId int32, params *PersonDetailsParams, reqEditors ...RequestEditorFn) (*PersonDetailsResponse, error)
 
 	// SearchMovieWithResponse Movie
 	//
@@ -4601,6 +4714,131 @@ func (r NetworkDetailsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r NetworkDetailsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PersonDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// Adult Example: false
+		Adult       *bool     `json:"adult,omitempty"`
+		AlsoKnownAs *[]string `json:"also_known_as,omitempty"`
+
+		// Biography Example: Thomas Jeffrey Hanks (born July 9, 1956) is an American actor and filmmaker. Known for both his comedic and dramatic roles, Hanks is one of the most popular and recognizable film stars worldwide, and is widely regarded as an American cultural icon.
+		//
+		// Hanks made his breakthrough with leading roles in the comedies Splash (1984) and Big (1988). He won two consecutive Academy Awards for Best Actor for starring as a gay lawyer suffering from AIDS in Philadelphia (1993) and a young man with below-average IQ in Forrest Gump (1994). Hanks collaborated with film director Steven Spielberg on five films: Saving Private Ryan (1998), Catch Me If You Can (2002), The Terminal (2004), Bridge of Spies (2015), and The Post (2017), as well as the 2001 miniseries Band of Brothers, which launched him as a director, producer, and screenwriter.
+		//
+		// Hanks' other notable films include the romantic comedies Sleepless in Seattle (1993) and You've Got Mail (1998); the dramas Apollo 13 (1995), The Green Mile (1999), Cast Away (2000), Road to Perdition (2002), and Cloud Atlas (2012); and the biographical dramas Saving Mr. Banks (2013), Captain Phillips (2013), Sully (2016), and A Beautiful Day in the Neighborhood (2019). He has also appeared as the title character in the Robert Langdon film series, and has voiced Sheriff Woody in the Toy Story film series.
+		//
+		// Description above from the Wikipedia article Tom Hanks, licensed under CC-BY-SA, full list of contributors on Wikipedia.
+		Biography *string `json:"biography,omitempty"`
+
+		// Birthday Example: 1956-07-09
+		Birthday *string `json:"birthday,omitempty"`
+		Deathday any     `json:"deathday,omitempty"`
+
+		// Gender Example: 2
+		Gender   *int `json:"gender,omitempty"`
+		Homepage any  `json:"homepage,omitempty"`
+
+		// Id Example: 31
+		Id *int `json:"id,omitempty"`
+
+		// ImdbId Example: nm0000158
+		ImdbId *string `json:"imdb_id,omitempty"`
+
+		// KnownForDepartment Example: Acting
+		KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+		// Name Example: Tom Hanks
+		Name *string `json:"name,omitempty"`
+
+		// PlaceOfBirth Example: Concord, California, USA
+		PlaceOfBirth *string `json:"place_of_birth,omitempty"`
+
+		// Popularity Example: 82.989
+		Popularity *float32 `json:"popularity,omitempty"`
+
+		// ProfilePath Example: /xndWFsBlClOJFRdhSt4NBwiPq2o.jpg
+		ProfilePath *string `json:"profile_path,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PersonDetailsResponse) GetJSON200() *struct {
+	// Adult Example: false
+	Adult       *bool     `json:"adult,omitempty"`
+	AlsoKnownAs *[]string `json:"also_known_as,omitempty"`
+
+	// Biography Example: Thomas Jeffrey Hanks (born July 9, 1956) is an American actor and filmmaker. Known for both his comedic and dramatic roles, Hanks is one of the most popular and recognizable film stars worldwide, and is widely regarded as an American cultural icon.
+	//
+	// Hanks made his breakthrough with leading roles in the comedies Splash (1984) and Big (1988). He won two consecutive Academy Awards for Best Actor for starring as a gay lawyer suffering from AIDS in Philadelphia (1993) and a young man with below-average IQ in Forrest Gump (1994). Hanks collaborated with film director Steven Spielberg on five films: Saving Private Ryan (1998), Catch Me If You Can (2002), The Terminal (2004), Bridge of Spies (2015), and The Post (2017), as well as the 2001 miniseries Band of Brothers, which launched him as a director, producer, and screenwriter.
+	//
+	// Hanks' other notable films include the romantic comedies Sleepless in Seattle (1993) and You've Got Mail (1998); the dramas Apollo 13 (1995), The Green Mile (1999), Cast Away (2000), Road to Perdition (2002), and Cloud Atlas (2012); and the biographical dramas Saving Mr. Banks (2013), Captain Phillips (2013), Sully (2016), and A Beautiful Day in the Neighborhood (2019). He has also appeared as the title character in the Robert Langdon film series, and has voiced Sheriff Woody in the Toy Story film series.
+	//
+	// Description above from the Wikipedia article Tom Hanks, licensed under CC-BY-SA, full list of contributors on Wikipedia.
+	Biography *string `json:"biography,omitempty"`
+
+	// Birthday Example: 1956-07-09
+	Birthday *string `json:"birthday,omitempty"`
+	Deathday any     `json:"deathday,omitempty"`
+
+	// Gender Example: 2
+	Gender   *int `json:"gender,omitempty"`
+	Homepage any  `json:"homepage,omitempty"`
+
+	// Id Example: 31
+	Id *int `json:"id,omitempty"`
+
+	// ImdbId Example: nm0000158
+	ImdbId *string `json:"imdb_id,omitempty"`
+
+	// KnownForDepartment Example: Acting
+	KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+	// Name Example: Tom Hanks
+	Name *string `json:"name,omitempty"`
+
+	// PlaceOfBirth Example: Concord, California, USA
+	PlaceOfBirth *string `json:"place_of_birth,omitempty"`
+
+	// Popularity Example: 82.989
+	Popularity *float32 `json:"popularity,omitempty"`
+
+	// ProfilePath Example: /xndWFsBlClOJFRdhSt4NBwiPq2o.jpg
+	ProfilePath *string `json:"profile_path,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PersonDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PersonDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PersonDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PersonDetailsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6996,6 +7234,21 @@ func (c *ClientWithResponses) NetworkDetailsWithResponse(ctx context.Context, ne
 	return ParseNetworkDetailsResponse(rsp)
 }
 
+// PersonDetailsWithResponse Details
+//
+// Query the top level details of a person.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/person/{person_id} (the `PersonDetails` operationId).
+func (c *ClientWithResponses) PersonDetailsWithResponse(ctx context.Context, personId int32, params *PersonDetailsParams, reqEditors ...RequestEditorFn) (*PersonDetailsResponse, error) {
+	rsp, err := c.PersonDetails(ctx, personId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePersonDetailsResponse(rsp)
+}
+
 // SearchMovieWithResponse Movie
 //
 // Search for movies by their original, translated and alternative titles.
@@ -7822,6 +8075,74 @@ func ParseNetworkDetailsResponse(rsp *http.Response) (*NetworkDetailsResponse, e
 
 			// OriginCountry Example: US
 			OriginCountry *string `json:"origin_country,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePersonDetailsResponse parses an HTTP response from a PersonDetailsWithResponse call
+func ParsePersonDetailsResponse(rsp *http.Response) (*PersonDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PersonDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Adult Example: false
+			Adult       *bool     `json:"adult,omitempty"`
+			AlsoKnownAs *[]string `json:"also_known_as,omitempty"`
+
+			// Biography Example: Thomas Jeffrey Hanks (born July 9, 1956) is an American actor and filmmaker. Known for both his comedic and dramatic roles, Hanks is one of the most popular and recognizable film stars worldwide, and is widely regarded as an American cultural icon.
+			//
+			// Hanks made his breakthrough with leading roles in the comedies Splash (1984) and Big (1988). He won two consecutive Academy Awards for Best Actor for starring as a gay lawyer suffering from AIDS in Philadelphia (1993) and a young man with below-average IQ in Forrest Gump (1994). Hanks collaborated with film director Steven Spielberg on five films: Saving Private Ryan (1998), Catch Me If You Can (2002), The Terminal (2004), Bridge of Spies (2015), and The Post (2017), as well as the 2001 miniseries Band of Brothers, which launched him as a director, producer, and screenwriter.
+			//
+			// Hanks' other notable films include the romantic comedies Sleepless in Seattle (1993) and You've Got Mail (1998); the dramas Apollo 13 (1995), The Green Mile (1999), Cast Away (2000), Road to Perdition (2002), and Cloud Atlas (2012); and the biographical dramas Saving Mr. Banks (2013), Captain Phillips (2013), Sully (2016), and A Beautiful Day in the Neighborhood (2019). He has also appeared as the title character in the Robert Langdon film series, and has voiced Sheriff Woody in the Toy Story film series.
+			//
+			// Description above from the Wikipedia article Tom Hanks, licensed under CC-BY-SA, full list of contributors on Wikipedia.
+			Biography *string `json:"biography,omitempty"`
+
+			// Birthday Example: 1956-07-09
+			Birthday *string `json:"birthday,omitempty"`
+			Deathday any     `json:"deathday,omitempty"`
+
+			// Gender Example: 2
+			Gender   *int `json:"gender,omitempty"`
+			Homepage any  `json:"homepage,omitempty"`
+
+			// Id Example: 31
+			Id *int `json:"id,omitempty"`
+
+			// ImdbId Example: nm0000158
+			ImdbId *string `json:"imdb_id,omitempty"`
+
+			// KnownForDepartment Example: Acting
+			KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+			// Name Example: Tom Hanks
+			Name *string `json:"name,omitempty"`
+
+			// PlaceOfBirth Example: Concord, California, USA
+			PlaceOfBirth *string `json:"place_of_birth,omitempty"`
+
+			// Popularity Example: 82.989
+			Popularity *float32 `json:"popularity,omitempty"`
+
+			// ProfilePath Example: /xndWFsBlClOJFRdhSt4NBwiPq2o.jpg
+			ProfilePath *string `json:"profile_path,omitempty"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

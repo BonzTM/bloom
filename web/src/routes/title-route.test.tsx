@@ -240,8 +240,8 @@ it("shows the cast and related titles with their state", async () => {
   signInMockSession();
   renderApp("/requests/movies/438631");
   const cast = await screen.findByRole("list", { name: "Cast" });
-  const members = within(cast).getAllByRole("figure");
-  expect(members[0]).toHaveTextContent("Timothée ChalametPaul");
+  const members = within(cast).getAllByRole("link");
+  expect(members[0]).toHaveTextContent("Timothée Chalamet Paul");
   expect(members[1]?.querySelector(".cast-photo-placeholder")).not.toBeNull();
   const recommended = screen.getByRole("list", { name: "Recommendations" });
   // Related titles use the home page's poster card and its state marks.

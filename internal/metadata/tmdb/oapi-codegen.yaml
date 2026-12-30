@@ -32,3 +32,4 @@ output-options:
     - company-details
     - network-details
     - keyword-details
+    - person-details
