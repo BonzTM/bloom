@@ -128,7 +128,8 @@ func TestVoidedResetLinkIsNotRevivedByItsOwnFailure(t *testing.T) {
 		}()
 		// A new link handed out now would not stop the write in progress.
 		select {
-		case <-replaced:
+		case created := <-replaced:
+			replaced <- created
 			t.Error("a new link was created while an older one was setting a password")
 		case <-time.After(50 * time.Millisecond):
 		}
