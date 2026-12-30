@@ -112,6 +112,36 @@ contracts) gets an entry here.
 
 ### Added
 
+- Movies and Series pages in the sidebar browse everything TMDB lists, with
+  combined filters for genres, release years, original language, minimum
+  rating, runtime, streaming service by country, and studio or network, and a
+  choice of order. The filters live in the page address. The API gains
+  `GET /api/v1/metadata/discover/{movies,series}`, `/watch-regions`,
+  `/watch-providers`, and `/{studios,networks,keywords}/{id}` under
+  `/api/v1/metadata`.
+- People have pages: photo, biography, best known titles, and every title they
+  worked on, once each with all roles. The cast and crew on a title page link
+  there. The API gains `GET /api/v1/metadata/people/{id}`.
+- A movie's title page links to its collection, which lists every film in
+  release order and can request all missing films at once. Films go through
+  the ordinary request endpoint a few at a time, each reports its own outcome,
+  and a reached quota stops the rest. The API gains
+  `GET /api/v1/metadata/collections/{id}` and an optional `collection` in a
+  movie's details.
+- Search finds people as well as titles, answers as you type, goes past the
+  first page, and marks titles you requested. The top bar suggests titles and
+  people in a list the arrow keys move through. `GET /api/v1/metadata/search`
+  accepts `kind=person` and `cursor`, and its answer gains `people`,
+  `next_cursor`, and a `request_state` on every title.
+- A title page names the country its streaming services are for, credits
+  JustWatch for that data, and links genres, keywords, the original language,
+  studios, networks, and streaming services to the matching browse page.
+  Title details gain `genre_refs`, `keyword_refs`, and `watch_region`.
+- `BLOOM_METADATA_REGION` sets the country for streaming services,
+  certifications, and release dates. The default stays `US`.
+- Long title lists load the next page as their end comes near, never repeat a
+  title, and return to the same place after opening one. Metadata cursors now
+  reach page 500, the last page TMDB serves, instead of page 20.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

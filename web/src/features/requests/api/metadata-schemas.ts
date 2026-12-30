@@ -1,12 +1,11 @@
 import { z } from "zod/v4";
 import { mediaKindSchema, utf8Length } from "./requests-schemas.js";
 
-// Wire contract for `/api/v1/metadata/search`, `/api/v1/metadata/movies/{id}`,
+// Wire contract for `/api/v1/metadata/movies/{id}`,
 // `/api/v1/metadata/series/{id}`, and `POST /api/v1/requests`, mirroring
 // `MetadataTitle`, `MetadataSeries`, `MetadataSeason`, and
 // `CreateMediaRequest` in api/openapi.yaml.
 const MAX_QUERY_LENGTH = 200;
-const MAX_RESULTS = 100;
 const MAX_SEASONS = 100;
 const MAX_SEASON_NUMBER = 999;
 const MAX_TITLE_BYTES = 500;
@@ -193,6 +192,23 @@ export const metadataSeriesFactsSchema = z.object({
 
 export type MetadataSeriesFacts = z.output<typeof metadataSeriesFactsSchema>;
 
+export const metadataCollectionRefSchema = z.object({
+  id: discoverFilterIdSchema,
+  name: namedText,
+  poster_path: shortText,
+  backdrop_path: shortText,
+});
+
+export type MetadataCollectionRef = z.output<
+  typeof metadataCollectionRefSchema
+>;
+
+// A genre or keyword with the identifier the browse filters accept.
+const namedRefSchema = z.object({
+  id: discoverFilterIdSchema,
+  name: namedText,
+});
+
 export const metadataDetailsSchema = z.object({
   tagline: shortText,
   status: boundedBytes(100),
@@ -220,6 +236,13 @@ export const metadataDetailsSchema = z.object({
   recommendations: z.array(metadataDiscoverTitleSchema).max(MAX_DISCOVER_PAGE),
   similar: z.array(metadataDiscoverTitleSchema).max(MAX_DISCOVER_PAGE),
   series: metadataSeriesFactsSchema.optional(),
+  genre_refs: z.array(namedRefSchema).max(10).optional(),
+  keyword_refs: z.array(namedRefSchema).max(40).optional(),
+  watch_region: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  collection: metadataCollectionRefSchema.optional(),
 });
 
 export type MetadataDetails = z.output<typeof metadataDetailsSchema>;
@@ -252,10 +275,6 @@ export const metadataTitleDetailSchema = metadataTitleSchema.extend({
 });
 
 export type MetadataTitleDetail = z.output<typeof metadataTitleDetailSchema>;
-
-export const metadataSearchResponseSchema = z.object({
-  items: z.array(metadataTitleSchema).max(MAX_RESULTS),
-});
 
 export const metadataSeasonSchema = z.object({
   number: z.number().int().min(0).max(MAX_SEASON_NUMBER),

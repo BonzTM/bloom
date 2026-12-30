@@ -25,16 +25,13 @@ type metadataManagerStub struct {
 
 type metadataReaderStub struct {
 	discoverInput   core.MetadataDiscover
+	searchInput     core.MetadataSearch
 	accountID       string
 	discoverErr     error
 	movie           core.MetadataMovieDetail
 	series          core.MetadataSeriesDetail
 	detailErr       error
 	includeSpecials bool
-}
-
-func (*metadataReaderStub) Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error) {
-	return nil, nil
 }
 
 func (s *metadataReaderStub) MovieDetail(_ context.Context, accountID, _ string) (core.MetadataMovieDetail, error) {
@@ -233,7 +230,7 @@ func TestMetadataFilteredDiscoverRejectsNonCanonicalID(t *testing.T) {
 func TestMetadataDiscoverRejectsInvalidCursor(t *testing.T) {
 	server := &Server{logger: slog.New(slog.DiscardHandler), metadataDiscovery: &metadataReaderStub{}}
 	request := requestWithAccount(
-		t, http.MethodGet, "/api/v1/metadata/discover/movies/popular?cursor=MjE", "", core.PermissionRequestsCreate,
+		t, http.MethodGet, "/api/v1/metadata/discover/movies/popular?cursor=NTAx", "", core.PermissionRequestsCreate,
 	)
 	recorder := httptest.NewRecorder()
 	server.handleMetadataMoviesPopular(recorder, request)

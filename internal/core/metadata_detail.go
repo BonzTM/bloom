@@ -30,9 +30,6 @@ const (
 	MaxMetadataRelated = MetadataPageSize
 	// MaxMetadataShortTextBytes bounds names, roles, keywords, and image paths.
 	MaxMetadataShortTextBytes = 500
-	// MetadataDetailRegion is the country whose certification, release
-	// dates, and streaming providers a title page shows.
-	MetadataDetailRegion = "US"
 )
 
 // MetadataReleaseType is TMDB's release type, by name.
@@ -134,6 +131,13 @@ type MetadataDetails struct {
 	Recommendations  []MetadataDiscoverItem
 	Similar          []MetadataDiscoverItem
 	Series           MetadataSeriesFacts
+	// GenreRefs and KeywordRefs carry the identifiers a browse filter needs.
+	GenreRefs   []MetadataNamed
+	KeywordRefs []MetadataNamed
+	// WatchRegion is the country WatchProviders describes.
+	WatchRegion string
+	// Collection is the collection a movie belongs to, or nil.
+	Collection *MetadataCollectionRef
 }
 
 // MetadataMovieDetail is a movie with its rich detail.

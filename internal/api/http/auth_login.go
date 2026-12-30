@@ -365,6 +365,9 @@ func routeResource(r *http.Request) string {
 	case "/api/v1/roles/{id}/request-quota", "/api/v1/accounts/{id}/request-quota":
 		return auditResourceRequestQuotas
 	default:
+		if usesMetadataDiscovery(r.Pattern) {
+			return auditResourceMetadata
+		}
 		return auditResourceRouteUnmatched
 	}
 }

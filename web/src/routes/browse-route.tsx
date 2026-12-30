@@ -14,7 +14,7 @@ import {
 } from "../features/requests/api/metadata-schemas.js";
 import { brandName } from "../features/requests/components/brands.js";
 import { describeSearchError } from "../features/requests/components/request-errors.js";
-import { TitleGrid } from "../features/requests/components/title-grid.js";
+import { InfiniteTitles } from "../features/requests/components/infinite-titles.js";
 import {
   useDiscover,
   useGenres,
@@ -32,8 +32,8 @@ const LIST_HEADINGS: Readonly<Record<DiscoverList, string>> = {
   "series/upcoming": "Upcoming series",
 };
 
-// Every title of one home row, a grid at a time: "See all" on a row and
-// each genre, studio, and network tile lead here.
+// Every title of one home row: "See all" on a row leads here. The genre,
+// studio, and network lists keep their older addresses.
 export default function BrowseRoute(): ReactNode {
   const params = useParams();
   const source = readSource(params["*"] ?? "");
@@ -107,31 +107,10 @@ function BrowseResults({
       <AsyncStatus kind="alert">{describeSearchError(query.error)}</AsyncStatus>
     );
   }
-  const titles = query.data.pages.flatMap((page) => page.items);
-  if (titles.length === 0) {
+  if (query.data.pages.every((page) => page.items.length === 0)) {
     return <p>Nothing to show right now.</p>;
   }
-  return (
-    <>
-      <TitleGrid label={heading} titles={titles} />
-      {query.hasNextPage ? (
-        <p className="browse-more">
-          <button
-            type="button"
-            disabled={query.isFetchingNextPage}
-            onClick={() => {
-              void query.fetchNextPage();
-            }}
-          >
-            {query.isFetchingNextPage ? "Loading…" : "Load more"}
-          </button>
-        </p>
-      ) : null}
-      {query.isFetchNextPageError ? (
-        <p role="alert">More {heading.toLowerCase()} could not be loaded.</p>
-      ) : null}
-    </>
-  );
+  return <InfiniteTitles label={heading} query={query} />;
 }
 
 // A genre is named from TMDB's genre list, a studio or network from the

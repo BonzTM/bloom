@@ -28,6 +28,7 @@ import type {
   RequestProfilesPage,
 } from "../api/requests-schemas.js";
 import { useRequestsApi } from "../requests-context.js";
+import { invalidateRequestStates } from "./browse-queries.js";
 
 // Keys carry the account id: what one principal may see must never be served
 // from another's cache. The `sessionScoped` meta flag lets the session owner
@@ -52,8 +53,6 @@ export const requestsKeys = {
     ["requests", "manager-options", accountId, managerId] as const,
   progress: (accountId: string, requestId: string) =>
     ["requests", "progress", accountId, requestId] as const,
-  search: (accountId: string, query: string, kind: MediaKind | undefined) =>
-    ["requests", "search", accountId, query, kind ?? ""] as const,
   discover: (accountId: string, source: DiscoverSource) =>
     ["requests", "discover", accountId, source] as const,
   genres: (accountId: string, kind: MediaKind) =>
@@ -341,22 +340,6 @@ export function useRequestProgress(accountId: string, requestId: string) {
   });
 }
 
-// Titles matching a query. Nothing is sent for an empty query.
-export function useSearchTitles(
-  accountId: string,
-  query: string,
-  kind: MediaKind | undefined,
-) {
-  const api = useRequestsApi();
-  return useQuery({
-    queryKey: requestsKeys.search(accountId, query, kind),
-    queryFn: ({ signal }) => api.search(query, kind, signal),
-    enabled: query !== "",
-    staleTime: 60_000,
-    meta: { sessionScoped: true },
-  });
-}
-
 const firstDiscoverPage: string | undefined = undefined;
 
 // Pages of one discover row for the signed-in account. The request state on
@@ -445,16 +428,13 @@ export function useTitleRatings(
 }
 
 // Create a request. The input is not secret, so it may be a mutation
-// variable; a success makes every request list stale.
+// variable; a success makes every list that shows request states stale.
 export function useCreateRequest(accountId: string) {
   const api = useRequestsApi();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateMediaRequest) => api.create(input),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["requests", "list", accountId],
-      }),
+    onSuccess: () => invalidateRequestStates(queryClient, accountId),
   });
 }
 

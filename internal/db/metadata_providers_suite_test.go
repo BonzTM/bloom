@@ -94,7 +94,7 @@ func testStoredV3MetadataKey(
 		if keyErr != nil || configured {
 			t.Fatalf("HasKey = %t, %v; want false, nil", configured, keyErr)
 		}
-		_, searchErr := service.Search(t.Context(), core.MetadataSearch{Query: "movie"})
+		_, searchErr := service.Search(t.Context(), core.MetadataSearch{Query: "movie", Page: 1})
 		if !errors.Is(searchErr, core.ErrMetadataNotConfigured) {
 			t.Fatalf("Search error = %v, want %v", searchErr, core.ErrMetadataNotConfigured)
 		}
@@ -134,8 +134,8 @@ func (metadataEngineStates) MetadataRequestStates(
 	return map[core.MetadataTitleKey]core.RequestStatus{}, nil
 }
 
-func (metadataEngineProvider) Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error) {
-	return nil, nil
+func (metadataEngineProvider) Search(context.Context, core.MetadataSearch) (core.MetadataSearchPage, error) {
+	return core.MetadataSearchPage{}, nil
 }
 
 func (metadataEngineProvider) Movie(context.Context, string) (core.MetadataTitle, error) {

@@ -2769,7 +2769,7 @@ form[role="search"]:not(.global-search) {
   width: 60%;
 }
 
-.cast-card figcaption {
+.cast-card-text {
   display: grid;
   gap: var(--space-1);
 }
@@ -2945,4 +2945,509 @@ form[role="search"]:not(.global-search) {
 
 .preferences-form {
   max-width: 34rem;
+}
+
+/* ---------- discovery: browse, people, collections, search ---------- */
+
+.browse-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.browse-head > :is(h1, h2) {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.browse-sort {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.browse-sort label {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.browse-sort select {
+  margin: 0;
+  width: auto;
+}
+
+/* On a phone the select says what it orders by itself. */
+@media (max-width: 40rem) {
+  .browse-sort label {
+    block-size: 1px;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    overflow: hidden;
+    position: absolute;
+  }
+}
+
+.browse-empty {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  padding-block: var(--space-8);
+}
+
+.browse-empty p {
+  margin: 0;
+}
+
+.filter-chips {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.filter-chip {
+  background: var(--accent-soft);
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  font-size: 0.875rem;
+  gap: var(--space-1);
+  padding: 0.35rem 0.6rem 0.35rem 0.85rem;
+}
+
+.filter-chip .nav-icon {
+  height: 1rem;
+  opacity: 0.75;
+  width: 1rem;
+}
+
+.side-drawer {
+  background: var(--bg);
+  block-size: 100dvh;
+  border: 0;
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  inline-size: min(28rem, 100vw);
+  inset: 0 0 0 auto;
+  margin: 0;
+  max-block-size: none;
+  max-inline-size: none;
+  padding: 0;
+}
+
+.side-drawer::backdrop {
+  background: var(--scrim);
+}
+
+html:has(.side-drawer[open]) {
+  overflow: hidden;
+}
+
+.side-drawer-panel {
+  block-size: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-drawer-head {
+  align-items: center;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+.side-drawer-head h2 {
+  margin: 0;
+}
+
+.filter-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+  max-width: none;
+  min-block-size: 0;
+}
+
+.filter-form-fields {
+  display: grid;
+  flex: 1;
+  gap: var(--space-5);
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.filter-field {
+  border: 0;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.filter-field legend {
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.filter-pair {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: 1fr 1fr;
+}
+
+.filter-form-foot {
+  align-items: center;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+}
+
+.filter-form-foot .field-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.filter-form-foot .field-error:empty {
+  display: none;
+}
+
+.choice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.choice-chips label {
+  align-items: center;
+  background: var(--bg-control);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.875rem;
+  font-weight: 500;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+}
+
+/* The checkbox keeps its place under the chip, for the keyboard. */
+.choice-chips input {
+  appearance: none;
+  block-size: 1px;
+  border: 0;
+  inline-size: 1px;
+  margin: 0;
+  opacity: 0;
+  padding: 0;
+  position: absolute;
+}
+
+.choice-chips li {
+  position: relative;
+}
+
+.choice-chips label:has(input:checked) {
+  background: var(--button-primary);
+  border-color: var(--button-primary);
+  color: var(--accent-contrast);
+}
+
+.choice-chips label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.choice-chips img {
+  block-size: 1.375rem;
+  border-radius: var(--radius-sm);
+  inline-size: 1.375rem;
+}
+
+.filter-services {
+  max-block-size: 18rem;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+/* A cast card is a link like a poster: its ring answers the pointer. */
+a.cast-card {
+  align-content: start;
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color var(--motion) ease;
+}
+
+a.cast-card:hover {
+  border-color: var(--accent);
+}
+
+.person-page {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.person-page > .media-row {
+  margin-bottom: 0;
+}
+
+.person-head {
+  align-items: start;
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+  grid-template-columns: 12rem minmax(0, 1fr);
+}
+
+.person-head .cast-photo {
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-lg);
+  width: 100%;
+}
+
+@media (max-width: 40rem) {
+  .person-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .person-head .cast-photo {
+    width: 9rem;
+  }
+}
+
+.person-facts {
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+}
+
+.person-biography {
+  margin: 0 0 var(--space-2);
+  max-width: 75ch;
+  white-space: pre-line;
+}
+
+.person-biography.folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+
+.person-biography + .btn-ghost {
+  margin-left: -1rem;
+}
+
+.credit-roles {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  margin: var(--space-1) 0 0;
+}
+
+.collection-link {
+  background: var(--surface) center 30% / cover;
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  display: grid;
+  gap: var(--space-1);
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--space-4) var(--space-5);
+  position: relative;
+  text-decoration: none;
+  transition: border-color var(--motion) ease;
+}
+
+.collection-link.has-backdrop::before {
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  content: "";
+  inset: 0;
+  position: absolute;
+  z-index: -1;
+}
+
+.collection-link:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.collection-link-label {
+  font-size: 0.8125rem;
+}
+
+.collection-link-name {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.request-missing {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  max-width: none;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.request-missing p {
+  margin: 0;
+}
+
+.film-outcomes {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.film-outcomes li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  justify-content: space-between;
+}
+
+.film-failure {
+  color: var(--danger);
+  flex-basis: 100%;
+  font-size: 0.875rem;
+}
+
+.people-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+}
+
+/* The suggestions hang from the search box and cover the page. On a phone
+   they take the full width, since the box itself is narrow there. */
+.global-search {
+  position: relative;
+}
+
+.search-suggestions {
+  background: var(--bg-elevated);
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  inset-inline: 0;
+  list-style: none;
+  margin: 0;
+  max-block-size: min(32rem, calc(100dvh - 6rem));
+  overflow-y: auto;
+  padding: var(--space-2);
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  z-index: 30;
+}
+
+.search-suggestions[hidden] {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .global-search {
+    position: static;
+  }
+
+  .search-suggestions {
+    inset-inline: var(--space-3);
+  }
+}
+
+.search-suggestions > li {
+  align-items: center;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.search-suggestions > li:hover {
+  background: var(--bg-hover);
+}
+
+.search-suggestions > li[aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.search-suggestions .poster,
+.search-suggestions .cast-photo {
+  block-size: 3rem;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  flex: none;
+  font-size: 1rem;
+  inline-size: 2rem;
+  object-fit: cover;
+}
+
+.search-suggestions .nav-icon {
+  flex: none;
+  margin-inline: 0.375rem;
+}
+
+.search-suggestion-text {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.search-suggestion-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-suggestion-detail {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.title-keywords a,
+.title-genres a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.title-keywords > li:has(a:hover) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.title-genres a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.title-providers .field-hint {
+  margin-top: var(--space-2);
 }

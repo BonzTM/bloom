@@ -110,23 +110,23 @@ it("offers genre, studio, and network tiles that open their titles", async () =>
   const movieGenres = await screen.findByRole("list", { name: "Movie genres" });
   expect(
     await within(movieGenres).findByRole("link", { name: "Action" }),
-  ).toHaveAttribute("href", "/browse/movies/genres/28");
+  ).toHaveAttribute("href", "/movies?genres=28");
   const seriesGenres = await screen.findByRole("list", {
     name: "Series genres",
   });
   expect(
     await within(seriesGenres).findByRole("link", { name: "Kids" }),
-  ).toHaveAttribute("href", "/browse/series/genres/10762");
+  ).toHaveAttribute("href", "/series?genres=10762");
   const studios = screen.getByRole("list", { name: "Studios" });
   expect(within(studios).getByRole("link", { name: "Disney" })).toHaveAttribute(
     "href",
-    "/browse/movies/studios/2",
+    "/movies?studio=2",
   );
   expect(within(studios).getAllByRole("link")).toHaveLength(11);
   const networks = screen.getByRole("list", { name: "Networks" });
   expect(
     within(networks).getByRole("link", { name: "Netflix" }),
-  ).toHaveAttribute("href", "/browse/series/networks/213");
+  ).toHaveAttribute("href", "/series?network=213");
   expect(within(networks).getAllByRole("link")).toHaveLength(22);
 });
 

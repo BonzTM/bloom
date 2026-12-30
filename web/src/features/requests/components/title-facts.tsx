@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { browseTitlesPath } from "../api/browse-schemas.js";
 import type {
   MetadataCompany,
   MetadataDetails,
@@ -12,10 +14,13 @@ import {
   formatReleaseDay,
   imdbUrl,
   languageName,
+  regionName,
   releaseTypeLabel,
   tmdbImageUrl,
   tmdbUrl,
+  tmdbWatchUrl,
 } from "./detail-format.js";
+import { JustWatchCredit } from "./justwatch-credit.js";
 import { TitleScores } from "./title-scores.js";
 
 type TitleFactsProps = Readonly<{
@@ -43,7 +48,7 @@ export function TitleFacts({
         <Fact label="Original language">
           {details.original_language === ""
             ? ""
-            : languageName(details.original_language)}
+            : languageLink(title.kind, details.original_language)}
         </Fact>
         <Fact label="Production country">
           {details.production_countries.map((country) => (
@@ -53,9 +58,17 @@ export function TitleFacts({
             </span>
           ))}
         </Fact>
-        <Fact label="Studios">{lines(details.studios)}</Fact>
+        <Fact label="Studios">
+          {lines(
+            details.studios,
+            // Only movies can be narrowed to a studio.
+            title.kind === "movie"
+              ? (studio) => browseTitlesPath("movie", { studio })
+              : undefined,
+          )}
+        </Fact>
       </dl>
-      <WatchProviders providers={details.watch_providers} />
+      <WatchProviders title={title} details={details} />
       <ExternalLinks title={title} imdbId={details.imdb_id} />
     </aside>
   );
@@ -111,7 +124,11 @@ function SeriesFacts({
       <Fact label="Next episode">
         {next === undefined ? "" : nextEpisodeLabel(next)}
       </Fact>
-      <Fact label="Networks">{lines(facts.networks)}</Fact>
+      <Fact label="Networks">
+        {lines(facts.networks, (network) =>
+          browseTitlesPath("series", { network }),
+        )}
+      </Fact>
     </>
   );
 }
@@ -125,12 +142,30 @@ function nextEpisodeLabel(
   return next.name === "" ? `${code}${day}` : `${code} “${next.name}”${day}`;
 }
 
-function lines(companies: readonly MetadataCompany[]): ReactNode[] {
+function lines(
+  companies: readonly MetadataCompany[],
+  pathFor?: (id: number) => string,
+): ReactNode[] {
   return companies.map((company) => (
     <span key={company.id} className="title-fact-line">
-      {company.name}
+      {pathFor === undefined ? (
+        company.name
+      ) : (
+        <Link to={pathFor(company.id)}>{company.name}</Link>
+      )}
     </span>
   ));
+}
+
+// The browse filter takes two-letter codes, which almost every title has.
+function languageLink(kind: MetadataTitle["kind"], code: string): ReactNode {
+  return code.length === 2 ? (
+    <Link to={browseTitlesPath(kind, { language: code })}>
+      {languageName(code)}
+    </Link>
+  ) : (
+    languageName(code)
+  );
 }
 
 // One fact row, or nothing when there is nothing to say.
@@ -149,32 +184,61 @@ function Fact({
   );
 }
 
+// Where the title streams in the server's country. Each service leads to
+// everything else it streams there; TMDB's page also lists rent and purchase.
 function WatchProviders({
-  providers,
-}: Readonly<{ providers: MetadataDetails["watch_providers"] }>): ReactNode {
-  if (providers.length === 0) {
+  title,
+  details,
+}: Readonly<{
+  title: Pick<MetadataTitle, "kind" | "provider_id">;
+  details: MetadataDetails;
+}>): ReactNode {
+  const region = details.watch_region;
+  const providers = details.watch_providers;
+  if (region === undefined) {
     return null;
   }
   return (
     <div className="title-providers">
-      <h2>Streaming on</h2>
-      <ul>
-        {providers.map((provider) => (
-          <li key={provider.id}>
-            {provider.logo_path === "" ? (
-              <span className="badge badge-neutral">{provider.name}</span>
-            ) : (
-              <img
-                src={tmdbImageUrl(provider.logo_path, "w92")}
-                alt={provider.name}
+      <h2>Streaming in {regionName(region)}</h2>
+      {providers.length === 0 ? (
+        <p className="field-hint">No streaming service has it right now.</p>
+      ) : (
+        <ul aria-label="Streaming services">
+          {providers.map((provider) => (
+            <li key={provider.id}>
+              <Link
+                to={browseTitlesPath(title.kind, {
+                  providers: [provider.id],
+                  region,
+                })}
                 title={provider.name}
-                loading="lazy"
-                decoding="async"
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+              >
+                {provider.logo_path === "" ? (
+                  <span className="badge badge-neutral">{provider.name}</span>
+                ) : (
+                  <img
+                    src={tmdbImageUrl(provider.logo_path, "w92")}
+                    alt={provider.name}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                )}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="field-hint">
+        <a
+          href={tmdbWatchUrl(title, region)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          All watch options
+        </a>
+      </p>
+      <JustWatchCredit />
     </div>
   );
 }

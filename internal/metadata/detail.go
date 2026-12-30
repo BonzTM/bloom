@@ -103,17 +103,23 @@ func (s *Service) relatedStates(
 	for _, item := range items {
 		titles = append(titles, item.MetadataTitle)
 	}
-	states, err := s.states.MetadataRequestStates(ctx, accountID, titles)
-	if err != nil {
-		return nil, fmt.Errorf("load related request states: %w", err)
+	marked := make([]core.MetadataDiscoverItem, 0, len(titles))
+	// The state lookup accepts one page of titles, so a longer list asks in turns.
+	for batch := range slices.Chunk(titles, core.MetadataPageSize) {
+		states, err := s.states.MetadataRequestStates(ctx, accountID, batch)
+		if err != nil {
+			return nil, fmt.Errorf("load related request states: %w", err)
+		}
+		marked = append(marked, discoverPageWithStates(core.MetadataPage{Items: batch}, states).Items...)
 	}
-	page := discoverPageWithStates(core.MetadataPage{Items: titles}, states)
-	return page.Items, nil
+	return marked, nil
 }
 
 func cloneDetails(details core.MetadataDetails) core.MetadataDetails {
 	details.Genres = slices.Clone(details.Genres)
 	details.Keywords = slices.Clone(details.Keywords)
+	details.GenreRefs = slices.Clone(details.GenreRefs)
+	details.KeywordRefs = slices.Clone(details.KeywordRefs)
 	details.Countries = slices.Clone(details.Countries)
 	details.Studios = slices.Clone(details.Studios)
 	details.ReleaseDates = slices.Clone(details.ReleaseDates)

@@ -74,6 +74,8 @@ it("shows the dashboard to a signed-in administrator", async () => {
   );
   expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
     "Home",
+    "Movies",
+    "Series",
     "Requests",
     "Playback",
     "Statistics",

@@ -2,11 +2,11 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { MediaRow } from "../../../components/media-row.js";
+import { browseTitlesPath } from "../api/browse-schemas.js";
 import type { MetadataGenre } from "../api/metadata-schemas.js";
 import type { MediaKind } from "../api/requests-schemas.js";
 import type { useGenres } from "../hooks/requests-queries.js";
-import { browsePath } from "./browse-path.js";
-import { BRAND_LISTS, type Brand } from "./brands.js";
+import { brandPath, type Brand, type BrandList } from "./brands.js";
 import { describeSearchError } from "./request-errors.js";
 
 // Genre tiles take one of a few fixed tones in turn, so neighbouring tiles
@@ -14,14 +14,7 @@ import { describeSearchError } from "./request-errors.js";
 // keeps its colour from visit to visit.
 const GENRE_TONES = 8;
 
-const GENRE_LISTS: Readonly<
-  Record<MediaKind, "movies/genres" | "series/genres">
-> = {
-  movie: "movies/genres",
-  series: "series/genres",
-};
-
-// A row of genre tiles, each opening that genre's popular titles.
+// A row of genre tiles, each opening the browse page narrowed to that genre.
 export function GenreRow({
   title,
   kind,
@@ -75,7 +68,7 @@ function GenreTile({
 }>): ReactNode {
   return (
     <Link
-      to={browsePath({ list: GENRE_LISTS[kind], id: genre.id })}
+      to={browseTitlesPath(kind, { genres: [genre.id] })}
       className={`media-tile genre-tile genre-tile-tone-${String(tone)}`}
     >
       <span className="media-tile-name">{genre.name}</span>
@@ -91,7 +84,7 @@ export function BrandRow({
 }: Readonly<{
   title: string;
   brands: readonly Brand[];
-  list: keyof typeof BRAND_LISTS;
+  list: BrandList;
 }>): ReactNode {
   return (
     <MediaRow title={title} shape="tile">
@@ -109,11 +102,11 @@ export function BrandRow({
 function BrandTile({
   brand,
   list,
-}: Readonly<{ brand: Brand; list: keyof typeof BRAND_LISTS }>): ReactNode {
+}: Readonly<{ brand: Brand; list: BrandList }>): ReactNode {
   const [failed, setFailed] = useState(false);
   return (
     <Link
-      to={browsePath({ list: BRAND_LISTS[list], id: brand.id })}
+      to={brandPath(list, brand.id)}
       className="media-tile brand-tile"
       aria-label={brand.name}
     >

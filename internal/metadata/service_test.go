@@ -84,9 +84,9 @@ type serviceTestProvider struct {
 	release         <-chan struct{}
 }
 
-func (p *serviceTestProvider) Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error) {
+func (p *serviceTestProvider) Search(context.Context, core.MetadataSearch) (core.MetadataSearchPage, error) {
 	blockServiceTestProvider(p.searchEntered, p.searchRelease)
-	return []core.MetadataTitle{}, p.searchErr
+	return core.MetadataSearchPage{}, p.searchErr
 }
 
 func TestProviderFailureWarningsAreLimitedPerReasonUnderConcurrency(t *testing.T) {
@@ -132,7 +132,7 @@ func runConcurrentSearchFailures(
 	for range workers {
 		go func() {
 			defer group.Done()
-			_, err := service.Search(ctx, core.MetadataSearch{Query: "movie"})
+			_, err := service.Search(ctx, core.MetadataSearch{Query: "movie", Page: 1})
 			errorsByWorker <- err
 		}()
 	}
@@ -259,7 +259,7 @@ func TestStoredInvalidCredentialIsNotConfiguredAndWarnsOnce(t *testing.T) {
 		if err != nil || configured {
 			t.Fatalf("HasKey = %t, %v; want false, nil", configured, err)
 		}
-		_, err = service.Search(t.Context(), core.MetadataSearch{Query: "movie"})
+		_, err = service.Search(t.Context(), core.MetadataSearch{Query: "movie", Page: 1})
 		if !errors.Is(err, core.ErrMetadataNotConfigured) {
 			t.Fatalf("Search error = %v, want %v", err, core.ErrMetadataNotConfigured)
 		}

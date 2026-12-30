@@ -116,6 +116,10 @@ func assertMovieLists(t *testing.T, details core.MetadataDetails) {
 	if fmt.Sprint(details.Genres) != "[Action Thriller]" || fmt.Sprint(details.Keywords) != "[dystopia pandemic]" {
 		t.Fatalf("genres = %v, keywords = %v", details.Genres, details.Keywords)
 	}
+	if fmt.Sprint(details.GenreRefs) != "[{28 Action} {53 Thriller}]" ||
+		fmt.Sprint(details.KeywordRefs) != "[{1 dystopia} {2 pandemic}]" || details.WatchRegion != "US" {
+		t.Fatalf("refs = %v %v, region = %q", details.GenreRefs, details.KeywordRefs, details.WatchRegion)
+	}
 	if len(details.Countries) != 1 || details.Countries[0].Code != "US" || len(details.Studios) != 1 ||
 		details.Studios[0].LogoPath != "/fox.png" {
 		t.Fatalf("countries = %+v, studios = %+v", details.Countries, details.Studios)
@@ -175,7 +179,7 @@ func TestClientSeriesDetailMapsSeriesFacts(t *testing.T) {
 func TestDecodeDetailsKeepsFieldsAroundATypeMismatch(t *testing.T) {
 	t.Parallel()
 	body := []byte(`{"id":1,"title":"T","tagline":"Kept","runtime":"long","genres":[{"id":1,"name":"Drama"}]}`)
-	details, skipped := decodeDetails(body, core.MediaKindMovie)
+	details, skipped := decodeDetails(body, core.MediaKindMovie, "US")
 	if details.Tagline != "Kept" || details.RuntimeMinutes != 0 || len(details.Genres) != 1 || skipped != 1 {
 		t.Fatalf("decodeDetails = %+v, %d", details, skipped)
 	}
@@ -193,7 +197,7 @@ func TestDecodeDetailsBoundsEveryList(t *testing.T) {
 	}
 	body := []byte(`{"id":1,"title":"T","credits":{"cast":[` + strings.Join(cast, ",") +
 		`],"crew":[` + strings.Join(crew, ",") + `]}}`)
-	details, _ := decodeDetails(body, core.MediaKindMovie)
+	details, _ := decodeDetails(body, core.MediaKindMovie, "US")
 	if len(details.Cast) != core.MaxMetadataCast || len(details.Crew) != core.MaxMetadataKeyCrew {
 		t.Fatalf("cast = %d, crew = %d", len(details.Cast), len(details.Crew))
 	}

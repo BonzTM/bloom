@@ -21,6 +21,12 @@ type cacheValue struct {
 	genres       []core.MetadataGenre
 	movie        core.MetadataMovieDetail
 	seriesDetail core.MetadataSeriesDetail
+	regions      core.MetadataWatchRegions
+	watch        core.MetadataWatchOptions
+	named        core.MetadataNamed
+	person       core.MetadataPerson
+	collection   core.MetadataCollection
+	search       core.MetadataSearchPage
 }
 
 type cacheEntry struct {
@@ -130,5 +136,5 @@ func cloneCacheValue(value cacheValue) cacheValue {
 	value.movie.Details = cloneDetails(value.movie.Details)
 	value.seriesDetail.Seasons = append([]core.MetadataSeason(nil), value.seriesDetail.Seasons...)
 	value.seriesDetail.Details = cloneDetails(value.seriesDetail.Details)
-	return value
+	return cloneDiscoveryValues(value)
 }

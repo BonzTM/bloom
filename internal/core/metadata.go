@@ -31,8 +31,8 @@ const (
 	MaxMetadataBackdropPathBytes = 500
 	// MaxMetadataGenreNameBytes bounds a provider genre name.
 	MaxMetadataGenreNameBytes = 100
-	// MaxMetadataPage is the deepest TMDB page Bloom exposes.
-	MaxMetadataPage = 20
+	// MaxMetadataPage is the deepest page TMDB serves.
+	MaxMetadataPage = 500
 	// MetadataPageSize is TMDB's fixed discovery page size.
 	MetadataPageSize = 20
 	// MaxMetadataFilterID bounds a TMDB genre, company, or network identifier.
@@ -95,7 +95,7 @@ const (
 // Valid reports whether the discovery list is supported.
 func (l MetadataDiscoverList) Valid() bool {
 	return l == MetadataTrending || l == MetadataMoviesPopular || l == MetadataSeriesPopular ||
-		l == MetadataMoviesUpcoming || l == MetadataSeriesUpcoming || l.Filtered()
+		l == MetadataMoviesUpcoming || l == MetadataSeriesUpcoming || l.Filtered() || l.Browsed()
 }
 
 // Filtered reports whether the list narrows TMDB discovery by one genre, company, or network.
@@ -104,10 +104,13 @@ func (l MetadataDiscoverList) Filtered() bool {
 		l == MetadataSeriesNetwork
 }
 
-// MetadataSearch is a validated provider search request.
+// MetadataSearch is a validated provider search request. A nil Kind searches
+// movies, series, and people together; PeopleOnly excludes titles.
 type MetadataSearch struct {
-	Query string
-	Kind  *MediaKind
+	Query      string
+	Kind       *MediaKind
+	PeopleOnly bool
+	Page       int
 }
 
 // MetadataTitle is a normalized movie or series result.
@@ -124,10 +127,12 @@ type MetadataTitle struct {
 
 // MetadataDiscover is a validated provider discovery request. FilterID is
 // the genre, company, or network of a filtered list and zero otherwise.
+// Filter narrows a browsed list and is nil otherwise.
 type MetadataDiscover struct {
 	List     MetadataDiscoverList
 	Page     int
 	FilterID int
+	Filter   *MetadataFilter
 }
 
 // MetadataPage is one bounded provider discovery page.
@@ -206,7 +211,7 @@ type MetadataSeries struct {
 
 // MetadataProvider searches and retrieves normalized provider metadata.
 type MetadataProvider interface {
-	Search(ctx context.Context, input MetadataSearch) ([]MetadataTitle, error)
+	Search(ctx context.Context, input MetadataSearch) (MetadataSearchPage, error)
 	Movie(ctx context.Context, providerID string) (MetadataTitle, error)
 	Series(ctx context.Context, providerID string, includeSpecials bool) (MetadataSeries, error)
 }
@@ -247,8 +252,11 @@ func ValidateMetadataSearch(input MetadataSearch) error {
 	if input.Query == "" || len(input.Query) > MaxMetadataQueryBytes || !validText(input.Query) || input.Query != strings.TrimSpace(input.Query) {
 		return fmt.Errorf("metadata search query: %w", ErrInvalidArgument)
 	}
-	if input.Kind != nil && !input.Kind.Valid() {
+	if input.Kind != nil && (!input.Kind.Valid() || input.PeopleOnly) {
 		return fmt.Errorf("metadata search kind: %w", ErrInvalidArgument)
+	}
+	if input.Page < 1 || input.Page > MaxMetadataPage {
+		return fmt.Errorf("metadata search page: %w", ErrInvalidArgument)
 	}
 	return nil
 }
@@ -261,7 +269,17 @@ func ValidateMetadataDiscover(input MetadataDiscover) error {
 	if input.List.Filtered() != (input.FilterID > 0) || input.FilterID < 0 || input.FilterID > MaxMetadataFilterID {
 		return ErrInvalidArgument
 	}
-	return nil
+	if input.List.Browsed() != (input.Filter != nil) {
+		return ErrInvalidArgument
+	}
+	switch input.List {
+	case MetadataMoviesBrowse:
+		return ValidateMetadataFilter(*input.Filter, MediaKindMovie)
+	case MetadataSeriesBrowse:
+		return ValidateMetadataFilter(*input.Filter, MediaKindSeries)
+	default:
+		return nil
+	}
 }
 
 // ValidateProviderID validates a positive decimal TMDB identifier.

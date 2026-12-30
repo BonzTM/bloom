@@ -15,6 +15,7 @@ import type {
   MediaKind,
   MediaRequest,
 } from "../features/requests/api/requests-schemas.js";
+import { CollectionLink } from "../features/requests/components/collection-link.js";
 import { RelatedRow } from "../features/requests/components/related-row.js";
 import { describeSearchError } from "../features/requests/components/request-errors.js";
 import { RequestForm } from "../features/requests/components/request-form.js";
@@ -200,7 +201,8 @@ function TitleSummary({ title, details }: TitleSummaryProps): ReactNode {
         <Overview title={title} />
       </section>
       <CrewGrid crew={[...creators, ...details.crew]} title={title} />
-      <KeywordChips keywords={details.keywords} />
+      <KeywordChips kind={title.kind} details={details} />
+      <CollectionLink collection={details.collection} />
     </div>
   );
 }

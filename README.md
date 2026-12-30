@@ -644,7 +644,7 @@ trending movies and series from TMDB `/trending/all/week`, popular movies from
 `/movie/popular`, popular series from `/tv/popular`, upcoming movies from
 `/movie/upcoming`, and upcoming series from `/tv/on_the_air`. TMDB does not
 publish a direct upcoming-series list, so its on-the-air list is the closest
-equivalent. Bloom exposes at most 20 TMDB pages with 20 titles per page and
+equivalent. Bloom exposes TMDB's 500 pages with 20 titles per page and
 adds the signed-in account's latest request state to every title. Movie and
 series genre lists are available from `GET /api/v1/metadata/genres?kind=...`
 and are cached for one day; discover pages use the existing metadata cache
@@ -656,6 +656,29 @@ one identifier, sorted by popularity without adult titles:
 and `/api/v1/metadata/discover/series/networks/{id}`. The identifier is a
 canonical decimal from 1 through 1000000000, and each filter has its own cache
 entry.
+
+`GET /api/v1/metadata/discover/movies` and `/discover/series` combine filters:
+`genres` (a title matches every one), `year_from`, `year_to`, `language`,
+`rating`, `runtime_min`, `runtime_max`, `providers` with `region` (a title
+streams on at least one), `studio` for movies, `network` for series, and
+`keyword`. `sort` is `popularity`, `rating`, `release_date`, or `title`. A
+rating order asks TMDB for at least 300 votes on a movie and 150 on a series,
+and a minimum rating for at least 20, so a title few people rated does not
+lead. `release_date` ends today unless `year_to` is set. Invalid parameters
+return `validation_failed` with one entry per field.
+`GET /api/v1/metadata/watch-regions` and `/watch-providers?kind=...` list the
+countries and streaming services the filters accept; that data comes from
+JustWatch through TMDB and is credited where it shows. `BLOOM_METADATA_REGION`
+is the country used when a request names none.
+
+`GET /api/v1/metadata/people/{id}` returns a person's biography and
+filmography: each title once with every character and job, newest first. Guest
+appearances on news and talk shows are left out, and the 200 most popular
+titles are kept. `GET /api/v1/metadata/collections/{id}` returns a movie
+collection with its films in release order. `GET /api/v1/metadata/search`
+matches movies, series, and people together, or one of them with `kind`
+(`movie`, `series`, or `person`), and pages with `cursor`.
+
 The same accounts can read `GET /api/v1/library/recently-added`: the newest
 active movies and series in the synced library catalog across every media
 server, newest first by the media server's creation time, leaving out
@@ -878,6 +901,7 @@ this table.
 | `BLOOM_IMPORT_WORKER_INTERVAL`        | duration                             | no                                           | `10s`                                                                                                | no      | Interval between history-import job scans. Valid range: `1s`-`1h`.                                                                                                                                                                                                                                                                                                                                                        |
 | `BLOOM_LIBRARY_SYNC_INTERVAL`         | duration                             | no                                           | `1h`                                                                                                 | no      | Interval between bounded full library-catalog walks. Valid range: `5m`-`24h`.                                                                                                                                                                                                                                                                                                                                             |
 | `BLOOM_STATS_CACHE_TTL`               | duration                             | no                                           | `30s`                                                                                                | no      | TTL for the bounded in-process statistics result cache. Must be at least `0`; `0` disables caching.                                                                                                                                                                                                                                                                                                                       |
+| `BLOOM_METADATA_REGION`               | two-letter country code              | no                                           | `US`                                                                                                 | no      | Country whose streaming services, certifications, and release dates titles show, as an uppercase ISO 3166-1 alpha-2 code. Browse filters start here.                                                                                                                                                                                                                                                                      |
 | `BLOOM_REQUEST_AVAILABILITY_SOURCE`   | `media_server` \| `download_manager` | no                                           | `media_server`                                                                                       | no      | Authority used to mark processing requests available. Queue progress is never the authority.                                                                                                                                                                                                                                                                                                                              |
 | `BLOOM_REQUEST_AVAILABILITY_INTERVAL` | duration                             | no                                           | `5m`                                                                                                 | no      | Poll interval while processing requests exist. Valid range: `1m`-`24h`.                                                                                                                                                                                                                                                                                                                                                   |
 | `BLOOM_NOTIFY_RETENTION`              | duration                             | no                                           | `720h`                                                                                               | no      | Retention for sent and terminally failed notification delivery rows. Must be positive.                                                                                                                                                                                                                                                                                                                                    |

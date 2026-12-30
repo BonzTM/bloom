@@ -121,14 +121,17 @@ type catalogReader interface {
 }
 
 type metadataReader interface {
-	Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error)
 	MovieDetail(ctx context.Context, accountID, providerID string) (core.MetadataMovieDetail, error)
 	SeriesDetail(ctx context.Context, accountID, providerID string, includeSpecials bool) (core.MetadataSeriesDetail, error)
 }
 
 type metadataDiscoveryReader interface {
 	Discover(context.Context, string, core.MetadataDiscover) (core.MetadataDiscoverPage, error)
+	SearchTitles(context.Context, string, core.MetadataSearch) (core.MetadataSearchResults, error)
 	Genres(context.Context, core.MediaKind) ([]core.MetadataGenre, error)
+	core.MetadataFilterProvider
+	Person(ctx context.Context, accountID string, id int) (core.MetadataPerson, error)
+	Collection(ctx context.Context, accountID string, id int) (core.MetadataCollection, error)
 }
 
 type metadataManager interface {

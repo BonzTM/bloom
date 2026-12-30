@@ -401,8 +401,8 @@ type staticRequestMetadata struct {
 	err   error
 }
 
-func (m *staticRequestMetadata) Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error) {
-	return nil, m.err
+func (m *staticRequestMetadata) Search(context.Context, core.MetadataSearch) (core.MetadataSearchPage, error) {
+	return core.MetadataSearchPage{}, m.err
 }
 
 func (m *staticRequestMetadata) Movie(context.Context, string) (core.MetadataTitle, error) {
