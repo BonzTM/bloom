@@ -39,6 +39,7 @@ type capabilitiesResponse struct {
 	QuickConnectApproval   bool `json:"quick_connect_approval"`
 	ProviderIDLookup       bool `json:"provider_id_lookup"`
 	ControlSessions        bool `json:"control_sessions"`
+	ManageUsers            bool `json:"manage_users"`
 }
 
 type mediaServerResponse struct {
@@ -313,6 +314,7 @@ func capabilitiesDTO(value core.Capabilities) capabilitiesResponse {
 		CreateUserWithPassword: value.CreateUserWithPassword, SetPassword: value.SetPassword,
 		QuickConnectApproval: value.QuickConnectApproval, ProviderIDLookup: value.ProviderIDLookup,
 		ControlSessions: value.ControlSessions,
+		ManageUsers:     value.ManageUsers,
 	}
 }
 

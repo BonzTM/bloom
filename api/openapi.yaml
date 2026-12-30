@@ -44,6 +44,8 @@ tags:
     description: Administrative notification channels and durable at-least-once delivery history. Secrets are write-only. Webhook receivers should deduplicate using the delivery UUID sent as signed payload field delivery_id and headers X-Bloom-Delivery-ID and Idempotency-Key.
   - name: invites
     description: Administrative invite management and public redemption.
+  - name: people
+    description: Users of every registered media server, their access, and its end.
   - name: playback
     description: Administrator playback activity and history.
   - name: activity
@@ -1385,6 +1387,62 @@ paths:
         "502": { $ref: "#/components/responses/InviteAcceptanceMediaServerFailure" }
         "503": { $ref: "#/components/responses/InviteAcceptanceMediaServerBusy" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedPost" }
+  /api/v1/people/servers:
+    get:
+      tags: [people]
+      operationId: listPeopleServers
+      summary: List media servers whose users can be managed.
+      description: Requires `users.manage`; this view omits settings and credentials.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, minLength: 1, maxLength: 400 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { $ref: "#/components/responses/PeopleServersListed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/people/servers/{media_server_id}/libraries:
+    get:
+      tags: [people]
+      operationId: listPeopleLibraries
+      summary: List library choices for one media server's users.
+      description: Requires `users.manage`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+      responses:
+        "200": { $ref: "#/components/responses/LibraryChoicesListed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/people/servers/{media_server_id}/users:
+    get:
+      tags: [people]
+      operationId: listPeople
+      summary: List one media server's users with their access.
+      description: Requires `users.manage`. Each server is read on its own, so an unreachable server fails alone.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+      responses:
+        "200": { $ref: "#/components/responses/PeopleListed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
   /api/v1/playback/now:
     get:
       tags: [playback]
@@ -3087,6 +3145,22 @@ components:
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
         X-Request-ID: { $ref: "#/components/headers/XRequestID" }
       content: *ErrorContent
+    PeopleServersListed:
+      description: At most 100 media servers ordered by normalized name.
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/PeopleServersResponse" } } }
+    LibraryChoicesListed:
+      description: At most 256 library choices.
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/LibraryChoicesResponse" } } }
+    PeopleListed:
+      description: At most 1000 users ordered by normalized name.
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/PeopleResponse" } } }
+    PersonChangeRefused:
+      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`).
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
     MediaServerCreated:
       description: The connection was proved and stored with its credential encrypted.
       headers:
@@ -4406,6 +4480,79 @@ components:
         movie_period_days: { type: integer, minimum: 0, maximum: 3650 }
         season_limit: { type: integer, minimum: 0 }
         season_period_days: { type: integer, minimum: 0, maximum: 3650 }
+    PeopleServer:
+      type: object
+      required: [id, name, manage_users, set_password]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, x-max-bytes: 100 }
+        manage_users: { type: boolean }
+        set_password: { type: boolean }
+    PeopleServersResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/PeopleServer" } }
+        next_cursor: { type: string, maxLength: 400 }
+    LibraryChoicesResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 256
+          items:
+            type: object
+            required: [id, name]
+            additionalProperties: false
+            properties:
+              id: { type: string, minLength: 1, x-max-bytes: 128 }
+              name: { type: string, minLength: 1, x-max-bytes: 500 }
+    LibraryAccess:
+      type: object
+      required: [all, library_ids]
+      additionalProperties: false
+      properties:
+        all: { type: boolean, description: "When true, `library_ids` must be empty." }
+        library_ids:
+          type: array
+          maxItems: 256
+          uniqueItems: true
+          items: { type: string, minLength: 1, x-max-bytes: 128 }
+          description: With `all` false, an empty array means no library.
+    Person:
+      type: object
+      required: [id, name, administrator, disabled, library_access, allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit]
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1, x-max-bytes: 128 }
+        name: { type: string, minLength: 1, x-max-bytes: 64 }
+        administrator: { type: boolean, description: "A media-server administrator. Bloom refuses every change to one." }
+        disabled: { type: boolean }
+        last_seen_at: { type: string, format: date-time }
+        library_access: { $ref: "#/components/schemas/LibraryAccess" }
+        allow_downloads: { type: boolean }
+        allow_live_tv: { type: boolean }
+        max_active_sessions: { type: integer, minimum: 0, description: "Zero means no limit." }
+        remote_bitrate_limit: { type: integer, format: int64, minimum: 0, description: "Bits per second. Zero means no limit." }
+        account:
+          type: object
+          description: The Bloom account linked to this user.
+          required: [id, username]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            username: { type: string, minLength: 1 }
+    PeopleResponse:
+      type: object
+      required: [items, skipped]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Person" } }
+        skipped: { type: integer, minimum: 0, description: "User records the media server sent that Bloom could not read." }
     InviteStatus:
       type: string
       enum: [active, expired, exhausted, revoked]
@@ -4581,7 +4728,7 @@ components:
           description: Explicitly permits plaintext HTTP and its credential-exposure risk. It must remain false for HTTPS.
     Capabilities:
       type: object
-      required: [create_user_with_password, set_password, quick_connect_approval, provider_id_lookup, control_sessions]
+      required: [create_user_with_password, set_password, quick_connect_approval, provider_id_lookup, control_sessions, manage_users]
       additionalProperties: false
       properties:
         create_user_with_password: { type: boolean }
@@ -4589,6 +4736,7 @@ components:
         quick_connect_approval: { type: boolean }
         provider_id_lookup: { type: boolean }
         control_sessions: { type: boolean, description: Live sessions can be stopped and sent messages. }
+        manage_users: { type: boolean, description: "Users can be listed with their policy, changed, and deleted." }
     SessionMessageRequest:
       type: object
       required: [text]
@@ -5565,6 +5713,8 @@ components:
         - title_subscription_limit_exceeded
         - media_user_not_linked
         - invite_provisioning_failure_leased
+        - media_user_administrator
+        - media_user_unsupported
         - import_in_progress
         - session_ended
         - session_not_controllable

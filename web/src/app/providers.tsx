@@ -1,6 +1,8 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { RouterProvider, type RouterProviderProps } from "react-router-dom";
+import type { PeopleApi } from "../features/people/api/people-api.js";
+import { PeopleApiContext } from "../features/people/people-context.js";
 import type { AccountsApi } from "../features/accounts/api/accounts-api.js";
 import { AccountsApiContext } from "../features/accounts/accounts-context.js";
 import type { AuthApi } from "../features/auth/api/auth-api.js";
@@ -36,6 +38,7 @@ type AppProvidersProps = Readonly<{
   importsApi: ImportsApi;
   catalogApi: CatalogApi;
   accountsApi: AccountsApi;
+  peopleApi: PeopleApi;
   queryClient: QueryClient;
   router: RouterProviderProps["router"];
 }>;
@@ -52,6 +55,7 @@ export function AppProviders({
   importsApi,
   catalogApi,
   accountsApi,
+  peopleApi,
   queryClient,
   router,
 }: AppProvidersProps): ReactNode {
@@ -68,7 +72,9 @@ export function AppProviders({
                       <ImportsApiContext value={importsApi}>
                         <CatalogApiContext value={catalogApi}>
                           <AccountsApiContext value={accountsApi}>
-                            <RouterProvider router={router} />
+                            <PeopleApiContext value={peopleApi}>
+                              <RouterProvider router={router} />
+                            </PeopleApiContext>
                           </AccountsApiContext>
                         </CatalogApiContext>
                       </ImportsApiContext>

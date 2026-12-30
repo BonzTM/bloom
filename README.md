@@ -106,7 +106,7 @@ cacheable catalog is available from `GET /api/v1/auth/permissions`.
 | -------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `users.read`               | users         | Read user summaries.                                                                                                                                               |
 | `users.invite`             | users         | Administer invites.                                                                                                                                                |
-| `users.manage`             | users         | Manage accounts.                                                                                                                                                   |
+| `users.manage`             | users         | Manage accounts and the users of every media server.                                                                                                               |
 | `requests.read.own`        | requests      | Read the account's requests.                                                                                                                                       |
 | `requests.create`          | requests      | Create requests.                                                                                                                                                   |
 | `requests.approve`         | requests      | Approve or decline requests.                                                                                                                                       |
@@ -661,6 +661,17 @@ worker outcomes without usernames, invite codes, passwords, or error text.
 The public invite routes are rate limited per client address and per code
 with the same `BLOOM_LOGIN_RATE_*` settings that bound sign-in attempts, so a
 code cannot be guessed by enumeration.
+
+### People
+
+An account with `users.manage` sees every user on every registered media
+server under Users, People. `GET /api/v1/people/servers` lists the servers with
+what each supports. `GET /api/v1/people/servers/{media_server_id}/users` reads
+one server's users with their state, last visit, library access, limits, and
+linked Bloom account; `/libraries` beside it names the library choices. Each
+server is read on its own, so an unreachable server fails alone. A user record
+Bloom cannot read is left out and counted in `skipped`. These routes need
+`users.manage`, not `admin.settings`, and never return a base URL or credential.
 
 ### Requests
 

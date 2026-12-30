@@ -229,6 +229,7 @@ type Querier interface {
 	ListInviteLibraries(ctx context.Context, inviteID string) ([]string, error)
 	ListInviteProvisioningFailures(ctx context.Context, arg ListInviteProvisioningFailuresParams) ([]ListInviteProvisioningFailuresRow, error)
 	ListInvites(ctx context.Context, arg ListInvitesParams) ([]ListInvitesRow, error)
+	ListMediaServerAccountLinks(ctx context.Context, arg ListMediaServerAccountLinksParams) ([]ListMediaServerAccountLinksRow, error)
 	// Per-media-server exclusion settings shared by SQLite and PostgreSQL.
 	ListMediaServerExclusions(ctx context.Context, mediaServerID string) ([]MediaServerExclusion, error)
 	ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error)

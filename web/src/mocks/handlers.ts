@@ -1,3 +1,4 @@
+import { createPeopleHandlers } from "./people-handlers.js";
 import {
   http,
   HttpResponse,
@@ -249,6 +250,8 @@ export const errorCodeSchema = z.enum([
   "notification_channel_failure",
   "title_subscription_limit_exceeded",
   "media_user_not_linked",
+  "media_user_administrator",
+  "media_user_unsupported",
 ]);
 
 export type ErrorCode = z.output<typeof errorCodeSchema>;
@@ -472,6 +475,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       quick_connect_approval: false,
       provider_id_lookup: false,
       control_sessions: true,
+      manage_users: true,
     },
   },
   {
@@ -489,6 +493,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       quick_connect_approval: true,
       provider_id_lookup: true,
       control_sessions: true,
+      manage_users: true,
     },
   },
 ];
@@ -525,6 +530,7 @@ function registerMockMediaServer(
       quick_connect_approval: true,
       provider_id_lookup: false,
       control_sessions: true,
+      manage_users: true,
     },
   };
   mediaServers = [...mediaServers, server].sort((a, b) =>
@@ -4666,6 +4672,18 @@ const sessionControlHandlers = [
 ];
 
 export const handlers = [
+  ...createPeopleHandlers({
+    jsonApi,
+    denial: () => permissionDenial("users.manage"),
+    notFound: (message) => envelope(404, "not_found", message),
+    servers: () =>
+      mediaServers.map((server) => ({
+        id: server.id,
+        name: server.name,
+        manage_users: server.capabilities.manage_users,
+        set_password: server.capabilities.set_password,
+      })),
+  }),
   ...accountHandlers,
   ...catalogHandlers,
   ...recentlyAddedHandlers,

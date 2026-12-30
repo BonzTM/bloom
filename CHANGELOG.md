@@ -86,6 +86,10 @@ contracts) gets an entry here.
   PostgreSQL 18 as well, not `500`.
 - A series request becomes available when every aired episode of its seasons is
   present, not when the first one arrives.
+- An invite limited to chosen libraries can be accepted. Jellyfin sends
+  library identifiers without hyphens, which Bloom refused when it applied
+  the access, so every such signup was rolled back. Policy updates also keep
+  fields a newer Jellyfin adds.
 - Live playback now stores each item's library. The lookup asked Jellyfin in a
   way that never returns a library for an API key, so every new watch had none,
   and excluding one library stopped collection for the whole server.
@@ -230,6 +234,13 @@ contracts) gets an entry here.
   statistics and each library card link to their full history.
   `GET /api/v1/activity` accepts `transcode_reason`. Transcode reasons read as
   words instead of the media server's codes.
+- A People page, the first tab under Users, lists every user on every
+  registered media server for accounts with `users.manage`: state, last
+  visit, library access, and the linked Bloom account, with a search and a
+  server filter. A server that does not answer says so in place while the
+  others keep their people. New routes: `GET /api/v1/people/servers` and,
+  beneath one server, `/libraries` and `/users`. Media-server capabilities
+  gain `manage_users`.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

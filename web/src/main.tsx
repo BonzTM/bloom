@@ -8,6 +8,7 @@ import { MediaServersApi } from "./features/media-servers/api/media-servers-api.
 import { NotificationsApi } from "./features/notifications/api/notifications-api.js";
 import { ImportsApi } from "./features/imports/api/imports-api.js";
 import { AccountsApi } from "./features/accounts/api/accounts-api.js";
+import { PeopleApi } from "./features/people/api/people-api.js";
 import { CatalogApi } from "./features/catalog/api/catalog-api.js";
 import { PlaybackApi } from "./features/playback/api/playback-api.js";
 import { RequestsApi } from "./features/requests/api/requests-api.js";
@@ -42,6 +43,7 @@ async function start(): Promise<void> {
   const importsApi = new ImportsApi(client);
   const catalogApi = new CatalogApi(client);
   const accountsApi = new AccountsApi(client);
+  const peopleApi = new PeopleApi(client);
   createRoot(rootElement).render(
     <StrictMode>
       <AppProviders
@@ -56,6 +58,7 @@ async function start(): Promise<void> {
         importsApi={importsApi}
         catalogApi={catalogApi}
         accountsApi={accountsApi}
+        peopleApi={peopleApi}
         queryClient={createQueryClient()}
         router={createAppRouter()}
       />

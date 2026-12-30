@@ -93,6 +93,9 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodDelete, path: "/api/v1/invites/{id}", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleRevokeInvite},
 	{method: http.MethodGet, path: "/api/v1/invite/{code}", access: routePublic, handler: (*Server).handlePreviewInvite},
 	{method: http.MethodPost, path: "/api/v1/invite/{code}/accept", access: routePublic, sessions: true, authRequired: true, optionalAccount: true, handler: (*Server).handleAcceptInvite},
+	{method: http.MethodGet, path: "/api/v1/people/servers", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleListPeopleServers},
+	{method: http.MethodGet, path: "/api/v1/people/servers/{media_server_id}/libraries", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleListPeopleLibraries},
+	{method: http.MethodGet, path: "/api/v1/people/servers/{media_server_id}/users", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleListPeople},
 	{method: http.MethodGet, path: "/api/v1/playback/now", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackNow},
 	{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackHistory},
 	{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackWatch},
@@ -275,6 +278,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			(s.inviteReader == nil || s.inviteManager == nil) {
 			continue
 		}
+		if strings.HasPrefix(route.path, "/api/v1/people") && s.people == nil {
+			continue
+		}
 		if strings.HasPrefix(route.path, "/api/v1/playback") && s.playbackReader == nil {
 			continue
 		}
@@ -391,6 +397,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
 	if strings.HasPrefix(route.path, "/api/v1/invite") {
+		handler = s.mediaServerOperationMiddleware(handler)
+	}
+	if strings.HasPrefix(route.path, "/api/v1/people") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
 	if isPublicInviteRoute(route.path) {

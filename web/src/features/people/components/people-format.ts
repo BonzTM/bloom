@@ -1,0 +1,56 @@
+import { ApiError } from "../../../lib/api/errors.js";
+import type { LibraryAccess } from "../api/people-schemas.js";
+
+export function libraryAccessLabel(access: LibraryAccess): string {
+  if (access.all) {
+    return "All libraries";
+  }
+  const count = access.library_ids.length;
+  if (count === 0) {
+    return "No libraries";
+  }
+  return count === 1 ? "1 library" : `${String(count)} libraries`;
+}
+
+export function formatDay(timestamp: string): string {
+  return timestamp.slice(0, 10);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// "Today", "Yesterday", "12 days ago", then the date itself.
+export function lastSeenLabel(
+  lastSeenAt: string | undefined,
+  now: Date,
+): string {
+  if (lastSeenAt === undefined) {
+    return "Never";
+  }
+  const days = Math.floor((now.getTime() - Date.parse(lastSeenAt)) / DAY_MS);
+  if (days < 1) {
+    return "Today";
+  }
+  if (days === 1) {
+    return "Yesterday";
+  }
+  return days <= 30 ? `${String(days)} days ago` : formatDay(lastSeenAt);
+}
+
+// Why one server's people are missing, in a sentence that names the server.
+export function describeServerFailure(server: string, error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) {
+      return `${server} does not support managing users.`;
+    }
+    if (error.status === 503) {
+      return `${server} is busy right now, so its people are not shown.`;
+    }
+    if (error.reason === "unauthorized") {
+      return `${server} refused Bloom's API key, so its people are not shown.`;
+    }
+    if (error.status === 502) {
+      return `${server} did not answer, so its people are not shown.`;
+    }
+  }
+  return `The people on ${server} could not be loaded.`;
+}

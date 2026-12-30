@@ -54,6 +54,8 @@ const (
 	codeTitleSubscriptionLimit  = "title_subscription_limit_exceeded"
 	codeMediaUserNotLinked      = "media_user_not_linked"
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
+	codeMediaUserAdministrator  = "media_user_administrator"
+	codeMediaUserUnsupported    = "media_user_unsupported"
 	codeImportInProgress        = "import_in_progress"
 	codeSessionEnded            = "session_ended"
 	codeSessionNotControllable  = "session_not_controllable"
@@ -137,6 +139,9 @@ func specializedErrorClass(err error) (int, string, bool) {
 	if status, code, ok := inviteErrorClass(err); ok {
 		return status, code, true
 	}
+	if status, code, ok := mediaUserErrorClass(err); ok {
+		return status, code, true
+	}
 	if errors.Is(err, core.ErrMediaUserNotLinked) {
 		return http.StatusNotFound, codeMediaUserNotLinked, true
 	}
@@ -174,6 +179,17 @@ func inviteErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeUsernameUnavailable, true
 	case errors.Is(err, core.ErrInviteUnavailable):
 		return http.StatusNotFound, codeNotFound, true
+	default:
+		return 0, "", false
+	}
+}
+
+func mediaUserErrorClass(err error) (int, string, bool) {
+	switch {
+	case errors.Is(err, core.ErrMediaUserAdministrator):
+		return http.StatusConflict, codeMediaUserAdministrator, true
+	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
+		return http.StatusConflict, codeMediaUserUnsupported, true
 	default:
 		return 0, "", false
 	}

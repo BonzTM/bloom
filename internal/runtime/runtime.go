@@ -33,6 +33,7 @@ import (
 	importapp "github.com/BonzTM/bloom/internal/importer"
 	inviteapp "github.com/BonzTM/bloom/internal/invite"
 	"github.com/BonzTM/bloom/internal/mediaserver"
+	"github.com/BonzTM/bloom/internal/mediauser"
 	"github.com/BonzTM/bloom/internal/metadata"
 	"github.com/BonzTM/bloom/internal/metadata/tmdb"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
@@ -194,6 +195,7 @@ type serviceWiring struct {
 	playbackStore       runtimePlaybackStore
 	playbackManager     *playback.Manager
 	stats               *statsapp.Service
+	people              *mediauser.Service
 	accountMediaUsers   *accountmedia.Service
 	exclusions          *exclusionapp.Service
 	watchDeleter        *playback.Deleter
@@ -251,7 +253,12 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
+	people, err := peopleDependencies(pool, cfg, mediaServers)
+	if err != nil {
+		return serviceWiring{}, err
+	}
 	wiring := serviceWiring{
+		people:   people,
 		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin,
 		authorizer: authorizer, roles: roles,
 		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers,
@@ -588,6 +595,7 @@ func assembleHTTPServer(
 		Catalog:                wiring.catalog,
 		RecentlyAdded:          wiring.recentlyAdded,
 		Exclusions:             wiring.exclusions,
+		People:                 wiring.people,
 		AccountMediaUsers:      wiring.accountMediaUsers,
 		PlaybackReader:         wiring.playbackStore,
 		ActivityReader:         wiring.playbackStore,

@@ -19,6 +19,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/httputil"
 	inviteapp "github.com/BonzTM/bloom/internal/invite"
+	"github.com/BonzTM/bloom/internal/mediauser"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
 	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/telemetry"
@@ -71,6 +72,12 @@ type inviteManager interface {
 	Revoke(ctx context.Context, id string) (core.Invite, error)
 	Accept(ctx context.Context, accountID, code, username, password string) (inviteapp.Accepted, error)
 	DismissProvisioningFailure(ctx context.Context, id string) error
+}
+
+type peopleManager interface {
+	ListServers(ctx context.Context, afterNameKey string, pageSize int) ([]mediauser.Server, error)
+	Libraries(ctx context.Context, serverID string) ([]core.Library, error)
+	List(ctx context.Context, serverID string) (mediauser.People, error)
 }
 
 type accountMediaUserManager interface {
@@ -206,6 +213,7 @@ type Server struct {
 	inviteLimiter          *loginLimiter
 	inviteAcceptances      chan struct{}
 	inviteMetrics          telemetry.InviteMetrics
+	people                 peopleManager
 	accountMediaUsers      accountMediaUserManager
 	playbackReader         playbackReader
 	activityReader         activityReader
@@ -271,6 +279,8 @@ type Deps struct {
 	InviteReader inviteReader
 	// InviteManager supplies invite creation, revocation, and acceptance.
 	InviteManager inviteManager
+	// People lists and manages the users of every media server.
+	People peopleManager
 	// AccountMediaUsers resolves and administers account-to-media-user links.
 	AccountMediaUsers accountMediaUserManager
 	// PlaybackReader supplies now-playing and history reads.
@@ -436,6 +446,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		inviteReader:           deps.InviteReader,
 		inviteManager:          deps.InviteManager,
 		inviteMetrics:          telemetry.NopMetrics{},
+		people:                 deps.People,
 		accountMediaUsers:      deps.AccountMediaUsers,
 		playbackReader:         deps.PlaybackReader,
 		activityReader:         deps.ActivityReader,
@@ -663,6 +674,9 @@ func csrfAuditResource(path string) string {
 		return auditResourceInvites
 	case "/api/v1/invite/{code}", "/api/v1/invite/{code}/accept":
 		return auditResourceInvitePublic
+	case "/api/v1/people/servers", "/api/v1/people/servers/{media_server_id}/libraries",
+		"/api/v1/people/servers/{media_server_id}/users":
+		return auditResourcePeople
 	case "/api/v1/accounts/{id}/media-users/{media_server_id}":
 		return auditResourceMediaServers
 	case "/api/v1/metadata/providers/tmdb/key", "/api/v1/metadata/providers/omdb/key":

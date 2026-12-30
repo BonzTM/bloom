@@ -63,6 +63,7 @@ const LazyNotificationChannelsRoute = lazy(
 );
 const LazyImportsRoute = lazy(() => import("../routes/imports-route.js"));
 const LazyLibrariesRoute = lazy(() => import("../routes/libraries-route.js"));
+const LazyPeopleRoute = lazy(() => import("../routes/people-route.js"));
 const LazyAccountsRoute = lazy(() => import("../routes/accounts-route.js"));
 const LazyAccountRoute = lazy(() => import("../routes/account-route.js"));
 const LazyLibraryRoute = lazy(() => import("../routes/library-route.js"));
@@ -241,6 +242,16 @@ const routes: RouteObject[] = [
               <LazyPage loading="Loading administration…">
                 <LazyAdminRoute />
               </LazyPage>
+            ),
+          },
+          {
+            path: "people",
+            element: (
+              <RequirePermission anyOf={[permissions.usersManage]}>
+                <LazyPage loading="Loading people…">
+                  <LazyPeopleRoute />
+                </LazyPage>
+              </RequirePermission>
             ),
           },
           {

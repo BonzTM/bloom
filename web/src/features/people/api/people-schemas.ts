@@ -1,0 +1,72 @@
+import { z } from "zod/v4";
+
+// Wire contract for `/api/v1/people`, mirroring `PeopleServersResponse`,
+// `LibraryChoicesResponse`, and `PeopleResponse` in api/openapi.yaml. Unknown
+// response fields are stripped so the backend can extend payloads safely.
+const MAX_PEOPLE = 1000;
+const MAX_LIBRARIES = 256;
+const MAX_CURSOR_LENGTH = 400;
+
+export const peopleServerIdSchema = z.uuid();
+export const personIdSchema = z
+  .string()
+  .regex(
+    /^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/iu,
+    "must be a media-server user id",
+  );
+
+export const peopleServerSchema = z.object({
+  id: peopleServerIdSchema,
+  name: z.string().min(1),
+  manage_users: z.boolean(),
+  set_password: z.boolean(),
+});
+
+export type PeopleServer = z.output<typeof peopleServerSchema>;
+
+export const peopleServersPageSchema = z.object({
+  items: z.array(peopleServerSchema).max(100),
+  next_cursor: z.string().max(MAX_CURSOR_LENGTH),
+});
+
+export type PeopleServersPage = z.output<typeof peopleServersPageSchema>;
+
+export const libraryChoicesSchema = z.object({
+  items: z
+    .array(z.object({ id: z.string().min(1), name: z.string().min(1) }))
+    .max(MAX_LIBRARIES),
+});
+
+export type LibraryChoice = z.output<
+  typeof libraryChoicesSchema
+>["items"][number];
+
+export const libraryAccessSchema = z.object({
+  all: z.boolean(),
+  library_ids: z.array(z.string().min(1)).max(MAX_LIBRARIES),
+});
+
+export type LibraryAccess = z.output<typeof libraryAccessSchema>;
+
+export const personSchema = z.object({
+  id: personIdSchema,
+  name: z.string().min(1),
+  administrator: z.boolean(),
+  disabled: z.boolean(),
+  last_seen_at: z.iso.datetime({ offset: true }).optional(),
+  library_access: libraryAccessSchema,
+  allow_downloads: z.boolean(),
+  allow_live_tv: z.boolean(),
+  max_active_sessions: z.number().int().min(0),
+  remote_bitrate_limit: z.number().int().min(0),
+  account: z.object({ id: z.uuid(), username: z.string().min(1) }).optional(),
+});
+
+export type Person = z.output<typeof personSchema>;
+
+export const peopleSchema = z.object({
+  items: z.array(personSchema).max(MAX_PEOPLE),
+  skipped: z.number().int().min(0),
+});
+
+export type People = z.output<typeof peopleSchema>;

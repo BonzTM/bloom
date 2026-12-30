@@ -3582,6 +3582,19 @@ form.library-search[role="search"]:not(.global-search) {
   .library-control select {
     width: 100%;
   }
+
+/* ---------- people ---------- */
+
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+  max-width: 44rem;
+}
+
+.people-filters > div {
+  flex: 1 1 14rem;
 }
 
 /* ---------- library-aware requests ---------- */

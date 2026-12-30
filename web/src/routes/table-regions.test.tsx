@@ -13,6 +13,7 @@ it.each([
     "Media servers table",
     "Media servers, ordered by name",
   ],
+  ["/admin/people", "People table", "People, ordered by name"],
   ["/admin/invites", "Invites table", "Invites, newest first"],
   [
     "/admin/playback",
