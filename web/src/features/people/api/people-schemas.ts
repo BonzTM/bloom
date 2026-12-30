@@ -14,11 +14,19 @@ export const limitBounds = {
 } as const;
 
 export const peopleServerIdSchema = z.uuid();
+// A media-server user id in the one spelling the server's list uses. Imported
+// history may carry the same id without hyphens or in capitals.
 export const personIdSchema = z
   .string()
   .regex(
     /^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/iu,
     "must be a media-server user id",
+  )
+  .transform((id) =>
+    id
+      .replaceAll("-", "")
+      .toLowerCase()
+      .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u, "$1-$2-$3-$4-$5"),
   );
 
 export const peopleServerSchema = z.object({

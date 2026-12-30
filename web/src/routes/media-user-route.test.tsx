@@ -43,6 +43,20 @@ function recordChanges(): unknown[] {
   return sent;
 }
 
+it("finds a person by any spelling of the id and changes the right one", async () => {
+  const user = userEvent.setup();
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM.replaceAll("-", "").toUpperCase());
+  await user.click(screen.getByRole("button", { name: "Disable sam" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm disabling sam" }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Enable sam" }),
+  ).toBeVisible();
+  expect(sent).toEqual([{ disabled: true }]);
+});
+
 it("opens a person from the list", async () => {
   const user = userEvent.setup();
   signInMockSession();
