@@ -38,8 +38,23 @@ type ResetPreview struct {
 }
 
 // CreatePasswordReset makes a one-time link for a user that is not an
-// administrator. The user's earlier link stops working.
+// administrator. The user's earlier link stops working: the user's lock makes
+// this wait for one that is setting a password right now, so no older link acts
+// after the new one was handed out.
 func (s *Service) CreatePasswordReset(ctx context.Context, ref Ref, createdBy string) (CreatedReset, error) {
+	var created CreatedReset
+	if !ref.valid() {
+		return created, core.ErrInvalidArgument
+	}
+	err := s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		var err error
+		created, err = s.createResetLocked(ctx, ref, createdBy)
+		return err
+	})
+	return created, err
+}
+
+func (s *Service) createResetLocked(ctx context.Context, ref Ref, createdBy string) (CreatedReset, error) {
 	user, err := s.changeable(ctx, ref)
 	if err != nil {
 		return CreatedReset{}, err

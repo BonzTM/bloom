@@ -1,12 +1,14 @@
 package mediauser_test
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/mediauser"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -114,16 +116,28 @@ func TestEnablingWinsOverAWorkerThatIsStillWaiting(t *testing.T) {
 func TestVoidedResetLinkIsNotRevivedByItsOwnFailure(t *testing.T) {
 	f := newExpirerFixture(t)
 	first := f.newReset(t)
-	var second string
+	replaced := make(chan mediauser.CreatedReset, 1)
 	f.servers.duringWrite = func() {
-		if second == "" {
-			second = f.newReset(t)
+		f.servers.duringWrite = nil
+		go func() {
+			created, err := f.people.CreatePasswordReset(context.WithoutCancel(t.Context()), sam, accountID)
+			if err != nil {
+				t.Errorf("CreatePasswordReset: %v", err)
+			}
+			replaced <- created
+		}()
+		// A new link handed out now would not stop the write in progress.
+		select {
+		case <-replaced:
+			t.Error("a new link was created while an older one was setting a password")
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 	f.servers.writeErr = &core.MediaServerError{Kind: core.MediaServerUnavailable, Operation: "set_user_password"}
 	if _, err := f.people.RedeemPasswordReset(t.Context(), first, newPassword); err == nil {
 		t.Fatal("redeem against a failing server succeeded")
 	}
+	second := (<-replaced).Code
 	f.servers.writeErr = nil
 	if _, err := f.people.RedeemPasswordReset(t.Context(), first, newPassword); !errors.Is(err, core.ErrPasswordResetUnavailable) {
 		t.Fatalf("voided link = %v, want unavailable", err)
