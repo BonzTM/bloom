@@ -40,14 +40,21 @@ type ReconcilerConfig struct {
 	RetryBase     time.Duration
 }
 
+// UserLocks runs work while no other writer can change the same user.
+type UserLocks interface {
+	Do(ctx context.Context, serverID, userID string, work func(context.Context) error) error
+}
+
 // ReconcilerDependencies contains the worker's injected boundaries.
 type ReconcilerDependencies struct {
 	Store        core.InviteProvisioningFailureStore
 	Provisioners provisionerAcquirer
-	Clock        core.Clock
-	Metrics      ReconcileMetrics
-	Logger       *slog.Logger
-	Wait         func(context.Context, time.Duration) error
+	// Locks keeps recovery from overlapping other changes to the same user.
+	Locks   UserLocks
+	Clock   core.Clock
+	Metrics ReconcileMetrics
+	Logger  *slog.Logger
+	Wait    func(context.Context, time.Duration) error
 }
 
 // Reconciler retries durable invite provisioning obligations.
@@ -64,7 +71,7 @@ func NewReconciler(config ReconcilerConfig, deps ReconcilerDependencies) (*Recon
 		config.OperationTime <= 0 || config.StoreTimeout <= 0 || config.LeaseDuration <= minimumLease || config.RetryBase <= 0 {
 		return nil, core.ErrInvalidArgument
 	}
-	if deps.Store == nil || deps.Provisioners == nil || deps.Clock == nil || deps.Metrics == nil || deps.Logger == nil {
+	if deps.Store == nil || deps.Provisioners == nil || deps.Locks == nil || deps.Clock == nil || deps.Metrics == nil || deps.Logger == nil {
 		return nil, errors.New("invite reconciler: all dependencies are required")
 	}
 	worker := &Reconciler{config: config, deps: deps}
@@ -181,10 +188,15 @@ func (w *Reconciler) runProvisionerOperation(
 		return core.InviteRedemption{}, err
 	}
 	defer release()
-	if failure.Reason == core.InviteProvisioningCleanupFailed {
-		return core.InviteRedemption{}, provisioner.DeleteUser(opCtx, failure.MediaUserID)
-	}
-	return w.prepareAmbiguousPolicy(opCtx, failure, provisioner)
+	err = w.deps.Locks.Do(opCtx, failure.MediaServerID, failure.MediaUserID, func(ctx context.Context) error {
+		if failure.Reason == core.InviteProvisioningCleanupFailed {
+			return removeMediaUser(ctx, provisioner, failure.MediaUserID)
+		}
+		var policyErr error
+		redemption, policyErr = w.prepareAmbiguousPolicy(ctx, failure, provisioner)
+		return policyErr
+	})
+	return redemption, err
 }
 
 func (w *Reconciler) prepareAmbiguousPolicy(
@@ -265,6 +277,9 @@ func (w *Reconciler) observeBacklog(ctx context.Context) {
 func safeReconciliationError(err error) string {
 	if errors.Is(err, errManualResolution) {
 		return errManualResolution.Error()
+	}
+	if errors.Is(err, core.ErrMediaUserRemovalUnconfirmed) {
+		return core.ErrMediaUserRemovalUnconfirmed.Error()
 	}
 	if mediaErr, ok := errors.AsType[*core.MediaServerError](err); ok {
 		value := "media server " + mediaErr.Operation + ": " + string(mediaErr.Kind)

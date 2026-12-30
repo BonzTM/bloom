@@ -1,4 +1,5 @@
--- PostgreSQL migration 00036: the date a media user's access ends.
+-- PostgreSQL migration 00036: the date a media user's access ends,
+-- and the short locks that keep changes to one media user from overlapping.
 
 -- +goose Up
 CREATE TABLE media_user_expiries (
@@ -21,5 +22,14 @@ CREATE TABLE media_user_expiries (
 
 CREATE INDEX media_user_expiries_due_idx ON media_user_expiries(state, next_attempt_at, id);
 
+CREATE TABLE media_user_locks (
+    media_server_id TEXT NOT NULL REFERENCES media_servers(id) ON DELETE CASCADE,
+    media_user_id TEXT NOT NULL CHECK (octet_length(media_user_id) BETWEEN 1 AND 128),
+    token TEXT NOT NULL CHECK (length(token) = 36),
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (media_server_id, media_user_id)
+);
+
 -- +goose Down
+DROP TABLE media_user_locks;
 DROP TABLE media_user_expiries;

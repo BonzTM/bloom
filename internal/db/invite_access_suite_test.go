@@ -37,7 +37,9 @@ func testInviteAccountDuration(
 		MediaUserID: mustID(t), Username: "timed-user", RedeemedAt: signedUp,
 	}
 	if _, redeemErr := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(signedUp),
-		func(context.Context, core.Invite) (core.InviteRedemption, error) { return redemption, nil }); redeemErr != nil {
+		func(context.Context, core.Invite, core.InviteUserLock) (core.InviteRedemption, error) {
+			return redemption, nil
+		}); redeemErr != nil {
 		t.Fatalf("RedeemInvite: %v", redeemErr)
 	}
 	assertInviteExpiry(t, expiries, serverID, redemption.MediaUserID, signedUp.AddDate(0, 0, 30))
@@ -46,7 +48,9 @@ func testInviteAccountDuration(
 	lost := redemption
 	lost.MediaUserID = mustID(t)
 	if _, redeemErr := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(signedUp),
-		func(context.Context, core.Invite) (core.InviteRedemption, error) { return lost, nil }); redeemErr == nil {
+		func(context.Context, core.Invite, core.InviteUserLock) (core.InviteRedemption, error) {
+			return lost, nil
+		}); redeemErr == nil {
 		t.Fatal("RedeemInvite accepted a duplicate redemption id")
 	}
 	assertNoInviteExpiry(t, expiries, serverID, lost.MediaUserID)

@@ -10,30 +10,38 @@ import (
 	"time"
 )
 
-const consumeMediaUserPasswordReset = `-- name: ConsumeMediaUserPasswordReset :one
-DELETE FROM media_user_password_resets
-WHERE code_hash = $1 AND expires_at > $2
-RETURNING media_server_id, media_user_id, username, code_hash, created_by_account_id, expires_at, created_at
+const claimMediaUserPasswordReset = `-- name: ClaimMediaUserPasswordReset :execrows
+UPDATE media_user_password_resets SET claim_token = $1
+WHERE code_hash = $2 AND expires_at > $3 AND claim_token = ''
 `
 
-type ConsumeMediaUserPasswordResetParams struct {
-	CodeHash []byte
-	At       time.Time
+type ClaimMediaUserPasswordResetParams struct {
+	ClaimToken string
+	CodeHash   []byte
+	At         time.Time
 }
 
-func (q *Queries) ConsumeMediaUserPasswordReset(ctx context.Context, arg ConsumeMediaUserPasswordResetParams) (MediaUserPasswordReset, error) {
-	row := q.db.QueryRowContext(ctx, consumeMediaUserPasswordReset, arg.CodeHash, arg.At)
-	var i MediaUserPasswordReset
-	err := row.Scan(
-		&i.MediaServerID,
-		&i.MediaUserID,
-		&i.Username,
-		&i.CodeHash,
-		&i.CreatedByAccountID,
-		&i.ExpiresAt,
-		&i.CreatedAt,
-	)
-	return i, err
+func (q *Queries) ClaimMediaUserPasswordReset(ctx context.Context, arg ClaimMediaUserPasswordResetParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimMediaUserPasswordReset, arg.ClaimToken, arg.CodeHash, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const completeMediaUserPasswordReset = `-- name: CompleteMediaUserPasswordReset :exec
+DELETE FROM media_user_password_resets
+WHERE code_hash = $1 AND claim_token = $2
+`
+
+type CompleteMediaUserPasswordResetParams struct {
+	CodeHash   []byte
+	ClaimToken string
+}
+
+func (q *Queries) CompleteMediaUserPasswordReset(ctx context.Context, arg CompleteMediaUserPasswordResetParams) error {
+	_, err := q.db.ExecContext(ctx, completeMediaUserPasswordReset, arg.CodeHash, arg.ClaimToken)
+	return err
 }
 
 const deleteExpiredMediaUserPasswordResets = `-- name: DeleteExpiredMediaUserPasswordResets :exec
@@ -46,9 +54,9 @@ func (q *Queries) DeleteExpiredMediaUserPasswordResets(ctx context.Context, expi
 }
 
 const findMediaUserPasswordReset = `-- name: FindMediaUserPasswordReset :one
-SELECT media_server_id, media_user_id, username, code_hash, created_by_account_id, expires_at, created_at
+SELECT media_server_id, media_user_id, username, code_hash, created_by_account_id, expires_at, created_at, claim_token
 FROM media_user_password_resets
-WHERE code_hash = $1 AND expires_at > $2
+WHERE code_hash = $1 AND expires_at > $2 AND claim_token = ''
 `
 
 type FindMediaUserPasswordResetParams struct {
@@ -67,8 +75,24 @@ func (q *Queries) FindMediaUserPasswordReset(ctx context.Context, arg FindMediaU
 		&i.CreatedByAccountID,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.ClaimToken,
 	)
 	return i, err
+}
+
+const releaseMediaUserPasswordReset = `-- name: ReleaseMediaUserPasswordReset :exec
+UPDATE media_user_password_resets SET claim_token = ''
+WHERE code_hash = $1 AND claim_token = $2
+`
+
+type ReleaseMediaUserPasswordResetParams struct {
+	CodeHash   []byte
+	ClaimToken string
+}
+
+func (q *Queries) ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error {
+	_, err := q.db.ExecContext(ctx, releaseMediaUserPasswordReset, arg.CodeHash, arg.ClaimToken)
+	return err
 }
 
 const replaceMediaUserPasswordReset = `-- name: ReplaceMediaUserPasswordReset :exec
@@ -83,7 +107,8 @@ ON CONFLICT (media_server_id, media_user_id) DO UPDATE SET
     code_hash = excluded.code_hash,
     created_by_account_id = excluded.created_by_account_id,
     expires_at = excluded.expires_at,
-    created_at = excluded.created_at
+    created_at = excluded.created_at,
+    claim_token = ''
 `
 
 type ReplaceMediaUserPasswordResetParams struct {
@@ -98,39 +123,6 @@ type ReplaceMediaUserPasswordResetParams struct {
 
 func (q *Queries) ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error {
 	_, err := q.db.ExecContext(ctx, replaceMediaUserPasswordReset,
-		arg.MediaServerID,
-		arg.MediaUserID,
-		arg.Username,
-		arg.CodeHash,
-		arg.CreatedByAccountID,
-		arg.ExpiresAt,
-		arg.CreatedAt,
-	)
-	return err
-}
-
-const restoreMediaUserPasswordReset = `-- name: RestoreMediaUserPasswordReset :exec
-INSERT INTO media_user_password_resets (
-    media_server_id, media_user_id, username, code_hash, created_by_account_id, expires_at, created_at
-) VALUES (
-    $1, $2, $3, $4,
-    $5, $6, $7
-)
-ON CONFLICT DO NOTHING
-`
-
-type RestoreMediaUserPasswordResetParams struct {
-	MediaServerID      string
-	MediaUserID        string
-	Username           string
-	CodeHash           []byte
-	CreatedByAccountID string
-	ExpiresAt          time.Time
-	CreatedAt          time.Time
-}
-
-func (q *Queries) RestoreMediaUserPasswordReset(ctx context.Context, arg RestoreMediaUserPasswordResetParams) error {
-	_, err := q.db.ExecContext(ctx, restoreMediaUserPasswordReset,
 		arg.MediaServerID,
 		arg.MediaUserID,
 		arg.Username,

@@ -24,6 +24,11 @@ type Servers interface {
 	Get(ctx context.Context, id string) (core.MediaServerConnection, error)
 }
 
+// UserLocks runs work while no other writer can change the same user.
+type UserLocks interface {
+	Do(ctx context.Context, serverID, userID string, work func(context.Context) error) error
+}
+
 // Dependencies are the required people-management boundaries.
 type Dependencies struct {
 	Servers Servers
@@ -32,7 +37,9 @@ type Dependencies struct {
 	Expiries ExpiryStore
 	// Resets holds one-time password reset links.
 	Resets ResetStore
-	Clock  core.Clock
+	// Locks serializes every change to one user across replicas.
+	Locks UserLocks
+	Clock core.Clock
 }
 
 // ExpiryStore is the access-expiry persistence this package needs.
@@ -68,7 +75,7 @@ type People struct {
 // NewService validates dependencies.
 func NewService(deps Dependencies) (*Service, error) {
 	if deps.Servers == nil || deps.Links == nil || deps.Expiries == nil ||
-		deps.Resets == nil || deps.Clock == nil {
+		deps.Resets == nil || deps.Locks == nil || deps.Clock == nil {
 		return nil, errors.New("media user service: all dependencies are required")
 	}
 	return &Service{deps: deps}, nil

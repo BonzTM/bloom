@@ -31,7 +31,7 @@ func runPasswordResetEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 		MediaServerID: fixture.serverID, MediaUserID: mustID(t), Username: "sam", CreatedBy: account.ID,
 		CreatedAt: now, ExpiresAt: now.Add(core.MediaUserPasswordResetLifetime),
 	}
-	t.Run("password reset is replaced, consumed once, and restored", func(t *testing.T) {
+	t.Run("password reset is replaced, claimed once, and never revived", func(t *testing.T) {
 		testPasswordResetLifecycle(t, store, reset)
 	})
 	t.Run("concurrent password reset redemptions have one winner", func(t *testing.T) {
@@ -67,32 +67,50 @@ func testPasswordResetLifecycle(t *testing.T, store db.MediaUserPasswordResetSto
 	if err != nil || got != reset {
 		t.Fatalf("find = %+v, %v; want %+v", got, err, reset)
 	}
-	for name, read := range map[string]func(context.Context, [sha256.Size]byte, time.Time) (core.MediaUserPasswordReset, error){
-		"find": store.FindMediaUserPasswordReset, "consume": store.ConsumeMediaUserPasswordReset,
-	} {
-		if _, readErr := read(t.Context(), second, reset.ExpiresAt); !errors.Is(readErr, core.ErrNotFound) {
-			t.Fatalf("%s at expiry = %v, want not found", name, readErr)
+	token := mustID(t)
+	if _, findErr := store.FindMediaUserPasswordReset(t.Context(), second, reset.ExpiresAt); !errors.Is(findErr, core.ErrNotFound) {
+		t.Fatalf("find at expiry = %v", findErr)
+	}
+	if claimErr := store.ClaimMediaUserPasswordReset(t.Context(), second, token, reset.ExpiresAt); !errors.Is(claimErr, core.ErrNotFound) {
+		t.Fatalf("claim at expiry = %v", claimErr)
+	}
+	claim := func(hash [sha256.Size]byte) error {
+		return store.ClaimMediaUserPasswordReset(t.Context(), hash, token, reset.CreatedAt)
+	}
+	settle := func(hash [sha256.Size]byte, used bool) {
+		t.Helper()
+		if settleErr := store.SettleMediaUserPasswordReset(t.Context(), hash, token, used); settleErr != nil {
+			t.Fatalf("settle: %v", settleErr)
 		}
 	}
-	consumed, err := store.ConsumeMediaUserPasswordReset(t.Context(), second, reset.CreatedAt)
-	if err != nil || consumed != reset {
-		t.Fatalf("consume = %+v, %v", consumed, err)
+	if claimErr := claim(second); claimErr != nil {
+		t.Fatalf("claim: %v", claimErr)
 	}
-	if restoreErr := store.RestoreMediaUserPasswordReset(t.Context(), consumed, second); restoreErr != nil {
-		t.Fatalf("restore: %v", restoreErr)
+	if claimErr := claim(second); !errors.Is(claimErr, core.ErrNotFound) {
+		t.Fatalf("second claim = %v", claimErr)
 	}
-	if _, consumeErr := store.ConsumeMediaUserPasswordReset(t.Context(), second, reset.CreatedAt); consumeErr != nil {
-		t.Fatalf("consume after restore: %v", consumeErr)
+	settle(second, false)
+	if claimErr := claim(second); claimErr != nil {
+		t.Fatalf("claim after release: %v", claimErr)
 	}
-	// A newer link made meanwhile is not displaced by the restored one.
+	// Link two is issued and used while link one is still being redeemed.
+	// Releasing link one afterwards must not bring it back.
 	if replaceErr := store.ReplaceMediaUserPasswordReset(t.Context(), reset, first); replaceErr != nil {
 		t.Fatalf("replace: %v", replaceErr)
 	}
-	if restoreErr := store.RestoreMediaUserPasswordReset(t.Context(), consumed, second); restoreErr != nil {
-		t.Fatalf("restore over a newer link: %v", restoreErr)
+	settle(second, false)
+	if claimErr := claim(second); !errors.Is(claimErr, core.ErrNotFound) {
+		t.Fatalf("claim of a voided link = %v", claimErr)
 	}
-	if _, findErr := store.FindMediaUserPasswordReset(t.Context(), first, reset.CreatedAt); findErr != nil {
-		t.Fatalf("newer link = %v", findErr)
+	if claimErr := claim(first); claimErr != nil {
+		t.Fatalf("claim of the newer link: %v", claimErr)
+	}
+	settle(first, true)
+	settle(second, false)
+	for _, hash := range [][sha256.Size]byte{first, second} {
+		if claimErr := claim(hash); !errors.Is(claimErr, core.ErrNotFound) {
+			t.Fatalf("claim after use = %v", claimErr)
+		}
 	}
 	tooLong := reset
 	tooLong.ExpiresAt = reset.ExpiresAt.Add(time.Second)
@@ -109,13 +127,17 @@ func testPasswordResetSingleUse(t *testing.T, store db.MediaUserPasswordResetSto
 	}
 	var winners atomic.Int32
 	var group sync.WaitGroup
-	for range 6 {
+	tokens := make([]string, 6)
+	for index := range tokens {
+		tokens[index] = mustID(t)
+	}
+	for index := range tokens {
 		group.Go(func() {
-			_, err := store.ConsumeMediaUserPasswordReset(context.Background(), hash, reset.CreatedAt)
+			err := store.ClaimMediaUserPasswordReset(context.Background(), hash, tokens[index], reset.CreatedAt)
 			if err == nil {
 				winners.Add(1)
 			} else if !errors.Is(err, core.ErrNotFound) {
-				t.Errorf("consume: %v", err)
+				t.Errorf("claim: %v", err)
 			}
 		})
 	}

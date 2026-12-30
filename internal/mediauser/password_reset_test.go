@@ -26,6 +26,9 @@ func (s *fakeServers) SetUserPassword(_ context.Context, _, userID, password str
 		panic("adapter bug with " + password)
 	}
 	s.writes = append(s.writes, "password "+userID)
+	if s.duringWrite != nil {
+		s.duringWrite()
+	}
 	if s.writeErr == nil {
 		s.password = password
 	}
@@ -33,13 +36,17 @@ func (s *fakeServers) SetUserPassword(_ context.Context, _, userID, password str
 }
 
 type memoryResets struct {
-	rows       map[[sha256.Size]byte]core.MediaUserPasswordReset
-	restoreCtx error
-	err        error
+	rows      map[[sha256.Size]byte]core.MediaUserPasswordReset
+	claims    map[[sha256.Size]byte]string
+	settleCtx error
+	err       error
 }
 
 func newMemoryResets() *memoryResets {
-	return &memoryResets{rows: make(map[[sha256.Size]byte]core.MediaUserPasswordReset)}
+	return &memoryResets{
+		rows:   make(map[[sha256.Size]byte]core.MediaUserPasswordReset),
+		claims: make(map[[sha256.Size]byte]string),
+	}
 }
 
 func (m *memoryResets) FindMediaUserPasswordReset(
@@ -49,7 +56,7 @@ func (m *memoryResets) FindMediaUserPasswordReset(
 		return core.MediaUserPasswordReset{}, m.err
 	}
 	reset, ok := m.rows[hash]
-	if !ok || !reset.ExpiresAt.After(at) {
+	if !ok || !reset.ExpiresAt.After(at) || m.claims[hash] != "" {
 		return core.MediaUserPasswordReset{}, core.ErrNotFound
 	}
 	return reset, nil
@@ -61,25 +68,34 @@ func (m *memoryResets) ReplaceMediaUserPasswordReset(
 	for existing, row := range m.rows {
 		if row.MediaUserID == reset.MediaUserID {
 			delete(m.rows, existing)
+			delete(m.claims, existing)
 		}
 	}
 	m.rows[hash] = reset
 	return reset.Validate()
 }
 
-func (m *memoryResets) ConsumeMediaUserPasswordReset(
-	ctx context.Context, hash [sha256.Size]byte, at time.Time,
-) (core.MediaUserPasswordReset, error) {
-	reset, err := m.FindMediaUserPasswordReset(ctx, hash, at)
-	delete(m.rows, hash)
-	return reset, err
+func (m *memoryResets) ClaimMediaUserPasswordReset(
+	ctx context.Context, hash [sha256.Size]byte, token string, at time.Time,
+) error {
+	if _, err := m.FindMediaUserPasswordReset(ctx, hash, at); err != nil {
+		return err
+	}
+	m.claims[hash] = token
+	return nil
 }
 
-func (m *memoryResets) RestoreMediaUserPasswordReset(
-	ctx context.Context, reset core.MediaUserPasswordReset, hash [sha256.Size]byte,
+func (m *memoryResets) SettleMediaUserPasswordReset(
+	ctx context.Context, hash [sha256.Size]byte, token string, used bool,
 ) error {
-	m.restoreCtx = ctx.Err()
-	m.rows[hash] = reset
+	m.settleCtx = ctx.Err()
+	if token == "" || m.claims[hash] != token {
+		return nil
+	}
+	delete(m.claims, hash)
+	if used {
+		delete(m.rows, hash)
+	}
 	return nil
 }
 
@@ -172,8 +188,8 @@ func TestFailedPasswordResetKeepsTheLinkAndTheSecret(t *testing.T) {
 			if err == nil || errors.Is(err, core.ErrPasswordResetUnavailable) || strings.Contains(err.Error(), newPassword) {
 				t.Fatalf("redeem = %v", err)
 			}
-			if f.resets.restoreCtx != nil {
-				t.Fatal("restore inherited the canceled request")
+			if f.resets.settleCtx != nil {
+				t.Fatal("release inherited the canceled request")
 			}
 			f.servers.writeErr, f.servers.err, f.servers.panicOnWrite = nil, nil, false
 			if _, err := f.people.RedeemPasswordReset(t.Context(), code, newPassword); err != nil {

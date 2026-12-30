@@ -63,8 +63,8 @@ type Expirer struct {
 // NewExpirer validates and constructs an access-expiry worker.
 func NewExpirer(config ExpirerConfig, deps ExpirerDependencies) (*Expirer, error) {
 	applyExpirerDefaults(&config)
-	// The lease outlives the claim, the action, its confirmation, and the settlement.
-	minimumLease := 2*config.OperationTime + 2*config.StoreTimeout
+	// The lease outlives the claim, the action, and the settlement.
+	minimumLease := config.OperationTime + 2*config.StoreTimeout
 	if config.Interval < time.Second || config.BatchSize < 1 || config.BatchSize > 100 || config.OperationTime <= 0 ||
 		config.StoreTimeout <= 0 || config.RetryBase <= 0 || config.LeaseDuration <= minimumLease {
 		return nil, core.ErrInvalidArgument
@@ -92,7 +92,7 @@ func applyExpirerDefaults(config *ExpirerConfig) {
 		config.StoreTimeout = defaultExpirerStore
 	}
 	if config.LeaseDuration == 0 {
-		config.LeaseDuration = 2*config.OperationTime + 2*config.StoreTimeout + 10*time.Second
+		config.LeaseDuration = config.OperationTime + 2*config.StoreTimeout + 10*time.Second
 	}
 	if config.RetryBase == 0 {
 		config.RetryBase = defaultExpirerRetry
@@ -154,6 +154,9 @@ func (w *Expirer) process(ctx context.Context, expiry core.MediaUserExpiry) erro
 		// Shutdown interrupted the action; the lease lapses and another pass repeats it.
 		return ctx.Err()
 	}
+	if errors.Is(cause, errExpiryDropped) {
+		return nil
+	}
 	now := core.NormalizeTime(w.deps.Clock.Now())
 	settlement := core.MediaUserExpirySettlement{
 		ID: expiry.ID, LeaseToken: expiry.LeaseToken, Outcome: outcome, At: now, NextAttemptAt: now,
@@ -180,42 +183,36 @@ func (w *Expirer) process(ctx context.Context, expiry core.MediaUserExpiry) erro
 func (w *Expirer) apply(
 	ctx context.Context, expiry core.MediaUserExpiry,
 ) (core.MediaUserExpiryOutcome, string, error) {
-	ref := Ref{ServerID: expiry.MediaServerID, UserID: expiry.MediaUserID}
-	err := w.act(ctx, ref, expiry.Action)
+	existed, err := w.act(ctx, expiry)
 	switch {
-	case err == nil && expiry.Action == core.MediaUserExpiryDelete:
-		return core.MediaUserExpiryOutcomeRemoved, "deleted", nil
-	case err == nil:
-		return core.MediaUserExpiryOutcomeApplied, "disabled", nil
 	case errors.Is(err, core.ErrMediaUserAdministrator):
 		return core.MediaUserExpiryOutcomeSkipped, "administrator", err
-	case errors.Is(err, core.ErrNotFound):
-		opCtx, cancel := context.WithTimeout(ctx, w.config.OperationTime)
-		defer cancel()
-		gone, goneErr := w.deps.People.gone(opCtx, ref)
-		if gone {
-			return core.MediaUserExpiryOutcomeRemoved, "user_missing", nil
-		}
-		return core.MediaUserExpiryOutcomeRetry, "not_confirmed", errors.Join(err, goneErr)
-	default:
+	case errors.Is(err, core.ErrMediaUserRemovalUnconfirmed):
+		return core.MediaUserExpiryOutcomeRetry, "not_confirmed", err
+	case err != nil:
 		return core.MediaUserExpiryOutcomeRetry, "failed", err
+	case !existed:
+		return core.MediaUserExpiryOutcomeRemoved, "user_missing", nil
+	case expiry.Action == core.MediaUserExpiryDelete:
+		return core.MediaUserExpiryOutcomeRemoved, "deleted", nil
+	default:
+		return core.MediaUserExpiryOutcomeApplied, "disabled", nil
 	}
 }
 
-// act goes through the same guarded use cases an operator's click does.
-func (w *Expirer) act(ctx context.Context, ref Ref, action core.MediaUserExpiryAction) (retErr error) {
+// act goes through the same guarded, serialized steps an operator's click does.
+func (w *Expirer) act(ctx context.Context, expiry core.MediaUserExpiry) (existed bool, retErr error) {
 	opCtx, cancel := context.WithTimeout(ctx, w.config.OperationTime)
 	defer cancel()
 	defer func() {
 		if recover() != nil {
-			retErr = errExpirerPanic
+			existed, retErr = false, errExpirerPanic
 		}
 	}()
-	if action == core.MediaUserExpiryDelete {
-		return w.deps.People.Delete(opCtx, ref)
-	}
-	disabled := true
-	return w.deps.People.Update(opCtx, ref, core.MediaUserPolicyChange{Disabled: &disabled})
+	ref := Ref{ServerID: expiry.MediaServerID, UserID: expiry.MediaUserID}
+	return w.deps.People.applyExpiry(opCtx, ref, expiry.Action, func(ctx context.Context) (bool, error) {
+		return w.deps.Queue.HoldsMediaUserExpiry(ctx, expiry.ID, expiry.LeaseToken)
+	})
 }
 
 func (w *Expirer) audit(
@@ -256,8 +253,10 @@ func safeExpiryError(err error) string {
 	if errors.Is(err, core.ErrMediaUserManagementUnsupported) {
 		return core.ErrMediaUserManagementUnsupported.Error()
 	}
-	if errors.Is(err, core.ErrNotFound) {
-		return "the user was not found, but the media server did not confirm that it is gone"
+	for _, known := range []error{core.ErrMediaUserRemovalUnconfirmed, errNotDisabled} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
 	}
 	return "the access expiry could not be applied"
 }

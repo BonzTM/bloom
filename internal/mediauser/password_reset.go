@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	restoreResetTimeout  = 5 * time.Second
+	settleResetTimeout   = 5 * time.Second
 	invalidResetHashSeed = "bloom invalid password reset code fixed-work digest"
 )
 
@@ -78,32 +78,52 @@ func (s *Service) PreviewPasswordReset(ctx context.Context, code string) (ResetP
 	return ResetPreview{ServerName: server.Server.Name, Username: reset.Username}, nil
 }
 
-// RedeemPasswordReset uses a link once to set a new password. The link is taken
-// before the media server is called, so two requests can never both use it, and
-// is put back when the server fails, so the person can try again. The password
-// is only passed on: it is never stored, logged, or part of an error.
+// RedeemPasswordReset uses a link once to set a new password. The link is
+// claimed before the media server is called, so two requests can never both use
+// it, and is released when the server fails, so the person can try again. The
+// user's lock makes a newer link wait for an older one that is still running.
+// The password is only passed on: it is never stored, logged, or part of an error.
 func (s *Service) RedeemPasswordReset(ctx context.Context, code, password string) (Ref, error) {
 	if err := core.ValidateNewPassword(password); err != nil {
 		return Ref{}, err
 	}
 	hash, valid := resetHash(code)
-	reset, err := s.deps.Resets.ConsumeMediaUserPasswordReset(ctx, hash, core.NormalizeTime(s.deps.Clock.Now()))
+	reset, err := s.deps.Resets.FindMediaUserPasswordReset(ctx, hash, core.NormalizeTime(s.deps.Clock.Now()))
 	if lookupErr := resetLookupError(valid, err); lookupErr != nil {
 		return Ref{}, lookupErr
 	}
 	ref := Ref{ServerID: reset.MediaServerID, UserID: reset.MediaUserID}
+	return ref, s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		return s.redeemLocked(ctx, ref, hash, password)
+	})
+}
+
+func (s *Service) redeemLocked(ctx context.Context, ref Ref, hash [sha256.Size]byte, password string) error {
+	token, err := core.NewID()
+	if err != nil {
+		return err
+	}
+	err = s.deps.Resets.ClaimMediaUserPasswordReset(ctx, hash, token, core.NormalizeTime(s.deps.Clock.Now()))
+	if lookupErr := resetLookupError(true, err); lookupErr != nil {
+		return lookupErr
+	}
 	err = s.replacePassword(ctx, ref, password)
-	if err == nil {
-		return ref, nil
-	}
-	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrMediaUserAdministrator) {
-		// The user is gone or was promoted since: the link stays used up, and
-		// its holder learns no more than from any other dead link.
-		return ref, fmt.Errorf("%w: %w", core.ErrPasswordResetUnavailable, err)
-	}
-	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreResetTimeout)
+	// The user is gone or was promoted since: the link stays used up, and its
+	// holder learns no more than from any other dead link.
+	dead := errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrMediaUserAdministrator)
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleResetTimeout)
 	defer cancel()
-	return ref, errors.Join(err, s.deps.Resets.RestoreMediaUserPasswordReset(restoreCtx, reset, hash))
+	settleErr := s.deps.Resets.SettleMediaUserPasswordReset(settleCtx, hash, token, err == nil || dead)
+	switch {
+	case err == nil:
+		// The password is set. A claim that could not be cleared keeps the link
+		// dead until it is purged, which is what a used link is.
+		return nil
+	case dead:
+		return fmt.Errorf("%w: %w", core.ErrPasswordResetUnavailable, err)
+	default:
+		return errors.Join(err, settleErr)
+	}
 }
 
 func (s *Service) replacePassword(ctx context.Context, ref Ref, password string) (retErr error) {

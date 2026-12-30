@@ -29,7 +29,16 @@ func (s *fakeServers) UpdateUserPolicy(_ context.Context, _, userID string, chan
 	if s.writeErr != nil {
 		return s.writeErr
 	}
-	s.users[userID] = s.users[userID].WithChange(change)
+	// Like the real server: the whole user is read, changed, and written back.
+	user := s.users[userID]
+	if s.duringWrite != nil {
+		s.duringWrite()
+	}
+	user = user.WithChange(change)
+	if s.keepEnabled {
+		user.Disabled = false
+	}
+	s.users[userID] = user
 	return nil
 }
 
@@ -37,6 +46,9 @@ func (s *fakeServers) DeleteUser(_ context.Context, _, userID string) error {
 	s.writes = append(s.writes, "delete "+userID)
 	if s.writeErr != nil {
 		return s.writeErr
+	}
+	if s.deny404 {
+		return core.ErrNotFound
 	}
 	delete(s.users, userID)
 	return nil

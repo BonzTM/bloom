@@ -64,9 +64,7 @@ const LazyNotificationChannelsRoute = lazy(
 const LazyImportsRoute = lazy(() => import("../routes/imports-route.js"));
 const LazyLibrariesRoute = lazy(() => import("../routes/libraries-route.js"));
 const LazyPeopleRoute = lazy(() => import("../routes/people-route.js"));
-const LazyMediaUserRoute = lazy(
-  () => import("../routes/media-user-route.js"),
-);
+const LazyMediaUserRoute = lazy(() => import("../routes/media-user-route.js"));
 const LazyPasswordResetRoute = lazy(
   () => import("../routes/password-reset-route.js"),
 );

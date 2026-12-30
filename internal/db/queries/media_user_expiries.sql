@@ -44,10 +44,16 @@ SELECT EXISTS (
 DELETE FROM media_user_expiries
 WHERE media_server_id = sqlc.arg(media_server_id) AND media_user_id = sqlc.arg(media_user_id);
 
--- name: ForgetSettledMediaUserExpiry :exec
+-- name: ForgetDueMediaUserExpiry :exec
 DELETE FROM media_user_expiries
 WHERE media_server_id = sqlc.arg(media_server_id) AND media_user_id = sqlc.arg(media_user_id)
-  AND state <> 'scheduled';
+  AND (state <> 'scheduled' OR expires_at <= sqlc.arg(due_by));
+
+-- name: HoldsMediaUserExpiry :one
+SELECT EXISTS (
+    SELECT 1 FROM media_user_expiries
+    WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token)
+);
 
 -- name: ClaimMediaUserExpiry :one
 UPDATE media_user_expiries SET

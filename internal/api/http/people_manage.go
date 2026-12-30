@@ -204,6 +204,12 @@ func personFailureReason(err error) string {
 		return "administrator"
 	case errors.Is(err, core.ErrPasswordResetUnavailable):
 		return "unavailable"
+	case errors.Is(err, core.ErrMediaUserRemovalUnconfirmed):
+		return "not_confirmed"
+	case errors.Is(err, core.ErrMediaUserLibrariesBlocked):
+		return "libraries_blocked"
+	case isMediaServerErrorKind(err, core.MediaServerSaturated):
+		return "busy"
 	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
 		return "unsupported"
 	case isMediaServerError(err):

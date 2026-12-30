@@ -346,7 +346,7 @@ func newTestReconcilerWithConfig(
 ) *Reconciler {
 	t.Helper()
 	worker, err := NewReconciler(config, ReconcilerDependencies{
-		Store: store, Provisioners: reconcilerAcquirer{provisioner}, Clock: testutil.NewFakeClock(now),
+		Store: store, Provisioners: reconcilerAcquirer{provisioner}, Locks: testutil.NewUserLocks(), Clock: testutil.NewFakeClock(now),
 		Metrics: metrics, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
@@ -361,7 +361,7 @@ func newTestReconcilerWithLogger(
 ) *Reconciler {
 	t.Helper()
 	worker, err := NewReconciler(ReconcilerConfig{Interval: time.Second}, ReconcilerDependencies{
-		Store: store, Provisioners: reconcilerAcquirer{provisioner}, Clock: testutil.NewFakeClock(now),
+		Store: store, Provisioners: reconcilerAcquirer{provisioner}, Locks: testutil.NewUserLocks(), Clock: testutil.NewFakeClock(now),
 		Metrics: metrics, Logger: slog.New(slog.NewTextHandler(logs, nil)),
 	})
 	if err != nil {
@@ -378,5 +378,19 @@ func reconciliationFixture(at time.Time, reason core.InviteProvisioningFailureRe
 		AccountID:      "11111111-1111-4111-8111-111111111111", Username: "new-user", Reason: reason,
 		Attempts: 1, NextAttemptAt: at, LeaseToken: "77777777-7777-4777-8777-777777777777",
 		CreatedAt: at, UpdatedAt: at,
+	}
+}
+
+func TestReconcilerKeepsACleanupThatIsNotConfirmed(t *testing.T) {
+	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	store := &reconcilerStore{failure: reconciliationFixture(now, core.InviteProvisioningCleanupFailed)}
+	provisioner := &reconcilerProvisioner{deleteErr: core.ErrNotFound}
+	worker := newTestReconciler(t, now, store, provisioner, &reconcilerMetrics{})
+	if err := worker.runOnce(t.Context()); err == nil {
+		t.Fatal("runOnce succeeded")
+	}
+	if store.cleanupDone || !store.rescheduled || store.terminal ||
+		store.lastError != core.ErrMediaUserRemovalUnconfirmed.Error() {
+		t.Fatalf("store = %+v, want a retry", store)
 	}
 }

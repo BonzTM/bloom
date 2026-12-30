@@ -189,7 +189,7 @@ func (s *sqliteInvites) redeemLocked(
 	if availabilityErr := inviteAvailable(invite, now); availabilityErr != nil {
 		return false, availabilityErr
 	}
-	redemption, err := redeem(ctx, invite)
+	redemption, err := redeemUnderUserLock(ctx, &sqliteUserLocks{q: q}, invite, clock, redeem)
 	if err != nil {
 		return false, err
 	}

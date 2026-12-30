@@ -59,9 +59,9 @@ func (c *Client) FindManagedUser(ctx context.Context, userID string) (core.Manag
 		return core.ManagedMediaUser{}, false, err
 	}
 	user, ok := mapManagedUser(dto)
-	if !ok {
+	if !ok || !sameUser(user.ID, userID) {
 		c.observe("get_user", "malformed", started)
-		return core.ManagedMediaUser{}, false, detailedMediaError("get_user", core.MediaServerMalformed, "missing user identity or policy", nil)
+		return core.ManagedMediaUser{}, false, detailedMediaError("get_user", core.MediaServerMalformed, "missing user policy or another user", nil)
 	}
 	c.observe("get_user", "success", started)
 	return user, true, nil
@@ -77,8 +77,8 @@ func mapManagedUser(value jellyfinapi.UserDto) (core.ManagedMediaUser, bool) {
 	}
 	return core.ManagedMediaUser{
 		ID: id, Name: name, Administrator: *policy.IsAdministrator, Disabled: boolValue(policy.IsDisabled),
-		LastSeenAt:     latestTime(value.LastLoginDate, value.LastActivityDate),
-		Libraries:      policyLibraries(policy),
+		LastSeenAt: latestTime(value.LastLoginDate, value.LastActivityDate),
+		Libraries:  policyLibraries(policy), BlockedLibraryIDs: folderIDs(policy.BlockedMediaFolders),
 		AllowDownloads: boolValue(policy.EnableContentDownloading), AllowLiveTV: boolValue(policy.EnableLiveTvAccess),
 		MaxActiveSessions:  int(max(0, int32Value(policy.MaxActiveSessions))),
 		RemoteBitrateLimit: max(0, int64Value(policy.RemoteClientBitrateLimit)),
@@ -89,17 +89,21 @@ func policyLibraries(policy *jellyfinapi.UserPolicy) core.MediaUserLibraryAccess
 	if boolValue(policy.EnableAllFolders) {
 		return core.MediaUserLibraryAccess{All: true}
 	}
-	access := core.MediaUserLibraryAccess{}
-	if policy.EnabledFolders == nil {
-		return access
+	return core.MediaUserLibraryAccess{IDs: folderIDs(policy.EnabledFolders)}
+}
+
+func folderIDs(folders *[]openapi_types.UUID) []string {
+	if folders == nil {
+		return nil
 	}
-	for index, folder := range *policy.EnabledFolders {
+	var ids []string
+	for index, folder := range *folders {
 		if index == core.MaxMediaServerLibraries {
 			break
 		}
-		access.IDs = append(access.IDs, core.CompactMediaID(folder.String()))
+		ids = append(ids, core.CompactMediaID(folder.String()))
 	}
-	return access
+	return ids
 }
 
 func latestTime(values ...*time.Time) *time.Time {
@@ -126,46 +130,92 @@ func (c *Client) UpdateUserPolicy(ctx context.Context, userID string, change cor
 	if err := change.Validate(); err != nil {
 		return err
 	}
-	policy, err := c.changeablePolicy(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if applyErr := policy.apply(change); applyErr != nil {
-		return applyErr
-	}
-	body, err := json.Marshal(policy)
-	if err != nil {
-		return mediaError("set_user_policy", core.MediaServerMalformed, err)
-	}
-	_, started, err := c.doWithRetry(ctx, "set_user_policy", http.MethodPost, userPath(userID)+"/Policy", body)
-	if err == nil {
-		c.observe("set_user_policy", "success", started)
+	return c.guardedWrite(ctx, userID, "set_user_policy", func(policy userPolicy) (userWrite, error) {
+		if err := policy.apply(change); err != nil {
+			return userWrite{}, err
+		}
+		body, err := json.Marshal(policy)
+		if err != nil {
+			return userWrite{}, mediaError("set_user_policy", core.MediaServerMalformed, err)
+		}
+		return userWrite{method: http.MethodPost, path: userPath(userID) + "/Policy", body: body}, nil
+	})
+}
+
+// userWrite is one request that changes a user.
+type userWrite struct {
+	method, path string
+	body         []byte
+}
+
+// guardedWrite reads the user, refuses an administrator, and sends the write
+// once. A retry repeats all three together, so a user promoted while a retry
+// waits is refused and a policy changed meanwhile is not overwritten. A missing
+// user is core.ErrNotFound: only the caller can tell a deleted user from a
+// proxy that answers 404 for everything.
+func (c *Client) guardedWrite(
+	ctx context.Context, userID, operation string, build func(userPolicy) (userWrite, error),
+) error {
+	err := c.withRetry(ctx, operation, func(attemptCtx context.Context) (bool, error) {
+		policy, retry, readErr := c.changeablePolicy(attemptCtx, userID)
+		if readErr != nil {
+			return retry, readErr
+		}
+		write, buildErr := build(policy)
+		if buildErr != nil {
+			return false, buildErr
+		}
+		started := c.now()
+		_, retry, writeErr := c.requestAttempt(attemptCtx, operation, write.method, write.path, write.body, started)
+		if writeErr == nil {
+			c.observe(operation, "success", started)
+		}
+		return retry, writeErr
+	})
+	if isMediaNotFound(err) {
+		return fmt.Errorf("media user: %w", core.ErrNotFound)
 	}
 	return err
 }
 
-// changeablePolicy returns the raw policy of a user that is provably not an administrator.
-func (c *Client) changeablePolicy(ctx context.Context, userID string) (userPolicy, error) {
-	var dto struct {
-		Policy userPolicy `json:"Policy"`
-	}
-	started, err := c.getJSON(ctx, "get_user_policy", userPath(userID), &dto)
+// changeablePolicy reads once and returns the raw policy of a user that is
+// provably the requested one and not an administrator.
+func (c *Client) changeablePolicy(ctx context.Context, userID string) (userPolicy, bool, error) {
+	const operation = "get_user_policy"
+	started := c.now()
+	body, retry, err := c.requestAttempt(ctx, operation, http.MethodGet, userPath(userID), nil, started)
 	if err != nil {
-		return nil, err
+		return nil, retry, err
+	}
+	var dto struct {
+		ID     *openapi_types.UUID `json:"Id"`
+		Policy userPolicy          `json:"Policy"`
 	}
 	var administrator *bool
-	if raw, ok := dto.Policy["IsAdministrator"]; ok {
+	err = json.Unmarshal(body, &dto)
+	if raw, ok := dto.Policy["IsAdministrator"]; ok && err == nil {
 		err = json.Unmarshal(raw, &administrator)
 	}
-	if err != nil || administrator == nil {
-		c.observe("get_user_policy", "malformed", started)
-		return nil, detailedMediaError("get_user_policy", core.MediaServerMalformed, "missing user policy", err)
+	if err != nil || administrator == nil || !sameUser(uuidString(dto.ID), userID) {
+		c.observe(operation, "malformed", started)
+		return nil, false, detailedMediaError(operation, core.MediaServerMalformed, "missing user policy or another user", err)
 	}
-	c.observe("get_user_policy", "success", started)
-	if guardErr := core.GuardMediaUserChange(*administrator); guardErr != nil {
-		return nil, guardErr
-	}
-	return dto.Policy, nil
+	c.observe(operation, "success", started)
+	return dto.Policy, false, core.GuardMediaUserChange(*administrator)
+}
+
+func sameUser(returned, requested string) bool {
+	return returned != "" && core.CompactMediaID(returned) == core.CompactMediaID(requested)
+}
+
+// blocksLibraries reports a legacy block list. While it is not empty Jellyfin
+// ignores the allowed libraries, and its policy endpoint reads the list but
+// never writes it, so a library choice sent beside it would silently do nothing.
+// Source: Folder.IsVisible and UserManager.UpdatePolicyAsync at Jellyfin v12.1.
+func (p userPolicy) blocksLibraries() bool {
+	var blocked []json.RawMessage
+	raw, ok := p["BlockedMediaFolders"]
+	return ok && (json.Unmarshal(raw, &blocked) != nil || len(blocked) > 0)
 }
 
 func (p userPolicy) apply(change core.MediaUserPolicyChange) error {
@@ -174,6 +224,9 @@ func (p userPolicy) apply(change core.MediaUserPolicyChange) error {
 		fields["IsDisabled"] = *change.Disabled
 	}
 	if change.Libraries != nil {
+		if p.blocksLibraries() {
+			return core.ErrMediaUserLibrariesBlocked
+		}
 		folders, err := jellyfinUUIDs(change.Libraries.IDs)
 		if err != nil {
 			return err
@@ -202,26 +255,15 @@ func (p userPolicy) apply(change core.MediaUserPolicyChange) error {
 	return nil
 }
 
-// DeleteUser removes a user that is not an administrator. A user that no longer
-// exists counts as deleted, so the call may be retried.
+// DeleteUser removes a user that is not an administrator. A user the server
+// does not find is core.ErrNotFound, never success.
 func (c *Client) DeleteUser(ctx context.Context, userID string) error {
 	if !core.ValidMediaItemID(userID) {
 		return core.ErrInvalidArgument
 	}
-	if _, err := c.changeablePolicy(ctx, userID); err != nil {
-		if isMediaNotFound(err) {
-			return nil
-		}
-		return err
-	}
-	_, started, err := c.doWithRetry(ctx, "delete_user", http.MethodDelete, userPath(userID), nil)
-	if isMediaNotFound(err) {
-		return nil
-	}
-	if err == nil {
-		c.observe("delete_user", "success", started)
-	}
-	return err
+	return c.guardedWrite(ctx, userID, "delete_user", func(userPolicy) (userWrite, error) {
+		return userWrite{method: http.MethodDelete, path: userPath(userID)}, nil
+	})
 }
 
 // SetUserPassword replaces the password of a user that is not an administrator.
@@ -231,21 +273,15 @@ func (c *Client) SetUserPassword(ctx context.Context, userID, password string) e
 	if !core.ValidMediaItemID(userID) || password == "" {
 		return core.ErrInvalidArgument
 	}
-	if _, err := c.changeablePolicy(ctx, userID); err != nil {
-		return err
-	}
 	reset := false
 	body, err := json.Marshal(jellyfinapi.UpdateUserPassword{NewPw: &password, ResetPassword: &reset})
 	if err != nil {
 		return detailedMediaError("set_user_password", core.MediaServerMalformed, "encode request", nil)
 	}
 	defer clear(body)
-	_, started, err := c.doWithRetry(ctx, "set_user_password", http.MethodPost,
-		"/Users/Password?userId="+url.QueryEscape(userID), body)
-	if err == nil {
-		c.observe("set_user_password", "success", started)
-	}
-	return err
+	return c.guardedWrite(ctx, userID, "set_user_password", func(userPolicy) (userWrite, error) {
+		return userWrite{method: http.MethodPost, path: "/Users/Password?userId=" + url.QueryEscape(userID), body: body}, nil
+	})
 }
 
 func userPath(userID string) string { return "/Users/" + url.PathEscape(userID) }

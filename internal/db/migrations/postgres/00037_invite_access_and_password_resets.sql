@@ -17,6 +17,7 @@ CREATE TABLE media_user_password_resets (
     created_by_account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
+    claim_token TEXT NOT NULL DEFAULT '' CHECK (length(claim_token) IN (0, 36)),
     PRIMARY KEY (media_server_id, media_user_id)
 );
 

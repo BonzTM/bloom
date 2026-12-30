@@ -2,6 +2,7 @@ package mediauser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -56,22 +57,53 @@ func (s *Service) expiriesByUser(ctx context.Context, serverID string) (map[stri
 	return result, nil
 }
 
-// gone reports whether a server's complete user list proves the user no longer
-// exists. A bare "not found" is not proof: a proxy in front of the server can
-// answer 404 for everything.
-func (s *Service) gone(ctx context.Context, ref Ref) (bool, error) {
-	users, err := s.deps.Servers.ManagedUsers(ctx, ref.ServerID)
-	if err != nil {
-		return false, fmt.Errorf("confirm media user removal: %w", err)
-	}
-	if users.Skipped > 0 || len(users.Users) == 0 {
-		return false, nil
-	}
-	wanted := core.CompactMediaID(ref.UserID)
-	for _, user := range users.Users {
-		if core.CompactMediaID(user.ID) == wanted {
-			return false, nil
+var (
+	// errExpiryDropped means the record was removed while its worker waited.
+	errExpiryDropped = errors.New("access expiry no longer applies")
+	errNotDisabled   = errors.New("the media server did not keep the user disabled")
+)
+
+// applyExpiry ends one person's access under their lock. holds is asked once
+// the lock is held, so an operator who enabled the person meanwhile wins. It
+// reports whether the user still existed.
+func (s *Service) applyExpiry(
+	ctx context.Context, ref Ref, action core.MediaUserExpiryAction, holds func(context.Context) (bool, error),
+) (existed bool, retErr error) {
+	err := s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		held, err := holds(ctx)
+		if err != nil {
+			return err
 		}
+		if !held {
+			return errExpiryDropped
+		}
+		if action == core.MediaUserExpiryDelete {
+			existed, err = s.deleteLocked(ctx, ref)
+			return err
+		}
+		existed, err = s.disableLocked(ctx, ref)
+		return err
+	})
+	return existed, err
+}
+
+// disableLocked disables a user and reads them back: another client of the
+// media server may have written an older policy over the change.
+func (s *Service) disableLocked(ctx context.Context, ref Ref) (bool, error) {
+	disabled := true
+	err := s.updateLocked(ctx, ref, core.MediaUserPolicyChange{Disabled: &disabled})
+	if errors.Is(err, core.ErrNotFound) {
+		return false, s.confirmGone(ctx, ref)
+	}
+	if err != nil {
+		return true, err
+	}
+	user, err := s.deps.Servers.ManagedUser(ctx, ref.ServerID, ref.UserID)
+	if err != nil {
+		return true, fmt.Errorf("verify disabled media user: %w", err)
+	}
+	if !user.Disabled {
+		return true, errNotDisabled
 	}
 	return true, nil
 }

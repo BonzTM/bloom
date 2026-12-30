@@ -268,6 +268,13 @@ type MediaUserExpiry struct {
 	UpdatedAt      time.Time
 }
 
+type MediaUserLock struct {
+	MediaServerID string
+	MediaUserID   string
+	Token         string
+	ExpiresAt     time.Time
+}
+
 type MediaUserPasswordReset struct {
 	MediaServerID      string
 	MediaUserID        string
@@ -276,6 +283,7 @@ type MediaUserPasswordReset struct {
 	CreatedByAccountID string
 	ExpiresAt          time.Time
 	CreatedAt          time.Time
+	ClaimToken         string
 }
 
 type MetadataProvider struct {

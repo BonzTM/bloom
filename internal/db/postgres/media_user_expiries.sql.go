@@ -74,6 +74,23 @@ func (q *Queries) ClearMediaUserExpiry(ctx context.Context, arg ClearMediaUserEx
 	return result.RowsAffected()
 }
 
+const forgetDueMediaUserExpiry = `-- name: ForgetDueMediaUserExpiry :exec
+DELETE FROM media_user_expiries
+WHERE media_server_id = $1 AND media_user_id = $2
+  AND (state <> 'scheduled' OR expires_at <= $3)
+`
+
+type ForgetDueMediaUserExpiryParams struct {
+	MediaServerID string
+	MediaUserID   string
+	DueBy         time.Time
+}
+
+func (q *Queries) ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error {
+	_, err := q.db.ExecContext(ctx, forgetDueMediaUserExpiry, arg.MediaServerID, arg.MediaUserID, arg.DueBy)
+	return err
+}
+
 const forgetMediaUserExpiry = `-- name: ForgetMediaUserExpiry :exec
 DELETE FROM media_user_expiries
 WHERE media_server_id = $1 AND media_user_id = $2
@@ -89,20 +106,23 @@ func (q *Queries) ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUser
 	return err
 }
 
-const forgetSettledMediaUserExpiry = `-- name: ForgetSettledMediaUserExpiry :exec
-DELETE FROM media_user_expiries
-WHERE media_server_id = $1 AND media_user_id = $2
-  AND state <> 'scheduled'
+const holdsMediaUserExpiry = `-- name: HoldsMediaUserExpiry :one
+SELECT EXISTS (
+    SELECT 1 FROM media_user_expiries
+    WHERE id = $1 AND lease_token = $2
+)
 `
 
-type ForgetSettledMediaUserExpiryParams struct {
-	MediaServerID string
-	MediaUserID   string
+type HoldsMediaUserExpiryParams struct {
+	ID         string
+	LeaseToken string
 }
 
-func (q *Queries) ForgetSettledMediaUserExpiry(ctx context.Context, arg ForgetSettledMediaUserExpiryParams) error {
-	_, err := q.db.ExecContext(ctx, forgetSettledMediaUserExpiry, arg.MediaServerID, arg.MediaUserID)
-	return err
+func (q *Queries) HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, holdsMediaUserExpiry, arg.ID, arg.LeaseToken)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listMediaUserExpiries = `-- name: ListMediaUserExpiries :many

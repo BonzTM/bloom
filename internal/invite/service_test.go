@@ -19,6 +19,7 @@ type fakeStore struct {
 	createHash             [sha256.Size]byte
 	createErr              error
 	redeemErr              error
+	lockErr                error
 	failCommit             error
 	redemptions            []core.InviteRedemption
 	failures               []core.InviteProvisioningFailure
@@ -50,7 +51,7 @@ func (s *fakeStore) RedeemInvite(
 	if s.redeemErr != nil {
 		return false, s.redeemErr
 	}
-	redemption, err := redeem(ctx, s.invite)
+	redemption, err := redeem(ctx, s.invite, func(context.Context, string) error { return s.lockErr })
 	if err != nil {
 		if provisioningErr, ok := errors.AsType[*core.InviteProvisioningError](err); ok && provisioningErr != nil {
 			if s.transactionFailureErr != nil {
@@ -151,6 +152,8 @@ type fakeProvisioner struct {
 	created, policies, deleted      int
 	lastPassword                    string
 	lastPolicy                      core.MediaUserPolicyChange
+	listed                          core.ManagedMediaUsers
+	listErr                         error
 	deleteContextCanceled           bool
 	panicCreate, panicPolicy        bool
 	panicDelete, live               bool

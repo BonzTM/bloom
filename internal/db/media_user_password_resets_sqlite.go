@@ -46,23 +46,30 @@ func (s *sqlitePasswordResets) ReplaceMediaUserPasswordReset(
 	})
 }
 
-func (s *sqlitePasswordResets) ConsumeMediaUserPasswordReset(
-	ctx context.Context, codeHash [sha256.Size]byte, at time.Time,
-) (core.MediaUserPasswordReset, error) {
-	return mapSQLitePasswordReset(s.q.ConsumeMediaUserPasswordReset(ctx, sqlite.ConsumeMediaUserPasswordResetParams{
-		CodeHash: codeHash[:], At: formatSQLiteTime(at),
-	}))
+func (s *sqlitePasswordResets) ClaimMediaUserPasswordReset(
+	ctx context.Context, codeHash [sha256.Size]byte, token string, at time.Time,
+) error {
+	if !core.ValidID(token) {
+		return core.ErrInvalidArgument
+	}
+	rows, err := s.q.ClaimMediaUserPasswordReset(ctx, sqlite.ClaimMediaUserPasswordResetParams{
+		ClaimToken: token, CodeHash: codeHash[:], At: formatSQLiteTime(at),
+	})
+	return provisioningRows("claim media user password reset", rows, err)
 }
 
-func (s *sqlitePasswordResets) RestoreMediaUserPasswordReset(
-	ctx context.Context, reset core.MediaUserPasswordReset, codeHash [sha256.Size]byte,
+func (s *sqlitePasswordResets) SettleMediaUserPasswordReset(
+	ctx context.Context, codeHash [sha256.Size]byte, token string, used bool,
 ) error {
-	params, err := s.params(reset, codeHash)
-	if err != nil {
-		return err
+	if !core.ValidID(token) {
+		return core.ErrInvalidArgument
 	}
-	return wrapDB("restore media user password reset",
-		s.q.RestoreMediaUserPasswordReset(ctx, sqlite.RestoreMediaUserPasswordResetParams(params)))
+	if used {
+		return wrapDB("complete media user password reset", s.q.CompleteMediaUserPasswordReset(ctx,
+			sqlite.CompleteMediaUserPasswordResetParams{CodeHash: codeHash[:], ClaimToken: token}))
+	}
+	return wrapDB("release media user password reset", s.q.ReleaseMediaUserPasswordReset(ctx,
+		sqlite.ReleaseMediaUserPasswordResetParams{CodeHash: codeHash[:], ClaimToken: token}))
 }
 
 func (*sqlitePasswordResets) params(

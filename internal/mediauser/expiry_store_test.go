@@ -11,6 +11,8 @@ import (
 type memoryExpiries struct {
 	rows      map[string]core.MediaUserExpiry
 	settleErr error
+	// beforeHolds runs when a worker rechecks its claim.
+	beforeHolds func()
 }
 
 func newMemoryExpiries() *memoryExpiries {
@@ -45,11 +47,24 @@ func (m *memoryExpiries) ClearMediaUserExpiry(_ context.Context, _, userID strin
 	return nil
 }
 
-func (m *memoryExpiries) ForgetMediaUserExpiry(_ context.Context, _, userID string, settledOnly bool) error {
-	if !settledOnly || m.rows[userID].State != core.MediaUserExpiryScheduled {
+func (m *memoryExpiries) ForgetMediaUserExpiry(_ context.Context, _, userID string, dueBy time.Time) error {
+	row := m.rows[userID]
+	if dueBy.IsZero() || row.State != core.MediaUserExpiryScheduled || !row.ExpiresAt.After(dueBy) {
 		delete(m.rows, userID)
 	}
 	return nil
+}
+
+func (m *memoryExpiries) HoldsMediaUserExpiry(_ context.Context, id, token string) (bool, error) {
+	if m.beforeHolds != nil {
+		m.beforeHolds()
+	}
+	for _, row := range m.rows {
+		if row.ID == id && row.LeaseToken == token {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *memoryExpiries) ClaimMediaUserExpiry(

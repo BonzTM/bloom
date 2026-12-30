@@ -2,8 +2,10 @@ package mediauser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -21,14 +23,24 @@ func (r Ref) valid() bool { return core.ValidID(r.ServerID) && core.ValidMediaIt
 
 // Update applies one partial policy change to a user that is not an administrator.
 func (s *Service) Update(ctx context.Context, ref Ref, change core.MediaUserPolicyChange) error {
-	if change.Empty() {
+	if change.Empty() || !ref.valid() {
 		return core.ErrInvalidArgument
 	}
 	if err := change.Validate(); err != nil {
 		return err
 	}
-	if _, err := s.changeable(ctx, ref); err != nil {
+	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		return s.updateLocked(ctx, ref, change)
+	})
+}
+
+func (s *Service) updateLocked(ctx context.Context, ref Ref, change core.MediaUserPolicyChange) error {
+	user, err := s.changeable(ctx, ref)
+	if err != nil {
 		return err
+	}
+	if change.Libraries != nil && len(user.BlockedLibraryIDs) > 0 {
+		return core.ErrMediaUserLibrariesBlocked
 	}
 	if err := s.checkLibraries(ctx, ref.ServerID, change.Libraries); err != nil {
 		return err
@@ -39,24 +51,59 @@ func (s *Service) Update(ctx context.Context, ref Ref, change core.MediaUserPoli
 	if change.Disabled == nil || *change.Disabled {
 		return nil
 	}
-	// An operator who enables someone again has answered an expiry that
-	// already ran; one still ahead stays.
-	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, true); err != nil {
-		return fmt.Errorf("forget settled media user expiry: %w", err)
+	// An operator who enables someone again has answered every expiry that is
+	// already due, even one whose worker has not recorded its result. Without
+	// this the next pass would disable the user again. One still ahead stays.
+	now := core.NormalizeTime(s.deps.Clock.Now())
+	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, now); err != nil {
+		return fmt.Errorf("forget due media user expiry: %w", err)
 	}
 	return nil
 }
 
-// Delete removes a user that is not an administrator from the media server.
+// Delete removes a user that is not an administrator from the media server. It
+// succeeds only when the server confirms the removal.
 func (s *Service) Delete(ctx context.Context, ref Ref) error {
-	if _, err := s.changeable(ctx, ref); err != nil {
+	if !ref.valid() {
+		return core.ErrInvalidArgument
+	}
+	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+		_, err := s.deleteLocked(ctx, ref)
 		return err
+	})
+}
+
+// deleteLocked reports whether the user still existed.
+func (s *Service) deleteLocked(ctx context.Context, ref Ref) (bool, error) {
+	existed := true
+	_, err := s.changeable(ctx, ref)
+	if err == nil {
+		err = s.deps.Servers.DeleteUser(ctx, ref.ServerID, ref.UserID)
+	} else {
+		existed = false
 	}
-	if err := s.deps.Servers.DeleteUser(ctx, ref.ServerID, ref.UserID); err != nil {
-		return fmt.Errorf("delete media user: %w", err)
+	if errors.Is(err, core.ErrNotFound) {
+		err = s.confirmGone(ctx, ref)
 	}
-	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, false); err != nil {
-		return fmt.Errorf("forget deleted media user expiry: %w", err)
+	if err != nil {
+		return false, fmt.Errorf("delete media user: %w", err)
+	}
+	if err := s.deps.Expiries.ForgetMediaUserExpiry(ctx, ref.ServerID, ref.UserID, time.Time{}); err != nil {
+		return false, fmt.Errorf("forget deleted media user expiry: %w", err)
+	}
+	return existed, nil
+}
+
+// confirmGone proves a "not found" against the server's complete user list. On
+// its own it is no proof: a proxy in front of the server can answer 404 for
+// everything.
+func (s *Service) confirmGone(ctx context.Context, ref Ref) error {
+	users, err := s.deps.Servers.ManagedUsers(ctx, ref.ServerID)
+	if err != nil {
+		return fmt.Errorf("confirm media user removal: %w", err)
+	}
+	if !users.ProvesAbsent(ref.UserID) {
+		return core.ErrMediaUserRemovalUnconfirmed
 	}
 	return nil
 }

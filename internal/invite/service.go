@@ -350,7 +350,9 @@ type acceptanceState struct {
 	unresolved  bool
 }
 
-func (s *acceptanceState) redeem(ctx context.Context, invite core.Invite) (core.InviteRedemption, error) {
+func (s *acceptanceState) redeem(
+	ctx context.Context, invite core.Invite, lock core.InviteUserLock,
+) (core.InviteRedemption, error) {
 	s.invite = invite
 	user, err := createMediaUser(ctx, s.provisioner, s.username, s.password)
 	s.created = user
@@ -363,6 +365,9 @@ func (s *acceptanceState) redeem(ctx context.Context, invite core.Invite) (core.
 		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, core.ErrMediaUserCreateAmbiguous, 1)
 	}
 	s.cleanup = true
+	if lockErr := lock(ctx, user.ID); lockErr != nil {
+		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, fmt.Errorf("lock created media user: %w", lockErr), 2)
+	}
 	if policyErr := applyMediaUserPolicy(ctx, s.provisioner, user.ID, invite.PolicyChange()); policyErr != nil {
 		cause := fmt.Errorf("set media user policy: %w", policyErr)
 		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, cause, 2)
@@ -489,5 +494,27 @@ func deleteMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner,
 			err = errDeleteUserPanic
 		}
 	}()
-	return provisioner.DeleteUser(ctx, userID)
+	return removeMediaUser(ctx, provisioner, userID)
+}
+
+// removeMediaUser deletes a user and accepts "not found" only when the media
+// server's complete user list proves it: a proxy that answers 404 for
+// everything must not end a rollback that still owes a deletion.
+func removeMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner, userID string) error {
+	err := provisioner.DeleteUser(ctx, userID)
+	if !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	directory, ok := provisioner.(core.MediaUserDirectory)
+	if !ok {
+		return core.ErrMediaUserRemovalUnconfirmed
+	}
+	users, err := directory.ListManagedUsers(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm media user removal: %w", err)
+	}
+	if !users.ProvesAbsent(userID) {
+		return core.ErrMediaUserRemovalUnconfirmed
+	}
+	return nil
 }

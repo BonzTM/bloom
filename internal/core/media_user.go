@@ -24,6 +24,12 @@ var (
 	ErrMediaUserAdministrator = errors.New("media-server administrators cannot be changed from Bloom")
 	// ErrMediaUserManagementUnsupported reports an adapter without the needed capability.
 	ErrMediaUserManagementUnsupported = errors.New("the media server does not support this user operation")
+	// ErrMediaUserLibrariesBlocked reports a user whose block list the media
+	// server applies instead of the libraries Bloom would set.
+	ErrMediaUserLibrariesBlocked = errors.New("the media server blocks libraries for this user in a way only it can change")
+	// ErrMediaUserRemovalUnconfirmed reports a user the media server did not
+	// find but whose absence its user list does not prove.
+	ErrMediaUserRemovalUnconfirmed = errors.New("the media server did not confirm that the user is gone")
 )
 
 // MediaUserLibraryAccess selects every library or an explicit, possibly empty, set.
@@ -85,12 +91,15 @@ func (c MediaUserPolicyChange) Validate() error {
 
 // ManagedMediaUser is one media-server user with the policy facts Bloom manages.
 type ManagedMediaUser struct {
-	ID                 string
-	Name               string
-	Administrator      bool
-	Disabled           bool
-	LastSeenAt         *time.Time
-	Libraries          MediaUserLibraryAccess
+	ID            string
+	Name          string
+	Administrator bool
+	Disabled      bool
+	LastSeenAt    *time.Time
+	Libraries     MediaUserLibraryAccess
+	// BlockedLibraryIDs, when not empty, replaces Libraries on the media server:
+	// the user sees every library except these.
+	BlockedLibraryIDs  []string
 	AllowDownloads     bool
 	AllowLiveTV        bool
 	MaxActiveSessions  int
@@ -137,6 +146,18 @@ type ManagedMediaUsers struct {
 	Skipped int
 }
 
+// ProvesAbsent reports whether this list proves that a user no longer exists. A list
+// with unreadable records, or an empty one, proves nothing.
+func (u ManagedMediaUsers) ProvesAbsent(userID string) bool {
+	if u.Skipped > 0 || len(u.Users) == 0 {
+		return false
+	}
+	wanted := CompactMediaID(userID)
+	return !slices.ContainsFunc(u.Users, func(user ManagedMediaUser) bool {
+		return CompactMediaID(user.ID) == wanted
+	})
+}
+
 // CompactMediaID returns the lowercase, hyphen-free form of a media-server
 // GUID, so identifiers from different upstream responses compare equal. Any
 // other identifier is returned as it is.
@@ -154,7 +175,9 @@ type MediaUserDirectory interface {
 }
 
 // MediaUserWriter is an optional adapter capability for changing existing
-// users. Implementations refuse administrators with ErrMediaUserAdministrator.
+// users. Implementations check the user again for every attempt, refuse
+// administrators with ErrMediaUserAdministrator, and report a user the server
+// does not find as ErrNotFound.
 type MediaUserWriter interface {
 	UpdateUserPolicy(ctx context.Context, userID string, change MediaUserPolicyChange) error
 	DeleteUser(ctx context.Context, userID string) error

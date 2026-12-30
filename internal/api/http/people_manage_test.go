@@ -73,6 +73,9 @@ func TestPersonChangeRefusalsAreAuditedAndDocumented(t *testing.T) {
 	}{
 		"administrator": {core.ErrMediaUserAdministrator, http.StatusConflict, codeMediaUserAdministrator, telemetry.AuditDenied, "administrator"},
 		"unsupported":   {core.ErrMediaUserManagementUnsupported, http.StatusConflict, codeMediaUserUnsupported, telemetry.AuditFailure, "unsupported"},
+		"unconfirmed":   {core.ErrMediaUserRemovalUnconfirmed, http.StatusBadGateway, codeMediaServerFailure, telemetry.AuditFailure, "not_confirmed"},
+		"blocked":       {core.ErrMediaUserLibrariesBlocked, http.StatusConflict, codeMediaUserBlocked, telemetry.AuditFailure, "libraries_blocked"},
+		"busy":          {core.NewMediaUserBusyError(), http.StatusServiceUnavailable, codeUnavailable, telemetry.AuditFailure, "busy"},
 		"gone":          {core.ErrNotFound, http.StatusNotFound, codeNotFound, telemetry.AuditFailure, "not_found"},
 		"server down": {
 			&core.MediaServerError{Kind: core.MediaServerUnavailable, Operation: "set_user_policy"},

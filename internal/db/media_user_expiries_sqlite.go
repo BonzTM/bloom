@@ -79,19 +79,21 @@ func (s *sqliteMediaUserExpiries) ClearMediaUserExpiry(
 }
 
 func (s *sqliteMediaUserExpiries) ForgetMediaUserExpiry(
-	ctx context.Context, mediaServerID, mediaUserID string, settledOnly bool,
+	ctx context.Context, mediaServerID, mediaUserID string, dueBy time.Time,
 ) error {
 	err := validateExpiryKey(mediaServerID, mediaUserID)
 	if err != nil {
 		return err
 	}
-	params := sqlite.ForgetMediaUserExpiryParams{
-		MediaServerID: mediaServerID, MediaUserID: core.CanonicalMediaID(mediaUserID),
-	}
-	if settledOnly {
-		err = s.q.ForgetSettledMediaUserExpiry(ctx, sqlite.ForgetSettledMediaUserExpiryParams(params))
+	userID := core.CanonicalMediaID(mediaUserID)
+	if dueBy.IsZero() {
+		err = s.q.ForgetMediaUserExpiry(ctx, sqlite.ForgetMediaUserExpiryParams{
+			MediaServerID: mediaServerID, MediaUserID: userID,
+		})
 	} else {
-		err = s.q.ForgetMediaUserExpiry(ctx, params)
+		err = s.q.ForgetDueMediaUserExpiry(ctx, sqlite.ForgetDueMediaUserExpiryParams{
+			MediaServerID: mediaServerID, MediaUserID: userID, DueBy: formatSQLiteTime(dueBy),
+		})
 	}
 	return wrapDB("forget media user expiry", err)
 }
@@ -168,4 +170,9 @@ func mapSQLiteMediaUserExpiry(row sqlite.MediaUserExpiry) (core.MediaUserExpiry,
 	}
 	expiry.LeaseExpiresAt = lease
 	return expiry, nil
+}
+
+func (s *sqliteMediaUserExpiries) HoldsMediaUserExpiry(ctx context.Context, id, leaseToken string) (bool, error) {
+	held, err := s.q.HoldsMediaUserExpiry(ctx, sqlite.HoldsMediaUserExpiryParams{ID: id, LeaseToken: leaseToken})
+	return held && leaseToken != "", wrapDB("check media user expiry claim", err)
 }

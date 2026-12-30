@@ -47,6 +47,7 @@ type personResponse struct {
 	Disabled           bool                   `json:"disabled"`
 	LastSeenAt         *time.Time             `json:"last_seen_at,omitempty"`
 	LibraryAccess      libraryAccessBody      `json:"library_access"`
+	BlockedLibraryIDs  []string               `json:"blocked_library_ids,omitempty"`
 	AllowDownloads     bool                   `json:"allow_downloads"`
 	AllowLiveTV        bool                   `json:"allow_live_tv"`
 	MaxActiveSessions  int                    `json:"max_active_sessions"`
@@ -132,9 +133,10 @@ func personDTO(person mediauser.Person) personResponse {
 	user := person.User
 	response := personResponse{
 		ID: user.ID, Name: user.Name, Administrator: user.Administrator, Disabled: user.Disabled,
-		LastSeenAt:     user.LastSeenAt,
-		LibraryAccess:  libraryAccessBody{All: user.Libraries.All, LibraryIDs: append([]string{}, user.Libraries.IDs...)},
-		AllowDownloads: user.AllowDownloads, AllowLiveTV: user.AllowLiveTV,
+		LastSeenAt:        user.LastSeenAt,
+		LibraryAccess:     libraryAccessBody{All: user.Libraries.All, LibraryIDs: append([]string{}, user.Libraries.IDs...)},
+		BlockedLibraryIDs: user.BlockedLibraryIDs,
+		AllowDownloads:    user.AllowDownloads, AllowLiveTV: user.AllowLiveTV,
 		MaxActiveSessions: user.MaxActiveSessions, RemoteBitrateLimit: user.RemoteBitrateLimit,
 	}
 	if person.Account != nil {

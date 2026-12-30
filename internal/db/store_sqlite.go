@@ -196,6 +196,12 @@ func isSQLiteUnique(err error) bool {
 	return code == sqlite3.SQLITE_CONSTRAINT_UNIQUE || code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
 }
 
+// isSQLiteBusy reports that another connection holds the write lock.
+func isSQLiteBusy(err error) bool {
+	var serr *sqlitelib.Error
+	return errors.As(err, &serr) && serr.Code()&0xff == sqlite3.SQLITE_BUSY
+}
+
 func isSQLiteForeignKey(err error) bool {
 	var serr *sqlitelib.Error
 	if !errors.As(err, &serr) {

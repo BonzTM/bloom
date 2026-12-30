@@ -214,7 +214,7 @@ func TestExpirerSurvivesAPanic(t *testing.T) {
 
 func TestNewExpirerRejectsAShortLease(t *testing.T) {
 	f := newExpirerFixture(t)
-	_, err := mediauser.NewExpirer(mediauser.ExpirerConfig{LeaseDuration: 10 * time.Second}, mediauser.ExpirerDependencies{
+	_, err := mediauser.NewExpirer(mediauser.ExpirerConfig{LeaseDuration: 20 * time.Second}, mediauser.ExpirerDependencies{
 		Queue: f.expiries, People: f.people, Clock: f.clock, Metrics: f, Audit: f, Logger: slog.New(slog.DiscardHandler),
 	})
 	if !errors.Is(err, core.ErrInvalidArgument) {

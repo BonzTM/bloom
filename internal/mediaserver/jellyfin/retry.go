@@ -37,34 +37,48 @@ func (c *Client) getWithRetry(ctx context.Context, operation, path string) ([]by
 func (c *Client) doWithRetry(
 	ctx context.Context, operation, method, path string, body []byte,
 ) ([]byte, time.Time, error) {
+	var response []byte
+	var started time.Time
+	err := c.withRetry(ctx, operation, func(attemptCtx context.Context) (bool, error) {
+		started = c.now()
+		var retry bool
+		var attemptErr error
+		response, retry, attemptErr = c.requestAttempt(attemptCtx, operation, method, path, body, started)
+		return retry, attemptErr
+	})
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return response, started, nil
+}
+
+// withRetry runs attempt until it succeeds, fails for good, or uses up the
+// call budget. attempt reports whether its failure is worth repeating.
+func (c *Client) withRetry(
+	ctx context.Context, operation string, attempt func(context.Context) (bool, error),
+) error {
 	operationCtx, cancel := context.WithTimeout(ctx, c.callTimeout)
 	defer cancel()
-	var last error
-	for attempt := range maxAttempts {
-		started := c.now()
-		response, retry, err := c.requestAttempt(operationCtx, operation, method, path, body, started)
-		if err == nil {
-			return response, started, nil
+	for index := range maxAttempts {
+		retry, err := attempt(operationCtx)
+		if err == nil || !retry {
+			return err
 		}
-		last = err
-		if !retry {
-			return nil, time.Time{}, last
-		}
-		if attempt == maxAttempts-1 {
+		if index == maxAttempts-1 {
 			c.observeRetry(operation, "exhausted")
-			return nil, time.Time{}, last
+			return err
 		}
-		delay := c.retryDelay(last, attempt)
+		delay := c.retryDelay(err, index)
 		if !delayFits(operationCtx, c.now(), delay) {
 			c.observeRetry(operation, "budget_exhausted")
-			return nil, time.Time{}, withRetryDelay(last, delay)
+			return withRetryDelay(err, delay)
 		}
 		c.observeRetry(operation, "scheduled")
-		if err := c.sleep(operationCtx, delay); err != nil {
-			return nil, time.Time{}, mediaError(operation, core.MediaServerUnavailable, err)
+		if sleepErr := c.sleep(operationCtx, delay); sleepErr != nil {
+			return mediaError(operation, core.MediaServerUnavailable, sleepErr)
 		}
 	}
-	return nil, time.Time{}, last
+	return nil
 }
 
 func (c *Client) doOnce(

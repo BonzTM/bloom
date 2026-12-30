@@ -58,6 +58,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runMediaUserExpiryEngineTests(t, pool, driver)
 	runPasswordResetEngineTests(t, pool, driver, store)
 	runInviteEngineTests(t, pool, driver, store)
+	runMediaUserLockEngineTests(t, pool, driver, store)
 	runPlaybackEngineTests(t, pool, driver)
 	runActivityEngineTests(t, pool, driver)
 	runImportEngineTests(t, pool, driver)
@@ -786,7 +787,7 @@ func testInviteRejectsUnsafeMediaUserIDs(
 	for index, mediaUserID := range invalidIDs {
 		invite, hash := createInviteFixture(t, store, accountID, serverID,
 			fmt.Sprintf("Invalid media user %d", index), now.Add(time.Duration(index+40)*time.Second))
-		redeem := func(context.Context, core.Invite) (core.InviteRedemption, error) {
+		redeem := func(context.Context, core.Invite, core.InviteUserLock) (core.InviteRedemption, error) {
 			return core.InviteRedemption{
 				ID: mustID(t), InviteID: invite.ID, AccountID: accountID, MediaServerID: serverID,
 				MediaUserID: mediaUserID, Username: "invite-user", RedeemedAt: now.Add(time.Minute),
@@ -816,7 +817,7 @@ func testInviteAccountLink(
 		invite, hash := createInviteFixture(t, store, accountID, serverID,
 			fmt.Sprintf("Linked redemption %d", index), now.Add(time.Duration(index+20)*time.Second))
 		mediaUserID := fmt.Sprintf("media-user-%d", index)
-		redeem := func(context.Context, core.Invite) (core.InviteRedemption, error) {
+		redeem := func(context.Context, core.Invite, core.InviteUserLock) (core.InviteRedemption, error) {
 			return core.InviteRedemption{
 				ID: mustID(t), InviteID: invite.ID, AccountID: accountID, MediaServerID: serverID,
 				MediaUserID: mediaUserID, Username: fmt.Sprintf("invite-user-%d", index), RedeemedAt: now.Add(time.Minute),
@@ -891,7 +892,7 @@ func testConcurrentInviteLastUse(
 	results := make(chan error, 2)
 	var callbacks atomic.Int32
 	redemptionID, mediaUserID := mustID(t), mustID(t)
-	redeem := func(_ context.Context, locked core.Invite) (core.InviteRedemption, error) {
+	redeem := func(_ context.Context, locked core.Invite, _ core.InviteUserLock) (core.InviteRedemption, error) {
 		if locked.ID == "" {
 			return core.InviteRedemption{}, core.ErrInvalidArgument
 		}
@@ -967,7 +968,7 @@ func redemptionCallback(
 ) core.InviteRedeemFunc {
 	t.Helper()
 	redemptionID, mediaUserID := mustID(t), mustID(t)
-	return func(_ context.Context, locked core.Invite) (core.InviteRedemption, error) {
+	return func(_ context.Context, locked core.Invite, _ core.InviteUserLock) (core.InviteRedemption, error) {
 		if entered != nil {
 			close(entered)
 			<-release
@@ -1224,7 +1225,7 @@ func runInviteReconcilerPass(
 	ctx, cancel := context.WithCancel(t.Context())
 	acquirer := &inviteReconcileAcquirer{provisioner: provisioner}
 	worker, err := inviteapp.NewReconciler(inviteapp.ReconcilerConfig{Interval: time.Second}, inviteapp.ReconcilerDependencies{
-		Store: store, Provisioners: acquirer, Clock: testutil.NewFakeClock(now), Metrics: inviteReconcileMetrics{},
+		Store: store, Provisioners: acquirer, Locks: testutil.NewUserLocks(), Clock: testutil.NewFakeClock(now), Metrics: inviteReconcileMetrics{},
 		Logger: slog.New(slog.DiscardHandler), Wait: func(context.Context, time.Duration) error {
 			cancel()
 			return context.Canceled
@@ -1287,7 +1288,7 @@ func testInviteProvisioningFailureBlocksWaiter(
 	var callbacks atomic.Int32
 	cause := errors.New("provisioning failed")
 	failureID, mediaUserID := mustID(t), mustID(t)
-	redeem := func(_ context.Context, locked core.Invite) (core.InviteRedemption, error) {
+	redeem := func(_ context.Context, locked core.Invite, _ core.InviteUserLock) (core.InviteRedemption, error) {
 		if callbacks.Add(1) != 1 {
 			return core.InviteRedemption{InviteID: locked.ID}, errors.New("unexpected second provisioning callback")
 		}
@@ -1332,7 +1333,7 @@ func testInviteProvisioningFailureInsertError(
 	t.Helper()
 	target, hash := createInviteFixture(t, store, accountID, serverID, "Failure insert", now.Add(8*time.Second))
 	cause := errors.New("provisioning failed")
-	redeem := func(_ context.Context, locked core.Invite) (core.InviteRedemption, error) {
+	redeem := func(_ context.Context, locked core.Invite, _ core.InviteUserLock) (core.InviteRedemption, error) {
 		failure := provisioningFailureFixture(t, locked, now.Add(9*time.Second))
 		failure.MediaServerID = mustID(t)
 		return core.InviteRedemption{}, &core.InviteProvisioningError{Failure: failure, Err: cause}
@@ -2120,6 +2121,7 @@ func expectedForeignKeys() []string {
 		"library_syncs:media_server_id:media_servers:id:CASCADE",
 		"media_server_exclusions:media_server_id:media_servers:id:CASCADE",
 		"media_user_expiries:media_server_id:media_servers:id:CASCADE",
+		"media_user_locks:media_server_id:media_servers:id:CASCADE",
 		"media_user_password_resets:created_by_account_id:accounts:id:CASCADE",
 		"media_user_password_resets:media_server_id:media_servers:id:CASCADE",
 		"notification_channel_subscriptions:channel_id:notification_channels:id:CASCADE",

@@ -131,14 +131,19 @@ type MediaUserExpiryReader interface {
 type MediaUserExpiryWriter interface {
 	SetMediaUserExpiry(ctx context.Context, expiry MediaUserExpiry) error
 	ClearMediaUserExpiry(ctx context.Context, mediaServerID, mediaUserID string, at time.Time) error
-	// ForgetMediaUserExpiry drops a record that no longer means anything: any
-	// record of a deleted user, or only a settled one when settledOnly is set.
-	ForgetMediaUserExpiry(ctx context.Context, mediaServerID, mediaUserID string, settledOnly bool) error
+	// ForgetMediaUserExpiry drops a record that no longer means anything. With a
+	// zero dueBy that is any record of a deleted user; otherwise only one that
+	// is settled or was due by then. The caller holds the user's lock, so no
+	// worker is acting on the record.
+	ForgetMediaUserExpiry(ctx context.Context, mediaServerID, mediaUserID string, dueBy time.Time) error
 }
 
 // MediaUserExpiryQueue hands due expiries to workers under expiring leases.
 type MediaUserExpiryQueue interface {
 	ClaimMediaUserExpiry(ctx context.Context, lease MediaUserExpiryLease, at time.Time) (MediaUserExpiry, error)
+	// HoldsMediaUserExpiry reports whether a claim still stands. A worker asks
+	// once it holds the user's lock: the record may have been dropped meanwhile.
+	HoldsMediaUserExpiry(ctx context.Context, id, leaseToken string) (bool, error)
 	SettleMediaUserExpiry(ctx context.Context, settlement MediaUserExpirySettlement) error
 }
 

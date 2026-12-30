@@ -75,19 +75,21 @@ func (s *postgresMediaUserExpiries) ClearMediaUserExpiry(
 }
 
 func (s *postgresMediaUserExpiries) ForgetMediaUserExpiry(
-	ctx context.Context, mediaServerID, mediaUserID string, settledOnly bool,
+	ctx context.Context, mediaServerID, mediaUserID string, dueBy time.Time,
 ) error {
 	err := validateExpiryKey(mediaServerID, mediaUserID)
 	if err != nil {
 		return err
 	}
-	params := postgres.ForgetMediaUserExpiryParams{
-		MediaServerID: mediaServerID, MediaUserID: core.CanonicalMediaID(mediaUserID),
-	}
-	if settledOnly {
-		err = s.q.ForgetSettledMediaUserExpiry(ctx, postgres.ForgetSettledMediaUserExpiryParams(params))
+	userID := core.CanonicalMediaID(mediaUserID)
+	if dueBy.IsZero() {
+		err = s.q.ForgetMediaUserExpiry(ctx, postgres.ForgetMediaUserExpiryParams{
+			MediaServerID: mediaServerID, MediaUserID: userID,
+		})
 	} else {
-		err = s.q.ForgetMediaUserExpiry(ctx, params)
+		err = s.q.ForgetDueMediaUserExpiry(ctx, postgres.ForgetDueMediaUserExpiryParams{
+			MediaServerID: mediaServerID, MediaUserID: userID, DueBy: core.NormalizeTime(dueBy),
+		})
 	}
 	return wrapDB("forget media user expiry", err)
 }
@@ -146,4 +148,9 @@ func mapPostgresMediaUserExpiry(row postgres.MediaUserExpiry) core.MediaUserExpi
 		LeaseExpiresAt: pointerTime(row.LeaseExpiresAt), LastError: row.LastError,
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 	}
+}
+
+func (s *postgresMediaUserExpiries) HoldsMediaUserExpiry(ctx context.Context, id, leaseToken string) (bool, error) {
+	held, err := s.q.HoldsMediaUserExpiry(ctx, postgres.HoldsMediaUserExpiryParams{ID: id, LeaseToken: leaseToken})
+	return held && leaseToken != "", wrapDB("check media user expiry claim", err)
 }

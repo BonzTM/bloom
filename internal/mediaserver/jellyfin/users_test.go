@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,13 +123,7 @@ func TestUserWritesRefuseAdministratorsAndUnknownPolicies(t *testing.T) {
 		{"administrator flag null", `"IsAdministrator":null`, isMalformed},
 		{"administrator flag not boolean", `"IsAdministrator":"no"`, isMalformed},
 	} {
-		for name, write := range map[string]func(*Client) error{
-			"policy": func(c *Client) error {
-				return c.UpdateUserPolicy(t.Context(), managedUserID, core.MediaUserPolicyChange{Disabled: new(true)})
-			},
-			"delete":   func(c *Client) error { return c.DeleteUser(t.Context(), managedUserID) },
-			"password": func(c *Client) error { return c.SetUserPassword(t.Context(), managedUserID, "a-long-new-password") },
-		} {
+		for name, write := range userWrites(t) {
 			t.Run(upstream.name+"/"+name, func(t *testing.T) {
 				server := &managedUserServer{user: managedUserJSON(upstream.policy)}
 				if err := write(server.start(t)); !upstream.refused(err) {
@@ -149,11 +145,10 @@ func isMalformed(err error) bool {
 func TestUserWritesOnMissingUser(t *testing.T) {
 	server := &managedUserServer{}
 	client := server.start(t)
-	if err := client.DeleteUser(t.Context(), managedUserID); err != nil {
-		t.Fatalf("DeleteUser of a missing user = %v, want success", err)
-	}
-	if err := client.SetUserPassword(t.Context(), managedUserID, "a-long-new-password"); !isMediaNotFound(err) {
-		t.Fatalf("SetUserPassword = %v, want not found", err)
+	for name, write := range userWrites(t) {
+		if err := write(client); !errors.Is(err, core.ErrNotFound) {
+			t.Fatalf("%s of a missing user = %v, want not found", name, err)
+		}
 	}
 	if _, found, err := client.FindManagedUser(t.Context(), managedUserID); found || err != nil {
 		t.Fatalf("FindManagedUser = %v, %v", found, err)
@@ -191,5 +186,122 @@ func TestUserWritesRejectInvalidInput(t *testing.T) {
 		if !errors.Is(err, core.ErrInvalidArgument) {
 			t.Errorf("%s error = %v, want invalid argument", name, err)
 		}
+	}
+}
+
+// userWrites names every call that changes an existing user.
+func userWrites(t *testing.T) map[string]func(*Client) error {
+	t.Helper()
+	return map[string]func(*Client) error{
+		"policy": func(c *Client) error {
+			return c.UpdateUserPolicy(t.Context(), managedUserID, core.MediaUserPolicyChange{Disabled: new(true)})
+		},
+		"delete":   func(c *Client) error { return c.DeleteUser(t.Context(), managedUserID) },
+		"password": func(c *Client) error { return c.SetUserPassword(t.Context(), managedUserID, "a-long-new-password") },
+	}
+}
+
+// changingUserServer answers the first write with 503 and shows another user
+// state from then on.
+func changingUserServer(t *testing.T, before, after string) (*Client, *[]string) {
+	t.Helper()
+	writes := &[]string{}
+	current := before
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = fmt.Fprint(w, current)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read write body: %v", err)
+		}
+		*writes = append(*writes, string(body))
+		if len(*writes) == 1 {
+			current = after
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	return newTestClient(t, server, nil), writes
+}
+
+func TestUserWriteRetryRefusesAUserPromotedMeanwhile(t *testing.T) {
+	for name, write := range userWrites(t) {
+		client, writes := changingUserServer(t,
+			managedUserJSON(`"IsAdministrator":false`), managedUserJSON(`"IsAdministrator":true`))
+		if err := write(client); !errors.Is(err, core.ErrMediaUserAdministrator) {
+			t.Errorf("%s = %v, want administrator refusal", name, err)
+		}
+		if len(*writes) != 1 {
+			t.Errorf("%s sent %d writes, want 1", name, len(*writes))
+		}
+	}
+}
+
+func TestPolicyRetryStartsFromTheCurrentPolicy(t *testing.T) {
+	client, writes := changingUserServer(t,
+		managedUserJSON(`"IsAdministrator":false,"IsDisabled":false`), managedUserJSON(`"IsAdministrator":false,"IsDisabled":true`))
+	err := client.UpdateUserPolicy(t.Context(), managedUserID, core.MediaUserPolicyChange{
+		Limits: core.MediaUserLimits{MaxActiveSessions: new(2)},
+	})
+	if err != nil || len(*writes) != 2 {
+		t.Fatalf("UpdateUserPolicy = %v after %d writes", err, len(*writes))
+	}
+	if !strings.Contains((*writes)[1], `"IsDisabled":true`) {
+		t.Fatalf("retried policy = %s, want the user to stay disabled", (*writes)[1])
+	}
+}
+
+func TestDeleteAnsweredNotFoundIsNotSuccess(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = fmt.Fprint(w, managedUserJSON(`"IsAdministrator":false`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	if err := newTestClient(t, server, nil).DeleteUser(t.Context(), managedUserID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("DeleteUser = %v, want not found", err)
+	}
+}
+
+func TestUserReadsAndWritesRequireTheRequestedUser(t *testing.T) {
+	other := strings.Replace(managedUserJSON(`"IsAdministrator":false`), managedUserID, "55555555-5555-4555-8555-555555555555", 1)
+	upstream := &managedUserServer{user: other}
+	client := upstream.start(t)
+	for name, write := range userWrites(t) {
+		if err := write(client); !isMalformed(err) {
+			t.Errorf("%s on another user's answer = %v, want malformed", name, err)
+		}
+	}
+	if _, _, err := client.FindManagedUser(t.Context(), managedUserID); !isMalformed(err) {
+		t.Errorf("FindManagedUser = %v, want malformed", err)
+	}
+	if len(upstream.writes) != 0 {
+		t.Fatalf("writes = %v, want none", upstream.writes)
+	}
+}
+
+func TestLibraryChangeIsRefusedWhileTheServerBlocksLibraries(t *testing.T) {
+	upstream := &managedUserServer{user: managedUserJSON(
+		`"IsAdministrator":false,"EnableAllFolders":true,"BlockedMediaFolders":["f137a2dd21bbc1b99aa5c0f6bf02a805"]`)}
+	client := upstream.start(t)
+	libraries := core.MediaUserPolicyChange{Libraries: &core.MediaUserLibraryAccess{All: true}}
+	if err := client.UpdateUserPolicy(t.Context(), managedUserID, libraries); !errors.Is(err, core.ErrMediaUserLibrariesBlocked) {
+		t.Fatalf("library change = %v, want refusal", err)
+	}
+	if len(upstream.writes) != 0 {
+		t.Fatalf("writes = %v, want none", upstream.writes)
+	}
+	if err := client.UpdateUserPolicy(t.Context(), managedUserID, core.MediaUserPolicyChange{Disabled: new(true)}); err != nil {
+		t.Fatalf("other change = %v", err)
+	}
+	user, _, err := client.FindManagedUser(t.Context(), managedUserID)
+	if err != nil || !slices.Equal(user.BlockedLibraryIDs, []string{"f137a2dd21bbc1b99aa5c0f6bf02a805"}) {
+		t.Fatalf("user = %+v, %v", user, err)
 	}
 }

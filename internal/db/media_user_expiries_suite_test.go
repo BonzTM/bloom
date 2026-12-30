@@ -186,20 +186,37 @@ func testExpiryForget(t *testing.T, f expiryFixture) {
 	t.Helper()
 	userID := mustID(t)
 	f.schedule(t, userID, f.now)
-	if err := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, userID, true); err != nil {
-		t.Fatalf("forget settled: %v", err)
+	if err := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, userID, f.now.Add(-time.Microsecond)); err != nil {
+		t.Fatalf("forget before the date: %v", err)
 	}
 	f.only(t)
 	claimed, err := f.claim(t, f.now)
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
+	for token, want := range map[string]bool{claimed.LeaseToken: true, mustID(t): false, "": false} {
+		if held, holdErr := f.store.HoldsMediaUserExpiry(t.Context(), claimed.ID, token); holdErr != nil || held != want {
+			t.Fatalf("holds %q = %t, %v; want %t", token, held, holdErr, want)
+		}
+	}
 	removed := core.MediaUserExpirySettlement{ID: claimed.ID, LeaseToken: claimed.LeaseToken, Outcome: core.MediaUserExpiryOutcomeRemoved}
 	if settleErr := f.store.SettleMediaUserExpiry(t.Context(), removed); settleErr != nil {
 		t.Fatalf("settle removed: %v", settleErr)
 	}
+	// A due record goes even under a live lease: its worker then finds the claim gone.
 	f.schedule(t, userID, f.now)
-	if forgetErr := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, userID, false); forgetErr != nil {
+	leased, err := f.claim(t, f.now)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if forgetErr := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, userID, f.now); forgetErr != nil {
+		t.Fatalf("forget due: %v", forgetErr)
+	}
+	if held, holdErr := f.store.HoldsMediaUserExpiry(t.Context(), leased.ID, leased.LeaseToken); holdErr != nil || held {
+		t.Fatalf("holds a forgotten record = %t, %v", held, holdErr)
+	}
+	f.schedule(t, userID, f.now.Add(time.Hour))
+	if forgetErr := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, userID, time.Time{}); forgetErr != nil {
 		t.Fatalf("forget: %v", forgetErr)
 	}
 	expiries, err := f.store.ListMediaUserExpiries(t.Context(), f.serverID)
@@ -248,7 +265,7 @@ func testExpiryConcurrentClaims(t *testing.T, f expiryFixture) {
 		t.Fatalf("list: %v", err)
 	}
 	for _, expiry := range expiries {
-		if err := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, expiry.MediaUserID, false); err != nil {
+		if err := f.store.ForgetMediaUserExpiry(t.Context(), f.serverID, expiry.MediaUserID, time.Time{}); err != nil {
 			t.Fatalf("clean up: %v", err)
 		}
 	}

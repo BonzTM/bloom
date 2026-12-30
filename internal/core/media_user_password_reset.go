@@ -39,15 +39,17 @@ type MediaUserPasswordResetReader interface {
 	FindMediaUserPasswordReset(ctx context.Context, codeHash [sha256.Size]byte, at time.Time) (MediaUserPasswordReset, error)
 }
 
-// MediaUserPasswordResetWriter keeps at most one reset for each user.
+// MediaUserPasswordResetWriter keeps at most one reset for each user. A claim
+// belongs to one code: once a newer link replaces the reset, releasing or
+// completing the older claim changes nothing, so a voided link stays void.
 type MediaUserPasswordResetWriter interface {
 	// ReplaceMediaUserPasswordReset stores a reset, voids the user's earlier
 	// one, and drops every expired reset.
 	ReplaceMediaUserPasswordReset(ctx context.Context, reset MediaUserPasswordReset, codeHash [sha256.Size]byte) error
-	// ConsumeMediaUserPasswordReset removes and returns an unexpired reset, so
-	// only one of several concurrent callers gets it.
-	ConsumeMediaUserPasswordReset(ctx context.Context, codeHash [sha256.Size]byte, at time.Time) (MediaUserPasswordReset, error)
-	// RestoreMediaUserPasswordReset puts a consumed reset back unless a newer
-	// one has taken its place.
-	RestoreMediaUserPasswordReset(ctx context.Context, reset MediaUserPasswordReset, codeHash [sha256.Size]byte) error
+	// ClaimMediaUserPasswordReset takes an unexpired reset for one caller. It
+	// reports ErrNotFound when the link is dead or already claimed.
+	ClaimMediaUserPasswordReset(ctx context.Context, codeHash [sha256.Size]byte, token string, at time.Time) error
+	// SettleMediaUserPasswordReset ends a claim: used removes the reset,
+	// otherwise the link works again.
+	SettleMediaUserPasswordReset(ctx context.Context, codeHash [sha256.Size]byte, token string, used bool) error
 }

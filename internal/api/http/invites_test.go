@@ -62,7 +62,7 @@ func (s *serviceBackedInviteStore) RedeemInvite(
 	ctx context.Context, _ [sha256.Size]byte, _ core.Clock, redeem core.InviteRedeemFunc,
 ) (bool, error) {
 	s.redeems++
-	_, err := redeem(ctx, s.invite)
+	_, err := redeem(ctx, s.invite, func(context.Context, string) error { return nil })
 	return false, err
 }
 

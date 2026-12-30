@@ -219,7 +219,11 @@ type InviteProvisioningFailureStore interface {
 }
 
 // InviteRedeemFunc performs the external account work under the invite lock.
-type InviteRedeemFunc func(context.Context, Invite) (InviteRedemption, error)
+type InviteRedeemFunc func(ctx context.Context, invite Invite, lock InviteUserLock) (InviteRedemption, error)
+
+// InviteUserLock keeps every other writer off the user a signup has created,
+// until that signup commits or rolls back.
+type InviteUserLock func(ctx context.Context, mediaUserID string) error
 
 // MediaUser is a stable media-server identity. Created is true only when the
 // current create request received authoritative confirmation that it owns the user.

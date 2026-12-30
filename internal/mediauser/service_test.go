@@ -29,9 +29,14 @@ type fakeServers struct {
 	// writeErr fails every write after it is recorded.
 	writeErr     error
 	panicOnWrite bool
-	skipped      int
-	noPasswords  bool
-	password     string
+	// duringWrite runs between a write's read and its effect.
+	duringWrite func()
+	// keepEnabled makes the server drop a disable; deny404 makes it answer
+	// "not found" to every delete.
+	keepEnabled, deny404 bool
+	skipped              int
+	noPasswords          bool
+	password             string
 }
 
 func newFakeServers() *fakeServers {
@@ -79,7 +84,7 @@ func newTestServiceWith(
 ) *mediauser.Service {
 	t.Helper()
 	service, err := mediauser.NewService(mediauser.Dependencies{
-		Servers: servers, Expiries: expiries, Resets: resets, Clock: clock,
+		Servers: servers, Expiries: expiries, Resets: resets, Clock: clock, Locks: testutil.NewUserLocks(),
 		// The link stores the identifier without hyphens.
 		Links: fakeLinks{links: []core.MediaServerAccountLink{{AccountID: accountID, Username: "alice", MediaUserID: core.CompactMediaID(samID)}}},
 	})

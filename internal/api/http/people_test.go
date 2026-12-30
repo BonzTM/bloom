@@ -39,6 +39,7 @@ func newFakePeople() *fakePeople {
 			User: core.ManagedMediaUser{
 				ID: peopleUserID, Name: "sam", LastSeenAt: &seen, AllowDownloads: true,
 				Libraries: core.MediaUserLibraryAccess{IDs: []string{"f137a2dd21bbc1b99aa5c0f6bf02a805"}}, MaxActiveSessions: 2,
+				BlockedLibraryIDs: []string{"a656b907eb3a73532e40e44b968d0225"},
 			},
 			Account: &core.MediaServerAccountLink{AccountID: "11111111-1111-4111-8111-111111111111", Username: "alice", MediaUserID: peopleUserID},
 			Expiry: &core.MediaUserExpiry{

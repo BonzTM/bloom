@@ -45,6 +45,7 @@ import (
 	"github.com/BonzTM/bloom/internal/secrets"
 	statsapp "github.com/BonzTM/bloom/internal/stats"
 	"github.com/BonzTM/bloom/internal/telemetry"
+	"github.com/BonzTM/bloom/internal/userlock"
 )
 
 // Streams are the process output sinks. They are injected so tests can capture
@@ -251,12 +252,16 @@ func wireServiceDependencies(
 		return serviceWiring{}, err
 	}
 	ownership.media = connectionGroup{mediaServers, metadataService, ratingsService, downloadManagers}
-	invites, inviteReconciler, err := inviteDependencies(pool, cfg, mediaServers, deps.Clock, metrics, logger)
+	userLocks, err := userLockDependency(pool, cfg, deps.Clock)
+	if err != nil {
+		return serviceWiring{}, err
+	}
+	invites, inviteReconciler, err := inviteDependencies(pool, cfg, mediaServers, userLocks, deps.Clock, metrics, logger)
 	if err != nil {
 		return serviceWiring{}, err
 	}
 	people, accessExpirer, err := peopleDependencies(
-		pool, cfg, mediaServers, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
+		pool, cfg, mediaServers, userLocks, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
 	)
 	if err != nil {
 		return serviceWiring{}, err
@@ -856,7 +861,7 @@ func buildFulfilmentManager(
 }
 
 func inviteDependencies(
-	pool *sql.DB, cfg config.Config, mediaServers *mediaserver.Service, clock core.Clock,
+	pool *sql.DB, cfg config.Config, mediaServers *mediaserver.Service, locks *userlock.Locker, clock core.Clock,
 	metrics *telemetry.PromMetrics, logger *slog.Logger,
 ) (*inviteapp.Service, *inviteapp.Reconciler, error) {
 	reader, store, err := db.NewInviteStores(pool, cfg.Database.Driver)
@@ -878,7 +883,7 @@ func inviteDependencies(
 	reconciler, err := inviteapp.NewReconciler(inviteapp.ReconcilerConfig{
 		Interval: interval, StoreTimeout: cfg.Invites.StoreTimeout,
 	}, inviteapp.ReconcilerDependencies{
-		Store: failureStore, Provisioners: mediaServers, Clock: clock, Metrics: metrics, Logger: logger,
+		Store: failureStore, Provisioners: mediaServers, Locks: locks, Clock: clock, Metrics: metrics, Logger: logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build invite reconciler: %w", err)
