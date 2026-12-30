@@ -89,7 +89,7 @@ func (s *statsStore) ReadStats(ctx context.Context, query core.StatsQuery) (core
 	case core.StatsReportTitles:
 		result.Titles, err = s.aggregates.titles(ctx, query, query.TitleKind, statsListLimit)
 	case core.StatsReportUsers:
-		result.Users, err = s.aggregates.users(ctx, query, statsListLimit)
+		result.Users, err = s.aggregates.users(ctx, query, core.MaxStatsUsers)
 	case core.StatsReportLibraries:
 		result.Libraries, err = s.aggregates.libraries(ctx, query, statsListLimit)
 	case core.StatsReportUser:

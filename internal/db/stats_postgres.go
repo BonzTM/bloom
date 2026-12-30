@@ -112,6 +112,8 @@ func (s *postgresStatsBackend) users(ctx context.Context, query core.StatsQuery,
 		result = append(result, core.StatsUser{
 			MediaServerID: row.MediaServerID, MediaUserID: row.MediaUserID, Username: username,
 			Plays: row.Plays, WatchSeconds: seconds, LastWatchedAt: watched,
+			MediaServerName: row.MediaServerName, LastClient: row.LastClient,
+			LastItemID: row.LastItemID, LastItemName: row.LastItemName, LastSeriesName: row.LastSeriesName,
 		})
 	}
 	return result, nil

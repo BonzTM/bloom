@@ -326,6 +326,8 @@ type Querier interface {
 	// Statistics queries are portable across SQLite and PostgreSQL.
 	StatsTotals(ctx context.Context, arg StatsTotalsParams) (StatsTotalsRow, error)
 	StatsUserRecentWatches(ctx context.Context, arg StatsUserRecentWatchesParams) ([]StatsUserRecentWatchesRow, error)
+	// The inner query ranks and bounds the people; each one's latest visible watch
+	// is then one seek on watches_server_user_started_idx.
 	StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error)
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
 	TitleSubscriptionExists(ctx context.Context, arg TitleSubscriptionExistsParams) (bool, error)

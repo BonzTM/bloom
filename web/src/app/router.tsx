@@ -27,6 +27,9 @@ const LazyMediaServersRoute = lazy(
 const LazyInvitesRoute = lazy(() => import("../routes/invites-route.js"));
 const LazyPlaybackRoute = lazy(() => import("../routes/playback-route.js"));
 const LazyWatchRoute = lazy(() => import("../routes/watch-route.js"));
+const LazyStatisticsPeopleRoute = lazy(
+  () => import("../routes/statistics-people-route.js"),
+);
 const LazyStatisticsRoute = lazy(() => import("../routes/statistics-route.js"));
 const LazyMyStatsRoute = lazy(() => import("../routes/my-stats-route.js"));
 const LazyMyNotificationsRoute = lazy(
@@ -336,6 +339,16 @@ const routes: RouteObject[] = [
               <RequirePermission anyOf={[permissions.adminSettings]}>
                 <LazyPage loading="Loading exclusions…">
                   <LazyExclusionsRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "statistics/people",
+            element: (
+              <RequirePermission anyOf={[permissions.statsReadAll]}>
+                <LazyPage loading="Loading people…">
+                  <LazyStatisticsPeopleRoute />
                 </LazyPage>
               </RequirePermission>
             ),

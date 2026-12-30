@@ -7,6 +7,7 @@ import { watchSchema } from "./playback-schemas.js";
 const MAX_DAYS = 365;
 const MAX_ZONE_BYTES = 64;
 const MAX_BREAKDOWN = 1024;
+export const MAX_STATS_USERS = 500;
 const int64 = () => z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 export const statsDaysSchema = z.number().int().min(1).max(MAX_DAYS);
@@ -89,6 +90,12 @@ export const statsUserSchema = z.object({
   plays: int64(),
   watch_seconds: int64(),
   last_watched_at: z.iso.datetime({ offset: true }),
+  media_server_name: z.string(),
+  // The latest visible watch in the window.
+  last_client: z.string(),
+  last_item_id: z.string(),
+  last_item_name: z.string(),
+  last_series_name: z.string(),
 });
 
 export type StatsUser = z.output<typeof statsUserSchema>;
@@ -156,7 +163,7 @@ export type StatsTitles = z.output<typeof statsTitlesSchema>;
 
 export const statsUsersSchema = z.object({
   window: statsWindowSchema,
-  items: z.array(statsUserSchema).max(50),
+  items: z.array(statsUserSchema).max(MAX_STATS_USERS),
 });
 
 export type StatsUsers = z.output<typeof statsUsersSchema>;

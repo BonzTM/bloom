@@ -190,9 +190,14 @@ export function UsersChart({
           })}
         </ol>
       )}
+      <p className="section-intro">
+        <Link to={EVERYONE_PATH}>See everyone</Link>
+      </p>
     </figure>
   );
 }
+
+export const EVERYONE_PATH = "/admin/statistics/people";
 
 export const UNKNOWN_LIBRARY = "Unknown library";
 

@@ -55,6 +55,15 @@ func assertStatsExclusions(
 	if err != nil || result.Totals != (core.StatsTotals{Plays: 1, WatchSeconds: 200, UniqueUsers: 1, UniqueTitles: 1}) {
 		t.Fatalf("excluded overview = %+v, %v", result.Totals, err)
 	}
+	settings.LibraryIDs = []string{"library-b"}
+	if err = store.ReplaceExclusions(t.Context(), settings); err != nil {
+		t.Fatalf("ReplaceExclusions: %v", err)
+	}
+	query.Report = core.StatsReportUsers
+	users, err := reader.ReadStats(t.Context(), query)
+	if err != nil || len(users.Users) != 1 || users.Users[0].LastItemID != "movie-1" {
+		t.Fatalf("latest watch with its library excluded = %+v, %v", users.Users, err)
+	}
 }
 
 type statsFixture struct {
@@ -237,6 +246,15 @@ func assertStatsUsers(t *testing.T, reader core.StatsReader, fixture statsFixtur
 	result, err := reader.ReadStats(t.Context(), statsQuery(t, fixture, core.StatsReportUsers, "UTC"))
 	if err != nil || len(result.Users) != 3 || result.Users[0].Username != "alice" {
 		t.Fatalf("users = %+v, %v", result.Users, err)
+	}
+	alice, carol := result.Users[0], result.Users[1]
+	if alice.LastItemID != "ep-1" || alice.LastItemName != "Pilot" || alice.LastSeriesName != "Show" ||
+		alice.LastClient != "Android" || alice.MediaServerName == "" {
+		t.Fatalf("alice's latest watch = %+v", alice)
+	}
+	// The watch at the window's end is outside it.
+	if carol.Username != "carol" || carol.LastItemID != "track-1" || carol.LastClient != "Mobile" {
+		t.Fatalf("carol's latest watch = %+v", carol)
 	}
 }
 
@@ -422,7 +440,7 @@ func assertStatsBinaryRanking(
 	if err != nil {
 		t.Fatalf("binary user ranking: %v", err)
 	}
-	assertStatsRankingKeys(t, userKeys(users.Users), rankingKeys()[:50])
+	assertStatsRankingKeys(t, userKeys(users.Users), rankingKeys())
 	if users.Users[0].Username != "éclair" {
 		t.Fatalf("binary MAX(username) = %q, want éclair", users.Users[0].Username)
 	}

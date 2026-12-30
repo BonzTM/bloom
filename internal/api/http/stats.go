@@ -91,6 +91,12 @@ type statsUserResponse struct {
 	Plays         int64     `json:"plays"`
 	WatchSeconds  int64     `json:"watch_seconds"`
 	LastWatchedAt time.Time `json:"last_watched_at"`
+
+	MediaServerName string `json:"media_server_name"`
+	LastClient      string `json:"last_client"`
+	LastItemID      string `json:"last_item_id"`
+	LastItemName    string `json:"last_item_name"`
+	LastSeriesName  string `json:"last_series_name"`
 }
 
 type statsLibraryResponse struct {

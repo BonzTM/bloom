@@ -2663,6 +2663,11 @@ const statsUsers = [
     plays: 17,
     watch_seconds: 64_920,
     last_watched_at: "2026-09-23T21:44:00Z",
+    media_server_name: "Cabin",
+    last_client: "Jellyfin Web",
+    last_item_id: "i-3",
+    last_item_name: "The Arrival",
+    last_series_name: "Fringe",
   },
   {
     media_server_id: LIVING_ROOM,
@@ -2671,6 +2676,11 @@ const statsUsers = [
     plays: 6,
     watch_seconds: 39_600,
     last_watched_at: "2026-09-22T22:02:00Z",
+    media_server_name: "Living room",
+    last_client: "Findroid",
+    last_item_id: "i-4",
+    last_item_name: "Ronin",
+    last_series_name: "",
   },
 ] as const;
 

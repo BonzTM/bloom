@@ -20,6 +20,8 @@ const (
 	MaxStatsMediaUserIDBytes = 256
 	// MaxStatsLibraryIDBytes matches the persisted media-server library identifier bound.
 	MaxStatsLibraryIDBytes = MaxLibraryIDBytes
+	// MaxStatsUsers bounds the ranked people report.
+	MaxStatsUsers = 500
 	// MaxStatsBucketRows bounds zone-dependent in-memory aggregation input.
 	MaxStatsBucketRows = 100_000
 )
@@ -196,6 +198,12 @@ type StatsUser struct {
 	Plays         int64
 	WatchSeconds  int64
 	LastWatchedAt time.Time
+	// The remaining fields describe the server and the latest visible watch.
+	MediaServerName string
+	LastClient      string
+	LastItemID      string
+	LastItemName    string
+	LastSeriesName  string
 }
 
 // StatsLibrary is one ranked media-server library, including the unknown-library group.

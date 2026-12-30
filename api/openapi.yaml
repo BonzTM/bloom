@@ -2513,7 +2513,7 @@ paths:
     get:
       tags: [stats]
       operationId: listStatsUsers
-      summary: Return the top 50 media-server users.
+      summary: Return up to 500 media-server users ranked by plays, each with their latest visible watch.
       security: [{ sessionCookie: [] }]
       parameters: *StatsWindowParameters
       responses:
@@ -3089,7 +3089,7 @@ components:
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/StatsTitlesResponse" } } }
     StatsUsersReturned:
-      description: At most 50 ranked media-server users.
+      description: At most 500 ranked media-server users.
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/StatsUsersResponse" } } }
     StatsLibrariesReturned:
@@ -4941,10 +4941,15 @@ components:
         last_watched_at: { type: string, format: date-time }
     StatsUser:
       type: object
-      required: [media_server_id, media_user_id, username, plays, watch_seconds, last_watched_at]
+      required: [media_server_id, media_server_name, media_user_id, username, plays, watch_seconds, last_watched_at, last_client, last_item_id, last_item_name, last_series_name]
       additionalProperties: false
       properties:
         media_server_id: { type: string, format: uuid }
+        media_server_name: { type: string }
+        last_client: { type: string, description: Client of the latest visible watch in the window. }
+        last_item_id: { type: string }
+        last_item_name: { type: string }
+        last_series_name: { type: string, description: Empty when the latest item is not part of a series. }
         media_user_id: { type: string, minLength: 1 }
         username: { type: string }
         plays: { type: integer, format: int64, minimum: 1 }
@@ -5034,7 +5039,7 @@ components:
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
-        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/StatsUser" } }
+        items: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/StatsUser" } }
     StatsLibrariesResponse:
       type: object
       required: [window, items]
