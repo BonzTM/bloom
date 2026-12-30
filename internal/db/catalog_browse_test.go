@@ -39,6 +39,7 @@ func testCatalogItemFilters(t *testing.T, pool *sql.DB, driver config.Driver) {
 	fixture.sync(t, []core.LibraryItem{
 		film("album", "MusicAlbum", "100% Hits"), film("track", "Audio", "100% Track"),
 		film("artist", "MusicArtist", "100% Artist"), film("movie", "Movie", "1000 Nights_Out!"),
+		film("accent", "Audio", "Élan Vital"),
 	})
 	base := core.CatalogItemQuery{
 		MediaServerID: fixture.serverID, LibraryID: "library-1", Sort: core.CatalogSortName,
@@ -51,6 +52,9 @@ func testCatalogItemFilters(t *testing.T, pool *sql.DB, driver config.Driver) {
 	}{
 		{"titles", "", "", true, []string{"album", "movie", rollupSeriesID, "rollup-unwatched"}},
 		{"any case", "HITS", "", false, []string{"album"}},
+		// PostgreSQL agrees with SQLite here only because the name column is COLLATE "C".
+		{"an accented capital matches itself", "Élan", "", false, []string{"accent"}},
+		{"only ASCII letters fold", "élan", "", false, []string{}},
 		{"percent is literal", "0%", "", false, []string{"artist", "album", "track"}},
 		{"underscore is literal", "s_o", "", false, []string{"movie"}},
 		{"escape is literal", "out!", "", false, []string{"movie"}},
