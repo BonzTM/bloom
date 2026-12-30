@@ -21,6 +21,7 @@ const server = {
     quick_connect_approval: false,
     provider_id_lookup: false,
     control_sessions: true,
+    manage_users: true,
   },
 };
 

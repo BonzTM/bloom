@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/BonzTM/bloom/internal/config"
@@ -25,6 +26,19 @@ func NewAccountMediaUserStores(
 	default:
 		return nil, nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
+}
+
+// NewMediaServerAccountLinkReader returns the per-server account-link read for one engine.
+func NewMediaServerAccountLinkReader(pool *sql.DB, driver config.Driver) (core.MediaServerAccountLinkReader, error) {
+	reader, _, err := NewAccountMediaUserStores(pool, driver)
+	if err != nil {
+		return nil, err
+	}
+	links, ok := reader.(core.MediaServerAccountLinkReader)
+	if !ok {
+		return nil, errors.New("media server account links are unavailable")
+	}
+	return links, nil
 }
 
 func validateAccountMediaUserQuery(accountID, mediaServerID string) error {

@@ -106,7 +106,7 @@ cacheable catalog is available from `GET /api/v1/auth/permissions`.
 | -------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `users.read`               | users         | Read user summaries.                                                                                                                                               |
 | `users.invite`             | users         | Administer invites.                                                                                                                                                |
-| `users.manage`             | users         | Manage accounts.                                                                                                                                                   |
+| `users.manage`             | users         | Manage accounts and the users of every media server.                                                                                                               |
 | `requests.read.own`        | requests      | Read the account's requests.                                                                                                                                       |
 | `requests.create`          | requests      | Create requests.                                                                                                                                                   |
 | `requests.approve`         | requests      | Approve or decline requests.                                                                                                                                       |
@@ -616,6 +616,23 @@ cannot recover it later.
 administrative media-server list, but returns only each server's `id` and
 `name`. It requires `users.invite`, not `admin.settings`, and never returns a
 base URL, credential, or capability detail.
+`GET /api/v1/invites/servers/{media_server_id}/libraries` lists that server's
+library choices under the same permission, with identifiers and names only.
+
+An invite can also set what the new user may do: `allow_downloads`,
+`allow_live_tv`, `max_active_sessions`, and `remote_bitrate_limit`, with the
+meaning they have under People. A value left out keeps the media server's
+default. `account_duration_days`, 1 through 3650, disables the new user that
+many days after signup; Bloom stores the end date in the same transaction as
+the signup. Duplicate in the web UI starts a new invite from any existing one.
+
+WARNING: An older Bloom version does not know these limits or the duration. If it
+accepts such an invite, the new user gets no limits and no end date.
+
+1. Upgrade every replica before you create an invite with limits or a duration.
+2. Before you roll back, revoke every invite with limits or a duration.
+3. Before you roll back, disable or delete people whose end date is near. An older
+   version does not apply end dates.
 
 Use `GET /api/v1/invites` to review status and use counts. Use
 `DELETE /api/v1/invites/{id}` to revoke an invite. Revocation retains the invite
@@ -629,8 +646,8 @@ characters, must not exceed 4096 UTF-8 bytes, and must not appear in Bloom's
 offline common-password denylist. Bloom sends the password to Jellyfin for user
 creation. It never stores, logs, or audits the password.
 
-Bloom applies the invite's library access immediately after creating the
-Jellyfin user. If that update fails, Bloom deletes the user only when the create
+Bloom applies the invite's library access and limits in one policy update
+immediately after creating the Jellyfin user. If that update fails, Bloom deletes the user only when the create
 response confirmed that this request created it, then returns an upstream
 failure. A malformed, non-canonical, used, expired, exhausted, revoked, or
 unknown code performs the same fixed database work and returns the same public
@@ -661,6 +678,84 @@ worker outcomes without usernames, invite codes, passwords, or error text.
 The public invite routes are rate limited per client address and per code
 with the same `BLOOM_LOGIN_RATE_*` settings that bound sign-in attempts, so a
 code cannot be guessed by enumeration.
+
+### People
+
+An account with `users.manage` sees every user on every registered media
+server under Users, People. `GET /api/v1/people/servers` lists the servers with
+what each supports. `GET /api/v1/people/servers/{media_server_id}/users` reads
+one server's users with their state, last visit, library access, limits, and
+linked Bloom account; `/libraries` beside it names the library choices. Each
+server is read on its own, so an unreachable server fails alone. A user record
+Bloom cannot read is left out and counted in `skipped`. These routes need
+`users.manage`, not `admin.settings`, and never return a base URL or credential.
+
+`PATCH` on `/api/v1/people/servers/{media_server_id}/users/{media_user_id}`
+enables or disables one user, sets their library access, and sets limits:
+`allow_downloads`, `allow_live_tv`, `max_active_sessions`, and
+`remote_bitrate_limit` in bits per second, where zero means no limit. What the
+body omits stays as it is. Jellyfin replaces a user's whole policy on write, so
+Bloom reads the policy, changes only the named fields, and writes back every
+other field, known to Bloom or not. `DELETE` removes the user from the media
+server; Bloom keeps their recorded statistics.
+
+Bloom never changes a media-server administrator. The service and the adapter
+both check the user as they are at that moment, and refuse with
+`409 media_user_administrator`. A retry after a failed attempt reads and checks
+the user again before it writes. One gap remains, because Jellyfin offers no
+conditional write: a user promoted in the milliseconds between Bloom's last
+read and Jellyfin's handling of that one request is not protected. Jellyfin
+itself refuses to disable an administrator.
+
+Changes to one user never overlap, on any replica: an operator's change, the
+expiry worker, an invite signup, and its recovery take the same short lock in
+the database. A second change waits up to two seconds and then gets a `503` to
+retry. A crashed replica's lock lapses after 30 seconds. Changes made in
+Jellyfin's own dashboard do not take this lock, so the expiry worker reads the
+user back and settles only when Jellyfin reports them disabled.
+
+A "not found" answer is not proof that a user is gone, since a proxy can answer
+that for everything. Bloom finishes a deletion, forgets an end date, or ends an
+invite rollback only when Jellyfin's complete user list no longer names the
+user. Until then it reports `502` or keeps retrying.
+
+Old Jellyfin versions could store a list of blocked libraries for a user. While
+one exists Jellyfin ignores the allowed libraries, and no Jellyfin API call can
+clear it. Bloom shows such a user as seeing all libraries except those, returns
+them in `blocked_library_ids`, and refuses a library change with
+`409 media_user_libraries_blocked`. Every other setting still works. Audit events are `media_user.disable`,
+`media_user.enable`, `media_user.library_access.set`, `media_user.limits.set`,
+and `media_user.delete`.
+
+`PUT /api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry` with
+`{"expires_at":"...","action":"disable"}` sets or extends the end of a user's
+access, at most 3650 days ahead. `action` is `disable`, the default, or
+`delete`. `DELETE` on the same route removes the date. A supervised worker
+claims due dates every minute under a lease, so several replicas never apply
+one twice at the same time, and a crashed worker's claim is taken over once the
+lease lapses. While the media server is down the worker retries with a growing
+delay of up to one hour and never gives up. It leaves a user who has become an
+administrator alone and marks the date `skipped`. A change made while a worker
+holds the lease returns
+`409 media_user_expiry_leased`. Setting a new date does not enable a user whose
+access already ended; enabling them drops every date that has passed, even one
+whose result a crashed worker had not recorded. The worker's audit
+events carry the actor `system` and the action `media_user.expire`, and
+`bloom_media_user_expiries_total{action,outcome}` counts them.
+
+`POST /api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset`
+returns a one-time `reset_path` for one user, never for an administrator. Send
+the link only to that person: whoever opens it can set the password. It works
+once within 24 hours, and a new link voids the earlier one. The public page
+`/reset/<code>` passes the new password to the media server, which then signs
+the user's devices out. Passwords follow the same rule as invites. Bloom stores
+a SHA-256 digest of the code and never stores, logs, or audits the password. If
+the media server fails, the link stays usable unless a newer one replaced it; an unknown, expired, replaced, or
+used link always gets the same not-found answer. The preview names the server's
+public address, when one is set, in `media_server_url`; so does the answer to an
+invite signup. The address Bloom itself uses is never shown. Attempts are limited per client
+address and per code by the `BLOOM_LOGIN_RATE_*` settings. Audit events are
+`media_user.password_reset.create` and `media_user.password_reset.redeem`.
 
 ### Requests
 
@@ -1048,6 +1143,13 @@ Migration `00018_invite_provisioning_reconciliation` adds leased retry state,
 attempt and error bounds, terminal state, media-user ownership provenance, and
 optional accepting-account identity to provisioning failures on both engines.
 Apply it before running the reconciliation worker.
+
+Migration `00036_media_user_expiries` adds the dates media users' access ends,
+with retry and lease state, and the locks that serialize changes to one media
+user, on both engines. Deleting a media server cascades
+to them. Its down migration removes the table, so those dates are lost.
+Migration `00037_invite_access_and_password_resets` adds nullable limit and
+duration columns to invites and the table of one-time password reset links.
 
 Migration `00011_playback_collection` adds watches, active-time segments, and
 bounded position samples on both engines. Apply it before enabling this binary.

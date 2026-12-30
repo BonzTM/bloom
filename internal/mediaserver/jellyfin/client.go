@@ -3,7 +3,6 @@ package jellyfin
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,6 +64,8 @@ type Client struct {
 var (
 	_ core.MediaServerAdapter      = (*Client)(nil)
 	_ core.MediaUserProvisioner    = (*Client)(nil)
+	_ core.MediaUserDirectory      = (*Client)(nil)
+	_ core.MediaUserPasswordSetter = (*Client)(nil)
 	_ core.MediaUserLookup         = (*Client)(nil)
 	_ core.MediaUserIDLookup       = (*Client)(nil)
 	_ core.MediaUserLister         = (*Client)(nil)
@@ -279,84 +280,6 @@ func (c *Client) fetchUsers(ctx context.Context) ([]core.MediaUser, time.Time, e
 	return users, started, nil
 }
 
-// SetLibraryAccess reads the current whole policy, changes only folder access,
-// and posts the complete policy because Jellyfin treats policy updates as replace.
-func (c *Client) SetLibraryAccess(ctx context.Context, userID string, libraryIDs []string, all bool) error {
-	if !core.ValidID(userID) {
-		return core.ErrInvalidArgument
-	}
-	var dto jellyfinapi.UserDto
-	started, err := c.getJSON(ctx, "get_user_policy", "/Users/"+url.PathEscape(userID), &dto)
-	if err != nil {
-		return err
-	}
-	if dto.Policy == nil {
-		c.observe("get_user_policy", "malformed", started)
-		return mediaError("get_user_policy", core.MediaServerMalformed, errors.New("missing user policy"))
-	}
-	c.observe("get_user_policy", "success", started)
-	folders, err := jellyfinUUIDs(libraryIDs)
-	if err != nil {
-		return err
-	}
-	dto.Policy.EnableAllFolders = &all
-	dto.Policy.EnabledFolders = &folders
-	body, err := json.Marshal(dto.Policy)
-	if err != nil {
-		return mediaError("set_library_access", core.MediaServerMalformed, err)
-	}
-	_, started, err = c.doWithRetry(ctx, "set_library_access", http.MethodPost,
-		"/Users/"+url.PathEscape(userID)+"/Policy", body)
-	if err == nil {
-		c.observe("set_library_access", "success", started)
-	}
-	return err
-}
-
-// DeleteUser removes a Jellyfin user and may be retried because deletion is idempotent.
-func (c *Client) DeleteUser(ctx context.Context, userID string) error {
-	if !core.ValidID(userID) {
-		return core.ErrInvalidArgument
-	}
-	_, started, err := c.doWithRetry(ctx, "delete_user", http.MethodDelete, "/Users/"+url.PathEscape(userID), nil)
-	if isMediaNotFound(err) {
-		return nil
-	}
-	if err == nil {
-		c.observe("delete_user", "success", started)
-	}
-	return err
-}
-
-func isMediaNotFound(err error) bool {
-	var mediaErr *core.MediaServerError
-	return errors.As(err, &mediaErr) && mediaErr.Kind == core.MediaServerNotFound
-}
-
-func jellyfinUUIDs(values []string) ([]openapi_types.UUID, error) {
-	result := make([]openapi_types.UUID, 0, len(values))
-	for _, value := range values {
-		parsed, err := jellyfinUUID(value)
-		if err != nil {
-			return nil, mediaError("set_library_access", core.MediaServerMalformed, err)
-		}
-		result = append(result, parsed)
-	}
-	return result, nil
-}
-
-func jellyfinUUID(value string) (openapi_types.UUID, error) {
-	if !core.ValidID(value) {
-		return openapi_types.UUID{}, core.ErrInvalidArgument
-	}
-	var parsed openapi_types.UUID
-	compact := strings.ReplaceAll(value, "-", "")
-	if _, err := hex.Decode(parsed[:], []byte(compact)); err != nil {
-		return openapi_types.UUID{}, fmt.Errorf("decode Jellyfin UUID: %w", err)
-	}
-	return parsed, nil
-}
-
 // ListSessions returns active Jellyfin sessions that have a now-playing item.
 // It skips and counts a session Bloom cannot use, so one bad session does not
 // hide every other user's playback.
@@ -422,7 +345,7 @@ func uuidString(value *openapi_types.UUID) string {
 
 // Capabilities returns Jellyfin's known optional-operation support.
 func (*Client) Capabilities() core.Capabilities {
-	return core.Capabilities{CreateUserWithPassword: true, SetPassword: true, QuickConnectApproval: true, ProviderIDLookup: true, ControlSessions: true}
+	return core.Capabilities{CreateUserWithPassword: true, SetPassword: true, QuickConnectApproval: true, ProviderIDLookup: true, ControlSessions: true, ManageUsers: true}
 }
 
 // CloseIdleConnections releases pooled HTTP connections owned by this client.

@@ -12,6 +12,7 @@ import (
 )
 
 type Querier interface {
+	AcquireMediaUserLock(ctx context.Context, arg AcquireMediaUserLockParams) (int64, error)
 	AddAvailabilityNotificationRecipients(ctx context.Context, arg AddAvailabilityNotificationRecipientsParams) error
 	AddNotificationEventRecipient(ctx context.Context, arg AddNotificationEventRecipientParams) error
 	AddNotificationPreference(ctx context.Context, arg AddNotificationPreferenceParams) error
@@ -40,14 +41,18 @@ type Querier interface {
 	ClaimImport(ctx context.Context, arg ClaimImportParams) (int64, error)
 	ClaimInviteProvisioningFailure(ctx context.Context, arg ClaimInviteProvisioningFailureParams) (ClaimInviteProvisioningFailureRow, error)
 	ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncParams) (int64, error)
+	ClaimMediaUserExpiry(ctx context.Context, arg ClaimMediaUserExpiryParams) (MediaUserExpiry, error)
+	ClaimMediaUserPasswordReset(ctx context.Context, arg ClaimMediaUserPasswordResetParams) (int64, error)
 	ClaimNotificationOutbox(ctx context.Context, arg ClaimNotificationOutboxParams) (ClaimNotificationOutboxRow, error)
 	ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error)
+	ClearMediaUserExpiry(ctx context.Context, arg ClearMediaUserExpiryParams) (int64, error)
 	// An approver gives up on a request that will not arrive. Clearing the lease makes a dispatch still
 	// under way fail to record itself, and the status guard makes the availability check lose or win whole.
 	CloseOpenRequest(ctx context.Context, arg CloseOpenRequestParams) (int64, error)
 	CloseOpenWatchSegment(ctx context.Context, arg CloseOpenWatchSegmentParams) (int64, error)
 	CompleteInviteProvisioningCleanup(ctx context.Context, arg CompleteInviteProvisioningCleanupParams) (int64, error)
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
+	CompleteMediaUserPasswordReset(ctx context.Context, arg CompleteMediaUserPasswordResetParams) error
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
@@ -89,6 +94,7 @@ type Querier interface {
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
+	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt time.Time) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
 	DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error
@@ -127,9 +133,12 @@ type Querier interface {
 	// the person is part of the match there.
 	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
 	FindJellystatImportDuplicate(ctx context.Context, arg FindJellystatImportDuplicateParams) (bool, error)
+	FindMediaUserPasswordReset(ctx context.Context, arg FindMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
+	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
+	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)
 	GetAccountByUsername(ctx context.Context, usernameKey string) (GetAccountByUsernameRow, error)
 	// OIDC identity queries are shared by SQLite and PostgreSQL.
@@ -164,6 +173,7 @@ type Querier interface {
 	GetUnfannedNotificationEvent(ctx context.Context) (GetUnfannedNotificationEventRow, error)
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
+	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
 	InsertImportUploadChunk(ctx context.Context, arg InsertImportUploadChunkParams) error
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)
@@ -229,9 +239,11 @@ type Querier interface {
 	ListInviteLibraries(ctx context.Context, inviteID string) ([]string, error)
 	ListInviteProvisioningFailures(ctx context.Context, arg ListInviteProvisioningFailuresParams) ([]ListInviteProvisioningFailuresRow, error)
 	ListInvites(ctx context.Context, arg ListInvitesParams) ([]ListInvitesRow, error)
+	ListMediaServerAccountLinks(ctx context.Context, arg ListMediaServerAccountLinksParams) ([]ListMediaServerAccountLinksRow, error)
 	// Per-media-server exclusion settings shared by SQLite and PostgreSQL.
 	ListMediaServerExclusions(ctx context.Context, mediaServerID string) ([]MediaServerExclusion, error)
 	ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error)
+	ListMediaUserExpiries(ctx context.Context, arg ListMediaUserExpiriesParams) ([]MediaUserExpiry, error)
 	ListMissingLibraryItemIDs(ctx context.Context, arg ListMissingLibraryItemIDsParams) ([]string, error)
 	ListNotificationChannels(ctx context.Context, arg ListNotificationChannelsParams) ([]ListNotificationChannelsRow, error)
 	ListNotificationDeliveries(ctx context.Context, arg ListNotificationDeliveriesParams) ([]ListNotificationDeliveriesRow, error)
@@ -282,6 +294,7 @@ type Querier interface {
 	ListUserActivityWatches(ctx context.Context, arg ListUserActivityWatchesParams) ([]ListUserActivityWatchesRow, error)
 	ListWatchPositions(ctx context.Context, watchID string) ([]WatchPosition, error)
 	LockAccountRequestQuota(ctx context.Context, accountID string) error
+	LockDueMediaUserExpiry(ctx context.Context, dueAt time.Time) (string, error)
 	LockInviteByCodeHash(ctx context.Context, codeHash []byte) (Invite, error)
 	LockInviteByID(ctx context.Context, id string) (LockInviteByIDRow, error)
 	LockInviteProvisioningFailureForClaim(ctx context.Context, dueAt time.Time) (string, error)
@@ -295,6 +308,7 @@ type Querier interface {
 	LockTombstonedNotificationChannels(ctx context.Context, arg LockTombstonedNotificationChannelsParams) ([]string, error)
 	LockWatchDedup(ctx context.Context, lockKey string) error
 	MarkNotificationEventFanned(ctx context.Context, arg MarkNotificationEventFannedParams) (int64, error)
+	MediaUserExpiryExists(ctx context.Context, arg MediaUserExpiryExistsParams) (bool, error)
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
@@ -320,8 +334,12 @@ type Querier interface {
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
+	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error
+	ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error
+	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
+	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
@@ -330,6 +348,8 @@ type Querier interface {
 	SelectClaimableImport(ctx context.Context, now sql.NullTime) (Import, error)
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)
 	SetAccountMediaUser(ctx context.Context, arg SetAccountMediaUserParams) error
+	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
+	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
 	// A running sum over the starts and ends of playing intervals. A stream that ends

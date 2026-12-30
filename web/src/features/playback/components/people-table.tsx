@@ -12,6 +12,7 @@ import {
   type PeopleSort,
   type PeopleSortKey,
 } from "./people-sort.js";
+import { ManagePersonLink } from "../../people/components/manage-person-link.js";
 import { userStatsPath } from "./stats-panels.js";
 
 const COLUMNS: readonly (readonly [PeopleSortKey, string])[] = [
@@ -28,7 +29,12 @@ const COLUMNS: readonly (readonly [PeopleSortKey, string])[] = [
 // opens their statistics, the client their history on it, the title its page.
 export function PeopleTable({
   people,
-}: Readonly<{ people: readonly StatsUser[] }>): ReactNode {
+  manage = false,
+}: Readonly<{
+  people: readonly StatsUser[];
+  // Adds the way to each person's access, for a viewer who may manage it.
+  manage?: boolean;
+}>): ReactNode {
   const [sort, setSort] = useState<PeopleSort>({ key: "time", up: false });
   if (people.length === 0) {
     return <p>Nobody watched anything in this window.</p>;
@@ -61,6 +67,7 @@ export function PeopleTable({
                   }}
                 />
               ))}
+              {manage ? <th scope="col">Access</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -68,6 +75,7 @@ export function PeopleTable({
               <PersonRow
                 key={`${person.media_server_id}/${person.media_user_id}`}
                 person={person}
+                manage={manage}
               />
             ))}
           </tbody>
@@ -111,7 +119,10 @@ function SortHeader({
   );
 }
 
-function PersonRow({ person }: Readonly<{ person: StatsUser }>): ReactNode {
+function PersonRow({
+  person,
+  manage,
+}: Readonly<{ person: StatsUser; manage: boolean }>): ReactNode {
   const title =
     person.last_series_name === ""
       ? person.last_item_name || person.last_item_id
@@ -149,6 +160,15 @@ function PersonRow({ person }: Readonly<{ person: StatsUser }>): ReactNode {
           {title}
         </Link>
       </td>
+      {manage ? (
+        <td>
+          <ManagePersonLink
+            serverId={person.media_server_id}
+            personId={person.media_user_id}
+            name={person.username || person.media_user_id}
+          />
+        </td>
+      ) : null}
     </tr>
   );
 }

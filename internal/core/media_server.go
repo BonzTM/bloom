@@ -148,6 +148,8 @@ type Capabilities struct {
 	QuickConnectApproval   bool
 	ProviderIDLookup       bool
 	ControlSessions        bool
+	// ManageUsers covers listing users with their policy, changing it, and deletion.
+	ManageUsers bool
 }
 
 // MediaServerConnection joins persisted configuration with probed adapter data.

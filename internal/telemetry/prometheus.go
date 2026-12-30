@@ -41,6 +41,7 @@ type PromMetrics struct {
 	inviteAcceptances          *prometheus.CounterVec
 	inviteReconciliations      *prometheus.CounterVec
 	inviteProvisioningBacklog  prometheus.Gauge
+	mediaUserExpiries          *prometheus.CounterVec
 	mediaUserMatches           *prometheus.CounterVec
 	playbackPolls              *prometheus.CounterVec
 	playbackPollSeconds        *prometheus.HistogramVec
@@ -88,6 +89,10 @@ func NewPromMetrics(namespace string) *PromMetrics {
 		Namespace: namespace, Name: "invite_provisioning_reconciliations_total",
 		Help: "Invite provisioning reconciliation attempts by reason and bounded outcome.",
 	}, []string{"reason", "outcome"})
+	mediaUserExpiries := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace, Name: "media_user_expiries_total",
+		Help: "Due media-user access expiries by action and bounded outcome.",
+	}, []string{"action", "outcome"})
 	inviteProvisioningBacklog := prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: namespace, Name: "invite_provisioning_backlog",
 		Help: "Current count of unresolved invite provisioning failures.",
@@ -164,6 +169,7 @@ func NewPromMetrics(namespace string) *PromMetrics {
 		inviteAcceptances:         inviteAcceptances,
 		inviteReconciliations:     inviteReconciliations,
 		inviteProvisioningBacklog: inviteProvisioningBacklog,
+		mediaUserExpiries:         mediaUserExpiries,
 		mediaUserMatches:          mediaUserMatches,
 		playbackPolls:             playbackCollectors.polls, playbackPollSeconds: playbackCollectors.seconds,
 		playbackOpenWatches: playbackCollectors.open, playbackWatchesClosed: playbackCollectors.closed,
@@ -408,6 +414,7 @@ func (m *PromMetrics) registerApplicationCollectors() {
 		m.inviteAcceptances,
 		m.inviteReconciliations,
 		m.inviteProvisioningBacklog,
+		m.mediaUserExpiries,
 		m.mediaUserMatches,
 		m.playbackPolls,
 		m.playbackPollSeconds,
@@ -574,6 +581,20 @@ func (m *PromMetrics) ObserveInviteReconciliation(reason, outcome string) {
 		outcome = "invalid"
 	}
 	m.inviteReconciliations.WithLabelValues(reason, outcome).Inc()
+}
+
+// IncMediaUserExpiry records how one due access expiry ended.
+func (m *PromMetrics) IncMediaUserExpiry(action, outcome string) {
+	if !core.MediaUserExpiryAction(action).Valid() {
+		action = "unknown"
+	}
+	switch core.MediaUserExpiryOutcome(outcome) {
+	case core.MediaUserExpiryOutcomeApplied, core.MediaUserExpiryOutcomeSkipped,
+		core.MediaUserExpiryOutcomeRemoved, core.MediaUserExpiryOutcomeRetry:
+	default:
+		outcome = "unknown"
+	}
+	m.mediaUserExpiries.WithLabelValues(action, outcome).Inc()
 }
 
 // SetInviteProvisioningBacklog publishes the unresolved failure count.

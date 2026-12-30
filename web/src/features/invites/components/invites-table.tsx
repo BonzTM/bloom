@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { libraryAccessLabel } from "../../people/components/people-format.js";
 import type { Invite, InviteStatus } from "../api/invites-schemas.js";
 import type { useInvites } from "../hooks/invites-queries.js";
 import { describeRevokeInviteError } from "./invite-errors.js";
@@ -13,6 +14,7 @@ type InvitesTableProps = Readonly<{
   revoking: string | undefined;
   revokeError: unknown;
   onRevoke: (id: string) => void;
+  onDuplicate: (invite: Invite) => void;
 }>;
 
 // The route owns the query and decides what a 401 or 403 means; this renders
@@ -24,6 +26,7 @@ export function InvitesTable({
   revoking,
   revokeError,
   onRevoke,
+  onDuplicate,
 }: InvitesTableProps): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading invites…</AsyncStatus>;
@@ -47,6 +50,7 @@ export function InvitesTable({
           serverNames={serverNames}
           revoking={revoking}
           onRevoke={onRevoke}
+          onDuplicate={onDuplicate}
         />
       )}
       <Pager
@@ -84,6 +88,7 @@ type TableProps = Readonly<{
   serverNames: ReadonlyMap<string, string>;
   revoking: string | undefined;
   onRevoke: (id: string) => void;
+  onDuplicate: (invite: Invite) => void;
 }>;
 
 function Table({
@@ -91,6 +96,7 @@ function Table({
   serverNames,
   revoking,
   onRevoke,
+  onDuplicate,
 }: TableProps): ReactNode {
   return (
     <div
@@ -106,6 +112,7 @@ function Table({
             <th scope="col">Label</th>
             <th scope="col">Server</th>
             <th scope="col">Status</th>
+            <th scope="col">Grants</th>
             <th scope="col">Uses</th>
             <th scope="col">Expires</th>
             <th scope="col">Created</th>
@@ -120,6 +127,7 @@ function Table({
               serverName={serverNames.get(invite.media_server_id)}
               revoking={revoking === invite.id}
               onRevoke={onRevoke}
+              onDuplicate={onDuplicate}
             />
           ))}
         </tbody>
@@ -133,6 +141,7 @@ type InviteRowProps = Readonly<{
   serverName: string | undefined;
   revoking: boolean;
   onRevoke: (id: string) => void;
+  onDuplicate: (invite: Invite) => void;
 }>;
 
 function InviteRow({
@@ -140,6 +149,7 @@ function InviteRow({
   serverName,
   revoking,
   onRevoke,
+  onDuplicate,
 }: InviteRowProps): ReactNode {
   return (
     <tr>
@@ -150,6 +160,7 @@ function InviteRow({
           {STATUS_LABELS[invite.status]}
         </span>
       </td>
+      <td>{grantsLabel(invite)}</td>
       <td>{usesLabel(invite)}</td>
       <td>
         {invite.expires_at === undefined ? (
@@ -166,16 +177,24 @@ function InviteRow({
         </time>
       </td>
       <td>
-        {invite.status === "active" ? (
-          <RevokeControls
-            id={invite.id}
-            label={invite.label}
-            revoking={revoking}
-            onRevoke={onRevoke}
-          />
-        ) : (
-          <span aria-hidden="true">—</span>
-        )}
+        <span className="row-actions">
+          <button
+            type="button"
+            onClick={() => {
+              onDuplicate(invite);
+            }}
+          >
+            Duplicate {invite.label}
+          </button>
+          {invite.status === "active" ? (
+            <RevokeControls
+              id={invite.id}
+              label={invite.label}
+              revoking={revoking}
+              onRevoke={onRevoke}
+            />
+          ) : null}
+        </span>
       </td>
     </tr>
   );
@@ -194,6 +213,19 @@ const STATUS_LABELS: Readonly<Record<InviteStatus, string>> = {
   exhausted: "Used up",
   revoked: "Revoked",
 };
+
+// "All libraries, 30 days": what someone who accepts gets.
+function grantsLabel(invite: Invite): string {
+  const libraries = libraryAccessLabel({
+    all: invite.library_ids.length === 0,
+    library_ids: invite.library_ids,
+  });
+  const days = invite.account_duration_days;
+  if (days === undefined) {
+    return libraries;
+  }
+  return `${libraries}, ${days === 1 ? "1 day" : `${String(days)} days`}`;
+}
 
 function usesLabel(invite: Invite): string {
   const used = String(invite.use_count);

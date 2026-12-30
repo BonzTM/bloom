@@ -46,6 +46,7 @@ func runAccountMediaUserEngineTests(
 		Username: "linked-user", Source: core.AccountMediaUserSourceMatch, CreatedAt: now, UpdatedAt: now,
 	}
 	testAccountMediaUserCRUD(t, reader, writer, link, other.ID, now)
+	testMediaServerAccountLinks(t, pool, driver, writer, link, account.Username)
 	testSuppressedLinkIsNotEnsured(t, reader, writer, accounts, account, server, now)
 }
 
@@ -201,5 +202,31 @@ func assertConcurrentSuppressionWins(
 	all, err := reader.ListAccountMediaUsers(t.Context(), link.AccountID, true, 8)
 	if err != nil || len(all) != 1 || all[0].SuppressedAt == nil {
 		t.Fatalf("concurrent final links = %+v, %v", all, err)
+	}
+}
+
+func testMediaServerAccountLinks(
+	t *testing.T, pool *sql.DB, driver config.Driver, writer core.AccountMediaUserWriter,
+	link core.AccountMediaUser, accountUsername string,
+) {
+	t.Helper()
+	reader, err := db.NewMediaServerAccountLinkReader(pool, driver)
+	if err != nil {
+		t.Fatalf("NewMediaServerAccountLinkReader: %v", err)
+	}
+	if setErr := writer.SetAccountMediaUser(t.Context(), link); setErr != nil {
+		t.Fatalf("SetAccountMediaUser: %v", setErr)
+	}
+	links, err := reader.ListMediaServerAccountLinks(t.Context(), link.MediaServerID)
+	want := core.MediaServerAccountLink{AccountID: link.AccountID, Username: accountUsername, MediaUserID: link.MediaUserID}
+	if err != nil || len(links) != 1 || links[0] != want {
+		t.Fatalf("active links = %+v, %v; want %+v", links, err, want)
+	}
+	if suppressErr := writer.SuppressAccountMediaUser(t.Context(), link.AccountID, link.MediaServerID, link.UpdatedAt); suppressErr != nil {
+		t.Fatalf("SuppressAccountMediaUser: %v", suppressErr)
+	}
+	links, err = reader.ListMediaServerAccountLinks(t.Context(), link.MediaServerID)
+	if err != nil || len(links) != 0 {
+		t.Fatalf("links after suppression = %+v, %v", links, err)
 	}
 }

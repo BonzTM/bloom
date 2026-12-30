@@ -11,6 +11,8 @@ contracts) gets an entry here.
 
 ### Security
 
+- Opening an invite link in a browser no longer writes its code into the
+  exported trace of the page request.
 - The image builds with Go 1.27.5 and `golang.org/x/net` 0.65.0, which
   close reachable flaws in the HTTP server and client (GO-2026-6859,
   GO-2026-7051, GO-2026-7052). The web app uses `react-router-dom` 7.18.8,
@@ -28,6 +30,7 @@ contracts) gets an entry here.
 
 - `GET /api/v1/metadata/search` returns `request_state` and `availability` with
   every title, and `RequestStatus` gains `cancelled`.
+- The invites page opens on the list. New invite opens the form.
 - A media server's Rotten Tomatoes critics score is read from the library
   catalog's items for the title, by TMDB ID, so a title the media server
   stores under another name keeps its owned score instead of spending OMDb
@@ -86,6 +89,10 @@ contracts) gets an entry here.
   PostgreSQL 18 as well, not `500`.
 - A series request becomes available when every aired episode of its seasons is
   present, not when the first one arrives.
+- An invite limited to chosen libraries can be accepted. Jellyfin sends
+  library identifiers without hyphens, which Bloom refused when it applied
+  the access, so every such signup was rolled back. Policy updates also keep
+  fields a newer Jellyfin adds.
 - Live playback now stores each item's library. The lookup asked Jellyfin in a
   way that never returns a library for an API key, so every new watch had none,
   and excluding one library stopped collection for the whole server.
@@ -230,6 +237,53 @@ contracts) gets an entry here.
   statistics and each library card link to their full history.
   `GET /api/v1/activity` accepts `transcode_reason`. Transcode reasons read as
   words instead of the media server's codes.
+- A People page, the first tab under Users, lists every user on every
+  registered media server for accounts with `users.manage`: state, last
+  visit, library access, and the linked Bloom account, with a search and a
+  server filter. A server that does not answer says so in place while the
+  others keep their people. New routes: `GET /api/v1/people/servers` and,
+  beneath one server, `/libraries` and `/users`. Media-server capabilities
+  gain `manage_users`.
+- Each person has a page to disable and enable them, choose their libraries,
+  allow downloads and Live TV, limit signed-in devices and remote bitrate, and
+  delete them after typing their name. Bloom refuses every change to a
+  media-server administrator, and every change is audited. New routes: `PATCH`
+  and `DELETE /api/v1/people/servers/{media_server_id}/users/{media_user_id}`,
+  with the error codes `media_user_administrator`, `media_user_unsupported`,
+  and `media_user_libraries_blocked`. Changes to one user are serialized across
+  replicas through `media_user_locks`, which migration 00036 adds.
+- A person's access can end on a date, after which Bloom disables or deletes
+  their user. A worker checks every minute, retries for as long as the media
+  server is down, runs safely on several replicas, and leaves a user who has
+  become an administrator alone. New routes: `PUT` and
+  `DELETE .../users/{media_user_id}/expiry`. Migration 00036 adds
+  `media_user_expiries`, and `bloom_media_user_expiries_total{action,outcome}`
+  counts how due dates end.
+- An invite can name the libraries, permissions, device and bitrate limits,
+  and number of days of access a new user gets, and can expire on a chosen
+  date. The limits are applied with the library access in one step before the
+  signup succeeds, and again by the worker that finishes an interrupted
+  signup. Duplicate starts a new invite from an existing one, and a new link
+  comes with a QR code. Upgrade every replica before creating an invite with
+  limits or a duration, and revoke such invites before a rollback: an older
+  version ignores both and gives the new user neither. `POST /api/v1/invites` accepts
+  `account_duration_days`, `allow_downloads`, `allow_live_tv`,
+  `max_active_sessions`, and `remote_bitrate_limit`. New route:
+  `GET /api/v1/invites/servers/{media_server_id}/libraries`, which needs only
+  `users.invite`. Migration 00037 adds the invite columns.
+- The invites page shows signups that stopped halfway, with what to do about
+  each, to accounts with `admin.settings`, and only while there are any.
+- An operator can create a one-time password reset link for a person. It works
+  once within 24 hours, voids the earlier link, and opens a public page that
+  sets a new password on the media server. Bloom stores only a digest of the
+  code and never stores or logs the password. New routes:
+  `POST .../users/{media_user_id}/password-reset` and `GET` and
+  `POST /api/v1/password-reset/{code}`, rate limited like invite acceptance.
+- The pages after an invite signup and after a password reset link to the media
+  server's public address when one is set. `media_server_url` carries it in the
+  signup answer and in the reset link's preview.
+- Everyone's statistics and People link to each other, person by person, for
+  accounts that may open both.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

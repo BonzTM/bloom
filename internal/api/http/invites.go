@@ -32,6 +32,8 @@ type createInviteRequest struct {
 	ExpiresAt     *time.Time `json:"expires_at"`
 	MaxUses       *int       `json:"max_uses"`
 	LibraryIDs    []string   `json:"library_ids"`
+	AccountDays   *int       `json:"account_duration_days"`
+	mediaUserLimitsBody
 }
 
 type inviteResponse struct {
@@ -44,6 +46,8 @@ type inviteResponse struct {
 	LibraryIDs    []string          `json:"library_ids"`
 	Status        core.InviteStatus `json:"status"`
 	CreatedAt     time.Time         `json:"created_at"`
+	AccountDays   *int              `json:"account_duration_days,omitempty"`
+	mediaUserLimitsBody
 }
 
 type createInviteResponse struct {
@@ -100,6 +104,7 @@ type acceptInviteRequest struct {
 
 type acceptInviteResponse struct {
 	MediaServerName string `json:"media_server_name"`
+	MediaServerURL  string `json:"media_server_url,omitempty"`
 	Username        string `json:"username"`
 }
 
@@ -113,6 +118,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	created, err := s.inviteManager.Create(r.Context(), inviteapp.CreateInput{
 		MediaServerID: request.MediaServerID, CreatedBy: account.ID, Label: request.Label,
 		ExpiresAt: request.ExpiresAt, MaxUses: request.MaxUses, LibraryIDs: request.LibraryIDs,
+		Limits: request.limits(), AccountDays: request.AccountDays,
 	})
 	if err != nil {
 		s.recordInviteCreate(r, "invite:unresolved", telemetry.AuditFailure, inviteFailureReason(err))
@@ -170,6 +176,10 @@ func validateCreateInviteRequest(request createInviteRequest, now time.Time) []h
 	if request.MaxUses != nil && (*request.MaxUses < 1 || *request.MaxUses > core.MaxInviteUses) {
 		fields = append(fields, httputil.FieldError{Field: "max_uses", Code: "invalid", Message: "must be 1 through 1000"})
 	}
+	if request.AccountDays != nil && (*request.AccountDays < 1 || *request.AccountDays > core.MaxMediaUserAccessDays) {
+		fields = append(fields, httputil.FieldError{Field: "account_duration_days", Code: "invalid", Message: "must be 1 through 3650"})
+	}
+	fields = append(fields, limitFieldErrors(request.limits())...)
 	return fields
 }
 
@@ -210,6 +220,19 @@ func (s *Server) handleListInviteServers(w http.ResponseWriter, r *http.Request)
 		items = append(items, inviteServerResponse{ID: server.ID, Name: server.Name})
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, inviteServersResponse{Items: items, NextCursor: cursor})
+}
+
+func (s *Server) handleListInviteLibraries(w http.ResponseWriter, r *http.Request) {
+	serverID, ok := accountMediaPathID(w, r, s, "media_server_id")
+	if !ok {
+		return
+	}
+	libraries, err := s.inviteReader.ListLibraries(r.Context(), serverID)
+	if err != nil {
+		s.writeMediaServerError(w, r, err)
+		return
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, libraryChoicesDTO(libraries))
 }
 
 func (s *Server) handleListProvisioningFailures(w http.ResponseWriter, r *http.Request) {
@@ -318,7 +341,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordInviteAcceptResource(r, inviteResource(accepted.InviteID), telemetry.AuditSuccess, "accepted")
 	writeJSON(w, r, s.logger, http.StatusCreated, acceptInviteResponse{
-		MediaServerName: accepted.MediaServerName, Username: accepted.Username,
+		MediaServerName: accepted.MediaServerName, MediaServerURL: accepted.MediaServerURL, Username: accepted.Username,
 	})
 }
 
@@ -439,6 +462,8 @@ func inviteFailureReason(err error) string {
 	case errors.Is(err, core.ErrInvalidArgument), errors.Is(err, core.ErrPasswordTooShort),
 		errors.Is(err, core.ErrPasswordTooLong), errors.Is(err, core.ErrPasswordCompromised):
 		return "invalid_input"
+	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
+		return "unsupported"
 	case isMediaServerError(err):
 		return "media_server_failure"
 	default:
@@ -451,6 +476,7 @@ func inviteDTO(value core.Invite, now time.Time) inviteResponse {
 		ID: value.ID, MediaServerID: value.MediaServerID, Label: value.Label,
 		ExpiresAt: value.ExpiresAt, MaxUses: value.MaxUses, UseCount: value.UseCount,
 		LibraryIDs: append([]string{}, value.LibraryIDs...), Status: value.Status(now), CreatedAt: value.CreatedAt,
+		AccountDays: value.AccountDays, mediaUserLimitsBody: mediaUserLimitsBody(value.Limits),
 	}
 }
 

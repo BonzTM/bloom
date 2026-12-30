@@ -63,6 +63,11 @@ const LazyNotificationChannelsRoute = lazy(
 );
 const LazyImportsRoute = lazy(() => import("../routes/imports-route.js"));
 const LazyLibrariesRoute = lazy(() => import("../routes/libraries-route.js"));
+const LazyPeopleRoute = lazy(() => import("../routes/people-route.js"));
+const LazyMediaUserRoute = lazy(() => import("../routes/media-user-route.js"));
+const LazyPasswordResetRoute = lazy(
+  () => import("../routes/password-reset-route.js"),
+);
 const LazyAccountsRoute = lazy(() => import("../routes/accounts-route.js"));
 const LazyAccountRoute = lazy(() => import("../routes/account-route.js"));
 const LazyLibraryRoute = lazy(() => import("../routes/library-route.js"));
@@ -112,6 +117,14 @@ const routes: RouteObject[] = [
         element: (
           <LazyPage loading="Loading…">
             <LazyInviteAcceptedRoute />
+          </LazyPage>
+        ),
+      },
+      {
+        path: "reset/:code",
+        element: (
+          <LazyPage loading="Checking your link…">
+            <LazyPasswordResetRoute />
           </LazyPage>
         ),
       },
@@ -241,6 +254,26 @@ const routes: RouteObject[] = [
               <LazyPage loading="Loading administration…">
                 <LazyAdminRoute />
               </LazyPage>
+            ),
+          },
+          {
+            path: "people",
+            element: (
+              <RequirePermission anyOf={[permissions.usersManage]}>
+                <LazyPage loading="Loading people…">
+                  <LazyPeopleRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "people/:serverId/:personId",
+            element: (
+              <RequirePermission anyOf={[permissions.usersManage]}>
+                <LazyPage loading="Loading person…">
+                  <LazyMediaUserRoute />
+                </LazyPage>
+              </RequirePermission>
             ),
           },
           {

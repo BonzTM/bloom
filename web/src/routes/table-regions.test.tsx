@@ -13,6 +13,7 @@ it.each([
     "Media servers table",
     "Media servers, ordered by name",
   ],
+  ["/admin/people", "People table", "People, ordered by name"],
   ["/admin/invites", "Invites table", "Invites, newest first"],
   [
     "/admin/playback",
@@ -57,6 +58,6 @@ it("reaches the region and then the row controls in order by keyboard", async ()
   await user.tab();
 
   expect(
-    within(wrapper).getByRole("button", { name: "Revoke Family" }),
+    within(wrapper).getByRole("button", { name: "Duplicate Family" }),
   ).toHaveFocus();
 });

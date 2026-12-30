@@ -55,7 +55,12 @@ func postgresCreateParams(invite core.Invite, hash [sha256.Size]byte) postgres.C
 		ID: invite.ID, MediaServerID: invite.MediaServerID, CreatedByAccountID: invite.CreatedBy,
 		CodeHash: hash[:], Label: invite.Label, ExpiresAt: postgresNullableTime(invite.ExpiresAt),
 		MaxUses: postgresNullableInt(invite.MaxUses), CreatedAt: core.NormalizeTime(invite.CreatedAt),
-		UpdatedAt: core.NormalizeTime(invite.UpdatedAt),
+		UpdatedAt:           core.NormalizeTime(invite.UpdatedAt),
+		AllowDownloads:      postgresNullableBool(invite.Limits.AllowDownloads),
+		AllowLiveTv:         postgresNullableBool(invite.Limits.AllowLiveTV),
+		MaxActiveSessions:   postgresNullableInt(invite.Limits.MaxActiveSessions),
+		RemoteBitrateLimit:  nullableInt64(invite.Limits.RemoteBitrateLimit),
+		AccountDurationDays: postgresNullableInt(invite.AccountDays),
 	}
 }
 
@@ -68,7 +73,8 @@ func (s *postgresInvites) GetInvite(ctx context.Context, id string) (core.Invite
 		return core.Invite{}, fmt.Errorf("select invite: %w", err)
 	}
 	invite := postgresInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	return s.withLibraries(ctx, s.q, invite)
 }
 
@@ -84,7 +90,8 @@ func (s *postgresInvites) GetInviteByCodeHash(ctx context.Context, hash [sha256.
 		return core.InviteCodeLookup{}, fmt.Errorf("select invite by code: %w", err)
 	}
 	invite := postgresInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	invite, err = s.withLibraries(ctx, s.q, invite)
 	if err != nil {
 		return core.InviteCodeLookup{}, err
@@ -109,7 +116,8 @@ func (s *postgresInvites) ListInvites(ctx context.Context, after *core.InviteCur
 	invites := make([]core.Invite, 0, len(rows))
 	for _, row := range rows {
 		invite := postgresInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-			row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+			row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+			postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 		invite, err = s.withLibraries(ctx, s.q, invite)
 		if err != nil {
 			return nil, err
@@ -131,7 +139,8 @@ func (s *postgresInvites) RevokeInvite(ctx context.Context, id string, revokedAt
 		return core.Invite{}, fmt.Errorf("revoke invite: %w", err)
 	}
 	invite := postgresInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	return s.withLibraries(ctx, s.q, invite)
 }
 
@@ -168,7 +177,7 @@ func (s *postgresInvites) redeemLocked(
 	if availabilityErr := inviteAvailable(invite, now); availabilityErr != nil {
 		return false, availabilityErr
 	}
-	redemption, err := redeem(ctx, invite)
+	redemption, err := redeemUnderUserLock(ctx, &postgresUserLocks{q: q}, invite, clock, redeem)
 	if err != nil {
 		return false, err
 	}
@@ -181,6 +190,11 @@ func (s *postgresInvites) redeemLocked(
 	linkCreated, err := insertPostgresInviteLink(ctx, q, redemption)
 	if err != nil {
 		return false, err
+	}
+	if scheduleErr := scheduleInviteExpiry(invite, redemption, redemption.RedeemedAt, func(expiry core.MediaUserExpiry) error {
+		return setPostgresMediaUserExpiry(ctx, q, expiry)
+	}); scheduleErr != nil {
+		return false, scheduleErr
 	}
 	rows, err := q.IncrementInviteUse(ctx, postgres.IncrementInviteUseParams{ID: invite.ID, UpdatedAt: core.NormalizeTime(now)})
 	if err != nil || rows != 1 {
@@ -258,7 +272,8 @@ func (s *postgresInvites) lockedInvite(
 		return core.Invite{}, core.ErrInviteUnavailable
 	}
 	invite := postgresInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	return s.withLibraries(ctx, q, invite)
 }
 
@@ -282,14 +297,45 @@ func insertPostgresRedemption(ctx context.Context, q *postgres.Queries, value co
 	return nil
 }
 
+// postgresInviteAccess holds the nullable columns that say what an invite grants.
+type postgresInviteAccess struct {
+	downloads, liveTV sql.NullBool
+	sessions          sql.NullInt32
+	bitrate           sql.NullInt64
+	days              sql.NullInt32
+}
+
+func (a postgresInviteAccess) limits() core.MediaUserLimits {
+	limits := core.MediaUserLimits{MaxActiveSessions: pointerInt32(a.sessions)}
+	if a.downloads.Valid {
+		limits.AllowDownloads = &a.downloads.Bool
+	}
+	if a.liveTV.Valid {
+		limits.AllowLiveTV = &a.liveTV.Bool
+	}
+	if a.bitrate.Valid {
+		limits.RemoteBitrateLimit = &a.bitrate.Int64
+	}
+	return limits
+}
+
+func postgresNullableBool(value *bool) sql.NullBool {
+	if value == nil {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: *value, Valid: true}
+}
+
 func postgresInvite(
 	id, serverID, createdBy, label string, expires sql.NullTime, maxUses sql.NullInt32,
 	useCount int32, revoked sql.NullTime, created, updated time.Time,
+	access postgresInviteAccess,
 ) core.Invite {
 	return core.Invite{
 		ID: id, MediaServerID: serverID, CreatedBy: createdBy, Label: label,
 		ExpiresAt: pointerTime(expires), MaxUses: pointerInt32(maxUses), UseCount: int(useCount),
 		RevokedAt: pointerTime(revoked), CreatedAt: core.NormalizeTime(created), UpdatedAt: core.NormalizeTime(updated),
+		Limits: access.limits(), AccountDays: pointerInt32(access.days),
 	}
 }
 
@@ -304,7 +350,7 @@ func postgresNullableInt(value *int) sql.NullInt32 {
 	if value == nil {
 		return sql.NullInt32{}
 	}
-	return sql.NullInt32{Int32: int32(*value), Valid: true} //nolint:gosec // validated as at most 1000.
+	return sql.NullInt32{Int32: int32(*value), Valid: true} //nolint:gosec // every caller validates a small upper bound.
 }
 
 func pointerTime(value sql.NullTime) *time.Time {

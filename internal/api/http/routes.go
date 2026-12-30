@@ -87,12 +87,23 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleCreateInvite},
 	{method: http.MethodGet, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInvites},
 	{method: http.MethodGet, path: "/api/v1/invites/servers", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInviteServers},
+	{method: http.MethodGet, path: "/api/v1/invites/servers/{media_server_id}/libraries", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInviteLibraries},
 	{method: http.MethodGet, path: "/api/v1/invites/provisioning-failures", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListProvisioningFailures},
 	{method: http.MethodDelete, path: "/api/v1/invites/provisioning-failures/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDismissProvisioningFailure},
 	{method: http.MethodGet, path: "/api/v1/invites/{id}", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleGetInvite},
 	{method: http.MethodDelete, path: "/api/v1/invites/{id}", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleRevokeInvite},
 	{method: http.MethodGet, path: "/api/v1/invite/{code}", access: routePublic, handler: (*Server).handlePreviewInvite},
 	{method: http.MethodPost, path: "/api/v1/invite/{code}/accept", access: routePublic, sessions: true, authRequired: true, optionalAccount: true, handler: (*Server).handleAcceptInvite},
+	{method: http.MethodGet, path: "/api/v1/people/servers", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleListPeopleServers},
+	{method: http.MethodGet, path: "/api/v1/people/servers/{media_server_id}/libraries", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleListPeopleLibraries},
+	{method: http.MethodGet, path: "/api/v1/people/servers/{media_server_id}/users", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleListPeople},
+	{method: http.MethodPatch, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleUpdatePerson},
+	{method: http.MethodDelete, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleDeletePerson},
+	{method: http.MethodPut, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleSetPersonExpiry},
+	{method: http.MethodDelete, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleClearPersonExpiry},
+	{method: http.MethodPost, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleCreatePasswordReset},
+	{method: http.MethodGet, path: "/api/v1/password-reset/{code}", access: routePublic, handler: (*Server).handlePreviewPasswordReset},
+	{method: http.MethodPost, path: "/api/v1/password-reset/{code}", access: routePublic, handler: (*Server).handleRedeemPasswordReset},
 	{method: http.MethodGet, path: "/api/v1/playback/now", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackNow},
 	{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackHistory},
 	{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackWatch},
@@ -275,6 +286,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			(s.inviteReader == nil || s.inviteManager == nil) {
 			continue
 		}
+		if (strings.HasPrefix(route.path, "/api/v1/people") || strings.HasPrefix(route.path, "/api/v1/password-reset")) && s.people == nil {
+			continue
+		}
 		if strings.HasPrefix(route.path, "/api/v1/playback") && s.playbackReader == nil {
 			continue
 		}
@@ -393,7 +407,10 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	if strings.HasPrefix(route.path, "/api/v1/invite") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
-	if isPublicInviteRoute(route.path) {
+	if strings.HasPrefix(route.path, "/api/v1/people") || strings.HasPrefix(route.path, "/api/v1/password-reset") {
+		handler = s.mediaServerOperationMiddleware(handler)
+	}
+	if carriesOneTimeCode(route.path) {
 		handler = sanitizedInviteTrace(route)(handler)
 	}
 	if strings.HasPrefix(route.path, "/api/v1/playback") {
@@ -409,8 +426,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	return handler, nil
 }
 
-func isPublicInviteRoute(pattern string) bool {
-	return pattern == "/api/v1/invite/{code}" || pattern == "/api/v1/invite/{code}/accept"
+func carriesOneTimeCode(pattern string) bool {
+	return pattern == "/api/v1/invite/{code}" || pattern == "/api/v1/invite/{code}/accept" ||
+		pattern == "/api/v1/password-reset/{code}"
 }
 
 func sanitizedInviteTrace(route apiRoute) func(http.Handler) http.Handler {

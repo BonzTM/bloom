@@ -152,6 +152,50 @@ func (q *Queries) ListAccountMediaUsers(ctx context.Context, arg ListAccountMedi
 	return items, nil
 }
 
+const listMediaServerAccountLinks = `-- name: ListMediaServerAccountLinks :many
+SELECT amu.account_id, accounts.username AS account_username, amu.media_user_id
+FROM account_media_users AS amu
+JOIN accounts ON accounts.id = amu.account_id
+WHERE amu.media_server_id = ?1
+  AND amu.suppressed_at IS NULL
+ORDER BY amu.media_user_id
+LIMIT ?2
+`
+
+type ListMediaServerAccountLinksParams struct {
+	MediaServerID string
+	PageSize      int64
+}
+
+type ListMediaServerAccountLinksRow struct {
+	AccountID       string
+	AccountUsername string
+	MediaUserID     string
+}
+
+func (q *Queries) ListMediaServerAccountLinks(ctx context.Context, arg ListMediaServerAccountLinksParams) ([]ListMediaServerAccountLinksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMediaServerAccountLinks, arg.MediaServerID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMediaServerAccountLinksRow{}
+	for rows.Next() {
+		var i ListMediaServerAccountLinksRow
+		if err := rows.Scan(&i.AccountID, &i.AccountUsername, &i.MediaUserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setAccountMediaUser = `-- name: SetAccountMediaUser :exec
 INSERT INTO account_media_users (
     account_id, media_server_id, media_user_id, username, source, created_at, updated_at

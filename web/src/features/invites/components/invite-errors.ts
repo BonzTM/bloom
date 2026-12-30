@@ -18,7 +18,8 @@ const createMessages: Messages = {
   401: SIGN_IN_AGAIN,
   403: NO_PERMISSION,
   404: "That media server no longer exists.",
-  422: "Check the label, expiry, and use limit and try again.",
+  409: "That media server does not support limits or timed accounts.",
+  422: "Check the values and try again. A library may have been removed.",
   502: "The media server could not be reached, so the invite was not created.",
 };
 
@@ -26,6 +27,13 @@ const revokeMessages: Messages = {
   401: SIGN_IN_AGAIN,
   403: NO_PERMISSION,
   404: "That invite was already gone.",
+};
+
+const dismissMessages: Messages = {
+  401: SIGN_IN_AGAIN,
+  403: NO_PERMISSION,
+  404: "That signup was already settled.",
+  409: "Bloom is working on that signup right now. Try again in a minute.",
 };
 
 const previewMessages: Messages = {
@@ -45,6 +53,10 @@ export function describeCreateInviteError(error: unknown): string | undefined {
 
 export function describeRevokeInviteError(error: unknown): string | undefined {
   return describe(error, revokeMessages, "The invite could not be revoked.");
+}
+
+export function describeDismissError(error: unknown): string | undefined {
+  return describe(error, dismissMessages, "It could not be dismissed.");
 }
 
 export function describePreviewError(error: unknown): string | undefined {

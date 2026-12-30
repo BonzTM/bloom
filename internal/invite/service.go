@@ -20,7 +20,7 @@ const (
 
 var (
 	errCreateUserPanic = errors.New("media user creation failed unexpectedly")
-	errSetAccessPanic  = errors.New("media user library access failed unexpectedly")
+	errSetPolicyPanic  = errors.New("media user policy update failed unexpectedly")
 	errDeleteUserPanic = errors.New("media user cleanup failed unexpectedly")
 )
 
@@ -53,6 +53,8 @@ type CreateInput struct {
 	ExpiresAt     *time.Time
 	MaxUses       *int
 	LibraryIDs    []string
+	Limits        core.MediaUserLimits
+	AccountDays   *int
 }
 
 // Created carries the only copy of the plaintext invite code.
@@ -65,13 +67,17 @@ type Created struct {
 type Preview struct {
 	Invite          core.Invite
 	MediaServerName string
+	// MediaServerURL is the address people open, or empty when none is set.
+	MediaServerURL string
 }
 
 // Accepted is the safe result returned after provisioning.
 type Accepted struct {
 	InviteID        string
 	MediaServerName string
-	Username        string
+	// MediaServerURL is the address people open, or empty when none is set.
+	MediaServerURL string
+	Username       string
 }
 
 // LibrarySelectionError reports a library that is not present on the target server.
@@ -105,8 +111,12 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Created, error
 	if err != nil {
 		return Created{}, err
 	}
-	if _, getErr := s.servers.Get(ctx, invite.MediaServerID); getErr != nil {
-		return Created{}, fmt.Errorf("get invite media server: %w", getErr)
+	server, err := s.servers.Get(ctx, invite.MediaServerID)
+	if err != nil {
+		return Created{}, fmt.Errorf("get invite media server: %w", err)
+	}
+	if (invite.AccountDays != nil || !invite.Limits.Empty()) && !server.Capabilities.ManageUsers {
+		return Created{}, core.ErrMediaUserManagementUnsupported
 	}
 	libraries, err := s.servers.Libraries(ctx, invite.MediaServerID)
 	if err != nil {
@@ -133,7 +143,8 @@ func newInvite(input CreateInput, now time.Time) (core.Invite, error) {
 	invite := core.Invite{
 		ID: id, MediaServerID: input.MediaServerID, CreatedBy: input.CreatedBy,
 		Label: input.Label, ExpiresAt: normalizeOptionalTime(input.ExpiresAt), MaxUses: input.MaxUses,
-		LibraryIDs: slices.Clone(input.LibraryIDs), CreatedAt: now, UpdatedAt: now,
+		LibraryIDs: slices.Clone(input.LibraryIDs), Limits: input.Limits, AccountDays: input.AccountDays,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := core.ValidateInvite(invite, now); err != nil {
 		return core.Invite{}, err
@@ -155,10 +166,10 @@ func librariesContain(available []core.Library, selected []string) bool {
 	}
 	known := make(map[string]struct{}, len(available))
 	for _, library := range available {
-		known[library.ID] = struct{}{}
+		known[core.CompactMediaID(library.ID)] = struct{}{}
 	}
 	for _, id := range selected {
-		if _, exists := known[id]; !exists {
+		if _, exists := known[core.CompactMediaID(id)]; !exists {
 			return false
 		}
 	}
@@ -181,6 +192,20 @@ func (s *Service) ListServers(ctx context.Context, afterNameKey string, pageSize
 		return nil, fmt.Errorf("list invite servers: %w", err)
 	}
 	return servers, nil
+}
+
+// ListLibraries returns the library choices of one server, with only what an
+// invite form needs.
+func (s *Service) ListLibraries(ctx context.Context, serverID string) ([]core.Library, error) {
+	libraries, err := s.servers.Libraries(ctx, serverID)
+	if err != nil {
+		return nil, fmt.Errorf("list invite libraries: %w", err)
+	}
+	result := make([]core.Library, 0, len(libraries))
+	for _, library := range libraries {
+		result = append(result, core.Library{ID: core.CompactMediaID(library.ID), Name: library.Name})
+	}
+	return result, nil
 }
 
 // Get returns one invite by identifier.
@@ -241,7 +266,9 @@ func (s *Service) previewByHash(ctx context.Context, hash [sha256.Size]byte, par
 	if err != nil {
 		return Preview{}, fmt.Errorf("get invite media server: %w", err)
 	}
-	return Preview{Invite: invite, MediaServerName: server.Server.Name}, nil
+	return Preview{
+		Invite: invite, MediaServerName: server.Server.Name, MediaServerURL: server.Server.PublicURL,
+	}, nil
 }
 
 func inviteLookupHash(code string) ([sha256.Size]byte, bool) {
@@ -298,7 +325,10 @@ func (s *Service) Accept(ctx context.Context, accountID, code, username, passwor
 			"account_id", accountID, "media_server_id", preview.Invite.MediaServerID)
 	}
 	state.cleanup = false
-	return Accepted{InviteID: preview.Invite.ID, MediaServerName: preview.MediaServerName, Username: username}, nil
+	return Accepted{
+		InviteID: preview.Invite.ID, MediaServerName: preview.MediaServerName,
+		MediaServerURL: preview.MediaServerURL, Username: username,
+	}, nil
 }
 
 func validateAcceptance(username, password string) error {
@@ -329,7 +359,9 @@ type acceptanceState struct {
 	unresolved  bool
 }
 
-func (s *acceptanceState) redeem(ctx context.Context, invite core.Invite) (core.InviteRedemption, error) {
+func (s *acceptanceState) redeem(
+	ctx context.Context, invite core.Invite, lock core.InviteUserLock,
+) (core.InviteRedemption, error) {
 	s.invite = invite
 	user, err := createMediaUser(ctx, s.provisioner, s.username, s.password)
 	s.created = user
@@ -342,9 +374,11 @@ func (s *acceptanceState) redeem(ctx context.Context, invite core.Invite) (core.
 		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, core.ErrMediaUserCreateAmbiguous, 1)
 	}
 	s.cleanup = true
-	allLibraries := len(invite.LibraryIDs) == 0
-	if policyErr := setMediaUserLibraryAccess(ctx, s.provisioner, user.ID, invite.LibraryIDs, allLibraries); policyErr != nil {
-		cause := fmt.Errorf("set media user library access: %w", policyErr)
+	if lockErr := lock(ctx, user.ID); lockErr != nil {
+		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, fmt.Errorf("lock created media user: %w", lockErr), 2)
+	}
+	if policyErr := applyMediaUserPolicy(ctx, s.provisioner, user.ID, invite.PolicyChange()); policyErr != nil {
+		cause := fmt.Errorf("set media user policy: %w", policyErr)
 		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, cause, 2)
 	}
 	id, err := core.NewID()
@@ -452,15 +486,15 @@ func createMediaUser(
 	return provisioner.CreateUser(ctx, username, password)
 }
 
-func setMediaUserLibraryAccess(
-	ctx context.Context, provisioner core.MediaUserProvisioner, userID string, libraryIDs []string, all bool,
+func applyMediaUserPolicy(
+	ctx context.Context, provisioner core.MediaUserProvisioner, userID string, change core.MediaUserPolicyChange,
 ) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = errSetAccessPanic
+			err = errSetPolicyPanic
 		}
 	}()
-	return provisioner.SetLibraryAccess(ctx, userID, libraryIDs, all)
+	return provisioner.UpdateUserPolicy(ctx, userID, change)
 }
 
 func deleteMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner, userID string) (err error) {
@@ -469,5 +503,27 @@ func deleteMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner,
 			err = errDeleteUserPanic
 		}
 	}()
-	return provisioner.DeleteUser(ctx, userID)
+	return removeMediaUser(ctx, provisioner, userID)
+}
+
+// removeMediaUser deletes a user and accepts "not found" only when the media
+// server's complete user list proves it: a proxy that answers 404 for
+// everything must not end a rollback that still owes a deletion.
+func removeMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner, userID string) error {
+	err := provisioner.DeleteUser(ctx, userID)
+	if !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	directory, ok := provisioner.(core.MediaUserDirectory)
+	if !ok {
+		return core.ErrMediaUserRemovalUnconfirmed
+	}
+	users, err := directory.ListManagedUsers(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm media user removal: %w", err)
+	}
+	if !users.ProvesAbsent(userID) {
+		return core.ErrMediaUserRemovalUnconfirmed
+	}
+	return nil
 }

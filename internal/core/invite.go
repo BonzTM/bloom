@@ -50,8 +50,13 @@ type Invite struct {
 	UseCount      int
 	RevokedAt     *time.Time
 	LibraryIDs    []string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Limits are the policy limits a new user gets. Unset ones keep the
+	// media server's defaults.
+	Limits MediaUserLimits
+	// AccountDays ends the new user's access that many days after signup.
+	AccountDays *int
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Status derives the invite state without storing a second source of truth.
@@ -66,6 +71,20 @@ func (i Invite) Status(now time.Time) InviteStatus {
 		return InviteExhausted
 	}
 	return InviteActive
+}
+
+// PolicyChange returns the media-server policy a new user of this invite gets.
+func (i Invite) PolicyChange() MediaUserPolicyChange {
+	return invitePolicyChange(i.LibraryIDs, i.Limits)
+}
+
+// invitePolicyChange puts access and limits in one write, so a user never has
+// one without the other.
+func invitePolicyChange(libraryIDs []string, limits MediaUserLimits) MediaUserPolicyChange {
+	return MediaUserPolicyChange{
+		Libraries: &MediaUserLibraryAccess{All: len(libraryIDs) == 0, IDs: libraryIDs},
+		Limits:    limits,
+	}
 }
 
 // InviteCursor is the stable newest-first keyset position.
@@ -123,8 +142,14 @@ type InviteProvisioningFailure struct {
 	LastError       string
 	Terminal        bool
 	LibraryIDs      []string
+	Limits          MediaUserLimits
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+// PolicyChange returns the policy a recovered signup gets, equal to the invite's.
+func (f InviteProvisioningFailure) PolicyChange() MediaUserPolicyChange {
+	return invitePolicyChange(f.LibraryIDs, f.Limits)
 }
 
 // InviteProvisioningFailureCursor is a stable newest-first page boundary.
@@ -194,7 +219,11 @@ type InviteProvisioningFailureStore interface {
 }
 
 // InviteRedeemFunc performs the external account work under the invite lock.
-type InviteRedeemFunc func(context.Context, Invite) (InviteRedemption, error)
+type InviteRedeemFunc func(ctx context.Context, invite Invite, lock InviteUserLock) (InviteRedemption, error)
+
+// InviteUserLock keeps every other writer off the user a signup has created,
+// until that signup commits or rolls back.
+type InviteUserLock func(ctx context.Context, mediaUserID string) error
 
 // MediaUser is a stable media-server identity. Created is true only when the
 // current create request received authoritative confirmation that it owns the user.
@@ -207,8 +236,7 @@ type MediaUser struct {
 // MediaUserProvisioner is the consumer-owned adapter seam for invite acceptance.
 type MediaUserProvisioner interface {
 	CreateUser(ctx context.Context, name, password string) (MediaUser, error)
-	SetLibraryAccess(ctx context.Context, userID string, libraryIDs []string, all bool) error
-	DeleteUser(ctx context.Context, userID string) error
+	MediaUserWriter
 }
 
 // MediaUserNameError classifies Jellyfin's 400 response to user creation.
@@ -248,6 +276,12 @@ func ValidateInvite(invite Invite, now time.Time) error {
 	}
 	if len(invite.LibraryIDs) > MaxInviteLibraries || hasInvalidLibraryID(invite.LibraryIDs) {
 		return ErrInvalidArgument
+	}
+	if invite.AccountDays != nil && (*invite.AccountDays < 1 || *invite.AccountDays > MaxMediaUserAccessDays) {
+		return ErrInvalidArgument
+	}
+	if err := invite.Limits.Validate(); err != nil {
+		return err
 	}
 	return nil
 }

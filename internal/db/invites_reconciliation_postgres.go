@@ -34,6 +34,10 @@ func (s *postgresInvites) ClaimInviteProvisioningFailure(
 			return mapNotFound("claim invite provisioning failure", err)
 		}
 		failure = mapPostgresClaimedFailure(row)
+		failure.Limits, err = s.inviteLimits(ctx, q, failure.InviteID)
+		if err != nil {
+			return err
+		}
 		failure.LibraryIDs, err = q.ListInviteLibraries(ctx, failure.InviteID)
 		return err
 	})
@@ -74,7 +78,8 @@ func (s *postgresInvites) completePostgresPolicy(
 		return mapNotFound("lock invite for provisioning completion", err)
 	}
 	invite := postgresInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	return completeProvisioningPolicy(ctx, failure, redemption, invite,
 		func(ctx context.Context, value core.InviteRedemption) error {
 			return insertPostgresRedemption(ctx, q, value)
@@ -82,6 +87,7 @@ func (s *postgresInvites) completePostgresPolicy(
 		func(ctx context.Context, value core.InviteRedemption) (bool, error) {
 			return insertPostgresInviteLink(ctx, q, value)
 		},
+		func(expiry core.MediaUserExpiry) error { return setPostgresMediaUserExpiry(ctx, q, expiry) },
 		func(ctx context.Context) error {
 			rows, incErr := q.IncrementInviteUse(ctx, postgres.IncrementInviteUseParams{ID: invite.ID, UpdatedAt: core.NormalizeTime(at)})
 			return provisioningRows("increment reconciled invite use", rows, incErr)
@@ -182,4 +188,14 @@ func postgresFailure(
 		NextAttemptAt: core.NormalizeTime(next), LeaseToken: token, LeaseExpiresAt: pointerTime(lease), LastError: lastError,
 		Terminal: terminal, CreatedAt: core.NormalizeTime(created), UpdatedAt: core.NormalizeTime(updated),
 	}
+}
+
+// inviteLimits reads the limits a recovered signup must get.
+func (*postgresInvites) inviteLimits(ctx context.Context, q *postgres.Queries, inviteID string) (core.MediaUserLimits, error) {
+	row, err := q.GetInvite(ctx, inviteID)
+	if err != nil {
+		return core.MediaUserLimits{}, mapNotFound("read invite limits", err)
+	}
+	access := postgresInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays}
+	return access.limits(), nil
 }

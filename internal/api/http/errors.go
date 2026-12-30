@@ -54,6 +54,10 @@ const (
 	codeTitleSubscriptionLimit  = "title_subscription_limit_exceeded"
 	codeMediaUserNotLinked      = "media_user_not_linked"
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
+	codeMediaUserAdministrator  = "media_user_administrator"
+	codeMediaUserUnsupported    = "media_user_unsupported"
+	codeMediaUserExpiryLeased   = "media_user_expiry_leased"
+	codeMediaUserBlocked        = "media_user_libraries_blocked"
 	codeImportInProgress        = "import_in_progress"
 	codeSessionEnded            = "session_ended"
 	codeSessionNotControllable  = "session_not_controllable"
@@ -137,6 +141,9 @@ func specializedErrorClass(err error) (int, string, bool) {
 	if status, code, ok := inviteErrorClass(err); ok {
 		return status, code, true
 	}
+	if status, code, ok := mediaUserErrorClass(err); ok {
+		return status, code, true
+	}
 	if errors.Is(err, core.ErrMediaUserNotLinked) {
 		return http.StatusNotFound, codeMediaUserNotLinked, true
 	}
@@ -174,6 +181,25 @@ func inviteErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeUsernameUnavailable, true
 	case errors.Is(err, core.ErrInviteUnavailable):
 		return http.StatusNotFound, codeNotFound, true
+	default:
+		return 0, "", false
+	}
+}
+
+func mediaUserErrorClass(err error) (int, string, bool) {
+	switch {
+	case errors.Is(err, core.ErrPasswordResetUnavailable):
+		return http.StatusNotFound, codeNotFound, true
+	case errors.Is(err, core.ErrMediaUserAdministrator):
+		return http.StatusConflict, codeMediaUserAdministrator, true
+	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
+		return http.StatusConflict, codeMediaUserUnsupported, true
+	case errors.Is(err, core.ErrMediaUserLibrariesBlocked):
+		return http.StatusConflict, codeMediaUserBlocked, true
+	case errors.Is(err, core.ErrMediaUserRemovalUnconfirmed):
+		return http.StatusBadGateway, codeMediaServerFailure, true
+	case errors.Is(err, core.ErrMediaUserExpiryLeased):
+		return http.StatusConflict, codeMediaUserExpiryLeased, true
 	default:
 		return 0, "", false
 	}
@@ -431,6 +457,9 @@ func setDownloadManagerRetryAfter(w http.ResponseWriter, err error) {
 func safeMessage(status int, err error) string {
 	if errors.Is(err, core.ErrInviteUnavailable) {
 		return core.ErrInviteUnavailable.Error()
+	}
+	if errors.Is(err, core.ErrPasswordResetUnavailable) {
+		return core.ErrPasswordResetUnavailable.Error()
 	}
 	if status >= http.StatusInternalServerError {
 		return http.StatusText(status)

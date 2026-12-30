@@ -22,6 +22,9 @@ export const invitesKeys = {
   all: ["invites"] as const,
   list: (accountId: string) => ["invites", "list", accountId] as const,
   servers: (accountId: string) => ["invites", "servers", accountId] as const,
+  libraries: (accountId: string, serverId: string) =>
+    ["invites", "libraries", accountId, serverId] as const,
+  failures: (accountId: string) => ["invites", "failures", accountId] as const,
   preview: (code: string) => ["invites", "preview", code] as const,
 };
 
@@ -46,6 +49,44 @@ export function useInviteServers(accountId: string) {
     queryFn: ({ pageParam, signal }) => api.servers(pageParam, signal),
     initialPageParam: firstPage,
     getNextPageParam: nextCursor,
+    staleTime: 30_000,
+    meta: { sessionScoped: true },
+  });
+}
+
+// Asked only for an account that may see it; everyone else never sends it.
+export function useProvisioningFailures(accountId: string, allowed: boolean) {
+  const api = useInvitesApi();
+  return useInfiniteQuery({
+    queryKey: invitesKeys.failures(accountId),
+    queryFn: ({ pageParam, signal }) => api.failures(pageParam, signal),
+    initialPageParam: firstPage,
+    getNextPageParam: nextCursor,
+    enabled: allowed,
+    staleTime: 30_000,
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useDismissFailure(accountId: string) {
+  const api = useInvitesApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.dismissFailure(id),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: invitesKeys.failures(accountId),
+      }),
+  });
+}
+
+// The chosen server's libraries; nothing is asked until one is chosen.
+export function useInviteLibraries(accountId: string, serverId: string) {
+  const api = useInvitesApi();
+  return useQuery({
+    queryKey: invitesKeys.libraries(accountId, serverId),
+    queryFn: ({ signal }) => api.libraries(serverId, signal),
+    enabled: serverId !== "",
     staleTime: 30_000,
     meta: { sessionScoped: true },
   });

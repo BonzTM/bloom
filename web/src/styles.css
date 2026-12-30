@@ -3974,3 +3974,113 @@ form.library-search[role="search"]:not(.global-search) {
 .section-head > a[download]::after {
   content: " ↓";
 }
+
+/* ---------- people ---------- */
+
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+  max-width: 44rem;
+}
+
+.people-filters > div {
+  flex: 1 1 14rem;
+}
+
+.people-table td {
+  white-space: nowrap;
+}
+
+.people-table :is(th, td) {
+  padding-inline: var(--space-3);
+}
+
+/* Positioned so the hidden name inside stays within the scrolling table. */
+.people-table .btn {
+  font-size: 0.875rem;
+  padding: 0.35rem 0.75rem;
+  position: relative;
+}
+
+.person-heading {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+}
+
+.person-heading .avatar {
+  font-size: 1.125rem;
+}
+
+.library-choices {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  padding-inline-start: var(--space-5);
+}
+
+.library-choices[hidden] {
+  display: none;
+}
+
+.stack-tight {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* ---------- invites ---------- */
+
+.page-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.invite-form {
+  gap: var(--space-4) var(--space-5);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  max-width: 48rem;
+}
+
+.invite-form > * {
+  align-content: start;
+  min-width: 0;
+}
+
+.invite-form-wide {
+  grid-column: 1 / -1;
+}
+
+.qr-code {
+  border-radius: var(--radius-md);
+  display: block;
+  height: 11rem;
+  margin-block: var(--space-4);
+  width: 11rem;
+}
+
+.invites-table td {
+  white-space: nowrap;
+}
+
+.invites-table button {
+  font-size: 0.875rem;
+  padding: 0.35rem 0.75rem;
+}
+
+.failure-list {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+}
+
+.failure-list h3 {
+  margin-block-start: 0;
+}

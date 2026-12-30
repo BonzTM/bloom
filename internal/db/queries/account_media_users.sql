@@ -47,3 +47,12 @@ SET suppressed_at = sqlc.arg(suppressed_at),
 WHERE account_id = sqlc.arg(account_id)
   AND media_server_id = sqlc.arg(media_server_id)
   AND suppressed_at IS NULL;
+
+-- name: ListMediaServerAccountLinks :many
+SELECT amu.account_id, accounts.username AS account_username, amu.media_user_id
+FROM account_media_users AS amu
+JOIN accounts ON accounts.id = amu.account_id
+WHERE amu.media_server_id = sqlc.arg(media_server_id)
+  AND amu.suppressed_at IS NULL
+ORDER BY amu.media_user_id
+LIMIT sqlc.arg(page_size);

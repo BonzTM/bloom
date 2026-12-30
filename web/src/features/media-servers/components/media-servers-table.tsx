@@ -183,6 +183,7 @@ const CAPABILITY_LABELS: readonly (readonly [keyof Capabilities, string])[] = [
   ["quick_connect_approval", "Quick Connect"],
   ["provider_id_lookup", "Provider id lookup"],
   ["control_sessions", "Stop and message streams"],
+  ["manage_users", "Manage users"],
 ];
 
 function CapabilityList({

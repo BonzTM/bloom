@@ -296,6 +296,7 @@ const (
 	auditResourceRequestProfiles  = "route:request_profiles"
 	auditResourceRequests         = "route:requests"
 	auditResourceRequestQuotas    = "route:request_quotas"
+	auditResourcePeople           = "route:people"
 )
 
 func routeResource(r *http.Request) string {

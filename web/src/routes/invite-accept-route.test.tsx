@@ -168,3 +168,19 @@ it("asks a rate-limited visitor to wait and offers a retry", async () => {
   );
   expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 });
+
+it("offers the way to the media server when it has a public address", async () => {
+  renderApp({
+    pathname: "/invite/accepted",
+    state: {
+      accepted: {
+        media_server_name: "Cabin",
+        media_server_url: "https://watch.example",
+        username: "alice",
+      },
+    },
+  });
+  expect(
+    await screen.findByRole("link", { name: "Open Cabin" }),
+  ).toHaveAttribute("href", "https://watch.example");
+});

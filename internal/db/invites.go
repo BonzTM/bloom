@@ -158,7 +158,8 @@ func validateProvisioningFailurePage(after *core.InviteProvisioningFailureCursor
 func completeProvisioningPolicy(
 	ctx context.Context, failure core.InviteProvisioningFailure, redemption core.InviteRedemption,
 	invite core.Invite, insertRedemption func(context.Context, core.InviteRedemption) error,
-	insertLink func(context.Context, core.InviteRedemption) (bool, error), increment func(context.Context) error,
+	insertLink func(context.Context, core.InviteRedemption) (bool, error),
+	setExpiry func(core.MediaUserExpiry) error, increment func(context.Context) error,
 	complete func(context.Context) error,
 ) error {
 	if !failure.MediaUserOwned || failure.LeaseToken == "" || redemption.AccountID != failure.AccountID {
@@ -171,6 +172,10 @@ func completeProvisioningPolicy(
 		return err
 	}
 	if _, err := insertLink(ctx, redemption); err != nil {
+		return err
+	}
+	// The account has been usable since the interrupted signup, not since now.
+	if err := scheduleInviteExpiry(invite, redemption, failure.CreatedAt, setExpiry); err != nil {
 		return err
 	}
 	if err := increment(ctx); err != nil {
@@ -188,6 +193,32 @@ func inviteAvailable(invite core.Invite, now time.Time) error {
 		return core.ErrInviteUnavailable
 	}
 	return nil
+}
+
+// scheduleInviteExpiry writes the end of a timed account beside its redemption,
+// in the same transaction, so no crash can leave the account without one.
+func scheduleInviteExpiry(
+	invite core.Invite, redemption core.InviteRedemption, signedUpAt time.Time,
+	set func(core.MediaUserExpiry) error,
+) error {
+	if invite.AccountDays == nil {
+		return nil
+	}
+	expiry, err := core.NewMediaUserExpiry(
+		invite.MediaServerID, redemption.MediaUserID, redemption.Username, core.MediaUserExpiryDisable,
+		signedUpAt.AddDate(0, 0, *invite.AccountDays), signedUpAt,
+	)
+	if err != nil {
+		return fmt.Errorf("build invited account expiry: %w", err)
+	}
+	return set(expiry)
+}
+
+func nullableInt64(value *int64) sql.NullInt64 {
+	if value == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *value, Valid: true}
 }
 
 func nullableInt(value *int) sql.NullInt64 {

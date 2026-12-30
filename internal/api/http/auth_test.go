@@ -267,6 +267,7 @@ type authHarness struct {
 	imports           *fakeImportManager
 	stats             *fakeStatsReader
 	accountMediaUsers *fakeAccountMediaUsers
+	people            *fakePeople
 }
 
 type controllableSessionStore struct {
@@ -427,6 +428,7 @@ func newAuthHarnessConfigured(
 	imports := &fakeImportManager{}
 	stats := &fakeStatsReader{}
 	accountMediaUsers := &fakeAccountMediaUsers{}
+	people := newFakePeople()
 	srv := New(config.HTTPConfig{
 		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 8192,
 	}, Deps{
@@ -439,7 +441,7 @@ func newAuthHarnessConfigured(
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
 		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,
-		AccountMediaUsers: accountMediaUsers, Sessions: sessions, Audit: audit, Clock: clock, Auth: authCfg,
+		People: people, AccountMediaUsers: accountMediaUsers, Sessions: sessions, Audit: audit, Clock: clock, Auth: authCfg,
 		AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"),
 	})
 	return authHarness{
@@ -448,7 +450,7 @@ func newAuthHarnessConfigured(
 		authorization: authorization, accountAdmin: accountAdmin,
 		mediaServers: mediaServers, downloadManagers: downloadManagers,
 		invites: invites, playback: playback, activity: activity, exclusions: exclusions,
-		imports: imports, stats: stats, accountMediaUsers: accountMediaUsers,
+		imports: imports, stats: stats, accountMediaUsers: accountMediaUsers, people: people,
 	}
 }
 

@@ -14,8 +14,9 @@ import (
 type sqliteAccountMediaUsers struct{ q *sqlite.Queries }
 
 var (
-	_ core.AccountMediaUserReader = (*sqliteAccountMediaUsers)(nil)
-	_ core.AccountMediaUserWriter = (*sqliteAccountMediaUsers)(nil)
+	_ core.AccountMediaUserReader       = (*sqliteAccountMediaUsers)(nil)
+	_ core.AccountMediaUserWriter       = (*sqliteAccountMediaUsers)(nil)
+	_ core.MediaServerAccountLinkReader = (*sqliteAccountMediaUsers)(nil)
 )
 
 func newSQLiteAccountMediaUsers(pool *sql.DB) *sqliteAccountMediaUsers {
@@ -151,4 +152,25 @@ func boolInt64(value bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+func (s *sqliteAccountMediaUsers) ListMediaServerAccountLinks(
+	ctx context.Context, mediaServerID string,
+) ([]core.MediaServerAccountLink, error) {
+	if !core.ValidID(mediaServerID) {
+		return nil, core.ErrInvalidArgument
+	}
+	rows, err := s.q.ListMediaServerAccountLinks(ctx, sqlite.ListMediaServerAccountLinksParams{
+		MediaServerID: mediaServerID, PageSize: core.MaxMediaServerAccountLinks,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list media server account links: %w", err)
+	}
+	links := make([]core.MediaServerAccountLink, 0, len(rows))
+	for _, row := range rows {
+		links = append(links, core.MediaServerAccountLink{
+			AccountID: row.AccountID, Username: row.AccountUsername, MediaUserID: row.MediaUserID,
+		})
+	}
+	return links, nil
 }

@@ -104,6 +104,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     icon: "users",
     pages: [
       {
+        to: "/admin/people",
+        label: "People",
+        anyOf: [permissions.usersManage],
+      },
+      {
         to: "/admin/accounts",
         label: "Accounts",
         anyOf: [permissions.usersManage],

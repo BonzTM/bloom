@@ -14,8 +14,9 @@ import (
 type postgresAccountMediaUsers struct{ q *postgres.Queries }
 
 var (
-	_ core.AccountMediaUserReader = (*postgresAccountMediaUsers)(nil)
-	_ core.AccountMediaUserWriter = (*postgresAccountMediaUsers)(nil)
+	_ core.AccountMediaUserReader       = (*postgresAccountMediaUsers)(nil)
+	_ core.AccountMediaUserWriter       = (*postgresAccountMediaUsers)(nil)
+	_ core.MediaServerAccountLinkReader = (*postgresAccountMediaUsers)(nil)
 )
 
 func newPostgresAccountMediaUsers(pool *sql.DB) *postgresAccountMediaUsers {
@@ -141,4 +142,25 @@ func boolInt32(value bool) int32 {
 		return 1
 	}
 	return 0
+}
+
+func (s *postgresAccountMediaUsers) ListMediaServerAccountLinks(
+	ctx context.Context, mediaServerID string,
+) ([]core.MediaServerAccountLink, error) {
+	if !core.ValidID(mediaServerID) {
+		return nil, core.ErrInvalidArgument
+	}
+	rows, err := s.q.ListMediaServerAccountLinks(ctx, postgres.ListMediaServerAccountLinksParams{
+		MediaServerID: mediaServerID, PageSize: core.MaxMediaServerAccountLinks,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list media server account links: %w", err)
+	}
+	links := make([]core.MediaServerAccountLink, 0, len(rows))
+	for _, row := range rows {
+		links = append(links, core.MediaServerAccountLink{
+			AccountID: row.AccountID, Username: row.AccountUsername, MediaUserID: row.MediaUserID,
+		})
+	}
+	return links, nil
 }

@@ -120,7 +120,7 @@ var (
 	expectedMediaServerColumns               = []string{"allow_insecure", "base_url", "created_at", "credential_ciphertext", "id", "kind", "name", "name_key", "public_url", "updated_at"}
 	expectedAccountMediaUserColumns          = []string{"account_id", "created_at", "media_server_id", "media_user_id", "source", "suppressed_at", "updated_at", "username"}
 	expectedIdentityColumns                  = []string{"account_id", "created_at", "issuer", "last_login_at", "mapped_roles", "provider", "subject", "username_claim"}
-	expectedInviteColumns                    = []string{"code_hash", "created_at", "created_by_account_id", "expires_at", "id", "label", "max_uses", "media_server_id", "revoked_at", "updated_at", "use_count"}
+	expectedInviteColumns                    = []string{"account_duration_days", "allow_downloads", "allow_live_tv", "code_hash", "created_at", "created_by_account_id", "expires_at", "id", "label", "max_active_sessions", "max_uses", "media_server_id", "remote_bitrate_limit", "revoked_at", "updated_at", "use_count"}
 	expectedInviteLibraryColumns             = []string{"invite_id", "library_id"}
 	expectedInviteRedemptionColumns          = []string{"id", "invite_id", "media_server_id", "media_user_id", "redeemed_at", "username"}
 	expectedInviteProvisioningFailureColumns = []string{"account_id", "attempts", "created_at", "id", "invite_id", "last_error", "lease_expires_at", "lease_token", "media_server_id", "media_user_id", "media_user_owned", "next_attempt_at", "reason", "terminal", "updated_at", "username"}

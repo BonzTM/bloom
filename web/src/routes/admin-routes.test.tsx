@@ -59,10 +59,11 @@ it("takes an administrator from the navigation to the roles page", async () => {
   );
   await user.click(await sidebar.findByRole("link", { name: "Users" }));
   expect(
-    await screen.findByRole("heading", { name: "Accounts", level: 1 }),
+    await screen.findByRole("heading", { name: "People", level: 1 }),
   ).toBeVisible();
   const tabs = within(screen.getByRole("navigation", { name: "Users pages" }));
   expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "People",
     "Accounts",
     "Invites",
     "Roles",
@@ -77,10 +78,10 @@ it("takes an administrator from the navigation to the roles page", async () => {
     "aria-current",
     "page",
   );
-  expect(tabs.getByRole("link", { name: "Accounts" })).not.toHaveAttribute(
+  expect(tabs.getByRole("link", { name: "People" })).not.toHaveAttribute(
     "aria-current",
   );
-  // Users links to Accounts, so on Roles it marks the location, not the page.
+  // Users links to People, so on Roles it marks the location, not the page.
   expect(sidebar.getByRole("link", { name: "Users" })).toHaveAttribute(
     "aria-current",
     "location",
@@ -280,12 +281,13 @@ it("sends /admin to the first page the account may open", async () => {
   renderApp("/admin");
 
   expect(
-    await screen.findByRole("heading", { name: "Accounts", level: 1 }),
+    await screen.findByRole("heading", { name: "People", level: 1 }),
   ).toBeVisible();
-  // One page in the area means no tabs, so Roles is offered nowhere.
-  expect(
-    screen.queryByRole("navigation", { name: "Users pages" }),
-  ).not.toBeInTheDocument();
+  const tabs = within(screen.getByRole("navigation", { name: "Users pages" }));
+  expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "People",
+    "Accounts",
+  ]);
   expect(screen.queryByRole("link", { name: "Roles" })).not.toBeInTheDocument();
 });
 

@@ -20,6 +20,7 @@ export const capabilitiesSchema = z.object({
   quick_connect_approval: z.boolean(),
   provider_id_lookup: z.boolean(),
   control_sessions: z.boolean(),
+  manage_users: z.boolean(),
 });
 
 export type Capabilities = z.output<typeof capabilitiesSchema>;

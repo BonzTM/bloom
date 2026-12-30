@@ -1,11 +1,14 @@
 -- name: CreateInvite :exec
 INSERT INTO invites (
     id, media_server_id, created_by_account_id, code_hash, label,
-    expires_at, max_uses, use_count, revoked_at, created_at, updated_at
+    expires_at, max_uses, use_count, revoked_at, created_at, updated_at,
+    allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 ) VALUES (
     sqlc.arg(id), sqlc.arg(media_server_id), sqlc.arg(created_by_account_id),
     sqlc.arg(code_hash), sqlc.arg(label), sqlc.narg(expires_at), sqlc.narg(max_uses),
-    0, NULL, sqlc.arg(created_at), sqlc.arg(updated_at)
+    0, NULL, sqlc.arg(created_at), sqlc.arg(updated_at),
+    sqlc.narg(allow_downloads), sqlc.narg(allow_live_tv), sqlc.narg(max_active_sessions),
+    sqlc.narg(remote_bitrate_limit), sqlc.narg(account_duration_days)
 );
 
 -- name: CreateInviteLibrary :exec
@@ -14,13 +17,15 @@ VALUES (sqlc.arg(invite_id), sqlc.arg(library_id));
 
 -- name: GetInvite :one
 SELECT id, media_server_id, created_by_account_id, label, expires_at,
-       max_uses, use_count, revoked_at, created_at, updated_at
+       max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 FROM invites
 WHERE id = sqlc.arg(id);
 
 -- name: GetInviteByCodeHash :one
 SELECT id, media_server_id, created_by_account_id, code_hash, label, expires_at,
        max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days,
        EXISTS (SELECT 1 FROM invite_provisioning_failures AS failure
                WHERE failure.invite_id = invites.id) AS blocked
 FROM invites
@@ -28,7 +33,8 @@ WHERE code_hash = sqlc.arg(code_hash);
 
 -- name: ListInvites :many
 SELECT id, media_server_id, created_by_account_id, label, expires_at,
-       max_uses, use_count, revoked_at, created_at, updated_at
+       max_uses, use_count, revoked_at, created_at, updated_at,
+       allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days
 FROM invites
 WHERE CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
    OR created_at < sqlc.arg(after_created_at)
@@ -48,7 +54,8 @@ SET revoked_at = COALESCE(revoked_at, sqlc.arg(revoked_at)),
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
 RETURNING id, media_server_id, created_by_account_id, label, expires_at,
-          max_uses, use_count, revoked_at, created_at, updated_at;
+          max_uses, use_count, revoked_at, created_at, updated_at,
+          allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days;
 
 -- name: InsertInviteRedemption :exec
 INSERT INTO invite_redemptions (

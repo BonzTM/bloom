@@ -91,7 +91,7 @@ it("lists the registered servers with transport, capabilities, and date", async 
   expect(livingRoom).not.toHaveTextContent("Plaintext HTTP allowed");
   expect(
     within(livingRoom).getAllByRole("listitem", { name: "" }),
-  ).toHaveLength(5);
+  ).toHaveLength(6);
   expect(within(table).getAllByRole("rowheader")).toHaveLength(2);
 });
 

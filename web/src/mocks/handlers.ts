@@ -1,3 +1,4 @@
+import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
 import {
   http,
   HttpResponse,
@@ -26,6 +27,7 @@ import {
   createInviteRequestSchema,
   INVITE_CODE_PATTERN,
   type Invite,
+  type ProvisioningFailure,
   type CreateInviteRequest,
 } from "../features/invites/api/invites-schemas.js";
 import type {
@@ -249,6 +251,11 @@ export const errorCodeSchema = z.enum([
   "notification_channel_failure",
   "title_subscription_limit_exceeded",
   "media_user_not_linked",
+  "media_user_administrator",
+  "media_user_unsupported",
+  "media_user_expiry_leased",
+  "media_user_libraries_blocked",
+  "invite_provisioning_failure_leased",
 ]);
 
 export type ErrorCode = z.output<typeof errorCodeSchema>;
@@ -472,6 +479,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       quick_connect_approval: false,
       provider_id_lookup: false,
       control_sessions: true,
+      manage_users: true,
     },
   },
   {
@@ -489,6 +497,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       quick_connect_approval: true,
       provider_id_lookup: true,
       control_sessions: true,
+      manage_users: true,
     },
   },
 ];
@@ -525,6 +534,7 @@ function registerMockMediaServer(
       quick_connect_approval: true,
       provider_id_lookup: false,
       control_sessions: true,
+      manage_users: true,
     },
   };
   mediaServers = [...mediaServers, server].sort((a, b) =>
@@ -644,11 +654,25 @@ export const mockInvites: readonly Invite[] = [
     media_server_id: "3d7f1a2b-0000-4000-8000-000000000002",
     label: "Old link",
     use_count: 2,
-    library_ids: [],
+    library_ids: ["f137a2dd21bbc1b99aa5c0f6bf02a805"],
+    account_duration_days: 30,
+    allow_downloads: false,
+    allow_live_tv: true,
+    max_active_sessions: 2,
+    remote_bitrate_limit: 0,
     status: "revoked",
     created_at: "2026-09-01T09:00:00Z",
   },
 ];
+
+// None by default, as on a healthy installation.
+let provisioningFailures: readonly ProvisioningFailure[] = [];
+
+export function setMockProvisioningFailures(
+  next: readonly ProvisioningFailure[],
+): void {
+  provisioningFailures = next;
+}
 
 let invites: Invite[] = [...mockInvites];
 let inviteIdsByCode = new Map<string, string>();
@@ -661,6 +685,7 @@ export function resetMockInvites(): void {
     [REVOKED_INVITE_CODE, "6a1b2c3d-0000-4000-8000-000000000002"],
   ]);
   createdInvites = 0;
+  provisioningFailures = [];
 }
 resetMockInvites();
 
@@ -689,6 +714,25 @@ function nextInviteCode(): string {
   return `ABCDEFGHIJKLMNOPQRSTUVWXA${String.fromCharCode(65 + createdInvites)}`;
 }
 
+function pickGrants(input: CreateInviteRequest) {
+  const {
+    account_duration_days,
+    allow_downloads,
+    allow_live_tv,
+    max_active_sessions,
+    remote_bitrate_limit,
+  } = input;
+  return JSON.parse(
+    JSON.stringify({
+      account_duration_days,
+      allow_downloads,
+      allow_live_tv,
+      max_active_sessions,
+      remote_bitrate_limit,
+    }),
+  ) as Partial<Invite>;
+}
+
 function createMockInvite(input: CreateInviteRequest): Invite {
   createdInvites += 1;
   const ordinal = String(createdInvites).padStart(2, "0");
@@ -700,6 +744,7 @@ function createMockInvite(input: CreateInviteRequest): Invite {
     library_ids: input.library_ids ?? [],
     status: "active",
     created_at: `2026-09-24T12:${ordinal}:00Z`,
+    ...pickGrants(input),
   };
   if (input.expires_at !== undefined) {
     invite.expires_at = input.expires_at;
@@ -848,7 +893,13 @@ async function acceptInvite(
       : invite,
   );
   return HttpResponse.json(
-    { media_server_name: found.server.name, username: input.data.username },
+    {
+      media_server_name: found.server.name,
+      username: input.data.username,
+      ...(found.server.public_url === ""
+        ? {}
+        : { media_server_url: found.server.public_url }),
+    },
     { status: 201 },
   );
 }
@@ -4666,6 +4717,24 @@ const sessionControlHandlers = [
 ];
 
 export const handlers = [
+  ...createPeopleHandlers({
+    jsonApi,
+    denial: () => permissionDenial("users.manage"),
+    notFound: (message) => envelope(404, "not_found", message),
+    administrator: () =>
+      envelope(
+        409,
+        "media_user_administrator",
+        "media-server administrators cannot be changed from Bloom",
+      ),
+    servers: () =>
+      mediaServers.map((server) => ({
+        id: server.id,
+        name: server.name,
+        manage_users: server.capabilities.manage_users,
+        set_password: server.capabilities.set_password,
+      })),
+  }),
   ...accountHandlers,
   ...catalogHandlers,
   ...recentlyAddedHandlers,
@@ -4841,6 +4910,33 @@ export const handlers = [
           mediaServersQuerySchema,
           mediaServers.map((server) => ({ id: server.id, name: server.name })),
         ),
+    ),
+  ),
+  http.get(
+    "*/api/v1/invites/provisioning-failures",
+    jsonApi(
+      () =>
+        permissionDenial("admin.settings") ??
+        HttpResponse.json({ items: provisioningFailures, next_cursor: "" }),
+    ),
+  ),
+  http.delete(
+    "*/api/v1/invites/provisioning-failures/:id",
+    jsonApi(({ params }) => {
+      const denied = permissionDenial("admin.settings");
+      if (denied !== undefined) {
+        return denied;
+      }
+      provisioningFailures = provisioningFailures.filter(
+        (failure) => failure.id !== params.id,
+      );
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ),
+  http.get(
+    "*/api/v1/invites/servers/:id/libraries",
+    jsonApi(
+      () => inviteDenial() ?? HttpResponse.json({ items: mockLibraryChoices }),
     ),
   ),
   http.get(

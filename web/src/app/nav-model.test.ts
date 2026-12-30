@@ -45,6 +45,7 @@ describe("groupFor", () => {
     ["/admin/statistics/users/s/u", "Statistics"],
     ["/admin/libraries/s/items/i", "Libraries"],
     ["/admin/accounts/a", "Users"],
+    ["/admin/people/s/u", "Users"],
     ["/admin/media-servers/s/exclusions", "Settings"],
     ["/ADMIN/Playback", "Playback"],
     ["/admin/roles/", "Users"],
@@ -91,6 +92,7 @@ describe("firstAdminPage", () => {
     [["requests.approve", "admin.settings"], "/admin/requests"],
     [["stats.read.all"], "/admin/playback"],
     [["users.invite"], "/admin/invites"],
+    [["users.manage"], "/admin/people"],
     [["admin.settings"], "/admin/media-servers"],
   ] as const)("sends %j to %s", (granted, to) => {
     expect(firstAdminPage(granted)?.to).toBe(to);

@@ -35,6 +35,7 @@ type fakeInviteService struct {
 	accepted  int
 	deadline  bool
 	accountID string
+	input     inviteapp.CreateInput
 	failure   core.InviteProvisioningFailure
 	dismissed string
 }
@@ -61,7 +62,7 @@ func (s *serviceBackedInviteStore) RedeemInvite(
 	ctx context.Context, _ [sha256.Size]byte, _ core.Clock, redeem core.InviteRedeemFunc,
 ) (bool, error) {
 	s.redeems++
-	_, err := redeem(ctx, s.invite)
+	_, err := redeem(ctx, s.invite, func(context.Context, string) error { return nil })
 	return false, err
 }
 
@@ -151,7 +152,7 @@ func (p *panicInviteProvisioner) CreateUser(_ context.Context, _, password strin
 	return core.MediaUser{ID: "55555555-5555-4555-8555-555555555555", Name: "new-user", Created: true}, nil
 }
 
-func (p *panicInviteProvisioner) SetLibraryAccess(context.Context, string, []string, bool) error {
+func (p *panicInviteProvisioner) UpdateUserPolicy(context.Context, string, core.MediaUserPolicyChange) error {
 	panic("provisioning panic " + p.password + " " + p.code)
 }
 
@@ -173,13 +174,16 @@ func newFakeInviteService(now time.Time) *fakeInviteService {
 		MediaServerID: "33333333-3333-4333-8333-333333333333",
 		CreatedBy:     "11111111-1111-4111-8111-111111111111", Label: "Friends",
 		MaxUses: &uses, LibraryIDs: []string{"11111111-1111-4111-8111-111111111111"},
-		CreatedAt: now, UpdatedAt: now,
+		Limits:      core.MediaUserLimits{AllowDownloads: new(false), RemoteBitrateLimit: new(int64(8_000_000))},
+		AccountDays: new(30),
+		CreatedAt:   now, UpdatedAt: now,
 	}}
 }
 
-func (f *fakeInviteService) Create(_ context.Context, _ inviteapp.CreateInput) (inviteapp.Created, error) {
+func (f *fakeInviteService) Create(_ context.Context, input inviteapp.CreateInput) (inviteapp.Created, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.input = input
 	f.created++
 	return inviteapp.Created{Invite: f.invite, Code: testInviteCode}, f.err
 }
@@ -223,6 +227,10 @@ func (f *fakeInviteService) Accept(ctx context.Context, accountID, _, username, 
 
 func (f *fakeInviteService) ListServers(context.Context, string, int) ([]core.InviteServer, error) {
 	return []core.InviteServer{{ID: f.invite.MediaServerID, Name: "Home"}}, f.err
+}
+
+func (f *fakeInviteService) ListLibraries(context.Context, string) ([]core.Library, error) {
+	return []core.Library{{ID: "f137a2dd21bbc1b99aa5c0f6bf02a805", Name: "Movies"}}, f.err
 }
 
 func (f *fakeInviteService) ListProvisioningFailures(context.Context, *core.InviteProvisioningFailureCursor, int) ([]core.InviteProvisioningFailure, error) {
@@ -462,12 +470,19 @@ func TestInviteServerListUsesUsersInviteWithoutAdminSettings(t *testing.T) {
 		strings.Contains(response.Body.String(), "capabilities") || strings.Contains(response.Body.String(), "credential") {
 		t.Fatalf("least-privilege servers = %d: %s", response.Code, response.Body.String())
 	}
+	libraries := "/api/v1/invites/servers/33333333-3333-4333-8333-333333333333/libraries"
+	if allowed := h.request(t, http.MethodGet, libraries, "", cookie); allowed.Code != http.StatusOK {
+		t.Fatalf("library choices with users.invite = %d: %s", allowed.Code, allowed.Body.String())
+	}
 	if denied := h.request(t, http.MethodGet, "/api/v1/invites/provisioning-failures", "", cookie); denied.Code != http.StatusForbidden {
 		t.Fatalf("admin failure list with users.invite = %d", denied.Code)
 	}
 	h.authorization.mu.Lock()
 	h.authorization.permissions[accountID] = nil
 	h.authorization.mu.Unlock()
+	if denied := h.request(t, http.MethodGet, libraries, "", cookie); denied.Code != http.StatusForbidden {
+		t.Fatalf("library choices without users.invite = %d", denied.Code)
+	}
 	if denied := h.request(t, http.MethodGet, "/api/v1/invites/servers", "", cookie); denied.Code != http.StatusForbidden {
 		t.Fatalf("server list without users.invite = %d", denied.Code)
 	}
@@ -752,6 +767,7 @@ func TestInviteOpenAPIContractWithValidFixtures(t *testing.T) {
 		{name: "create", method: http.MethodPost, specPath: "/api/v1/invites", requestPath: "/api/v1/invites", body: `{"media_server_id":"33333333-3333-4333-8333-333333333333","label":"Friends","max_uses":1}`, schema: "#/components/schemas/CreateInviteResponse", status: 201},
 		{name: "list", method: http.MethodGet, specPath: "/api/v1/invites", requestPath: "/api/v1/invites", schema: "#/components/schemas/InvitesResponse", status: 200},
 		{name: "servers", method: http.MethodGet, specPath: "/api/v1/invites/servers", requestPath: "/api/v1/invites/servers", schema: "#/components/schemas/InviteServersResponse", status: 200},
+		{name: "libraries", method: http.MethodGet, specPath: "/api/v1/invites/servers/{media_server_id}/libraries", requestPath: "/api/v1/invites/servers/33333333-3333-4333-8333-333333333333/libraries", schema: "#/components/schemas/LibraryChoicesResponse", status: 200},
 		{name: "failures", method: http.MethodGet, specPath: "/api/v1/invites/provisioning-failures", requestPath: "/api/v1/invites/provisioning-failures", schema: "#/components/schemas/InviteProvisioningFailuresResponse", status: 200},
 		{name: "dismiss failure", method: http.MethodDelete, specPath: "/api/v1/invites/provisioning-failures/{id}", requestPath: "/api/v1/invites/provisioning-failures/55555555-5555-4555-8555-555555555555", status: 204},
 		{name: "get", method: http.MethodGet, specPath: "/api/v1/invites/{id}", requestPath: "/api/v1/invites/44444444-4444-4444-8444-444444444444", schema: "#/components/schemas/Invite", status: 200},
@@ -990,5 +1006,35 @@ func TestInviteAcceptanceSecretsNeverReachResponseLogsAuditOrMetrics(t *testing.
 		if strings.Contains(output, password) || strings.Contains(output, testInviteCode) {
 			t.Fatalf("secret found in output %d: %s", index, output)
 		}
+	}
+}
+
+func TestCreateInvitePassesAccessAndRejectsInvalidLimits(t *testing.T) {
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	send := func(fields string) *httptest.ResponseRecorder {
+		body := `{"media_server_id":"33333333-3333-4333-8333-333333333333","label":"Friends",` + fields + `}`
+		return h.requestWithContentType(t, http.MethodPost, "/api/v1/invites", body, cookie, "application/json")
+	}
+	created := send(`"account_duration_days":30,"allow_downloads":false,"max_active_sessions":2`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", created.Code, created.Body.String())
+	}
+	input := h.invites.input
+	if input.AccountDays == nil || *input.AccountDays != 30 || input.Limits.AllowDownloads == nil || *input.Limits.AllowDownloads ||
+		input.Limits.MaxActiveSessions == nil || *input.Limits.MaxActiveSessions != 2 || input.Limits.AllowLiveTV != nil {
+		t.Fatalf("input = %+v", input)
+	}
+	for field, value := range map[string]string{
+		"account_duration_days": "0", "max_active_sessions": "101", "remote_bitrate_limit": "8",
+	} {
+		rejected := send(`"` + field + `":` + value)
+		if rejected.Code != http.StatusUnprocessableEntity || !strings.Contains(rejected.Body.String(), `"field":"`+field+`"`) {
+			t.Errorf("%s = %d: %s", field, rejected.Code, rejected.Body.String())
+		}
+	}
+	h.invites.err = core.ErrMediaUserManagementUnsupported
+	if refused := send(`"allow_downloads":false`); refused.Code != http.StatusConflict {
+		t.Fatalf("unsupported = %d: %s", refused.Code, refused.Body.String())
 	}
 }

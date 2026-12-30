@@ -55,7 +55,12 @@ func sqliteCreateParams(invite core.Invite, hash [sha256.Size]byte) sqlite.Creat
 		ID: invite.ID, MediaServerID: invite.MediaServerID, CreatedByAccountID: invite.CreatedBy,
 		CodeHash: hash[:], Label: invite.Label, ExpiresAt: sqliteNullableTime(invite.ExpiresAt),
 		MaxUses: nullableInt(invite.MaxUses), CreatedAt: formatSQLiteTime(invite.CreatedAt),
-		UpdatedAt: formatSQLiteTime(invite.UpdatedAt),
+		UpdatedAt:           formatSQLiteTime(invite.UpdatedAt),
+		AllowDownloads:      nullableSQLiteBool(invite.Limits.AllowDownloads),
+		AllowLiveTv:         nullableSQLiteBool(invite.Limits.AllowLiveTV),
+		MaxActiveSessions:   nullableInt(invite.Limits.MaxActiveSessions),
+		RemoteBitrateLimit:  nullableInt64(invite.Limits.RemoteBitrateLimit),
+		AccountDurationDays: nullableInt(invite.AccountDays),
 	}
 }
 
@@ -68,7 +73,8 @@ func (s *sqliteInvites) GetInvite(ctx context.Context, id string) (core.Invite, 
 		return core.Invite{}, fmt.Errorf("select invite: %w", err)
 	}
 	invite, err := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	if err != nil {
 		return core.Invite{}, err
 	}
@@ -87,7 +93,8 @@ func (s *sqliteInvites) GetInviteByCodeHash(ctx context.Context, hash [sha256.Si
 		return core.InviteCodeLookup{}, fmt.Errorf("select invite by code: %w", err)
 	}
 	invite, err := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	if err != nil {
 		return core.InviteCodeLookup{}, err
 	}
@@ -115,7 +122,8 @@ func (s *sqliteInvites) ListInvites(ctx context.Context, after *core.InviteCurso
 	invites := make([]core.Invite, 0, len(rows))
 	for _, row := range rows {
 		invite, mapErr := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-			row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+			row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+			sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -140,7 +148,8 @@ func (s *sqliteInvites) RevokeInvite(ctx context.Context, id string, revokedAt t
 		return core.Invite{}, fmt.Errorf("revoke invite: %w", err)
 	}
 	invite, err := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	if err != nil {
 		return core.Invite{}, err
 	}
@@ -180,7 +189,7 @@ func (s *sqliteInvites) redeemLocked(
 	if availabilityErr := inviteAvailable(invite, now); availabilityErr != nil {
 		return false, availabilityErr
 	}
-	redemption, err := redeem(ctx, invite)
+	redemption, err := redeemUnderUserLock(ctx, &sqliteUserLocks{q: q}, invite, clock, redeem)
 	if err != nil {
 		return false, err
 	}
@@ -193,6 +202,11 @@ func (s *sqliteInvites) redeemLocked(
 	linkCreated, err := insertSQLiteInviteLink(ctx, q, redemption)
 	if err != nil {
 		return false, err
+	}
+	if scheduleErr := scheduleInviteExpiry(invite, redemption, redemption.RedeemedAt, func(expiry core.MediaUserExpiry) error {
+		return setSQLiteMediaUserExpiry(ctx, q, expiry)
+	}); scheduleErr != nil {
+		return false, scheduleErr
 	}
 	rows, err := q.IncrementInviteUse(ctx, sqlite.IncrementInviteUseParams{ID: invite.ID, UpdatedAt: formatSQLiteTime(now)})
 	if err != nil || rows != 1 {
@@ -270,7 +284,8 @@ func (s *sqliteInvites) lockedInvite(
 		return core.Invite{}, core.ErrInviteUnavailable
 	}
 	invite, err := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,
-		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt)
+		row.ExpiresAt, row.MaxUses, row.UseCount, row.RevokedAt, row.CreatedAt, row.UpdatedAt,
+		sqliteInviteAccess{row.AllowDownloads, row.AllowLiveTv, row.MaxActiveSessions, row.RemoteBitrateLimit, row.AccountDurationDays})
 	if err != nil {
 		return core.Invite{}, err
 	}
@@ -297,9 +312,41 @@ func insertSQLiteRedemption(ctx context.Context, q *sqlite.Queries, value core.I
 	return nil
 }
 
+// sqliteInviteAccess holds the nullable columns that say what an invite grants.
+type sqliteInviteAccess struct {
+	downloads, liveTV, sessions, bitrate, days sql.NullInt64
+}
+
+func (a sqliteInviteAccess) limits() core.MediaUserLimits {
+	limits := core.MediaUserLimits{
+		AllowDownloads: pointerSQLiteBool(a.downloads), AllowLiveTV: pointerSQLiteBool(a.liveTV),
+		MaxActiveSessions: pointerInt(a.sessions),
+	}
+	if a.bitrate.Valid {
+		limits.RemoteBitrateLimit = &a.bitrate.Int64
+	}
+	return limits
+}
+
+func pointerSQLiteBool(value sql.NullInt64) *bool {
+	if !value.Valid {
+		return nil
+	}
+	result := value.Int64 != 0
+	return &result
+}
+
+func nullableSQLiteBool(value *bool) sql.NullInt64 {
+	if value == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: boolInt64(*value), Valid: true}
+}
+
 func sqliteInvite(
 	id, serverID, createdBy, label string, expires sql.NullString, maxUses sql.NullInt64,
 	useCount int64, revoked sql.NullString, created, updated string,
+	access sqliteInviteAccess,
 ) (core.Invite, error) {
 	createdAt, err := parseSQLiteTime(created)
 	if err != nil {
@@ -321,6 +368,7 @@ func sqliteInvite(
 		ID: id, MediaServerID: serverID, CreatedBy: createdBy, Label: label,
 		ExpiresAt: expiresAt, MaxUses: pointerInt(maxUses), UseCount: int(useCount), RevokedAt: revokedAt,
 		CreatedAt: createdAt, UpdatedAt: updatedAt,
+		Limits: access.limits(), AccountDays: pointerInt(access.days),
 	}, nil
 }
 
