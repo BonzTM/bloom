@@ -129,7 +129,22 @@ func testSignupUserLock(
 	if _, err := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(f.now), redeem); err != nil {
 		t.Fatalf("RedeemInvite: %v", err)
 	}
-	if acquired, err := locks.AcquireMediaUserLock(t.Context(), other, f.now); err != nil || !acquired {
-		t.Fatalf("acquire after the signup = %t, %v", acquired, err)
+	// The server may still finish the attempt that gave up waiting, once the
+	// signup commits. Only that attempt's token is released here, so a lock that
+	// the signup left behind would still fail the test.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if err := locks.ReleaseMediaUserLock(t.Context(), other); err != nil {
+			t.Fatalf("release the abandoned attempt: %v", err)
+		}
+		acquired, err := locks.AcquireMediaUserLock(t.Context(), other, f.now)
+		if err != nil {
+			t.Fatalf("acquire after the signup: %v", err)
+		}
+		if acquired {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the signup kept its lock")
+		}
 	}
 }
