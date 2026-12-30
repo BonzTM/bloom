@@ -88,7 +88,7 @@ func (f *fakePeople) CreatePasswordReset(_ context.Context, ref mediauser.Ref, c
 }
 
 func (f *fakePeople) PreviewPasswordReset(context.Context, string) (mediauser.ResetPreview, error) {
-	return mediauser.ResetPreview{ServerName: "Home", Username: "sam"}, f.err
+	return mediauser.ResetPreview{ServerName: "Home", ServerURL: "https://watch.example.test", Username: "sam"}, f.err
 }
 
 func (f *fakePeople) RedeemPasswordReset(_ context.Context, _, password string) (mediauser.Ref, error) {

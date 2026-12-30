@@ -73,3 +73,17 @@ func TestListLibrariesReturnsOnlyIdentifiersAndNames(t *testing.T) {
 		t.Fatalf("ListLibraries = %+v, %v", got, err)
 	}
 }
+
+func TestAcceptReturnsThePublicAddressAndNeverTheInternalOne(t *testing.T) {
+	now := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
+	for _, public := range []string{"", "https://watch.example.test"} {
+		servers := defaultServers()
+		servers.connection.Server.BaseURL = "http://10.0.0.5:8096"
+		servers.connection.Server.PublicURL = public
+		service := newService(t, &fakeStore{invite: activeInvite(now)}, servers, &fakeProvisioner{}, now)
+		accepted, err := service.Accept(t.Context(), "", validCode(t), "new-user", "Th1s-is-a-unique-password!")
+		if err != nil || accepted.MediaServerURL != public {
+			t.Fatalf("Accept = %+v, %v; want address %q", accepted, err, public)
+		}
+	}
+}

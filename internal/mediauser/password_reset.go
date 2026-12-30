@@ -32,7 +32,9 @@ type CreatedReset struct {
 // ResetPreview is what the holder of a valid link may learn before using it.
 type ResetPreview struct {
 	ServerName string
-	Username   string
+	// ServerURL is the address people open, or empty when none is set.
+	ServerURL string
+	Username  string
 }
 
 // CreatePasswordReset makes a one-time link for a user that is not an
@@ -75,7 +77,7 @@ func (s *Service) PreviewPasswordReset(ctx context.Context, code string) (ResetP
 	if err != nil {
 		return ResetPreview{}, fmt.Errorf("get password reset media server: %w", err)
 	}
-	return ResetPreview{ServerName: server.Server.Name, Username: reset.Username}, nil
+	return ResetPreview{ServerName: server.Server.Name, ServerURL: server.Server.PublicURL, Username: reset.Username}, nil
 }
 
 // RedeemPasswordReset uses a link once to set a new password. The link is

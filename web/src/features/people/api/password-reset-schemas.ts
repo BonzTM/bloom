@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { publicUrlSchema } from "../../media-servers/api/media-servers-schemas.js";
 
 // Wire contract for the operator's `PasswordResetLink` and the public
 // `/api/v1/password-reset/{code}` routes in api/openapi.yaml.
@@ -15,6 +16,7 @@ export type PasswordResetLink = z.output<typeof passwordResetLinkSchema>;
 
 export const passwordResetPreviewSchema = z.object({
   media_server_name: z.string().min(1),
+  media_server_url: publicUrlSchema.optional(),
   username: z.string().min(1),
   password_rule: z.string().min(1),
 });

@@ -4799,6 +4799,7 @@ components:
       additionalProperties: false
       properties:
         media_server_name: { type: string, minLength: 1, x-max-bytes: 100 }
+        media_server_url: { type: string, x-max-bytes: 2048, description: "The address people open in a browser. Absent when the operator has not set one." }
         username: { type: string, minLength: 1, x-max-bytes: 64 }
         password_rule: { type: string, minLength: 1 }
     RedeemPasswordResetRequest:
@@ -4976,6 +4977,7 @@ components:
       additionalProperties: false
       properties:
         media_server_name: { type: string, minLength: 1 }
+        media_server_url: { type: string, x-max-bytes: 2048, description: "The address people open in a browser. Absent when the operator has not set one." }
         username: { type: string, minLength: 1, x-max-bytes: 64 }
     MediaServerKind:
       type: string

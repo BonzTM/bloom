@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { acceptedInviteSchema } from "../features/invites/api/invites-schemas.js";
+import { OpenServer } from "../features/media-servers/components/open-server.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
 export const INVITE_ACCEPTED_PATH = "/invite/accepted";
@@ -24,6 +25,12 @@ export default function InviteAcceptedRoute(): ReactNode {
           Sign in to {accepted.media_server_name} as{" "}
           <strong>{accepted.username}</strong> with the password you chose.
         </p>
+      )}
+      {accepted === undefined ? null : (
+        <OpenServer
+          name={accepted.media_server_name}
+          url={accepted.media_server_url}
+        />
       )}
       <p>
         <Link to="/">Back to Bloom</Link>

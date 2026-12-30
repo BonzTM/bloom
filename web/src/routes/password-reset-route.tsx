@@ -1,5 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { z } from "zod/v4";
+import { publicUrlSchema } from "../features/media-servers/api/media-servers-schemas.js";
+import { OpenServer } from "../features/media-servers/components/open-server.js";
 import { AsyncStatus } from "../components/async-status.js";
 import { RESET_CODE_PATTERN } from "../features/people/api/password-reset-schemas.js";
 import { NewPasswordForm } from "../features/people/components/new-password-form.js";
@@ -33,7 +36,15 @@ function ResetPage({ code }: Readonly<{ code: string }>): ReactNode {
   const preview = usePasswordResetPreview(code);
   const redeem = useRedeemPasswordReset(code, () => {
     // The code has done its job: it leaves the address bar with the page.
-    void navigate(RESET_DONE_PATH, { replace: true });
+    void navigate(RESET_DONE_PATH, {
+      replace: true,
+      state: {
+        server: {
+          name: preview.data?.media_server_name,
+          url: preview.data?.media_server_url,
+        },
+      },
+    });
   });
   if (isNotFound(redeem.error) || isNotFound(preview.error)) {
     return <Invalid />;
@@ -73,14 +84,29 @@ function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+// Where to sign in travels in router state; a reload or a bookmark without it
+// still gets a truthful, if plainer, page.
+const doneStateSchema = z.object({
+  server: z.object({
+    name: z.string().min(1),
+    url: publicUrlSchema.optional(),
+  }),
+});
+
 function Done(): ReactNode {
+  const location = useLocation();
+  const state = doneStateSchema.safeParse(location.state);
+  const server = state.success ? state.data.server : undefined;
   return (
     <div className="narrow">
       <h1>Your password is changed</h1>
       <p role="status">
-        Sign in to your media server with the new password. The link no longer
-        works.
+        Sign in to {server?.name ?? "your media server"} with the new password.
+        The link no longer works.
       </p>
+      {server === undefined ? null : (
+        <OpenServer name={server.name} url={server.url} />
+      )}
     </div>
   );
 }

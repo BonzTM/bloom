@@ -30,6 +30,11 @@ it("sets a new password without a sign-in and forgets the code", async () => {
     await screen.findByRole("heading", { name: "Your password is changed" }),
   ).toBeVisible();
   expect(router.state.location.pathname).toBe("/reset/done");
+  expect(screen.getByRole("status")).toHaveTextContent("Sign in to Cabin");
+  expect(screen.getByRole("link", { name: "Open Cabin" })).toHaveAttribute(
+    "href",
+    "https://watch.example",
+  );
   const kept = JSON.stringify([
     queryClient
       .getMutationCache()
@@ -88,4 +93,13 @@ it("offers a retry when the link cannot be checked", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByLabelText("New password")).toBeVisible();
+});
+
+it("links nowhere when no address is set or the state is not trusted", async () => {
+  renderApp({
+    pathname: "/reset/done",
+    state: { server: { name: "Cabin", url: "javascript:alert(1)" } },
+  });
+  expect(await screen.findByText(/Sign in to your media server/)).toBeVisible();
+  expect(screen.queryByRole("link", { name: /^Open/ })).not.toBeInTheDocument();
 });

@@ -16,7 +16,7 @@ const newPassword = "correct horse battery staple 42"
 
 func (s *fakeServers) Get(context.Context, string) (core.MediaServerConnection, error) {
 	return core.MediaServerConnection{
-		Server:       core.MediaServer{ID: serverID, Name: "Home"},
+		Server:       core.MediaServer{ID: serverID, Name: "Home", BaseURL: "http://10.0.0.5:8096", PublicURL: "https://watch.example.test"},
 		Capabilities: core.Capabilities{ManageUsers: true, SetPassword: !s.noPasswords},
 	}, nil
 }
@@ -115,7 +115,7 @@ func TestPasswordResetWorksOnce(t *testing.T) {
 	f := newExpirerFixture(t)
 	code := f.newReset(t)
 	preview, err := f.people.PreviewPasswordReset(t.Context(), code)
-	if err != nil || preview != (mediauser.ResetPreview{ServerName: "Home", Username: "sam"}) {
+	if err != nil || preview != (mediauser.ResetPreview{ServerName: "Home", ServerURL: "https://watch.example.test", Username: "sam"}) {
 		t.Fatalf("preview = %+v, %v", preview, err)
 	}
 	ref, err := f.people.RedeemPasswordReset(t.Context(), code, newPassword)

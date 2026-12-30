@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { publicUrlSchema } from "../../media-servers/api/media-servers-schemas.js";
 import { limitsSchema } from "../../people/api/people-schemas.js";
 
 // Wire contract for `/api/v1/invites` and the public `/api/v1/invite/{code}`
@@ -159,6 +160,7 @@ export type AcceptInviteRequest = z.output<typeof acceptInviteRequestSchema>;
 
 export const acceptedInviteSchema = z.object({
   media_server_name: z.string().min(1),
+  media_server_url: publicUrlSchema.optional(),
   username: z
     .string()
     .min(1)

@@ -21,6 +21,7 @@ type createPasswordResetResponse struct {
 
 type passwordResetPreviewResponse struct {
 	MediaServerName string `json:"media_server_name"`
+	MediaServerURL  string `json:"media_server_url,omitempty"`
 	Username        string `json:"username"`
 	PasswordRule    string `json:"password_rule"`
 }
@@ -63,7 +64,7 @@ func (s *Server) handlePreviewPasswordReset(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, passwordResetPreviewResponse{
-		MediaServerName: preview.ServerName, Username: preview.Username, PasswordRule: passwordRule,
+		MediaServerName: preview.ServerName, MediaServerURL: preview.ServerURL, Username: preview.Username, PasswordRule: passwordRule,
 	})
 }
 

@@ -104,6 +104,7 @@ type acceptInviteRequest struct {
 
 type acceptInviteResponse struct {
 	MediaServerName string `json:"media_server_name"`
+	MediaServerURL  string `json:"media_server_url,omitempty"`
 	Username        string `json:"username"`
 }
 
@@ -340,7 +341,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordInviteAcceptResource(r, inviteResource(accepted.InviteID), telemetry.AuditSuccess, "accepted")
 	writeJSON(w, r, s.logger, http.StatusCreated, acceptInviteResponse{
-		MediaServerName: accepted.MediaServerName, Username: accepted.Username,
+		MediaServerName: accepted.MediaServerName, MediaServerURL: accepted.MediaServerURL, Username: accepted.Username,
 	})
 }
 

@@ -16,6 +16,7 @@ import {
   useEveryonesQueries,
   usePeopleServers,
 } from "../features/people/hooks/people-queries.js";
+import { EVERYONE_PATH } from "../features/playback/components/stats-panels.js";
 import {
   LoadFailed,
   RetryButton,
@@ -60,6 +61,13 @@ function PeoplePage({ viewerId, showStats }: PeoplePageProps): ReactNode {
       <p className="page-intro">
         Everyone with a user on your media servers, what they can watch, and
         when they were last there.
+        {showStats ? (
+          <>
+            {" "}
+            What they watched is under{" "}
+            <Link to={EVERYONE_PATH}>Everyone's statistics</Link>.
+          </>
+        ) : null}
       </p>
       {servers.status === "pending" ? (
         <AsyncStatus>Loading media servers…</AsyncStatus>

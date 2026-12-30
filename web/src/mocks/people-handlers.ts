@@ -206,6 +206,7 @@ export function createPeopleHandlers(kit: MockKit) {
         params.code === VALID_RESET_CODE && !resetUsed
           ? HttpResponse.json({
               media_server_name: "Cabin",
+              media_server_url: "https://watch.example",
               username: "sam",
               password_rule:
                 "15 to 1024 characters. Common passwords are refused.",

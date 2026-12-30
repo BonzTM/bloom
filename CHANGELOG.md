@@ -279,6 +279,11 @@ contracts) gets an entry here.
   code and never stores or logs the password. New routes:
   `POST .../users/{media_user_id}/password-reset` and `GET` and
   `POST /api/v1/password-reset/{code}`, rate limited like invite acceptance.
+- The pages after an invite signup and after a password reset link to the media
+  server's public address when one is set. `media_server_url` carries it in the
+  signup answer and in the reset link's preview.
+- Everyone's statistics and People link to each other, person by person, for
+  accounts that may open both.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

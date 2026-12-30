@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { userStatsPath } from "../../playback/components/stats-panels.js";
 import type { PeopleServer, Person } from "../api/people-schemas.js";
+import { personPath } from "./person-path.js";
 import {
   expiryLabel,
   formatDay,
@@ -92,10 +93,6 @@ export function PeopleTable({
       </table>
     </div>
   );
-}
-
-export function personPath(serverId: string, personId: string): string {
-  return `/admin/people/${encodeURIComponent(serverId)}/${encodeURIComponent(personId)}`;
 }
 
 export function PersonState({

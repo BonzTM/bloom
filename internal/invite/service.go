@@ -67,13 +67,17 @@ type Created struct {
 type Preview struct {
 	Invite          core.Invite
 	MediaServerName string
+	// MediaServerURL is the address people open, or empty when none is set.
+	MediaServerURL string
 }
 
 // Accepted is the safe result returned after provisioning.
 type Accepted struct {
 	InviteID        string
 	MediaServerName string
-	Username        string
+	// MediaServerURL is the address people open, or empty when none is set.
+	MediaServerURL string
+	Username       string
 }
 
 // LibrarySelectionError reports a library that is not present on the target server.
@@ -262,7 +266,9 @@ func (s *Service) previewByHash(ctx context.Context, hash [sha256.Size]byte, par
 	if err != nil {
 		return Preview{}, fmt.Errorf("get invite media server: %w", err)
 	}
-	return Preview{Invite: invite, MediaServerName: server.Server.Name}, nil
+	return Preview{
+		Invite: invite, MediaServerName: server.Server.Name, MediaServerURL: server.Server.PublicURL,
+	}, nil
 }
 
 func inviteLookupHash(code string) ([sha256.Size]byte, bool) {
@@ -319,7 +325,10 @@ func (s *Service) Accept(ctx context.Context, accountID, code, username, passwor
 			"account_id", accountID, "media_server_id", preview.Invite.MediaServerID)
 	}
 	state.cleanup = false
-	return Accepted{InviteID: preview.Invite.ID, MediaServerName: preview.MediaServerName, Username: username}, nil
+	return Accepted{
+		InviteID: preview.Invite.ID, MediaServerName: preview.MediaServerName,
+		MediaServerURL: preview.MediaServerURL, Username: username,
+	}, nil
 }
 
 func validateAcceptance(username, password string) error {

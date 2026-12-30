@@ -5,6 +5,8 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
+import { ManagePersonLink } from "../features/people/components/manage-person-link.js";
 import { mediaServerIdSchema } from "../features/playback/api/playback-schemas.js";
 import {
   mediaUserIdSchema,
@@ -52,6 +54,10 @@ export default function UserStatsRoute(): ReactNode {
       accountId={accountId}
       serverId={serverId}
       userId={userId}
+      manage={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.usersManage,
+      )}
     />
   );
 }
@@ -60,10 +66,12 @@ function UserStatsPage({
   accountId,
   serverId,
   userId,
+  manage,
 }: Readonly<{
   accountId: string;
   serverId: string;
   userId: string;
+  manage: boolean;
 }>): ReactNode {
   const [window, setWindow] = useState(DEFAULT_WINDOW);
   const timeZone = useMemo(() => browserTimeZone(), []);
@@ -104,6 +112,20 @@ function UserStatsPage({
         >
           Full history
         </Link>
+        {manage ? (
+          <>
+            {" "}
+            <ManagePersonLink
+              serverId={serverId}
+              personId={userId}
+              name={
+                username === undefined || username === ""
+                  ? "this person"
+                  : username
+              }
+            />
+          </>
+        ) : null}
       </p>
       <StatsControls
         window={window}

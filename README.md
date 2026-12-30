@@ -751,7 +751,9 @@ once within 24 hours, and a new link voids the earlier one. The public page
 the user's devices out. Passwords follow the same rule as invites. Bloom stores
 a SHA-256 digest of the code and never stores, logs, or audits the password. If
 the media server fails, the link stays usable unless a newer one replaced it; an unknown, expired, replaced, or
-used link always gets the same not-found answer. Attempts are limited per client
+used link always gets the same not-found answer. The preview names the server's
+public address, when one is set, in `media_server_url`; so does the answer to an
+invite signup. The address Bloom itself uses is never shown. Attempts are limited per client
 address and per code by the `BLOOM_LOGIN_RATE_*` settings. Audit events are
 `media_user.password_reset.create` and `media_user.password_reset.redeem`.
 

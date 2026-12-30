@@ -66,6 +66,9 @@ it("does not link to statistics the viewer may not read", async () => {
   expect(
     within(table).queryByRole("link", { name: "sam" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Everyone's statistics" }),
+  ).not.toBeInTheDocument();
 });
 
 it("filters by name, linked account, and server", async () => {

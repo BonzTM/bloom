@@ -5,6 +5,7 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import type { StatsParams } from "../features/playback/api/stats-schemas.js";
 import { PeopleTable } from "../features/playback/components/people-table.js";
 import {
@@ -32,10 +33,22 @@ export default function StatisticsPeopleRoute(): ReactNode {
   if (accountId === undefined) {
     return null;
   }
-  return <PeoplePage key={accountId} accountId={accountId} />;
+  return (
+    <PeoplePage
+      key={accountId}
+      accountId={accountId}
+      manage={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.usersManage,
+      )}
+    />
+  );
 }
 
-function PeoplePage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
+function PeoplePage({
+  accountId,
+  manage,
+}: Readonly<{ accountId: string; manage: boolean }>): ReactNode {
   const [window, setWindow] = useState(DEFAULT_WINDOW);
   const timeZone = useMemo(() => browserTimeZone(), []);
   const params: StatsParams = useMemo(
@@ -53,7 +66,17 @@ function PeoplePage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
       <p>
         <Link to="/admin/statistics">Back to statistics</Link>
       </p>
-      <h1>Everyone</h1>
+      <h1>Everyone's statistics</h1>
+      <p className="page-intro">
+        What each person watched in this window.
+        {manage ? (
+          <>
+            {" "}
+            <Link to="/admin/people">Manage people</Link> to change what they
+            can do.
+          </>
+        ) : null}
+      </p>
       <StatsControls
         window={window}
         onWindowChange={setWindow}
@@ -72,7 +95,7 @@ function PeoplePage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
       ) : people.status === "error" ? (
         <LoadFailed noun="people" onRetry={people.refetch} />
       ) : (
-        <PeopleTable people={people.data.items} />
+        <PeopleTable people={people.data.items} manage={manage} />
       )}
     </>
   );

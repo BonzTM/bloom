@@ -893,7 +893,13 @@ async function acceptInvite(
       : invite,
   );
   return HttpResponse.json(
-    { media_server_name: found.server.name, username: input.data.username },
+    {
+      media_server_name: found.server.name,
+      username: input.data.username,
+      ...(found.server.public_url === ""
+        ? {}
+        : { media_server_url: found.server.public_url }),
+    },
     { status: 201 },
   );
 }
