@@ -344,13 +344,20 @@ func testSeriesGenrePlays(t *testing.T, pool *sql.DB, driver config.Driver) {
 	})
 }
 
-const (
-	largeRollupSeries   = 300
-	largeRollupEpisodes = 30000
-	largeRollupWatches  = 40000
-	// The catalog worker gives the store 5 s for a rebuild by default.
-	largeRollupBudget = 5 * time.Second
-)
+// The catalog worker gives the store 5 s for a rebuild by default.
+const largeRollupBudget = 5 * time.Second
+
+type largeRollupSize struct{ series, episodes, watched, watches int }
+
+// newLargeRollupSize is production scale on PostgreSQL, where a past rebuild
+// timed out. SQLite proves the same rules on a tenth of it, because the race
+// detector slows its pure-Go engine many times over.
+func newLargeRollupSize(driver config.Driver) largeRollupSize {
+	if driver == config.DriverPostgres {
+		return largeRollupSize{series: 300, episodes: 30000, watched: 10000, watches: 40000}
+	}
+	return largeRollupSize{series: 30, episodes: 3000, watched: 1000, watches: 4000}
+}
 
 // testLargeRollupRebuild seeds tens of thousands of episodes and proves the
 // rebuild fits the worker's store deadline and leaves settled rows alone.
@@ -358,14 +365,15 @@ func testLargeRollupRebuild(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
 	serverID := mustID(t)
 	createCatalogServer(t, pool, driver, serverID, "Rollup Large", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
-	seedLargeRollupCatalog(t, pool, driver, serverID)
+	size := newLargeRollupSize(driver)
+	seedLargeRollupCatalog(t, pool, driver, serverID, size)
 	analyzeCatalogPlanTables(t, pool, driver)
 	started := time.Now()
 	changed := rebuildAllRollups(t, pool, driver, serverID)
 	first := time.Since(started)
-	// The watches cover 10,000 episodes across every series. The other 20,000
+	// The watches cover a third of the episodes, across every series. The other
 	// episodes must not be written.
-	if want := int64(10000 + largeRollupSeries); changed != want {
+	if want := int64(size.watched + size.series); changed != want {
 		t.Errorf("first rebuild wrote %d rows; want %d", changed, want)
 	}
 	started = time.Now()
@@ -374,7 +382,7 @@ func testLargeRollupRebuild(t *testing.T, pool *sql.DB, driver config.Driver) {
 	}
 	settled := time.Since(started)
 	t.Logf("%s rebuild of %d items and %d watches: first %s, settled %s",
-		driver, largeRollupSeries+largeRollupEpisodes, largeRollupWatches, first, settled)
+		driver, size.series+size.episodes, size.watches, first, settled)
 	if settled > largeRollupBudget {
 		t.Errorf("settled rebuild took %s; want under %s", settled, largeRollupBudget)
 	}
@@ -383,7 +391,9 @@ func testLargeRollupRebuild(t *testing.T, pool *sql.DB, driver config.Driver) {
 	analyzeCatalogPlanTables(t, pool, driver)
 }
 
-func seedLargeRollupCatalog(t *testing.T, pool *sql.DB, driver config.Driver, serverID string) {
+func seedLargeRollupCatalog(
+	t *testing.T, pool *sql.DB, driver config.Driver, serverID string, size largeRollupSize,
+) {
 	t.Helper()
 	sequence := func(count int) string {
 		if driver == config.DriverPostgres {
@@ -394,17 +404,17 @@ func seedLargeRollupCatalog(t *testing.T, pool *sql.DB, driver config.Driver, se
 	stamp := migrationTimestamp(driver, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	execTestSQL(t, pool, `INSERT INTO library_items
 (media_server_id,item_id,library_id,item_type,name,first_seen_at,last_seen_at,updated_at) `+
-		sequence(largeRollupSeries)+` SELECT $1,'series-'||n,'large','Series','Series '||n,$2,$2,$2 FROM seq`, serverID, stamp)
+		sequence(size.series)+` SELECT $1,'series-'||n,'large','Series','Series '||n,$2,$2,$2 FROM seq`, serverID, stamp)
 	execTestSQL(t, pool, fmt.Sprintf(`INSERT INTO library_items
 (media_server_id,item_id,library_id,item_type,name,series_id,first_seen_at,last_seen_at,updated_at) %s
 SELECT $1,'episode-'||n,'large','Episode','Episode '||n,'series-'||(n%%%d+1),$2,$2,$2 FROM seq`,
-		sequence(largeRollupEpisodes), largeRollupSeries), serverID, stamp)
+		sequence(size.episodes), size.series), serverID, stamp)
 	execTestSQL(t, pool, fmt.Sprintf(`INSERT INTO watches
 (id,media_server_id,media_user_id,username,device_id,device_name,client,server_session_id,item_id,item_name,
  item_type,series_name,play_method,state,started_at,last_seen_at,ended_at,active_seconds,last_position_ms,
  source,created_at,updated_at) %s
-SELECT $1||'-'||n,$1,'user-'||(n%%7),'u','d','d','c','s-'||n,'episode-'||(n%%10000+1),'e',
- 'Episode','s','direct_play','stopped',$2,$2,$2,60,0,'poll',$2,$2 FROM seq`, sequence(largeRollupWatches)), serverID, stamp)
+SELECT $1||'-'||n,$1,'user-'||(n%%7),'u','d','d','c','s-'||n,'episode-'||(n%%%d+1),'e',
+ 'Episode','s','direct_play','stopped',$2,$2,$2,60,0,'poll',$2,$2 FROM seq`, sequence(size.watches), size.watched), serverID, stamp)
 }
 
 func rebuildAllRollups(t *testing.T, pool *sql.DB, driver config.Driver, serverID string) int64 {
