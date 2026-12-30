@@ -79,6 +79,9 @@ contracts) gets an entry here.
   set only on a series counts its episodes. Migration
   `00033_descendant_rollups` corrects stored totals during the upgrade.
 - A completed library walk writes only the items whose play totals change.
+- Recalculating a server's play totals no longer stalls on PostgreSQL when its
+  items arrived after the planner last gathered statistics, such as right after
+  a second server is added.
 - Deleting a request profile that requests still use answers `409` on
   PostgreSQL 18 as well, not `500`.
 - A series request becomes available when every aired episode of its seasons is

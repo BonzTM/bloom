@@ -299,6 +299,11 @@ type Querier interface {
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
+	// PostgreSQL planner settings for catalog queries.
+	// A full rebuild reads all of a server's items and watches, so hash joins always fit. Statistics
+	// gathered before that server's items arrived promise a handful of rows, and the planner then scans
+	// the whole server once per watch. The setting ends with the transaction.
+	PreferSetBasedPlans(ctx context.Context) error
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
 	// A rollup counts the watches of the item itself and, for a season or series,

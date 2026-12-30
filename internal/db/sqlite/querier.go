@@ -296,6 +296,8 @@ type Querier interface {
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
+	// SQLite always seeks the item by its key here, so it has nothing to set.
+	PreferSetBasedPlans(ctx context.Context) (int64, error)
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
 	// A rollup counts the watches of the item itself and, for a season or series,

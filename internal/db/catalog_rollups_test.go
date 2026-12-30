@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -422,15 +423,37 @@ SELECT $1||'-'||n,$1,'user-'||(n%%7),'u','d','d','c','s-'||n,'episode-'||(n%%%d+
 
 func rebuildAllRollups(t *testing.T, pool *sql.DB, driver config.Driver, serverID string) int64 {
 	t.Helper()
-	var changed int64
-	var err error
 	if driver == config.DriverPostgres {
-		changed, err = postgres.New(pool).RebuildLibraryItemRollups(t.Context(), serverID)
-	} else {
-		changed, err = sqlite.New(pool).RebuildLibraryItemRollups(t.Context(), serverID)
+		return rebuildAllPostgresRollups(t, pool, serverID)
 	}
+	changed, err := sqlite.New(pool).RebuildLibraryItemRollups(t.Context(), serverID)
 	if err != nil {
 		t.Fatalf("RebuildLibraryItemRollups: %v", err)
+	}
+	return changed
+}
+
+func rebuildAllPostgresRollups(t *testing.T, pool *sql.DB, serverID string) int64 {
+	t.Helper()
+	tx, err := pool.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin rollup rebuild: %v", err)
+	}
+	t.Cleanup(func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			t.Errorf("roll back rollup rebuild: %v", rollbackErr)
+		}
+	})
+	queries := postgres.New(tx)
+	if err = queries.PreferSetBasedPlans(t.Context()); err != nil {
+		t.Fatalf("PreferSetBasedPlans: %v", err)
+	}
+	changed, err := queries.RebuildLibraryItemRollups(t.Context(), serverID)
+	if err != nil {
+		t.Fatalf("RebuildLibraryItemRollups: %v", err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatalf("commit rollup rebuild: %v", err)
 	}
 	return changed
 }

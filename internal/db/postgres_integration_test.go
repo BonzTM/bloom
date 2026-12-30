@@ -58,6 +58,9 @@ func TestPostgresEngineSuite(t *testing.T) {
 	t.Run("catalog rollup writers serialize per server", func(t *testing.T) {
 		testPostgresRollupWritersSerialize(t, pool)
 	})
+	t.Run("full rebuild survives stale statistics", func(t *testing.T) {
+		testPostgresRebuildIgnoresStaleStatistics(t, pool)
+	})
 	assertPostgresSchema(t, pool)
 }
 
