@@ -30,7 +30,18 @@ contracts) gets an entry here.
 
 - `GET /api/v1/metadata/search` returns `request_state` and `availability` with
   every title, and `RequestStatus` gains `cancelled`.
-- The invites page opens on the list. New invite opens the form.
+- Settings pages and the invites page open on their list. One button at the
+  top opens the form for a new entry.
+- Activity and Recent history share one table with fewer columns. A watch's
+  title opens its details, which now include where the record came from.
+- Playing-now cards keep the message and stop controls inside Stream details.
+- Dates from the last week read as relative times, with the exact time on
+  hover and for screen readers.
+- Home shows an administrator a setup checklist until a media server and a
+  TMDB token are in place.
+- Row buttons show only their action. Screen readers still hear which entry
+  the button acts on.
+- Focus stays near a control that a delete or a closed form removes.
 - A media server's Rotten Tomatoes critics score is read from the library
   catalog's items for the title, by TMDB ID, so a title the media server
   stores under another name keeps its owned score instead of spending OMDb

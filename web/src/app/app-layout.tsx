@@ -32,6 +32,7 @@ import {
   type NavPage,
 } from "./nav-model.js";
 import { RouteErrorBoundary } from "./route-error-boundary.js";
+import { useFocusRescue } from "../lib/react/use-focus-rescue.js";
 import { useRouteFocus } from "./use-route-focus.js";
 
 // The app shell: a sidebar with the brand and one short list of areas, a
@@ -48,6 +49,7 @@ export function AppLayout(): ReactNode {
   const location = useLocation();
   const navId = useId();
   useRouteFocus(main);
+  useFocusRescue(main);
   useBarHeight(bar);
   useCloseOnNavigate(location.pathname, setOpen);
   useDrawerFocus(open, setOpen, sidebar, toggle);
@@ -200,6 +202,16 @@ function sidebarCurrent(
 // a page beneath it, such as one watch, marks its tab as the location.
 function SectionTabs({ pathname }: Readonly<{ pathname: string }>): ReactNode {
   const session = useSession();
+  const tabs = useRef<HTMLElement>(null);
+  // On a phone the open page's tab may be past the edge of the strip.
+  useEffect(() => {
+    const strip = tabs.current;
+    const active = strip?.querySelector<HTMLElement>("a.active");
+    if (strip !== null && active != null) {
+      strip.scrollLeft =
+        active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [pathname]);
   const group = groupFor(pathname);
   if (
     group === undefined ||
@@ -214,7 +226,11 @@ function SectionTabs({ pathname }: Readonly<{ pathname: string }>): ReactNode {
   }
   const current = pageFor(group, pathname);
   return (
-    <nav className="section-tabs" aria-label={`${group.label} pages`}>
+    <nav
+      ref={tabs}
+      className="section-tabs"
+      aria-label={`${group.label} pages`}
+    >
       <ul>
         {pages.map((page) => (
           <li key={page.to}>

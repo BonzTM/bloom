@@ -133,7 +133,7 @@ function PreferencesForm({
       aria-busy={pending}
     >
       <fieldset className="field" disabled={pending}>
-        <legend>Tell me when</legend>
+        <legend className="visually-hidden">Tell me when</legend>
         {notificationEventTypeSchema.options.map((eventType) => {
           const [label, detail] = EVENT_LABELS[eventType];
           return (

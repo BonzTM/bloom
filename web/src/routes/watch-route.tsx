@@ -14,10 +14,7 @@ import {
   type Watch,
 } from "../features/playback/api/playback-schemas.js";
 import { itemPath } from "../features/catalog/components/catalog-format.js";
-import {
-  importSourceLabel,
-  sourceLabel,
-} from "../features/playback/components/activity-facts.js";
+import { importSourceLabel } from "../features/playback/components/activity-facts.js";
 import { DeleteSelected } from "../features/playback/components/delete-watches.js";
 import { ItemImage } from "../features/playback/components/item-image.js";
 import {
@@ -216,8 +213,8 @@ function WatchHero({
 // Where the row came from: watched live by Bloom, or brought in later.
 function recordedLabel(watch: Watch): string {
   return watch.import_source === undefined
-    ? sourceLabel(watch.source)
-    : `${sourceLabel(watch.source)} from ${importSourceLabel(watch.import_source)}`;
+    ? "By Bloom, as it played"
+    : `Imported from ${importSourceLabel(watch.import_source)}`;
 }
 
 function isNotFound(error: unknown): boolean {
