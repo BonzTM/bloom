@@ -77,6 +77,9 @@ func hasHundredthPrecision(value float64) bool {
 	return math.Abs(scaled-math.Round(scaled)) <= 1e-9
 }
 
+// ValidTranscodeReason reports whether value can name one stored transcode reason.
+func ValidTranscodeReason(value string) bool { return value != "" && validStreamText(value) }
+
 func validStreamText(value string) bool {
 	return len(value) <= MaxStreamTextBytes && utf8.ValidString(value) &&
 		stringsIndexControl(value) < 0

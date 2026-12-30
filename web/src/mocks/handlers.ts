@@ -960,6 +960,7 @@ export const mockNowPlaying: readonly Watch[] = [
     position_ms: 5_400_000,
     paused: true,
     play_method: "transcode",
+    stream: transcodeStream,
     active_seconds: 3_610,
     started_at: "2026-09-24T18:00:00Z",
   }),
@@ -1050,6 +1051,11 @@ function playbackActivity(url: URL) {
   const q = params.get("q")?.toLowerCase();
   const method = params.get("play_method");
   const source = params.get("source");
+  const reason = params.get("transcode_reason");
+  const matches = (name: string, value: string | undefined): boolean => {
+    const wanted = params.get(name);
+    return wanted === null || wanted === value;
+  };
   const after = params.get("started_after");
   const before = params.get("started_before");
   const items = [...mockNowPlaying, ...mockPlaybackHistory]
@@ -1061,6 +1067,14 @@ function playbackActivity(url: URL) {
           w.series_name.toLowerCase().includes(q)) &&
         (method === null || w.play_method === method) &&
         (source === null || w.source === source) &&
+        matches("media_user_id", w.media_user_id) &&
+        matches("library_id", w.library_id) &&
+        matches("item_type", w.item_type) &&
+        matches("client", w.client) &&
+        matches("device_id", w.device_id) &&
+        matches("import_source", w.import_source) &&
+        (reason === null ||
+          (w.stream?.transcode_reasons ?? []).includes(reason)) &&
         (after === null || w.started_at >= after) &&
         (before === null || w.started_at < before),
     )

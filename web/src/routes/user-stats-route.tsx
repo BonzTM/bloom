@@ -10,6 +10,7 @@ import {
   mediaUserIdSchema,
   type StatsParams,
 } from "../features/playback/api/stats-schemas.js";
+import { activityHref } from "../features/playback/components/activity-filter-url.js";
 import {
   browserTimeZone,
   StatsControls,
@@ -94,7 +95,12 @@ function UserStatsPage({
       </p>
       <h1>{username === undefined || username === "" ? "Person" : username}</h1>
       <p className="page-intro">
-        <code>{userId}</code> on this media server.
+        <code>{userId}</code> on this media server.{" "}
+        <Link
+          to={activityHref({ mediaServerId: serverId, mediaUserId: userId })}
+        >
+          Full history
+        </Link>
       </p>
       <StatsControls
         days={days}

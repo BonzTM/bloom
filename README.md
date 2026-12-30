@@ -295,8 +295,9 @@ An account with `stats.read.all` can list visible watches across every user at
 pagination. `limit` defaults to 50 and accepts 1 through 100. Pass the returned
 `next_cursor` as `cursor`. The route accepts `media_server_id`,
 `media_user_id`, `library_id`, `item_type`, `client`, `device_id`,
-`play_method`, `source`, `import_source`, `started_after`, `started_before`,
-and `q`. Title search is an ASCII case-insensitive literal substring of
+`play_method`, `transcode_reason`, `source`, `import_source`, `started_after`,
+`started_before`, and `q`. `transcode_reason` matches one reason exactly as the
+media server reported it. Title search is an ASCII case-insensitive literal substring of
 `item_name` or `series_name`; other scripts match exactly. Search is limited
 to 128 UTF-8 bytes. A catalog assignment can satisfy `library_id` when an
 older watch has no stored library.

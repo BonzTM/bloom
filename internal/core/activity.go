@@ -31,6 +31,7 @@ type ActivityQuery struct {
 	PlayMethod                            PlayMethod
 	Source                                WatchSource
 	ImportSource                          ImportSource
+	TranscodeReason                       string
 	StartedAfter, StartedBefore           *time.Time
 	Search                                string
 	Before                                *ActivityCursor

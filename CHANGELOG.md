@@ -185,6 +185,13 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- The Activity page filters by person, library, client, device, type,
+  transcode reason, and import source as well as before. Filters in force
+  show as removable chips and live in the address. A person, library, client,
+  or transcode reason in a history row narrows the list to it, and a person's
+  statistics and each library card link to their full history.
+  `GET /api/v1/activity` accepts `transcode_reason`. Transcode reasons read as
+  words instead of the media server's codes.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

@@ -35,7 +35,7 @@ it("opens a watch from its card and shows it with artwork and facts", async () =
   expect(events[1]).toHaveTextContent("Switched to transcode at 12:34");
   expect(events[1]).toHaveTextContent("720p · h264/aac · 4.0 Mbit/s");
   expect(events[1]).toHaveTextContent(
-    "because ContainerNotSupported, AudioCodecNotSupported",
+    "because container not supported, audio codec not supported",
   );
   expect(events.at(-1)).toHaveTextContent("Last seen at 12:34");
   expect(screen.queryByText(/All samples/)).not.toBeInTheDocument();

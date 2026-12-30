@@ -320,6 +320,13 @@ const ACTIVITY_QUERY_NAMES: readonly (readonly [
   string,
 ])[] = [
   ["mediaServerId", "media_server_id"],
+  ["mediaUserId", "media_user_id"],
+  ["libraryId", "library_id"],
+  ["itemType", "item_type"],
+  ["client", "client"],
+  ["deviceId", "device_id"],
+  ["importSource", "import_source"],
+  ["transcodeReason", "transcode_reason"],
   ["q", "q"],
   ["playMethod", "play_method"],
   ["source", "source"],

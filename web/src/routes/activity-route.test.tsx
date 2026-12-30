@@ -1,5 +1,5 @@
 import { expect, it } from "@jest/globals";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setMockPermissions, signInMockSession } from "../mocks/handlers.js";
 import { renderApp } from "../test/render-app.js";
@@ -13,7 +13,7 @@ async function openActivity(path = "/admin/activity") {
   return { ...rendered, table };
 }
 
-it("lists every watch with each person linked to their statistics", async () => {
+it("lists every watch with each person linked to their own history", async () => {
   const { table } = await openActivity();
   expect(document.title).toBe("Activity | Bloom");
   const rows = within(table).getAllByRole("row").slice(1);
@@ -21,7 +21,7 @@ it("lists every watch with each person linked to their statistics", async () => 
   const alice = within(table).getAllByRole("link", { name: "alice" })[0];
   expect(alice).toHaveAttribute(
     "href",
-    "/admin/statistics/users/3d7f1a2b-0000-4000-8000-000000000001/u-alice",
+    "/admin/activity?server=3d7f1a2b-0000-4000-8000-000000000001&user=u-alice",
   );
   expect(
     within(table).getAllByRole("link", { name: /^Details of / })[0],
@@ -62,6 +62,74 @@ it("reads the filter from a shared address and drops a bad value", async () => {
   const form = screen.getByRole("form", { name: "Filter activity" });
   expect(within(form).getByLabelText("Delivery")).toHaveValue("direct_stream");
   expect(within(form).getByLabelText("Server")).toHaveValue("");
+});
+
+it("narrows to a person, then a client, and removes each filter again", async () => {
+  const user = userEvent.setup();
+  const { table } = await openActivity();
+  const bob = within(table).getAllByRole("link", { name: "bob" })[0];
+  if (bob === undefined) throw new Error("no link for bob");
+  await user.click(bob);
+  const chips = await screen.findByRole("list", { name: "Active filters" });
+  await waitFor(() => {
+    expect(screen.queryByRole("link", { name: "alice" })).toBeNull();
+  });
+  expect(within(chips).getByText(/Person: bob/)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "See this person's statistics" }),
+  ).toHaveAttribute(
+    "href",
+    "/admin/statistics/users/3d7f1a2b-0000-4000-8000-000000000002/u-bob",
+  );
+  const findroid = screen.getAllByRole("link", { name: "Findroid" })[0];
+  if (findroid === undefined) throw new Error("no client link");
+  await user.click(findroid);
+  await user.click(
+    await screen.findByRole("link", { name: /Remove filter Server/ }),
+  );
+  // The person lived on that server, so only the client is left.
+  expect(
+    await screen.findByRole("link", { name: /Remove filter Client: Findroid/ }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: /Remove filter Person/ }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "Clear all" }));
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("list", { name: "Active filters" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+it("finds every watch transcoded for one reason", async () => {
+  const user = userEvent.setup();
+  const { table } = await openActivity();
+  await user.click(
+    within(table).getByRole("link", { name: "audio codec not supported" }),
+  );
+  expect(
+    await screen.findByRole("link", {
+      name: /Remove filter Because: audio codec not supported/,
+    }),
+  ).toBeVisible();
+  await waitFor(() => {
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+  });
+  expect(screen.getByRole("link", { name: "Heat" })).toBeVisible();
+});
+
+it("filters by a person and an item type from the form", async () => {
+  const user = userEvent.setup();
+  await openActivity();
+  const form = screen.getByRole("form", { name: "Filter activity" });
+  await user.selectOptions(within(form).getByLabelText("Person"), "bob");
+  await user.selectOptions(within(form).getByLabelText("Type"), "Movie");
+  await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+  const chips = await screen.findByRole("list", { name: "Active filters" });
+  expect(chips).toHaveTextContent("Person: bob");
+  expect(chips).toHaveTextContent("Server: Living room");
+  expect(chips).toHaveTextContent("Type: Movie");
 });
 
 it("says so when nothing matches", async () => {

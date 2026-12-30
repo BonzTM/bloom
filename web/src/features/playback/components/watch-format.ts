@@ -3,6 +3,7 @@ import type {
   StreamDetails,
   Watch,
 } from "../api/playback-schemas.js";
+import { transcodeReasonText } from "./transcode-reasons.js";
 
 const PLAY_METHOD_LABELS: Readonly<Record<PlayMethod, string>> = {
   direct_play: "Direct play",
@@ -96,7 +97,7 @@ export function transcodeReasonsLabel(
   stream: StreamDetails | undefined,
 ): string {
   const reasons = stream?.transcode_reasons ?? [];
-  return reasons.join(", ");
+  return reasons.map(transcodeReasonText).join(", ");
 }
 
 export function watchPath(watchId: string): string {

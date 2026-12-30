@@ -33,12 +33,14 @@ WHERE (CAST(?1 AS TEXT) = '' OR w.library_id = CAST(?1 AS TEXT)
   AND (CAST(?5 AS TEXT) = '' OR w.play_method = CAST(?5 AS TEXT))
   AND (CAST(?6 AS TEXT) = '' OR w.source = CAST(?6 AS TEXT))
   AND (CAST(?7 AS TEXT) = '' OR w.import_source = CAST(?7 AS TEXT))
-  AND (CAST(?8 AS INTEGER) = 0 OR w.started_at >= ?9)
-  AND (CAST(?10 AS INTEGER) = 0 OR w.started_at < ?11)
-  AND (CAST(?12 AS TEXT) = ''
-       OR instr(lower(w.item_name), lower(CAST(?12 AS TEXT))) > 0
-       OR instr(lower(w.series_name), lower(CAST(?12 AS TEXT))) > 0)
-  AND (w.started_at, w.id) < (?13, CAST(?14 AS TEXT))
+  AND (CAST(?8 AS TEXT) = ''
+       OR instr(w.stream_transcode_reasons, CAST(?8 AS TEXT)) > 0)
+  AND (CAST(?9 AS INTEGER) = 0 OR w.started_at >= ?10)
+  AND (CAST(?11 AS INTEGER) = 0 OR w.started_at < ?12)
+  AND (CAST(?13 AS TEXT) = ''
+       OR instr(lower(w.item_name), lower(CAST(?13 AS TEXT))) > 0
+       OR instr(lower(w.series_name), lower(CAST(?13 AS TEXT))) > 0)
+  AND (w.started_at, w.id) < (?14, CAST(?15 AS TEXT))
   AND NOT EXISTS (
       SELECT 1 FROM media_server_exclusions e
       WHERE e.media_server_id = w.media_server_id
@@ -50,25 +52,26 @@ WHERE (CAST(?1 AS TEXT) = '' OR w.library_id = CAST(?1 AS TEXT)
                 AND excluded_item.library_id = e.external_id))))
   )
 ORDER BY w.started_at DESC, w.id DESC
-LIMIT ?15
+LIMIT ?16
 `
 
 type ListActivityWatchesParams struct {
-	LibraryFilter      string
-	ItemTypeFilter     string
-	ClientFilter       string
-	DeviceFilter       string
-	PlayMethodFilter   string
-	SourceFilter       string
-	ImportSourceFilter string
-	StartedAfterSet    int64
-	StartedAfter       string
-	StartedBeforeSet   int64
-	StartedBefore      string
-	SearchText         string
-	BeforeStartedAt    string
-	BeforeID           string
-	PageSize           int64
+	LibraryFilter         string
+	ItemTypeFilter        string
+	ClientFilter          string
+	DeviceFilter          string
+	PlayMethodFilter      string
+	SourceFilter          string
+	ImportSourceFilter    string
+	TranscodeReasonFilter string
+	StartedAfterSet       int64
+	StartedAfter          string
+	StartedBeforeSet      int64
+	StartedBefore         string
+	SearchText            string
+	BeforeStartedAt       string
+	BeforeID              string
+	PageSize              int64
 }
 
 type ListActivityWatchesRow struct {
@@ -129,6 +132,7 @@ func (q *Queries) ListActivityWatches(ctx context.Context, arg ListActivityWatch
 		arg.PlayMethodFilter,
 		arg.SourceFilter,
 		arg.ImportSourceFilter,
+		arg.TranscodeReasonFilter,
 		arg.StartedAfterSet,
 		arg.StartedAfter,
 		arg.StartedBeforeSet,
@@ -227,12 +231,14 @@ WHERE w.media_server_id = ?1
   AND (CAST(?6 AS TEXT) = '' OR w.play_method = CAST(?6 AS TEXT))
   AND (CAST(?7 AS TEXT) = '' OR w.source = CAST(?7 AS TEXT))
   AND (CAST(?8 AS TEXT) = '' OR w.import_source = CAST(?8 AS TEXT))
-  AND (CAST(?9 AS INTEGER) = 0 OR w.started_at >= ?10)
-  AND (CAST(?11 AS INTEGER) = 0 OR w.started_at < ?12)
-  AND (CAST(?13 AS TEXT) = ''
-       OR instr(lower(w.item_name), lower(CAST(?13 AS TEXT))) > 0
-       OR instr(lower(w.series_name), lower(CAST(?13 AS TEXT))) > 0)
-  AND (w.started_at, w.id) < (?14, CAST(?15 AS TEXT))
+  AND (CAST(?9 AS TEXT) = ''
+       OR instr(w.stream_transcode_reasons, CAST(?9 AS TEXT)) > 0)
+  AND (CAST(?10 AS INTEGER) = 0 OR w.started_at >= ?11)
+  AND (CAST(?12 AS INTEGER) = 0 OR w.started_at < ?13)
+  AND (CAST(?14 AS TEXT) = ''
+       OR instr(lower(w.item_name), lower(CAST(?14 AS TEXT))) > 0
+       OR instr(lower(w.series_name), lower(CAST(?14 AS TEXT))) > 0)
+  AND (w.started_at, w.id) < (?15, CAST(?16 AS TEXT))
   AND NOT EXISTS (
       SELECT 1 FROM media_server_exclusions e
       WHERE e.media_server_id = w.media_server_id
@@ -244,26 +250,27 @@ WHERE w.media_server_id = ?1
                 AND excluded_item.library_id = e.external_id))))
   )
 ORDER BY w.started_at DESC, w.id DESC
-LIMIT ?16
+LIMIT ?17
 `
 
 type ListServerActivityWatchesParams struct {
-	MediaServerID      string
-	LibraryFilter      string
-	ItemTypeFilter     string
-	ClientFilter       string
-	DeviceFilter       string
-	PlayMethodFilter   string
-	SourceFilter       string
-	ImportSourceFilter string
-	StartedAfterSet    int64
-	StartedAfter       string
-	StartedBeforeSet   int64
-	StartedBefore      string
-	SearchText         string
-	BeforeStartedAt    string
-	BeforeID           string
-	PageSize           int64
+	MediaServerID         string
+	LibraryFilter         string
+	ItemTypeFilter        string
+	ClientFilter          string
+	DeviceFilter          string
+	PlayMethodFilter      string
+	SourceFilter          string
+	ImportSourceFilter    string
+	TranscodeReasonFilter string
+	StartedAfterSet       int64
+	StartedAfter          string
+	StartedBeforeSet      int64
+	StartedBefore         string
+	SearchText            string
+	BeforeStartedAt       string
+	BeforeID              string
+	PageSize              int64
 }
 
 type ListServerActivityWatchesRow struct {
@@ -323,6 +330,7 @@ func (q *Queries) ListServerActivityWatches(ctx context.Context, arg ListServerA
 		arg.PlayMethodFilter,
 		arg.SourceFilter,
 		arg.ImportSourceFilter,
+		arg.TranscodeReasonFilter,
 		arg.StartedAfterSet,
 		arg.StartedAfter,
 		arg.StartedBeforeSet,
@@ -422,12 +430,14 @@ WHERE w.media_server_id = ?1
   AND (CAST(?7 AS TEXT) = '' OR w.play_method = CAST(?7 AS TEXT))
   AND (CAST(?8 AS TEXT) = '' OR w.source = CAST(?8 AS TEXT))
   AND (CAST(?9 AS TEXT) = '' OR w.import_source = CAST(?9 AS TEXT))
-  AND (CAST(?10 AS INTEGER) = 0 OR w.started_at >= ?11)
-  AND (CAST(?12 AS INTEGER) = 0 OR w.started_at < ?13)
-  AND (CAST(?14 AS TEXT) = ''
-       OR instr(lower(w.item_name), lower(CAST(?14 AS TEXT))) > 0
-       OR instr(lower(w.series_name), lower(CAST(?14 AS TEXT))) > 0)
-  AND (w.started_at, w.id) < (?15, CAST(?16 AS TEXT))
+  AND (CAST(?10 AS TEXT) = ''
+       OR instr(w.stream_transcode_reasons, CAST(?10 AS TEXT)) > 0)
+  AND (CAST(?11 AS INTEGER) = 0 OR w.started_at >= ?12)
+  AND (CAST(?13 AS INTEGER) = 0 OR w.started_at < ?14)
+  AND (CAST(?15 AS TEXT) = ''
+       OR instr(lower(w.item_name), lower(CAST(?15 AS TEXT))) > 0
+       OR instr(lower(w.series_name), lower(CAST(?15 AS TEXT))) > 0)
+  AND (w.started_at, w.id) < (?16, CAST(?17 AS TEXT))
   AND NOT EXISTS (
       SELECT 1 FROM media_server_exclusions e
       WHERE e.media_server_id = w.media_server_id
@@ -439,27 +449,28 @@ WHERE w.media_server_id = ?1
                 AND excluded_item.library_id = e.external_id))))
   )
 ORDER BY w.started_at DESC, w.id DESC
-LIMIT ?17
+LIMIT ?18
 `
 
 type ListServerUserActivityWatchesParams struct {
-	MediaServerID      string
-	MediaUserID        string
-	LibraryFilter      string
-	ItemTypeFilter     string
-	ClientFilter       string
-	DeviceFilter       string
-	PlayMethodFilter   string
-	SourceFilter       string
-	ImportSourceFilter string
-	StartedAfterSet    int64
-	StartedAfter       string
-	StartedBeforeSet   int64
-	StartedBefore      string
-	SearchText         string
-	BeforeStartedAt    string
-	BeforeID           string
-	PageSize           int64
+	MediaServerID         string
+	MediaUserID           string
+	LibraryFilter         string
+	ItemTypeFilter        string
+	ClientFilter          string
+	DeviceFilter          string
+	PlayMethodFilter      string
+	SourceFilter          string
+	ImportSourceFilter    string
+	TranscodeReasonFilter string
+	StartedAfterSet       int64
+	StartedAfter          string
+	StartedBeforeSet      int64
+	StartedBefore         string
+	SearchText            string
+	BeforeStartedAt       string
+	BeforeID              string
+	PageSize              int64
 }
 
 type ListServerUserActivityWatchesRow struct {
@@ -520,6 +531,7 @@ func (q *Queries) ListServerUserActivityWatches(ctx context.Context, arg ListSer
 		arg.PlayMethodFilter,
 		arg.SourceFilter,
 		arg.ImportSourceFilter,
+		arg.TranscodeReasonFilter,
 		arg.StartedAfterSet,
 		arg.StartedAfter,
 		arg.StartedBeforeSet,
@@ -618,12 +630,14 @@ WHERE w.media_user_id = ?1
   AND (CAST(?6 AS TEXT) = '' OR w.play_method = CAST(?6 AS TEXT))
   AND (CAST(?7 AS TEXT) = '' OR w.source = CAST(?7 AS TEXT))
   AND (CAST(?8 AS TEXT) = '' OR w.import_source = CAST(?8 AS TEXT))
-  AND (CAST(?9 AS INTEGER) = 0 OR w.started_at >= ?10)
-  AND (CAST(?11 AS INTEGER) = 0 OR w.started_at < ?12)
-  AND (CAST(?13 AS TEXT) = ''
-       OR instr(lower(w.item_name), lower(CAST(?13 AS TEXT))) > 0
-       OR instr(lower(w.series_name), lower(CAST(?13 AS TEXT))) > 0)
-  AND (w.started_at, w.id) < (?14, CAST(?15 AS TEXT))
+  AND (CAST(?9 AS TEXT) = ''
+       OR instr(w.stream_transcode_reasons, CAST(?9 AS TEXT)) > 0)
+  AND (CAST(?10 AS INTEGER) = 0 OR w.started_at >= ?11)
+  AND (CAST(?12 AS INTEGER) = 0 OR w.started_at < ?13)
+  AND (CAST(?14 AS TEXT) = ''
+       OR instr(lower(w.item_name), lower(CAST(?14 AS TEXT))) > 0
+       OR instr(lower(w.series_name), lower(CAST(?14 AS TEXT))) > 0)
+  AND (w.started_at, w.id) < (?15, CAST(?16 AS TEXT))
   AND NOT EXISTS (
       SELECT 1 FROM media_server_exclusions e
       WHERE e.media_server_id = w.media_server_id
@@ -635,26 +649,27 @@ WHERE w.media_user_id = ?1
                 AND excluded_item.library_id = e.external_id))))
   )
 ORDER BY w.started_at DESC, w.id DESC
-LIMIT ?16
+LIMIT ?17
 `
 
 type ListUserActivityWatchesParams struct {
-	MediaUserID        string
-	LibraryFilter      string
-	ItemTypeFilter     string
-	ClientFilter       string
-	DeviceFilter       string
-	PlayMethodFilter   string
-	SourceFilter       string
-	ImportSourceFilter string
-	StartedAfterSet    int64
-	StartedAfter       string
-	StartedBeforeSet   int64
-	StartedBefore      string
-	SearchText         string
-	BeforeStartedAt    string
-	BeforeID           string
-	PageSize           int64
+	MediaUserID           string
+	LibraryFilter         string
+	ItemTypeFilter        string
+	ClientFilter          string
+	DeviceFilter          string
+	PlayMethodFilter      string
+	SourceFilter          string
+	ImportSourceFilter    string
+	TranscodeReasonFilter string
+	StartedAfterSet       int64
+	StartedAfter          string
+	StartedBeforeSet      int64
+	StartedBefore         string
+	SearchText            string
+	BeforeStartedAt       string
+	BeforeID              string
+	PageSize              int64
 }
 
 type ListUserActivityWatchesRow struct {
@@ -714,6 +729,7 @@ func (q *Queries) ListUserActivityWatches(ctx context.Context, arg ListUserActiv
 		arg.PlayMethodFilter,
 		arg.SourceFilter,
 		arg.ImportSourceFilter,
+		arg.TranscodeReasonFilter,
 		arg.StartedAfterSet,
 		arg.StartedAfter,
 		arg.StartedBeforeSet,

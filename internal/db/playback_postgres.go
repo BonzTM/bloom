@@ -428,6 +428,7 @@ func (s *postgresPlaybackStore) ListActivity(
 
 type postgresActivityParams struct {
 	library, itemType, client, device, playMethod, source, importSource string
+	transcodeReason                                                     string
 	startedAfterSet, startedBeforeSet, pageSize                         int32
 	startedAfter, startedBefore, beforeTime                             time.Time
 	search, beforeID                                                    string
@@ -441,6 +442,7 @@ func newPostgresActivityParams(
 	return postgresActivityParams{
 		library: query.LibraryID, itemType: query.ItemType, client: query.Client, device: query.DeviceID,
 		playMethod: string(query.PlayMethod), source: string(query.Source), importSource: string(query.ImportSource),
+		transcodeReason:  encodedReasonFilter(query.TranscodeReason),
 		startedAfterSet:  boolToInt32(query.StartedAfter != nil),
 		startedAfter:     activityTime(query.StartedAfter, minimum),
 		startedBeforeSet: boolToInt32(query.StartedBefore != nil),
@@ -471,7 +473,7 @@ func (p postgresActivityParams) global() postgres.ListActivityWatchesParams {
 	return postgres.ListActivityWatchesParams{
 		LibraryFilter: p.library, ItemTypeFilter: p.itemType, ClientFilter: p.client,
 		DeviceFilter: p.device, PlayMethodFilter: p.playMethod, SourceFilter: p.source,
-		ImportSourceFilter: p.importSource, StartedAfterSet: p.startedAfterSet, StartedAfter: p.startedAfter,
+		ImportSourceFilter: p.importSource, TranscodeReasonFilter: p.transcodeReason, StartedAfterSet: p.startedAfterSet, StartedAfter: p.startedAfter,
 		StartedBeforeSet: p.startedBeforeSet, StartedBefore: p.startedBefore, SearchText: p.search,
 		BeforeStartedAt: p.beforeTime, BeforeID: p.beforeID, PageSize: p.pageSize,
 	}
@@ -482,7 +484,7 @@ func (p postgresActivityParams) user(userID string) postgres.ListUserActivityWat
 	return postgres.ListUserActivityWatchesParams{
 		MediaUserID: userID, LibraryFilter: base.LibraryFilter, ItemTypeFilter: base.ItemTypeFilter,
 		ClientFilter: base.ClientFilter, DeviceFilter: base.DeviceFilter, PlayMethodFilter: base.PlayMethodFilter,
-		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter,
+		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter, TranscodeReasonFilter: base.TranscodeReasonFilter,
 		StartedAfterSet: base.StartedAfterSet, StartedAfter: base.StartedAfter,
 		StartedBeforeSet: base.StartedBeforeSet, StartedBefore: base.StartedBefore,
 		SearchText: base.SearchText, BeforeStartedAt: base.BeforeStartedAt,
@@ -495,7 +497,7 @@ func (p postgresActivityParams) server(serverID string) postgres.ListServerActiv
 	return postgres.ListServerActivityWatchesParams{
 		MediaServerID: serverID, LibraryFilter: base.LibraryFilter, ItemTypeFilter: base.ItemTypeFilter,
 		ClientFilter: base.ClientFilter, DeviceFilter: base.DeviceFilter, PlayMethodFilter: base.PlayMethodFilter,
-		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter,
+		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter, TranscodeReasonFilter: base.TranscodeReasonFilter,
 		StartedAfterSet: base.StartedAfterSet, StartedAfter: base.StartedAfter,
 		StartedBeforeSet: base.StartedBeforeSet, StartedBefore: base.StartedBefore,
 		SearchText: base.SearchText, BeforeStartedAt: base.BeforeStartedAt,
@@ -509,7 +511,7 @@ func (p postgresActivityParams) serverUser(serverID, userID string) postgres.Lis
 		MediaServerID: serverID, MediaUserID: userID, LibraryFilter: base.LibraryFilter,
 		ItemTypeFilter: base.ItemTypeFilter, ClientFilter: base.ClientFilter, DeviceFilter: base.DeviceFilter,
 		PlayMethodFilter: base.PlayMethodFilter, SourceFilter: base.SourceFilter,
-		ImportSourceFilter: base.ImportSourceFilter, StartedAfterSet: base.StartedAfterSet,
+		ImportSourceFilter: base.ImportSourceFilter, TranscodeReasonFilter: base.TranscodeReasonFilter, StartedAfterSet: base.StartedAfterSet,
 		StartedAfter: base.StartedAfter, StartedBeforeSet: base.StartedBeforeSet,
 		StartedBefore: base.StartedBefore, SearchText: base.SearchText,
 		BeforeStartedAt: base.BeforeStartedAt, BeforeID: base.BeforeID, PageSize: base.PageSize,

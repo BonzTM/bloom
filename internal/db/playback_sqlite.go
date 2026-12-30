@@ -399,6 +399,7 @@ func (s *sqlitePlaybackStore) ListActivity(
 
 type sqliteActivityParams struct {
 	library, itemType, client, device, playMethod, source, importSource string
+	transcodeReason                                                     string
 	startedAfterSet, startedBeforeSet, pageSize                         int64
 	startedAfter, startedBefore, search, beforeTime, beforeID           string
 }
@@ -409,6 +410,7 @@ func newSQLiteActivityParams(query core.ActivityQuery, beforeTime, beforeID stri
 	return sqliteActivityParams{
 		library: query.LibraryID, itemType: query.ItemType, client: query.Client, device: query.DeviceID,
 		playMethod: string(query.PlayMethod), source: string(query.Source), importSource: string(query.ImportSource),
+		transcodeReason:  encodedReasonFilter(query.TranscodeReason),
 		startedAfterSet:  boolToInt64(query.StartedAfter != nil),
 		startedAfter:     formatSQLiteTime(activityTime(query.StartedAfter, minimum)),
 		startedBeforeSet: boolToInt64(query.StartedBefore != nil),
@@ -439,7 +441,7 @@ func (p sqliteActivityParams) global() sqlite.ListActivityWatchesParams {
 	return sqlite.ListActivityWatchesParams{
 		LibraryFilter: p.library, ItemTypeFilter: p.itemType, ClientFilter: p.client,
 		DeviceFilter: p.device, PlayMethodFilter: p.playMethod, SourceFilter: p.source,
-		ImportSourceFilter: p.importSource, StartedAfterSet: p.startedAfterSet, StartedAfter: p.startedAfter,
+		ImportSourceFilter: p.importSource, TranscodeReasonFilter: p.transcodeReason, StartedAfterSet: p.startedAfterSet, StartedAfter: p.startedAfter,
 		StartedBeforeSet: p.startedBeforeSet, StartedBefore: p.startedBefore, SearchText: p.search,
 		BeforeStartedAt: p.beforeTime, BeforeID: p.beforeID, PageSize: p.pageSize,
 	}
@@ -450,7 +452,7 @@ func (p sqliteActivityParams) user(userID string) sqlite.ListUserActivityWatches
 	return sqlite.ListUserActivityWatchesParams{
 		MediaUserID: userID, LibraryFilter: base.LibraryFilter, ItemTypeFilter: base.ItemTypeFilter,
 		ClientFilter: base.ClientFilter, DeviceFilter: base.DeviceFilter, PlayMethodFilter: base.PlayMethodFilter,
-		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter,
+		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter, TranscodeReasonFilter: base.TranscodeReasonFilter,
 		StartedAfterSet: base.StartedAfterSet, StartedAfter: base.StartedAfter,
 		StartedBeforeSet: base.StartedBeforeSet, StartedBefore: base.StartedBefore,
 		SearchText: base.SearchText, BeforeStartedAt: base.BeforeStartedAt,
@@ -463,7 +465,7 @@ func (p sqliteActivityParams) server(serverID string) sqlite.ListServerActivityW
 	return sqlite.ListServerActivityWatchesParams{
 		MediaServerID: serverID, LibraryFilter: base.LibraryFilter, ItemTypeFilter: base.ItemTypeFilter,
 		ClientFilter: base.ClientFilter, DeviceFilter: base.DeviceFilter, PlayMethodFilter: base.PlayMethodFilter,
-		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter,
+		SourceFilter: base.SourceFilter, ImportSourceFilter: base.ImportSourceFilter, TranscodeReasonFilter: base.TranscodeReasonFilter,
 		StartedAfterSet: base.StartedAfterSet, StartedAfter: base.StartedAfter,
 		StartedBeforeSet: base.StartedBeforeSet, StartedBefore: base.StartedBefore,
 		SearchText: base.SearchText, BeforeStartedAt: base.BeforeStartedAt,
@@ -477,7 +479,7 @@ func (p sqliteActivityParams) serverUser(serverID, userID string) sqlite.ListSer
 		MediaServerID: serverID, MediaUserID: userID, LibraryFilter: base.LibraryFilter,
 		ItemTypeFilter: base.ItemTypeFilter, ClientFilter: base.ClientFilter, DeviceFilter: base.DeviceFilter,
 		PlayMethodFilter: base.PlayMethodFilter, SourceFilter: base.SourceFilter,
-		ImportSourceFilter: base.ImportSourceFilter, StartedAfterSet: base.StartedAfterSet,
+		ImportSourceFilter: base.ImportSourceFilter, TranscodeReasonFilter: base.TranscodeReasonFilter, StartedAfterSet: base.StartedAfterSet,
 		StartedAfter: base.StartedAfter, StartedBeforeSet: base.StartedBeforeSet,
 		StartedBefore: base.StartedBefore, SearchText: base.SearchText,
 		BeforeStartedAt: base.BeforeStartedAt, BeforeID: base.BeforeID, PageSize: base.PageSize,

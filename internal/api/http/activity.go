@@ -111,6 +111,7 @@ func parseActivityQuery(r *http.Request) (core.ActivityQuery, int, []httputil.Fi
 	query.PlayMethod, fields = activityPlayMethod(values["play_method"], fields)
 	query.Source, fields = activitySource(values["source"], fields)
 	query.ImportSource, fields = activityImportSource(values["import_source"], fields)
+	query.TranscodeReason, fields = activityTranscodeReason(values["transcode_reason"], fields)
 	query.StartedAfter, fields = activityTimeFilter(values["started_after"], "started_after", fields)
 	query.StartedBefore, fields = activityTimeFilter(values["started_before"], "started_before", fields)
 	query.Before, fields = activityCursor(values["cursor"], fields)
@@ -208,6 +209,16 @@ func activityImportSource(values []string, fields []httputil.FieldError) (core.I
 		return "", append(fields, activityField("import_source", "is not supported"))
 	}
 	return value, fields
+}
+
+func activityTranscodeReason(values []string, fields []httputil.FieldError) (string, []httputil.FieldError) {
+	if len(values) == 0 {
+		return "", fields
+	}
+	if len(values) != 1 || !core.ValidTranscodeReason(values[0]) {
+		return "", append(fields, activityField("transcode_reason", "must be one value of at most 64 bytes"))
+	}
+	return values[0], fields
 }
 
 func activityTimeFilter(values []string, name string, fields []httputil.FieldError) (*time.Time, []httputil.FieldError) {

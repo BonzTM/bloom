@@ -17,6 +17,8 @@ import type {
   StatsTotals,
   StatsUser,
 } from "../api/stats-schemas.js";
+import { libraryPath } from "../../catalog/components/catalog-format.js";
+import { activityHref } from "./activity-filter-url.js";
 import { TitleTiles, type TitleMetric } from "./title-tiles.js";
 import { playMethodLabel } from "./watch-format.js";
 
@@ -213,9 +215,18 @@ export function LibrariesChart({
               className="library-card"
             >
               <span className="library-card-name">
-                {library.library_id === ""
-                  ? UNKNOWN_LIBRARY
-                  : library.library_name}
+                {library.library_id === "" ? (
+                  UNKNOWN_LIBRARY
+                ) : (
+                  <Link
+                    to={libraryPath(
+                      library.media_server_id,
+                      library.library_id,
+                    )}
+                  >
+                    {library.library_name}
+                  </Link>
+                )}
               </span>
               <dl className="library-card-stats">
                 <div>
@@ -235,6 +246,20 @@ export function LibrariesChart({
                   <dd>{formatCount(library.unique_titles)}</dd>
                 </div>
               </dl>
+              {library.library_id === "" ? null : (
+                <Link
+                  to={activityHref({
+                    mediaServerId: library.media_server_id,
+                    libraryId: library.library_id,
+                  })}
+                >
+                  Full history
+                  <span className="visually-hidden">
+                    {" "}
+                    of {library.library_name}
+                  </span>
+                </Link>
+              )}
             </li>
           ))}
         </ol>

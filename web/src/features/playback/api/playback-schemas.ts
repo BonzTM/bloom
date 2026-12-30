@@ -144,6 +144,15 @@ const filterText = z
 
 export const activityFilterSchema = z.object({
   mediaServerId: z.uuid().optional(),
+  mediaUserId: filterText.optional(),
+  libraryId: filterText.optional(),
+  itemType: filterText.optional(),
+  client: filterText.optional(),
+  deviceId: filterText.optional(),
+  importSource: importSourceSchema.optional(),
+  transcodeReason: filterText
+    .refine((value) => new TextEncoder().encode(value).length <= 64)
+    .optional(),
   q: filterText.optional(),
   playMethod: playMethodSchema.optional(),
   source: playbackSourceSchema.optional(),

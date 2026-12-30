@@ -1422,6 +1422,7 @@ paths:
         - { name: play_method, in: query, schema: { $ref: "#/components/schemas/PlayMethod" } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/PlaybackSource" } }
         - { name: import_source, in: query, schema: { $ref: "#/components/schemas/ImportSource" } }
+        - { name: transcode_reason, in: query, description: "One transcode reason exactly as the media server reported it.", schema: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
         - { name: started_after, in: query, schema: { type: string, format: date-time } }
         - { name: started_before, in: query, schema: { type: string, format: date-time } }
         - { name: q, in: query, description: "ASCII case-insensitive literal substring matched against item and series names; other scripts match exactly.", schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }

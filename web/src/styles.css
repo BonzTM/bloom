@@ -3707,3 +3707,67 @@ form.library-search[role="search"]:not(.global-search) {
 .title-page > * {
   min-width: 0;
 }
+
+/* ---------- history and people statistics ---------- */
+
+/* Hidden labels inside a wide table are positioned; without this they would
+   widen the page instead of the table's own scroll area. */
+.table-scroll {
+  position: relative;
+}
+
+.activity-filters {
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+
+.activity-filters-more {
+  grid-column: 1 / -1;
+}
+
+.activity-filters-more > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+  width: max-content;
+}
+
+.activity-filters-more-grid {
+  align-items: start;
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  margin-top: var(--space-3);
+}
+
+.filter-chips {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+}
+
+.filter-chip {
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  display: inline-block;
+  font-size: 0.875rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: var(--space-1) var(--space-3);
+  text-decoration: none;
+}
+
+.filter-chip:hover {
+  background: var(--bg-hover);
+}
+
+.cell-reasons {
+  min-width: 13rem;
+  font-size: 0.8125rem;
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+}
