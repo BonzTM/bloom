@@ -166,8 +166,15 @@ func (c *Client) classifyResponse(
 		c.observe(operation, "unavailable", started)
 		delay, valid := parseRetryAfter(resp.Header.Get("Retry-After"), c.now())
 		return nil, true, retryableResponseError(operation, delay, valid)
+	case status >= http.StatusInternalServerError:
+		c.observe(operation, "unavailable", started)
+		return nil, false, statusError(operation, core.MediaServerUnavailable, status)
 	default:
 		c.observe(operation, "malformed", started)
-		return nil, false, mediaError(operation, core.MediaServerMalformed, errors.New("unexpected HTTP status "+strconv.Itoa(status)))
+		return nil, false, statusError(operation, core.MediaServerMalformed, status)
 	}
+}
+
+func statusError(operation string, kind core.MediaServerErrorKind, status int) error {
+	return detailedMediaError(operation, kind, "HTTP status "+strconv.Itoa(status), nil)
 }

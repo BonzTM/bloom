@@ -143,6 +143,9 @@ func (NopMetrics) ObserveMediaServerRequest(string, string, string, float64) {}
 // ObserveMediaServerRetry does nothing.
 func (NopMetrics) ObserveMediaServerRetry(string, string, string) {}
 
+// IncPlaybackSessionSkipped does nothing.
+func (NopMetrics) IncPlaybackSessionSkipped(string, string) {}
+
 // ObservePlaybackPoll does nothing.
 func (NopMetrics) ObservePlaybackPoll(string, string, float64) {}
 

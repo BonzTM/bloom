@@ -115,6 +115,7 @@ func populatedPromMetrics(t *testing.T) *PromMetrics {
 	m.ObservePlaybackPoll("jellyfin", "success", 0.03)
 	m.IncPlaybackRefreshFailure()
 	m.IncLibraryResolution("resolved")
+	m.IncPlaybackSessionSkipped("jellyfin", "missing_identity")
 	m.ObserveStatsQuery("overview", "success", 0.04)
 	m.ObserveMetadataRequest("tmdb", "series", "success", 0.05)
 	m.ObserveMetadataRetry("tmdb", "series", "retry")
@@ -159,6 +160,7 @@ func assertPromMetricNames(t *testing.T, metrics *PromMetrics) {
 		"bloomtest_playback_open_watches", "bloomtest_playback_watches_closed_total",
 		"bloomtest_playback_refresh_failures_total",
 		"bloomtest_playback_library_resolutions_total",
+		"bloomtest_playback_sessions_skipped_total",
 		"bloomtest_import_jobs_total", "bloomtest_import_records_total", "bloomtest_imports_running",
 		"bloomtest_library_catalog_syncs_total", "bloomtest_library_catalog_sync_duration_seconds",
 		"bloomtest_library_catalog_items_upserted_total", "bloomtest_library_catalog_items_archived_total",

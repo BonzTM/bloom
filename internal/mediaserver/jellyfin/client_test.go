@@ -40,6 +40,13 @@ type recordingObserver struct {
 	mu       sync.Mutex
 	requests []metricObservation
 	retries  []metricObservation
+	skipped  []string
+}
+
+func (o *recordingObserver) IncPlaybackSessionSkipped(_, reason string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.skipped = append(o.skipped, reason)
 }
 
 func (o *recordingObserver) ObserveMediaServerRequest(_, operation, outcome string, _ float64) {
@@ -393,8 +400,8 @@ func TestClientStatusClassification(t *testing.T) {
 		{name: "forbidden", status: 403, calls: 1, kind: core.MediaServerUnauthorized},
 		{name: "not found", status: 404, calls: 1, kind: core.MediaServerNotFound},
 		{name: "429", status: 429, calls: 3, kind: core.MediaServerUnavailable},
-		{name: "500 terminal", status: 500, calls: 1, kind: core.MediaServerMalformed},
-		{name: "501 terminal", status: 501, calls: 1, kind: core.MediaServerMalformed},
+		{name: "500 terminal", status: 500, calls: 1, kind: core.MediaServerUnavailable},
+		{name: "501 terminal", status: 501, calls: 1, kind: core.MediaServerUnavailable},
 		{name: "502", status: 502, calls: 3, kind: core.MediaServerUnavailable},
 		{name: "503", status: 503, calls: 3, kind: core.MediaServerUnavailable},
 		{name: "504", status: 504, calls: 3, kind: core.MediaServerUnavailable},

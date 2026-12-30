@@ -191,6 +191,12 @@ func mediaError(operation string, kind core.MediaServerErrorKind, err error) err
 	return &core.MediaServerError{Kind: kind, Operation: operation, Err: err}
 }
 
+// detailedMediaError adds detail to the rendered error. Pass only fixed words
+// or numbers, never upstream response data.
+func detailedMediaError(operation string, kind core.MediaServerErrorKind, detail string, err error) error {
+	return &core.MediaServerError{Kind: kind, Operation: operation, Detail: detail, Err: err}
+}
+
 func classifiedMediaError(
 	operation string,
 	kind core.MediaServerErrorKind,

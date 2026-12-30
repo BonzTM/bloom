@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,33 +40,71 @@ func TestListSessionsMapsPlayingItemsAndDropsIdleSessions(t *testing.T) {
 	}
 }
 
-func TestListSessionsRejectsMalformedRuntimeTicks(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `[{"UserId":"11111111-1111-4111-8111-111111111111","DeviceId":"device","LastActivityDate":"2026-09-23T12:00:00Z","NowPlayingItem":{"Id":"22222222-2222-4222-8222-222222222222","Name":"Movie","Type":"Movie","RunTimeTicks":-1},"PlayState":{}}]`)
-	}))
-	defer server.Close()
-	_, err := newTestClient(t, server, nil).ListSessions(t.Context())
-	assertMediaError(t, err, core.MediaServerMalformed)
+// TestListSessionsSkipsUnusableSessions proves that one bad session does not
+// hide the other users' playback, and that the metric names the reason.
+func TestListSessionsSkipsUnusableSessions(t *testing.T) {
+	t.Parallel()
+	const identity = `"UserId":"11111111-1111-4111-8111-111111111111","DeviceId":"bad","LastActivityDate":"2026-09-23T12:00:00Z"`
+	const item = `"Id":"22222222-2222-4222-8222-222222222222","Name":"Movie","Type":"Movie"`
+	tests := []struct{ name, session, reason string }{
+		{"missing device", `{"UserId":"11111111-1111-4111-8111-111111111111","LastActivityDate":"2026-09-23T12:00:00Z","NowPlayingItem":{` + item + `},"PlayState":{}}`, "missing_identity"},
+		{"negative runtime", `{` + identity + `,"NowPlayingItem":{` + item + `,"RunTimeTicks":-1},"PlayState":{}}`, "invalid_time"},
+		{"negative position", `{` + identity + `,"NowPlayingItem":{` + item + `},"PlayState":{"PositionTicks":-1}}`, "invalid_time"},
+		{"position overflow", `{` + identity + `,"NowPlayingItem":{` + item + `},"PlayState":{"PositionTicks":92233720368547759}}`, "invalid_time"},
+		{"negative bitrate", `{` + identity + `,"NowPlayingItem":{` + item + `},"PlayState":{},"TranscodingInfo":{"Bitrate":-1}}`, "invalid_stream"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, "["+test.session+","+strings.TrimPrefix(validSessionJSON, "["))
+			}))
+			t.Cleanup(server.Close)
+			observer := &recordingObserver{}
+			sessions, err := newTestClient(t, server, func(config *Config) { config.Observer = observer }).ListSessions(t.Context())
+			if err != nil || len(sessions) != 1 || sessions[0].DeviceID != "device-1" {
+				t.Fatalf("ListSessions = %+v, %v; want only the valid session", sessions, err)
+			}
+			if !slices.Equal(observer.skipped, []string{test.reason}) {
+				t.Fatalf("skipped = %v, want [%s]", observer.skipped, test.reason)
+			}
+		})
+	}
 }
 
-func TestListSessionsRejectsMalformedTicks(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `[{"UserId":"11111111-1111-4111-8111-111111111111","DeviceId":"device","LastActivityDate":"2026-09-23T12:00:00Z","NowPlayingItem":{"Id":"22222222-2222-4222-8222-222222222222","Name":"Movie","Type":"Movie"},"PlayState":{"PositionTicks":-1}}]`)
-	}))
-	defer server.Close()
-	client := newTestClient(t, server, nil)
-	_, err := client.ListSessions(context.Background())
-	assertMediaError(t, err, core.MediaServerMalformed)
-}
-
-func TestListSessionsRejectsPositiveTickOverflow(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `[{"UserId":"11111111-1111-4111-8111-111111111111","DeviceId":"device","LastActivityDate":"2026-09-23T12:00:00Z","NowPlayingItem":{"Id":"22222222-2222-4222-8222-222222222222","Name":"Movie","Type":"Movie"},"PlayState":{"PositionTicks":92233720368547759}}]`)
-	}))
-	defer server.Close()
-	client := newTestClient(t, server, nil)
-	_, err := client.ListSessions(context.Background())
-	assertMediaError(t, err, core.MediaServerMalformed)
+// TestListSessionsFailureNamesTheCause covers the failures whose log line used
+// to say only "malformed".
+func TestListSessionsFailureNamesTheCause(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, body, detail string
+		status             int
+		kind               core.MediaServerErrorKind
+	}{
+		{"server error", "private upstream text", "HTTP status 500", 500, core.MediaServerUnavailable},
+		{"unexpected status", "private upstream text", "HTTP status 418", 418, core.MediaServerMalformed},
+		{"not JSON", "<html>private upstream text", "response is not the expected JSON", 200, core.MediaServerMalformed},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(test.status)
+				_, _ = fmt.Fprint(w, test.body)
+			}))
+			t.Cleanup(server.Close)
+			_, err := newTestClient(t, server, nil).ListSessions(t.Context())
+			assertMediaError(t, err, test.kind)
+			if !strings.Contains(err.Error(), test.detail) || strings.Contains(err.Error(), "private") {
+				t.Fatalf("error = %q, want detail %q and no upstream text", err, test.detail)
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("calls = %d, want 1", calls.Load())
+			}
+		})
+	}
 }
 
 func TestListSessionsMapsTranscodeStreamDetails(t *testing.T) {
@@ -142,7 +181,18 @@ func TestListSessionsRoundsFrameratesToHundredths(t *testing.T) {
 	}
 }
 
-func TestListSessionsRejectsMalformedStreamDetails(t *testing.T) {
+// assertSessionSkipped polls a server that returns one unusable session.
+func assertSessionSkipped(t *testing.T, server *httptest.Server, reason string) {
+	t.Helper()
+	observer := &recordingObserver{}
+	client := newTestClient(t, server, func(config *Config) { config.Observer = observer })
+	sessions, err := client.ListSessions(t.Context())
+	if err != nil || len(sessions) != 0 || !slices.Equal(observer.skipped, []string{reason}) {
+		t.Fatalf("ListSessions = %+v, %v, skipped %v; want one %s skip", sessions, err, observer.skipped, reason)
+	}
+}
+
+func TestListSessionsSkipsMalformedStreamDetails(t *testing.T) {
 	base := `[{"Id":"session-1","UserId":"11111111-1111-4111-8111-111111111111","DeviceId":"device","LastActivityDate":"2026-09-23T12:00:00Z","NowPlayingItem":{"Id":"22222222-2222-4222-8222-222222222222","Name":"Movie","Type":"Movie"},"PlayState":{"PlayMethod":"Transcode"},"TranscodingInfo":%s}]`
 	tests := []string{
 		`{"Container":"bad\u000a"}`,
@@ -155,13 +205,12 @@ func TestListSessionsRejectsMalformedStreamDetails(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = fmt.Fprintf(w, base, details)
 		}))
-		_, err := newTestClient(t, server, nil).ListSessions(t.Context())
+		assertSessionSkipped(t, server, skipInvalidStream)
 		server.Close()
-		assertMediaError(t, err, core.MediaServerMalformed)
 	}
 }
 
-func TestListSessionsRejectsMalformedDirectPlayStreamDetails(t *testing.T) {
+func TestListSessionsSkipsMalformedDirectPlayStreamDetails(t *testing.T) {
 	tests := []struct {
 		name   string
 		fields string
@@ -180,9 +229,8 @@ func TestListSessionsRejectsMalformedDirectPlayStreamDetails(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = fmt.Fprint(w, body)
 			}))
-			_, err := newTestClient(t, server, nil).ListSessions(t.Context())
-			server.Close()
-			assertMediaError(t, err, core.MediaServerMalformed)
+			defer server.Close()
+			assertSessionSkipped(t, server, skipInvalidStream)
 		})
 	}
 }
@@ -262,7 +310,7 @@ func FuzzSessionMapper(f *testing.F) {
 		if err := json.Unmarshal(data, &sessions); err != nil {
 			return
 		}
-		if _, err := mapSessions(sessions); err != nil {
+		if _, _, err := mapSessions(sessions); err != nil {
 			return
 		}
 	})

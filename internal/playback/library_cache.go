@@ -9,6 +9,8 @@ import (
 const (
 	libraryCacheCapacity = 4096
 	libraryCacheTTL      = 24 * time.Hour
+	// A miss usually means the catalog has not synchronized a new item yet.
+	libraryCacheMissingTTL = time.Hour
 )
 
 type libraryCacheEntry struct {
@@ -49,9 +51,13 @@ func (c *libraryCache) put(itemID string, library core.Library, found bool) {
 	if _, exists := c.entries[itemID]; !exists && len(c.entries) >= c.capacity {
 		c.evictOldest()
 	}
+	ttl := c.ttl
+	if !found {
+		ttl = min(ttl, libraryCacheMissingTTL)
+	}
 	c.next++
 	c.entries[itemID] = libraryCacheEntry{
-		library: library, found: found, expiresAt: c.clock.Now().Add(c.ttl), sequence: c.next,
+		library: library, found: found, expiresAt: c.clock.Now().Add(ttl), sequence: c.next,
 	}
 }
 
