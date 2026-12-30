@@ -25,7 +25,8 @@ func (s *Server) handleSetPersonExpiry(w http.ResponseWriter, r *http.Request) {
 		s.auditPerson(r, "media_user.expiry.set", ref, telemetry.AuditFailure, "invalid_input")
 		return
 	}
-	err := s.people.SetExpiry(r.Context(), ref, *request.ExpiresAt, request.Action)
+	account, _ := accountFrom(r.Context())
+	err := s.people.SetExpiry(r.Context(), account.ID, ref, *request.ExpiresAt, request.Action)
 	s.auditPersonOutcome(r, "media_user.expiry.set", ref, err)
 	s.writePersonResult(w, r, err)
 }

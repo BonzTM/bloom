@@ -25,22 +25,24 @@ func NewAccountAdminReader(pool *sql.DB, driver config.Driver) (core.AccountAdmi
 	}
 }
 
-func newAdminAccount(
-	id, username, usernameKey string,
-	createdAt time.Time,
-	hasLocal, hasOIDC bool,
-) (core.AdminAccount, error) {
+type adminAccountRow struct {
+	id, username, usernameKey         string
+	createdAt                         time.Time
+	disabled                          bool
+	hasLocal, hasOIDC, hasMediaServer bool
+}
+
+func newAdminAccount(row adminAccountRow) (core.AdminAccount, error) {
+	id, username, usernameKey, createdAt := row.id, row.username, row.usernameKey, row.createdAt
 	key, keyErr := core.UsernameKey(username)
 	if !core.ValidID(id) || keyErr != nil || key != usernameKey || createdAt.IsZero() {
 		return core.AdminAccount{}, fmt.Errorf("account %q has invalid administrative fields", id)
 	}
-	method, err := core.SignInMethod(hasLocal, hasOIDC)
-	if err != nil {
-		return core.AdminAccount{}, fmt.Errorf("account %q has no sign-in method: %w", id, err)
-	}
 	return core.AdminAccount{
 		ID: id, Username: username, UsernameKey: usernameKey, CreatedAt: createdAt,
-		SignInMethod: method, Roles: []core.AccountRoleAssignment{}, MediaUsers: []core.AccountMediaUser{},
+		SignInMethod:  core.SignInSummary(row.hasLocal, row.hasOIDC, row.hasMediaServer),
+		SignInMethods: core.SignInMethods(row.hasLocal, row.hasOIDC, row.hasMediaServer),
+		Disabled:      row.disabled, Roles: []core.AccountRoleAssignment{}, MediaUsers: []core.AccountMediaUser{},
 	}, nil
 }
 
@@ -90,7 +92,7 @@ func checkAccountEnrichmentLookahead(rowCount, rowLimit int, kind string) error 
 	return fmt.Errorf("administrative account %s enrichment exceeds its enforced bound", kind)
 }
 
-func appendAdminRole(accounts []core.AdminAccount, indexes map[string]int, accountID, name, source string) error {
+func appendAdminRole(accounts []core.AdminAccount, indexes map[string]int, accountID, roleID, name, source string) error {
 	index, ok := indexes[accountID]
 	roleSource := core.AccountRoleSource(source)
 	if !ok || !core.ValidRoleName(name) || !roleSource.Valid() {
@@ -99,7 +101,7 @@ func appendAdminRole(accounts []core.AdminAccount, indexes map[string]int, accou
 	if len(accounts[index].Roles) >= core.MaxAccountRoleAssignments {
 		return errors.New("administrative account role enrichment exceeds its enforced per-account bound")
 	}
-	accounts[index].Roles = append(accounts[index].Roles, core.AccountRoleAssignment{Name: name, Source: roleSource})
+	accounts[index].Roles = append(accounts[index].Roles, core.AccountRoleAssignment{ID: roleID, Name: name, Source: roleSource})
 	return nil
 }
 

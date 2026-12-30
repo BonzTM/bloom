@@ -37,14 +37,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r, s.trustedProxyCIDRs)
+	attempt := s.localLoginAttempt(request.Username, ip)
 	if !s.acquirePasswordVerification() {
-		s.writeAuthenticationBusy(w, r, request.Username, ip)
+		s.writeAuthenticationBusy(w, r, attempt)
 		return
 	}
 	allowed, retry := s.loginLimiter.allow("ip:"+ip, "username:"+request.Username)
 	if !allowed {
 		s.releasePasswordVerification()
-		s.writeRateLimited(w, r, request.Username, ip, retry)
+		s.writeRateLimited(w, r, attempt, retry)
 		return
 	}
 	var cancel context.CancelFunc
@@ -52,32 +53,53 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	account, err := s.verifyCredentials(r.Context(), request.Username, request.Password)
 	if err != nil {
-		s.writeLoginFailure(w, r, request.Username, ip, err)
+		s.writeLoginFailure(w, r, attempt, err)
 		return
 	}
-	s.completeLogin(w, r, account, request.Username, ip)
+	s.completeLogin(w, r, account, attempt)
+}
+
+// loginAttempt identifies one sign-in attempt in metrics and audit events. The
+// subject is a keyed digest: the submitted username is never recorded.
+type loginAttempt struct {
+	provider  telemetry.AuditProvider
+	subjectID string
+	ip        string
+	// actor and action are empty for a sign-in and name the account and the
+	// change when a signed-in person confirms a password.
+	actor, action string
+	// media is the media identity that signed in, if any.
+	media core.MediaSession
+}
+
+func (s *Server) localLoginAttempt(username, ip string) loginAttempt {
+	return loginAttempt{provider: telemetry.AuditProviderLocal, subjectID: s.usernameSubjectID(username), ip: ip}
+}
+
+func (s *Server) countLogin(attempt loginAttempt, outcome string) {
+	s.metrics.IncLoginAttempt(string(attempt.provider), outcome)
 }
 
 func (s *Server) completeLogin(
 	w http.ResponseWriter,
 	r *http.Request,
 	account core.Account,
-	username, ip string,
+	attempt loginAttempt,
 ) {
 	if err := s.revokeInboundSession(r.Context()); err != nil {
-		s.writeLoginInternalError(w, r, username, ip, err)
+		s.writeLoginInternalError(w, r, attempt, err)
 		return
 	}
 	snapshot, err := s.loadAuthorizationSnapshot(r.Context(), account.ID)
 	if err != nil {
-		s.writeLoginInternalError(w, r, username, ip, err)
+		s.writeLoginInternalError(w, r, attempt, err)
 		return
 	}
-	if err := s.createAuthenticatedSession(r.Context(), account.ID); err != nil {
-		s.writeLoginInternalError(w, r, username, ip, err)
+	if err := s.createAuthenticatedSession(r, account, attempt.media); err != nil {
+		s.writeLoginInternalError(w, r, attempt, err)
 		return
 	}
-	s.setLoginCommitTelemetry(sessionState(r.Context()), r, account.ID, ip)
+	s.setLoginCommitTelemetry(sessionState(r.Context()), r, account.ID, attempt)
 	writeJSON(w, r, s.logger, http.StatusOK, currentAccountDTO(account, snapshot))
 }
 
@@ -96,23 +118,26 @@ func (s *Server) revokeInboundSession(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) createAuthenticatedSession(ctx context.Context, accountID string) error {
-	if err := s.sessions.RenewToken(ctx); err != nil {
+func (s *Server) createAuthenticatedSession(
+	r *http.Request, account core.Account, media core.MediaSession,
+) error {
+	if err := s.putAccountSession(r, account, media); err != nil {
 		return err
 	}
-	s.sessions.Put(ctx, sessionAccountIDKey, accountID)
-	sessionState(ctx).replacementReady = true
+	sessionState(r.Context()).replacementReady = true
 	return nil
 }
 
-func (s *Server) setLoginCommitTelemetry(state *sessionRequestState, r *http.Request, accountID, ip string) {
+func (s *Server) setLoginCommitTelemetry(
+	state *sessionRequestState, r *http.Request, accountID string, attempt loginAttempt,
+) {
 	state.afterCommit = func() {
-		s.metrics.IncLoginAttempt("local", "success")
-		s.emitLocalLoginAudit(r, accountID, "", accountResource(accountID), telemetry.AuditSuccess, "authenticated", ip)
+		s.countLogin(attempt, "success")
+		s.emitLoginAudit(r, accountID, "", accountResource(accountID), telemetry.AuditSuccess, "authenticated", attempt)
 	}
 	state.onCommitFailed = func(error) {
-		s.metrics.IncLoginAttempt("local", "internal_error")
-		s.emitLocalLoginAudit(r, accountID, "", accountResource(accountID), telemetry.AuditFailure, "internal_error", ip)
+		s.countLogin(attempt, "internal_error")
+		s.emitLoginAudit(r, accountID, "", accountResource(accountID), telemetry.AuditFailure, "internal_error", attempt)
 	}
 }
 
@@ -196,36 +221,36 @@ func (s *Server) writeValidation(w http.ResponseWriter, r *http.Request, fields 
 	})
 }
 
-func (s *Server) writeLoginFailure(w http.ResponseWriter, r *http.Request, username, ip string, err error) {
+func (s *Server) writeLoginFailure(w http.ResponseWriter, r *http.Request, attempt loginAttempt, err error) {
 	var failure *core.CredentialFailure
 	if !errors.As(err, &failure) {
-		s.writeLoginInternalError(w, r, username, ip, err)
+		s.writeLoginInternalError(w, r, attempt, err)
 		return
 	}
 	reason := string(failure.Reason)
-	s.metrics.IncLoginAttempt("local", reason)
-	s.emitFailedLoginAudit(r, username, reason, ip)
+	s.countLogin(attempt, reason)
+	s.emitFailedLoginAudit(r, reason, attempt)
 	writeError(w, r, s.logger, core.ErrInvalidCredentials)
 }
 
-func (s *Server) writeLoginInternalError(w http.ResponseWriter, r *http.Request, username, ip string, err error) {
-	s.metrics.IncLoginAttempt("local", "internal_error")
-	s.emitFailedLoginAudit(r, username, "internal_error", ip)
+func (s *Server) writeLoginInternalError(w http.ResponseWriter, r *http.Request, attempt loginAttempt, err error) {
+	s.countLogin(attempt, "internal_error")
+	s.emitFailedLoginAudit(r, "internal_error", attempt)
 	writeError(w, r, s.logger, err)
 }
 
-func (s *Server) writeRateLimited(w http.ResponseWriter, r *http.Request, username, ip string, retry time.Duration) {
+func (s *Server) writeRateLimited(w http.ResponseWriter, r *http.Request, attempt loginAttempt, retry time.Duration) {
 	seconds := max(1, int((retry+time.Second-1)/time.Second))
 	w.Header().Set("Retry-After", strconv.Itoa(seconds))
-	s.metrics.IncLoginAttempt("local", "rate_limited")
-	s.emitFailedLoginAudit(r, username, "rate_limited", ip)
+	s.countLogin(attempt, "rate_limited")
+	s.emitFailedLoginAudit(r, "rate_limited", attempt)
 	writeError(w, r, s.logger, errRateLimited)
 }
 
-func (s *Server) writeAuthenticationBusy(w http.ResponseWriter, r *http.Request, username, ip string) {
+func (s *Server) writeAuthenticationBusy(w http.ResponseWriter, r *http.Request, attempt loginAttempt) {
 	w.Header().Set("Retry-After", "1")
-	s.metrics.IncLoginAttempt("local", "overloaded")
-	s.emitFailedLoginAudit(r, username, "overloaded", ip)
+	s.countLogin(attempt, "overloaded")
+	s.emitFailedLoginAudit(r, "overloaded", attempt)
 	writeError(w, r, s.logger, errAuthenticationBusy)
 }
 
@@ -246,39 +271,48 @@ func (s *Server) emitAuthAudit(
 	s.logger.ErrorContext(r.Context(), "write audit event", "error", err, "action", action)
 }
 
-func (s *Server) emitFailedLoginAudit(r *http.Request, username, reason, ip string) {
-	s.emitLocalLoginAudit(
-		r, "anonymous", s.usernameSubjectID(username), routeResource(r), telemetry.AuditFailure, reason, ip,
-	)
+func (s *Server) emitFailedLoginAudit(r *http.Request, reason string, attempt loginAttempt) {
+	actor := attempt.actor
+	if actor == "" {
+		actor = "anonymous"
+	}
+	s.emitLoginAudit(r, actor, attempt.subjectID, routeResource(r), telemetry.AuditFailure, reason, attempt)
 }
 
-func (s *Server) emitLocalLoginAudit(
+func (s *Server) emitLoginAudit(
 	r *http.Request,
 	actor, subjectID, resource string,
 	result telemetry.AuditResult,
-	reason, ip string,
+	reason string,
+	attempt loginAttempt,
 ) {
+	action := attempt.action
+	if action == "" {
+		action = "auth.login"
+	}
 	err := s.audit.Emit(r.Context(), telemetry.AuditEvent{
-		Actor: actor, SubjectID: subjectID, Action: "auth.login", Resource: resource, Result: result,
-		Reason: reason, Source: ip, Provider: telemetry.AuditProviderLocal, RequestID: requestIDFrom(r.Context()),
+		Actor: actor, SubjectID: subjectID, Action: action, Resource: resource, Result: result,
+		Reason: reason, Source: attempt.ip, Provider: attempt.provider, RequestID: requestIDFrom(r.Context()),
 	})
 	if err == nil {
 		return
 	}
 	s.auditFailureMetrics.IncAuditWriteFailure()
-	s.logger.ErrorContext(r.Context(), "write audit event", "error", err, "action", "auth.login")
+	s.logger.ErrorContext(r.Context(), "write audit event", "error", err, "action", action)
 }
 
 const (
 	auditResourceRouteUnmatched   = "route:unmatched"
 	auditResourceAuthLogin        = "route:auth.login"
 	auditResourceAuthLogout       = "route:auth.logout"
+	auditResourceAuthMediaLogin   = "route:auth.media_server.login"
 	auditResourceAuthMe           = "route:auth.me"
 	auditResourceAuthPermissions  = "route:auth.permissions"
 	auditResourceAuthProviders    = "route:auth.providers"
 	auditResourceAuthOIDCStart    = "route:auth.oidc.start"
 	auditResourceAuthOIDCCallback = "route:auth.oidc.callback"
 	auditResourceRoles            = "route:roles"
+	auditResourceOwnAccount       = "route:me"
 	auditResourceAccounts         = "route:accounts"
 	auditResourceMediaServers     = "route:media_servers"
 	auditResourceDownloadManagers = "route:download_managers"
@@ -306,6 +340,8 @@ func routeResource(r *http.Request) string {
 	switch r.Pattern {
 	case "/api/v1/auth/login":
 		return auditResourceAuthLogin
+	case "/api/v1/auth/media-servers/{id}/login":
+		return auditResourceAuthMediaLogin
 	case "/api/v1/auth/logout":
 		return auditResourceAuthLogout
 	case "/api/v1/auth/me":
@@ -318,13 +354,16 @@ func routeResource(r *http.Request) string {
 		return auditResourceAuthOIDCStart
 	case "/api/v1/auth/oidc/callback":
 		return auditResourceAuthOIDCCallback
-	case "/api/v1/roles":
+	case "/api/v1/roles", "/api/v1/roles/{id}":
 		return auditResourceRoles
-	case "/api/v1/accounts", "/api/v1/accounts/{id}":
+	case "/api/v1/accounts", "/api/v1/accounts/{id}", "/api/v1/accounts/{id}/roles/{role_id}":
 		return auditResourceAccounts
+	case "/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}",
+		"/api/v1/me/media-users/{media_server_id}":
+		return auditResourceOwnAccount
 	case "/api/v1/media-servers", "/api/v1/media-servers/{id}",
 		"/api/v1/media-servers/{id}/probe", "/api/v1/media-servers/{id}/libraries",
-		"/api/v1/media-servers/{id}/users",
+		"/api/v1/media-servers/{id}/users", "/api/v1/media-servers/{id}/sign-in",
 		"/api/v1/media-servers/{id}/items/{item_id}/image":
 		return auditResourceMediaServers
 	case "/api/v1/download-managers", "/api/v1/download-managers/{id}", "/api/v1/download-managers/{id}/options":
@@ -403,6 +442,10 @@ func (s *Server) usernameSubjectID(username string) string {
 	if err != nil {
 		key = "invalid"
 	}
+	return s.subjectDigest(key)
+}
+
+func (s *Server) subjectDigest(key string) string {
 	mac := hmac.New(sha256.New, s.usernameAuditKey[:])
 	if _, err := mac.Write([]byte(key)); err != nil {
 		panic("sha256 HMAC rejected a write")

@@ -11,6 +11,7 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import type { NotificationChannel } from "../features/notifications/api/notification-schemas.js";
 import { ChannelForm } from "../features/notifications/components/channel-form.js";
 import { ChannelsTable } from "../features/notifications/components/channels-table.js";
@@ -35,12 +36,22 @@ export default function NotificationChannelsRoute(): ReactNode {
   if (accountId === undefined) {
     return null;
   }
-  return <ChannelsPage key={accountId} accountId={accountId} />;
+  return (
+    <ChannelsPage
+      key={accountId}
+      accountId={accountId}
+      canSubscribePlayback={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.statsReadAll,
+      )}
+    />
+  );
 }
 
 function ChannelsPage({
   accountId,
-}: Readonly<{ accountId: string }>): ReactNode {
+  canSubscribePlayback,
+}: Readonly<{ accountId: string; canSubscribePlayback: boolean }>): ReactNode {
   const channels = useChannels(accountId);
   const save = useSaveChannel(accountId);
   const remove = useRemoveChannel(accountId);
@@ -87,6 +98,7 @@ function ChannelsPage({
         >
           <ChannelForm
             channel={subject}
+            canSubscribePlayback={canSubscribePlayback}
             pending={save.isPending}
             serverError={save.error}
             onSubmit={(input) => {

@@ -1,11 +1,24 @@
 import { useId, type ReactNode } from "react";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import { useSearchParams } from "react-router-dom";
 import {
   accountSearchSchema,
   MAX_ACCOUNT_SEARCH_BYTES,
 } from "../features/accounts/api/accounts-schemas.js";
 import { AccountsTable } from "../features/accounts/components/accounts-table.js";
-import { useAccounts } from "../features/accounts/hooks/accounts-queries.js";
+import { CreateAccountForm } from "../features/accounts/components/create-account-form.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
+import type { AdminAccount } from "../features/accounts/api/accounts-schemas.js";
+import {
+  useAccountChange,
+  useAccounts,
+} from "../features/accounts/hooks/accounts-queries.js";
 import {
   useSession,
   useSessionRecheck,
@@ -23,7 +36,16 @@ export default function AccountsRoute(): ReactNode {
   if (viewerId === undefined) {
     return null;
   }
-  return <AccountsPage key={viewerId} viewerId={viewerId} />;
+  return (
+    <AccountsPage
+      key={viewerId}
+      viewerId={viewerId}
+      canGrant={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.adminRoles,
+      )}
+    />
+  );
 }
 
 function readSearch(value: string | null): string {
@@ -34,7 +56,12 @@ function readSearch(value: string | null): string {
   return parsed.success ? parsed.data : "";
 }
 
-function AccountsPage({ viewerId }: Readonly<{ viewerId: string }>): ReactNode {
+function AccountsPage({
+  viewerId,
+  canGrant,
+}: Readonly<{ viewerId: string; canGrant: boolean }>): ReactNode {
+  const create = useAccountChange<AdminAccount>();
+  const flow = useCreateFlow(create);
   const [params, setParams] = useSearchParams();
   const search = readSearch(params.get("q"));
   const accounts = useAccounts(viewerId, search);
@@ -45,12 +72,25 @@ function AccountsPage({ viewerId }: Readonly<{ viewerId: string }>): ReactNode {
   }
   return (
     <>
-      <h1>Accounts</h1>
-      <p className="page-intro">
-        Who has a Bloom account, which roles they hold, how they sign in, and
-        which media-server users they are linked to. Passwords and identity
-        provider details are never shown.
-      </p>
+      <PageHead
+        title="Accounts"
+        intro="Everyone who can sign in to Bloom, with their roles and media users."
+        action={<CreateButton flow={flow}>Create account</CreateButton>}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel key={flow.draft.key} heading="Create an account">
+          <CreateAccountForm
+            viewerId={viewerId}
+            canGrant={canGrant}
+            create={create}
+            onCreated={(username) => {
+              flow.finish(`${username} can sign in now.`);
+            }}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
       <SearchForm
         search={search}
         onSearch={(next) => {

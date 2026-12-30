@@ -20,6 +20,7 @@ type RegisterMediaServerFormProps = Readonly<{
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: RegisterMediaServerInput) => void;
+  onCancel: () => void;
 }>;
 
 // Uncontrolled on purpose: the browser keeps the typed values, so a rejected
@@ -29,6 +30,7 @@ export function RegisterMediaServerForm({
   pending,
   serverError,
   onSubmit,
+  onCancel,
 }: RegisterMediaServerFormProps): ReactNode {
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -101,9 +103,14 @@ export function RegisterMediaServerForm({
         error={errors.allow_insecure}
         inputRef={fieldRefs.allow_insecure}
       />
-      <button type="submit" className="btn-primary" disabled={pending}>
-        {pending ? "Checking the server…" : "Register server"}
-      </button>
+      <div className="form-actions">
+        <button type="submit" className="btn-primary" disabled={pending}>
+          {pending ? "Checking the server…" : "Register server"}
+        </button>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
       <p role="status">
         {pending ? "Contacting the server to confirm the API key." : ""}
       </p>

@@ -11,6 +11,7 @@ import type {
   RegisterMediaServerInput,
   ReplaceExclusionsInput,
 } from "../api/media-servers-schemas.js";
+import type { MediaServerSignInInput } from "../api/sign-in-schemas.js";
 import { useMediaServersApi } from "../media-servers-context.js";
 
 // Keys carry the account id: what one principal may see must never be served
@@ -19,6 +20,8 @@ import { useMediaServersApi } from "../media-servers-context.js";
 export const mediaServersKeys = {
   all: ["media-servers"] as const,
   list: (accountId: string) => ["media-servers", "list", accountId] as const,
+  signIn: (accountId: string, serverId: string) =>
+    ["media-servers", "sign-in", accountId, serverId] as const,
   exclusions: (accountId: string, serverId: string) =>
     ["media-servers", "exclusions", accountId, serverId] as const,
 };
@@ -89,6 +92,7 @@ export function useRegisterMediaServer(accountId: string) {
   );
   return {
     register,
+    reset: mutation.reset,
     isPending: mutation.isPending,
     error: mutation.error,
     submittedAt: mutation.submittedAt,
@@ -169,6 +173,33 @@ export function useReplaceExclusions(accountId: string, serverId: string) {
         queryClient.invalidateQueries({ queryKey: ["stats"] }),
         queryClient.invalidateQueries({ queryKey: ["catalog"] }),
       ]);
+    },
+  });
+}
+
+export function useMediaServerSignIn(accountId: string, serverId: string) {
+  const api = useMediaServersApi();
+  return useQuery({
+    queryKey: mediaServersKeys.signIn(accountId, serverId),
+    queryFn: ({ signal }) => api.signIn(serverId, signal),
+    meta: { sessionScoped: true },
+  });
+}
+
+// The login page lists the servers that offer sign-in, so its cached list is
+// dropped with every change.
+export function useSetMediaServerSignIn(accountId: string, serverId: string) {
+  const api = useMediaServersApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: MediaServerSignInInput) =>
+      api.setSignIn(serverId, input),
+    onSuccess: async (stored) => {
+      queryClient.setQueryData(
+        mediaServersKeys.signIn(accountId, serverId),
+        stored,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["auth", "providers"] });
     },
   });
 }

@@ -25,6 +25,7 @@ func TestPostgresOIDCSignInsSerializeIdentityReconciliation(t *testing.T) {
 		UsernameClaim: "concurrent-user", MappedRoles: []string{"owner"}, DefaultRole: "member",
 		AutoProvision: true, Now: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
 	}
+	keepAnotherRoleAdministrator(t, newPostgresAuthorization(pool))
 	created, err := store.SignInOIDC(t.Context(), base)
 	if err != nil {
 		t.Fatalf("provision identity: %v", err)

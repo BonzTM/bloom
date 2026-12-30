@@ -62,17 +62,17 @@ func (f *fakePeople) List(context.Context, string) (mediauser.People, error) {
 	return mediauser.People{Items: []mediauser.Person{f.person}, Skipped: 1}, f.err
 }
 
-func (f *fakePeople) Update(_ context.Context, ref mediauser.Ref, change core.MediaUserPolicyChange) error {
+func (f *fakePeople) Update(_ context.Context, _ string, ref mediauser.Ref, change core.MediaUserPolicyChange) error {
 	f.refs, f.changes = append(f.refs, ref), append(f.changes, change)
 	return f.err
 }
 
-func (f *fakePeople) Delete(_ context.Context, ref mediauser.Ref) error {
+func (f *fakePeople) Delete(_ context.Context, _ string, ref mediauser.Ref) error {
 	f.refs = append(f.refs, ref)
 	return f.err
 }
 
-func (f *fakePeople) SetExpiry(_ context.Context, ref mediauser.Ref, at time.Time, action core.MediaUserExpiryAction) error {
+func (f *fakePeople) SetExpiry(_ context.Context, _ string, ref mediauser.Ref, at time.Time, action core.MediaUserExpiryAction) error {
 	f.refs, f.expires, f.actions = append(f.refs, ref), append(f.expires, at), append(f.actions, action)
 	return f.err
 }
@@ -82,8 +82,8 @@ func (f *fakePeople) ClearExpiry(_ context.Context, ref mediauser.Ref) error {
 	return f.err
 }
 
-func (f *fakePeople) CreatePasswordReset(_ context.Context, ref mediauser.Ref, createdBy string) (mediauser.CreatedReset, error) {
-	f.refs, f.createdBy = append(f.refs, ref), createdBy
+func (f *fakePeople) CreatePasswordReset(_ context.Context, ref mediauser.Ref, operator core.SessionProof) (mediauser.CreatedReset, error) {
+	f.refs, f.createdBy = append(f.refs, ref), operator.AccountID
 	return mediauser.CreatedReset{Code: testInviteCode, ExpiresAt: *f.person.User.LastSeenAt}, f.err
 }
 

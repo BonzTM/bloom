@@ -134,14 +134,20 @@ func (s *sessionStore) Delete(token string) error {
 func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
 	defer cancel()
-	query := "SELECT data FROM sessions WHERE token = $1 AND expiry > $2"
+	query := "SELECT data, account_id FROM sessions WHERE token = $1 AND expiry > $2"
 	var data []byte
-	err := s.pool.QueryRowContext(ctx, query, token, s.expiryValue(s.clock.Now())).Scan(&data)
+	var accountID sql.NullString
+	err := s.pool.QueryRowContext(ctx, query, token, s.expiryValue(s.clock.Now())).Scan(&data, &accountID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("find session: %w", errors.Join(core.ErrSessionStore, err))
+	}
+	if !accountID.Valid {
+		if err = s.adoptSession(ctx, token, data); err != nil {
+			return nil, false, err
+		}
 	}
 	core.MarkSessionLoaded(ctx, token)
 	return data, true, nil
@@ -150,11 +156,13 @@ func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool,
 func (s *sessionStore) CommitCtx(ctx context.Context, token string, data []byte, expiry time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
 	defer cancel()
+	owner := decodeSessionOwner(data)
 	query := sessionUpsertQuery
 	if core.SessionTokenWasLoaded(ctx, token) {
 		query = sessionUpdateQuery
 	}
-	if _, err := s.pool.ExecContext(ctx, query, token, data, s.expiryValue(expiry)); err != nil {
+	if _, err := s.pool.ExecContext(ctx, query, token, data, s.expiryValue(expiry),
+		owner.accountID, owner.mediaServerID, owner.mediaUserID); err != nil {
 		return fmt.Errorf("commit session: %w", errors.Join(core.ErrSessionStore, err))
 	}
 	s.maybeCleanup(ctx)
@@ -162,10 +170,50 @@ func (s *sessionStore) CommitCtx(ctx context.Context, token string, data []byte,
 }
 
 const (
-	sessionUpsertQuery = "INSERT INTO sessions (token, data, expiry) VALUES ($1, $2, $3) " +
-		"ON CONFLICT (token) DO UPDATE SET data = EXCLUDED.data, expiry = EXCLUDED.expiry"
-	sessionUpdateQuery = "UPDATE sessions SET data = $2, expiry = $3 WHERE token = $1"
+	sessionUpsertQuery = "INSERT INTO sessions (token, data, expiry, account_id, media_server_id, media_user_id) VALUES ($1, $2, $3, $4, $5, $6) " +
+		"ON CONFLICT (token) DO UPDATE SET data = EXCLUDED.data, expiry = EXCLUDED.expiry, account_id = EXCLUDED.account_id, " +
+		"media_server_id = EXCLUDED.media_server_id, media_user_id = EXCLUDED.media_user_id"
+	sessionUpdateQuery = "UPDATE sessions SET data = $2, expiry = $3, account_id = $4, " +
+		"media_server_id = $5, media_user_id = $6 WHERE token = $1"
 )
+
+// sessionOwner holds the session values that are copied to columns, so that
+// sessions can be found by account and by media identity.
+type sessionOwner struct {
+	accountID, mediaServerID, mediaUserID sql.NullString
+}
+
+// decodeSessionOwner reads the owner from encoded session data. Every value is
+// NULL for a session without an account, such as one that carries an OIDC flow.
+func decodeSessionOwner(data []byte) sessionOwner {
+	_, values, err := (scs.GobCodec{}).Decode(data)
+	if err != nil {
+		return sessionOwner{}
+	}
+	column := func(key string) sql.NullString {
+		value, ok := values[key].(string)
+		return sql.NullString{String: value, Valid: ok && value != ""}
+	}
+	return sessionOwner{
+		accountID:     column(core.SessionAccountIDKey),
+		mediaServerID: column(core.SessionMediaServerKey), mediaUserID: column(core.SessionMediaUserKey),
+	}
+}
+
+// adoptSession fills the account of a session that was stored before the column
+// existed. Until then the session is neither listed nor deleted by account.
+func (s *sessionStore) adoptSession(ctx context.Context, token string, data []byte) error {
+	owner := decodeSessionOwner(data)
+	if !owner.accountID.Valid {
+		return nil
+	}
+	_, err := s.pool.ExecContext(ctx,
+		"UPDATE sessions SET account_id = $2 WHERE token = $1 AND account_id IS NULL", token, owner.accountID)
+	if err != nil {
+		return fmt.Errorf("record session account: %w", errors.Join(core.ErrSessionStore, err))
+	}
+	return nil
+}
 
 func (s *sessionStore) DeleteCtx(ctx context.Context, token string) error {
 	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)

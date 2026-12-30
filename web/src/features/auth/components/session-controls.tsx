@@ -144,9 +144,14 @@ type AccountLink = Readonly<{
   permission: KnownPermission;
 }>;
 
-// The pages that belong to the signed-in person, each behind the
-// permission its page requires.
+// The pages that belong to the signed-in person, each behind the permission
+// its page requires.
 const ACCOUNT_LINKS: readonly AccountLink[] = [
+  {
+    to: "/account",
+    label: "My account",
+    permission: permissions.accountManageOwn,
+  },
   {
     to: "/statistics",
     label: "My statistics",
@@ -171,9 +176,6 @@ function AccountLinks({
   const links = ACCOUNT_LINKS.filter((link) =>
     hasPermission(granted, link.permission),
   );
-  if (links.length === 0) {
-    return null;
-  }
   return (
     <ul>
       {links.map((link) => (

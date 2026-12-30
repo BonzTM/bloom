@@ -1,10 +1,16 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
-import type { RegisteredMediaServer } from "../features/media-servers/api/media-servers-schemas.js";
 import { MediaServersTable } from "../features/media-servers/components/media-servers-table.js";
 import { RegisterMediaServerForm } from "../features/media-servers/components/register-media-server-form.js";
 import {
@@ -35,6 +41,7 @@ function MediaServersPage({
   const servers = useMediaServers(accountId);
   const register = useRegisterMediaServer(accountId);
   const remove = useRemoveMediaServer(accountId);
+  const flow = useCreateFlow(register);
   const denial =
     accessDenial(servers.error) ??
     accessDenial(register.error) ??
@@ -50,23 +57,42 @@ function MediaServersPage({
   if (denial === "forbidden") {
     return <AccessDeniedRoute />;
   }
+  const isEmpty = servers.data?.pages[0]?.items.length === 0;
+  const button = <CreateButton flow={flow}>Add media server</CreateButton>;
   return (
     <>
-      <h1>Media servers</h1>
-      <p className="page-intro">
-        Bloom manages users, statistics, and requests for the servers registered
-        here. Registration checks the address and API key against the server
-        before anything is saved.
-      </p>
-      <RegisterSection register={register} />
-      <section aria-labelledby="registered-servers-heading" className="card">
-        <h2 id="registered-servers-heading">Registered servers</h2>
+      <PageHead
+        title="Media servers"
+        intro="The servers whose users, statistics, and requests Bloom manages."
+        action={isEmpty ? undefined : button}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel key={flow.draft.key} heading="Register a server">
+          <RegisterMediaServerForm
+            pending={register.isPending}
+            serverError={register.error}
+            onSubmit={(input) => {
+              register.register(input, {
+                onSuccess: ({ server, info }) => {
+                  flow.finish(
+                    `Registered ${server.name}: ${info.name} version ${info.version}.`,
+                  );
+                },
+              });
+            }}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
+      <section aria-label="Registered servers" className="card">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed onRetry={servers.refetch} />
         ) : (
           <MediaServersTable
-            query={servers}
             accountId={accountId}
+            query={servers}
+            emptyAction={button}
             removing={remove.isPending ? remove.variables : undefined}
             removeError={remove.error}
             onRemove={(id) => {
@@ -76,43 +102,6 @@ function MediaServersPage({
         )}
       </section>
     </>
-  );
-}
-
-function RegisterSection({
-  register,
-}: Readonly<{
-  register: ReturnType<typeof useRegisterMediaServer>;
-}>): ReactNode {
-  const [registered, setRegistered] = useState<RegisteredMediaServer | null>(
-    null,
-  );
-  // Remounting the form after a success clears the API key from the screen.
-  const [formKey, setFormKey] = useState(0);
-  return (
-    <section aria-labelledby="register-server-heading" className="card panel">
-      <h2 id="register-server-heading">Register a server</h2>
-      <RegisterMediaServerForm
-        key={formKey}
-        pending={register.isPending}
-        serverError={register.error}
-        onSubmit={(input) => {
-          setRegistered(null);
-          register.register(input, {
-            onSuccess: (result) => {
-              setRegistered(result);
-              setFormKey((current) => current + 1);
-            },
-          });
-        }}
-      />
-      {registered === null ? null : (
-        <AsyncStatus>
-          Registered {registered.server.name}: {registered.info.name} version{" "}
-          {registered.info.version}.
-        </AsyncStatus>
-      )}
-    </section>
   );
 }
 

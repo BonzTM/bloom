@@ -260,3 +260,31 @@ it("removes a channel after confirmation", async () => {
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+it("keeps playback events from someone who may not see everyone's statistics", async () => {
+  const user = userEvent.setup();
+  setMockPermissions(["admin.settings"]);
+  await openChannels();
+  await fillWebhook(user, "alerts", "https://hooks.example/alerts");
+  const playback = screen.getByRole("checkbox", { name: "Playback started" });
+  expect(playback).toBeDisabled();
+  expect(playback).toHaveAccessibleDescription(
+    /needs the permission to see everyone's statistics/,
+  );
+  await user.click(screen.getByRole("button", { name: "Register channel" }));
+  expect(await screen.findByText("Saved alerts.")).toBeVisible();
+});
+
+it("explains a playback subscription that the server refuses", async () => {
+  const user = userEvent.setup();
+  await openChannels();
+  await fillWebhook(user, "alerts", "https://hooks.example/alerts");
+  await user.click(screen.getByRole("checkbox", { name: "Playback started" }));
+  // The permission went away after the page loaded.
+  setMockPermissions(["admin.settings"]);
+  await user.click(screen.getByRole("button", { name: "Register channel" }));
+  expect(
+    await screen.findByText(/^Playback events need the permission/),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Name")).toHaveValue("alerts");
+});

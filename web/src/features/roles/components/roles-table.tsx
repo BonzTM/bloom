@@ -3,6 +3,7 @@ import { AsyncStatus } from "../../../components/async-status.js";
 import type { Role } from "../api/roles-schemas.js";
 import type { useRoles } from "../hooks/roles-queries.js";
 import { RoleQuotaControls } from "./role-quota-controls.js";
+import type { RoleTask } from "./role-tasks.js";
 
 type RolesQuery = ReturnType<typeof useRoles>;
 
@@ -12,7 +13,12 @@ type RolesQuery = ReturnType<typeof useRoles>;
 export function RolesTable({
   query,
   accountId,
-}: Readonly<{ query: RolesQuery; accountId: string }>): ReactNode {
+  onTask,
+}: Readonly<{
+  query: RolesQuery;
+  accountId: string;
+  onTask: (task: RoleTask) => void;
+}>): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading roles…</AsyncStatus>;
   }
@@ -29,7 +35,7 @@ export function RolesTable({
       {items.length === 0 ? (
         <p>There are no roles yet.</p>
       ) : (
-        <Table roles={items} accountId={accountId} />
+        <Table roles={items} accountId={accountId} onTask={onTask} />
       )}
       <Pager
         hasMore={query.hasNextPage}
@@ -44,7 +50,12 @@ export function RolesTable({
 function Table({
   roles,
   accountId,
-}: Readonly<{ roles: readonly Role[]; accountId: string }>): ReactNode {
+  onTask,
+}: Readonly<{
+  roles: readonly Role[];
+  accountId: string;
+  onTask: (task: RoleTask) => void;
+}>): ReactNode {
   return (
     <div
       className="table-scroll"
@@ -61,11 +72,17 @@ function Table({
             <th scope="col">Kind</th>
             <th scope="col">Permissions</th>
             <th scope="col">Request quota</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
           {roles.map((role) => (
-            <RoleRow key={role.id} role={role} accountId={accountId} />
+            <RoleRow
+              key={role.id}
+              role={role}
+              accountId={accountId}
+              onTask={onTask}
+            />
           ))}
         </tbody>
       </table>
@@ -76,7 +93,12 @@ function Table({
 function RoleRow({
   role,
   accountId,
-}: Readonly<{ role: Role; accountId: string }>): ReactNode {
+  onTask,
+}: Readonly<{
+  role: Role;
+  accountId: string;
+  onTask: (task: RoleTask) => void;
+}>): ReactNode {
   return (
     <tr>
       <th scope="row">{role.name}</th>
@@ -91,6 +113,31 @@ function RoleRow({
           roleId={role.id}
           roleName={role.name}
         />
+      </td>
+      <td>
+        {role.built_in ? (
+          <span className="row-detail">Built-in</span>
+        ) : (
+          <span className="row-actions">
+            <button
+              type="button"
+              onClick={() => {
+                onTask({ kind: "edit", role });
+              }}
+            >
+              Edit<span className="visually-hidden"> {role.name}</span>
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() => {
+                onTask({ kind: "delete", role });
+              }}
+            >
+              Delete<span className="visually-hidden"> {role.name}</span>
+            </button>
+          </span>
+        )}
       </td>
     </tr>
   );

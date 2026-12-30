@@ -41,20 +41,20 @@ type ResetPreview struct {
 // administrator. The user's earlier link stops working: the user's lock makes
 // this wait for one that is setting a password right now, so no older link acts
 // after the new one was handed out.
-func (s *Service) CreatePasswordReset(ctx context.Context, ref Ref, createdBy string) (CreatedReset, error) {
+func (s *Service) CreatePasswordReset(ctx context.Context, ref Ref, operator core.SessionProof) (CreatedReset, error) {
 	var created CreatedReset
 	if !ref.valid() {
 		return created, core.ErrInvalidArgument
 	}
 	err := s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
 		var err error
-		created, err = s.createResetLocked(ctx, ref, createdBy)
+		created, err = s.createResetLocked(ctx, ref, operator)
 		return err
 	})
 	return created, err
 }
 
-func (s *Service) createResetLocked(ctx context.Context, ref Ref, createdBy string) (CreatedReset, error) {
+func (s *Service) createResetLocked(ctx context.Context, ref Ref, operator core.SessionProof) (CreatedReset, error) {
 	user, err := s.changeable(ctx, ref)
 	if err != nil {
 		return CreatedReset{}, err
@@ -72,13 +72,28 @@ func (s *Service) createResetLocked(ctx context.Context, ref Ref, createdBy stri
 	}
 	now := core.NormalizeTime(s.deps.Clock.Now())
 	reset := core.MediaUserPasswordReset{
-		MediaServerID: ref.ServerID, MediaUserID: user.ID, Username: user.Name, CreatedBy: createdBy,
+		MediaServerID: ref.ServerID, MediaUserID: user.ID, Username: user.Name, CreatedBy: operator.AccountID,
 		ExpiresAt: now.Add(core.MediaUserPasswordResetLifetime), CreatedAt: now,
+	}
+	// Both checks come after the calls to the media server: the operator may have
+	// been signed out while it answered, and the link would outlive that.
+	if err := s.deps.Accounts.ConfirmSession(ctx, operator); err != nil {
+		return CreatedReset{}, fmt.Errorf("confirm operator session: %w", err)
+	}
+	if err := s.authorizePassword(ctx, operator.AccountID, ref); err != nil {
+		return CreatedReset{}, err
 	}
 	if err := s.deps.Resets.ReplaceMediaUserPasswordReset(ctx, reset, hash); err != nil {
 		return CreatedReset{}, fmt.Errorf("store password reset: %w", err)
 	}
 	return CreatedReset{Code: code, ExpiresAt: reset.ExpiresAt}, nil
+}
+
+func (s *Service) authorizePassword(ctx context.Context, actorID string, ref Ref) error {
+	if err := s.deps.Accounts.AuthorizeMediaUserPassword(ctx, actorID, ref.ServerID, ref.UserID); err != nil {
+		return fmt.Errorf("authorize media user password: %w", err)
+	}
+	return nil
 }
 
 // PreviewPasswordReset names the account a valid link belongs to.
@@ -111,11 +126,13 @@ func (s *Service) RedeemPasswordReset(ctx context.Context, code, password string
 	}
 	ref := Ref{ServerID: reset.MediaServerID, UserID: reset.MediaUserID}
 	return ref, s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
-		return s.redeemLocked(ctx, ref, hash, password)
+		return s.redeemLocked(ctx, reset, hash, password)
 	})
 }
 
-func (s *Service) redeemLocked(ctx context.Context, ref Ref, hash [sha256.Size]byte, password string) error {
+func (s *Service) redeemLocked(
+	ctx context.Context, reset core.MediaUserPasswordReset, hash [sha256.Size]byte, password string,
+) error {
 	token, err := core.NewID()
 	if err != nil {
 		return err
@@ -124,10 +141,12 @@ func (s *Service) redeemLocked(ctx context.Context, ref Ref, hash [sha256.Size]b
 	if lookupErr := resetLookupError(true, err); lookupErr != nil {
 		return lookupErr
 	}
-	err = s.replacePassword(ctx, ref, password)
-	// The user is gone or was promoted since: the link stays used up, and its
-	// holder learns no more than from any other dead link.
-	dead := errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrMediaUserAdministrator)
+	err = s.replacePassword(ctx, reset, password)
+	// The user is gone or was promoted since, or the operator who made the link
+	// may no longer do so: the link stays used up, and its holder learns no more
+	// than from any other dead link.
+	dead := errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrMediaUserAdministrator) ||
+		errors.Is(err, core.ErrForbidden) || errors.Is(err, core.ErrPermissionNotHeld)
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleResetTimeout)
 	defer cancel()
 	settleErr := s.deps.Resets.SettleMediaUserPasswordReset(settleCtx, hash, token, err == nil || dead)
@@ -143,19 +162,26 @@ func (s *Service) redeemLocked(ctx context.Context, ref Ref, hash [sha256.Size]b
 	}
 }
 
-func (s *Service) replacePassword(ctx context.Context, ref Ref, password string) (retErr error) {
+func (s *Service) replacePassword(
+	ctx context.Context, reset core.MediaUserPasswordReset, password string,
+) (retErr error) {
 	defer func() {
 		if recover() != nil {
 			retErr = errSetPasswordPanic
 		}
 	}()
+	ref := Ref{ServerID: reset.MediaServerID, UserID: reset.MediaUserID}
 	if _, err := s.changeable(ctx, ref); err != nil {
+		return err
+	}
+	// The user may have been linked to a more powerful account since.
+	if err := s.authorizePassword(ctx, reset.CreatedBy, ref); err != nil {
 		return err
 	}
 	if err := s.deps.Servers.SetUserPassword(ctx, ref.ServerID, ref.UserID, password); err != nil {
 		return fmt.Errorf("set media user password: %w", err)
 	}
-	return nil
+	return s.endSignIn(ctx, ref, false)
 }
 
 // resetHash gives a malformed code a digest too, so it costs the same lookup.

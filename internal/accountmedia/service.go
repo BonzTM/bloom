@@ -28,7 +28,8 @@ type MatchMetrics interface {
 // Dependencies are the required account-media-link boundaries.
 type Dependencies struct {
 	Reader   core.AccountMediaUserReader
-	Writer   core.AccountMediaUserWriter
+	Matcher  core.AccountMediaUserMatcher
+	Links    core.AccountMediaLinkManager
 	Accounts core.AccountStore
 	Servers  serverAccess
 	Clock    core.Clock
@@ -41,7 +42,7 @@ type Service struct{ deps Dependencies }
 
 // NewService validates dependencies.
 func NewService(deps Dependencies) (*Service, error) {
-	if deps.Reader == nil || deps.Writer == nil || deps.Accounts == nil || deps.Servers == nil ||
+	if deps.Reader == nil || deps.Matcher == nil || deps.Links == nil || deps.Accounts == nil || deps.Servers == nil ||
 		deps.Clock == nil || deps.Logger == nil || deps.Metrics == nil {
 		return nil, fmt.Errorf("account media service: %w", core.ErrInvalidArgument)
 	}
@@ -66,7 +67,7 @@ func (s *Service) EnsureLinks(
 		if index >= MaxMatchServersPerRequest {
 			break
 		}
-		if err := s.tryMatch(ctx, account, server.Server.ID); err != nil {
+		if err := s.tryMatch(ctx, account, server.Server); err != nil {
 			return nil, err
 		}
 	}
@@ -79,10 +80,11 @@ func (s *Service) ensureServerLink(
 	if !core.ValidID(serverID) {
 		return nil, core.ErrInvalidArgument
 	}
-	if _, err := s.deps.Servers.Get(ctx, serverID); err != nil {
+	server, err := s.deps.Servers.Get(ctx, serverID)
+	if err != nil {
 		return nil, fmt.Errorf("get media server for account match: %w", err)
 	}
-	if err := s.tryMatch(ctx, account, serverID); err != nil {
+	if err = s.tryMatch(ctx, account, server.Server); err != nil {
 		return nil, err
 	}
 	link, err := s.deps.Reader.GetAccountMediaUser(ctx, account.ID, serverID)
@@ -95,7 +97,14 @@ func (s *Service) ensureServerLink(
 	return []core.AccountMediaUser{link}, nil
 }
 
-func (s *Service) tryMatch(ctx context.Context, account core.Account, serverID string) error {
+// tryMatch looks for a media user with an equal username. That is only evidence
+// of the same person where the operator says so, and never for an account whose
+// name says nothing about its holder.
+func (s *Service) tryMatch(ctx context.Context, account core.Account, server core.MediaServer) error {
+	if !server.MatchUsernames || account.NeverMatchUsername {
+		return nil
+	}
+	serverID := server.ID
 	if _, err := s.deps.Reader.GetAccountMediaUser(ctx, account.ID, serverID); err == nil {
 		return nil
 	} else if !errors.Is(err, core.ErrNotFound) {
@@ -139,7 +148,7 @@ func (s *Service) persistMatch(ctx context.Context, accountID, serverID string, 
 		AccountID: accountID, MediaServerID: serverID, MediaUserID: user.ID,
 		Username: user.Name, Source: core.AccountMediaUserSourceMatch, CreatedAt: now, UpdatedAt: now,
 	}
-	created, err := s.deps.Writer.CreateAccountMediaUserIfAbsent(ctx, link)
+	created, err := s.deps.Matcher.CreateMatchedAccountMediaUser(ctx, link)
 	if err != nil {
 		return fmt.Errorf("persist matched account media user: %w", err)
 	}
@@ -151,21 +160,23 @@ func (s *Service) persistMatch(ctx context.Context, accountID, serverID string, 
 	return nil
 }
 
-// List returns one account's links after verifying the account exists.
-func (s *Service) List(ctx context.Context, accountID string, includeSuppressed bool) ([]core.AccountMediaUser, error) {
+// List returns one account's links, or every stored row, after verifying the account exists.
+func (s *Service) List(ctx context.Context, accountID string, every bool) ([]core.AccountMediaUser, error) {
 	if _, err := s.deps.Accounts.GetAccount(ctx, accountID); err != nil {
 		return nil, fmt.Errorf("get linked account: %w", err)
 	}
-	links, err := s.deps.Reader.ListAccountMediaUsers(ctx, accountID, includeSuppressed, core.MaxAccountMediaUsers)
+	links, err := s.deps.Reader.ListAccountMediaUsers(ctx, accountID, every, core.MaxAccountMediaUsers)
 	if err != nil {
 		return nil, fmt.Errorf("list account media users: %w", err)
 	}
 	return links, nil
 }
 
-// Set verifies and stores one administrator-managed link.
+// Set confirms the media user upstream and then stores the link. The store
+// authorizes and writes in one transaction, so no permission is decided on
+// before the slow upstream call.
 func (s *Service) Set(
-	ctx context.Context, accountID, serverID, mediaUserID string,
+	ctx context.Context, operator core.SessionProof, accountID, serverID, mediaUserID string,
 ) (core.AccountMediaUser, error) {
 	if !core.ValidID(accountID) || !core.ValidID(serverID) || !core.ValidAccountMediaUserID(mediaUserID) {
 		return core.AccountMediaUser{}, core.ErrInvalidArgument
@@ -174,8 +185,8 @@ func (s *Service) Set(
 	if err != nil {
 		return core.AccountMediaUser{}, fmt.Errorf("get linked account: %w", err)
 	}
-	if _, getErr := s.deps.Servers.Get(ctx, serverID); getErr != nil {
-		return core.AccountMediaUser{}, fmt.Errorf("get linked media server: %w", getErr)
+	if _, err = s.deps.Servers.Get(ctx, serverID); err != nil {
+		return core.AccountMediaUser{}, fmt.Errorf("get linked media server: %w", err)
 	}
 	username, err := s.verifiedUsername(ctx, serverID, mediaUserID, account.Username)
 	if err != nil {
@@ -186,7 +197,7 @@ func (s *Service) Set(
 		AccountID: accountID, MediaServerID: serverID, MediaUserID: mediaUserID, Username: username,
 		Source: core.AccountMediaUserSourceAdmin, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := s.deps.Writer.SetAccountMediaUser(ctx, link); err != nil {
+	if err = s.deps.Links.SetMediaLink(ctx, operator, link); err != nil {
 		return core.AccountMediaUser{}, fmt.Errorf("set account media user: %w", err)
 	}
 	return s.deps.Reader.GetAccountMediaUser(ctx, accountID, serverID)
@@ -208,14 +219,11 @@ func (s *Service) verifiedUsername(
 	return fallback, nil
 }
 
-// Delete suppresses one link so automatic matching cannot recreate it.
-func (s *Service) Delete(ctx context.Context, accountID, serverID string) error {
-	if _, err := s.deps.Accounts.GetAccount(ctx, accountID); err != nil {
-		return fmt.Errorf("get linked account: %w", err)
-	}
+// Delete removes one link so automatic matching cannot recreate it.
+func (s *Service) Delete(ctx context.Context, actorID, accountID, serverID string) error {
 	now := core.NormalizeTime(s.deps.Clock.Now())
-	if err := s.deps.Writer.SuppressAccountMediaUser(ctx, accountID, serverID, now); err != nil {
-		return fmt.Errorf("suppress account media user: %w", err)
+	if err := s.deps.Links.RemoveMediaLink(ctx, actorID, accountID, serverID, now); err != nil {
+		return fmt.Errorf("remove account media user: %w", err)
 	}
 	return nil
 }

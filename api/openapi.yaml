@@ -229,6 +229,50 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/media-servers/{id}/login:
+    post:
+      tags: [auth]
+      operationId: loginWithMediaServer
+      summary: Start a browser session with a media-server username and password.
+      description: >-
+        The operator turns this on for each media server. Bloom sends the password to the
+        media server once, never stores or logs it, and releases the access token that the
+        media server issues. A first sign-in creates a Bloom account with the server's
+        default role. A username that an unlinked Bloom account already uses is refused with
+        `account_conflict`; Bloom never signs the media user in to that account.
+        Administrators of the media server get no extra permissions.
+      parameters:
+        - { $ref: "#/components/parameters/MediaServerID" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MediaCredentials" } } } }
+      responses:
+        "200":
+          description: Authenticated. Sets the `bloom_session` cookie.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+            Vary: { $ref: "#/components/headers/VaryCookie" }
+            X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+          content: { application/json: { schema: { $ref: "#/components/schemas/CurrentAccountResponse" } } }
+        "401":
+          description: The media server or Bloom refused the account, or the inbound session is malformed. The refusals are indistinguishable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        "403":
+          description: Cross-origin request, a media user without a Bloom account (`provisioning_disabled`), or a link that an administrator removed (`media_user_unlinked`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        "409":
+          description: An unlinked Bloom account already uses the username. The `code` is `account_conflict`.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        "429":
+          description: Too many attempts. `Retry-After` is seconds.
+          headers: { Retry-After: { $ref: "#/components/headers/RetryAfter" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/auth/providers:
     get:
       tags: [auth]
@@ -236,9 +280,9 @@ paths:
       summary: List enabled browser sign-in methods.
       responses:
         "200":
-          description: Local sign-in is always present; OIDC is present when enabled.
+          description: Local sign-in is always present; OIDC and each media server are present when enabled.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheControlPublic" }
+            Cache-Control: { $ref: "#/components/headers/CacheControlRevalidate" }
             X-Request-ID: { $ref: "#/components/headers/XRequestID" }
           content:
             application/json:
@@ -593,6 +637,66 @@ paths:
           $ref: "#/components/responses/AuthInternalError"
         "405":
           $ref: "#/components/responses/AuthMethodNotAllowedGet"
+    post:
+      tags: [roles]
+      operationId: createRole
+      summary: Create a custom role.
+      description: >-
+        Requires `admin.roles`. Permissions that the caller does not hold are refused with `permission_not_held`.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } } }
+      responses:
+        "201":
+          description: Created role.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/roles/{id}:
+    put:
+      tags: [roles]
+      operationId: updateRole
+      summary: Replace the name, description and permissions of a custom role.
+      description: >-
+        Requires `admin.roles`. Built-in roles cannot be changed. Every holder gets the new permissions at the next request.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } } }
+      responses:
+        "200":
+          description: Stored role.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [roles]
+      operationId: deleteRole
+      summary: Delete a custom role and every assignment of it.
+      description: >-
+        Requires `admin.roles`. A role that sign-in settings use is refused with `role_in_use`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      responses:
+        "204": { description: Role deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/accounts:
     get:
       tags: [accounts]
@@ -633,6 +737,26 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+    post:
+      tags: [accounts]
+      operationId: createAccount
+      summary: Create an account with a Bloom password.
+      description: >-
+        Requires `users.manage`, and `admin.roles` when `role_ids` is not empty.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateAccountRequest" } } } }
+      responses:
+        "201":
+          description: Created account.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminAccount" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
   /api/v1/accounts/{id}:
     get:
       tags: [accounts]
@@ -663,6 +787,87 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+    patch:
+      tags: [accounts]
+      operationId: updateAccount
+      summary: Disable or enable an account.
+      description: >-
+        Requires `users.manage`. Both directions end every session of the account. An account
+        that holds permissions the caller lacks is refused with `permission_not_held`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateAccountRequest" } } } }
+      responses:
+        "200":
+          description: Updated account.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminAccount" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [accounts]
+      operationId: deleteAccount
+      summary: Delete an account.
+      description: >-
+        Requires `users.manage`. An account with requests, invites or imports is refused with
+        `account_has_history`; disable it instead.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      responses:
+        "204": { description: Account deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/accounts/{id}/roles/{role_id}:
+    put:
+      tags: [accounts]
+      operationId: assignAccountRole
+      summary: Assign a role to an account.
+      description: >-
+        Requires `admin.roles`. The role applies at the next request of the account.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - { name: role_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: The account holds the role. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [accounts]
+      operationId: removeAccountRole
+      summary: Remove a role from an account.
+      description: >-
+        Requires `admin.roles`. A role that single sign-on claims assign is refused with `role_managed_externally`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - { name: role_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: The operator no longer assigns the role. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/media-servers:
     post:
       tags: [media-servers]
@@ -757,6 +962,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGetDelete" }
@@ -800,6 +1006,50 @@ paths:
         "502": { $ref: "#/components/responses/MediaServerFailure" }
         "503": { $ref: "#/components/responses/MediaServerBusy" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/media-servers/{id}/sign-in:
+    get:
+      tags: [media-servers]
+      operationId: getMediaServerSignIn
+      summary: Return whether people can sign in with this media server.
+      description: >-
+        Requires `admin.settings`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/MediaServerID" }
+      responses:
+        "200":
+          description: Current sign-in settings.
+          content: { application/json: { schema: { $ref: "#/components/schemas/MediaServerSignIn" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [media-servers]
+      operationId: setMediaServerSignIn
+      summary: Turn sign-in with this media server on or off and choose the role of new accounts.
+      description: >-
+        Requires `admin.settings`. A default role that holds permissions the caller does not
+        have is refused with `permission_not_held`. An empty default role lets linked media
+        users sign in but creates no accounts.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/MediaServerID" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MediaServerSignInInput" } } } }
+      responses:
+        "200":
+          description: Stored sign-in settings.
+          content: { application/json: { schema: { $ref: "#/components/schemas/MediaServerSignIn" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/media-servers/{id}/users:
     get:
       tags: [media-servers]
@@ -1081,6 +1331,7 @@ paths:
       tags: [notifications]
       operationId: createNotificationChannel
       summary: Probe and register a webhook, Discord, or email channel.
+      description: Requires `admin.settings`. A channel that subscribes to `playback.session_started` also needs `stats.read.all`, or the answer is `permission_not_held`.
       security: [{ sessionCookie: [] }]
       requestBody:
         required: true
@@ -1127,6 +1378,7 @@ paths:
       tags: [notifications]
       operationId: updateNotificationChannel
       summary: Replace channel settings; enabled channels are probed and omitted credentials are retained.
+      description: Requires `admin.settings`. A channel that subscribes to `playback.session_started` also needs `stats.read.all`, or the answer is `permission_not_held`.
       security: [{ sessionCookie: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody:
@@ -1468,7 +1720,7 @@ paths:
       tags: [people]
       operationId: updatePerson
       summary: Enable, disable, or limit one media-server user.
-      description: Requires `users.manage`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited.
+      description: Requires `users.manage`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited. For a disable, the answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -1492,7 +1744,7 @@ paths:
       tags: [people]
       operationId: deletePerson
       summary: Delete one user from the media server.
-      description: Requires `users.manage`. An administrator is refused with `media_user_administrator`. The deletion is audited and cannot be undone.
+      description: Requires `users.manage`. An administrator is refused with `media_user_administrator`. The deletion is audited and cannot be undone. The answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -1513,7 +1765,7 @@ paths:
       tags: [people]
       operationId: setPersonExpiry
       summary: Set or extend the date one user's access ends.
-      description: Requires `users.manage`. A worker applies the action within a minute of the date and retries while the media server is down. Setting a date replaces the previous one and does not enable a disabled user.
+      description: Requires `users.manage`. A worker applies the action within a minute of the date and retries while the media server is down. Setting a date replaces the previous one and does not enable a disabled user. The answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -1555,7 +1807,7 @@ paths:
       tags: [people]
       operationId: createPasswordReset
       summary: Create a one-time password reset link for one user.
-      description: Requires `users.manage`. The link works once within 24 hours and voids the user's earlier link. Bloom stores only a digest of its code. An administrator is refused with `media_user_administrator`.
+      description: Requires `users.manage`. The link works once within 24 hours and voids the user's earlier link. Bloom stores only a digest of its code. An administrator is refused with `media_user_administrator`. The answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, or when the server offers sign-in and the operator lacks `stats.read.all`.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
@@ -2688,7 +2940,7 @@ paths:
       tags: [imports]
       operationId: exportWatches
       summary: Stream all matching watches and import provenance as one ZIP archive.
-      description: The archive contains Deflate-compressed `manifest.json`, newest-first `watches.jsonl`, newest-first `imports.jsonl`, and trailing `summary.json`. The summary reports record counts and uncompressed JSONL entry sizes. The response is streamed directly from bounded database pages and must be retried if the connection ends before a complete ZIP central directory is received.
+      description: Requires `admin.settings` and `stats.read.all`. The archive contains Deflate-compressed `manifest.json`, newest-first `watches.jsonl`, newest-first `imports.jsonl`, and trailing `summary.json`. The summary reports record counts and uncompressed JSONL entry sizes. The response is streamed directly from bounded database pages and must be retried if the connection ends before a complete ZIP central directory is received.
       security: [{ sessionCookie: [] }]
       parameters:
         - { name: media_server_id, in: query, schema: { type: string, format: uuid } }
@@ -2903,6 +3155,142 @@ paths:
         <<: *StatsOverviewResponses
         "200": { $ref: "#/components/responses/StatsUserReturned" }
         "404": { $ref: "#/components/responses/MediaUserNotLinked" }
+  /api/v1/me/account:
+    get:
+      tags: [auth]
+      operationId: getOwnAccount
+      summary: Return the signed-in account.
+      description: Requires `account.manage.own`.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The signed-in account.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminAccount" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/password:
+    put:
+      tags: [auth]
+      operationId: changeOwnPassword
+      summary: Change the Bloom password of the signed-in account.
+      description: >-
+        Requires `account.manage.own`.
+        Requires the current password. Every other session of the account ends, and this browser gets a new session.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ChangePasswordRequest" } } } }
+      responses:
+        "204": { description: Password changed. }
+        "429":
+          description: Too many attempts. `Retry-After` is seconds.
+          headers: { Retry-After: { $ref: "#/components/headers/RetryAfter" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/sessions:
+    get:
+      tags: [auth]
+      operationId: listOwnSessions
+      summary: List the live sessions of the signed-in account.
+      description: Requires `account.manage.own`.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: At most 100 sessions.
+          content: { application/json: { schema: { $ref: "#/components/schemas/OwnSessionsResponse" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [auth]
+      operationId: endOtherSessions
+      summary: End every other session of the signed-in account.
+      description: Requires `account.manage.own`.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "204": { description: Other sessions ended. This browser gets a new session. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/sessions/{id}:
+    delete:
+      tags: [auth]
+      operationId: endOwnSession
+      summary: End one session of the signed-in account.
+      description: Requires `account.manage.own`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{32}$' } }
+      responses:
+        "204": { description: Session ended. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/media-users/{media_server_id}:
+    put:
+      tags: [auth]
+      operationId: linkOwnMediaUser
+      summary: Link a media user to the signed-in account.
+      description: >-
+        Requires `account.manage.own`.
+        The username and password prove that the person controls the media user. An account with a
+        Bloom password also needs `current_password`. Any other account needs a sign-in from the last
+        ten minutes, or the answer is `recent_sign_in_required`. A wrong
+        password is `401` with code `invalid_credentials` and does not end the session.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountMediaServerID" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LinkOwnMediaUserRequest" } } } }
+      responses:
+        "200":
+          description: The account with its new link.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminAccount" } } }
+        "429":
+          description: Too many attempts. `Retry-After` is seconds.
+          headers: { Retry-After: { $ref: "#/components/headers/RetryAfter" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [auth]
+      operationId: unlinkOwnMediaUser
+      summary: Remove the signed-in account's link to a media user.
+      description: >-
+        Requires `account.manage.own`.
+        Sessions that the media user started end. The only way to sign in cannot be removed.
+        The person can add the link again by proving the password.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountMediaServerID" }
+      responses:
+        "204": { description: Link removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/me/media-users:
     get:
       tags: [stats]
@@ -2974,6 +3362,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AuthorityConflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
@@ -3129,6 +3518,10 @@ components:
       schema:
         type: string
         enum: [no-store]
+    CacheControlRevalidate:
+      description: The response may be stored but must be revalidated before use.
+      required: true
+      schema: { type: string, const: no-cache }
     CacheControlPublic:
       description: Allows shared caching of the public additive catalog for one hour.
       schema:
@@ -3348,8 +3741,11 @@ components:
       description: The media server applied the change.
       headers: *AuthenticatedHeaders
     PersonChangeRefused:
-      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`), a worker is ending the user's access at this moment (`media_user_expiry_leased`), or the media server blocks libraries for the user in a way Bloom cannot change (`media_user_libraries_blocked`).
+      description: The media server does not support the operation (`media_user_unsupported`), or the user is a media-server administrator that Bloom never changes (`media_user_administrator`), a worker is ending the user's access at this moment (`media_user_expiry_leased`), the change would lock out the last account that can administer roles (`last_role_administrator`), or the media server blocks libraries for the user in a way Bloom cannot change (`media_user_libraries_blocked`).
       headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    AuthorityConflict:
+      description: A rule about accounts and roles refused the change. The `code` names the rule.
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
     MediaServerCreated:
       description: The connection was proved and stored with its credential encrypted.
@@ -4775,7 +5171,7 @@ components:
           type: string
           enum: [scheduled, applied, skipped]
           description: "`skipped` means the user had become a media-server administrator, so Bloom left them alone."
-        last_error: { type: string, x-max-bytes: 512, description: "Why the last attempt after the date failed. Another attempt follows." }
+        last_error: { type: string, x-max-bytes: 512, description: "Why the last attempt after the date failed, or why Bloom did not apply it, such as when it would lock out the last account that can manage roles. Another attempt follows." }
     PersonExpiryAction:
       type: string
       enum: [disable, delete]
@@ -4979,6 +5375,7 @@ components:
         media_server_name: { type: string, minLength: 1 }
         media_server_url: { type: string, x-max-bytes: 2048, description: "The address people open in a browser. Absent when the operator has not set one." }
         username: { type: string, minLength: 1, x-max-bytes: 64 }
+        sign_in_media_server_id: { type: string, format: uuid, description: "The media server through which the new user can sign in to Bloom. Absent when its sign-in is off or gives no accounts, and when a signed-in account accepted the invite." }
     MediaServerKind:
       type: string
       enum: [jellyfin]
@@ -5682,7 +6079,7 @@ components:
         watches: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/PlaybackWatch" } }
     AccountMediaUser:
       type: object
-      required: [account_id, media_server_id, media_server_name, media_user_id, username, source, created_at, updated_at]
+      required: [account_id, media_server_id, media_server_name, media_user_id, username, source, created_at, updated_at, active, sign_in_authorized]
       additionalProperties: false
       properties:
         account_id: { type: string, format: uuid }
@@ -5694,6 +6091,8 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         suppressed_at: { type: string, format: date-time, description: Present when an administrator suppressed the link. }
+        active: { type: boolean, description: 'The account may see the media user''s data. False for a removed link, and for a username match while matching is off.' }
+        sign_in_authorized: { type: boolean, description: The media user may sign in as the account. False for a link made before sign-in existed or only by an equal username. }
     AccountMediaUsersResponse:
       type: object
       required: [items]
@@ -5706,6 +6105,98 @@ components:
       additionalProperties: false
       properties:
         media_user_id: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' }
+    MediaCredentials:
+      type: object
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$', description: Media-server username as the server knows it. }
+        password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+    MediaServerSignInInput:
+      type: object
+      required: [enabled, match_usernames]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        match_usernames: { type: boolean, description: 'Link accounts to media users with an equal username. This trusts that equal names are the same person. Turning it on needs `stats.read.all`.' }
+        default_role_id: { type: string, description: 'Role id for new accounts, or empty to create none.' }
+    MediaServerSignIn:
+      type: object
+      required: [enabled, match_usernames, default_role_id, default_role, available_roles]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        match_usernames: { type: boolean }
+        default_role_id: { type: string, description: Empty when sign-in creates no accounts. }
+        default_role: { type: string, x-max-bytes: 64 }
+        available_roles:
+          type: array
+          maxItems: 100
+          description: Roles the caller may choose as the default.
+          items:
+            type: object
+            required: [id, name, administrative]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string, minLength: 1, x-max-bytes: 64 }
+              administrative: { type: boolean, description: The role can manage Bloom itself. }
+    RoleInput:
+      type: object
+      required: [name, permissions]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, x-max-bytes: 64 }
+        description: { type: string, x-max-bytes: 256 }
+        permissions: { type: array, uniqueItems: true, items: { $ref: "#/components/schemas/Permission" } }
+    CreateAccountRequest:
+      type: object
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username: { type: string, minLength: 3, maxLength: 64 }
+        password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+        role_ids: { type: array, maxItems: 25, items: { type: string, format: uuid } }
+    UpdateAccountRequest:
+      type: object
+      required: [disabled]
+      additionalProperties: false
+      properties:
+        disabled: { type: boolean }
+    LinkOwnMediaUserRequest:
+      type: object
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$', description: Media-server username as the server knows it. }
+        password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+        current_password: { type: string, format: password, maxLength: 1024, description: The Bloom password. Required when the account has one. }
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      additionalProperties: false
+      properties:
+        current_password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+        new_password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+        unlink_media_server_ids: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: Links to remove together with the change. }
+    OwnSessionsResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [id, user_agent, expires_at, current]
+            additionalProperties: false
+            properties:
+              id: { type: string, pattern: '^[0-9a-f]{32}$', description: A digest. It does not reveal the session token. }
+              user_agent: { type: string, x-max-bytes: 256 }
+              started_at: { type: string, format: date-time }
+              expires_at: { type: string, format: date-time }
+              current: { type: boolean }
     LoginRequest:
       type: object
       required: [username, password]
@@ -5729,11 +6220,15 @@ components:
       properties:
         id:
           type: string
-          enum: [local, oidc]
+          enum: [local, oidc, media_server]
         display_name:
           type: string
           minLength: 1
-          maxLength: 80
+          maxLength: 100
+        media_server_id:
+          type: string
+          format: uuid
+          description: Present only for a `media_server` entry; it completes the sign-in path.
     AuthProvidersResponse:
       type: object
       required: [providers]
@@ -5742,7 +6237,7 @@ components:
         providers:
           type: array
           minItems: 1
-          maxItems: 2
+          maxItems: 22
           items:
             $ref: "#/components/schemas/AuthProvider"
     AccountSummary:
@@ -5761,14 +6256,15 @@ components:
           description: Canonical PRECIS UsernameCaseMapped display username.
     AccountRoleAssignment:
       type: object
-      required: [name, source]
+      required: [id, name, source]
       additionalProperties: false
       properties:
+        id: { type: string, format: uuid }
         name: { type: string, minLength: 1, x-max-bytes: 64 }
         source: { type: string, enum: [manual, oidc] }
     AccountLinkedMediaUser:
       type: object
-      required: [media_server_id, media_server_name, media_user_id, username, suppressed]
+      required: [media_server_id, media_server_name, media_user_id, username, source, suppressed, active, sign_in_authorized]
       additionalProperties: false
       properties:
         media_server_id: { type: string, format: uuid }
@@ -5776,9 +6272,12 @@ components:
         media_user_id: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' }
         username: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' }
         suppressed: { type: boolean }
+        source: { type: string, enum: [invite, match, admin] }
+        active: { type: boolean, description: 'The account may see the media user''s data. False for a removed link, and for a username match while matching is off.' }
+        sign_in_authorized: { type: boolean, description: The media user may sign in as the account. False for a link made before sign-in existed or only by an equal username. }
     AdminAccount:
       type: object
-      required: [id, username, created_at, sign_in_method, roles, media_users, is_self]
+      required: [id, username, created_at, disabled, sign_in_method, sign_in_methods, roles, media_users, is_self]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -5789,7 +6288,12 @@ components:
           pattern: "^[\\p{L}\\p{Nd}](?:[\\p{L}\\p{Nd}._-]*[\\p{L}\\p{Nd}])?$"
           description: Canonical PRECIS UsernameCaseMapped display username.
         created_at: { type: string, format: date-time }
-        sign_in_method: { type: string, enum: [local, oidc, both] }
+        disabled: { type: boolean }
+        sign_in_method: { type: string, enum: [local, oidc, both, media_server, none], description: Summary of `sign_in_methods`. A local or OIDC credential hides a media-server one. }
+        sign_in_methods:
+          type: array
+          maxItems: 3
+          items: { type: string, enum: [local, oidc, media_server] }
         roles:
           type: array
           maxItems: 100
@@ -5841,16 +6345,18 @@ components:
         - admin.settings
         - admin.roles
         - notifications.manage.own
+        - account.manage.own
     PermissionCatalogEntry:
       type: object
-      required: [id, module]
+      required: [id, module, description]
       additionalProperties: false
       properties:
         id:
           $ref: "#/components/schemas/Permission"
         module:
           type: string
-          enum: [users, requests, stats, admin, notifications]
+          enum: [users, requests, stats, admin, notifications, account]
+        description: { type: string, minLength: 1, description: What the permission lets a person do. }
     PermissionCatalogResponse:
       type: object
       required: [permissions]
@@ -6004,6 +6510,20 @@ components:
         - import_in_progress
         - session_ended
         - session_not_controllable
+        - account_conflict
+        - media_user_unlinked
+        - provisioning_disabled
+        - permission_not_held
+        - last_role_administrator
+        - role_built_in
+        - role_in_use
+        - role_limit
+        - own_account
+        - role_managed_externally
+        - account_has_history
+        - no_local_password
+        - last_sign_in_method
+        - recent_sign_in_required
     OIDCCallbackErrorCode:
       type: string
       description: Closed browser-facing OIDC callback failure code set.

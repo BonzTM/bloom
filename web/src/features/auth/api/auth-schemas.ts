@@ -33,6 +33,7 @@ export const knownPermissions = [
   "admin.settings",
   "admin.roles",
   "notifications.manage.own",
+  "account.manage.own",
 ] as const;
 
 export type KnownPermission = (typeof knownPermissions)[number];
@@ -86,17 +87,30 @@ export const loginRequestSchema = z.strictObject({
 });
 
 // Wire contract for `GET /api/v1/auth/providers`: which sign-in methods the
-// server offers. Local is always present; a single sign-on provider appears
-// when the operator has enabled one.
-export const signInProviderSchema = z.object({
+// server offers. Local is always present; a single sign-on provider and each
+// media server appear when the operator has enabled them.
+const namedProviderSchema = z.object({
   id: z.enum(["local", "oidc"]),
   display_name: z.string().min(1).max(80),
 });
 
+const mediaServerProviderSchema = z.object({
+  id: z.literal("media_server"),
+  display_name: z.string().min(1).max(100),
+  media_server_id: z.uuid(),
+});
+
+export type MediaServerProvider = z.output<typeof mediaServerProviderSchema>;
+
+export const signInProviderSchema = z.discriminatedUnion("id", [
+  namedProviderSchema,
+  mediaServerProviderSchema,
+]);
+
 export type SignInProvider = z.output<typeof signInProviderSchema>;
 
 export const authProvidersResponseSchema = z.object({
-  providers: z.array(signInProviderSchema).min(1).max(2),
+  providers: z.array(signInProviderSchema).min(1).max(22),
 });
 
 export type AuthProvidersResponse = z.output<

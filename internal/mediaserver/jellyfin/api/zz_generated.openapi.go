@@ -2001,6 +2001,30 @@ type AccessSchedule struct {
 // AudioSpatialFormat An enum representing formats of spatial audio.
 type AudioSpatialFormat string
 
+// AuthenticateUserByName The authenticate user by name request body.
+type AuthenticateUserByName struct {
+	// Pw Gets or sets the plain text password.
+	Pw *string `json:"Pw,omitempty"`
+
+	// Username Gets or sets the username.
+	Username *string `json:"Username,omitempty"`
+}
+
+// AuthenticationResult A class representing an authentication result.
+type AuthenticationResult struct {
+	// AccessToken Gets or sets the access token.
+	AccessToken *string `json:"AccessToken,omitempty"`
+
+	// ServerId Gets or sets the server id.
+	ServerId *string `json:"ServerId,omitempty"`
+
+	// SessionInfo Session info DTO.
+	SessionInfo *SessionInfoDto `json:"SessionInfo,omitempty"`
+
+	// User Class UserDto.
+	User *UserDto `json:"User,omitempty"`
+}
+
 // BaseItemDto This is strictly used as a data transfer object from the api layer.
 // This holds information about a BaseItem in a format that is convenient for the client.
 type BaseItemDto struct {
@@ -4139,6 +4163,12 @@ type GetUsersParams struct {
 	IsDisabled *bool `form:"isDisabled,omitempty" json:"isDisabled,omitempty"`
 }
 
+// AuthenticateUserByNameApplicationWildcardPlusJSONBody defines body for AuthenticateUserByName for application/*+json ContentType.
+type AuthenticateUserByNameApplicationWildcardPlusJSONBody = AuthenticateUserByName
+
+// AuthenticateUserByNameJSONBody defines body for AuthenticateUserByName for application/json ContentType.
+type AuthenticateUserByNameJSONBody = AuthenticateUserByName
+
 // CreateUserByNameApplicationWildcardPlusJSONBody defines body for CreateUserByName for application/*+json ContentType.
 type CreateUserByNameApplicationWildcardPlusJSONBody = CreateUserByName
 
@@ -4168,6 +4198,12 @@ type SendMessageCommandApplicationWildcardPlusJSONRequestBody = SendMessageComma
 
 // SendMessageCommandJSONRequestBody defines body for SendMessageCommand for application/json ContentType.
 type SendMessageCommandJSONRequestBody = SendMessageCommandJSONBody
+
+// AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody defines body for AuthenticateUserByName for application/*+json ContentType.
+type AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody = AuthenticateUserByNameApplicationWildcardPlusJSONBody
+
+// AuthenticateUserByNameJSONRequestBody defines body for AuthenticateUserByName for application/json ContentType.
+type AuthenticateUserByNameJSONRequestBody = AuthenticateUserByNameJSONBody
 
 // CreateUserByNameApplicationWildcardPlusJSONRequestBody defines body for CreateUserByName for application/*+json ContentType.
 type CreateUserByNameApplicationWildcardPlusJSONRequestBody = CreateUserByNameApplicationWildcardPlusJSONBody
@@ -4409,6 +4445,11 @@ type ClientInterface interface {
 	// Corresponds with GET /Sessions (the `GetSessions` operationId).
 	GetSessions(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ReportSessionEnded Reports that a session has ended.
+	//
+	// Corresponds with POST /Sessions/Logout (the `ReportSessionEnded` operationId).
+	ReportSessionEnded(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SendMessageCommandWithBody Issues a command to a client to display a message to the user.
 	//
 	// Takes any type of body and a specified content type.
@@ -4439,6 +4480,27 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /Users (the `GetUsers` operationId).
 	GetUsers(ctx context.Context, params *GetUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AuthenticateUserByNameWithBody Authenticates a user by name.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+	AuthenticateUserByNameWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AuthenticateUserByNameWithApplicationWildcardPlusJSONBody Authenticates a user by name.
+	//
+	// Takes a body of the `application/*+json` content type.
+	//
+	// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+	AuthenticateUserByNameWithApplicationWildcardPlusJSONBody(ctx context.Context, body AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AuthenticateUserByName Authenticates a user by name.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+	AuthenticateUserByName(ctx context.Context, body AuthenticateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateUserByNameWithBody Creates a user.
 	//
@@ -4574,6 +4636,21 @@ func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, req
 	return c.Client.Do(req)
 }
 
+// ReportSessionEnded Reports that a session has ended.
+//
+// Corresponds with POST /Sessions/Logout (the `ReportSessionEnded` operationId).
+func (c *Client) ReportSessionEnded(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReportSessionEndedRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // SendMessageCommandWithBody Issues a command to a client to display a message to the user.
 //
 // Takes any type of body and a specified content type.
@@ -4645,6 +4722,57 @@ func (c *Client) GetSystemInfo(ctx context.Context, reqEditors ...RequestEditorF
 // Corresponds with GET /Users (the `GetUsers` operationId).
 func (c *Client) GetUsers(ctx context.Context, params *GetUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetUsersRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AuthenticateUserByNameWithBody Authenticates a user by name.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+func (c *Client) AuthenticateUserByNameWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAuthenticateUserByNameRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AuthenticateUserByNameWithApplicationWildcardPlusJSONBody Authenticates a user by name.
+//
+// Takes a body of the `application/*+json` content type.
+//
+// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+func (c *Client) AuthenticateUserByNameWithApplicationWildcardPlusJSONBody(ctx context.Context, body AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAuthenticateUserByNameRequestWithApplicationWildcardPlusJSONBody(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AuthenticateUserByName Authenticates a user by name.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+func (c *Client) AuthenticateUserByName(ctx context.Context, body AuthenticateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAuthenticateUserByNameRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6102,6 +6230,33 @@ func NewGetSessionsRequest(server string, params *GetSessionsParams) (*http.Requ
 	return req, nil
 }
 
+// NewReportSessionEndedRequest constructs an http.Request for the ReportSessionEnded method
+func NewReportSessionEndedRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/Sessions/Logout"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewSendMessageCommandRequestWithApplicationWildcardPlusJSONBody calls the generic SendMessageCommand builder with application/*+json body
 func NewSendMessageCommandRequestWithApplicationWildcardPlusJSONBody(server string, sessionId string, body SendMessageCommandApplicationWildcardPlusJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -6249,6 +6404,57 @@ func NewGetUsersRequest(server string, params *GetUsersParams) (*http.Request, e
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewAuthenticateUserByNameRequestWithApplicationWildcardPlusJSONBody calls the generic AuthenticateUserByName builder with application/*+json body
+func NewAuthenticateUserByNameRequestWithApplicationWildcardPlusJSONBody(server string, body AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAuthenticateUserByNameRequestWithBody(server, "application/*+json", bodyReader)
+}
+
+// NewAuthenticateUserByNameRequest calls the generic AuthenticateUserByName builder with application/json body
+func NewAuthenticateUserByNameRequest(server string, body AuthenticateUserByNameJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAuthenticateUserByNameRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAuthenticateUserByNameRequestWithBody constructs an http.Request for the AuthenticateUserByName method, with any body, and a specified content type
+func NewAuthenticateUserByNameRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/Users/AuthenticateByName"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -6580,6 +6786,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /Sessions (the `GetSessions` operationId).
 	GetSessionsWithResponse(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*GetSessionsResponse, error)
 
+	// ReportSessionEndedWithResponse Reports that a session has ended.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Sessions/Logout (the `ReportSessionEnded` operationId).
+	ReportSessionEndedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ReportSessionEndedResponse, error)
+
 	// SendMessageCommandWithBodyWithResponse Issues a command to a client to display a message to the user.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -6614,6 +6827,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /Users (the `GetUsers` operationId).
 	GetUsersWithResponse(ctx context.Context, params *GetUsersParams, reqEditors ...RequestEditorFn) (*GetUsersResponse, error)
+
+	// AuthenticateUserByNameWithBodyWithResponse Authenticates a user by name.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+	AuthenticateUserByNameWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AuthenticateUserByNameResponse, error)
+
+	// AuthenticateUserByNameWithApplicationWildcardPlusJSONBodyWithResponse Authenticates a user by name.
+	//
+	// Takes a body of the `application/*+json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+	AuthenticateUserByNameWithApplicationWildcardPlusJSONBodyWithResponse(ctx context.Context, body AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*AuthenticateUserByNameResponse, error)
+
+	// AuthenticateUserByNameWithResponse Authenticates a user by name.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+	AuthenticateUserByNameWithResponse(ctx context.Context, body AuthenticateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*AuthenticateUserByNameResponse, error)
 
 	// CreateUserByNameWithBodyWithResponse Creates a user.
 	//
@@ -6966,6 +7200,48 @@ func (r GetSessionsResponse) ContentType() string {
 	return ""
 }
 
+// ReportSessionEndedResponse503Headers the declared response headers of an HTTP 503 response for ReportSessionEnded
+type ReportSessionEndedResponse503Headers struct {
+	Message    *string
+	RetryAfter *int32
+}
+
+type ReportSessionEndedResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ReportSessionEndedResponse503Headers
+}
+
+// GetBody returns the raw response body bytes
+func (r ReportSessionEndedResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReportSessionEndedResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReportSessionEndedResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReportSessionEndedResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // SendMessageCommandResponse503Headers the declared response headers of an HTTP 503 response for SendMessageCommand
 type SendMessageCommandResponse503Headers struct {
 	Message    *string
@@ -7149,6 +7425,69 @@ func (r GetUsersResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetUsersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// AuthenticateUserByNameResponse503Headers the declared response headers of an HTTP 503 response for AuthenticateUserByName
+type AuthenticateUserByNameResponse503Headers struct {
+	Message    *string
+	RetryAfter *int32
+}
+
+type AuthenticateUserByNameResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AuthenticationResult
+	// ApplicationjsonProfileCamelCase200 the response for an HTTP 200 `application/json; profile="CamelCase"` response
+	ApplicationjsonProfileCamelCase200 *AuthenticationResult
+	// ApplicationjsonProfilePascalCase200 the response for an HTTP 200 `application/json; profile="PascalCase"` response
+	ApplicationjsonProfilePascalCase200 *AuthenticationResult
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *AuthenticateUserByNameResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AuthenticateUserByNameResponse) GetJSON200() *AuthenticationResult {
+	return r.JSON200
+}
+
+// GetApplicationjsonProfileCamelCase200 returns the response for an HTTP 200 `application/json; profile="CamelCase"` response
+func (r AuthenticateUserByNameResponse) GetApplicationjsonProfileCamelCase200() *AuthenticationResult {
+	return r.ApplicationjsonProfileCamelCase200
+}
+
+// GetApplicationjsonProfilePascalCase200 returns the response for an HTTP 200 `application/json; profile="PascalCase"` response
+func (r AuthenticateUserByNameResponse) GetApplicationjsonProfilePascalCase200() *AuthenticationResult {
+	return r.ApplicationjsonProfilePascalCase200
+}
+
+// GetBody returns the raw response body bytes
+func (r AuthenticateUserByNameResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AuthenticateUserByNameResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AuthenticateUserByNameResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AuthenticateUserByNameResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7585,6 +7924,19 @@ func (c *ClientWithResponses) GetSessionsWithResponse(ctx context.Context, param
 	return ParseGetSessionsResponse(rsp)
 }
 
+// ReportSessionEndedWithResponse Reports that a session has ended.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Sessions/Logout (the `ReportSessionEnded` operationId).
+func (c *ClientWithResponses) ReportSessionEndedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ReportSessionEndedResponse, error) {
+	rsp, err := c.ReportSessionEnded(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReportSessionEndedResponse(rsp)
+}
+
 // SendMessageCommandWithBodyWithResponse Issues a command to a client to display a message to the user.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -7648,6 +8000,45 @@ func (c *ClientWithResponses) GetUsersWithResponse(ctx context.Context, params *
 		return nil, err
 	}
 	return ParseGetUsersResponse(rsp)
+}
+
+// AuthenticateUserByNameWithBodyWithResponse Authenticates a user by name.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+func (c *ClientWithResponses) AuthenticateUserByNameWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AuthenticateUserByNameResponse, error) {
+	rsp, err := c.AuthenticateUserByNameWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAuthenticateUserByNameResponse(rsp)
+}
+
+// AuthenticateUserByNameWithApplicationWildcardPlusJSONBodyWithResponse Authenticates a user by name.
+//
+// Takes a body of the `application/*+json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+func (c *ClientWithResponses) AuthenticateUserByNameWithApplicationWildcardPlusJSONBodyWithResponse(ctx context.Context, body AuthenticateUserByNameApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*AuthenticateUserByNameResponse, error) {
+	rsp, err := c.AuthenticateUserByNameWithApplicationWildcardPlusJSONBody(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAuthenticateUserByNameResponse(rsp)
+}
+
+// AuthenticateUserByNameWithResponse Authenticates a user by name.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Users/AuthenticateByName (the `AuthenticateUserByName` operationId).
+func (c *ClientWithResponses) AuthenticateUserByNameWithResponse(ctx context.Context, body AuthenticateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*AuthenticateUserByNameResponse, error) {
+	rsp, err := c.AuthenticateUserByName(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAuthenticateUserByNameResponse(rsp)
 }
 
 // CreateUserByNameWithBodyWithResponse Creates a user.
@@ -8078,6 +8469,42 @@ func ParseGetSessionsResponse(rsp *http.Response) (*GetSessionsResponse, error) 
 	return response, nil
 }
 
+// ParseReportSessionEndedResponse parses an HTTP response from a ReportSessionEndedWithResponse call
+func ParseReportSessionEndedResponse(rsp *http.Response) (*ReportSessionEndedResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReportSessionEndedResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers ReportSessionEndedResponse503Headers
+		if values := rsp.Header.Values("Message"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {
+				return nil, err
+			}
+			headers.Message = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseSendMessageCommandResponse parses an HTTP response from a SendMessageCommandWithResponse call
 func ParseSendMessageCommandResponse(rsp *http.Response) (*SendMessageCommandResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -8244,6 +8671,66 @@ func ParseGetUsersResponse(rsp *http.Response) (*GetUsersResponse, error) {
 	switch {
 	case rsp.StatusCode == 503:
 		var headers GetUsersResponse503Headers
+		if values := rsp.Header.Values("Message"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {
+				return nil, err
+			}
+			headers.Message = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseAuthenticateUserByNameResponse parses an HTTP response from a AuthenticateUserByNameWithResponse call
+func ParseAuthenticateUserByNameResponse(rsp *http.Response) (*AuthenticateUserByNameResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AuthenticateUserByNameResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.Header.Get("Content-Type") == "application/json" && rsp.StatusCode == 200:
+		var dest AuthenticationResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json; profile=\"CamelCase\"" && rsp.StatusCode == 200:
+		var dest AuthenticationResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationjsonProfileCamelCase200 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json; profile=\"PascalCase\"" && rsp.StatusCode == 200:
+		var dest AuthenticationResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationjsonProfilePascalCase200 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers AuthenticateUserByNameResponse503Headers
 		if values := rsp.Header.Values("Message"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {

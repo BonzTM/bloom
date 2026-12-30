@@ -55,6 +55,8 @@ const (
 	AuditDenied AuditResult = "denied"
 	// AuditProviderOIDC identifies the generic OpenID Connect adapter.
 	AuditProviderOIDC AuditProvider = "oidc"
+	// AuditProviderMediaServer identifies sign-in with a media server's account.
+	AuditProviderMediaServer AuditProvider = "media_server"
 	// AuditProviderLocal identifies Bloom's username and password adapter.
 	AuditProviderLocal AuditProvider = "local"
 )

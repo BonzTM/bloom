@@ -42,12 +42,17 @@ const (
 	PermissionAdminRoles Permission = "admin.roles"
 	// PermissionNotificationsManageOwn allows managing the account's notification routing.
 	PermissionNotificationsManageOwn Permission = "notifications.manage.own"
+	// PermissionAccountManageOwn allows managing the account's own password,
+	// sessions, and linked media users.
+	PermissionAccountManageOwn Permission = "account.manage.own"
 )
 
 // PermissionDefinition describes one entry in the public permission catalog.
 type PermissionDefinition struct {
 	ID     Permission
 	Module string
+	// Description says in plain language what the permission lets a person do.
+	Description string
 }
 
 // CatalogPermission is a permission proven to belong to the published finite
@@ -68,17 +73,18 @@ func NewCatalogPermission(p Permission) (CatalogPermission, error) {
 func (p CatalogPermission) Permission() Permission { return p.permission }
 
 var permissionCatalog = [...]PermissionDefinition{
-	{ID: PermissionUsersRead, Module: "users"},
-	{ID: PermissionUsersInvite, Module: "users"},
-	{ID: PermissionUsersManage, Module: "users"},
-	{ID: PermissionRequestsReadOwn, Module: "requests"},
-	{ID: PermissionRequestsCreate, Module: "requests"},
-	{ID: PermissionRequestsApprove, Module: "requests"},
-	{ID: PermissionStatsReadOwn, Module: "stats"},
-	{ID: PermissionStatsReadAll, Module: "stats"},
-	{ID: PermissionAdminSettings, Module: "admin"},
-	{ID: PermissionAdminRoles, Module: "admin"},
-	{ID: PermissionNotificationsManageOwn, Module: "notifications"},
+	{ID: PermissionUsersRead, Module: "users", Description: "See who has an account."},
+	{ID: PermissionUsersInvite, Module: "users", Description: "Create and revoke invites."},
+	{ID: PermissionUsersManage, Module: "users", Description: "Create, disable and delete accounts."},
+	{ID: PermissionRequestsReadOwn, Module: "requests", Description: "See their own requests."},
+	{ID: PermissionRequestsCreate, Module: "requests", Description: "Browse titles and request them."},
+	{ID: PermissionRequestsApprove, Module: "requests", Description: "See everyone's requests and approve or decline them."},
+	{ID: PermissionStatsReadOwn, Module: "stats", Description: "See their own watch statistics."},
+	{ID: PermissionStatsReadAll, Module: "stats", Description: "See everyone's playback, history and statistics."},
+	{ID: PermissionAdminSettings, Module: "admin", Description: "Change servers, download managers, notifications and other settings."},
+	{ID: PermissionAdminRoles, Module: "admin", Description: "Create roles and decide who holds them."},
+	{ID: PermissionNotificationsManageOwn, Module: "notifications", Description: "Choose their own notifications and follow titles."},
+	{ID: PermissionAccountManageOwn, Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
 }
 
 // PermissionCatalog returns a copy of the stable catalog in contract order.

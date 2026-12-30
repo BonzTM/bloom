@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { EmptyState } from "../../../components/create-flow.js";
+import { When } from "../../../components/when.js";
+import { ConfirmControls } from "../../requests/components/confirm-controls.js";
 import type {
   Capabilities,
   MediaServer,
@@ -9,12 +12,15 @@ import type {
 import type { useMediaServers } from "../hooks/media-servers-queries.js";
 import { describeRemoveError } from "./media-server-errors.js";
 import { PublicAddress } from "./public-address.js";
+import { SignInSettings } from "./sign-in-settings.js";
 
 type MediaServersQuery = ReturnType<typeof useMediaServers>;
 
 type MediaServersTableProps = Readonly<{
-  query: MediaServersQuery;
   accountId: string;
+  query: MediaServersQuery;
+  // What an empty list offers, usually the button that adds the first.
+  emptyAction?: ReactNode;
   // The id of the server whose removal is in flight, if any.
   removing: string | undefined;
   removeError: unknown;
@@ -25,8 +31,9 @@ type MediaServersTableProps = Readonly<{
 // every other state: loading, empty, rows, a failed refresh that keeps the
 // rows, a failed later page that keeps the rows, and a failed first load.
 export function MediaServersTable({
-  query,
   accountId,
+  query,
+  emptyAction,
   removing,
   removeError,
   onRemove,
@@ -49,11 +56,14 @@ export function MediaServersTable({
         <AsyncStatus kind="alert">{removeSummary}</AsyncStatus>
       )}
       {items.length === 0 ? (
-        <p>No media servers are registered yet.</p>
+        <EmptyState action={emptyAction}>
+          No media server is registered yet. Bloom needs one for its users and
+          statistics.
+        </EmptyState>
       ) : (
         <Table
-          servers={items}
           accountId={accountId}
+          servers={items}
           removing={removing}
           onRemove={onRemove}
         />
@@ -69,54 +79,75 @@ export function MediaServersTable({
 }
 
 type TableProps = Readonly<{
-  servers: readonly MediaServer[];
   accountId: string;
+  servers: readonly MediaServer[];
   removing: string | undefined;
   onRemove: (id: string) => void;
 }>;
 
 function Table({
-  servers,
   accountId,
+  servers,
   removing,
   onRemove,
 }: TableProps): ReactNode {
+  // The settings open below the table: a row is too narrow for a form.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = servers.find((server) => server.id === openId);
   return (
-    <div
-      className="table-scroll"
-      role="region"
-      aria-label="Media servers table"
-      tabIndex={0}
-    >
-      <table className="media-servers-table">
-        <caption>Media servers, ordered by name</caption>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Kind</th>
-            <th scope="col">Address</th>
-            <th scope="col">Capabilities</th>
-            <th scope="col">Added</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {servers.map((server) => (
-            <ServerRow
-              key={server.id}
-              server={server}
-              accountId={accountId}
-              removing={removing === server.id}
-              onRemove={onRemove}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div
+        className="table-scroll"
+        role="region"
+        aria-label="Media servers table"
+        tabIndex={0}
+      >
+        <table className="media-servers-table">
+          <caption>Media servers, ordered by name</caption>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Address</th>
+              <th scope="col">Capabilities</th>
+              <th scope="col">Added</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {servers.map((server) => (
+              <ServerRow
+                key={server.id}
+                signInOpen={openId === server.id}
+                onSignIn={() => {
+                  setOpenId(openId === server.id ? null : server.id);
+                }}
+                server={server}
+                accountId={accountId}
+                removing={removing === server.id}
+                onRemove={onRemove}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {open === undefined ? null : (
+        <SignInSettings
+          key={open.id}
+          accountId={accountId}
+          server={open}
+          onClose={() => {
+            setOpenId(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
 type ServerRowProps = Readonly<{
+  signInOpen: boolean;
+  onSignIn: () => void;
   server: MediaServer;
   accountId: string;
   removing: boolean;
@@ -124,6 +155,8 @@ type ServerRowProps = Readonly<{
 }>;
 
 function ServerRow({
+  signInOpen,
+  onSignIn,
   server,
   accountId,
   removing,
@@ -149,9 +182,7 @@ function ServerRow({
         />
       </td>
       <td>
-        <time dateTime={server.created_at}>
-          {server.created_at.slice(0, 10)}
-        </time>
+        <When at={server.created_at} />
       </td>
       <td>
         <div className="row-actions">
@@ -161,11 +192,19 @@ function ServerRow({
             Exclusions
             <span className="visually-hidden"> of {server.name}</span>
           </Link>
-          <RemoveControls
-            id={server.id}
-            name={server.name}
-            removing={removing}
-            onRemove={onRemove}
+          <button type="button" aria-expanded={signInOpen} onClick={onSignIn}>
+            Sign-in
+            <span className="visually-hidden"> with {server.name}</span>
+          </button>
+          <ConfirmControls
+            action="Remove"
+            confirming="removing"
+            subject={server.name}
+            busy={removing}
+            busyLabel="Removing…"
+            onConfirm={() => {
+              onRemove(server.id);
+            }}
           />
         </div>
       </td>
@@ -203,77 +242,6 @@ function CapabilityList({
         <li key={key}>{label}</li>
       ))}
     </ul>
-  );
-}
-
-type RemoveControlsProps = Readonly<{
-  id: string;
-  name: string;
-  removing: boolean;
-  onRemove: (id: string) => void;
-}>;
-
-// Removal is two clicks so a stray click cannot drop a server. The
-// confirmation lives in the row, where the name being removed is visible;
-// focus follows it there and comes back to Remove on cancel.
-function RemoveControls({
-  id,
-  name,
-  removing,
-  onRemove,
-}: RemoveControlsProps): ReactNode {
-  const [confirming, setConfirming] = useState(false);
-  const removeRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
-  useEffect(() => {
-    if (confirming) {
-      confirmRef.current?.focus();
-    } else if (returnFocus.current) {
-      returnFocus.current = false;
-      removeRef.current?.focus();
-    }
-  }, [confirming]);
-  if (removing) {
-    return <span role="status">Removing…</span>;
-  }
-  if (!confirming) {
-    return (
-      <button
-        ref={removeRef}
-        type="button"
-        onClick={() => {
-          setConfirming(true);
-        }}
-      >
-        Remove {name}
-      </button>
-    );
-  }
-  return (
-    <span className="confirm-remove">
-      <button
-        ref={confirmRef}
-        type="button"
-        className="btn-danger"
-        onClick={() => {
-          setConfirming(false);
-          onRemove(id);
-        }}
-      >
-        Confirm removal of {name}
-      </button>
-      <button
-        type="button"
-        className="btn-ghost"
-        onClick={() => {
-          returnFocus.current = true;
-          setConfirming(false);
-        }}
-      >
-        Cancel removal of {name}
-      </button>
-    </span>
   );
 }
 

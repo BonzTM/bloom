@@ -102,9 +102,14 @@ ON CONFLICT DO NOTHING;
 INSERT INTO notification_event_recipients (event_id, account_id)
 SELECT sqlc.arg(event_id), link.account_id
 FROM account_media_users AS link
+JOIN media_servers AS server ON server.id = link.media_server_id
+JOIN accounts AS account ON account.id = link.account_id
 WHERE link.media_server_id = sqlc.arg(media_server_id)
   AND link.media_user_id = sqlc.arg(media_user_id)
   AND link.suppressed_at IS NULL
+  -- core.AccountMediaUser.ServesData states the same rule.
+  AND (link.source <> 'match' OR link.sign_in_authorized_at = link.updated_at
+       OR (server.match_usernames = sqlc.arg(matching) AND account.never_match_username <> sqlc.arg(matching)))
 ON CONFLICT DO NOTHING;
 
 -- name: GetUnfannedNotificationEvent :one

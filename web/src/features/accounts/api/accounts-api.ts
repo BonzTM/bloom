@@ -1,4 +1,8 @@
-import type { ApiClient } from "../../../lib/api/http-client.js";
+import { z } from "zod";
+import {
+  PROBE_TIMEOUT_MS,
+  type ApiClient,
+} from "../../../lib/api/http-client.js";
 import {
   ACCOUNT_PAGE,
   accountCursorSchema,
@@ -6,11 +10,21 @@ import {
   accountSearchSchema,
   adminAccountSchema,
   adminAccountsResponseSchema,
+  createAccountInputSchema,
+  ownSessionsSchema,
   type AdminAccount,
+  type ChangePasswordInput,
+  type CreateAccountInput,
+  type OwnLinkInput,
+  type OwnSession,
   type AdminAccountsPage,
 } from "./accounts-schemas.js";
 
 const ACCOUNTS_PATH = "api/v1/accounts";
+
+function accountPath(accountId: string): string {
+  return `${ACCOUNTS_PATH}/${encodeURIComponent(accountIdSchema.parse(accountId))}`;
+}
 
 // Administrative reads of accounts: a searchable page and one account. The
 // server never returns credential material, and the schemas accept none.
@@ -41,9 +55,114 @@ export class AccountsApi {
     );
   }
 
+  create(input: CreateAccountInput): Promise<AdminAccount> {
+    return this.#client.requestJson(ACCOUNTS_PATH, adminAccountSchema, {
+      method: "POST",
+      body: createAccountInputSchema.parse(input),
+    });
+  }
+
+  setDisabled(accountId: string, disabled: boolean): Promise<AdminAccount> {
+    return this.#client.requestJson(
+      accountPath(accountId),
+      adminAccountSchema,
+      { method: "PATCH", body: { disabled } },
+    );
+  }
+
+  remove(accountId: string): Promise<void> {
+    return this.#client.requestEmpty(accountPath(accountId), {
+      method: "DELETE",
+    });
+  }
+
+  assignRole(accountId: string, roleId: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `${accountPath(accountId)}/roles/${encodeURIComponent(roleId)}`,
+      { method: "PUT" },
+    );
+  }
+
+  removeRole(accountId: string, roleId: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `${accountPath(accountId)}/roles/${encodeURIComponent(roleId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  async linkMediaUser(
+    accountId: string,
+    serverId: string,
+    mediaUserId: string,
+  ): Promise<void> {
+    await this.#client.requestJson(
+      `${accountPath(accountId)}/media-users/${encodeURIComponent(serverId)}`,
+      z.object({ media_user_id: z.string() }),
+      { method: "PUT", body: { media_user_id: mediaUserId } },
+    );
+  }
+
+  unlinkMediaUser(accountId: string, serverId: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `${accountPath(accountId)}/media-users/${encodeURIComponent(serverId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  // The rest belongs to whoever is signed in.
+  own(signal: AbortSignal): Promise<AdminAccount> {
+    return this.#client.requestJson("api/v1/me/account", adminAccountSchema, {
+      signal,
+    });
+  }
+
+  changePassword(input: ChangePasswordInput): Promise<void> {
+    return this.#client.requestEmpty("api/v1/me/password", {
+      method: "PUT",
+      body: input,
+    });
+  }
+
+  linkOwnMediaUser(
+    serverId: string,
+    input: OwnLinkInput,
+  ): Promise<AdminAccount> {
+    return this.#client.requestJson(
+      `api/v1/me/media-users/${encodeURIComponent(serverId)}`,
+      adminAccountSchema,
+      { method: "PUT", body: input, timeoutMs: PROBE_TIMEOUT_MS },
+    );
+  }
+
+  unlinkOwnMediaUser(serverId: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `api/v1/me/media-users/${encodeURIComponent(serverId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  async sessions(signal: AbortSignal): Promise<readonly OwnSession[]> {
+    const page = await this.#client.requestJson(
+      "api/v1/me/sessions",
+      ownSessionsSchema,
+      { signal },
+    );
+    return page.items;
+  }
+
+  // Without an id every other session ends.
+  endSession(sessionId: string | undefined): Promise<void> {
+    return this.#client.requestEmpty(
+      sessionId === undefined
+        ? "api/v1/me/sessions"
+        : `api/v1/me/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
+    );
+  }
+
   get(accountId: string, signal: AbortSignal): Promise<AdminAccount> {
     return this.#client.requestJson(
-      `${ACCOUNTS_PATH}/${encodeURIComponent(accountIdSchema.parse(accountId))}`,
+      accountPath(accountId),
       adminAccountSchema,
       { signal },
     );

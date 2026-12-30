@@ -35,10 +35,10 @@ it("submits trimmed credentials when both fields are filled", async () => {
   await user.type(screen.getByLabelText("Password"), "correct horse");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-  expect(onSubmit).toHaveBeenCalledWith({
-    username: "admin",
-    password: "correct horse",
-  });
+  expect(onSubmit).toHaveBeenCalledWith(
+    { username: "admin", password: "correct horse" },
+    expect.any(HTMLFormElement),
+  );
 });
 
 it("shows field errors, focuses the first invalid field, and keeps input", async () => {

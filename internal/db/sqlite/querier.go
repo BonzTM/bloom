@@ -10,19 +10,30 @@ import (
 )
 
 type Querier interface {
+	AccountSessionExists(ctx context.Context, arg AccountSessionExistsParams) (bool, error)
 	AcquireMediaUserLock(ctx context.Context, arg AcquireMediaUserLockParams) (int64, error)
 	AddAvailabilityNotificationRecipients(ctx context.Context, arg AddAvailabilityNotificationRecipientsParams) error
 	AddNotificationEventRecipient(ctx context.Context, arg AddNotificationEventRecipientParams) error
 	AddNotificationPreference(ctx context.Context, arg AddNotificationPreferenceParams) error
 	AddNotificationSubscription(ctx context.Context, arg AddNotificationSubscriptionParams) error
 	AddPlaybackNotificationRecipients(ctx context.Context, arg AddPlaybackNotificationRecipientsParams) error
+	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	AdvanceMediaUserSignInEpoch(ctx context.Context, arg AdvanceMediaUserSignInEpochParams) error
+	AdvanceServerSignInEpoch(ctx context.Context, id string) error
+	AdvanceSessionGeneration(ctx context.Context, arg AdvanceSessionGenerationParams) (int64, error)
 	ArchiveLibraryItem(ctx context.Context, arg ArchiveLibraryItemParams) (int64, error)
 	AssignOIDCRoleIDToAccount(ctx context.Context, arg AssignOIDCRoleIDToAccountParams) (int64, error)
 	AssignRoleIDToAccount(ctx context.Context, arg AssignRoleIDToAccountParams) (int64, error)
+	// Writes a link whose media user may sign in as the account.
+	AuthorizeAccountMediaUser(ctx context.Context, arg AuthorizeAccountMediaUserParams) error
 	// The library pair is left to BackfillWatchLibrary, which writes ID and name
 	// together; a watch with only one of them fails playback validation.
 	BackfillWatchCatalogItem(ctx context.Context, arg BackfillWatchCatalogItemParams) (int64, error)
 	BackfillWatchLibrary(ctx context.Context, arg BackfillWatchLibraryParams) (int64, error)
+	BlockAccountMediaMatch(ctx context.Context, arg BlockAccountMediaMatchParams) error
+	// Runs before other accounts lose their link to a media user, so that an equal
+	// username does not restore it later.
+	BlockOtherMediaMatches(ctx context.Context, arg BlockOtherMediaMatchesParams) error
 	CancelImport(ctx context.Context, arg CancelImportParams) (int64, error)
 	// A cancelled request keeps the stored status 'declined'; cancelled_at tells the two apart.
 	CancelRequest(ctx context.Context, arg CancelRequestParams) (int64, error)
@@ -33,6 +44,7 @@ type Querier interface {
 	// stored rollups, so a library nobody opened lately still says when it was used.
 	CatalogLibraryActivityRows(ctx context.Context, arg CatalogLibraryActivityRowsParams) ([]CatalogLibraryActivityRowsRow, error)
 	CatalogLibraryTypeRows(ctx context.Context, arg CatalogLibraryTypeRowsParams) ([]CatalogLibraryTypeRowsRow, error)
+	ChangeAccountPassword(ctx context.Context, arg ChangeAccountPasswordParams) (int64, error)
 	CheckpointImport(ctx context.Context, arg CheckpointImportParams) (int64, error)
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
@@ -52,13 +64,22 @@ type Querier interface {
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
 	CompleteMediaUserPasswordReset(ctx context.Context, arg CompleteMediaUserPasswordResetParams) error
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
+	ConfirmMediaUserSignIn(ctx context.Context, arg ConfirmMediaUserSignInParams) error
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
+	CountManualAccountRoles(ctx context.Context, accountID string) (int64, error)
 	CountRequestProfilesForDownloadManager(ctx context.Context, arg CountRequestProfilesForDownloadManagerParams) (int64, error)
 	CountRequestedMoviesSince(ctx context.Context, arg CountRequestedMoviesSinceParams) (int64, error)
 	CountRequestedSeasonsSince(ctx context.Context, arg CountRequestedSeasonsSinceParams) (int64, error)
+	// Role and account management queries are shared by SQLite and PostgreSQL.
+	// internal/db/authority.go runs them inside one serialized transaction.
+	CountRoleAdministrators(ctx context.Context, arg CountRoleAdministratorsParams) (int64, error)
+	CountRoleOIDCAssignments(ctx context.Context, roleID string) (int64, error)
+	CountRoleSignInDefaults(ctx context.Context, roleID string) (int64, error)
 	CountTitleSubscriptions(ctx context.Context, accountID string) (int64, error)
+	// One when the account has a credential that can sign it in now, else zero.
+	CountUsableSignIns(ctx context.Context, arg CountUsableSignInsParams) (int64, error)
 	// accounts.sql is the sqlc source of truth for the account store. It is SHARED
 	// by both engines (ADR 0004 item 3): sqlc.yaml compiles it once against the
 	// SQLite schema into internal/db/sqlite and once against the PostgreSQL schema
@@ -74,6 +95,9 @@ type Querier interface {
 	CreateImport(ctx context.Context, arg CreateImportParams) error
 	CreateInvite(ctx context.Context, arg CreateInviteParams) error
 	CreateInviteLibrary(ctx context.Context, arg CreateInviteLibraryParams) error
+	// The settings are read by the insert itself, so a match never outlives a change
+	// that turned matching off.
+	CreateMatchedAccountMediaUser(ctx context.Context, arg CreateMatchedAccountMediaUserParams) (int64, error)
 	// Media-server queries are portable across SQLite and PostgreSQL.
 	CreateMediaServer(ctx context.Context, arg CreateMediaServerParams) error
 	// Notification channel and durable outbox queries shared by both engines.
@@ -86,9 +110,12 @@ type Querier interface {
 	CreateRequestProfile(ctx context.Context, arg CreateRequestProfileParams) error
 	CreateRequestProfileTag(ctx context.Context, arg CreateRequestProfileTagParams) error
 	CreateRequestSeason(ctx context.Context, arg CreateRequestSeasonParams) error
+	CreateRole(ctx context.Context, arg CreateRoleParams) error
 	CreateTitleSubscription(ctx context.Context, arg CreateTitleSubscriptionParams) error
 	CreateWatchSegment(ctx context.Context, arg CreateWatchSegmentParams) error
+	DeleteAccount(ctx context.Context, id string) (int64, error)
 	DeleteAccountRequestQuota(ctx context.Context, accountID string) (int64, error)
+	DeleteAccountSessions(ctx context.Context, accountID sql.NullString) error
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
@@ -100,6 +127,10 @@ type Querier interface {
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
 	DeleteMediaServer(ctx context.Context, id string) (int64, error)
 	DeleteMediaServerExclusions(ctx context.Context, mediaServerID string) error
+	DeleteMediaSessions(ctx context.Context, arg DeleteMediaSessionsParams) error
+	DeleteMediaUserLink(ctx context.Context, arg DeleteMediaUserLinkParams) (int64, error)
+	// An identifier may be stored with or without hyphens.
+	DeleteMediaUserSessions(ctx context.Context, arg DeleteMediaUserSessionsParams) error
 	DeleteMetadataProvider(ctx context.Context, kind string) (int64, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
 	DeleteNotificationPreferences(ctx context.Context, accountID string) error
@@ -108,7 +139,10 @@ type Querier interface {
 	DeleteOverlappingImportedWatches(ctx context.Context, arg DeleteOverlappingImportedWatchesParams) error
 	DeleteRequestProfile(ctx context.Context, id string) (int64, error)
 	DeleteRequestProfileTags(ctx context.Context, profileID string) error
+	DeleteRole(ctx context.Context, id string) (int64, error)
+	DeleteRolePermissions(ctx context.Context, roleID string) error
 	DeleteRoleRequestQuota(ctx context.Context, roleID string) (int64, error)
+	DeleteSuppressedMediaUserLinks(ctx context.Context, arg DeleteSuppressedMediaUserLinksParams) (int64, error)
 	DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error
 	DeleteTombstonedNotificationChannel(ctx context.Context, arg DeleteTombstonedNotificationChannelParams) (int64, error)
 	DeleteWatch(ctx context.Context, id string) (int64, error)
@@ -135,6 +169,7 @@ type Querier interface {
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
+	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)
@@ -142,6 +177,7 @@ type Querier interface {
 	// OIDC identity queries are shared by SQLite and PostgreSQL.
 	GetAccountIdentity(ctx context.Context, arg GetAccountIdentityParams) (GetAccountIdentityRow, error)
 	GetAccountMediaUser(ctx context.Context, arg GetAccountMediaUserParams) (GetAccountMediaUserRow, error)
+	GetAccountMediaUserLink(ctx context.Context, arg GetAccountMediaUserLinkParams) (GetAccountMediaUserLinkRow, error)
 	GetAccountRequestQuota(ctx context.Context, accountID string) (AccountRequestQuota, error)
 	GetAdminAccount(ctx context.Context, id string) (GetAdminAccountRow, error)
 	GetAuthorizationSnapshot(ctx context.Context, accountID string) ([]GetAuthorizationSnapshotRow, error)
@@ -158,6 +194,9 @@ type Querier interface {
 	GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error)
 	GetLibrarySync(ctx context.Context, mediaServerID string) (LibrarySync, error)
 	GetMediaServer(ctx context.Context, id string) (GetMediaServerRow, error)
+	// Media-server sign-in queries are shared by SQLite and PostgreSQL.
+	GetMediaServerSignIn(ctx context.Context, id string) (GetMediaServerSignInRow, error)
+	GetMediaUserAccount(ctx context.Context, arg GetMediaUserAccountParams) (GetMediaUserAccountRow, error)
 	// Metadata, request profile, request, and quota queries shared by both engines.
 	GetMetadataProvider(ctx context.Context, kind string) (MetadataProvider, error)
 	GetNotificationChannel(ctx context.Context, id string) (GetNotificationChannelRow, error)
@@ -166,6 +205,7 @@ type Querier interface {
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
 	GetRequestProfile(ctx context.Context, id string) (RequestProfile, error)
+	GetRole(ctx context.Context, id string) (GetRoleRow, error)
 	GetRoleIDByName(ctx context.Context, roleName string) (string, error)
 	GetRoleRequestQuota(ctx context.Context, roleID string) (RoleRequestQuota, error)
 	GetUnfannedNotificationEvent(ctx context.Context) (NotificationEvent, error)
@@ -183,6 +223,7 @@ type Querier interface {
 	InviteProvisioningFailureDepth(ctx context.Context) (int64, error)
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
+	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
 	ListAccountMediaUsers(ctx context.Context, arg ListAccountMediaUsersParams) ([]ListAccountMediaUsersRow, error)
 	// Authorization queries are shared by SQLite and PostgreSQL. Effective
 	// permissions are computed from current database state for every request.
@@ -195,6 +236,8 @@ type Querier interface {
 	ListAdminAccountRoles(ctx context.Context, arg ListAdminAccountRolesParams) ([]ListAdminAccountRolesRow, error)
 	// SQLite account queries whose parameter syntax is engine-specific.
 	ListAdminAccounts(ctx context.Context, arg ListAdminAccountsParams) ([]ListAdminAccountsRow, error)
+	// The servers whose answer decides whether a role administrator can sign in.
+	ListAdministratorSignInServers(ctx context.Context, arg ListAdministratorSignInServersParams) ([]string, error)
 	// Genres often sit on the series alone, so an episode's watches count toward
 	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
@@ -239,6 +282,7 @@ type Querier interface {
 	ListMediaServerAccountLinks(ctx context.Context, arg ListMediaServerAccountLinksParams) ([]ListMediaServerAccountLinksRow, error)
 	// Per-media-server exclusion settings shared by SQLite and PostgreSQL.
 	ListMediaServerExclusions(ctx context.Context, mediaServerID string) ([]MediaServerExclusion, error)
+	ListMediaServerSignIns(ctx context.Context, arg ListMediaServerSignInsParams) ([]ListMediaServerSignInsRow, error)
 	ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error)
 	ListMediaUserExpiries(ctx context.Context, arg ListMediaUserExpiriesParams) ([]MediaUserExpiry, error)
 	ListMissingLibraryItemIDs(ctx context.Context, arg ListMissingLibraryItemIDsParams) ([]string, error)
@@ -263,12 +307,15 @@ type Querier interface {
 	ListRequests(ctx context.Context, arg ListRequestsParams) ([]Request, error)
 	ListRequestsForAvailability(ctx context.Context, pageSize int64) ([]Request, error)
 	ListRequestsOldest(ctx context.Context, arg ListRequestsOldestParams) ([]Request, error)
+	ListRoleNames(ctx context.Context, pageSize int64) ([]ListRoleNamesRow, error)
+	ListRolePermissions(ctx context.Context, roleID string) ([]string, error)
 	ListRoleRequestQuotasForAccount(ctx context.Context, accountID string) ([]RoleRequestQuota, error)
 	ListRolesWithPermissions(ctx context.Context, arg ListRolesWithPermissionsParams) ([]ListRolesWithPermissionsRow, error)
 	ListSeasonEpisodes(ctx context.Context, arg ListSeasonEpisodesParams) ([]LibraryItem, error)
 	// Children sort by their number; an unnumbered one sorts last.
 	ListSeriesSeasons(ctx context.Context, arg ListSeriesSeasonsParams) ([]LibraryItem, error)
 	ListServerActivityWatches(ctx context.Context, arg ListServerActivityWatchesParams) ([]ListServerActivityWatchesRow, error)
+	ListServerSignInLinks(ctx context.Context, arg ListServerSignInLinksParams) ([]ListServerSignInLinksRow, error)
 	ListServerUserActivityWatches(ctx context.Context, arg ListServerUserActivityWatchesParams) ([]ListServerUserActivityWatchesRow, error)
 	ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalogItemsParams) ([]LibraryItem, error)
 	ListSubscribedNotificationChannels(ctx context.Context, arg ListSubscribedNotificationChannelsParams) ([]ListSubscribedNotificationChannelsRow, error)
@@ -306,6 +353,8 @@ type Querier interface {
 	LockWatchDedup(ctx context.Context) (int64, error)
 	MarkNotificationEventFanned(ctx context.Context, arg MarkNotificationEventFannedParams) (int64, error)
 	MediaUserExpiryExists(ctx context.Context, arg MediaUserExpiryExistsParams) (bool, error)
+	// True while an operation that changes the media user is still running.
+	MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error)
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
@@ -328,9 +377,11 @@ type Querier interface {
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
+	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error
 	ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error
 	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)
+	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
@@ -341,8 +392,11 @@ type Querier interface {
 	// SQLite claim rechecks eligibility in the guarded update inside one transaction.
 	SelectClaimableImport(ctx context.Context, now sql.NullString) (Import, error)
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)
-	SetAccountMediaUser(ctx context.Context, arg SetAccountMediaUserParams) error
+	SetAccountDisabled(ctx context.Context, arg SetAccountDisabledParams) (int64, error)
+	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
+	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
+	SetRoleManagesOwnAccount(ctx context.Context, arg SetRoleManagesOwnAccountParams) error
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
@@ -391,6 +445,7 @@ type Querier interface {
 	UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error)
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (int64, error)
 	UpdateRequestProfile(ctx context.Context, arg UpdateRequestProfileParams) (int64, error)
+	UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, error)
 	UpsertAccountRequestQuota(ctx context.Context, arg UpsertAccountRequestQuotaParams) error
 	// The episodes a library really holds, kept beside the catalog for title availability.
 	UpsertLibraryEpisodeFile(ctx context.Context, arg UpsertLibraryEpisodeFileParams) error

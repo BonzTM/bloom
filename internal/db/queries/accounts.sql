@@ -13,16 +13,16 @@ VALUES (sqlc.arg(id), sqlc.arg(username), sqlc.arg(username_key), sqlc.arg(passw
 SELECT COUNT(*) FROM accounts;
 
 -- name: GetAccount :one
-SELECT id, username, password_hash, disabled, created_at
+SELECT id, username, password_hash, disabled, created_at, session_generation, created_by_media_sign_in, never_match_username
 FROM accounts
 WHERE id = sqlc.arg(id);
 
 -- name: GetAccountByUsername :one
-SELECT id, username, password_hash, disabled, created_at
+SELECT id, username, password_hash, disabled, created_at, session_generation, created_by_media_sign_in, never_match_username
 FROM accounts
 WHERE username_key = sqlc.arg(username_key);
 
 -- name: UpdateAccountPasswordHash :execrows
 UPDATE accounts
 SET password_hash = sqlc.arg(password_hash)
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(verified_password_hash);

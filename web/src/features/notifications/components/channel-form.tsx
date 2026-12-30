@@ -29,6 +29,8 @@ import { eventLabel, kindLabel } from "./notification-format.js";
 type ChannelFormProps = Readonly<{
   // The channel being edited; absent when creating a new one.
   channel: NotificationChannel | undefined;
+  // Playback events report what everyone watches.
+  canSubscribePlayback: boolean;
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: ChannelRequest) => void;
@@ -42,6 +44,7 @@ type Refs = Readonly<Record<ChannelField, RefObject<HTMLElement | null>>>;
 // success so no secret lingers on screen.
 export function ChannelForm({
   channel,
+  canSubscribePlayback,
   pending,
   serverError,
   onSubmit,
@@ -121,6 +124,7 @@ export function ChannelForm({
         defaultValue={
           channel?.subscriptions ?? ["approved", "available", "failed"]
         }
+        canSubscribePlayback={canSubscribePlayback}
         error={errors.subscriptions}
         fieldRef={fieldRefs.subscriptions}
       />
@@ -240,14 +244,18 @@ function KindField({
   );
 }
 
+const PLAYBACK_EVENT = "playback.session_started";
+
 function SubscriptionsField({
   formId,
   defaultValue,
+  canSubscribePlayback,
   error,
   fieldRef,
 }: Readonly<{
   formId: string;
   defaultValue: readonly string[];
+  canSubscribePlayback: boolean;
   error: string | undefined;
   fieldRef: RefObject<HTMLElement | null>;
 }>): ReactNode {
@@ -260,6 +268,7 @@ function SubscriptionsField({
       <legend>Events</legend>
       {notificationEventTypeSchema.options.map((event, index) => {
         const id = `${formId}-event-${event}`;
+        const locked = event === PLAYBACK_EVENT && !canSubscribePlayback;
         return (
           <div key={event} className="checkbox-field">
             <label htmlFor={id}>
@@ -273,10 +282,21 @@ function SubscriptionsField({
                 name="subscriptions"
                 type="checkbox"
                 value={event}
-                defaultChecked={defaultValue.includes(event)}
+                disabled={locked}
+                aria-describedby={locked ? `${id}-locked` : undefined}
+                defaultChecked={!locked && defaultValue.includes(event)}
               />{" "}
               {eventLabel(event)}
             </label>
+            {locked ? (
+              <p id={`${id}-locked`} className="field-hint">
+                This event reports what everyone watches, so it needs the
+                permission to see everyone's statistics.
+                {defaultValue.includes(event)
+                  ? " Saving removes it from this channel."
+                  : null}
+              </p>
+            ) : null}
           </div>
         );
       })}

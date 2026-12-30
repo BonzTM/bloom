@@ -7,7 +7,8 @@ import { AccessDeniedRoute } from "./access-denied-route.js";
 import { useRedirectOnce } from "./use-redirect-once.js";
 
 type RequirePermissionProps = Readonly<{
-  anyOf: readonly KnownPermission[];
+  // Omit it for a page that every signed-in person may open.
+  anyOf?: readonly KnownPermission[];
   children: ReactNode;
 }>;
 
@@ -36,7 +37,10 @@ export function RequirePermission({
   if (session.data === null) {
     return null;
   }
-  if (!hasAnyPermission(session.data.permissions, anyOf)) {
+  if (
+    anyOf !== undefined &&
+    !hasAnyPermission(session.data.permissions, anyOf)
+  ) {
     return <AccessDeniedRoute />;
   }
   return children;

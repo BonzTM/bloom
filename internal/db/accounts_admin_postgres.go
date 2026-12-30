@@ -42,9 +42,10 @@ func (s *postgresAccountAdminReader) ListAccounts(
 	}
 	accounts := make([]core.AdminAccount, 0, len(rows))
 	for _, row := range rows {
-		account, mapErr := newAdminAccount(
-			row.ID, row.Username, row.UsernameKey, core.NormalizeTime(row.CreatedAt), row.HasLocal, row.HasOidc,
-		)
+		account, mapErr := newAdminAccount(adminAccountRow{
+			id: row.ID, username: row.Username, usernameKey: row.UsernameKey, createdAt: core.NormalizeTime(row.CreatedAt),
+			disabled: row.Disabled, hasLocal: row.HasLocal, hasOIDC: row.HasOidc, hasMediaServer: row.HasMediaServer,
+		})
 		if mapErr != nil {
 			return core.AccountPage{}, mapErr
 		}
@@ -67,9 +68,10 @@ func (s *postgresAccountAdminReader) GetAdminAccount(ctx context.Context, id str
 	if err != nil {
 		return core.AdminAccount{}, fmt.Errorf("get administrative account: %w", err)
 	}
-	account, err := newAdminAccount(
-		row.ID, row.Username, row.UsernameKey, core.NormalizeTime(row.CreatedAt), row.HasLocal, row.HasOidc,
-	)
+	account, err := newAdminAccount(adminAccountRow{
+		id: row.ID, username: row.Username, usernameKey: row.UsernameKey, createdAt: core.NormalizeTime(row.CreatedAt),
+		disabled: row.Disabled, hasLocal: row.HasLocal, hasOIDC: row.HasOidc, hasMediaServer: row.HasMediaServer,
+	})
 	if err != nil {
 		return core.AdminAccount{}, err
 	}
@@ -113,7 +115,7 @@ func (s *postgresAccountAdminReader) enrichRoles(
 		return err
 	}
 	for _, role := range roles {
-		if roleErr := appendAdminRole(accounts, indexes, role.AccountID, role.Name, role.Source); roleErr != nil {
+		if roleErr := appendAdminRole(accounts, indexes, role.AccountID, role.RoleID, role.Name, role.Source); roleErr != nil {
 			return roleErr
 		}
 	}
@@ -138,10 +140,7 @@ func (s *postgresAccountAdminReader) enrichMediaUsers(
 		return err
 	}
 	for _, row := range links {
-		link := postgresAccountMediaUser(
-			row.AccountID, row.MediaServerID, row.MediaServerName, row.MediaUserID, row.Username,
-			row.Source, row.CreatedAt, row.UpdatedAt, row.SuppressedAt,
-		)
+		link := postgresAccountMediaUser(postgres.ListAccountMediaUsersRow(row))
 		if err := appendAdminMediaUser(accounts, indexes, link); err != nil {
 			return err
 		}

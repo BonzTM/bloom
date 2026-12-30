@@ -11,6 +11,7 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { exportWatchesPath } from "../features/imports/api/imports-api.js";
 import { ImportsTable } from "../features/imports/components/imports-table.js";
 import { StartImportForm } from "../features/imports/components/start-import-form.js";
@@ -34,12 +35,22 @@ export default function ImportsRoute(): ReactNode {
   if (accountId === undefined) {
     return null;
   }
-  return <ImportsPage key={accountId} accountId={accountId} />;
+  return (
+    <ImportsPage
+      key={accountId}
+      accountId={accountId}
+      canExport={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.statsReadAll,
+      )}
+    />
+  );
 }
 
 function ImportsPage({
   accountId,
-}: Readonly<{ accountId: string }>): ReactNode {
+  canExport,
+}: Readonly<{ accountId: string; canExport: boolean }>): ReactNode {
   const imports = useImports(accountId);
   const servers = useMediaServers(accountId);
   const start = useStartImport(accountId);
@@ -133,9 +144,16 @@ function ImportsPage({
           Every watch and import job as one zip, to keep as a copy or to move to
           another Bloom.
         </p>
-        <a href={exportWatchesPath(undefined)} download>
-          Download export
-        </a>
+        {canExport ? (
+          <a href={exportWatchesPath(undefined)} download>
+            Download export
+          </a>
+        ) : (
+          <p>
+            The export holds everyone's watch history, so it also needs the
+            permission to see everyone's statistics.
+          </p>
+        )}
       </section>
     </>
   );

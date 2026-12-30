@@ -51,6 +51,12 @@ export function describePersonError(
   if (error.code === "media_user_administrator") {
     return "Bloom never changes a media-server administrator. Manage them on the server.";
   }
+  if (error.code === "permission_not_held") {
+    return "This person may sign in to Bloom, and you do not have every permission that takes. Ask someone with more permissions.";
+  }
+  if (error.code === "last_role_administrator") {
+    return "This is the only way into the last account that can administer roles. Give someone else that permission first.";
+  }
   if (error.code === "media_user_libraries_blocked") {
     return "The media server blocks libraries for this person, and only a new user can change that.";
   }

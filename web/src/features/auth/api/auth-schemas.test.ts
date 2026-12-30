@@ -151,13 +151,31 @@ it.each([
     true,
   ],
   [
-    "three providers",
+    "a media server",
     {
       providers: [
         { id: "local", display_name: "a" },
-        { id: "oidc", display_name: "b" },
-        { id: "oidc", display_name: "c" },
+        {
+          id: "media_server",
+          display_name: "Living Room",
+          media_server_id: "33333333-3333-4333-8333-333333333333",
+        },
       ],
+    },
+    true,
+  ],
+  [
+    "a media server without its id",
+    { providers: [{ id: "media_server", display_name: "Living Room" }] },
+    false,
+  ],
+  [
+    "twenty-three providers",
+    {
+      providers: Array.from({ length: 23 }, () => ({
+        id: "oidc",
+        display_name: "b",
+      })),
     },
     false,
   ],

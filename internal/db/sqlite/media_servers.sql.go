@@ -59,7 +59,7 @@ func (q *Queries) DeleteMediaServer(ctx context.Context, id string) (int64, erro
 }
 
 const getMediaServer = `-- name: GetMediaServer :one
-SELECT id, kind, name, base_url, allow_insecure, credential_ciphertext, created_at, updated_at, public_url
+SELECT id, kind, name, base_url, allow_insecure, credential_ciphertext, created_at, updated_at, public_url, match_usernames
 FROM media_servers
 WHERE id = ?1
 `
@@ -74,6 +74,7 @@ type GetMediaServerRow struct {
 	CreatedAt            string
 	UpdatedAt            string
 	PublicUrl            string
+	MatchUsernames       int64
 }
 
 func (q *Queries) GetMediaServer(ctx context.Context, id string) (GetMediaServerRow, error) {
@@ -89,12 +90,13 @@ func (q *Queries) GetMediaServer(ctx context.Context, id string) (GetMediaServer
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PublicUrl,
+		&i.MatchUsernames,
 	)
 	return i, err
 }
 
 const listMediaServers = `-- name: ListMediaServers :many
-SELECT id, kind, name, base_url, allow_insecure, created_at, updated_at, public_url
+SELECT id, kind, name, base_url, allow_insecure, created_at, updated_at, public_url, match_usernames
 FROM media_servers
 WHERE name_key > ?1
 ORDER BY name_key, id
@@ -107,14 +109,15 @@ type ListMediaServersParams struct {
 }
 
 type ListMediaServersRow struct {
-	ID            string
-	Kind          string
-	Name          string
-	BaseUrl       string
-	AllowInsecure int64
-	CreatedAt     string
-	UpdatedAt     string
-	PublicUrl     string
+	ID             string
+	Kind           string
+	Name           string
+	BaseUrl        string
+	AllowInsecure  int64
+	CreatedAt      string
+	UpdatedAt      string
+	PublicUrl      string
+	MatchUsernames int64
 }
 
 func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error) {
@@ -135,6 +138,7 @@ func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersPara
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PublicUrl,
+			&i.MatchUsernames,
 		); err != nil {
 			return nil, err
 		}

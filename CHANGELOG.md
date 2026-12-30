@@ -13,6 +13,19 @@ contracts) gets an entry here.
 
 - Opening an invite link in a browser no longer writes its code into the
   exported trace of the page request.
+- `GET /api/v1/exports/watches` requires `stats.read.all` in addition to
+  `admin.settings`, because the archive holds everyone's watch history. A
+  notification channel that subscribes to `playback.session_started` needs it too.
+  Operators with `admin.settings` alone lose both until they get the permission.
+- Creating a password reset link for a media user, disabling or deleting them, and
+  setting an end date need every permission of the Bloom account that they can sign
+  in to. Each of these ends their Bloom sessions from media-server sign-in. While a
+  server's sign-in is on, a reset link also needs `stats.read.all`.
+- An end date that would lock out the last account that can manage roles stays
+  scheduled, with the reason on the person's page, until another such account exists.
+- An account linked by an invite is never matched by username on another server.
+  Migration 00038 applies this to existing accounts too, so a match that such an
+  account had on another server stops serving statistics until it is linked again.
 - The image builds with Go 1.27.5 and `golang.org/x/net` 0.65.0, which
   close reachable flaws in the HTTP server and client (GO-2026-6859,
   GO-2026-7051, GO-2026-7052). The web app uses `react-router-dom` 7.18.8,
@@ -42,6 +55,14 @@ contracts) gets an entry here.
 - Row buttons show only their action. Screen readers still hear which entry
   the button acts on.
 - Focus stays near a control that a delete or a closed form removes.
+- Only an administrator who holds every permission of an account can change its
+  media-user links, because a linked media user may sign in as the account.
+  Creating a link also needs `stats.read.all`.
+- Linking accounts to media users with an equal username is a setting for each
+  media server. It stays on for servers registered before this release and is off
+  for new ones, so an operator with single sign-on who adds a server must turn it on.
+- Single sign-on claims no longer remove the role of the last enabled account that
+  can sign in and administer roles. The role goes once another such account exists.
 - A media server's Rotten Tomatoes critics score is read from the library
   catalog's items for the title, by TMDB ID, so a title the media server
   stores under another name keeps its owned score instead of spending OMDb
@@ -295,6 +316,29 @@ contracts) gets an entry here.
   signup answer and in the reset link's preview.
 - Everyone's statistics and People link to each other, person by person, for
   accounts that may open both.
+- Operators can create, change, and delete custom roles in the browser and choose
+  permissions from plain descriptions. New routes: `POST /api/v1/roles` and `PUT`,
+  `DELETE /api/v1/roles/{id}`. `GET /api/v1/auth/permissions` gains
+  `description`.
+- Operators can create local accounts, disable, enable, and delete accounts, assign
+  roles, set an account's request quota, and link media users from an account's
+  page. New routes: `POST /api/v1/accounts`, `PATCH` and `DELETE
+  /api/v1/accounts/{id}`, and `PUT`, `DELETE
+  /api/v1/accounts/{id}/roles/{role_id}`.
+- My account, in the avatar menu, shows the signed-in account, changes its
+  password, links media users, and ends its sessions. New routes under
+  `/api/v1/me`: `account`, `password`, `sessions`, and `media-users`. They need the
+  new permission `account.manage.own`. Migration 00038 gives it to every existing
+  role in a way that replicas of the previous version ignore.
+- People can sign in with their media-server account. An operator turns it on for
+  each server and picks the role that new accounts get; it is off by default. New
+  routes: `POST /api/v1/auth/media-servers/{id}/login` and `GET`, `PUT
+  /api/v1/media-servers/{id}/sign-in`. `GET /api/v1/auth/providers` lists the
+  servers that offer sign-in and is no longer cached for an hour. Migration 00038
+  adds nullable or defaulted columns to `media_servers`, `account_media_users`,
+  `accounts`, and `sessions`.
+- The page after an invite signup links to Bloom's sign-in when the media server
+  allows it. `POST /api/v1/invite/{code}/accept` gains `sign_in_media_server_id`.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

@@ -10,26 +10,34 @@ import (
 )
 
 type accountRoleAssignmentResponse struct {
+	ID     string                 `json:"id"`
 	Name   string                 `json:"name"`
 	Source core.AccountRoleSource `json:"source"`
 }
 
 type accountLinkedMediaUserResponse struct {
-	MediaServerID   string `json:"media_server_id"`
-	MediaServerName string `json:"media_server_name"`
-	MediaUserID     string `json:"media_user_id"`
-	Username        string `json:"username"`
-	Suppressed      bool   `json:"suppressed"`
+	MediaServerID   string                      `json:"media_server_id"`
+	MediaServerName string                      `json:"media_server_name"`
+	MediaUserID     string                      `json:"media_user_id"`
+	Username        string                      `json:"username"`
+	Suppressed      bool                        `json:"suppressed"`
+	Source          core.AccountMediaUserSource `json:"source"`
+	// Active reports that the account may see the media user's data.
+	Active bool `json:"active"`
+	// SignInAuthorized reports that the media user may sign in as the account.
+	SignInAuthorized bool `json:"sign_in_authorized"`
 }
 
 type adminAccountResponse struct {
-	ID           string                           `json:"id"`
-	Username     string                           `json:"username"`
-	CreatedAt    time.Time                        `json:"created_at"`
-	SignInMethod core.AccountSignInMethod         `json:"sign_in_method"`
-	Roles        []accountRoleAssignmentResponse  `json:"roles"`
-	MediaUsers   []accountLinkedMediaUserResponse `json:"media_users"`
-	IsSelf       bool                             `json:"is_self"`
+	ID            string                           `json:"id"`
+	Username      string                           `json:"username"`
+	CreatedAt     time.Time                        `json:"created_at"`
+	Disabled      bool                             `json:"disabled"`
+	SignInMethod  core.AccountSignInMethod         `json:"sign_in_method"`
+	SignInMethods []core.AccountSignInMethod       `json:"sign_in_methods"`
+	Roles         []accountRoleAssignmentResponse  `json:"roles"`
+	MediaUsers    []accountLinkedMediaUserResponse `json:"media_users"`
+	IsSelf        bool                             `json:"is_self"`
 }
 
 type accountsResponse struct {
@@ -101,18 +109,20 @@ func adminAccountsDTO(accounts []core.AdminAccount, callerID string) []adminAcco
 func adminAccountDTO(account core.AdminAccount, callerID string) adminAccountResponse {
 	roles := make([]accountRoleAssignmentResponse, 0, len(account.Roles))
 	for _, role := range account.Roles {
-		roles = append(roles, accountRoleAssignmentResponse{Name: role.Name, Source: role.Source})
+		roles = append(roles, accountRoleAssignmentResponse{ID: role.ID, Name: role.Name, Source: role.Source})
 	}
 	mediaUsers := make([]accountLinkedMediaUserResponse, 0, len(account.MediaUsers))
 	for _, link := range account.MediaUsers {
 		mediaUsers = append(mediaUsers, accountLinkedMediaUserResponse{
 			MediaServerID: link.MediaServerID, MediaServerName: link.MediaServerName,
 			MediaUserID: link.MediaUserID, Username: link.Username, Suppressed: link.SuppressedAt != nil,
+			Source: link.Source, Active: link.ServesData(), SignInAuthorized: link.AllowsSignIn(),
 		})
 	}
 	return adminAccountResponse{
 		ID: account.ID, Username: account.Username, CreatedAt: account.CreatedAt,
-		SignInMethod: account.SignInMethod, Roles: roles, MediaUsers: mediaUsers,
+		Disabled: account.Disabled, SignInMethod: account.SignInMethod,
+		SignInMethods: append([]core.AccountSignInMethod{}, account.SignInMethods...), Roles: roles, MediaUsers: mediaUsers,
 		IsSelf: account.ID == callerID,
 	}
 }

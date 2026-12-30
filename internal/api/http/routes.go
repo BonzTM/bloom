@@ -25,10 +25,12 @@ const (
 type apiHandler func(*Server, http.ResponseWriter, *http.Request)
 
 type apiRoute struct {
-	method, path    string
-	access          routeAccess
-	permission      core.Permission
-	anyPermissions  []core.Permission
+	method, path   string
+	access         routeAccess
+	permission     core.Permission
+	anyPermissions []core.Permission
+	// alsoPermission is required in addition to permission.
+	alsoPermission  core.Permission
 	sessions        bool
 	authRequired    bool
 	snapshot        bool
@@ -48,18 +50,36 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/auth/oidc/start", access: routePublic, sessions: true, authRequired: true, oidc: true, handler: (*Server).handleOIDCStart},
 	{method: http.MethodGet, path: "/api/v1/auth/oidc/callback", access: routePublic, sessions: true, authRequired: true, oidc: true, passiveSession: true, handler: (*Server).handleOIDCCallback},
 	{method: http.MethodPost, path: "/api/v1/auth/login", access: routePublic, sessions: true, authRequired: true, handler: (*Server).handleLogin},
+	{method: http.MethodPost, path: "/api/v1/auth/media-servers/{id}/login", access: routePublic, sessions: true, authRequired: true, handler: (*Server).handleMediaServerLogin},
 	{method: http.MethodPost, path: "/api/v1/auth/logout", access: routeAuthenticated, authRequired: true, handler: (*Server).handleLogout},
 	{method: http.MethodGet, path: "/api/v1/auth/me", access: routeAuthenticated, authRequired: true, snapshot: true, handler: (*Server).handleMe},
 	{method: http.MethodGet, path: "/api/v1/roles", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleRoles},
 	{method: http.MethodGet, path: "/api/v1/accounts", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleAccounts},
 	{method: http.MethodGet, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleAccount},
 	{method: http.MethodPost, path: "/api/v1/media-servers", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleCreateMediaServer},
+	{method: http.MethodPost, path: "/api/v1/roles", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleCreateRole},
+	{method: http.MethodPut, path: "/api/v1/roles/{id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleUpdateRole},
+	{method: http.MethodDelete, path: "/api/v1/roles/{id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleDeleteRole},
+	{method: http.MethodPut, path: "/api/v1/accounts/{id}/roles/{role_id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleAssignAccountRole},
+	{method: http.MethodDelete, path: "/api/v1/accounts/{id}/roles/{role_id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleRemoveAccountRole},
+	{method: http.MethodPost, path: "/api/v1/accounts", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleCreateAccount},
+	{method: http.MethodPatch, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleUpdateAccount},
+	{method: http.MethodDelete, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleDeleteAccount},
+	{method: http.MethodGet, path: "/api/v1/me/account", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleOwnAccount},
+	{method: http.MethodPut, path: "/api/v1/me/password", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleChangeOwnPassword},
+	{method: http.MethodGet, path: "/api/v1/me/sessions", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleOwnSessions},
+	{method: http.MethodDelete, path: "/api/v1/me/sessions", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleEndOtherSessions},
+	{method: http.MethodDelete, path: "/api/v1/me/sessions/{id}", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleEndOwnSession},
+	{method: http.MethodPut, path: "/api/v1/me/media-users/{media_server_id}", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleLinkOwnMediaUser},
+	{method: http.MethodDelete, path: "/api/v1/me/media-users/{media_server_id}", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true, handler: (*Server).handleUnlinkOwnMediaUser},
 	{method: http.MethodGet, path: "/api/v1/media-servers", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListMediaServers},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetMediaServer},
 	{method: http.MethodPut, path: "/api/v1/media-servers/{id}/public-url", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetMediaServerPublicURL},
 	{method: http.MethodPost, path: "/api/v1/media-servers/{id}/probe", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleProbeMediaServer},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleMediaServerLibraries},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/users", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleMediaServerUsers},
+	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/sign-in", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetMediaServerSignIn},
+	{method: http.MethodPut, path: "/api/v1/media-servers/{id}/sign-in", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetMediaServerSignIn},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/items/{item_id}/image", access: routePermission, anyPermissions: []core.Permission{core.PermissionStatsReadAll, core.PermissionStatsReadOwn, core.PermissionRequestsReadOwn, core.PermissionRequestsCreate}, authRequired: true, passiveSession: true, handler: (*Server).handleItemImage},
 	{method: http.MethodPost, path: "/api/v1/media-servers/{id}/catalog/sync", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleCatalogSync},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/catalog", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handleCatalogLibraries},
@@ -116,7 +136,7 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/exclusions", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetExclusions},
 	{method: http.MethodPut, path: "/api/v1/media-servers/{id}/exclusions", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handlePutExclusions},
 	{method: http.MethodGet, path: "/api/v1/exports/activity", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, streaming: true, handler: (*Server).handleExportActivity},
-	{method: http.MethodGet, path: "/api/v1/exports/watches", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, handler: (*Server).handleExportWatches},
+	{method: http.MethodGet, path: "/api/v1/exports/watches", access: routePermission, permission: core.PermissionAdminSettings, alsoPermission: core.PermissionStatsReadAll, authRequired: true, streaming: true, handler: (*Server).handleExportWatches},
 	{method: http.MethodPost, path: "/api/v1/imports", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleCreateImport},
 	{method: http.MethodGet, path: "/api/v1/imports", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListImports},
 	{method: http.MethodGet, path: "/api/v1/imports/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetImport},
@@ -203,7 +223,7 @@ func (r apiRoute) validate() (core.CatalogPermission, error) {
 			return core.CatalogPermission{}, fmt.Errorf("permission route %q is not auth-enabled", r.path)
 		}
 		if len(r.anyPermissions) > 0 {
-			if r.permission != "" {
+			if r.permission != "" || r.alsoPermission != "" {
 				return core.CatalogPermission{}, fmt.Errorf("route %q mixes permission modes", r.path)
 			}
 			for _, item := range r.anyPermissions {
@@ -213,12 +233,17 @@ func (r apiRoute) validate() (core.CatalogPermission, error) {
 			}
 			return core.CatalogPermission{}, nil
 		}
+		if r.alsoPermission != "" {
+			if _, err := core.NewCatalogPermission(r.alsoPermission); err != nil {
+				return core.CatalogPermission{}, err
+			}
+		}
 		return core.NewCatalogPermission(r.permission)
 	}
 	if r.access != routePublic && r.access != routeAuthenticated {
 		return core.CatalogPermission{}, fmt.Errorf("route %q has invalid access classification", r.path)
 	}
-	if r.permission != "" {
+	if r.permission != "" || r.alsoPermission != "" {
 		return core.CatalogPermission{}, fmt.Errorf("route %q has permission outside permission access", r.path)
 	}
 	if r.sessions && (r.access != routePublic || !r.authRequired) {
@@ -254,6 +279,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			continue
 		}
 		if (route.path == "/api/v1/accounts" || route.path == "/api/v1/accounts/{id}") && s.accountAdmin == nil {
+			continue
+		}
+		if !s.authorityRouteAvailable(route) {
 			continue
 		}
 		if route.oidc && (s.oidcProvider == nil || s.oidcAccounts == nil || s.oidcFlows == nil || !s.oidcConfig.Enabled) {
@@ -371,6 +399,13 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 		if len(route.anyPermissions) > 0 {
 			handler = s.RequireAnyPermission(route.anyPermissions)(handler)
 		} else {
+			if route.alsoPermission != "" {
+				also, alsoErr := core.NewCatalogPermission(route.alsoPermission)
+				if alsoErr != nil {
+					return nil, alsoErr
+				}
+				handler = s.RequirePermission(also)(handler)
+			}
 			handler = s.RequirePermission(permission)(handler)
 		}
 	}
@@ -394,6 +429,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	}
 	if route.passiveSession {
 		handler = passiveSessionMiddleware(handler)
+	}
+	if boundedAuthorityRoute(route) {
+		handler = s.mediaServerOperationMiddleware(handler)
 	}
 	if strings.HasPrefix(route.path, "/api/v1/media-servers") {
 		handler = s.mediaServerOperationMiddleware(handler)

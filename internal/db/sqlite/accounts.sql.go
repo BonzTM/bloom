@@ -55,17 +55,20 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) er
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT id, username, password_hash, disabled, created_at
+SELECT id, username, password_hash, disabled, created_at, session_generation, created_by_media_sign_in, never_match_username
 FROM accounts
 WHERE id = ?1
 `
 
 type GetAccountRow struct {
-	ID           string
-	Username     string
-	PasswordHash sql.NullString
-	Disabled     int64
-	CreatedAt    string
+	ID                   string
+	Username             string
+	PasswordHash         sql.NullString
+	Disabled             int64
+	CreatedAt            string
+	SessionGeneration    int64
+	CreatedByMediaSignIn int64
+	NeverMatchUsername   int64
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id string) (GetAccountRow, error) {
@@ -77,22 +80,28 @@ func (q *Queries) GetAccount(ctx context.Context, id string) (GetAccountRow, err
 		&i.PasswordHash,
 		&i.Disabled,
 		&i.CreatedAt,
+		&i.SessionGeneration,
+		&i.CreatedByMediaSignIn,
+		&i.NeverMatchUsername,
 	)
 	return i, err
 }
 
 const getAccountByUsername = `-- name: GetAccountByUsername :one
-SELECT id, username, password_hash, disabled, created_at
+SELECT id, username, password_hash, disabled, created_at, session_generation, created_by_media_sign_in, never_match_username
 FROM accounts
 WHERE username_key = ?1
 `
 
 type GetAccountByUsernameRow struct {
-	ID           string
-	Username     string
-	PasswordHash sql.NullString
-	Disabled     int64
-	CreatedAt    string
+	ID                   string
+	Username             string
+	PasswordHash         sql.NullString
+	Disabled             int64
+	CreatedAt            string
+	SessionGeneration    int64
+	CreatedByMediaSignIn int64
+	NeverMatchUsername   int64
 }
 
 func (q *Queries) GetAccountByUsername(ctx context.Context, usernameKey string) (GetAccountByUsernameRow, error) {
@@ -104,6 +113,9 @@ func (q *Queries) GetAccountByUsername(ctx context.Context, usernameKey string) 
 		&i.PasswordHash,
 		&i.Disabled,
 		&i.CreatedAt,
+		&i.SessionGeneration,
+		&i.CreatedByMediaSignIn,
+		&i.NeverMatchUsername,
 	)
 	return i, err
 }
@@ -111,16 +123,17 @@ func (q *Queries) GetAccountByUsername(ctx context.Context, usernameKey string) 
 const updateAccountPasswordHash = `-- name: UpdateAccountPasswordHash :execrows
 UPDATE accounts
 SET password_hash = ?1
-WHERE id = ?2
+WHERE id = ?2 AND password_hash = ?3
 `
 
 type UpdateAccountPasswordHashParams struct {
-	PasswordHash sql.NullString
-	ID           string
+	PasswordHash         sql.NullString
+	ID                   string
+	VerifiedPasswordHash sql.NullString
 }
 
 func (q *Queries) UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateAccountPasswordHash, arg.PasswordHash, arg.ID)
+	result, err := q.db.ExecContext(ctx, updateAccountPasswordHash, arg.PasswordHash, arg.ID, arg.VerifiedPasswordHash)
 	if err != nil {
 		return 0, err
 	}

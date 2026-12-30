@@ -401,3 +401,68 @@ it("shows the time when access ends before its day does", async () => {
     screen.getByText(/^sam's access ends at May 6, 2099, 2:05\sPM\.$/),
   ).toBeVisible();
 });
+
+it("explains why someone who signs in to Bloom cannot be changed", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post(
+      `${PERSON}/password-reset`,
+      jsonApi(() => envelope(403, "permission_not_held", "not held")),
+    ),
+    http.patch(
+      PERSON,
+      jsonApi(() => envelope(409, "last_role_administrator", "last one")),
+    ),
+  );
+  await openPerson("sam", PERSON_SAM);
+  await user.click(screen.getByRole("button", { name: "Disable sam" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm disabling sam" }),
+  );
+  expect(
+    await screen.findByText(/the last account that can administer roles/),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: /password reset link|reset link/i }),
+  );
+  expect(
+    await screen.findByText(/This person may sign in to Bloom/),
+  ).toBeVisible();
+});
+
+it("says why an end date waits for another administrator", async () => {
+  server.use(
+    http.get(
+      "*/api/v1/people/servers/:serverId/users",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            {
+              id: PERSON_SAM,
+              name: "sam",
+              disabled: false,
+              administrator: false,
+              library_access: { all: true, library_ids: [] },
+              allow_downloads: true,
+              allow_live_tv: true,
+              max_active_sessions: 0,
+              remote_bitrate_limit: 0,
+              expiry: {
+                expires_at: "2026-09-01T12:00:00Z",
+                action: "disable",
+                state: "scheduled",
+                last_error:
+                  "this is the only way into the last account that can manage roles; give another account that permission",
+              },
+            },
+          ],
+          skipped: 0,
+        }),
+      ),
+    ),
+  );
+  await openPerson("sam", PERSON_SAM);
+  expect(
+    screen.getByText(/Bloom keeps trying: this is the only way into the last/),
+  ).toBeVisible();
+});

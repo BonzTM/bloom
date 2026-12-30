@@ -89,6 +89,14 @@ import {
 import type { ImportJob } from "../features/imports/api/imports-schemas.js";
 import type { CatalogItem } from "../features/catalog/api/catalog-schemas.js";
 import type { Role } from "../features/roles/api/roles-schemas.js";
+import type { AdminAccount } from "../features/accounts/api/accounts-schemas.js";
+import { AuthorityMock } from "./authority.js";
+import {
+  mediaSignInForNewUsers,
+  mediaSignInProviders,
+  resetMockSignIn,
+  signInHandlers,
+} from "./sign-in.js";
 import type { VersionInfo } from "../features/system/api/system-schemas.js";
 
 export const mockVersion: VersionInfo = {
@@ -201,6 +209,7 @@ export function resetMockSession(): void {
   signedIn = false;
   granted = allPermissions;
   providers = [localProvider];
+  resetMockSignIn();
   resetMockExclusions();
   resetMockDeletedWatches();
   resetMockNotificationPreferences();
@@ -256,6 +265,20 @@ export const errorCodeSchema = z.enum([
   "media_user_expiry_leased",
   "media_user_libraries_blocked",
   "invite_provisioning_failure_leased",
+  "account_conflict",
+  "media_user_unlinked",
+  "provisioning_disabled",
+  "permission_not_held",
+  "last_role_administrator",
+  "own_account",
+  "role_built_in",
+  "role_in_use",
+  "role_limit",
+  "role_managed_externally",
+  "account_has_history",
+  "no_local_password",
+  "last_sign_in_method",
+  "recent_sign_in_required",
 ]);
 
 export type ErrorCode = z.output<typeof errorCodeSchema>;
@@ -365,7 +388,7 @@ function pagedItems(
 }
 
 function rolesPage(url: URL) {
-  return pagedItems(url, rolesQuerySchema, mockRoles);
+  return pagedItems(url, rolesQuerySchema, authority.roles());
 }
 
 // Role request quotas: custom-01 starts with one, nothing else does.
@@ -397,7 +420,7 @@ function roleQuotaDenial(id: string | readonly string[] | undefined) {
   if (typeof id !== "string" || !z.uuid().safeParse(id).success) {
     return envelope(404, "not_found", "role not found");
   }
-  if (!mockRoles.some((role) => role.id === id)) {
+  if (!authority.roles().some((role) => role.id === id)) {
     return envelope(404, "not_found", "role not found");
   }
   return undefined;
@@ -899,6 +922,7 @@ async function acceptInvite(
       ...(found.server.public_url === ""
         ? {}
         : { media_server_url: found.server.public_url }),
+      ...(signedIn ? undefined : mediaSignInForNewUsers(found.server.id)),
     },
     { status: 201 },
   );
@@ -2873,7 +2897,7 @@ function linkAccountMediaUser(
   if (
     server === undefined ||
     user === undefined ||
-    accountId !== mockAccount.id
+    !authority.accounts().some((account) => account.id === accountId)
   ) {
     return envelope(404, "not_found", "server, user, or account not found");
   }
@@ -2887,6 +2911,10 @@ function linkAccountMediaUser(
     created_at: "2026-09-27T12:00:00Z",
     updated_at: "2026-09-27T12:00:00Z",
   };
+  authority.link(accountId, serverId, user.id, user.name);
+  if (accountId !== mockAccount.id) {
+    return HttpResponse.json(link);
+  }
   ownLinks = [
     ...ownLinks.filter((candidate) => candidate.media_server_id !== serverId),
     link,
@@ -3367,6 +3395,12 @@ async function saveChannel(
   const input = channelRequestSchema.safeParse(await request.json());
   if (!input.success || channelTransportMismatch(input.data)) {
     return envelope(422, "validation_failed", "invalid notification channel");
+  }
+  if (
+    input.data.subscriptions.includes("playback.session_started") &&
+    !granted.includes("stats.read.all")
+  ) {
+    return envelope(403, "permission_not_held", "not held");
   }
   const name = input.data.name.toLowerCase();
   if (
@@ -3896,7 +3930,7 @@ const importHandlers = [
     );
   }),
   http.get("*/api/v1/exports/watches", () => {
-    const denied = mediaServerDenial();
+    const denied = mediaServerDenial() ?? permissionDenial("stats.read.all");
     if (denied !== undefined) {
       return denied;
     }
@@ -4501,20 +4535,11 @@ const catalogHandlers = [
 // Accounts the administrator sees: the signed-in administrator, a member the
 // identity provider manages, one with no links, and enough members that the
 // default page of 50 needs a second page.
-interface MockAdminAccount {
-  id: string;
-  username: string;
-  created_at: string;
-  sign_in_method: "local" | "oidc" | "both";
-  roles: { name: string; source: "manual" | "oidc" }[];
-  media_users: {
-    media_server_id: string;
-    media_server_name: string;
-    media_user_id: string;
-    username: string;
-    suppressed: boolean;
-  }[];
-}
+type MockAdminAccount = Omit<AdminAccount, "is_self">;
+
+const VIEWER_ROLE = "8e1c2f7a-0000-4000-8000-0000000000a1";
+const REQUESTER_ROLE = "8e1c2f7a-0000-4000-8000-0000000000a2";
+const ADMIN_ROLE = "8e1c2f7a-0000-4000-8000-000000000001";
 
 function memberAccount(index: number): MockAdminAccount {
   const ordinal = String(index).padStart(2, "0");
@@ -4522,8 +4547,10 @@ function memberAccount(index: number): MockAdminAccount {
     id: `7a000000-0000-4000-8000-0000000000${ordinal}`,
     username: `member-${ordinal}`,
     created_at: "2026-09-01T12:00:00Z",
+    disabled: false,
     sign_in_method: "local",
-    roles: [{ name: "viewer", source: "manual" }],
+    sign_in_methods: ["local"],
+    roles: [{ id: VIEWER_ROLE, name: "viewer", source: "manual" }],
     media_users: [],
   };
 }
@@ -4533,8 +4560,10 @@ export const mockAdminAccounts: readonly MockAdminAccount[] = [
     id: mockAccount.id,
     username: mockAccount.username,
     created_at: "2026-09-20T09:30:00Z",
+    disabled: false,
     sign_in_method: "both",
-    roles: [{ name: "admin", source: "manual" }],
+    sign_in_methods: ["local", "oidc"],
+    roles: [{ id: ADMIN_ROLE, name: "admin", source: "manual" }],
     media_users: [
       {
         media_server_id: CABIN,
@@ -4542,6 +4571,9 @@ export const mockAdminAccounts: readonly MockAdminAccount[] = [
         media_user_id: "jf-admin",
         username: "josh",
         suppressed: false,
+        source: "match",
+        active: true,
+        sign_in_authorized: false,
       },
     ],
   },
@@ -4549,10 +4581,12 @@ export const mockAdminAccounts: readonly MockAdminAccount[] = [
     id: "7a000000-0000-4000-8000-0000000000a1",
     username: "alice",
     created_at: "2026-09-22T18:15:00Z",
+    disabled: false,
     sign_in_method: "oidc",
+    sign_in_methods: ["oidc"],
     roles: [
-      { name: "viewer", source: "oidc" },
-      { name: "requester", source: "manual" },
+      { id: VIEWER_ROLE, name: "viewer", source: "oidc" },
+      { id: REQUESTER_ROLE, name: "requester", source: "manual" },
     ],
     media_users: [
       {
@@ -4561,6 +4595,9 @@ export const mockAdminAccounts: readonly MockAdminAccount[] = [
         media_user_id: "jf-alice",
         username: "alice",
         suppressed: true,
+        source: "match",
+        active: false,
+        sign_in_authorized: false,
       },
     ],
   },
@@ -4568,12 +4605,28 @@ export const mockAdminAccounts: readonly MockAdminAccount[] = [
     id: "7a000000-0000-4000-8000-0000000000c1",
     username: "carol",
     created_at: "2026-09-25T08:00:00Z",
+    disabled: false,
     sign_in_method: "local",
+    sign_in_methods: ["local"],
     roles: [],
     media_users: [],
   },
   ...Array.from({ length: 52 }, (_, index) => memberAccount(index + 1)),
 ];
+
+const authority = new AuthorityMock({
+  envelope,
+  denial: (permission) => permissionDenial(permission),
+  granted: () => granted,
+  selfId: mockAccount.id,
+  servers: () => mediaServers,
+  initialAccounts: mockAdminAccounts,
+  initialRoles: mockRoles,
+});
+
+export function resetMockAuthority(): void {
+  authority.reset();
+}
 
 function accountsDenial() {
   if (!signedIn) {
@@ -4599,7 +4652,7 @@ const accountHandlers = [
       }
       const url = new URL(request.url);
       const search = (url.searchParams.get("q") ?? "").toLowerCase();
-      const matching = [...mockAdminAccounts]
+      const matching = [...authority.accounts()]
         .filter((account) => account.username.toLowerCase().includes(search))
         .sort((a, b) => a.username.localeCompare(b.username))
         .map(adminAccountJson);
@@ -4624,7 +4677,9 @@ const accountHandlers = [
       if (denied !== undefined) {
         return denied;
       }
-      const account = mockAdminAccounts.find((item) => item.id === params.id);
+      const account = authority
+        .accounts()
+        .find((item) => item.id === params.id);
       if (account === undefined) {
         return envelope(404, "not_found", "no such account");
       }
@@ -5026,7 +5081,11 @@ export const handlers = [
   ),
   http.get(
     "*/api/v1/auth/providers",
-    jsonApi(() => HttpResponse.json({ providers })),
+    jsonApi(() =>
+      HttpResponse.json({
+        providers: [...providers, ...mediaSignInProviders(mediaServers)],
+      }),
+    ),
   ),
   http.get(
     "*/api/v1/auth/me",
@@ -5061,6 +5120,19 @@ export const handlers = [
       return HttpResponse.json(currentSession());
     }),
   ),
+  ...authority.roleHandlers(),
+  ...authority.accountHandlers(),
+  ...authority.ownHandlers(),
+  ...signInHandlers({
+    envelope,
+    denial: () => mediaServerDenial(),
+    servers: () => mediaServers,
+    roles: () => authority.roles(),
+    signIn: () => {
+      signedIn = true;
+      return currentSession();
+    },
+  }),
   http.post(
     "*/api/v1/auth/logout",
     jsonApi(async ({ request }) => {

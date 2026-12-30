@@ -241,18 +241,36 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodPost, path: "/api/v1/auth/oidc/start", access: routePublic, sessions: true, authRequired: true, oidc: true},
 		{method: http.MethodGet, path: "/api/v1/auth/oidc/callback", access: routePublic, sessions: true, authRequired: true, oidc: true},
 		{method: http.MethodPost, path: "/api/v1/auth/login", access: routePublic, sessions: true, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/auth/media-servers/{id}/login", access: routePublic, sessions: true, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/auth/logout", access: routeAuthenticated, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/auth/me", access: routeAuthenticated, authRequired: true, snapshot: true},
 		{method: http.MethodGet, path: "/api/v1/roles", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/accounts", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/media-servers", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/roles", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/roles/{id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/roles/{id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/accounts/{id}/roles/{role_id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/accounts/{id}/roles/{role_id}", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/accounts", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
+		{method: http.MethodPatch, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/me/account", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/me/password", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/me/sessions", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/me/sessions", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/me/sessions/{id}", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/me/media-users/{media_server_id}", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
+		{method: http.MethodDelete, path: "/api/v1/me/media-users/{media_server_id}", access: routePermission, permission: core.PermissionAccountManageOwn, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/media-servers", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/media-servers/{id}/public-url", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/media-servers/{id}/probe", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/users", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/sign-in", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/media-servers/{id}/sign-in", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/items/{item_id}/image", access: routePermission, anyPermissions: []core.Permission{core.PermissionStatsReadAll, core.PermissionStatsReadOwn, core.PermissionRequestsReadOwn, core.PermissionRequestsCreate}, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/media-servers/{id}/catalog/sync", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/catalog", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
@@ -309,7 +327,7 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/exclusions", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/media-servers/{id}/exclusions", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/exports/activity", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, streaming: true},
-		{method: http.MethodGet, path: "/api/v1/exports/watches", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true},
+		{method: http.MethodGet, path: "/api/v1/exports/watches", access: routePermission, permission: core.PermissionAdminSettings, alsoPermission: core.PermissionStatsReadAll, authRequired: true, streaming: true},
 		{method: http.MethodPost, path: "/api/v1/imports", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/imports", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/imports/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
@@ -398,7 +416,7 @@ func TestAPIRouteInventoryIsCompleteAndDefaultDeny(t *testing.T) {
 	for index, expected := range want {
 		got := apiRouteInventory[index]
 		if got.method != expected.method || got.path != expected.path || got.access != expected.access ||
-			got.permission != expected.permission || !slices.Equal(got.anyPermissions, expected.anyPermissions) || got.sessions != expected.sessions ||
+			got.permission != expected.permission || got.alsoPermission != expected.alsoPermission || !slices.Equal(got.anyPermissions, expected.anyPermissions) || got.sessions != expected.sessions ||
 			got.authRequired != expected.authRequired || got.snapshot != expected.snapshot || got.oidc != expected.oidc ||
 			got.optionalAccount != expected.optionalAccount || got.streaming != expected.streaming {
 			t.Errorf("route %d = %+v, want %+v", index, got, expected)

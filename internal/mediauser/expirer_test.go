@@ -45,7 +45,7 @@ func newExpirerFixture(t *testing.T) *expirerFixture {
 
 func (f *expirerFixture) schedule(t *testing.T, action core.MediaUserExpiryAction) {
 	t.Helper()
-	if err := f.people.SetExpiry(t.Context(), sam, testNow.Add(time.Hour), action); err != nil {
+	if err := f.people.SetExpiry(t.Context(), accountID, sam, testNow.Add(time.Hour), action); err != nil {
 		t.Fatalf("SetExpiry: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestSetExpiryRefusals(t *testing.T) {
 		"unknown action": {sam, testNow.Add(time.Hour), "suspend", core.ErrInvalidArgument},
 	} {
 		f := newExpirerFixture(t)
-		if err := f.people.SetExpiry(t.Context(), testCase.ref, testCase.at, testCase.action); !errors.Is(err, testCase.want) {
+		if err := f.people.SetExpiry(t.Context(), accountID, testCase.ref, testCase.at, testCase.action); !errors.Is(err, testCase.want) {
 			t.Errorf("%s = %v, want %v", name, err, testCase.want)
 		}
 		if len(f.expiries.rows) != 0 {
@@ -256,15 +256,15 @@ func TestExpiryIsListedClearedAndForgotten(t *testing.T) {
 	}
 	// Enabling someone keeps an end date that is still ahead.
 	enable := core.MediaUserPolicyChange{Disabled: new(false)}
-	if err := f.people.Update(t.Context(), sam, enable); err != nil || len(f.expiries.rows) != 1 {
+	if err := f.people.Update(t.Context(), accountID, sam, enable); err != nil || len(f.expiries.rows) != 1 {
 		t.Fatalf("enable before the date = %v, expiries %+v", err, f.expiries.rows)
 	}
 	f.clock.Advance(time.Hour)
 	f.pass(t)
-	if err := f.people.Update(t.Context(), sam, enable); err != nil || len(f.expiries.rows) != 0 {
+	if err := f.people.Update(t.Context(), accountID, sam, enable); err != nil || len(f.expiries.rows) != 0 {
 		t.Fatalf("enable after the date = %v, expiries %+v", err, f.expiries.rows)
 	}
-	if err := f.people.SetExpiry(t.Context(), sam, f.clock.Now().Add(time.Hour), core.MediaUserExpiryDisable); err != nil {
+	if err := f.people.SetExpiry(t.Context(), accountID, sam, f.clock.Now().Add(time.Hour), core.MediaUserExpiryDisable); err != nil {
 		t.Fatalf("SetExpiry: %v", err)
 	}
 	// Clearing needs no media server.

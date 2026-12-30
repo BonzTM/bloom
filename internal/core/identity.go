@@ -41,7 +41,9 @@ type IdentityProvider interface {
 // LocalIdentityStore is the narrow persistence seam needed by local login.
 type LocalIdentityStore interface {
 	GetAccountByUsername(ctx context.Context, username string) (Account, error)
-	UpdateAccountPasswordHash(ctx context.Context, id, hash string) error
+	// UpdateAccountPasswordHash replaces verifiedHash. It changes nothing when the
+	// account meanwhile has another hash.
+	UpdateAccountPasswordHash(ctx context.Context, id, verifiedHash, hash string) error
 }
 
 // LocalIdentityProvider authenticates against password hashes in AccountStore.
@@ -90,7 +92,7 @@ func (p *LocalIdentityProvider) Authenticate(ctx context.Context, username, pass
 		return Account{}, &CredentialFailure{Reason: CredentialBadPassword}
 	}
 	if PasswordHashNeedsUpgrade(*account.PasswordHash) {
-		if err := p.upgradePasswordHash(ctx, account.ID, password); err != nil {
+		if err := p.upgradePasswordHash(ctx, account, password); err != nil {
 			return Account{}, err
 		}
 	}
@@ -104,12 +106,12 @@ func (p *LocalIdentityProvider) rejectUnknownCredential(password string) (Accoun
 	return Account{}, &CredentialFailure{Reason: CredentialUnknownUser}
 }
 
-func (p *LocalIdentityProvider) upgradePasswordHash(ctx context.Context, accountID, password string) error {
+func (p *LocalIdentityProvider) upgradePasswordHash(ctx context.Context, account Account, password string) error {
 	hash, err := hashPassword(password, p.derivePassword)
 	if err != nil {
 		return fmt.Errorf("rehash local identity: %w", err)
 	}
-	if err := p.accounts.UpdateAccountPasswordHash(ctx, accountID, hash); err != nil {
+	if err := p.accounts.UpdateAccountPasswordHash(ctx, account.ID, *account.PasswordHash, hash); err != nil {
 		return fmt.Errorf("persist local identity rehash: %w", err)
 	}
 	return nil

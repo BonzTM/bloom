@@ -3,7 +3,7 @@
 -- name: GetAccountIdentity :one
 SELECT ai.account_id, ai.provider, ai.issuer, ai.subject, ai.username_claim,
        ai.mapped_roles, ai.created_at, ai.last_login_at,
-       a.username, a.password_hash, a.disabled, a.created_at AS account_created_at
+       a.username, a.password_hash, a.disabled, a.created_at AS account_created_at, a.session_generation, a.created_by_media_sign_in, a.never_match_username
 FROM account_identities ai
 JOIN accounts a ON a.id = ai.account_id
 WHERE ai.issuer = sqlc.arg(issuer) AND ai.subject = sqlc.arg(subject);

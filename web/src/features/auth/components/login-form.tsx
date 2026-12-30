@@ -13,18 +13,28 @@ import { useLoginValidation } from "./use-login-validation.js";
 type LoginFormProps = Readonly<{
   pending: boolean;
   serverError: unknown;
-  onSubmit: (input: LoginInput) => void;
+  // Turns a failure into one sentence; a media server fails in its own ways.
+  describeError?: (error: unknown) => string | undefined;
+  label?: string;
+  submitLabel?: string;
+  // More fields between the password and the button.
+  children?: ReactNode;
+  onSubmit: (input: LoginInput, form: HTMLFormElement) => void;
 }>;
 
 export function LoginForm({
   pending,
   serverError,
+  describeError = describeLoginError,
+  label = "Sign in",
+  submitLabel = "Sign in",
+  children,
   onSubmit,
 }: LoginFormProps): ReactNode {
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const { errors, refs, validate } = useLoginValidation();
-  const summary = describeLoginError(serverError);
+  const summary = describeError(serverError);
 
   // A rejected sign-in moves focus to the explanation. The typed values stay
   // in the uncontrolled inputs so a retry costs nothing.
@@ -39,9 +49,10 @@ export function LoginForm({
     if (pending) {
       return;
     }
-    const input = validate(event.currentTarget);
+    const form = event.currentTarget;
+    const input = validate(form);
     if (input !== undefined) {
-      onSubmit(input);
+      onSubmit(input, form);
     }
   }
 
@@ -49,7 +60,7 @@ export function LoginForm({
   return (
     <form
       onSubmit={handleSubmit}
-      aria-label="Sign in"
+      aria-label={label}
       noValidate
       aria-busy={pending}
       aria-describedby={summary === undefined ? undefined : summaryId}
@@ -77,8 +88,9 @@ export function LoginForm({
         error={errors.password}
         inputRef={refs.password}
       />
+      {children}
       <button type="submit" className="btn-primary" disabled={pending}>
-        {pending ? "Signing in…" : "Sign in"}
+        {pending ? "Signing in…" : submitLabel}
       </button>
       <p role="status">{pending ? "Signing in, please wait." : ""}</p>
     </form>

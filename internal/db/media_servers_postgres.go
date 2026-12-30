@@ -51,7 +51,7 @@ func (s *postgresMediaServers) GetMediaServer(ctx context.Context, id string) (c
 		return core.MediaServerRecord{}, fmt.Errorf("select media server: %w", err)
 	}
 	return core.MediaServerRecord{
-		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl, BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure,
+		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl, BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure, MatchUsernames: row.MatchUsernames,
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt), CredentialCiphertext: row.CredentialCiphertext,
 	}, nil
 }
@@ -71,8 +71,8 @@ func (s *postgresMediaServers) ListMediaServers(ctx context.Context, afterNameKe
 	for _, row := range rows {
 		servers = append(servers, core.MediaServer{
 			ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl, BaseURL: row.BaseUrl,
-			AllowInsecure: row.AllowInsecure,
-			CreatedAt:     core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
+			AllowInsecure: row.AllowInsecure, MatchUsernames: row.MatchUsernames,
+			CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 		})
 	}
 	return servers, nil

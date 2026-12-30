@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { When } from "../components/when.js";
 import { AsyncStatus } from "../components/async-status.js";
 import { accountIdSchema } from "../features/accounts/api/accounts-schemas.js";
 import {
-  formatCreated,
   rolesLabel,
-  signInMethodLabel,
+  signInMethodsLabel,
 } from "../features/accounts/components/account-format.js";
 import { MediaUsersSummary } from "../features/accounts/components/accounts-table.js";
+import { ManageAccount } from "../features/accounts/components/manage-account.js";
 import { useAccount } from "../features/accounts/hooks/accounts-queries.js";
 import {
   useSession,
@@ -36,6 +37,7 @@ export default function AccountRoute(): ReactNode {
       key={`${viewerId}:${parsed.data}`}
       viewerId={viewerId}
       accountId={parsed.data}
+      granted={session.data?.permissions ?? []}
     />
   );
 }
@@ -43,7 +45,12 @@ export default function AccountRoute(): ReactNode {
 function AccountPage({
   viewerId,
   accountId,
-}: Readonly<{ viewerId: string; accountId: string }>): ReactNode {
+  granted,
+}: Readonly<{
+  viewerId: string;
+  accountId: string;
+  granted: readonly string[];
+}>): ReactNode {
   const account = useAccount(viewerId, accountId);
   usePageTitle(pageTitle(account.data?.username ?? "Account"));
   const denial = accessDenial(account.error);
@@ -69,6 +76,9 @@ function AccountPage({
       <h1>
         {item.username}{" "}
         {item.is_self ? <span className="badge badge-neutral">You</span> : null}
+        {item.disabled ? (
+          <span className="badge badge-danger">Disabled</span>
+        ) : null}
       </h1>
       <dl className="facts">
         <div>
@@ -77,7 +87,7 @@ function AccountPage({
         </div>
         <div>
           <dt>Signs in with</dt>
-          <dd>{signInMethodLabel(item.sign_in_method)}</dd>
+          <dd>{signInMethodsLabel(item.sign_in_methods)}</dd>
         </div>
         <div>
           <dt>Media users</dt>
@@ -88,12 +98,16 @@ function AccountPage({
         <div>
           <dt>Created</dt>
           <dd>
-            <time dateTime={item.created_at}>
-              {formatCreated(item.created_at)}
-            </time>
+            <When at={item.created_at} />
           </dd>
         </div>
       </dl>
+      <ManageAccount
+        key={item.id}
+        viewerId={viewerId}
+        account={item}
+        granted={granted}
+      />
     </>
   );
 }

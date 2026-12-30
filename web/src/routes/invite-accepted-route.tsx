@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { acceptedInviteSchema } from "../features/invites/api/invites-schemas.js";
 import { OpenServer } from "../features/media-servers/components/open-server.js";
+import { mediaSignInPath } from "./media-sign-in-path.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
 export const INVITE_ACCEPTED_PATH = "/invite/accepted";
@@ -32,9 +33,19 @@ export default function InviteAcceptedRoute(): ReactNode {
           url={accepted.media_server_url}
         />
       )}
-      <p>
-        <Link to="/">Back to Bloom</Link>
-      </p>
+      {accepted?.sign_in_media_server_id === undefined ? (
+        <p>
+          <Link to="/">Back to Bloom</Link>
+        </p>
+      ) : (
+        <p>
+          The same username and password work here:{" "}
+          <Link to={mediaSignInPath(accepted.sign_in_media_server_id)}>
+            Sign in to Bloom
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

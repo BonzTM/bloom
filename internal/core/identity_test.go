@@ -28,7 +28,7 @@ func (s blockingIdentityStore) GetAccountByUsername(ctx context.Context, _ strin
 	return s.account, nil
 }
 
-func (s blockingIdentityStore) UpdateAccountPasswordHash(ctx context.Context, _, _ string) error {
+func (s blockingIdentityStore) UpdateAccountPasswordHash(ctx context.Context, _, _, _ string) error {
 	if s.blockUpdate {
 		<-ctx.Done()
 		return ctx.Err()
@@ -46,7 +46,7 @@ func (s *identityAccountStore) GetAccountByUsername(_ context.Context, username 
 	return s.account, s.err
 }
 
-func (s *identityAccountStore) UpdateAccountPasswordHash(_ context.Context, _, hash string) error {
+func (s *identityAccountStore) UpdateAccountPasswordHash(_ context.Context, _, _, hash string) error {
 	s.updated = hash
 	return s.updateErr
 }

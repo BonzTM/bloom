@@ -90,7 +90,7 @@ func (s *sqliteOIDCStore) existingIdentity(
 ) (core.OIDCSignInResult, error) {
 	account, err := sqliteAccountFromRow(
 		row.AccountID, row.Username, row.PasswordHash, row.Disabled,
-		row.AccountCreatedAt, nil, "select OIDC account",
+		row.AccountCreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, nil, "select OIDC account",
 	)
 	if err != nil {
 		return core.OIDCSignInResult{}, err
@@ -102,11 +102,24 @@ func (s *sqliteOIDCStore) existingIdentity(
 	if err != nil {
 		return core.OIDCSignInResult{}, err
 	}
-	roles := signIn.MappedRoles
-	added, removed, err := syncSQLiteRoles(ctx, q, account.ID, oldRoles, roles)
+	authority := sqliteAuthorityQueries{q: q}
+	administrators, err := countAdministrators(ctx, authority, signIn.Issuer)
 	if err != nil {
 		return core.OIDCSignInResult{}, err
 	}
+	added, removed, err := syncSQLiteRoles(ctx, q, account.ID, oldRoles, signIn.MappedRoles)
+	if err != nil {
+		return core.OIDCSignInResult{}, err
+	}
+	restored, err := lastAdministratorRoles(ctx, authority, signIn, administrators, removed)
+	if err != nil {
+		return core.OIDCSignInResult{}, err
+	}
+	if _, err := assignSQLiteRoles(ctx, q, account.ID, restored); err != nil {
+		return core.OIDCSignInResult{}, err
+	}
+	removed = withoutRoles(removed, restored)
+	roles := slices.Concat(signIn.MappedRoles, restored)
 	if err := updateSQLiteIdentity(ctx, q, signIn, roles); err != nil {
 		return core.OIDCSignInResult{}, err
 	}

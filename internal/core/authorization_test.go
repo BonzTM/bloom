@@ -49,6 +49,7 @@ func TestPermissionCatalogIsStableAndUnique(t *testing.T) {
 		{ID: "admin.settings", Module: "admin"},
 		{ID: "admin.roles", Module: "admin"},
 		{ID: "notifications.manage.own", Module: "notifications"},
+		{ID: "account.manage.own", Module: "account"},
 	}
 	catalog := core.PermissionCatalog()
 	seen := make(map[core.Permission]bool, len(catalog))
@@ -60,6 +61,12 @@ func TestPermissionCatalogIsStableAndUnique(t *testing.T) {
 		if !entry.ID.Valid() || entry.ID.Module() != entry.Module {
 			t.Errorf("invalid catalog entry %+v", entry)
 		}
+	}
+	for index := range catalog {
+		if catalog[index].Description == "" {
+			t.Errorf("permission %q has no description", catalog[index].ID)
+		}
+		catalog[index].Description = ""
 	}
 	if !slices.Equal(catalog, want) {
 		t.Fatalf("permission catalog = %v, want stable golden %v", catalog, want)

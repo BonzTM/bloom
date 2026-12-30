@@ -98,11 +98,21 @@ func (c *Client) requestAttempt(
 	body []byte,
 	started time.Time,
 ) ([]byte, bool, error) {
+	return c.requestAttemptAs(ctx, c.authorization, operation, method, path, body, started)
+}
+
+// requestAttemptAs sends one request with an explicit Authorization header.
+func (c *Client) requestAttemptAs(
+	ctx context.Context,
+	authorization, operation, method, path string,
+	body []byte,
+	started time.Time,
+) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, false, mediaError(operation, core.MediaServerMalformed, err)
 	}
-	req.Header.Set("Authorization", c.authorization)
+	req.Header.Set("Authorization", authorization)
 	req.Header.Set("Accept", "application/json")
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
@@ -153,6 +163,9 @@ func (c *Client) classifyResponse(
 	switch {
 	case status >= 200 && status < 300:
 		return body, false, nil
+	case operation == operationVerifyPassword && (status == http.StatusUnauthorized || status == http.StatusForbidden):
+		c.observe(operation, "rejected", started)
+		return nil, false, passwordRejection(status)
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		c.observe(operation, "unauthorized", started)
 		return nil, false, mediaError(operation, core.MediaServerUnauthorized, nil)

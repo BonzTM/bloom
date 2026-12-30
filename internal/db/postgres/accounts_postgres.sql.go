@@ -13,20 +13,27 @@ import (
 )
 
 const getAdminAccount = `-- name: GetAdminAccount :one
-SELECT a.id, a.username, a.username_key, a.created_at,
+SELECT a.id, a.username, a.username_key, a.created_at, a.disabled,
        CASE WHEN a.password_hash IS NULL THEN FALSE ELSE TRUE END AS has_local,
-       EXISTS (SELECT 1 FROM account_identities AS ai WHERE ai.account_id = a.id AND ai.provider = 'oidc') AS has_oidc
+       EXISTS (SELECT 1 FROM account_identities AS ai WHERE ai.account_id = a.id AND ai.provider = 'oidc') AS has_oidc,
+       EXISTS (
+           SELECT 1 FROM account_media_users AS amu JOIN media_servers AS ms ON ms.id = amu.media_server_id
+           WHERE amu.account_id = a.id AND ms.sign_in_enabled AND amu.suppressed_at IS NULL
+             AND amu.sign_in_authorized_at = amu.updated_at
+       ) AS has_media_server
 FROM accounts AS a
 WHERE a.id = $1
 `
 
 type GetAdminAccountRow struct {
-	ID          string
-	Username    string
-	UsernameKey string
-	CreatedAt   time.Time
-	HasLocal    bool
-	HasOidc     bool
+	ID             string
+	Username       string
+	UsernameKey    string
+	CreatedAt      time.Time
+	Disabled       bool
+	HasLocal       bool
+	HasOidc        bool
+	HasMediaServer bool
 }
 
 func (q *Queries) GetAdminAccount(ctx context.Context, id string) (GetAdminAccountRow, error) {
@@ -37,17 +44,21 @@ func (q *Queries) GetAdminAccount(ctx context.Context, id string) (GetAdminAccou
 		&i.Username,
 		&i.UsernameKey,
 		&i.CreatedAt,
+		&i.Disabled,
 		&i.HasLocal,
 		&i.HasOidc,
+		&i.HasMediaServer,
 	)
 	return i, err
 }
 
 const listAdminAccountMediaUsers = `-- name: ListAdminAccountMediaUsers :many
 SELECT amu.account_id, amu.media_server_id, ms.name AS media_server_name,
-       amu.media_user_id, amu.username, amu.source, amu.created_at, amu.updated_at, amu.suppressed_at
+       amu.media_user_id, amu.username, amu.source, amu.created_at, amu.updated_at, amu.suppressed_at,
+       amu.sign_in_authorized_at, amu.holder_removed_at, ms.match_usernames, a.never_match_username
 FROM account_media_users AS amu
 JOIN media_servers AS ms ON ms.id = amu.media_server_id
+JOIN accounts AS a ON a.id = amu.account_id
 WHERE amu.account_id IN (
     SELECT value FROM jsonb_array_elements_text(CAST($1 AS jsonb))
 )
@@ -61,15 +72,19 @@ type ListAdminAccountMediaUsersParams struct {
 }
 
 type ListAdminAccountMediaUsersRow struct {
-	AccountID       string
-	MediaServerID   string
-	MediaServerName string
-	MediaUserID     string
-	Username        string
-	Source          string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	SuppressedAt    sql.NullTime
+	AccountID          string
+	MediaServerID      string
+	MediaServerName    string
+	MediaUserID        string
+	Username           string
+	Source             string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	SuppressedAt       sql.NullTime
+	SignInAuthorizedAt sql.NullTime
+	HolderRemovedAt    sql.NullTime
+	MatchUsernames     bool
+	NeverMatchUsername bool
 }
 
 func (q *Queries) ListAdminAccountMediaUsers(ctx context.Context, arg ListAdminAccountMediaUsersParams) ([]ListAdminAccountMediaUsersRow, error) {
@@ -91,6 +106,10 @@ func (q *Queries) ListAdminAccountMediaUsers(ctx context.Context, arg ListAdminA
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SuppressedAt,
+			&i.SignInAuthorizedAt,
+			&i.HolderRemovedAt,
+			&i.MatchUsernames,
+			&i.NeverMatchUsername,
 		); err != nil {
 			return nil, err
 		}
@@ -106,7 +125,7 @@ func (q *Queries) ListAdminAccountMediaUsers(ctx context.Context, arg ListAdminA
 }
 
 const listAdminAccountRoles = `-- name: ListAdminAccountRoles :many
-SELECT ar.account_id, r.name, ar.source
+SELECT ar.account_id, r.id AS role_id, r.name, ar.source
 FROM account_roles AS ar
 JOIN roles AS r ON r.id = ar.role_id
 WHERE ar.account_id IN (
@@ -123,6 +142,7 @@ type ListAdminAccountRolesParams struct {
 
 type ListAdminAccountRolesRow struct {
 	AccountID string
+	RoleID    string
 	Name      string
 	Source    string
 }
@@ -136,7 +156,12 @@ func (q *Queries) ListAdminAccountRoles(ctx context.Context, arg ListAdminAccoun
 	items := []ListAdminAccountRolesRow{}
 	for rows.Next() {
 		var i ListAdminAccountRolesRow
-		if err := rows.Scan(&i.AccountID, &i.Name, &i.Source); err != nil {
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.RoleID,
+			&i.Name,
+			&i.Source,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -152,9 +177,14 @@ func (q *Queries) ListAdminAccountRoles(ctx context.Context, arg ListAdminAccoun
 
 const listAdminAccounts = `-- name: ListAdminAccounts :many
 
-SELECT a.id, a.username, a.username_key, a.created_at,
+SELECT a.id, a.username, a.username_key, a.created_at, a.disabled,
        CASE WHEN a.password_hash IS NULL THEN FALSE ELSE TRUE END AS has_local,
-       EXISTS (SELECT 1 FROM account_identities AS ai WHERE ai.account_id = a.id AND ai.provider = 'oidc') AS has_oidc
+       EXISTS (SELECT 1 FROM account_identities AS ai WHERE ai.account_id = a.id AND ai.provider = 'oidc') AS has_oidc,
+       EXISTS (
+           SELECT 1 FROM account_media_users AS amu JOIN media_servers AS ms ON ms.id = amu.media_server_id
+           WHERE amu.account_id = a.id AND ms.sign_in_enabled AND amu.suppressed_at IS NULL
+             AND amu.sign_in_authorized_at = amu.updated_at
+       ) AS has_media_server
 FROM accounts AS a
 WHERE (CAST($1 AS TEXT) = ''
        OR POSITION(CAST($1 AS TEXT) IN a.username_key) > 0)
@@ -172,12 +202,14 @@ type ListAdminAccountsParams struct {
 }
 
 type ListAdminAccountsRow struct {
-	ID          string
-	Username    string
-	UsernameKey string
-	CreatedAt   time.Time
-	HasLocal    bool
-	HasOidc     bool
+	ID             string
+	Username       string
+	UsernameKey    string
+	CreatedAt      time.Time
+	Disabled       bool
+	HasLocal       bool
+	HasOidc        bool
+	HasMediaServer bool
 }
 
 // PostgreSQL account queries whose parameter syntax is engine-specific.
@@ -201,8 +233,10 @@ func (q *Queries) ListAdminAccounts(ctx context.Context, arg ListAdminAccountsPa
 			&i.Username,
 			&i.UsernameKey,
 			&i.CreatedAt,
+			&i.Disabled,
 			&i.HasLocal,
 			&i.HasOidc,
+			&i.HasMediaServer,
 		); err != nil {
 			return nil, err
 		}

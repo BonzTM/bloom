@@ -12,7 +12,7 @@ import (
 // SetExpiry schedules, extends, or shortens a person's access. It does not
 // enable a user whose earlier expiry already ran.
 func (s *Service) SetExpiry(
-	ctx context.Context, ref Ref, expiresAt time.Time, action core.MediaUserExpiryAction,
+	ctx context.Context, actorID string, ref Ref, expiresAt time.Time, action core.MediaUserExpiryAction,
 ) error {
 	now := core.NormalizeTime(s.deps.Clock.Now())
 	if !action.Valid() || !expiresAt.After(now) {
@@ -21,6 +21,10 @@ func (s *Service) SetExpiry(
 	user, err := s.changeable(ctx, ref)
 	if err != nil {
 		return err
+	}
+	err = s.deps.Accounts.AuthorizeMediaUserRemoval(ctx, actorID, ref.ServerID, ref.UserID)
+	if err != nil {
+		return fmt.Errorf("authorize media user removal: %w", err)
 	}
 	expiry, err := core.NewMediaUserExpiry(ref.ServerID, user.ID, user.Name, action, expiresAt, now)
 	if err != nil {
@@ -78,7 +82,7 @@ func (s *Service) applyExpiry(
 			return errExpiryDropped
 		}
 		if action == core.MediaUserExpiryDelete {
-			existed, err = s.deleteLocked(ctx, ref)
+			existed, err = s.deleteLocked(ctx, "", ref)
 			return err
 		}
 		existed, err = s.disableLocked(ctx, ref)
@@ -91,9 +95,12 @@ func (s *Service) applyExpiry(
 // media server may have written an older policy over the change.
 func (s *Service) disableLocked(ctx context.Context, ref Ref) (bool, error) {
 	disabled := true
-	err := s.updateLocked(ctx, ref, core.MediaUserPolicyChange{Disabled: &disabled})
+	err := s.updateLocked(ctx, "", ref, core.MediaUserPolicyChange{Disabled: &disabled})
 	if errors.Is(err, core.ErrNotFound) {
-		return false, s.confirmGone(ctx, ref)
+		if err = s.confirmGone(ctx, ref); err != nil {
+			return false, err
+		}
+		return false, s.endSignIn(ctx, ref, true)
 	}
 	if err != nil {
 		return true, err

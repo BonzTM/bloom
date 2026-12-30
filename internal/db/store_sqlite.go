@@ -68,7 +68,7 @@ func (s *sqliteAccounts) CreateAccount(ctx context.Context, a core.Account) erro
 // GetAccount loads an account by id, mapping sql.ErrNoRows to core.ErrNotFound.
 func (s *sqliteAccounts) GetAccount(ctx context.Context, id string) (core.Account, error) {
 	row, err := s.q.GetAccount(ctx, id)
-	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, err, "select account")
+	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, err, "select account")
 }
 
 // GetAccountByUsername loads an account by username, mapping sql.ErrNoRows to
@@ -79,7 +79,7 @@ func (s *sqliteAccounts) GetAccountByUsername(ctx context.Context, username stri
 		return core.Account{}, fmt.Errorf("select account by username: %w", errors.Join(core.ErrInvalidArgument, err))
 	}
 	row, err := s.q.GetAccountByUsername(ctx, key)
-	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, err, "select account by username")
+	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, err, "select account by username")
 }
 
 // UsernamesByAccountIDs resolves current display usernames for one bounded request page.
@@ -102,14 +102,14 @@ func (s *sqliteAccounts) UsernamesByAccountIDs(ctx context.Context, accountIDs [
 	return usernames, nil
 }
 
-// UpdateAccountPasswordHash replaces the local credential after a successful legacy-profile login.
-func (s *sqliteAccounts) UpdateAccountPasswordHash(ctx context.Context, id, hash string) error {
-	rows, err := s.q.UpdateAccountPasswordHash(ctx, sqlite.UpdateAccountPasswordHashParams{PasswordHash: sql.NullString{String: hash, Valid: true}, ID: id})
+// UpdateAccountPasswordHash upgrades the verified credential. No row changes when the
+// password changed since the caller verified it, and that is not an error.
+func (s *sqliteAccounts) UpdateAccountPasswordHash(ctx context.Context, id, verifiedHash, hash string) error {
+	_, err := s.q.UpdateAccountPasswordHash(ctx, sqlite.UpdateAccountPasswordHashParams{
+		PasswordHash: nullableString(&hash), VerifiedPasswordHash: nullableString(&verifiedHash), ID: id,
+	})
 	if err != nil {
 		return fmt.Errorf("update account password hash: %w", err)
-	}
-	if rows != 1 {
-		return fmt.Errorf("update account password hash: %w", core.ErrNotFound)
 	}
 	return nil
 }
@@ -122,6 +122,8 @@ func sqliteAccountFromRow(
 	passwordHash sql.NullString,
 	disabled int64,
 	created string,
+	sessionGeneration int64,
+	createdByMediaSignIn, neverMatchUsername int64,
 	err error,
 	op string,
 ) (core.Account, error) {
@@ -137,7 +139,9 @@ func sqliteAccountFromRow(
 	}
 	return core.Account{
 		ID: id, Username: username, PasswordHash: stringFromNull(passwordHash),
-		Disabled: disabled != 0, CreatedAt: createdAt,
+		Disabled: disabled != 0, CreatedAt: createdAt, SessionGeneration: sessionGeneration,
+		CreatedByMediaSignIn: createdByMediaSignIn != 0,
+		NeverMatchUsername:   neverMatchUsername != 0,
 	}, nil
 }
 

@@ -11,6 +11,7 @@ import {
   TAKEN_INVITE_USERNAME,
   VALID_INVITE_CODE,
 } from "../mocks/handlers.js";
+import { setMockMediaSignIn } from "../mocks/sign-in.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
 
@@ -75,6 +76,38 @@ it("creates the account, moves to a code-free address, and forgets the code and 
     ).not.toContain(VALID_INVITE_CODE);
   });
   expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+});
+
+it("leads a new user to Bloom's sign-in when their server allows it", async () => {
+  const user = userEvent.setup();
+  setMockMediaSignIn("3d7f1a2b-0000-4000-8000-000000000001", {
+    enabled: true,
+    default_role_id: "member",
+  });
+  renderApp(`/invite/${VALID_INVITE_CODE}`);
+  await user.type(await screen.findByLabelText("Username"), "alice");
+  await user.type(screen.getByLabelText("Password"), PASSWORD);
+  await user.click(screen.getByRole("button", { name: "Create my account" }));
+
+  await user.click(
+    await screen.findByRole("link", { name: "Sign in to Bloom" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Sign in with Cabin" }),
+  ).toBeVisible();
+});
+
+it("offers no Bloom sign-in when the server does not allow it", async () => {
+  renderApp({
+    pathname: "/invite/accepted",
+    state: { accepted: { media_server_name: "Cabin", username: "alice" } },
+  });
+  expect(
+    await screen.findByRole("link", { name: "Back to Bloom" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Sign in to Bloom" }),
+  ).not.toBeInTheDocument();
 });
 
 it("answers a reload of the confirmation without the details", async () => {

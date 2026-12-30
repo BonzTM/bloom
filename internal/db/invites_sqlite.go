@@ -230,11 +230,20 @@ func insertSQLiteInviteLink(
 		return false, fmt.Errorf("validate invite account media user: %w", err)
 	}
 	rows, err := q.CreateAccountMediaUserIfAbsent(ctx,
-		sqlite.CreateAccountMediaUserIfAbsentParams(sqliteAccountMediaUserParams(link)))
+		sqliteAccountMediaUserParams(link))
 	if err != nil {
 		return false, fmt.Errorf("insert invite account media user: %w", err)
 	}
-	return rows == 1, nil
+	if rows == 0 {
+		return false, nil
+	}
+	// The person chose this media username themselves, so an equal name on another
+	// server says nothing about who they are.
+	err = q.ForbidUsernameMatch(ctx, sqlite.ForbidUsernameMatchParams{ID: link.AccountID, NeverMatchUsername: 1})
+	if err != nil {
+		return false, fmt.Errorf("keep invited account out of username matching: %w", err)
+	}
+	return true, nil
 }
 
 func (s *sqliteInvites) RecordInviteProvisioningFailure(

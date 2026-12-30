@@ -20,6 +20,9 @@ const (
 	maxExpirerRetry         = time.Hour
 )
 
+// reasonLastAdministrator names an expiry that waits for another administrator.
+const reasonLastAdministrator = "last_role_administrator"
+
 var errExpirerPanic = errors.New("access expiry failed unexpectedly")
 
 // ExpirerMetrics observes how due access expiries end.
@@ -187,6 +190,8 @@ func (w *Expirer) apply(
 	switch {
 	case errors.Is(err, core.ErrMediaUserAdministrator):
 		return core.MediaUserExpiryOutcomeSkipped, "administrator", err
+	case errors.Is(err, core.ErrLastRoleAdministrator):
+		return core.MediaUserExpiryOutcomeRetry, reasonLastAdministrator, err
 	case errors.Is(err, core.ErrMediaUserRemovalUnconfirmed):
 		return core.MediaUserExpiryOutcomeRetry, "not_confirmed", err
 	case err != nil:
@@ -222,6 +227,9 @@ func (w *Expirer) audit(
 	switch outcome {
 	case core.MediaUserExpiryOutcomeRetry:
 		result = telemetry.AuditFailure
+		if reason == reasonLastAdministrator {
+			result = telemetry.AuditDenied
+		}
 	case core.MediaUserExpiryOutcomeSkipped:
 		result = telemetry.AuditDenied
 	case core.MediaUserExpiryOutcomeApplied, core.MediaUserExpiryOutcomeRemoved:
@@ -252,6 +260,9 @@ func safeExpiryError(err error) string {
 	}
 	if errors.Is(err, core.ErrMediaUserManagementUnsupported) {
 		return core.ErrMediaUserManagementUnsupported.Error()
+	}
+	if errors.Is(err, core.ErrLastRoleAdministrator) {
+		return "this is the only way into the last account that can manage roles; give another account that permission"
 	}
 	for _, known := range []error{core.ErrMediaUserRemovalUnconfirmed, errNotDisabled} {
 		if errors.Is(err, known) {

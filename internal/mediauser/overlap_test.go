@@ -28,7 +28,7 @@ func TestSavingLimitsDoesNotUndoAnExpiry(t *testing.T) {
 		})
 	}
 	change := core.MediaUserPolicyChange{Limits: core.MediaUserLimits{MaxActiveSessions: new(2)}}
-	if err := f.people.Update(t.Context(), sam, change); err != nil {
+	if err := f.people.Update(t.Context(), accountID, sam, change); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	worker.Wait()
@@ -62,7 +62,7 @@ func TestDeleteAnsweredNotFoundKeepsTheExpiry(t *testing.T) {
 	f.servers.skipped = 0
 	f.schedule(t, core.MediaUserExpiryDelete)
 	f.servers.deny404 = true
-	if err := f.people.Delete(t.Context(), sam); !errors.Is(err, core.ErrMediaUserRemovalUnconfirmed) {
+	if err := f.people.Delete(t.Context(), accountID, sam); !errors.Is(err, core.ErrMediaUserRemovalUnconfirmed) {
 		t.Fatalf("Delete = %v, want unconfirmed", err)
 	}
 	f.clock.Advance(time.Hour)
@@ -79,7 +79,7 @@ func TestDeleteAnsweredNotFoundKeepsTheExpiry(t *testing.T) {
 	}
 	f.assertAudit(t, telemetry.AuditSuccess, "deleted")
 	// Deleting someone the full list proves absent is done, not an error.
-	if err := f.people.Delete(t.Context(), sam); err != nil {
+	if err := f.people.Delete(t.Context(), accountID, sam); err != nil {
 		t.Fatalf("Delete of an absent user = %v", err)
 	}
 }
@@ -92,7 +92,7 @@ func TestEnablingAnswersAnExpiryWhoseSettlementWasLost(t *testing.T) {
 	f.pass(t)
 	f.expiries.settleErr = nil
 	enable := core.MediaUserPolicyChange{Disabled: new(false)}
-	if err := f.people.Update(t.Context(), sam, enable); err != nil {
+	if err := f.people.Update(t.Context(), accountID, sam, enable); err != nil {
 		t.Fatalf("enable: %v", err)
 	}
 	f.clock.Advance(24 * time.Hour)
@@ -120,7 +120,7 @@ func TestVoidedResetLinkIsNotRevivedByItsOwnFailure(t *testing.T) {
 	f.servers.duringWrite = func() {
 		f.servers.duringWrite = nil
 		go func() {
-			created, err := f.people.CreatePasswordReset(context.WithoutCancel(t.Context()), sam, accountID)
+			created, err := f.people.CreatePasswordReset(context.WithoutCancel(t.Context()), sam, core.SessionProof{AccountID: accountID})
 			if err != nil {
 				t.Errorf("CreatePasswordReset: %v", err)
 			}
@@ -157,7 +157,7 @@ func TestLibraryChangeIsRefusedForABlockList(t *testing.T) {
 	blocked.BlockedLibraryIDs = []string{movies}
 	f.servers.users[samID] = blocked
 	change := core.MediaUserPolicyChange{Libraries: &core.MediaUserLibraryAccess{All: true}}
-	if err := f.people.Update(t.Context(), sam, change); !errors.Is(err, core.ErrMediaUserLibrariesBlocked) {
+	if err := f.people.Update(t.Context(), accountID, sam, change); !errors.Is(err, core.ErrMediaUserLibrariesBlocked) {
 		t.Fatalf("Update = %v", err)
 	}
 	if len(f.servers.writes) != 0 {

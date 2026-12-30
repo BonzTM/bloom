@@ -101,7 +101,7 @@ func (m *memoryResets) SettleMediaUserPasswordReset(
 
 func (f *expirerFixture) newReset(t *testing.T) string {
 	t.Helper()
-	created, err := f.people.CreatePasswordReset(t.Context(), sam, accountID)
+	created, err := f.people.CreatePasswordReset(t.Context(), sam, core.SessionProof{AccountID: accountID})
 	if err != nil {
 		t.Fatalf("CreatePasswordReset: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestUnusablePasswordResetLinksLookTheSame(t *testing.T) {
 
 func TestPasswordResetRefusesAdministrators(t *testing.T) {
 	f := newExpirerFixture(t)
-	if _, err := f.people.CreatePasswordReset(t.Context(), root, accountID); !errors.Is(err, core.ErrMediaUserAdministrator) {
+	if _, err := f.people.CreatePasswordReset(t.Context(), root, core.SessionProof{AccountID: accountID}); !errors.Is(err, core.ErrMediaUserAdministrator) {
 		t.Fatalf("create for an administrator = %v", err)
 	}
 	code := f.newReset(t)
@@ -209,7 +209,7 @@ func TestPasswordResetInputs(t *testing.T) {
 		t.Fatal("a refused password used the link up")
 	}
 	f.servers.noPasswords = true
-	if _, err := f.people.CreatePasswordReset(t.Context(), sam, accountID); !errors.Is(err, core.ErrMediaUserManagementUnsupported) {
+	if _, err := f.people.CreatePasswordReset(t.Context(), sam, core.SessionProof{AccountID: accountID}); !errors.Is(err, core.ErrMediaUserManagementUnsupported) {
 		t.Fatalf("create without the capability = %v", err)
 	}
 	f.resets.err = errors.New("disk")

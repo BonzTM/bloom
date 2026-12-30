@@ -144,17 +144,18 @@ func TestPermissionCatalogHandlerIsPublicStableAndCacheable(t *testing.T) {
 		t.Fatalf("decode permissions: %v", err)
 	}
 	want := []permissionResponse{
-		{ID: "users.read", Module: "users"},
-		{ID: "users.invite", Module: "users"},
-		{ID: "users.manage", Module: "users"},
-		{ID: "requests.read.own", Module: "requests"},
-		{ID: "requests.create", Module: "requests"},
-		{ID: "requests.approve", Module: "requests"},
-		{ID: "stats.read.own", Module: "stats"},
-		{ID: "stats.read.all", Module: "stats"},
-		{ID: "admin.settings", Module: "admin"},
-		{ID: "admin.roles", Module: "admin"},
-		{ID: "notifications.manage.own", Module: "notifications"},
+		{ID: "users.read", Module: "users", Description: "See who has an account."},
+		{ID: "users.invite", Module: "users", Description: "Create and revoke invites."},
+		{ID: "users.manage", Module: "users", Description: "Create, disable and delete accounts."},
+		{ID: "requests.read.own", Module: "requests", Description: "See their own requests."},
+		{ID: "requests.create", Module: "requests", Description: "Browse titles and request them."},
+		{ID: "requests.approve", Module: "requests", Description: "See everyone's requests and approve or decline them."},
+		{ID: "stats.read.own", Module: "stats", Description: "See their own watch statistics."},
+		{ID: "stats.read.all", Module: "stats", Description: "See everyone's playback, history and statistics."},
+		{ID: "admin.settings", Module: "admin", Description: "Change servers, download managers, notifications and other settings."},
+		{ID: "admin.roles", Module: "admin", Description: "Create roles and decide who holds them."},
+		{ID: "notifications.manage.own", Module: "notifications", Description: "Choose their own notifications and follow titles."},
+		{ID: "account.manage.own", Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
 	}
 	if !slices.Equal(response.Permissions, want) {
 		t.Fatalf("permissions = %v, want %v", response.Permissions, want)

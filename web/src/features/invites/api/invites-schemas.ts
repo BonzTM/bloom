@@ -165,6 +165,8 @@ export const acceptedInviteSchema = z.object({
     .string()
     .min(1)
     .refine((value) => utf8Length(value) <= MAX_USERNAME_BYTES),
+  // The server through which the new user can sign in to Bloom, when it may.
+  sign_in_media_server_id: z.uuid().optional(),
 });
 
 export type AcceptedInvite = z.output<typeof acceptedInviteSchema>;

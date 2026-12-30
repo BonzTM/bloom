@@ -15,14 +15,17 @@ import {
   type RequestQuota,
   type RequestQuotaInput,
 } from "../api/quota-schemas.js";
+import type { QuotaScope } from "../api/roles-api.js";
 import {
-  useRemoveRoleQuota,
-  useRoleQuota,
-  useSetRoleQuota,
+  useQuota,
+  useRemoveQuota,
+  useSetQuota,
 } from "../hooks/roles-queries.js";
 
 type RoleQuotaControlsProps = Readonly<{
   accountId: string;
+  // Whose quota it is; `roleId` and `roleName` then name an account.
+  scope?: QuotaScope;
   roleId: string;
   roleName: string;
 }>;
@@ -32,6 +35,7 @@ type RoleQuotaControlsProps = Readonly<{
 // remove it.
 export function RoleQuotaControls({
   accountId,
+  scope = "roles",
   roleId,
   roleName,
 }: RoleQuotaControlsProps): ReactNode {
@@ -44,13 +48,14 @@ export function RoleQuotaControls({
           setOpen(true);
         }}
       >
-        Quota for {roleName}
+        Quota<span className="visually-hidden"> for {roleName}</span>
       </button>
     );
   }
   return (
     <OpenQuota
       accountId={accountId}
+      scope={scope}
       roleId={roleId}
       roleName={roleName}
       onClose={() => {
@@ -63,11 +68,12 @@ export function RoleQuotaControls({
 // Mounted only while open, so a closed row holds no query at all.
 function OpenQuota({
   accountId,
+  scope = "roles",
   roleId,
   roleName,
   onClose,
 }: RoleQuotaControlsProps & Readonly<{ onClose: () => void }>): ReactNode {
-  const quota = useRoleQuota(accountId, roleId);
+  const quota = useQuota(accountId, scope, roleId);
   if (quota.status === "pending") {
     return <AsyncStatus>Loading the quota…</AsyncStatus>;
   }
@@ -89,6 +95,7 @@ function OpenQuota({
   return (
     <QuotaEditor
       accountId={accountId}
+      scope={scope}
       roleId={roleId}
       roleName={roleName}
       current={quota.data}
@@ -99,6 +106,7 @@ function OpenQuota({
 
 type QuotaEditorProps = Readonly<{
   accountId: string;
+  scope: QuotaScope;
   roleId: string;
   roleName: string;
   current: RequestQuota | null;
@@ -116,14 +124,15 @@ const FIELDS: readonly { name: Field; label: string }[] = [
 
 function QuotaEditor({
   accountId,
+  scope,
   roleId,
   roleName,
   current,
   onClose,
 }: QuotaEditorProps): ReactNode {
   const formId = useId();
-  const set = useSetRoleQuota(accountId, roleId);
-  const remove = useRemoveRoleQuota(accountId, roleId);
+  const set = useSetQuota(accountId, scope, roleId);
+  const remove = useRemoveQuota(accountId, scope, roleId);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [saved, setSaved] = useState(false);
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -171,7 +180,7 @@ function QuotaEditor({
           {summary}
         </p>
       )}
-      <p className="row-detail">{describeQuota(current)}</p>
+      <p className="row-detail">{describeQuota(current, scope)}</p>
       <div className="quota-fields">
         {FIELDS.map((field, index) => (
           <QuotaField
@@ -247,9 +256,14 @@ function QuotaField({
 }
 
 // "2 movies per 30 days, seasons unlimited", or "No quota".
-export function describeQuota(quota: RequestQuota | null): string {
+export function describeQuota(
+  quota: RequestQuota | null,
+  scope: QuotaScope = "roles",
+): string {
   if (quota === null) {
-    return "No quota: this role is not limited.";
+    return scope === "accounts"
+      ? "No own quota: the quotas of the account's roles apply."
+      : "No quota: this role is not limited.";
   }
   const movies =
     quota.movie_limit === 0 && quota.movie_period_days === 0
@@ -313,7 +327,7 @@ function describeQuotaError(error: unknown): string | undefined {
     case 401:
       return "Your sign-in could not be confirmed. Sign in again and retry.";
     case 403:
-      return "You no longer have permission to change role quotas.";
+      return "You no longer have permission to change request quotas.";
     case 404:
       return "That role or quota no longer exists.";
     case 422:

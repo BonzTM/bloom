@@ -60,7 +60,7 @@ func (s *sqliteMediaServers) GetMediaServer(ctx context.Context, id string) (cor
 	}
 	return core.MediaServerRecord{
 		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl,
-		BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0,
+		BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0, MatchUsernames: row.MatchUsernames != 0,
 		CreatedAt: createdAt, UpdatedAt: updatedAt, CredentialCiphertext: row.CredentialCiphertext,
 	}, nil
 }
@@ -87,7 +87,7 @@ func (s *sqliteMediaServers) ListMediaServers(ctx context.Context, afterNameKey 
 		}
 		servers = append(servers, core.MediaServer{
 			ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl,
-			BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0,
+			BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure != 0, MatchUsernames: row.MatchUsernames != 0,
 			CreatedAt: createdAt, UpdatedAt: updatedAt,
 		})
 	}

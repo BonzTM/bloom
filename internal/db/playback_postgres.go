@@ -187,7 +187,8 @@ func createPostgresPlaybackNotification(
 		return nil
 	}
 	if err := queries.AddPlaybackNotificationRecipients(ctx, postgres.AddPlaybackNotificationRecipientsParams{
-		EventID: id, MediaServerID: event.MediaServerID, MediaUserID: event.MediaUserID,
+		Matching: true,
+		EventID:  id, MediaServerID: event.MediaServerID, MediaUserID: event.MediaUserID,
 	}); err != nil {
 		return playbackStoreError("address playback notification", err)
 	}
