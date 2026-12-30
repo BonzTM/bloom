@@ -317,6 +317,33 @@ it("saves a library change beside limits Bloom would not accept", async () => {
   ]);
 });
 
+it("does not undo a restriction someone else made meanwhile", async () => {
+  const user = userEvent.setup();
+  showPerson({});
+  const sent = recordChanges();
+  await openPerson("sam", PERSON_SAM);
+  await screen.findByRole("button", { name: "Save access" });
+  showPerson({
+    disabled: true,
+    library_access: { all: false, library_ids: [] },
+    allow_downloads: false,
+  });
+  // Any change to the person reads them again.
+  await user.click(screen.getByRole("button", { name: "Disable sam" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm disabling sam" }),
+  );
+  await screen.findByRole("button", { name: "Enable sam" });
+  const bitrate = screen.getByLabelText("Bitrate away from home, in Mbps");
+  await user.type(bitrate, "8");
+  await user.click(screen.getByRole("button", { name: "Save access" }));
+  expect(await screen.findByText("Access saved.")).toBeVisible();
+  // Saved values are the new starting point.
+  await user.click(screen.getByRole("button", { name: "Save access" }));
+  expect(await screen.findByText("Nothing was changed.")).toBeVisible();
+  expect(sent).toEqual([{ disabled: true }, { remote_bitrate_limit: 8000000 }]);
+});
+
 it("sends nothing when nothing was changed", async () => {
   const user = userEvent.setup();
   const sent = recordChanges();

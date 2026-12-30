@@ -16,10 +16,13 @@ type AccessFormProps = Readonly<{
   pending: boolean;
   saved: boolean;
   failure: string | undefined;
-  onSubmit: (change: PersonChange) => void;
+  onSubmit: (change: PersonChange, onSaved: () => void) => void;
 }>;
 
-// Library access and limits, saved together as one policy change.
+// Library access and limits, saved together as one policy change. Edits are
+// measured against what the form showed when it opened or last saved. Someone
+// else's change that arrives meanwhile is not on screen, so comparing with it
+// would send the old values back and undo it.
 export function AccessForm({
   person,
   libraries,
@@ -31,6 +34,7 @@ export function AccessForm({
   const formId = useId();
   const [errors, setErrors] = useState<LimitErrors>({});
   const [unchanged, setUnchanged] = useState(false);
+  const [shown, setShown] = useState(person);
   const blocked = person.blocked_library_ids ?? [];
 
   function handleSubmit(event: SyntheticEvent<HTMLFormElement>): void {
@@ -39,7 +43,7 @@ export function AccessForm({
       return;
     }
     const data = new FormData(event.currentTarget);
-    const result = readLimits(data, person);
+    const result = readLimits(data, shown);
     if (result.errors !== undefined) {
       setErrors(result.errors);
       focusInvalidLimit(event.currentTarget, result.errors);
@@ -48,17 +52,23 @@ export function AccessForm({
     setErrors({});
     // Only what was changed is sent, so a value the media server holds and
     // Bloom would refuse never blocks an unrelated change.
-    const change: PersonChange = changedLimits(result.limits, person);
+    const change: PersonChange = changedLimits(result.limits, shown);
     if (blocked.length === 0) {
       const access = readLibraryAccess(data);
-      if (!sameAccess(access, person.library_access, libraries)) {
+      if (!sameAccess(access, shown.library_access, libraries)) {
         change.library_access = access;
       }
     }
     const nothing = Object.keys(change).length === 0;
     setUnchanged(nothing);
     if (!nothing) {
-      onSubmit(change);
+      onSubmit(change, () => {
+        setShown((before) => ({
+          ...before,
+          ...result.limits,
+          library_access: change.library_access ?? before.library_access,
+        }));
+      });
     }
   }
 
@@ -77,9 +87,9 @@ export function AccessForm({
           libraries={libraries}
         />
       ) : (
-        <LibraryPicker libraries={libraries} initial={person.library_access} />
+        <LibraryPicker libraries={libraries} initial={shown.library_access} />
       )}
-      <LimitsFields formId={formId} initial={person} errors={errors} />
+      <LimitsFields formId={formId} initial={shown} errors={errors} />
       <div className="form-actions">
         <button type="submit" className="btn-primary" disabled={pending}>
           {pending ? "Saving…" : "Save access"}

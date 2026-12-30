@@ -290,8 +290,8 @@ function AccessSection({ viewerId, server, person }: PersonProps): ReactNode {
             update.error,
             "The access could not be saved.",
           )}
-          onSubmit={(change) => {
-            update.mutate(change);
+          onSubmit={(change, onSaved) => {
+            update.mutate(change, { onSuccess: onSaved });
           }}
         />
       )}
