@@ -179,6 +179,22 @@ func catalogArchivedFilter(value *bool) int64 {
 	return 0
 }
 
+// catalogNamePattern turns a search into the substring pattern the item lists
+// match against LOWER(name). The wildcard characters and the escape character
+// match themselves. Both engines fold only ASCII letters here, so this does too.
+func catalogNamePattern(search string) string {
+	if search == "" {
+		return ""
+	}
+	folded := strings.Map(func(char rune) rune {
+		if char >= 'A' && char <= 'Z' {
+			return char + ('a' - 'A')
+		}
+		return char
+	}, search)
+	return "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(folded) + "%"
+}
+
 func nullableCatalogInt32(value *int32) sql.NullInt64 {
 	if value == nil {
 		return sql.NullInt64{}
@@ -351,7 +367,9 @@ func catalogPagePosition(sort core.CatalogSort, item core.CatalogItemStats) core
 	return position
 }
 
-func catalogLibraries(rows []catalogLibraryRow) ([]core.CatalogLibrarySummary, error) {
+func catalogLibraries(
+	rows []catalogLibraryRow, activity map[string]catalogLibraryActivity,
+) ([]core.CatalogLibrarySummary, error) {
 	if len(rows) > maxCatalogLibraryRows {
 		return nil, errors.New("catalog library aggregate bound exceeded")
 	}
@@ -364,7 +382,13 @@ func catalogLibraries(rows []catalogLibraryRow) ([]core.CatalogLibrarySummary, e
 			if len(result) >= core.MaxMediaServerLibraries {
 				return nil, errors.New("catalog library count exceeds bound")
 			}
-			result = append(result, core.CatalogLibrarySummary{LibraryID: row.libraryID})
+			lastPlayedAt, err := catalogOptionalTime(activity[row.libraryID].lastPlayedAt)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, core.CatalogLibrarySummary{
+				LibraryID: row.libraryID, UniqueUsers: activity[row.libraryID].uniqueUsers, LastPlayedAt: lastPlayedAt,
+			})
 		}
 		index := len(result) - 1
 		result[index].Types = append(result[index].Types, core.CatalogTypeCount{
@@ -372,6 +396,12 @@ func catalogLibraries(rows []catalogLibraryRow) ([]core.CatalogLibrarySummary, e
 		})
 	}
 	return result, nil
+}
+
+// catalogLibraryActivity is one library's viewers and last play.
+type catalogLibraryActivity struct {
+	uniqueUsers  int64
+	lastPlayedAt any
 }
 
 type catalogLibraryRow struct {

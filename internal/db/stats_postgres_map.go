@@ -18,6 +18,7 @@ func mapPostgresMovieTitles(rows []postgres.StatsMovieTitlesRow, queryErr error)
 		if err != nil {
 			return nil, statsStoreError("map statistics movie titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -34,6 +35,7 @@ func mapPostgresSeriesTitles(rows []postgres.StatsSeriesTitlesRow, queryErr erro
 		if err != nil {
 			return nil, statsStoreError("map statistics series titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -68,6 +70,7 @@ func mapPostgresMovieTitlesByUniqueUsers(
 		if err != nil {
 			return nil, statsStoreError("map statistics movie titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -86,6 +89,7 @@ func mapPostgresSeriesTitlesByUniqueUsers(
 		if err != nil {
 			return nil, statsStoreError("map statistics series titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil

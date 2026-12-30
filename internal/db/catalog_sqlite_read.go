@@ -50,7 +50,17 @@ func (s *sqliteCatalogStore) ListCatalogLibraries(
 		}
 		mapped = append(mapped, catalogLibraryRow{row.LibraryID, row.ItemType, row.ItemCount, plays, seconds})
 	}
-	return catalogLibraries(mapped)
+	activity, err := s.q.CatalogLibraryActivityRows(ctx, sqlite.CatalogLibraryActivityRowsParams{
+		MediaServerID: serverID, WindowEnabled: boolToInt64(window.Enabled), WindowStart: formatSQLiteTime(start), WindowEnd: formatSQLiteTime(end),
+	})
+	if err != nil {
+		return nil, catalogStoreError("list catalog library activity", err)
+	}
+	seen := make(map[string]catalogLibraryActivity, len(activity))
+	for _, row := range activity {
+		seen[row.LibraryID] = catalogLibraryActivity{uniqueUsers: row.UniqueUsers, lastPlayedAt: row.LastPlayedAt}
+	}
+	return catalogLibraries(mapped, seen)
 }
 
 func (s *sqliteCatalogStore) ListCatalogItems(
@@ -253,7 +263,7 @@ func (s *sqliteCatalogStore) ListStaleCatalogItems(
 		return nil, core.ErrInvalidArgument
 	}
 	rows, err := s.q.ListStaleCatalogItems(ctx, sqlite.ListStaleCatalogItemsParams{
-		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID,
+		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID, TitlesOnly: boolToInt64(query.TitlesOnly),
 		StaleBefore: sqliteNullableTime(&query.Before), AfterNull: staleAfterNull(query.After),
 		AfterName: staleAfterName(query.After), AfterItemID: staleAfterItemID(query.After),
 		AfterTime: sqliteNullableTime(queryStaleTime(query.After)), PageSize: int64(query.Limit),

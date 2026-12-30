@@ -68,6 +68,12 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A season or series counts the plays of its episodes. Library lists used to
+  show a watched series with no plays, sort it last, and list it as not played
+  in 90 days. Plays by genre and `days` windows follow the same rule, so a genre
+  set only on a series counts its episodes. Migration
+  `00033_descendant_rollups` corrects stored totals during the upgrade.
+- A completed library walk writes only the items whose play totals change.
 - Live playback now stores each item's library. The lookup asked Jellyfin in a
   way that never returns a library for an API key, so every new watch had none,
   and excluding one library stopped collection for the whole server.
@@ -112,6 +118,18 @@ contracts) gets an entry here.
 
 ### Added
 
+- A library page lists its titles by default, with an item type, a name search,
+  and a view of removed items, all kept in the page address. "Not played in"
+  covers 30, 90, 180, or 365 days. A series page lists its seasons and a season
+  page its episodes, each with plays and last play. Library cards show artwork,
+  viewers, and the last play.
+- Titles on the statistics pages link to their library page, and series show
+  their poster.
+- `GET /api/v1/media-servers/{id}/items/{item_id}/children` returns a series'
+  seasons or a season's episodes. The library item list accepts `scope` and
+  `q`, the stale list accepts `scope`, catalog library summaries report
+  `unique_users` and `last_played_at`, and statistics titles carry an optional
+  `item_id`.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

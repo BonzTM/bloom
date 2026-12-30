@@ -29,6 +29,9 @@ export type CatalogTypeSummary = z.output<typeof catalogTypeSummarySchema>;
 export const catalogLibrarySummarySchema = z.object({
   library_id: z.string().min(1),
   types: z.array(catalogTypeSummarySchema).max(10_000),
+  // People who watched in the window; the last play is all-time.
+  unique_users: int64(),
+  last_played_at: stamp().optional(),
 });
 
 export type CatalogLibrarySummary = z.output<
@@ -71,7 +74,7 @@ export const catalogItemSchema = z.object({
 
 export type CatalogItem = z.output<typeof catalogItemSchema>;
 
-export const MAX_CATALOG_CURSOR_LENGTH = 400;
+export const MAX_CATALOG_CURSOR_LENGTH = 2048;
 
 export const catalogCursorSchema = z
   .string()
@@ -150,6 +153,10 @@ export const itemIdSchema = z.string().min(1).max(128);
 export type CatalogItemsParams = Readonly<{
   days?: number;
   itemType?: string;
+  // Movies, series and albums, without what sits below them. The server
+  // ignores it when a type is chosen.
+  titlesOnly?: boolean;
+  name?: string;
   archived?: boolean;
   sort: CatalogSort;
   order: CatalogOrder;

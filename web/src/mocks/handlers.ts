@@ -2285,6 +2285,7 @@ const statsTitles = [
     kind: "movie",
     media_server_id: LIVING_ROOM,
     key: "i-4",
+    item_id: "i-4",
     name: "Ronin",
     plays: 6,
     watch_seconds: 39_600,
@@ -2295,6 +2296,7 @@ const statsTitles = [
     kind: "movie",
     media_server_id: CABIN,
     key: "i-9",
+    item_id: "i-9",
     name: "Heat",
     plays: 3,
     watch_seconds: 28_800,
@@ -2305,6 +2307,7 @@ const statsTitles = [
     kind: "series",
     media_server_id: CABIN,
     key: "The Arrival",
+    item_id: "s-1",
     name: "The Arrival",
     plays: 14,
     watch_seconds: 36_120,
@@ -3511,7 +3514,124 @@ export const mockCatalogItems: readonly CatalogItem[] = [
     unique_users: 2,
     last_played_at: "2026-09-23T21:44:00Z",
   }),
+  catalogItem({
+    item_id: "e-2",
+    name: "Landfall",
+    item_type: "Episode",
+    library_id: "lib-shows",
+    parent_id: "se-1",
+    series_id: "s-1",
+    series_name: "The Arrival",
+    season_id: "se-1",
+    season_number: 1,
+    index_number: 2,
+    runtime_ms: 2_640_000,
+    plays: 9,
+    watch_seconds: 24_120,
+    unique_users: 1,
+    last_played_at: "2026-09-22T21:10:00Z",
+  }),
+  catalogItem({
+    item_id: "e-3",
+    name: "Undertow",
+    item_type: "Episode",
+    library_id: "lib-shows",
+    parent_id: "se-2",
+    series_id: "s-1",
+    series_name: "The Arrival",
+    season_id: "se-2",
+    season_number: 2,
+    index_number: 1,
+    runtime_ms: 2_700_000,
+  }),
+  catalogItem({
+    item_id: "se-1",
+    name: "Season 1",
+    item_type: "Season",
+    library_id: "lib-shows",
+    parent_id: "s-1",
+    series_id: "s-1",
+    series_name: "The Arrival",
+    index_number: 1,
+    plays: 14,
+    watch_seconds: 36_120,
+    unique_users: 2,
+    last_played_at: "2026-09-23T21:44:00Z",
+  }),
+  catalogItem({
+    item_id: "se-2",
+    name: "Season 2",
+    item_type: "Season",
+    library_id: "lib-shows",
+    parent_id: "s-1",
+    series_id: "s-1",
+    series_name: "The Arrival",
+    index_number: 2,
+  }),
+  catalogItem({
+    item_id: "s-2",
+    name: "Old Harbor",
+    item_type: "Series",
+    library_id: "lib-shows",
+    production_year: 2014,
+    plays: 3,
+    watch_seconds: 8_100,
+    unique_users: 1,
+    last_played_at: "2026-06-15T20:00:00Z",
+  }),
+  catalogItem({
+    item_id: "i-30",
+    name: "Night Train",
+    item_type: "Movie",
+    library_id: "lib-movies",
+    production_year: 1959,
+    archived: true,
+    plays: 1,
+    watch_seconds: 5_400,
+    unique_users: 1,
+    last_played_at: "2026-05-02T20:00:00Z",
+  }),
 ];
+
+// The mock's clock for "not played in N days".
+const MOCK_CATALOG_NOW = Date.parse("2026-09-28T00:00:00Z");
+const NOT_TITLES: readonly string[] = [
+  "Season",
+  "Episode",
+  "Audio",
+  "MusicArtist",
+  "Folder",
+];
+
+function inScope(url: URL, item: CatalogItem): boolean {
+  return (
+    url.searchParams.get("scope") !== "titles" ||
+    !NOT_TITLES.includes(item.item_type)
+  );
+}
+
+function staleCatalogItems(url: URL, libraryId: string): CatalogItem[] {
+  const days = Number(url.searchParams.get("days") ?? "90");
+  const before = MOCK_CATALOG_NOW - days * 86_400_000;
+  return mockCatalogItems.filter(
+    (item) =>
+      item.library_id === libraryId &&
+      !item.archived &&
+      inScope(url, item) &&
+      (item.last_played_at === undefined ||
+        Date.parse(item.last_played_at) < before),
+  );
+}
+
+function catalogChildren(parentId: string): CatalogItem[] {
+  return mockCatalogItems
+    .filter((item) =>
+      item.item_type === "Season"
+        ? item.series_id === parentId
+        : item.season_id === parentId,
+    )
+    .sort((a, b) => (a.index_number ?? 0) - (b.index_number ?? 0));
+}
 
 function catalogDenial() {
   return statsDenial();
@@ -3522,7 +3642,9 @@ function catalogSummary(serverId: string) {
   return libraries.map((library) => {
     const items = mockCatalogItems.filter(
       (item) =>
-        item.library_id === library.id && item.media_server_id === serverId,
+        item.library_id === library.id &&
+        item.media_server_id === serverId &&
+        !item.archived,
     );
     const types = new Map<
       string,
@@ -3535,8 +3657,12 @@ function catalogSummary(serverId: string) {
         watch_seconds: 0,
       };
       entry.items += 1;
-      entry.plays += item.plays;
-      entry.watch_seconds += item.watch_seconds;
+      // The server counts a play on the item watched, so a library's total
+      // does not count an episode again for its season and series.
+      if (item.item_type !== "Series" && item.item_type !== "Season") {
+        entry.plays += item.plays;
+        entry.watch_seconds += item.watch_seconds;
+      }
       types.set(item.item_type, entry);
     }
     return {
@@ -3545,8 +3671,20 @@ function catalogSummary(serverId: string) {
         item_type,
         ...entry,
       })),
+      unique_users: Math.max(0, ...items.map((item) => item.unique_users)),
+      ...latestPlay(items),
     };
   });
+}
+
+function latestPlay(
+  items: readonly CatalogItem[],
+): Pick<CatalogItem, "last_played_at"> {
+  const last = items
+    .flatMap((item) => item.last_played_at ?? [])
+    .sort()
+    .at(-1);
+  return last === undefined ? {} : { last_played_at: last };
 }
 
 // Cursors are the offset of the next page, as the other mocks do.
@@ -3575,10 +3713,14 @@ function sortedCatalogItems(url: URL, libraryId: string): CatalogItem[] {
   const sort = url.searchParams.get("sort") ?? "name";
   const order = url.searchParams.get("order") ?? "asc";
   const itemType = url.searchParams.get("item_type");
+  const name = (url.searchParams.get("q") ?? "").toLowerCase();
+  const archived = url.searchParams.get("archived") === "true";
   const items = mockCatalogItems.filter(
     (item) =>
       item.library_id === libraryId &&
-      (itemType === null || item.item_type === itemType),
+      item.archived === archived &&
+      item.name.toLowerCase().includes(name) &&
+      (itemType === null ? inScope(url, item) : item.item_type === itemType),
   );
   const key = (item: CatalogItem): string | number => {
     switch (sort) {
@@ -3727,7 +3869,9 @@ const catalogHandlers = [
         catalogDenial() ??
         HttpResponse.json({
           items: mockCatalogItems
-            .filter((item) => item.library_id === params.libraryId)
+            .filter(
+              (item) => item.library_id === params.libraryId && !item.archived,
+            )
             .sort((a, b) =>
               (b.date_created ?? "").localeCompare(a.date_created ?? ""),
             )
@@ -3749,7 +3893,7 @@ const catalogHandlers = [
         { items: number; plays: number; watch_seconds: number }
       >();
       for (const item of mockCatalogItems.filter(
-        (i) => i.library_id === params.libraryId,
+        (i) => i.library_id === params.libraryId && !i.archived,
       )) {
         for (const genre of item.genres) {
           const entry = totals.get(genre) ?? {
@@ -3773,16 +3917,13 @@ const catalogHandlers = [
   ),
   http.get(
     "*/api/v1/media-servers/:id/libraries/:libraryId/stale",
-    jsonApi(
-      ({ params, request }) =>
+    jsonApi(({ params, request }) => {
+      const url = new URL(request.url);
+      return (
         catalogDenial() ??
-        catalogPage(
-          new URL(request.url),
-          mockCatalogItems.filter(
-            (item) => item.library_id === params.libraryId && item.plays === 0,
-          ),
-        ),
-    ),
+        catalogPage(url, staleCatalogItems(url, String(params.libraryId)))
+      );
+    }),
   ),
   http.get(
     "*/api/v1/media-servers/:id/items/:itemId",
@@ -3800,12 +3941,23 @@ const catalogHandlers = [
       const children =
         item.item_type === "Series"
           ? [
-              { item_type: "Season", items: 1 },
-              { item_type: "Episode", items: 1 },
+              { item_type: "Season", items: 2 },
+              { item_type: "Episode", items: 3 },
             ]
           : [];
       return HttpResponse.json({ item, children });
     }),
+  ),
+  http.get(
+    "*/api/v1/media-servers/:id/items/:itemId/children",
+    jsonApi(
+      ({ params, request }) =>
+        catalogDenial() ??
+        catalogPage(
+          new URL(request.url),
+          catalogChildren(String(params.itemId)),
+        ),
+    ),
   ),
   http.get(
     "*/api/v1/media-servers/:id/items/:itemId/history",

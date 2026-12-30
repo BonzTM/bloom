@@ -870,6 +870,8 @@ paths:
         - { $ref: "#/components/parameters/CatalogCursor" }
         - { $ref: "#/components/parameters/CatalogDays" }
         - { name: item_type, in: query, schema: { type: string, minLength: 1, x-max-bytes: 500 } }
+        - { $ref: "#/components/parameters/CatalogScope" }
+        - { name: q, in: query, description: "Keep items whose name contains this text. Wildcard characters match themselves, and ASCII letters match either case.", schema: { type: string, minLength: 1, x-max-bytes: 200 } }
         - { name: archived, in: query, schema: { type: boolean, default: false } }
         - { name: sort, in: query, schema: { type: string, enum: [name, date_added, premiere_date, plays, watch_time, last_played], default: name } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
@@ -891,6 +893,26 @@ paths:
         - { $ref: "#/components/parameters/CatalogItemID" }
       responses:
         "200": { description: Catalog item detail., content: { application/json: { schema: { $ref: "#/components/schemas/CatalogItemDetailResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/media-servers/{id}/items/{item_id}/children:
+    get:
+      tags: [catalog]
+      operationId: listCatalogItemChildren
+      summary: Return a series' seasons or a season's episodes, in order, with their play totals.
+      description: Any other item answers with an empty page. The children of an item that left the media server are the ones that left with it.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/MediaServerID" }
+        - { $ref: "#/components/parameters/CatalogItemID" }
+        - { $ref: "#/components/parameters/CatalogLimit" }
+        - { $ref: "#/components/parameters/CatalogCursor" }
+      responses:
+        "200": { description: Seasons or episodes., content: { application/json: { schema: { $ref: "#/components/schemas/CatalogItemsResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -954,11 +976,13 @@ paths:
       tags: [catalog]
       operationId: listStaleCatalogItems
       summary: Return items never played or not played within the requested number of days.
+      description: A series or season counts as played when any of its episodes was played.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogLibraryID" }
         - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 3650, default: 90 } }
+        - { $ref: "#/components/parameters/CatalogScope" }
         - { $ref: "#/components/parameters/CatalogLimit" }
         - { $ref: "#/components/parameters/CatalogCursor" }
       responses:
@@ -2349,6 +2373,11 @@ components:
       in: query
       description: Opaque cursor returned as `next_cursor` by the previous page. It is bound to the route identity, filters, sort, and the first page's fixed time window; mismatched reuse returns 422.
       schema: { type: string, minLength: 1, maxLength: 2048 }
+    CatalogScope:
+      name: scope
+      in: query
+      description: Return every item, or only top-level titles such as movies, series and albums. An item_type filter takes precedence.
+      schema: { type: string, enum: [all, titles], default: all }
     CatalogDays:
       name: days
       in: query
@@ -4048,11 +4077,13 @@ components:
         watch_seconds: { type: integer, format: int64, minimum: 0 }
     CatalogLibrarySummary:
       type: object
-      required: [library_id, types]
+      required: [library_id, types, unique_users]
       additionalProperties: false
       properties:
         library_id: { type: string, minLength: 1, x-max-bytes: 128 }
         types: { type: array, maxItems: 10000, items: { $ref: "#/components/schemas/CatalogTypeSummary" } }
+        unique_users: { type: integer, format: int64, minimum: 0, description: People who watched something in the library in the requested window. }
+        last_played_at: { type: string, format: date-time, description: Latest recorded play whatever the window. Absent when nothing was played. }
     CatalogLibrariesResponse:
       type: object
       required: [items]
@@ -4432,6 +4463,7 @@ components:
         kind: { $ref: "#/components/schemas/StatsTitleKind" }
         media_server_id: { type: string, format: uuid }
         key: { type: string }
+        item_id: { type: string, minLength: 1, x-max-bytes: 128, description: The title's library catalog item. Absent when the catalog has none. }
         name: { type: string }
         plays: { type: integer, format: int64, minimum: 1 }
         watch_seconds: { type: integer, format: int64, minimum: 0 }

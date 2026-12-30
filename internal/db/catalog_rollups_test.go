@@ -453,35 +453,41 @@ func catalogTargetReads(driver config.Driver) map[string]func(context.Context, *
 		return map[string]func(context.Context, *capturingDB) error{
 			"detail": func(ctx context.Context, c *capturingDB) error {
 				_, err := postgres.New(c).CatalogItemPlaySummary(ctx, postgres.CatalogItemPlaySummaryParams{
-					ServerKey: server, CatalogKey: series})
+					ServerKey: server, CatalogKey: series,
+				})
 				return err
 			},
 			"history": func(ctx context.Context, c *capturingDB) error {
 				_, err := postgres.New(c).ListCatalogItemHistory(ctx, postgres.ListCatalogItemHistoryParams{
-					ServerKey: server, CatalogKey: series, AfterStartedAt: late, AfterID: "z", PageSize: 10})
+					ServerKey: server, CatalogKey: series, AfterStartedAt: late, AfterID: "z", PageSize: 10,
+				})
 				return err
 			},
 			"rollup": func(ctx context.Context, c *capturingDB) error {
 				return postgres.New(c).RebuildLibraryItemRollup(ctx, postgres.RebuildLibraryItemRollupParams{
-					ServerKey: server, CatalogKey: series})
+					ServerKey: server, CatalogKey: series,
+				})
 			},
 		}
 	}
 	return map[string]func(context.Context, *capturingDB) error{
 		"detail": func(ctx context.Context, c *capturingDB) error {
 			_, err := sqlite.New(c).CatalogItemPlaySummary(ctx, sqlite.CatalogItemPlaySummaryParams{
-				ServerKey: server, CatalogKey: series})
+				ServerKey: server, CatalogKey: series,
+			})
 			return err
 		},
 		"history": func(ctx context.Context, c *capturingDB) error {
 			_, err := sqlite.New(c).ListCatalogItemHistory(ctx, sqlite.ListCatalogItemHistoryParams{
 				ServerKey: server, CatalogKey: series, AfterStartedAt: late.Format("2006-01-02T15:04:05.000000Z"),
-				AfterID: "z", PageSize: 10})
+				AfterID: "z", PageSize: 10,
+			})
 			return err
 		},
 		"rollup": func(ctx context.Context, c *capturingDB) error {
 			return sqlite.New(c).RebuildLibraryItemRollup(ctx, sqlite.RebuildLibraryItemRollupParams{
-				ServerKey: server, CatalogKey: series})
+				ServerKey: server, CatalogKey: series,
+			})
 		},
 	}
 }

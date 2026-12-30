@@ -49,7 +49,17 @@ func (s *postgresCatalogStore) ListCatalogLibraries(
 		}
 		mapped = append(mapped, catalogLibraryRow{row.LibraryID, row.ItemType, row.ItemCount, plays, seconds})
 	}
-	return catalogLibraries(mapped)
+	activity, err := s.q.CatalogLibraryActivityRows(ctx, postgres.CatalogLibraryActivityRowsParams{
+		MediaServerID: serverID, WindowEnabled: boolToInt32(window.Enabled), WindowStart: start, WindowEnd: end,
+	})
+	if err != nil {
+		return nil, catalogStoreError("list catalog library activity", err)
+	}
+	seen := make(map[string]catalogLibraryActivity, len(activity))
+	for _, row := range activity {
+		seen[row.LibraryID] = catalogLibraryActivity{uniqueUsers: row.UniqueUsers, lastPlayedAt: row.LastPlayedAt}
+	}
+	return catalogLibraries(mapped, seen)
 }
 
 func (s *postgresCatalogStore) ListCatalogItems(
@@ -233,7 +243,7 @@ func (s *postgresCatalogStore) ListStaleCatalogItems(
 		return nil, core.ErrInvalidArgument
 	}
 	rows, err := s.q.ListStaleCatalogItems(ctx, postgres.ListStaleCatalogItemsParams{
-		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID, StaleBefore: nullableTime(&query.Before),
+		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID, TitlesOnly: boolToInt64(query.TitlesOnly), StaleBefore: nullableTime(&query.Before),
 		AfterNull: boolToInt32(query.After == nil || query.After.LastPlayedAt == nil),
 		AfterName: staleAfterName(query.After), AfterItemID: staleAfterItemID(query.After),
 		AfterTime: nullableTime(queryStaleTime(query.After)), PageSize: int64(query.Limit),

@@ -13,8 +13,8 @@ import (
 
 type postgresCatalogPageArgs struct {
 	serverID, libraryID, itemType, afterItemID string
-	afterName                                  string
-	archived                                   int64
+	afterName, namePattern                     string
+	archived, titlesOnly                       int64
 	afterNull                                  int32
 	afterTime                                  sql.NullTime
 	afterNumber, limit                         int64
@@ -24,6 +24,7 @@ func newPostgresCatalogPageArgs(query core.CatalogItemQuery) postgresCatalogPage
 	args := postgresCatalogPageArgs{
 		serverID: query.MediaServerID, libraryID: query.LibraryID, itemType: query.ItemType,
 		archived: catalogArchivedFilter(query.Archived), limit: int64(query.Limit), afterNumber: -1,
+		titlesOnly: boolToInt64(query.TitlesOnly), namePattern: catalogNamePattern(query.Name),
 	}
 	sentinel := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
 	if query.Order == core.SortDescending {
@@ -71,14 +72,14 @@ func (s *postgresCatalogStore) listPostgresCatalogName(
 	}
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsNameAscFiltered(ctx, postgres.ListCatalogItemsNameAscFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterName: a.afterName,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	return s.q.ListCatalogItemsNameAsc(ctx, postgres.ListCatalogItemsNameAscParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterName: a.afterName, AfterItemID: a.afterItemID, PageSize: a.limit,
 	})
 }
@@ -88,14 +89,14 @@ func (s *postgresCatalogStore) listPostgresNameDesc(
 ) ([]postgres.LibraryItem, error) {
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsNameDescFiltered(ctx, postgres.ListCatalogItemsNameDescFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterName: a.afterName,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	rows, err := s.q.ListCatalogItemsNameDesc(ctx, postgres.ListCatalogItemsNameDescParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterName: a.afterName, AfterItemID: a.afterItemID, PageSize: a.limit,
 	})
 	return rows, err
@@ -111,14 +112,14 @@ func (s *postgresCatalogStore) listPostgresCatalogDate(
 	if query.Order == core.SortDescending {
 		if a.itemType != "" {
 			rows, err := s.q.ListCatalogItemsDateDescFiltered(ctx, postgres.ListCatalogItemsDateDescFilteredParams{
-				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 				ItemTypeFilter: a.itemType, AfterNull: a.afterNull,
 				AfterTime: a.afterTime, AfterItemID: a.afterItemID, PageSize: a.limit,
 			})
 			return rows, err
 		}
 		rows, err := s.q.ListCatalogItemsDateDesc(ctx, postgres.ListCatalogItemsDateDescParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 			AfterNull: a.afterNull, AfterTime: a.afterTime,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
@@ -126,14 +127,14 @@ func (s *postgresCatalogStore) listPostgresCatalogDate(
 	}
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsDateAscFiltered(ctx, postgres.ListCatalogItemsDateAscFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterNull: a.afterNull,
 			AfterTime: a.afterTime, AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	rows, err := s.q.ListCatalogItemsDateAsc(ctx, postgres.ListCatalogItemsDateAscParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterNull: a.afterNull, AfterTime: a.afterTime,
 		AfterItemID: a.afterItemID, PageSize: a.limit,
 	})
@@ -146,14 +147,14 @@ func (s *postgresCatalogStore) listPostgresPremiere(
 	if query.Order == core.SortDescending {
 		if a.itemType != "" {
 			rows, err := s.q.ListCatalogItemsPremiereDescFiltered(ctx, postgres.ListCatalogItemsPremiereDescFilteredParams{
-				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 				ItemTypeFilter: a.itemType, AfterNull: a.afterNull,
 				AfterTime: a.afterTime, AfterItemID: a.afterItemID, PageSize: a.limit,
 			})
 			return rows, err
 		}
 		rows, err := s.q.ListCatalogItemsPremiereDesc(ctx, postgres.ListCatalogItemsPremiereDescParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 			AfterNull: a.afterNull, AfterTime: a.afterTime,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
@@ -161,14 +162,14 @@ func (s *postgresCatalogStore) listPostgresPremiere(
 	}
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsPremiereAscFiltered(ctx, postgres.ListCatalogItemsPremiereAscFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterNull: a.afterNull,
 			AfterTime: a.afterTime, AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	rows, err := s.q.ListCatalogItemsPremiereAsc(ctx, postgres.ListCatalogItemsPremiereAscParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterNull: a.afterNull, AfterTime: a.afterTime,
 		AfterItemID: a.afterItemID, PageSize: a.limit,
 	})
@@ -185,28 +186,28 @@ func (s *postgresCatalogStore) listPostgresCatalogNumber(
 	if query.Order == core.SortDescending {
 		if a.itemType != "" {
 			rows, err := s.q.ListCatalogItemsPlaysDescFiltered(ctx, postgres.ListCatalogItemsPlaysDescFilteredParams{
-				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 				ItemTypeFilter: a.itemType, AfterNumber: a.afterNumber,
 				AfterItemID: a.afterItemID, PageSize: a.limit,
 			})
 			return rows, err
 		}
 		rows, err := s.q.ListCatalogItemsPlaysDesc(ctx, postgres.ListCatalogItemsPlaysDescParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 			AfterNumber: a.afterNumber, AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsPlaysAscFiltered(ctx, postgres.ListCatalogItemsPlaysAscFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterNumber: a.afterNumber,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	rows, err := s.q.ListCatalogItemsPlaysAsc(ctx, postgres.ListCatalogItemsPlaysAscParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterNumber: a.afterNumber, AfterItemID: a.afterItemID, PageSize: a.limit,
 	})
 	return rows, err
@@ -218,28 +219,28 @@ func (s *postgresCatalogStore) listPostgresWatchTime(
 	if query.Order == core.SortDescending {
 		if a.itemType != "" {
 			rows, err := s.q.ListCatalogItemsWatchDescFiltered(ctx, postgres.ListCatalogItemsWatchDescFilteredParams{
-				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 				ItemTypeFilter: a.itemType, AfterNumber: a.afterNumber,
 				AfterItemID: a.afterItemID, PageSize: a.limit,
 			})
 			return rows, err
 		}
 		rows, err := s.q.ListCatalogItemsWatchDesc(ctx, postgres.ListCatalogItemsWatchDescParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 			AfterNumber: a.afterNumber, AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsWatchAscFiltered(ctx, postgres.ListCatalogItemsWatchAscFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterNumber: a.afterNumber,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	rows, err := s.q.ListCatalogItemsWatchAsc(ctx, postgres.ListCatalogItemsWatchAscParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterNumber: a.afterNumber, AfterItemID: a.afterItemID, PageSize: a.limit,
 	})
 	return rows, err
@@ -252,14 +253,14 @@ func (s *postgresCatalogStore) listPostgresCatalogLastPlayed(
 	if query.Order == core.SortDescending {
 		if a.itemType != "" {
 			rows, err := s.q.ListCatalogItemsLastPlayedDescFiltered(ctx, postgres.ListCatalogItemsLastPlayedDescFilteredParams{
-				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+				MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 				ItemTypeFilter: a.itemType, AfterNull: a.afterNull,
 				AfterTime: a.afterTime, AfterItemID: a.afterItemID, PageSize: a.limit,
 			})
 			return rows, err
 		}
 		rows, err := s.q.ListCatalogItemsLastPlayedDesc(ctx, postgres.ListCatalogItemsLastPlayedDescParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 			AfterNull: a.afterNull, AfterTime: a.afterTime,
 			AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
@@ -267,14 +268,14 @@ func (s *postgresCatalogStore) listPostgresCatalogLastPlayed(
 	}
 	if a.itemType != "" {
 		rows, err := s.q.ListCatalogItemsLastPlayedAscFiltered(ctx, postgres.ListCatalogItemsLastPlayedAscFilteredParams{
-			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+			MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, NamePattern: a.namePattern,
 			ItemTypeFilter: a.itemType, AfterNull: a.afterNull,
 			AfterTime: a.afterTime, AfterItemID: a.afterItemID, PageSize: a.limit,
 		})
 		return rows, err
 	}
 	rows, err := s.q.ListCatalogItemsLastPlayedAsc(ctx, postgres.ListCatalogItemsLastPlayedAscParams{
-		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived,
+		MediaServerID: a.serverID, LibraryID: a.libraryID, ArchivedFilter: a.archived, TitlesOnly: a.titlesOnly, NamePattern: a.namePattern,
 		AfterNull: a.afterNull, AfterTime: a.afterTime,
 		AfterItemID: a.afterItemID, PageSize: a.limit,
 	})

@@ -53,6 +53,7 @@ func runCatalogEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		testCatalogRollupClearsUnwatched(t, pool, driver)
 	})
 	runCatalogRollupTests(t, pool, driver)
+	runCatalogBrowseTests(t, pool, driver)
 	t.Run("catalog backfill keeps open watches saveable", func(t *testing.T) {
 		testCatalogBackfillKeepsWatchesValid(t, pool, driver)
 	})

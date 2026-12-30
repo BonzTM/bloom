@@ -287,6 +287,33 @@ GROUP BY li.library_id, li.item_type
 ORDER BY li.library_id, li.item_type
 LIMIT 10001;
 
+-- Viewers follow the requested window; the last play is all-time, from the
+-- stored rollups, so a library nobody opened lately still says when it was used.
+-- name: CatalogLibraryActivityRows :many
+WITH viewers AS (
+    SELECT li.library_id, COUNT(DISTINCT w.media_user_id) AS unique_users
+    FROM watches w
+    JOIN library_items li ON li.media_server_id = w.media_server_id AND li.item_id = w.item_id
+    WHERE w.media_server_id = sqlc.arg(media_server_id) AND li.archived = FALSE
+      AND (CAST(sqlc.arg(window_enabled) AS INTEGER) = 0
+           OR (w.started_at >= sqlc.arg(window_start) AND w.started_at < sqlc.arg(window_end)))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND e.external_id IN (w.library_id, li.library_id)))
+      )
+    GROUP BY li.library_id
+), played AS (
+    SELECT library_id, MAX(last_played_at) AS last_played_at
+    FROM library_items
+    WHERE media_server_id = sqlc.arg(media_server_id) AND archived = FALSE
+    GROUP BY library_id
+)
+SELECT p.library_id, COALESCE(v.unique_users, 0) AS unique_users, p.last_played_at
+FROM played p LEFT JOIN viewers v ON v.library_id = p.library_id
+ORDER BY p.library_id LIMIT 257;
+
 -- name: CatalogItemWindowSummary :one
 WITH root AS (
     SELECT r.item_id, r.item_type FROM library_items r
@@ -337,6 +364,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.name > sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.name ASC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -351,6 +381,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.name > sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
@@ -366,6 +398,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.name < sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.name DESC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -380,6 +415,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.name < sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
@@ -395,6 +432,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -410,6 +450,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -426,6 +468,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -441,6 +486,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -457,6 +504,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -472,6 +522,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -488,6 +540,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -503,6 +558,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -519,6 +576,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.plays > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.plays ASC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -533,6 +593,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.plays > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -548,6 +610,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.plays < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.plays DESC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -562,6 +627,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.plays < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -577,6 +644,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.watch_seconds > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.watch_seconds ASC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -591,6 +661,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.watch_seconds > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -606,6 +678,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.watch_seconds < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.watch_seconds DESC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -620,6 +695,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.watch_seconds < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -635,6 +712,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -650,6 +730,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -666,6 +748,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -681,6 +766,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -737,6 +824,39 @@ WHERE NOT EXISTS (
               AND excluded_item.item_id = w.item_id
               AND excluded_item.library_id = e.external_id))))
 );
+
+-- Children sort by their number; an unnumbered one sorts last.
+-- name: ListSeriesSeasons :many
+SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
+       li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
+       li.runtime_ms, li.premiere_date, li.production_year, li.community_rating, li.genres,
+       li.primary_image_tag, li.date_created, li.archived, li.plays, li.watch_seconds,
+       li.unique_users, li.first_played_at, li.last_played_at, li.first_seen_at,
+       li.last_seen_at, li.updated_at, li.tmdb_id
+FROM library_items li
+WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.series_id = sqlc.arg(parent_item_id)
+  AND li.archived = sqlc.arg(archived) AND li.item_type = 'Season'
+  AND (COALESCE(li.index_number, 2147483647) > CAST(sqlc.arg(after_number) AS BIGINT)
+       OR (COALESCE(li.index_number, 2147483647) = CAST(sqlc.arg(after_number) AS BIGINT)
+           AND li.item_id > sqlc.arg(after_item_id)))
+ORDER BY COALESCE(li.index_number, 2147483647), li.item_id
+LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
+
+-- name: ListSeasonEpisodes :many
+SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
+       li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
+       li.runtime_ms, li.premiere_date, li.production_year, li.community_rating, li.genres,
+       li.primary_image_tag, li.date_created, li.archived, li.plays, li.watch_seconds,
+       li.unique_users, li.first_played_at, li.last_played_at, li.first_seen_at,
+       li.last_seen_at, li.updated_at, li.tmdb_id
+FROM library_items li
+WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.season_id = sqlc.arg(parent_item_id)
+  AND li.archived = sqlc.arg(archived) AND li.item_type = 'Episode'
+  AND (COALESCE(li.index_number, 2147483647) > CAST(sqlc.arg(after_number) AS BIGINT)
+       OR (COALESCE(li.index_number, 2147483647) = CAST(sqlc.arg(after_number) AS BIGINT)
+           AND li.item_id > sqlc.arg(after_item_id)))
+ORDER BY COALESCE(li.index_number, 2147483647), li.item_id
+LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
 
 -- name: CatalogChildSummary :many
 SELECT item_type, COUNT(*) AS item_count
@@ -888,6 +1008,7 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
 WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
   AND li.archived = FALSE AND (li.last_played_at IS NULL OR li.last_played_at < sqlc.arg(stale_before))
+  AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
   AND ((CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND
        (li.last_played_at IS NOT NULL
         OR (li.last_played_at IS NULL AND

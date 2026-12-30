@@ -32,6 +32,7 @@ type catalogHistoryCursorPayload struct {
 type catalogStaleCursorPayload struct {
 	MediaServerID string     `json:"media_server_id"`
 	LibraryID     string     `json:"library_id"`
+	TitlesOnly    bool       `json:"titles_only,omitempty"`
 	Days          int        `json:"days"`
 	Before        time.Time  `json:"before"`
 	LastPlayedAt  *time.Time `json:"last_played_at,omitempty"`
@@ -43,6 +44,8 @@ type catalogItemCursorQuery struct {
 	MediaServerID string             `json:"media_server_id"`
 	LibraryID     string             `json:"library_id"`
 	ItemType      string             `json:"item_type"`
+	TitlesOnly    bool               `json:"titles_only,omitempty"`
+	Name          string             `json:"name,omitempty"`
 	Archived      bool               `json:"archived"`
 	Window        core.CatalogWindow `json:"window"`
 }
@@ -72,7 +75,8 @@ func catalogItemCursor(r *http.Request, query *core.CatalogItemQuery) (*core.Cat
 func catalogItemCursorMatches(got catalogItemCursorQuery, query core.CatalogItemQuery) bool {
 	archived := query.Archived != nil && *query.Archived
 	if got.MediaServerID != query.MediaServerID || got.LibraryID != query.LibraryID ||
-		got.ItemType != query.ItemType || got.Archived != archived || got.Window.Enabled != query.Window.Enabled {
+		got.ItemType != query.ItemType || got.TitlesOnly != query.TitlesOnly || got.Name != query.Name ||
+		got.Archived != archived || got.Window.Enabled != query.Window.Enabled {
 		return false
 	}
 	if !got.Window.Valid() || !got.Window.Enabled {
@@ -112,6 +116,7 @@ func catalogStaleCursor(
 		MediaServerID: catalogCursorProbeID, LibraryID: "library", Before: time.Now(), Limit: 1, After: position,
 	}
 	if !probe.Valid() || payload.MediaServerID != query.MediaServerID || payload.LibraryID != query.LibraryID ||
+		payload.TitlesOnly != query.TitlesOnly ||
 		payload.Days != days || payload.Before.IsZero() {
 		return nil, []httputil.FieldError{catalogField("cursor", "does not match this query")}
 	}
@@ -189,6 +194,7 @@ func catalogResponsePosition(sort core.CatalogSort, item core.CatalogItemStats) 
 func catalogItemCursorIdentity(query core.CatalogItemQuery) catalogItemCursorQuery {
 	return catalogItemCursorQuery{
 		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID, ItemType: query.ItemType,
+		TitlesOnly: query.TitlesOnly, Name: query.Name,
 		Archived: query.Archived != nil && *query.Archived, Window: query.Window,
 	}
 }
@@ -215,7 +221,7 @@ func catalogStalePage(
 	items = items[:limit]
 	last := items[len(items)-1]
 	return items, encodeCatalogCursor(catalogStaleCursorPayload{
-		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID, Days: days, Before: query.Before,
+		MediaServerID: query.MediaServerID, LibraryID: query.LibraryID, TitlesOnly: query.TitlesOnly, Days: days, Before: query.Before,
 		LastPlayedAt: last.LastPlayedAt, Name: last.Item.Name, ItemID: last.Item.ItemID,
 	})
 }

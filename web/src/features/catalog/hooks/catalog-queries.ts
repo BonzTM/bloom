@@ -34,12 +34,16 @@ export const catalogKeys = {
       libraryId,
       params.days ?? 0,
       params.itemType ?? "",
+      params.titlesOnly === true,
+      params.name ?? "",
       params.archived === true,
       params.sort,
       params.order,
     ] as const,
   item: (accountId: string, serverId: string, itemId: string) =>
     ["catalog", "item", accountId, serverId, itemId] as const,
+  children: (accountId: string, serverId: string, itemId: string) =>
+    ["catalog", "children", accountId, serverId, itemId] as const,
   history: (accountId: string, serverId: string, itemId: string) =>
     ["catalog", "history", accountId, serverId, itemId] as const,
   recentlyAdded: (accountId: string) =>
@@ -137,6 +141,23 @@ export function useCatalogItem(
   return useQuery({
     queryKey: catalogKeys.item(accountId, serverId, itemId),
     queryFn: ({ signal }) => api.item(serverId, itemId, signal),
+    staleTime: STALE_MS,
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useItemChildren(
+  accountId: string,
+  serverId: string,
+  itemId: string,
+) {
+  const api = useCatalogApi();
+  return useInfiniteQuery({
+    queryKey: catalogKeys.children(accountId, serverId, itemId),
+    queryFn: ({ pageParam, signal }) =>
+      api.children(serverId, itemId, pageParam, signal),
+    initialPageParam: firstPage,
+    getNextPageParam: nextCursor,
     staleTime: STALE_MS,
     meta: { sessionScoped: true },
   });

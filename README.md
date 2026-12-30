@@ -457,8 +457,10 @@ Jellyfin, and the next walk stores it.
 
 The walk lists every movie in a library, including movies that Jellyfin shows
 inside a box set. A box set is stored once, under the library that holds it.
-When a walk completes, Bloom rebuilds the play rollups of items that have a
-watch or a nonzero rollup. If completion fails, Bloom logs
+A season or series counts the watches of its episodes in its play totals, and a
+finished watch, an import, a completed walk, or an exclusion change refreshes
+them. When a walk completes, Bloom rebuilds the play rollups and writes only the
+items whose totals change. If completion fails, Bloom logs
 `library catalog sync failed` and records the failure on the sync. The next
 walk retries completion.
 
@@ -468,7 +470,11 @@ stale items through the `/api/v1/media-servers/{id}/libraries` and
 `/api/v1/media-servers/{id}/items` routes documented in `api/openapi.yaml`.
 Item, history, and stale routes use bounded keyset pagination: pass `limit`,
 then pass the returned `next_cursor` as `cursor`; these routes do not accept an
-offset. Each cursor is bound to its server, library or item, filters, sort, and
+offset. The item list and the stale list accept `scope=titles`, which leaves out
+seasons, episodes, tracks, music artists, and folders. The item list also
+accepts `q`, a name search of at most 200 bytes. `GET
+/api/v1/media-servers/{id}/items/{item_id}/children` returns a series' seasons
+or a season's episodes in order. Each cursor is bound to its server, library or item, filters, sort, and
 fixed time window. Reusing it with another query returns `422`.
 Descending date sorts place unknown dates last, while stale results place
 never-played items first. Genre totals are aggregated from the normalized

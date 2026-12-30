@@ -88,6 +88,12 @@ export class CatalogApi {
     if (params.itemType !== undefined && params.itemType !== "") {
       query.set("item_type", params.itemType);
     }
+    if (params.titlesOnly === true) {
+      query.set("scope", "titles");
+    }
+    if (params.name !== undefined && params.name !== "") {
+      query.set("q", params.name);
+    }
     if (params.archived === true) {
       query.set("archived", "true");
     }
@@ -106,6 +112,24 @@ export class CatalogApi {
     return this.#client.requestJson(
       itemPath(serverId, itemId),
       catalogItemDetailSchema,
+      { signal },
+    );
+  }
+
+  // A series' seasons or a season's episodes, in order.
+  children(
+    serverId: string,
+    itemId: string,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<CatalogItemsPage> {
+    const query = new URLSearchParams({ limit: String(CATALOG_PAGE) });
+    if (cursor !== undefined) {
+      query.set("cursor", catalogCursorSchema.parse(cursor));
+    }
+    return this.#client.requestJson(
+      `${itemPath(serverId, itemId)}/children?${query.toString()}`,
+      catalogItemsResponseSchema,
       { signal },
     );
   }
@@ -156,6 +180,8 @@ export class CatalogApi {
       .then((response) => response.items);
   }
 
+  // Titles nobody played in the window; a series counts as played when any
+  // of its episodes was.
   stale(
     serverId: string,
     libraryId: string,
@@ -165,6 +191,7 @@ export class CatalogApi {
   ): Promise<CatalogItemsPage> {
     const query = new URLSearchParams({
       days: String(catalogDaysSchema.parse(days)),
+      scope: "titles",
       limit: String(CATALOG_PAGE),
     });
     if (cursor !== undefined) {

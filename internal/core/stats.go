@@ -179,6 +179,8 @@ type StatsTitle struct {
 	Kind          StatsTitleKind
 	MediaServerID string
 	Key           string
+	// ItemID is the title's library catalog item, or empty when there is none.
+	ItemID        string
 	Name          string
 	Plays         int64
 	WatchSeconds  int64

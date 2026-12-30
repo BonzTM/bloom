@@ -37,6 +37,9 @@ type fakeCatalogStore struct {
 	missingIDs   []string
 	archivedIDs  []string
 	finishErr    error
+	detail       core.CatalogItemDetail
+	detailErr    error
+	childQueries []core.CatalogChildQuery
 	finishBudget time.Duration
 }
 
@@ -326,7 +329,12 @@ func (f *fakeCatalogStore) ListCatalogItems(context.Context, core.CatalogItemQue
 }
 
 func (f *fakeCatalogStore) GetCatalogItem(context.Context, string, string) (core.CatalogItemDetail, error) {
-	return core.CatalogItemDetail{}, nil
+	return f.detail, f.detailErr
+}
+
+func (f *fakeCatalogStore) ListCatalogChildren(_ context.Context, query core.CatalogChildQuery) ([]core.CatalogItemStats, error) {
+	f.childQueries = append(f.childQueries, query)
+	return []core.CatalogItemStats{{Item: core.LibraryItem{ItemID: "child"}}}, nil
 }
 
 func (f *fakeCatalogStore) ListCatalogHistory(context.Context, core.CatalogHistoryQuery) ([]core.PlaybackWatch, error) {

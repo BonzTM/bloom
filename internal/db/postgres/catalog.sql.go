@@ -248,6 +248,75 @@ func (q *Queries) CatalogItemWindowSummary(ctx context.Context, arg CatalogItemW
 	return i, err
 }
 
+const catalogLibraryActivityRows = `-- name: CatalogLibraryActivityRows :many
+WITH viewers AS (
+    SELECT li.library_id, COUNT(DISTINCT w.media_user_id) AS unique_users
+    FROM watches w
+    JOIN library_items li ON li.media_server_id = w.media_server_id AND li.item_id = w.item_id
+    WHERE w.media_server_id = $1 AND li.archived = FALSE
+      AND (CAST($2 AS INTEGER) = 0
+           OR (w.started_at >= $3 AND w.started_at < $4))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND e.external_id IN (w.library_id, li.library_id)))
+      )
+    GROUP BY li.library_id
+), played AS (
+    SELECT library_id, MAX(last_played_at) AS last_played_at
+    FROM library_items
+    WHERE media_server_id = $1 AND archived = FALSE
+    GROUP BY library_id
+)
+SELECT p.library_id, COALESCE(v.unique_users, 0) AS unique_users, p.last_played_at
+FROM played p LEFT JOIN viewers v ON v.library_id = p.library_id
+ORDER BY p.library_id LIMIT 257
+`
+
+type CatalogLibraryActivityRowsParams struct {
+	MediaServerID string
+	WindowEnabled int32
+	WindowStart   time.Time
+	WindowEnd     time.Time
+}
+
+type CatalogLibraryActivityRowsRow struct {
+	LibraryID    string
+	UniqueUsers  int64
+	LastPlayedAt any
+}
+
+// Viewers follow the requested window; the last play is all-time, from the
+// stored rollups, so a library nobody opened lately still says when it was used.
+func (q *Queries) CatalogLibraryActivityRows(ctx context.Context, arg CatalogLibraryActivityRowsParams) ([]CatalogLibraryActivityRowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, catalogLibraryActivityRows,
+		arg.MediaServerID,
+		arg.WindowEnabled,
+		arg.WindowStart,
+		arg.WindowEnd,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogLibraryActivityRowsRow{}
+	for rows.Next() {
+		var i CatalogLibraryActivityRowsRow
+		if err := rows.Scan(&i.LibraryID, &i.UniqueUsers, &i.LastPlayedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const catalogLibraryTypeRows = `-- name: CatalogLibraryTypeRows :many
 WITH watch_stats AS (
     SELECT w.media_server_id, w.item_id, COUNT(*) AS plays,
@@ -1043,16 +1112,21 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND ((CAST($4 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > $5
-               OR (li.date_created = $5 AND li.item_id > $6)))
-           OR (CAST($4 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $6))
-    ORDER BY (li.date_created IS NULL), li.date_created ASC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > $7
+               OR (li.date_created = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $8))
+    ORDER BY (li.date_created IS NULL), li.date_created ASC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsDateAscParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNull      int32
 	AfterTime      sql.NullTime
 	AfterItemID    string
@@ -1064,6 +1138,8 @@ func (q *Queries) ListCatalogItemsDateAsc(ctx context.Context, arg ListCatalogIt
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNull,
 		arg.AfterTime,
 		arg.AfterItemID,
@@ -1129,17 +1205,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND ((CAST($5 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > $6
-               OR (li.date_created = $6 AND li.item_id > $7)))
-           OR (CAST($5 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $7))
-    ORDER BY (li.date_created IS NULL), li.date_created ASC, li.item_id LIMIT CAST($8 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > $7
+               OR (li.date_created = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $8))
+    ORDER BY (li.date_created IS NULL), li.date_created ASC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsDateAscFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNull      int32
 	AfterTime      sql.NullTime
@@ -1152,6 +1231,7 @@ func (q *Queries) ListCatalogItemsDateAscFiltered(ctx context.Context, arg ListC
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNull,
 		arg.AfterTime,
@@ -1218,16 +1298,21 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND ((CAST($4 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < $5
-               OR (li.date_created = $5 AND li.item_id > $6)))
-           OR (CAST($4 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $6))
-    ORDER BY (li.date_created IS NULL), li.date_created DESC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < $7
+               OR (li.date_created = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $8))
+    ORDER BY (li.date_created IS NULL), li.date_created DESC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsDateDescParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNull      int32
 	AfterTime      sql.NullTime
 	AfterItemID    string
@@ -1239,6 +1324,8 @@ func (q *Queries) ListCatalogItemsDateDesc(ctx context.Context, arg ListCatalogI
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNull,
 		arg.AfterTime,
 		arg.AfterItemID,
@@ -1304,17 +1391,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND ((CAST($5 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < $6
-               OR (li.date_created = $6 AND li.item_id > $7)))
-           OR (CAST($5 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $7))
-    ORDER BY (li.date_created IS NULL), li.date_created DESC, li.item_id LIMIT CAST($8 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < $7
+               OR (li.date_created = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > $8))
+    ORDER BY (li.date_created IS NULL), li.date_created DESC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsDateDescFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNull      int32
 	AfterTime      sql.NullTime
@@ -1327,6 +1417,7 @@ func (q *Queries) ListCatalogItemsDateDescFiltered(ctx context.Context, arg List
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNull,
 		arg.AfterTime,
@@ -1393,16 +1484,21 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND ((CAST($4 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > $5
-               OR (li.last_played_at = $5 AND li.item_id > $6)))
-           OR (CAST($4 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $6))
-    ORDER BY (li.last_played_at IS NULL), li.last_played_at ASC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > $7
+               OR (li.last_played_at = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $8))
+    ORDER BY (li.last_played_at IS NULL), li.last_played_at ASC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsLastPlayedAscParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNull      int32
 	AfterTime      sql.NullTime
 	AfterItemID    string
@@ -1414,6 +1510,8 @@ func (q *Queries) ListCatalogItemsLastPlayedAsc(ctx context.Context, arg ListCat
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNull,
 		arg.AfterTime,
 		arg.AfterItemID,
@@ -1479,17 +1577,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND ((CAST($5 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > $6
-               OR (li.last_played_at = $6 AND li.item_id > $7)))
-           OR (CAST($5 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $7))
-    ORDER BY (li.last_played_at IS NULL), li.last_played_at ASC, li.item_id LIMIT CAST($8 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > $7
+               OR (li.last_played_at = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $8))
+    ORDER BY (li.last_played_at IS NULL), li.last_played_at ASC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsLastPlayedAscFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNull      int32
 	AfterTime      sql.NullTime
@@ -1502,6 +1603,7 @@ func (q *Queries) ListCatalogItemsLastPlayedAscFiltered(ctx context.Context, arg
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNull,
 		arg.AfterTime,
@@ -1568,16 +1670,21 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND ((CAST($4 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < $5
-               OR (li.last_played_at = $5 AND li.item_id > $6)))
-           OR (CAST($4 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $6))
-    ORDER BY (li.last_played_at IS NULL), li.last_played_at DESC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < $7
+               OR (li.last_played_at = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $8))
+    ORDER BY (li.last_played_at IS NULL), li.last_played_at DESC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsLastPlayedDescParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNull      int32
 	AfterTime      sql.NullTime
 	AfterItemID    string
@@ -1589,6 +1696,8 @@ func (q *Queries) ListCatalogItemsLastPlayedDesc(ctx context.Context, arg ListCa
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNull,
 		arg.AfterTime,
 		arg.AfterItemID,
@@ -1654,17 +1763,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND ((CAST($5 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < $6
-               OR (li.last_played_at = $6 AND li.item_id > $7)))
-           OR (CAST($5 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $7))
-    ORDER BY (li.last_played_at IS NULL), li.last_played_at DESC, li.item_id LIMIT CAST($8 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < $7
+               OR (li.last_played_at = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > $8))
+    ORDER BY (li.last_played_at IS NULL), li.last_played_at DESC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsLastPlayedDescFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNull      int32
 	AfterTime      sql.NullTime
@@ -1677,6 +1789,7 @@ func (q *Queries) ListCatalogItemsLastPlayedDescFiltered(ctx context.Context, ar
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNull,
 		arg.AfterTime,
@@ -1743,15 +1856,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND (li.name > $4
-           OR (li.name = $4 AND li.item_id > $5))
-    ORDER BY li.name ASC, li.item_id LIMIT CAST($6 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND (li.name > $6
+           OR (li.name = $6 AND li.item_id > $7))
+    ORDER BY li.name ASC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsNameAscParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterName      string
 	AfterItemID    string
 	PageSize       int64
@@ -1763,6 +1881,8 @@ func (q *Queries) ListCatalogItemsNameAsc(ctx context.Context, arg ListCatalogIt
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterName,
 		arg.AfterItemID,
 		arg.PageSize,
@@ -1827,16 +1947,19 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND (li.name > $5
-           OR (li.name = $5 AND li.item_id > $6))
-    ORDER BY li.name ASC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND (li.name > $6
+           OR (li.name = $6 AND li.item_id > $7))
+    ORDER BY li.name ASC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsNameAscFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterName      string
 	AfterItemID    string
@@ -1848,6 +1971,7 @@ func (q *Queries) ListCatalogItemsNameAscFiltered(ctx context.Context, arg ListC
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterName,
 		arg.AfterItemID,
@@ -1913,15 +2037,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND (li.name < $4
-           OR (li.name = $4 AND li.item_id > $5))
-    ORDER BY li.name DESC, li.item_id LIMIT CAST($6 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND (li.name < $6
+           OR (li.name = $6 AND li.item_id > $7))
+    ORDER BY li.name DESC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsNameDescParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterName      string
 	AfterItemID    string
 	PageSize       int64
@@ -1932,6 +2061,8 @@ func (q *Queries) ListCatalogItemsNameDesc(ctx context.Context, arg ListCatalogI
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterName,
 		arg.AfterItemID,
 		arg.PageSize,
@@ -1996,16 +2127,19 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND (li.name < $5
-           OR (li.name = $5 AND li.item_id > $6))
-    ORDER BY li.name DESC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND (li.name < $6
+           OR (li.name = $6 AND li.item_id > $7))
+    ORDER BY li.name DESC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsNameDescFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterName      string
 	AfterItemID    string
@@ -2017,6 +2151,7 @@ func (q *Queries) ListCatalogItemsNameDescFiltered(ctx context.Context, arg List
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterName,
 		arg.AfterItemID,
@@ -2082,15 +2217,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND (li.plays > CAST($4 AS BIGINT)
-           OR (li.plays = CAST($4 AS BIGINT) AND li.item_id > $5))
-    ORDER BY li.plays ASC, li.item_id LIMIT CAST($6 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND (li.plays > CAST($6 AS BIGINT)
+           OR (li.plays = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.plays ASC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsPlaysAscParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNumber    int64
 	AfterItemID    string
 	PageSize       int64
@@ -2101,6 +2241,8 @@ func (q *Queries) ListCatalogItemsPlaysAsc(ctx context.Context, arg ListCatalogI
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNumber,
 		arg.AfterItemID,
 		arg.PageSize,
@@ -2165,16 +2307,19 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND (li.plays > CAST($5 AS BIGINT)
-           OR (li.plays = CAST($5 AS BIGINT) AND li.item_id > $6))
-    ORDER BY li.plays ASC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND (li.plays > CAST($6 AS BIGINT)
+           OR (li.plays = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.plays ASC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsPlaysAscFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNumber    int64
 	AfterItemID    string
@@ -2186,6 +2331,7 @@ func (q *Queries) ListCatalogItemsPlaysAscFiltered(ctx context.Context, arg List
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNumber,
 		arg.AfterItemID,
@@ -2251,15 +2397,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND (li.plays < CAST($4 AS BIGINT)
-           OR (li.plays = CAST($4 AS BIGINT) AND li.item_id > $5))
-    ORDER BY li.plays DESC, li.item_id LIMIT CAST($6 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND (li.plays < CAST($6 AS BIGINT)
+           OR (li.plays = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.plays DESC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsPlaysDescParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNumber    int64
 	AfterItemID    string
 	PageSize       int64
@@ -2270,6 +2421,8 @@ func (q *Queries) ListCatalogItemsPlaysDesc(ctx context.Context, arg ListCatalog
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNumber,
 		arg.AfterItemID,
 		arg.PageSize,
@@ -2334,16 +2487,19 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND (li.plays < CAST($5 AS BIGINT)
-           OR (li.plays = CAST($5 AS BIGINT) AND li.item_id > $6))
-    ORDER BY li.plays DESC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND (li.plays < CAST($6 AS BIGINT)
+           OR (li.plays = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.plays DESC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsPlaysDescFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNumber    int64
 	AfterItemID    string
@@ -2355,6 +2511,7 @@ func (q *Queries) ListCatalogItemsPlaysDescFiltered(ctx context.Context, arg Lis
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNumber,
 		arg.AfterItemID,
@@ -2420,16 +2577,21 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND ((CAST($4 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > $5
-               OR (li.premiere_date = $5 AND li.item_id > $6)))
-           OR (CAST($4 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $6))
-    ORDER BY (li.premiere_date IS NULL), li.premiere_date ASC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > $7
+               OR (li.premiere_date = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $8))
+    ORDER BY (li.premiere_date IS NULL), li.premiere_date ASC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsPremiereAscParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNull      int32
 	AfterTime      sql.NullTime
 	AfterItemID    string
@@ -2441,6 +2603,8 @@ func (q *Queries) ListCatalogItemsPremiereAsc(ctx context.Context, arg ListCatal
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNull,
 		arg.AfterTime,
 		arg.AfterItemID,
@@ -2506,17 +2670,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND ((CAST($5 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > $6
-               OR (li.premiere_date = $6 AND li.item_id > $7)))
-           OR (CAST($5 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $7))
-    ORDER BY (li.premiere_date IS NULL), li.premiere_date ASC, li.item_id LIMIT CAST($8 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > $7
+               OR (li.premiere_date = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $8))
+    ORDER BY (li.premiere_date IS NULL), li.premiere_date ASC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsPremiereAscFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNull      int32
 	AfterTime      sql.NullTime
@@ -2529,6 +2696,7 @@ func (q *Queries) ListCatalogItemsPremiereAscFiltered(ctx context.Context, arg L
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNull,
 		arg.AfterTime,
@@ -2595,16 +2763,21 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND ((CAST($4 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < $5
-               OR (li.premiere_date = $5 AND li.item_id > $6)))
-           OR (CAST($4 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $6))
-    ORDER BY (li.premiere_date IS NULL), li.premiere_date DESC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < $7
+               OR (li.premiere_date = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $8))
+    ORDER BY (li.premiere_date IS NULL), li.premiere_date DESC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsPremiereDescParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNull      int32
 	AfterTime      sql.NullTime
 	AfterItemID    string
@@ -2616,6 +2789,8 @@ func (q *Queries) ListCatalogItemsPremiereDesc(ctx context.Context, arg ListCata
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNull,
 		arg.AfterTime,
 		arg.AfterItemID,
@@ -2681,17 +2856,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND ((CAST($5 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < $6
-               OR (li.premiere_date = $6 AND li.item_id > $7)))
-           OR (CAST($5 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $7))
-    ORDER BY (li.premiere_date IS NULL), li.premiere_date DESC, li.item_id LIMIT CAST($8 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND ((CAST($6 AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < $7
+               OR (li.premiere_date = $7 AND li.item_id > $8)))
+           OR (CAST($6 AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > $8))
+    ORDER BY (li.premiere_date IS NULL), li.premiere_date DESC, li.item_id LIMIT CAST($9 AS BIGINT)
 `
 
 type ListCatalogItemsPremiereDescFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNull      int32
 	AfterTime      sql.NullTime
@@ -2704,6 +2882,7 @@ func (q *Queries) ListCatalogItemsPremiereDescFiltered(ctx context.Context, arg 
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNull,
 		arg.AfterTime,
@@ -2770,15 +2949,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND (li.watch_seconds > CAST($4 AS BIGINT)
-           OR (li.watch_seconds = CAST($4 AS BIGINT) AND li.item_id > $5))
-    ORDER BY li.watch_seconds ASC, li.item_id LIMIT CAST($6 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND (li.watch_seconds > CAST($6 AS BIGINT)
+           OR (li.watch_seconds = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.watch_seconds ASC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsWatchAscParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNumber    int64
 	AfterItemID    string
 	PageSize       int64
@@ -2789,6 +2973,8 @@ func (q *Queries) ListCatalogItemsWatchAsc(ctx context.Context, arg ListCatalogI
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNumber,
 		arg.AfterItemID,
 		arg.PageSize,
@@ -2853,16 +3039,19 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND (li.watch_seconds > CAST($5 AS BIGINT)
-           OR (li.watch_seconds = CAST($5 AS BIGINT) AND li.item_id > $6))
-    ORDER BY li.watch_seconds ASC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND (li.watch_seconds > CAST($6 AS BIGINT)
+           OR (li.watch_seconds = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.watch_seconds ASC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsWatchAscFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNumber    int64
 	AfterItemID    string
@@ -2874,6 +3063,7 @@ func (q *Queries) ListCatalogItemsWatchAscFiltered(ctx context.Context, arg List
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNumber,
 		arg.AfterItemID,
@@ -2939,15 +3129,20 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND (li.watch_seconds < CAST($4 AS BIGINT)
-           OR (li.watch_seconds = CAST($4 AS BIGINT) AND li.item_id > $5))
-    ORDER BY li.watch_seconds DESC, li.item_id LIMIT CAST($6 AS BIGINT)
+      AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST($5 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($5 AS TEXT) ESCAPE '!')
+      AND (li.watch_seconds < CAST($6 AS BIGINT)
+           OR (li.watch_seconds = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.watch_seconds DESC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsWatchDescParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	TitlesOnly     int64
+	NamePattern    string
 	AfterNumber    int64
 	AfterItemID    string
 	PageSize       int64
@@ -2958,6 +3153,8 @@ func (q *Queries) ListCatalogItemsWatchDesc(ctx context.Context, arg ListCatalog
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.TitlesOnly,
+		arg.NamePattern,
 		arg.AfterNumber,
 		arg.AfterItemID,
 		arg.PageSize,
@@ -3022,16 +3219,19 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = $1 AND li.library_id = $2
       AND li.archived = (CAST($3 AS BIGINT) <> 0)
-      AND li.item_type = CAST($4 AS TEXT)
-      AND (li.watch_seconds < CAST($5 AS BIGINT)
-           OR (li.watch_seconds = CAST($5 AS BIGINT) AND li.item_id > $6))
-    ORDER BY li.watch_seconds DESC, li.item_id LIMIT CAST($7 AS BIGINT)
+      AND (CAST($4 AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST($4 AS TEXT) ESCAPE '!')
+      AND li.item_type = CAST($5 AS TEXT)
+      AND (li.watch_seconds < CAST($6 AS BIGINT)
+           OR (li.watch_seconds = CAST($6 AS BIGINT) AND li.item_id > $7))
+    ORDER BY li.watch_seconds DESC, li.item_id LIMIT CAST($8 AS BIGINT)
 `
 
 type ListCatalogItemsWatchDescFilteredParams struct {
 	MediaServerID  string
 	LibraryID      string
 	ArchivedFilter int64
+	NamePattern    string
 	ItemTypeFilter string
 	AfterNumber    int64
 	AfterItemID    string
@@ -3043,6 +3243,7 @@ func (q *Queries) ListCatalogItemsWatchDescFiltered(ctx context.Context, arg Lis
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.ArchivedFilter,
+		arg.NamePattern,
 		arg.ItemTypeFilter,
 		arg.AfterNumber,
 		arg.AfterItemID,
@@ -3212,6 +3413,177 @@ func (q *Queries) ListRecentCatalogItems(ctx context.Context, arg ListRecentCata
 	return items, nil
 }
 
+const listSeasonEpisodes = `-- name: ListSeasonEpisodes :many
+SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
+       li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
+       li.runtime_ms, li.premiere_date, li.production_year, li.community_rating, li.genres,
+       li.primary_image_tag, li.date_created, li.archived, li.plays, li.watch_seconds,
+       li.unique_users, li.first_played_at, li.last_played_at, li.first_seen_at,
+       li.last_seen_at, li.updated_at, li.tmdb_id
+FROM library_items li
+WHERE li.media_server_id = $1 AND li.season_id = $2
+  AND li.archived = $3 AND li.item_type = 'Episode'
+  AND (COALESCE(li.index_number, 2147483647) > CAST($4 AS BIGINT)
+       OR (COALESCE(li.index_number, 2147483647) = CAST($4 AS BIGINT)
+           AND li.item_id > $5))
+ORDER BY COALESCE(li.index_number, 2147483647), li.item_id
+LIMIT CAST($6 AS BIGINT)
+`
+
+type ListSeasonEpisodesParams struct {
+	MediaServerID string
+	ParentItemID  string
+	Archived      bool
+	AfterNumber   int64
+	AfterItemID   string
+	PageSize      int64
+}
+
+func (q *Queries) ListSeasonEpisodes(ctx context.Context, arg ListSeasonEpisodesParams) ([]LibraryItem, error) {
+	rows, err := q.db.QueryContext(ctx, listSeasonEpisodes,
+		arg.MediaServerID,
+		arg.ParentItemID,
+		arg.Archived,
+		arg.AfterNumber,
+		arg.AfterItemID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryItem{}
+	for rows.Next() {
+		var i LibraryItem
+		if err := rows.Scan(
+			&i.MediaServerID,
+			&i.ItemID,
+			&i.LibraryID,
+			&i.ParentID,
+			&i.ItemType,
+			&i.Name,
+			&i.SeriesID,
+			&i.SeriesName,
+			&i.SeasonID,
+			&i.SeasonNumber,
+			&i.IndexNumber,
+			&i.RuntimeMs,
+			&i.PremiereDate,
+			&i.ProductionYear,
+			&i.CommunityRating,
+			&i.Genres,
+			&i.PrimaryImageTag,
+			&i.DateCreated,
+			&i.Archived,
+			&i.Plays,
+			&i.WatchSeconds,
+			&i.UniqueUsers,
+			&i.FirstPlayedAt,
+			&i.LastPlayedAt,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.UpdatedAt,
+			&i.TmdbID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSeriesSeasons = `-- name: ListSeriesSeasons :many
+SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
+       li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
+       li.runtime_ms, li.premiere_date, li.production_year, li.community_rating, li.genres,
+       li.primary_image_tag, li.date_created, li.archived, li.plays, li.watch_seconds,
+       li.unique_users, li.first_played_at, li.last_played_at, li.first_seen_at,
+       li.last_seen_at, li.updated_at, li.tmdb_id
+FROM library_items li
+WHERE li.media_server_id = $1 AND li.series_id = $2
+  AND li.archived = $3 AND li.item_type = 'Season'
+  AND (COALESCE(li.index_number, 2147483647) > CAST($4 AS BIGINT)
+       OR (COALESCE(li.index_number, 2147483647) = CAST($4 AS BIGINT)
+           AND li.item_id > $5))
+ORDER BY COALESCE(li.index_number, 2147483647), li.item_id
+LIMIT CAST($6 AS BIGINT)
+`
+
+type ListSeriesSeasonsParams struct {
+	MediaServerID string
+	ParentItemID  string
+	Archived      bool
+	AfterNumber   int64
+	AfterItemID   string
+	PageSize      int64
+}
+
+// Children sort by their number; an unnumbered one sorts last.
+func (q *Queries) ListSeriesSeasons(ctx context.Context, arg ListSeriesSeasonsParams) ([]LibraryItem, error) {
+	rows, err := q.db.QueryContext(ctx, listSeriesSeasons,
+		arg.MediaServerID,
+		arg.ParentItemID,
+		arg.Archived,
+		arg.AfterNumber,
+		arg.AfterItemID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryItem{}
+	for rows.Next() {
+		var i LibraryItem
+		if err := rows.Scan(
+			&i.MediaServerID,
+			&i.ItemID,
+			&i.LibraryID,
+			&i.ParentID,
+			&i.ItemType,
+			&i.Name,
+			&i.SeriesID,
+			&i.SeriesName,
+			&i.SeasonID,
+			&i.SeasonNumber,
+			&i.IndexNumber,
+			&i.RuntimeMs,
+			&i.PremiereDate,
+			&i.ProductionYear,
+			&i.CommunityRating,
+			&i.Genres,
+			&i.PrimaryImageTag,
+			&i.DateCreated,
+			&i.Archived,
+			&i.Plays,
+			&i.WatchSeconds,
+			&i.UniqueUsers,
+			&i.FirstPlayedAt,
+			&i.LastPlayedAt,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.UpdatedAt,
+			&i.TmdbID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaleCatalogItems = `-- name: ListStaleCatalogItems :many
 SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
        li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
@@ -3222,23 +3594,25 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
 WHERE li.media_server_id = $1 AND li.library_id = $2
   AND li.archived = FALSE AND (li.last_played_at IS NULL OR li.last_played_at < $3)
-  AND ((CAST($4 AS INTEGER) <> 0 AND
+  AND (CAST($4 AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+  AND ((CAST($5 AS INTEGER) <> 0 AND
        (li.last_played_at IS NOT NULL
         OR (li.last_played_at IS NULL AND
-         (li.name > $5 OR (li.name = $5 AND li.item_id > $6)))))
-   OR (CAST($4 AS INTEGER) = 0 AND
+         (li.name > $6 OR (li.name = $6 AND li.item_id > $7)))))
+   OR (CAST($5 AS INTEGER) = 0 AND
        li.last_played_at IS NOT NULL AND
-       (li.last_played_at > $7 OR
-        (li.last_played_at = $7 AND
-         (li.name > $5 OR (li.name = $5 AND li.item_id > $6))))))
+       (li.last_played_at > $8 OR
+        (li.last_played_at = $8 AND
+         (li.name > $6 OR (li.name = $6 AND li.item_id > $7))))))
 ORDER BY (li.last_played_at IS NOT NULL), li.last_played_at, li.name, li.item_id
-LIMIT CAST($8 AS BIGINT)
+LIMIT CAST($9 AS BIGINT)
 `
 
 type ListStaleCatalogItemsParams struct {
 	MediaServerID string
 	LibraryID     string
 	StaleBefore   sql.NullTime
+	TitlesOnly    int64
 	AfterNull     int32
 	AfterName     string
 	AfterItemID   string
@@ -3251,6 +3625,7 @@ func (q *Queries) ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalo
 		arg.MediaServerID,
 		arg.LibraryID,
 		arg.StaleBefore,
+		arg.TitlesOnly,
 		arg.AfterNull,
 		arg.AfterName,
 		arg.AfterItemID,

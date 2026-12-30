@@ -26,6 +26,9 @@ type Querier interface {
 	CatalogChildSummary(ctx context.Context, arg CatalogChildSummaryParams) ([]CatalogChildSummaryRow, error)
 	CatalogItemPlaySummary(ctx context.Context, arg CatalogItemPlaySummaryParams) (CatalogItemPlaySummaryRow, error)
 	CatalogItemWindowSummary(ctx context.Context, arg CatalogItemWindowSummaryParams) (CatalogItemWindowSummaryRow, error)
+	// Viewers follow the requested window; the last play is all-time, from the
+	// stored rollups, so a library nobody opened lately still says when it was used.
+	CatalogLibraryActivityRows(ctx context.Context, arg CatalogLibraryActivityRowsParams) ([]CatalogLibraryActivityRowsRow, error)
 	CatalogLibraryTypeRows(ctx context.Context, arg CatalogLibraryTypeRowsParams) ([]CatalogLibraryTypeRowsRow, error)
 	CheckpointImport(ctx context.Context, arg CheckpointImportParams) (int64, error)
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
@@ -226,6 +229,9 @@ type Querier interface {
 	ListRequestsForAvailability(ctx context.Context, pageSize int64) ([]Request, error)
 	ListRoleRequestQuotasForAccount(ctx context.Context, accountID string) ([]RoleRequestQuota, error)
 	ListRolesWithPermissions(ctx context.Context, arg ListRolesWithPermissionsParams) ([]ListRolesWithPermissionsRow, error)
+	ListSeasonEpisodes(ctx context.Context, arg ListSeasonEpisodesParams) ([]LibraryItem, error)
+	// Children sort by their number; an unnumbered one sorts last.
+	ListSeriesSeasons(ctx context.Context, arg ListSeriesSeasonsParams) ([]LibraryItem, error)
 	ListServerActivityWatches(ctx context.Context, arg ListServerActivityWatchesParams) ([]ListServerActivityWatchesRow, error)
 	ListServerUserActivityWatches(ctx context.Context, arg ListServerUserActivityWatchesParams) ([]ListServerUserActivityWatchesRow, error)
 	ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalogItemsParams) ([]LibraryItem, error)
@@ -284,6 +290,8 @@ type Querier interface {
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
 	StatsDevices(ctx context.Context, arg StatsDevicesParams) ([]StatsDevicesRow, error)
 	StatsLibraries(ctx context.Context, arg StatsLibrariesParams) ([]StatsLibrariesRow, error)
+	// item_id is the title's catalog item, for a link and artwork. A name can cover
+	// several items after a series is replaced; one still on the server wins.
 	StatsMovieTitles(ctx context.Context, arg StatsMovieTitlesParams) ([]StatsMovieTitlesRow, error)
 	StatsMovieTitlesByUniqueUsers(ctx context.Context, arg StatsMovieTitlesByUniqueUsersParams) ([]StatsMovieTitlesByUniqueUsersRow, error)
 	StatsOtherTitles(ctx context.Context, arg StatsOtherTitlesParams) ([]StatsOtherTitlesRow, error)

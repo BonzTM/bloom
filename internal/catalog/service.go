@@ -103,6 +103,21 @@ func (s *Service) Item(ctx context.Context, serverID, itemID string) (core.Catal
 	return item, nil
 }
 
+// Children returns one bounded page of a series' seasons or a season's
+// episodes. Any other item has none.
+func (s *Service) Children(ctx context.Context, query core.CatalogChildQuery) ([]core.CatalogItemStats, error) {
+	parent, err := s.Item(ctx, query.MediaServerID, query.ParentID)
+	if err != nil {
+		return nil, err
+	}
+	item := parent.Item.Item
+	if item.ItemType != core.CatalogTypeSeries && item.ItemType != core.CatalogTypeSeason {
+		return []core.CatalogItemStats{}, nil
+	}
+	query.ParentType, query.Archived = item.ItemType, item.Archived
+	return s.store.ListCatalogChildren(ctx, query)
+}
+
 // History returns one bounded item-or-descendant watch page.
 func (s *Service) History(
 	ctx context.Context, query core.CatalogHistoryQuery,
