@@ -76,6 +76,8 @@ contracts) gets an entry here.
   set only on a series counts its episodes. Migration
   `00033_descendant_rollups` corrects stored totals during the upgrade.
 - A completed library walk writes only the items whose play totals change.
+- Deleting a request profile that requests still use answers `409` on
+  PostgreSQL 18 as well, not `500`.
 - A series request becomes available when every aired episode of its seasons is
   present, not when the first one arrives.
 - Live playback now stores each item's library. The lookup asked Jellyfin in a
@@ -168,10 +170,12 @@ contracts) gets an entry here.
   on its way, whoever asked. The request form offers only what is missing,
   marks complete seasons, selects all missing seasons at once, and shows the
   remaining quota. The server refuses the rest with `title_already_available`.
-  A profile marked `separate_copy`, such as 4K, can still be requested.
+  "Request missing films" on a collection leaves out films the library holds or
+  anyone asked for. A profile marked `separate_copy`, such as 4K, can still be requested.
   Migration 00034 adds the columns and the episode table this needs.
 - Requesters cancel their own pending requests, and approvers cancel pending
-  requests and delete finished records. New routes:
+  requests, close approved ones that will never arrive, and delete finished
+  records. New routes: `POST /api/v1/requests/{id}/close`,
   `POST /api/v1/requests/{id}/cancel`, `DELETE /api/v1/requests/{id}`,
   `GET /api/v1/requests/requesters`, and `GET /api/v1/requests/quota`.
 - My requests is a page of its own. Request lists show posters and live

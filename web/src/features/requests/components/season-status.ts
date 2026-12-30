@@ -1,4 +1,5 @@
 import type { MetadataSeason } from "../api/metadata-schemas.js";
+import type { RequestProfile } from "../api/requests-schemas.js";
 
 export type SeasonBadge = Readonly<{ label: string; className: string }>;
 
@@ -36,8 +37,25 @@ function plural(count: number): string {
   return `${String(count)} ${count === 1 ? "episode" : "episodes"}`;
 }
 
-// A season an ordinary profile can still ask for: not complete, and not on
-// its way already.
-export function isRequestable(season: MetadataSeason): boolean {
-  return season.availability !== "available" && season.requested === "none";
+// Whether one profile can ask for something. It follows the server's rule: a
+// profile never asks twice, and only one that keeps a separate copy may ask
+// for what the library already has.
+export function canRequest(
+  profile: Pick<RequestProfile, "id" | "separate_copy">,
+  wanted: Readonly<{ held: boolean; claimed: readonly string[] }>,
+): boolean {
+  return (
+    !wanted.claimed.includes(profile.id) &&
+    (profile.separate_copy || !wanted.held)
+  );
+}
+
+export function canRequestSeason(
+  profile: Pick<RequestProfile, "id" | "separate_copy">,
+  season: MetadataSeason,
+): boolean {
+  return canRequest(profile, {
+    held: season.availability === "available",
+    claimed: season.claimed_profile_ids,
+  });
 }

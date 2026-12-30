@@ -246,6 +246,7 @@ function RequestRow({
       <td>
         <RowActions
           request={request}
+          own={request.requester_account_id === accountId}
           title={title}
           deciding={deciding}
           onDecide={onDecide}
@@ -257,15 +258,20 @@ function RequestRow({
 }
 
 // Pending requests are decided; failed ones may be approved again, which
-// sends them back to the download manager. A finished record can be deleted.
+// sends them back to the download manager. An approved one that never arrives
+// can be closed, and a finished record can be deleted. Declining is how an
+// approver ends someone else's pending request, so only their own offers to
+// cancel.
 function RowActions({
   request,
+  own,
   title,
   deciding,
   onDecide,
   close,
 }: Readonly<{
   request: MediaRequest;
+  own: boolean;
   title: string;
   deciding: boolean;
   onDecide: (decision: Decision) => void;
@@ -278,12 +284,12 @@ function RowActions({
     return (
       <span className="row-actions">
         <DecisionControls id={request.id} title={title} onDecide={onDecide} />
-        <CancelRequest request={request} close={close} />
+        {own ? <CancelRequest request={request} close={close} /> : null}
       </span>
     );
   }
   if (!isFinished(request.status)) {
-    return <span aria-hidden="true">—</span>;
+    return <CloseControls id={request.id} title={title} onDecide={onDecide} />;
   }
   return (
     <span className="row-actions">
@@ -398,19 +404,68 @@ function DecisionControls({
   );
 }
 
+// Closing asks for a reason the way declining does, and says what stays.
+function CloseControls({
+  id,
+  title,
+  onDecide,
+}: DecisionControlsProps): ReactNode {
+  const [open, setOpen] = useState(false);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      openRef.current?.focus();
+    }
+  }, [open]);
+  if (!open) {
+    return (
+      <button
+        ref={openRef}
+        type="button"
+        className="btn-ghost"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Close <span className="visually-hidden">{title}</span>
+      </button>
+    );
+  }
+  return (
+    <DecisionForm
+      verb="close"
+      title={title}
+      consequence="The request ends and the title can be requested again. The download manager keeps what it has, so remove it there if you no longer want it."
+      onConfirm={(decision) => {
+        setOpen(false);
+        onDecide({ id, verb: "close", decision });
+      }}
+      onCancel={() => {
+        returnFocus.current = true;
+        setOpen(false);
+      }}
+    />
+  );
+}
+
 const VERB_LABELS: Readonly<Record<Verb, { doing: string; done: string }>> = {
   approve: { doing: "approving", done: "Approve" },
   decline: { doing: "declining", done: "Decline" },
+  close: { doing: "closing", done: "Close" },
 };
 
 function DecisionForm({
   verb,
   title,
+  consequence,
   onConfirm,
   onCancel,
 }: Readonly<{
   verb: Verb;
   title: string;
+  consequence?: string;
   onConfirm: (decision: RequestDecision) => void;
   onCancel: () => void;
 }>): ReactNode {
@@ -443,6 +498,11 @@ function DecisionForm({
         onConfirm(parsed.data);
       }}
     >
+      {consequence === undefined ? null : (
+        <p id={`${formId}-consequence`} className="row-detail">
+          {consequence}
+        </p>
+      )}
       <label htmlFor={reasonId}>Reason (optional)</label>
       <textarea
         ref={reasonRef}
@@ -450,7 +510,11 @@ function DecisionForm({
         name="reason"
         rows={2}
         aria-invalid={error !== undefined}
-        aria-describedby={errorId}
+        aria-describedby={
+          consequence === undefined
+            ? errorId
+            : `${formId}-consequence ${errorId}`
+        }
       />
       <p id={errorId} className="field-error">
         {error}

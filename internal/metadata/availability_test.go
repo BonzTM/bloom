@@ -90,3 +90,12 @@ func TestSearchTitlesRejectsAnUnknownCaller(t *testing.T) {
 		t.Fatalf("error = %v, want ErrInvalidArgument", err)
 	}
 }
+
+func TestMovieDetailNamesClaimedProfiles(t *testing.T) {
+	service, states := newDetailTestService(t, &detailTestProvider{})
+	states.claims = []core.ProfileClaim{{ProfileID: "copy"}}
+	movie, err := service.MovieDetail(t.Context(), detailTestAccount, "99")
+	if err != nil || len(movie.ClaimedProfiles) != 1 || movie.ClaimedProfiles[0] != "copy" {
+		t.Fatalf("claimed = %v, %v", movie.ClaimedProfiles, err)
+	}
+}

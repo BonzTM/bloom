@@ -145,7 +145,9 @@ type MetadataMovieDetail struct {
 	MetadataTitle
 	RequestState MetadataRequestState
 	Availability TitleAvailability
-	Details      MetadataDetails
+	// ClaimedProfiles cannot request the movie again.
+	ClaimedProfiles []string
+	Details         MetadataDetails
 }
 
 // MetadataSeriesDetail is a series with its seasons and rich detail.

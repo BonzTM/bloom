@@ -444,9 +444,14 @@ export class RequestsApi {
     return this.#decide(id, "decline", decision);
   }
 
+  // Gives up on an approved request that will not arrive (requests.approve).
+  close(id: string, decision: RequestDecision): Promise<MediaRequest> {
+    return this.#decide(id, "close", decision);
+  }
+
   #decide(
     id: string,
-    verb: "approve" | "decline",
+    verb: "approve" | "decline" | "close",
     decision: RequestDecision,
   ): Promise<MediaRequest> {
     return this.#client.requestJson(

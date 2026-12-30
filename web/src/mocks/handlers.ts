@@ -1469,6 +1469,25 @@ const mockHeldMovie: MetadataTitle = {
   backdrop_path: "/backdrop.jpg",
 };
 
+const OPEN_STATUSES = ["pending", "approved", "processing"];
+
+// Profiles with an open request for the title, or for one of its seasons.
+function claimedProfiles(
+  kind: string,
+  providerId: string,
+  season?: number,
+): string[] {
+  const open = requests.filter(
+    (request) =>
+      request.kind === kind &&
+      request.provider_id === providerId &&
+      OPEN_STATUSES.includes(request.status) &&
+      (season === undefined ||
+        request.seasons.some((entry) => entry.number === season)),
+  );
+  return [...new Set(open.map((request) => request.profile_id))];
+}
+
 function openRequestState(
   kind: string,
   providerId: string,
@@ -1490,7 +1509,20 @@ function openRequestState(
     : "processing";
 }
 
+// Browse pages number their titles; a few of them carry a mark.
+const MOCK_BROWSE_MARKS: Readonly<Record<string, TitleAvailability>> = {
+  "movie-7002": "available",
+  "movie-7004": "processing",
+  "movie-7009": "requested",
+  "series-8002": "available",
+  "series-8003": "partial",
+};
+
 function availabilityFor(kind: string, providerId: string): TitleAvailability {
+  const marked = MOCK_BROWSE_MARKS[`${kind}-${providerId}`];
+  if (marked !== undefined) {
+    return marked;
+  }
   if (kind === "movie" && providerId === HELD_MOVIE_ID) {
     return "available";
   }
@@ -1616,7 +1648,7 @@ const requestClosingHandlers = [
 
 async function decideRequest(
   id: string | readonly string[] | undefined,
-  verb: "approve" | "decline",
+  verb: "approve" | "decline" | "close",
   request: Request,
 ) {
   if (typeof id !== "string" || !z.uuid().safeParse(id).success) {
@@ -1634,7 +1666,11 @@ async function decideRequest(
     return envelope(404, "not_found", "request not found");
   }
   const reapproval = existing.status === "failed" && verb === "approve";
-  if (existing.status !== "pending" && !reapproval) {
+  const stuck =
+    existing.status === "approved" || existing.status === "processing";
+  if (
+    verb === "close" ? !stuck : existing.status !== "pending" && !reapproval
+  ) {
     return envelope(
       409,
       "invalid_request_transition",
@@ -1646,7 +1682,8 @@ async function decideRequest(
     ...existing,
     status,
     seasons: existing.seasons.map((season) => ({ ...season, status })),
-    decision_reason: input.data.reason ?? "",
+    decision_reason:
+      input.data.reason ?? (verb === "close" ? "Closed by an approver" : ""),
     failure_reason: "",
     download_manager_item_id: reapproval
       ? existing.download_manager_item_id
@@ -1785,6 +1822,7 @@ const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
     requested: "none",
     episodes_available: 0,
     episodes_aired: 2,
+    claimed_profile_ids: [],
   },
   {
     number: 1,
@@ -1795,6 +1833,7 @@ const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
     requested: "none",
     episodes_available: 8,
     episodes_aired: 8,
+    claimed_profile_ids: [],
   },
   {
     number: 2,
@@ -1805,6 +1844,7 @@ const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
     requested: "none",
     episodes_available: 3,
     episodes_aired: 8,
+    claimed_profile_ids: [],
   },
   {
     number: 3,
@@ -1815,6 +1855,7 @@ const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
     requested: "none",
     episodes_available: 0,
     episodes_aired: 10,
+    claimed_profile_ids: [],
   },
   {
     number: 4,
@@ -1825,6 +1866,7 @@ const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
     requested: "none",
     episodes_available: 0,
     episodes_aired: 0,
+    claimed_profile_ids: [],
   },
 ];
 
@@ -1997,6 +2039,7 @@ function titleDetail(
           seasons: mockSeasons.map((season) => ({
             ...season,
             requested: openRequestState(kind, id, season.number),
+            claimed_profile_ids: claimedProfiles(kind, id, season.number),
           })),
           details: mockTitleDetails(kind, id),
         }
@@ -2004,6 +2047,7 @@ function titleDetail(
           ...title,
           subscribed,
           watch_links,
+          claimed_profile_ids: claimedProfiles(kind, id),
           details: mockTitleDetails(kind, id),
         },
   );
@@ -2061,6 +2105,7 @@ async function createRequest(request: Request) {
     (existing) =>
       existing.provider_id === input.data.provider_id &&
       existing.kind === input.data.kind &&
+      existing.profile_id === profile.id &&
       existing.status !== "declined" &&
       existing.status !== "cancelled" &&
       existing.status !== "available" &&
@@ -2469,6 +2514,14 @@ const requestHandlers = [
       async ({ params, request }) =>
         permissionDenial("requests.approve") ??
         (await decideRequest(params.id, "approve", request)),
+    ),
+  ),
+  http.post(
+    "*/api/v1/requests/:id/close",
+    jsonApi(
+      async ({ params, request }) =>
+        permissionDenial("requests.approve") ??
+        (await decideRequest(params.id, "close", request)),
     ),
   ),
   http.post(

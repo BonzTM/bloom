@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -44,6 +45,8 @@ type SeasonHolding struct {
 	Request         TitleAvailability
 	EpisodesPresent int
 	EpisodesAired   int
+	// ClaimedProfiles cannot request the season again.
+	ClaimedProfiles []string
 }
 
 // TitleHoldings are the stored facts about one title: what the catalog holds
@@ -216,6 +219,35 @@ func CheckRequestNeeded(
 		}
 	}
 	return nil
+}
+
+// ProfileClaim is one profile's hold on a season of a title, or on a movie as
+// season 0: an open request, or a copy a separate-copy profile delivered.
+type ProfileClaim struct {
+	ProfileID string
+	Season    int
+	Delivered bool
+}
+
+// ProfileClaimReader lists the claims on one title.
+type ProfileClaimReader interface {
+	TitleProfileClaims(ctx context.Context, title MetadataTitle) ([]ProfileClaim, error)
+}
+
+// ClaimedProfiles returns the profiles through which a season, or a movie as
+// season 0, cannot be requested again. It mirrors what creating a request
+// checks: an open request always blocks its own profile, and a delivered
+// separate copy does while the library still holds the title.
+func (h TitleHoldings) ClaimedProfiles(claims []ProfileClaim, season int) []string {
+	held := h.Fulfilled[season] || h.Episodes[season] > 0 || season == 0 && h.HoldsMovie()
+	profiles := []string{}
+	for _, claim := range claims {
+		if claim.Season != season || claim.Delivered && !held || slices.Contains(profiles, claim.ProfileID) {
+			continue
+		}
+		profiles = append(profiles, claim.ProfileID)
+	}
+	return profiles
 }
 
 // SeasonEpisodes are the distinct episode numbers a media server really holds for one season.

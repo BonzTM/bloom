@@ -179,20 +179,17 @@ export type ClosingAction = Readonly<{ id: string; verb: "cancel" | "delete" }>;
 
 export type Decision = Readonly<{
   id: string;
-  verb: "approve" | "decline";
+  verb: "approve" | "decline" | "close";
   decision: RequestDecision;
 }>;
 
-// Approve or decline. Ids and reasons are not secrets, so they may be
+// Approve, decline, or close. Ids and reasons are not secrets, so they may be
 // mutation variables; a success makes every request list stale.
 export function useDecideRequest(accountId: string) {
   const api = useRequestsApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, verb, decision }: Decision) =>
-      verb === "approve"
-        ? api.approve(id, decision)
-        : api.decline(id, decision),
+    mutationFn: ({ id, verb, decision }: Decision) => api[verb](id, decision),
     onSuccess: () => invalidateRequestStates(queryClient, accountId),
   });
 }

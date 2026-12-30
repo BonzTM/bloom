@@ -162,23 +162,9 @@ func (s *Server) handleDeclineRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, approve bool) {
-	id := r.PathValue("id")
-	if !core.ValidID(id) {
-		writeError(w, r, s.logger, core.ErrNotFound)
+	id, body, ok := s.decodeDecision(w, r)
+	if !ok {
 		return
-	}
-	body := decideRequestBody{}
-	if r.ContentLength != 0 {
-		if !loginContentTypeSupported(r.Header.Get("Content-Type")) {
-			writeError(w, r, s.logger, errUnsupportedMediaType)
-			return
-		}
-		decoded, err := httputil.DecodeJSON[decideRequestBody](w, r, s.maxBodyBytes)
-		if err != nil {
-			s.writeRequestError(w, r, core.ErrInvalidArgument)
-			return
-		}
-		body = decoded
 	}
 	account, _ := accountFrom(r.Context())
 	item, err := s.requestService.Decide(r.Context(), account.ID, id, approve, body.Reason)
@@ -193,6 +179,28 @@ func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, approve 
 	}
 	s.emitRequestAudit(r, action, "request:"+id, item.Kind, item.Title, telemetry.AuditSuccess)
 	writeJSON(w, r, s.logger, http.StatusOK, requestDTO(item))
+}
+
+// decodeDecision reads the request being decided and the optional reason.
+func (s *Server) decodeDecision(w http.ResponseWriter, r *http.Request) (string, decideRequestBody, bool) {
+	id := r.PathValue("id")
+	if !core.ValidID(id) {
+		writeError(w, r, s.logger, core.ErrNotFound)
+		return "", decideRequestBody{}, false
+	}
+	if r.ContentLength == 0 {
+		return id, decideRequestBody{}, true
+	}
+	if !loginContentTypeSupported(r.Header.Get("Content-Type")) {
+		writeError(w, r, s.logger, errUnsupportedMediaType)
+		return "", decideRequestBody{}, false
+	}
+	body, err := httputil.DecodeJSON[decideRequestBody](w, r, s.maxBodyBytes)
+	if err != nil {
+		s.writeRequestError(w, r, core.ErrInvalidArgument)
+		return "", decideRequestBody{}, false
+	}
+	return id, body, true
 }
 
 func parseRequestFilter(r *http.Request) (core.RequestListFilter, error) {

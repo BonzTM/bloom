@@ -2201,6 +2201,27 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/requests/{id}/close:
+    post:
+      tags: [requests]
+      operationId: closeMediaRequest
+      description: >-
+        Gives up on an approved or processing request that will not arrive. It becomes declined with the given reason,
+        stops blocking the title, and does not count against the quota; the requester is told. The download manager keeps
+        what it has. Needs requests.approve.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RequestDecision" } } } }
+      responses:
+        "200": { description: Request closed., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequest" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/requests/{id}/progress:
     get:
       tags: [requests]
@@ -3604,7 +3625,7 @@ components:
         outcome: { type: string, const: sent }
     MetadataTitleDetail:
       type: object
-      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability, subscribed, watch_links, details]
+      required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability, subscribed, watch_links, claimed_profile_ids, details]
       additionalProperties: false
       properties:
         kind: { $ref: "#/components/schemas/MediaKind" }
@@ -3619,6 +3640,7 @@ components:
         availability: { $ref: "#/components/schemas/TitleAvailability" }
         subscribed: { type: boolean }
         watch_links: { $ref: "#/components/schemas/WatchLinks" }
+        claimed_profile_ids: { $ref: "#/components/schemas/ClaimedProfileIDs" }
         details: { $ref: "#/components/schemas/MetadataDetails" }
     MetadataSearchResponse:
       type: object
@@ -3651,6 +3673,13 @@ components:
         What anyone can expect of the title. available means the library holds the movie, or every aired episode of
         the series. partial means it holds some of a series and is not known to hold the rest. processing and requested
         describe an open request by any account and never say whose it is.
+    ClaimedProfileIDs:
+      type: array
+      maxItems: 1000
+      description: >-
+        Request profiles that would be refused here: each has an open request, or keeps a separate copy it already
+        delivered. Everything else about a request profile is the same for every account.
+      items: { type: string, format: uuid }
     WatchLinks:
       type: array
       maxItems: 100
@@ -3824,7 +3853,7 @@ components:
           items: { $ref: "#/components/schemas/MetadataGenre" }
     MetadataSeason:
       type: object
-      required: [number, name, episode_count, availability, requested, episodes_available, episodes_aired]
+      required: [number, name, episode_count, availability, requested, episodes_available, episodes_aired, claimed_profile_ids]
       additionalProperties: false
       properties:
         number: { type: integer, minimum: 0, maximum: 999 }
@@ -3835,6 +3864,7 @@ components:
         requested: { type: string, enum: [none, requested, processing], description: Furthest open request for the season by any account. }
         episodes_available: { type: integer, minimum: 0, description: Distinct episodes with a file across every media server. }
         episodes_aired: { type: integer, minimum: 0, maximum: 9999 }
+        claimed_profile_ids: { $ref: "#/components/schemas/ClaimedProfileIDs" }
     MetadataSeries:
       type: object
       required: [kind, provider, provider_id, title, year, overview, poster_path, backdrop_path, request_state, availability, subscribed, watch_links, seasons, details]

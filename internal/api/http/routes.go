@@ -162,6 +162,7 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/requests/{id}/approve", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true, handler: (*Server).handleApproveRequest},
 	{method: http.MethodPost, path: "/api/v1/requests/{id}/decline", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true, handler: (*Server).handleDeclineRequest},
 	{method: http.MethodPost, path: "/api/v1/requests/{id}/cancel", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsReadOwn, core.PermissionRequestsApprove}, authRequired: true, handler: (*Server).handleCancelRequest},
+	{method: http.MethodPost, path: "/api/v1/requests/{id}/close", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true, handler: (*Server).handleCloseRequest},
 	{method: http.MethodDelete, path: "/api/v1/requests/{id}", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true, handler: (*Server).handleDeleteRequest},
 	{method: http.MethodGet, path: "/api/v1/requests/requesters", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true, handler: (*Server).handleListRequesters},
 	{method: http.MethodGet, path: "/api/v1/requests/quota", access: routePermission, permission: core.PermissionRequestsCreate, authRequired: true, handler: (*Server).handleRequestAllowance},

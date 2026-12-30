@@ -10,7 +10,10 @@ import (
 	"github.com/BonzTM/bloom/internal/db/sqlite"
 )
 
-var _ core.TitleHoldingsReader = (*requests)(nil)
+var (
+	_ core.TitleHoldingsReader = (*requests)(nil)
+	_ core.ProfileClaimReader  = (*requests)(nil)
+)
 
 // TitleHoldings reads what the library holds and what is on its way for one page of titles.
 func (s *requests) TitleHoldings(
@@ -149,4 +152,32 @@ func seasonSet[T int32 | int64](values []T) map[int]bool {
 		set[int(value)] = true
 	}
 	return set
+}
+
+// TitleProfileClaims lists the profiles that already have a claim on one title.
+func (s *requests) TitleProfileClaims(ctx context.Context, title core.MetadataTitle) ([]core.ProfileClaim, error) {
+	if err := core.ValidateMetadataTitle(title); err != nil {
+		return nil, err
+	}
+	claims := []core.ProfileClaim{}
+	if s.sqlite != nil {
+		rows, err := s.sqlite.ListTitleProfileClaims(ctx, sqlite.ListTitleProfileClaimsParams{
+			Provider: string(title.Provider), Kind: string(title.Kind), ProviderID: title.ProviderID,
+		})
+		for _, row := range rows {
+			claims = append(claims, core.ProfileClaim{
+				ProfileID: row.ProfileID, Season: int(row.SeasonNumber), Delivered: row.Delivered != 0,
+			})
+		}
+		return claims, wrapDB("list title profile claims", err)
+	}
+	rows, err := s.postgres.ListTitleProfileClaims(ctx, postgres.ListTitleProfileClaimsParams{
+		Provider: string(title.Provider), Kind: string(title.Kind), ProviderID: title.ProviderID,
+	})
+	for _, row := range rows {
+		claims = append(claims, core.ProfileClaim{
+			ProfileID: row.ProfileID, Season: int(row.SeasonNumber), Delivered: row.Delivered != 0,
+		})
+	}
+	return claims, wrapDB("list title profile claims", err)
 }

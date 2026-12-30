@@ -531,3 +531,11 @@ func (*requestHandlerStore) ListRequesters(context.Context, int) ([]core.Request
 func (s *requestHandlerStore) RequestAllowance(context.Context, string, time.Time) (core.RequestAllowance, error) {
 	return s.allowance, nil
 }
+
+func (s *requestHandlerStore) CloseRequest(
+	_ context.Context, _, actorID, reason string, at time.Time, events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	s.created.Status, s.created.DecidedBy, s.created.DecisionReason, s.created.DecidedAt = core.RequestDeclined, actorID, reason, &at
+	s.cancelEvents = events
+	return s.created, nil
+}

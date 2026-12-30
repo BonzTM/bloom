@@ -91,6 +91,56 @@ func (s *requests) cancelRequest(ctx context.Context, tx *sql.Tx, id, actorID st
 	return wrapDB("cancel request seasons", q.TransitionRequestSeasons(ctx, postgres.TransitionRequestSeasonsParams{RequestID: id, ToStatus: declined}))
 }
 
+// CloseRequest gives up on an approved or processing request. It is stored as
+// declined, so it stops blocking the title and does not count against the
+// quota. The event tells the requester in the same transaction.
+func (s *requests) CloseRequest(
+	ctx context.Context, id, actorID, reason string, at time.Time, events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	if !core.ValidID(id) || !core.ValidID(actorID) || at.IsZero() || reason == "" ||
+		core.ValidateDecisionReason(reason) != nil || len(events) > 1 {
+		return core.MediaRequest{}, core.ErrInvalidArgument
+	}
+	err := withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		if err := s.closeRequest(ctx, tx, id, actorID, reason, at); err != nil {
+			return err
+		}
+		event, err := s.requestTransitionEvent(ctx, tx, id, core.RequestDeclined, actorID, reason, at, events)
+		if err != nil {
+			return err
+		}
+		return s.insertNotificationEvent(ctx, tx, event)
+	})
+	if err != nil {
+		return core.MediaRequest{}, err
+	}
+	return s.GetRequest(ctx, id)
+}
+
+func (s *requests) closeRequest(ctx context.Context, tx *sql.Tx, id, actorID, reason string, at time.Time) error {
+	declined := string(core.SeasonDeclined)
+	if s.sqlite != nil {
+		q := s.sqlite.WithTx(tx)
+		rows, err := q.CloseOpenRequest(ctx, sqlite.CloseOpenRequestParams{
+			DecisionReason: reason, ActorAccountID: nullableText(actorID), DecidedAt: sqliteNullableTime(&at),
+			UpdatedAt: formatSQLiteTime(at), ID: id,
+		})
+		if resultErr := dispatchTransitionResult("close request", rows, err); resultErr != nil {
+			return resultErr
+		}
+		return wrapDB("close request seasons", q.TransitionRequestSeasons(ctx, sqlite.TransitionRequestSeasonsParams{RequestID: id, ToStatus: declined}))
+	}
+	q := s.postgres.WithTx(tx)
+	rows, err := q.CloseOpenRequest(ctx, postgres.CloseOpenRequestParams{
+		DecisionReason: reason, ActorAccountID: nullableText(actorID), DecidedAt: postgresNullableTime(&at),
+		UpdatedAt: core.NormalizeTime(at), ID: id,
+	})
+	if resultErr := dispatchTransitionResult("close request", rows, err); resultErr != nil {
+		return resultErr
+	}
+	return wrapDB("close request seasons", q.TransitionRequestSeasons(ctx, postgres.TransitionRequestSeasonsParams{RequestID: id, ToStatus: declined}))
+}
+
 // DeleteRequest removes the record of a finished request.
 func (s *requests) DeleteRequest(ctx context.Context, id string) error {
 	if !core.ValidID(id) {

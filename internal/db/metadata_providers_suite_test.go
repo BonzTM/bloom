@@ -151,3 +151,7 @@ func (metadataEngineStates) TitleHoldings(
 ) (map[core.MetadataTitleKey]core.TitleHoldings, error) {
 	return map[core.MetadataTitleKey]core.TitleHoldings{}, nil
 }
+
+func (metadataEngineStates) TitleProfileClaims(context.Context, core.MetadataTitle) ([]core.ProfileClaim, error) {
+	return nil, nil
+}

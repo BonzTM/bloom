@@ -159,3 +159,11 @@ func (*lifecycleStore) ListRequesters(context.Context, int) ([]core.Requester, e
 func (s *lifecycleStore) RequestAllowance(context.Context, string, time.Time) (core.RequestAllowance, error) {
 	return s.allowance, nil
 }
+
+func (s *lifecycleStore) CloseRequest(
+	_ context.Context, _, actorID, reason string, at time.Time, events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	s.request.Status, s.request.DecidedBy, s.request.DecisionReason, s.request.DecidedAt = core.RequestDeclined, actorID, reason, &at
+	s.cancelEvents = events
+	return s.request, nil
+}

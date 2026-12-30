@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
 import type {
-  MetadataDiscoverTitle,
+  MetadataTitleDetail,
   MetadataSeason,
 } from "../api/metadata-schemas.js";
 import type { MediaRequest, RequestProfile } from "../api/requests-schemas.js";
@@ -14,10 +14,10 @@ import { MyRequestsLink } from "./my-requests-link.js";
 import { RequestForm } from "./request-form.js";
 import { kindLabel, statusLabel, titleWithYear } from "./request-format.js";
 import { SeasonList } from "./season-list.js";
-import { isRequestable } from "./season-status.js";
+import { canRequest, canRequestSeason } from "./season-status.js";
 
 type RequestPanelProps = Readonly<{
-  title: MetadataDiscoverTitle;
+  title: MetadataTitleDetail;
   // Seasons a series can be asked for, without specials; undefined for a movie.
   seasons: readonly MetadataSeason[] | undefined;
   accountId: string;
@@ -27,14 +27,27 @@ type RequestPanelProps = Readonly<{
   follow: ReactNode;
 }>;
 
-// Whether an ordinary profile can still do something for the title.
-export function needsRequest(
-  title: MetadataDiscoverTitle,
+// The profiles that can still do something for the title, in the same terms
+// the server uses to accept or refuse a request.
+export function usableProfiles(
+  title: Pick<
+    MetadataTitleDetail,
+    "kind" | "availability" | "claimed_profile_ids"
+  >,
   seasons: readonly MetadataSeason[] | undefined,
-): boolean {
-  return seasons === undefined
-    ? title.availability === "none"
-    : seasons.length === 0 || seasons.some(isRequestable);
+  profiles: readonly RequestProfile[],
+): readonly RequestProfile[] {
+  return profiles.filter((profile) => {
+    if (!profile.kinds.includes(title.kind)) {
+      return false;
+    }
+    return seasons === undefined
+      ? canRequest(profile, {
+          held: title.availability === "available",
+          claimed: title.claimed_profile_ids ?? [],
+        })
+      : seasons.some((season) => canRequestSeason(profile, season));
+  });
 }
 
 // What a person can do about a title: ask for what is missing, follow what is
@@ -58,21 +71,27 @@ export function RequestPanel({
   if (profiles.status === "error" && profiles.data === undefined) {
     return <ProfilesFailed onRetry={profiles.refetch} />;
   }
-  const accepting = profiles.data.pages
-    .flatMap((page) => page.items)
-    .filter((profile) => profile.kinds.includes(title.kind));
-  const needed = needsRequest(title, seasons);
-  const usable = needed
-    ? accepting
-    : accepting.filter((profile) => profile.separate_copy);
+  const all = profiles.data.pages.flatMap((page) => page.items);
+  const usable = usableProfiles(title, seasons, all);
+  const accepted = all.some((profile) => profile.kinds.includes(title.kind));
+  const state = panelState(title, seasons, usable);
   return (
     <section aria-labelledby="request-heading" className="card panel">
-      <h2 id="request-heading">{panelHeading(title, needed)}</h2>
-      {needed ? null : (
-        <NotNeeded title={title} separate={usable.length > 0} follow={follow} />
+      <h2 id="request-heading">
+        {state === "missing"
+          ? `Request this ${kindLabel(title.kind).toLowerCase()}`
+          : PANEL_HEADINGS[state]}
+      </h2>
+      {state === "missing" ? null : (
+        <NotNeeded
+          title={title}
+          state={state}
+          more={usable.length > 0}
+          follow={follow}
+        />
       )}
       {usable.length === 0 ? (
-        <NoForm title={title} seasons={seasons} needed={needed} />
+        <NoForm title={title} seasons={seasons} accepted={accepted} />
       ) : (
         <RequestForm
           key={usable.map((profile: RequestProfile) => profile.id).join()}
@@ -80,6 +99,7 @@ export function RequestPanel({
           seasons={seasons}
           profiles={usable}
           allowance={allowance.data}
+          primary={title.watch_links.length === 0}
           pending={create.isPending}
           serverError={create.error}
           onSubmit={(input) => {
@@ -91,36 +111,61 @@ export function RequestPanel({
   );
 }
 
-function panelHeading(title: MetadataDiscoverTitle, needed: boolean): string {
-  if (needed) {
-    return `Request this ${kindLabel(title.kind).toLowerCase()}`;
+type PanelState = "missing" | "held" | "requested";
+
+const PANEL_HEADINGS: Readonly<Record<"held" | "requested", string>> = {
+  held: "In the library",
+  requested: "Already requested",
+};
+
+// What the panel leads with. A movie someone asked for stays "requested"
+// even when another profile could ask as well; a series is judged by whether
+// an ordinary profile still has a season to ask for.
+function panelState(
+  title: MetadataTitleDetail,
+  seasons: readonly MetadataSeason[] | undefined,
+  usable: readonly RequestProfile[],
+): PanelState {
+  if (title.availability === "available") {
+    return "held";
   }
-  return title.availability === "available"
-    ? "In the library"
-    : "Already requested";
+  if (seasons === undefined) {
+    return title.availability === "none" ? "missing" : "requested";
+  }
+  const onItsWay = seasons.some((season) => season.requested !== "none");
+  return onItsWay && usable.every((profile) => profile.separate_copy)
+    ? "requested"
+    : "missing";
 }
 
 function NotNeeded({
   title,
-  separate,
+  state,
+  more,
   follow,
 }: Readonly<{
-  title: MetadataDiscoverTitle;
-  separate: boolean;
+  title: MetadataTitleDetail;
+  state: "held" | "requested";
+  more: boolean;
   follow: ReactNode;
 }>): ReactNode {
-  const held = title.availability === "available";
+  if (state === "held") {
+    return (
+      <p>
+        {title.kind === "movie"
+          ? "This movie is ready to watch, so it needs no request."
+          : "Every aired episode is ready to watch, so nothing is missing."}
+        {more ? " You can still ask for a separate copy." : ""}
+      </p>
+    );
+  }
   return (
     <>
       <p>
-        {held
-          ? title.kind === "movie"
-            ? "This movie is ready to watch, so it needs no request."
-            : "Every aired episode is ready to watch, so nothing is missing."
-          : "What is missing is already on its way, so it needs no second request."}
-        {separate ? " You can still ask for a separate copy." : ""}
+        What is missing is already on its way.
+        {more ? " You can still ask through another profile." : ""}
       </p>
-      {held ? null : follow}
+      {follow}
     </>
   );
 }
@@ -128,21 +173,21 @@ function NotNeeded({
 function NoForm({
   title,
   seasons,
-  needed,
+  accepted,
 }: Readonly<{
-  title: MetadataDiscoverTitle;
+  title: MetadataTitleDetail;
   seasons: readonly MetadataSeason[] | undefined;
-  needed: boolean;
+  accepted: boolean;
 }>): ReactNode {
   return (
     <>
-      {needed ? (
+      {accepted || title.availability === "available" ? null : (
         <p role="status">
           No request profile accepts{" "}
           {title.kind === "movie" ? "movies" : "series"} yet, so this title
           cannot be requested. Ask an administrator to add one.
         </p>
-      ) : null}
+      )}
       {seasons === undefined || seasons.length === 0 ? null : (
         <SeasonList seasons={seasons} />
       )}

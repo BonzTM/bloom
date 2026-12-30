@@ -25,6 +25,7 @@ const (
 type TitleStates interface {
 	core.MetadataRequestStateReader
 	core.TitleHoldingsReader
+	core.ProfileClaimReader
 }
 
 // withStates decorates titles in bounded lookups. Every list Bloom shows
@@ -70,6 +71,15 @@ func requestState(states map[core.MetadataTitleKey]core.RequestStatus, key core.
 		return core.MetadataRequestState(status)
 	}
 	return core.MetadataRequestNone
+}
+
+// titleClaims reads which profiles cannot request a title again.
+func (s *Service) titleClaims(ctx context.Context, title core.MetadataTitle) ([]core.ProfileClaim, error) {
+	claims, err := s.states.TitleProfileClaims(ctx, title)
+	if err != nil {
+		return nil, fmt.Errorf("load title profile claims: %w", err)
+	}
+	return claims, nil
 }
 
 // titleState reads one title's own request state and holdings.

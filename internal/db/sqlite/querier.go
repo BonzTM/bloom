@@ -40,6 +40,9 @@ type Querier interface {
 	ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncParams) (int64, error)
 	ClaimNotificationOutbox(ctx context.Context, arg ClaimNotificationOutboxParams) (NotificationOutbox, error)
 	ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error)
+	// An approver gives up on a request that will not arrive. Clearing the lease makes a dispatch still
+	// under way fail to record itself, and the status guard makes the availability check lose or win whole.
+	CloseOpenRequest(ctx context.Context, arg CloseOpenRequestParams) (int64, error)
 	CloseOpenWatchSegment(ctx context.Context, arg CloseOpenWatchSegmentParams) (int64, error)
 	CompleteInviteProvisioningCleanup(ctx context.Context, arg CompleteInviteProvisioningCleanupParams) (int64, error)
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
@@ -257,6 +260,9 @@ type Querier interface {
 	ListTitleAvailability(ctx context.Context, titleKeysJson string) ([]ListTitleAvailabilityRow, error)
 	// Active copies of one movie or series on every server, with the addresses a viewer may open.
 	ListTitleCopies(ctx context.Context, arg ListTitleCopiesParams) ([]ListTitleCopiesRow, error)
+	// Which profiles already have a claim on one title: an open request, or for a profile that keeps its
+	// own copy, one it delivered. A movie answers season 0.
+	ListTitleProfileClaims(ctx context.Context, arg ListTitleProfileClaimsParams) ([]ListTitleProfileClaimsRow, error)
 	ListUnresolvedWatchItemIDs(ctx context.Context, arg ListUnresolvedWatchItemIDsParams) ([]string, error)
 	ListUserActivityWatches(ctx context.Context, arg ListUserActivityWatchesParams) ([]ListUserActivityWatchesRow, error)
 	ListWatchPositions(ctx context.Context, watchID string) ([]WatchPosition, error)

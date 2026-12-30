@@ -100,6 +100,7 @@ describe("metadataSeriesSchema", () => {
           requested: "none",
           episodes_available: 0,
           episodes_aired: 2,
+          claimed_profile_ids: [],
         },
       ],
       details: { ...emptyDetails, series: seriesFacts },
@@ -167,6 +168,7 @@ const seriesFacts = {
   requested: "none",
   episodes_available: 0,
   episodes_aired: 8,
+  claimed_profile_ids: [],
   in_production: true,
 };
 

@@ -108,3 +108,22 @@ func TestParseRequestFilterKindAndSort(t *testing.T) {
 		}
 	}
 }
+
+func TestCloseRequestHandler(t *testing.T) {
+	server, _, audit := closingServer(t, core.RequestProcessing)
+	request := requestWithAccount(t, http.MethodPost, "/close", `{"reason":"Never released"}`, core.PermissionRequestsApprove)
+	request.SetPathValue("id", closingRequestID)
+	recorder := httptest.NewRecorder()
+	server.handleCloseRequest(recorder, request)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"decision_reason":"Never released"`) {
+		t.Fatalf("close = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/MediaRequest")
+	if events := audit.snapshot(); len(events) != 1 || events[0].Action != "request.close" {
+		t.Fatalf("audit = %+v", events)
+	}
+	again := serveClosing(t, server.handleCloseRequest, http.MethodPost, "/close", core.PermissionRequestsApprove)
+	if again.Code != http.StatusConflict {
+		t.Fatalf("second close = %d, want 409", again.Code)
+	}
+}

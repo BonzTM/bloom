@@ -179,6 +179,30 @@ UPDATE requests SET
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND status = 'pending';
 
+-- An approver gives up on a request that will not arrive. Clearing the lease makes a dispatch still
+-- under way fail to record itself, and the status guard makes the availability check lose or win whole.
+-- name: CloseOpenRequest :execrows
+UPDATE requests SET
+    status = 'declined', decision_reason = sqlc.arg(decision_reason),
+    decided_by_account_id = sqlc.arg(actor_account_id), decided_at = sqlc.arg(decided_at),
+    dispatch_lease_token = '', dispatch_lease_expires_at = NULL, updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND status IN ('approved', 'processing');
+
+-- Which profiles already have a claim on one title: an open request, or for a profile that keeps its
+-- own copy, one it delivered. A movie answers season 0.
+-- name: ListTitleProfileClaims :many
+SELECT DISTINCT requests.profile_id, COALESCE(request_seasons.season_number, 0) AS season_number,
+       CASE WHEN requests.status = 'available' THEN 1 ELSE 0 END AS delivered
+FROM requests
+JOIN request_profiles ON request_profiles.id = requests.profile_id
+LEFT JOIN request_seasons ON request_seasons.request_id = requests.id
+WHERE requests.provider = sqlc.arg(provider) AND requests.kind = sqlc.arg(kind)
+  AND requests.provider_id = sqlc.arg(provider_id)
+  AND (requests.status IN ('pending', 'approved', 'processing')
+       OR (requests.status = 'available' AND request_profiles.separate_copy = TRUE))
+ORDER BY requests.profile_id, season_number, delivered
+LIMIT 5000;
+
 -- name: DeleteClosedRequest :execrows
 DELETE FROM requests
 WHERE id = sqlc.arg(id) AND status IN ('available', 'declined', 'failed');

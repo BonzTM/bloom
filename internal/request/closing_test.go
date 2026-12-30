@@ -95,3 +95,24 @@ func TestCreatePassesTheProfileRuleToTheStore(t *testing.T) {
 		t.Fatalf("admission = %+v, %v", store.admission, err)
 	}
 }
+
+func TestCloseRecordsAReasonAndTellsTheRequester(t *testing.T) {
+	for given, want := range map[string]string{"": core.RequestClosedByApprover, "Never released": "Never released"} {
+		store, recorder := closingFixture(core.RequestProcessing), &lifecycleRecorder{}
+		closed, err := newClosingService(t, store, recorder).Close(t.Context(), closingApprover, closingRequest, true, given)
+		if err != nil || closed.Status != core.RequestDeclined || closed.DecisionReason != want {
+			t.Fatalf("Close = %+v, %v", closed, err)
+		}
+		if len(recorder.events) != 1 || recorder.events[0].Reason != want || recorder.events[0].Type != core.RequestEventDeclined ||
+			core.ValidateRequestEvent(recorder.events[0]) != nil {
+			t.Fatalf("events = %+v", recorder.events)
+		}
+	}
+	service := newClosingService(t, closingFixture(core.RequestAvailable), &lifecycleRecorder{})
+	if _, err := service.Close(t.Context(), closingApprover, closingRequest, true, ""); !errors.Is(err, core.ErrInvalidTransition) {
+		t.Fatalf("close available error = %v, want ErrInvalidTransition", err)
+	}
+	if _, err := service.Close(t.Context(), closingApprover, closingRequest, true, " padded "); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatalf("malformed reason error = %v, want ErrInvalidArgument", err)
+	}
+}

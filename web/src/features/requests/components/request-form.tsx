@@ -21,7 +21,7 @@ import { MyRequestsLink } from "./my-requests-link.js";
 import { QuotaHint } from "./quota-hint.js";
 import { describeCreateError } from "./request-errors.js";
 import { SeasonFacts } from "./season-list.js";
-import { isRequestable } from "./season-status.js";
+import { canRequestSeason } from "./season-status.js";
 
 type RequestFormProps = Readonly<{
   title: MetadataTitle;
@@ -30,6 +30,8 @@ type RequestFormProps = Readonly<{
   // Profiles that can still do something for the title.
   profiles: readonly RequestProfile[];
   allowance: RequestAllowance | undefined;
+  // Whether asking is the page's main action, or watching is.
+  primary: boolean;
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: CreateMediaRequest) => void;
@@ -47,6 +49,7 @@ export function RequestForm({
   seasons,
   profiles,
   allowance,
+  primary,
   pending,
   serverError,
   onSubmit,
@@ -61,12 +64,14 @@ export function RequestForm({
   );
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
   const summary = describeCreateError(serverError);
-  const separate =
-    profiles.find((profile) => profile.id === profileId)?.separate_copy ??
-    false;
+  // Before a profile is chosen, a season is offered when any of them can ask
+  // for it.
+  const asking = profiles.filter(
+    (profile) => profileId === "" || profile.id === profileId,
+  );
   const choices = (seasons ?? []).map((season) => ({
     season,
-    enabled: separate || isRequestable(season),
+    enabled: asking.some((profile) => canRequestSeason(profile, season)),
   }));
   const selected = choices
     .filter(({ season, enabled }) => enabled && chosen.has(season.number))
@@ -135,7 +140,11 @@ export function RequestForm({
         />
       )}
       <QuotaHint kind={title.kind} allowance={allowance} />
-      <button type="submit" className="btn-primary" disabled={pending}>
+      <button
+        type="submit"
+        className={primary ? "btn-primary" : undefined}
+        disabled={pending}
+      >
         {pending ? "Requesting…" : "Request"}
       </button>
       <p role="status">{pending ? "Sending your request." : ""}</p>

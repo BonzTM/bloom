@@ -43,6 +43,24 @@ func (s *Server) handleCancelRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, s.logger, http.StatusOK, requestDTO(item))
 }
 
+func (s *Server) handleCloseRequest(w http.ResponseWriter, r *http.Request) {
+	id, body, ok := s.decodeDecision(w, r)
+	if !ok {
+		return
+	}
+	account, _ := accountFrom(r.Context())
+	item, err := s.requestService.Close(
+		r.Context(), account.ID, id, hasPermission(r, core.PermissionRequestsApprove), body.Reason,
+	)
+	if err != nil {
+		s.emitRequestAudit(r, "request.close", "request:"+id, "", "", telemetry.AuditFailure)
+		s.writeRequestError(w, r, err)
+		return
+	}
+	s.emitRequestAudit(r, "request.close", "request:"+id, item.Kind, item.Title, telemetry.AuditSuccess)
+	writeJSON(w, r, s.logger, http.StatusOK, requestDTO(item))
+}
+
 func (s *Server) handleDeleteRequest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !core.ValidID(id) {

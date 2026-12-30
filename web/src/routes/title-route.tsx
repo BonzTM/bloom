@@ -17,8 +17,8 @@ import { CollectionLink } from "../features/requests/components/collection-link.
 import { RelatedRow } from "../features/requests/components/related-row.js";
 import { describeSearchError } from "../features/requests/components/request-errors.js";
 import {
-  needsRequest,
   RequestPanel,
+  usableProfiles,
 } from "../features/requests/components/request-panel.js";
 import {
   CastRow,
@@ -129,8 +129,22 @@ function TitlePage({
       ? series.data?.seasons.filter((season) => season.number >= 1)
       : undefined;
   const detail = title.data;
-  const needed = needsRequest(detail, seasons);
   const held = detail.availability === "available";
+  // A movie on its way is followed from the panel, where that is explained.
+  const onItsWay =
+    kind === "movie" &&
+    (detail.availability === "requested" ||
+      detail.availability === "processing");
+  // Until the profiles are known the request is assumed possible, so the
+  // header does not change under the reader.
+  const requestable =
+    profiles.data === undefined
+      ? !held
+      : usableProfiles(
+          detail,
+          seasons,
+          profiles.data.pages.flatMap((page) => page.items),
+        ).length > 0;
   // Following a held title only makes sense to stop. A title someone already
   // asked for offers it in the request panel, where the form would be.
   const follow =
@@ -150,12 +164,12 @@ function TitlePage({
         actions={
           <>
             <WatchLinks links={detail.watch_links} />
-            {needed || held ? follow : null}
-            <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
-            {needed ? (
+            {requestable ? (
               <button
                 type="button"
-                className="btn-primary"
+                className={
+                  detail.watch_links.length === 0 ? "btn-primary" : undefined
+                }
                 onClick={() => {
                   // Focusing the request panel also scrolls it into view.
                   requestRef.current?.focus();
@@ -164,6 +178,8 @@ function TitlePage({
                 Request<span className="visually-hidden"> {detail.title}</span>
               </button>
             ) : null}
+            {onItsWay ? null : follow}
+            <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
           </>
         }
       />

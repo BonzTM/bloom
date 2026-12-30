@@ -30,6 +30,13 @@ now stores TMDB identifiers, so it can answer both questions.
 5. **A cancelled request is stored as declined with a cancellation time.** The
    status constraint stays as it is, and an older binary reads the row as
    closed and outside the quota.
+6. **An open request blocks its own profile only.** Title answers name the
+   profiles that would be refused, computed by the rule the server applies, so
+   the form and the server cannot disagree.
+7. **An approver can close a request that will not arrive.** Closing is a
+   guarded update that also clears the dispatch lease. The dispatch and
+   availability workers use the same status guard, so exactly one of them ends
+   the request. It is stored as declined and leaves the download manager alone.
 
 ## Consequences
 

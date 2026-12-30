@@ -194,6 +194,7 @@ type serviceTestStates struct {
 	calls     int
 	byAccount map[string]core.RequestStatus
 	holdings  map[core.MetadataTitleKey]core.TitleHoldings
+	claims    []core.ProfileClaim
 }
 
 func (s *serviceTestStates) MetadataRequestStates(
@@ -436,4 +437,8 @@ func (s *serviceTestStates) TitleHoldings(
 	context.Context, []core.MetadataTitle,
 ) (map[core.MetadataTitleKey]core.TitleHoldings, error) {
 	return s.holdings, nil
+}
+
+func (s *serviceTestStates) TitleProfileClaims(context.Context, core.MetadataTitle) ([]core.ProfileClaim, error) {
+	return s.claims, nil
 }

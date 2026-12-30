@@ -286,6 +286,8 @@ export type TitleRating = NonNullable<TitleRatings["imdb"]>;
 export const metadataTitleDetailSchema = metadataDiscoverTitleSchema.extend({
   subscribed: z.boolean(),
   watch_links: watchLinksSchema,
+  // Profiles that would be refused for a movie; a series says so per season.
+  claimed_profile_ids: z.array(z.uuid()).optional(),
   details: metadataDetailsSchema,
 });
 
@@ -302,6 +304,9 @@ export const metadataSeasonSchema = z.object({
   requested: z.enum(["none", "requested", "processing"]),
   episodes_available: z.number().int().min(0),
   episodes_aired: z.number().int().min(0).max(9999),
+  // Profiles that would be refused: each has an open request for the season,
+  // or keeps a separate copy it already delivered.
+  claimed_profile_ids: z.array(z.uuid()),
 });
 
 export type MetadataSeason = z.output<typeof metadataSeasonSchema>;

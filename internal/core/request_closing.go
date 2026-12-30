@@ -27,6 +27,24 @@ func AuthorizeRequestCancel(actorID string, approver bool, request MediaRequest)
 	return nil
 }
 
+// RequestClosedByApprover is the reason recorded when an approver closes a request without one.
+const RequestClosedByApprover = "Closed by an approver"
+
+// AuthorizeRequestClose lets an approver give up on a request that was
+// approved but will not arrive. A pending request is declined instead.
+func AuthorizeRequestClose(actorID string, approver bool, request MediaRequest) error {
+	if err := AuthorizeRequestRead(actorID, approver, request); err != nil {
+		return err
+	}
+	if !approver {
+		return ErrForbidden
+	}
+	if request.Status != RequestApproved && request.Status != RequestProcessing {
+		return ErrInvalidTransition
+	}
+	return nil
+}
+
 // AuthorizeRequestDelete lets an approver remove the record of a finished request.
 func AuthorizeRequestDelete(actorID string, approver bool, request MediaRequest) error {
 	if err := AuthorizeRequestRead(actorID, approver, request); err != nil {
@@ -41,9 +59,11 @@ func AuthorizeRequestDelete(actorID string, approver bool, request MediaRequest)
 	return nil
 }
 
-// RequestCloser takes back pending requests and removes finished records.
+// RequestCloser takes back pending requests, gives up on approved ones, and
+// removes finished records.
 type RequestCloser interface {
 	CancelRequest(ctx context.Context, id, actorID string, at time.Time, events ...RequestEvent) (MediaRequest, error)
+	CloseRequest(ctx context.Context, id, actorID, reason string, at time.Time, events ...RequestEvent) (MediaRequest, error)
 	DeleteRequest(ctx context.Context, id string) error
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,9 @@ type availabilityStore interface {
 	core.RequestCloser
 	core.RequesterReader
 	core.RequestAllowanceReader
+	core.ProfileClaimReader
+	core.RequestDispatchWriter
+	core.RequestAvailabilityClaimer
 }
 
 type availabilityFixture struct {
@@ -59,6 +63,9 @@ func runTitleAvailabilityEngineTests(t *testing.T, pool *sql.DB, driver config.D
 	t.Run("library copies block needless requests", func(t *testing.T) { testNeededRequests(t, f) })
 	t.Run("fulfilled titles bridge to the next walk", func(t *testing.T) { testFulfilledBridge(t, f) })
 	t.Run("cancel and delete", func(t *testing.T) { testCancelAndDelete(t, f) })
+	t.Run("close beats a dispatch and the availability check", func(t *testing.T) { testCloseStuckRequest(t, f) })
+	t.Run("profile claims agree with admission", func(t *testing.T) { testProfileClaims(t, f) })
+	t.Run("a filmography is one lookup", func(t *testing.T) { testHoldingsBound(t, f) })
 	t.Run("request list filters and order", func(t *testing.T) { testRequestListFilters(t, f) })
 	t.Run("remaining quota", func(t *testing.T) { testRequestAllowance(t, f) })
 	t.Run("availability reads indexes", func(t *testing.T) { testAvailabilityUsesIndexes(t, pool, driver) })
@@ -338,6 +345,137 @@ func testCancelAndDelete(t *testing.T, f availabilityFixture) {
 	}
 	if _, err := f.reader.GetRequest(t.Context(), request.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("deleted request error = %v, want ErrNotFound", err)
+	}
+}
+
+// approvedRequest creates an approved request and claims its dispatch.
+func (f availabilityFixture) approvedRequest(t *testing.T, providerID string, at time.Time) (string, string) {
+	t.Helper()
+	request := approvedRequestFixture(t, f.writer, f.accountID, f.profileID, providerID, at)
+	token := mustID(t)
+	_, err := f.store.ClaimRequestDispatch(t.Context(), request.ID, core.RequestDispatchSnapshot{
+		DownloadManagerID: mustID(t), QualityProfile: "Any", RootFolder: "/media",
+	}, requestDispatchLease(token, at), at)
+	if err != nil {
+		t.Fatalf("ClaimRequestDispatch: %v", err)
+	}
+	return request.ID, token
+}
+
+func testCloseStuckRequest(t *testing.T, f availabilityFixture) {
+	t.Helper()
+	at := f.now.Add(5 * time.Hour)
+	leased, token := f.approvedRequest(t, "7501", at)
+	closed, err := f.store.CloseRequest(t.Context(), leased, f.otherID, "Never released", at)
+	if err != nil || closed.Status != core.RequestDeclined || closed.DecisionReason != "Never released" ||
+		closed.DecidedBy != f.otherID || closed.DispatchLeaseToken != "" {
+		t.Fatalf("CloseRequest = %+v, %v", closed, err)
+	}
+	// The worker that held the lease comes back too late, either way.
+	if _, err = f.store.RecordRequestDispatch(t.Context(), leased, token, "9", at); !errors.Is(err, core.ErrInvalidTransition) {
+		t.Fatalf("late dispatch error = %v, want ErrInvalidTransition", err)
+	}
+	if _, err = f.store.FailRequestDispatch(t.Context(), leased, token, "late", at); !errors.Is(err, core.ErrInvalidTransition) {
+		t.Fatalf("late failure error = %v, want ErrInvalidTransition", err)
+	}
+	if got := f.holding(t, core.MediaKindMovie, "7501"); got.HoldsMovie() || len(got.Open) != 0 {
+		t.Fatalf("closed title = %+v, want neither held nor open", got)
+	}
+
+	processing, token := f.approvedRequest(t, "7502", at)
+	if _, err = f.store.RecordRequestDispatch(t.Context(), processing, token, "10", at); err != nil {
+		t.Fatalf("RecordRequestDispatch: %v", err)
+	}
+	assertOneCloser(t, f, processing, at)
+	if err = f.store.DeleteRequest(t.Context(), leased); err != nil {
+		t.Fatalf("delete closed request: %v", err)
+	}
+	pending := requestFixture(t, f.accountID, f.profileID, "7503", at)
+	if err = f.writer.CreateRequest(t.Context(), pending, at, core.RequestAdmission{QuotaExempt: true}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err = f.store.CloseRequest(t.Context(), pending.ID, f.otherID, "x", at); !errors.Is(err, core.ErrInvalidTransition) {
+		t.Fatalf("close pending error = %v, want ErrInvalidTransition", err)
+	}
+}
+
+// assertOneCloser races an approver against the availability worker: exactly
+// one of them ends the request.
+func assertOneCloser(t *testing.T, f availabilityFixture, id string, at time.Time) {
+	t.Helper()
+	results := make(chan error, 2)
+	go func() {
+		_, err := f.store.CloseRequest(t.Context(), id, f.otherID, "Never released", at)
+		results <- err
+	}()
+	go func() {
+		_, err := f.writer.TransitionRequest(t.Context(), id, core.RequestProcessing, core.RequestAvailable, "", "", at)
+		results <- err
+	}()
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) || !errors.Is(errors.Join(first, second), core.ErrInvalidTransition) {
+		t.Fatalf("race results = %v and %v, want one winner", first, second)
+	}
+}
+
+// testProfileClaims proves the form's per-profile answer matches what the
+// server does with a request through each profile.
+func testProfileClaims(t *testing.T, f availabilityFixture) {
+	t.Helper()
+	at := f.now.Add(5 * time.Hour)
+	separate := requestFixture(t, f.accountID, f.copyID, "7601", at)
+	create := func(request core.MediaRequest) error {
+		return f.writer.CreateRequest(t.Context(), request, at, core.RequestAdmission{
+			QuotaExempt: true, SeparateCopy: request.ProfileID == f.copyID,
+		})
+	}
+	if err := create(separate); err != nil {
+		t.Fatalf("create separate copy: %v", err)
+	}
+	title := core.MetadataTitle{Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "7601", Title: "Title"}
+	claimed := func() []string {
+		claims, err := f.store.TitleProfileClaims(t.Context(), title)
+		if err != nil {
+			t.Fatalf("TitleProfileClaims: %v", err)
+		}
+		return f.holding(t, title.Kind, title.ProviderID).ClaimedProfiles(claims, 0)
+	}
+	if got := claimed(); !slices.Equal(got, []string{f.copyID}) {
+		t.Fatalf("claimed = %v, want only the separate-copy profile", got)
+	}
+	if err := create(requestFixture(t, f.accountID, f.copyID, "7601", at)); !errors.Is(err, core.ErrAlreadyExists) {
+		t.Fatalf("second separate copy error = %v, want ErrAlreadyExists", err)
+	}
+	ordinary := requestFixture(t, f.accountID, f.profileID, "7601", at)
+	if err := create(ordinary); err != nil {
+		t.Fatalf("ordinary profile beside an open separate copy: %v", err)
+	}
+	if got := claimed(); len(got) != 2 {
+		t.Fatalf("claimed = %v, want both profiles", got)
+	}
+	f.fulfil(t, separate.ID, at)
+	if got := claimed(); !slices.Contains(got, f.copyID) {
+		t.Fatalf("claimed after delivery = %v, want the separate-copy profile", got)
+	}
+}
+
+func testHoldingsBound(t *testing.T, f availabilityFixture) {
+	t.Helper()
+	titles := make([]core.MetadataTitle, 0, core.MaxTitleStates+1)
+	for index := range core.MaxTitleStates + 1 {
+		titles = append(titles, core.MetadataTitle{
+			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: strconv.Itoa(7503 + index), Title: "Title",
+		})
+	}
+	holdings, err := f.store.TitleHoldings(t.Context(), titles[:core.MaxTitleStates])
+	if err != nil || len(holdings[core.MetadataKey(titles[0])].Open) == 0 {
+		t.Fatalf("TitleHoldings(%d) = %d answers, %v", core.MaxTitleStates, len(holdings), err)
+	}
+	if _, err = f.store.MetadataRequestStates(t.Context(), f.accountID, titles[:core.MaxTitleStates]); err != nil {
+		t.Fatalf("MetadataRequestStates(%d): %v", core.MaxTitleStates, err)
+	}
+	if _, err = f.store.TitleHoldings(t.Context(), titles); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatalf("over-limit error = %v, want ErrInvalidArgument", err)
 	}
 }
 

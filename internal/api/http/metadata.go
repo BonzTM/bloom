@@ -24,9 +24,11 @@ type metadataTitleResponse struct {
 
 type metadataTitleDetailResponse struct {
 	metadataDiscoverItemResponse
-	Subscribed bool                    `json:"subscribed"`
-	WatchLinks []watchLinkResponse     `json:"watch_links"`
-	Details    metadataDetailsResponse `json:"details"`
+	Subscribed bool                `json:"subscribed"`
+	WatchLinks []watchLinkResponse `json:"watch_links"`
+	// ClaimedProfiles would be refused: they already have this movie, or an open request for it.
+	ClaimedProfiles []string                `json:"claimed_profile_ids"`
+	Details         metadataDetailsResponse `json:"details"`
 }
 
 type metadataSeasonResponse struct {
@@ -39,6 +41,7 @@ type metadataSeasonResponse struct {
 	Requested         core.TitleAvailability  `json:"requested"`
 	EpisodesAvailable int                     `json:"episodes_available"`
 	EpisodesAired     int                     `json:"episodes_aired"`
+	ClaimedProfiles   []string                `json:"claimed_profile_ids"`
 }
 
 type metadataSeriesResponse struct {
@@ -88,7 +91,7 @@ func (s *Server) handleMetadataMovie(w http.ResponseWriter, r *http.Request) {
 		metadataDiscoverItemResponse: metadataDiscoverItemDTO(core.MetadataDiscoverItem{
 			MetadataTitle: movie.MetadataTitle, RequestState: movie.RequestState, Availability: movie.Availability,
 		}),
-		Subscribed: subscribed, WatchLinks: links,
+		Subscribed: subscribed, WatchLinks: links, ClaimedProfiles: nonNilStrings(movie.ClaimedProfiles),
 		Details: metadataDetailsDTO(movie.Details, core.MediaKindMovie),
 	})
 }
@@ -150,6 +153,7 @@ func metadataSeasonDTOs(seasons []core.MetadataSeason, holdings []core.SeasonHol
 			Number: season.Number, Name: season.Name, EpisodeCount: season.EpisodeCount, AirDate: season.AirDate,
 			Availability: holding.State, Requested: holding.Request,
 			EpisodesAvailable: holding.EpisodesPresent, EpisodesAired: holding.EpisodesAired,
+			ClaimedProfiles: nonNilStrings(holding.ClaimedProfiles),
 		}
 	})
 }

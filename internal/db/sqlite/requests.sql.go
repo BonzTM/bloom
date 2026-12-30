@@ -80,6 +80,38 @@ func (q *Queries) ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDisp
 	return result.RowsAffected()
 }
 
+const closeOpenRequest = `-- name: CloseOpenRequest :execrows
+UPDATE requests SET
+    status = 'declined', decision_reason = ?1,
+    decided_by_account_id = ?2, decided_at = ?3,
+    dispatch_lease_token = '', dispatch_lease_expires_at = NULL, updated_at = ?4
+WHERE id = ?5 AND status IN ('approved', 'processing')
+`
+
+type CloseOpenRequestParams struct {
+	DecisionReason string
+	ActorAccountID sql.NullString
+	DecidedAt      sql.NullString
+	UpdatedAt      string
+	ID             string
+}
+
+// An approver gives up on a request that will not arrive. Clearing the lease makes a dispatch still
+// under way fail to record itself, and the status guard makes the availability check lose or win whole.
+func (q *Queries) CloseOpenRequest(ctx context.Context, arg CloseOpenRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, closeOpenRequest,
+		arg.DecisionReason,
+		arg.ActorAccountID,
+		arg.DecidedAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countActiveRequestMovie = `-- name: CountActiveRequestMovie :one
 SELECT COUNT(*)
 FROM requests
@@ -936,6 +968,57 @@ func (q *Queries) ListRoleRequestQuotasForAccount(ctx context.Context, accountID
 			&i.SeasonLimit,
 			&i.SeasonPeriodSeconds,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTitleProfileClaims = `-- name: ListTitleProfileClaims :many
+SELECT DISTINCT requests.profile_id, COALESCE(request_seasons.season_number, 0) AS season_number,
+       CASE WHEN requests.status = 'available' THEN 1 ELSE 0 END AS delivered
+FROM requests
+JOIN request_profiles ON request_profiles.id = requests.profile_id
+LEFT JOIN request_seasons ON request_seasons.request_id = requests.id
+WHERE requests.provider = ?1 AND requests.kind = ?2
+  AND requests.provider_id = ?3
+  AND (requests.status IN ('pending', 'approved', 'processing')
+       OR (requests.status = 'available' AND request_profiles.separate_copy = TRUE))
+ORDER BY requests.profile_id, season_number, delivered
+LIMIT 5000
+`
+
+type ListTitleProfileClaimsParams struct {
+	Provider   string
+	Kind       string
+	ProviderID string
+}
+
+type ListTitleProfileClaimsRow struct {
+	ProfileID    string
+	SeasonNumber int64
+	Delivered    int64
+}
+
+// Which profiles already have a claim on one title: an open request, or for a profile that keeps its
+// own copy, one it delivered. A movie answers season 0.
+func (q *Queries) ListTitleProfileClaims(ctx context.Context, arg ListTitleProfileClaimsParams) ([]ListTitleProfileClaimsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTitleProfileClaims, arg.Provider, arg.Kind, arg.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTitleProfileClaimsRow{}
+	for rows.Next() {
+		var i ListTitleProfileClaimsRow
+		if err := rows.Scan(&i.ProfileID, &i.SeasonNumber, &i.Delivered); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

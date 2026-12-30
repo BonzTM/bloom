@@ -661,6 +661,8 @@ does not know the quality of a file, so the profile decides what counts:
   only by its own earlier request, and only while the library still holds the
   title. Its requests become available when the download manager reports the
   files as well.
+- An open request blocks only its own profile. `claimed_profile_ids` on a movie
+  and on each season of a series names the profiles that would be refused.
 
 Migration 00034 sets the flag on existing profiles whose name or quality
 profile mentions 4K, UHD, 2160, or Ultra HD when another profile accepts the
@@ -775,10 +777,14 @@ account no longer exists; Bloom does not copy usernames into request records.
 
 `POST /api/v1/requests/{id}/cancel` takes back a pending request. Requesters
 cancel their own; approvers cancel any, and the requester is told as if it was
-declined. `DELETE /api/v1/requests/{id}` lets an approver remove the record of
-an available, declined, cancelled, or failed request. Neither route changes
-the download manager or the library: a pending request was never sent, and
-deleting a record leaves its files and manager entries in place. A deleted
+declined. `POST /api/v1/requests/{id}/close` lets an approver give up on an
+approved or processing request that will not arrive. It becomes `declined` with
+the given reason, the requester is told, and the title can be requested again.
+A dispatch or availability check running at the same moment cannot undo it. `DELETE /api/v1/requests/{id}` lets an approver remove the record of
+an available, declined, cancelled, or failed request. None of these
+routes changes the download manager or the library. A pending request was never
+sent. Closing or deleting leaves files and manager entries in place, so remove
+an unwanted entry in the manager itself. A deleted
 record no longer counts against the quota.
 
 ### Notifications

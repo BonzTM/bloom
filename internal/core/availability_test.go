@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,7 +66,7 @@ func TestSeasonHoldings(t *testing.T) {
 		{Number: 3, State: core.SeasonMissing, Request: core.TitleNone, EpisodesAired: 5},
 	}
 	for index := range want {
-		if got[index] != want[index] {
+		if !reflect.DeepEqual(got[index], want[index]) {
 			t.Fatalf("season %d = %+v, want %+v", index+1, got[index], want[index])
 		}
 	}
@@ -160,12 +162,16 @@ func TestEpisodeFile(t *testing.T) {
 func TestAuthorizeRequestClosing(t *testing.T) {
 	const owner, other = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 	pending := core.MediaRequest{RequesterID: owner, Status: core.RequestPending}
+	processing := core.MediaRequest{RequesterID: owner, Status: core.RequestProcessing}
 	failed := core.MediaRequest{RequesterID: owner, Status: core.RequestFailed}
 	for name, test := range map[string]struct{ got, want error }{
 		"owner cancels":            {core.AuthorizeRequestCancel(owner, false, pending), nil},
 		"approver cancels":         {core.AuthorizeRequestCancel(other, true, pending), nil},
 		"stranger cancels":         {core.AuthorizeRequestCancel(other, false, pending), core.ErrNotFound},
 		"owner cancels a finished": {core.AuthorizeRequestCancel(owner, false, failed), core.ErrInvalidTransition},
+		"approver closes":          {core.AuthorizeRequestClose(other, true, processing), nil},
+		"owner closes":             {core.AuthorizeRequestClose(owner, false, processing), core.ErrForbidden},
+		"approver closes pending":  {core.AuthorizeRequestClose(other, true, pending), core.ErrInvalidTransition},
 		"approver deletes":         {core.AuthorizeRequestDelete(other, true, failed), nil},
 		"owner deletes":            {core.AuthorizeRequestDelete(owner, false, failed), core.ErrForbidden},
 		"approver deletes pending": {core.AuthorizeRequestDelete(other, true, pending), core.ErrInvalidTransition},
@@ -186,5 +192,25 @@ func TestQuotaAllowance(t *testing.T) {
 	}
 	if got := core.MostGenerousAllowance([]*core.QuotaAllowance{tight, core.NewQuotaAllowance(0, 0, 9)}); got != nil {
 		t.Fatalf("an unlimited role was ignored: %+v", got)
+	}
+}
+
+func TestClaimedProfiles(t *testing.T) {
+	claims := []core.ProfileClaim{
+		{ProfileID: "open", Season: 1},
+		{ProfileID: "copy", Season: 1, Delivered: true},
+		{ProfileID: "copy", Season: 1},
+		{ProfileID: "gone", Season: 2, Delivered: true},
+		{ProfileID: "movie", Delivered: true},
+	}
+	held := core.TitleHoldings{Copies: 1, Episodes: map[int]int{1: 3}}
+	for season, want := range map[int][]string{0: {"movie"}, 1: {"open", "copy"}, 2: {}, 3: {}} {
+		if got := held.ClaimedProfiles(claims, season); !slices.Equal(got, want) {
+			t.Errorf("ClaimedProfiles(%d) = %v, want %v", season, got, want)
+		}
+	}
+	// A delivered copy that left the library claims nothing; an open request still does.
+	if got := (core.TitleHoldings{}).ClaimedProfiles(claims[:2], 1); !slices.Equal(got, []string{"open"}) {
+		t.Errorf("ClaimedProfiles after removal = %v", got)
 	}
 }

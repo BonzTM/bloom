@@ -37,6 +37,11 @@ func (s *Service) MovieDetail(ctx context.Context, accountID, providerID string)
 	if err != nil {
 		return core.MetadataMovieDetail{}, err
 	}
+	claims, err := s.titleClaims(ctx, movie.MetadataTitle)
+	if err != nil {
+		return core.MetadataMovieDetail{}, err
+	}
+	movie.ClaimedProfiles = holdings.ClaimedProfiles(claims, 0)
 	movie.RequestState, movie.Availability = state, holdings.MovieAvailability()
 	movie.Details, err = s.withRelatedStates(ctx, accountID, movie.Details)
 	return movie, err
@@ -73,7 +78,14 @@ func (s *Service) SeriesDetail(
 	}
 	s.rememberAired(providerID, series.Seasons)
 	series.RequestState, series.Availability = state, holdings.SeriesAvailability(series.Seasons)
+	claims, err := s.titleClaims(ctx, series.MetadataTitle)
+	if err != nil {
+		return core.MetadataSeriesDetail{}, err
+	}
 	series.Holdings = holdings.SeasonHoldings(series.Seasons)
+	for index := range series.Holdings {
+		series.Holdings[index].ClaimedProfiles = holdings.ClaimedProfiles(claims, series.Holdings[index].Number)
+	}
 	series.Details, err = s.withRelatedStates(ctx, accountID, series.Details)
 	return series, err
 }

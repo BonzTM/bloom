@@ -2,12 +2,14 @@ import { expect, it } from "@jest/globals";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import type { MetadataSeries } from "../features/requests/api/metadata-schemas.js";
 import {
   envelope,
   jsonApi,
   HELD_MOVIE_ID,
   MISSING_TITLE_ID,
   mockRequestProfiles,
+  mockSession,
   QUOTA_MOVIE_ID,
   setMockOmdbKeyConfigured,
   setMockPermissions,
@@ -462,4 +464,101 @@ it("shows what is left of the request limit", async () => {
   expect(
     await within(form).findByText("5 of 5 movie requests left in 7 days."),
   ).toBeVisible();
+});
+
+// Every profile the page offers, with and without a separate copy.
+function offerSeparateCopy(kind: "movie" | "series"): string {
+  const base = mockRequestProfiles.find((item) => item.kinds.includes(kind));
+  const id = "9c1d2e3f-0000-4000-8000-0000000000aa";
+  server.use(
+    http.get(
+      "*/api/v1/request-profiles",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [base, { ...base, id, name: "4K", separate_copy: true }],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  return id;
+}
+
+it("offers each profile what the server would accept from it", async () => {
+  const user = userEvent.setup();
+  const separate = offerSeparateCopy("series");
+  // Season 3 is already asked for as a separate copy, and season 2 through
+  // the ordinary profile.
+  signInMockSession();
+  const { queryClient } = renderApp("/requests/series/1396");
+  const form = await screen.findByRole("form", {
+    name: "Request The Arrival",
+  });
+  const key = ["requests", "title", mockSession.account.id, "series", "1396"];
+  act(() => {
+    queryClient.setQueryData<MetadataSeries>(key, (series) =>
+      series === undefined
+        ? undefined
+        : {
+            ...series,
+            seasons: series.seasons.map((season) =>
+              season.number === 3
+                ? {
+                    ...season,
+                    requested: "requested",
+                    claimed_profile_ids: [separate],
+                  }
+                : season,
+            ),
+          },
+    );
+  });
+  const season = (number: number) =>
+    within(form).getByLabelText(new RegExp(`Season ${String(number)}`));
+  await user.selectOptions(within(form).getByLabelText("Profile"), "Series");
+  expect(season(1)).toBeDisabled();
+  expect(season(2)).toBeDisabled();
+  expect(season(3)).toBeEnabled();
+  await user.selectOptions(within(form).getByLabelText("Profile"), "4K");
+  expect(season(1)).toBeEnabled();
+  expect(season(2)).toBeEnabled();
+  expect(season(3)).toBeDisabled();
+});
+
+it("offers a requested movie only through a profile that has not asked", async () => {
+  offerSeparateCopy("movie");
+  signInMockSession();
+  renderApp("/requests/movies/949");
+  const form = await screen.findByRole("form", { name: "Request Heat" });
+  expect(
+    within(form)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["4K"]);
+  expect(
+    screen.getByText(/You can still ask through another profile/),
+  ).toBeVisible();
+});
+
+// The header's primary actions, by name.
+async function primaryActions(path: string, heading: string) {
+  signInMockSession();
+  renderApp(path);
+  await screen.findByRole("heading", { name: heading, level: 1 });
+  await screen.findByRole("heading", {
+    name: /^(Request this|In the library|Already requested)/,
+    level: 2,
+  });
+  return [...document.querySelectorAll(".title-actions .btn-primary")].map(
+    (action) => action.textContent,
+  );
+}
+
+it.each([
+  ["/requests/movies/27205", "Inception (2010)", ["Watch on Living room"]],
+  ["/requests/series/1396", "The Arrival (2021)", ["Watch on Living room"]],
+  ["/requests/movies/438631", "Dune (2021)", ["Request Dune"]],
+  ["/requests/movies/949", "Heat (1995)", []],
+])("gives %s one main action at most", async (path, heading, actions) => {
+  expect(await primaryActions(path, heading)).toEqual(actions);
 });

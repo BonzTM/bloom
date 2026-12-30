@@ -6,6 +6,7 @@ import {
   envelope,
   jsonApi,
   mockRequests,
+  mockSession,
   setMockPermissions,
   signInMockSession,
 } from "../mocks/handlers.js";
@@ -374,21 +375,78 @@ it("deletes a finished record after saying what stays", async () => {
   expect(await screen.findByText("No requests match.")).toBeVisible();
 });
 
-it("cancels a pending request as an approver", async () => {
+it("offers to cancel only the approver's own pending request", async () => {
   const user = userEvent.setup();
+  const [, heat] = mockRequests;
+  server.use(
+    http.get(
+      "*/api/v1/requests",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            heat,
+            {
+              ...heat,
+              id: "5e4d3c2b-0000-4000-8000-0000000000aa",
+              title: "Ronin",
+              requester_account_id: mockSession.account.id,
+            },
+          ],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
   const { table } = await openRequests();
+  // Declining is how an approver ends someone else's request.
+  expect(
+    within(table).queryByRole("button", { name: "Cancel request Heat (1995)" }),
+  ).not.toBeInTheDocument();
   await user.click(
+    within(table).getByRole("button", { name: "Cancel request Ronin (1995)" }),
+  );
+  expect(
     within(table).getByRole("button", {
-      name: "Cancel request Heat (1995)",
+      name: "Confirm cancellation Ronin (1995)",
+    }),
+  ).toHaveFocus();
+});
+
+it("closes a request that will never arrive, with a reason", async () => {
+  const user = userEvent.setup();
+  await openRequests();
+  await user.selectOptions(screen.getByLabelText("Status"), "Processing");
+  const row = await screen.findByRole("row", { name: /^The Matrix/ });
+  await user.click(
+    within(row).getByRole("button", { name: "Close The Matrix (1999)" }),
+  );
+  const reason = within(row).getByLabelText("Reason (optional)");
+  expect(reason).toHaveFocus();
+  expect(reason).toHaveAccessibleDescription(
+    /The download manager keeps what it has/,
+  );
+  await user.click(
+    within(row).getByRole("button", {
+      name: "Cancel closing The Matrix (1999)",
     }),
   );
+  const close = within(row).getByRole("button", {
+    name: "Close The Matrix (1999)",
+  });
+  expect(close).toHaveFocus();
+  await user.click(close);
+  await user.type(
+    within(row).getByLabelText("Reason (optional)"),
+    "Never released",
+  );
   await user.click(
-    within(table).getByRole("button", {
-      name: "Confirm cancellation Heat (1995)",
+    within(row).getByRole("button", {
+      name: "Confirm closing The Matrix (1999)",
     }),
   );
-  await user.selectOptions(screen.getByLabelText("Status"), "Cancelled");
-  expect(await screen.findByRole("row", { name: /^Heat/ })).toHaveTextContent(
-    "Cancelled",
-  );
+  await screen.findByText("No requests match.");
+  await user.selectOptions(screen.getByLabelText("Status"), "Declined");
+  expect(
+    await screen.findByRole("row", { name: /^The Matrix/ }),
+  ).toHaveTextContent("Never released");
 });

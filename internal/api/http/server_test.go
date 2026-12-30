@@ -361,6 +361,7 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodPost, path: "/api/v1/requests/{id}/approve", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/requests/{id}/decline", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/requests/{id}/cancel", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsReadOwn, core.PermissionRequestsApprove}, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/requests/{id}/close", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/requests/{id}", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/requests/requesters", access: routePermission, permission: core.PermissionRequestsApprove, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/requests/quota", access: routePermission, permission: core.PermissionRequestsCreate, authRequired: true},
