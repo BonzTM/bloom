@@ -3788,3 +3788,24 @@ form.library-search[role="search"]:not(.global-search) {
   background: none;
   color: var(--text);
 }
+
+.stream-totals {
+  color: var(--text-muted);
+  margin: 0 0 var(--space-3);
+}
+
+.session-card-user a {
+  color: inherit;
+}
+
+.session-card-more > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.875rem;
+  width: max-content;
+}
+
+.session-card-more .facts {
+  font-size: 0.8125rem;
+  margin: var(--space-2) 0 0;
+}

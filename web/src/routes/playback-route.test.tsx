@@ -55,7 +55,17 @@ it("shows who is watching what, where, and how far along", async () => {
       name: "Progress through Fringe S01E01 · Pilot",
     }),
   ).toHaveAttribute("aria-valuetext", "12:34 of 45:00");
-  expect(alice).toHaveTextContent("Direct play · watched 12 min 34 s");
+  expect(alice).toHaveTextContent("Direct play · 1080p");
+  expect(alice).toHaveTextContent(/27% · ends at /);
+  await userEvent.click(
+    within(alice).getByText("Stream", { selector: "summary" }),
+  );
+  expect(
+    within(alice).getByText("1080p · h264/aac · 8.2 Mbit/s"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("2 streams · 1 transcoding · 12.2 Mbit/s"),
+  ).toBeVisible();
   const bob = within(cards).getByRole("article", { name: "bob" });
   expect(bob).toHaveTextContent("Heat");
   expect(bob).toHaveTextContent("1:30:00 of 2:50:00 Paused");

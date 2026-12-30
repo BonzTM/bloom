@@ -55,7 +55,7 @@ import {
   type Watch,
 } from "./playback-schemas.js";
 
-const NOW_PATH = "api/v1/playback/now";
+const NOW_PATH = "api/v1/playback/now?page_size=100";
 const ACTIVITY_PATH = "api/v1/activity";
 const MEDIA_SERVERS_PATH = "api/v1/media-servers";
 const HISTORY_PATH = "api/v1/playback/history";

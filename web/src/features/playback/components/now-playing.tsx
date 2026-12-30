@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
 import type { useNowPlaying } from "../hooks/playback-queries.js";
+import type { Watch } from "../api/playback-schemas.js";
 import { SessionCards } from "./session-cards.js";
+import { streamTotalsLabel } from "./session-format.js";
 
 type NowPlayingQuery = ReturnType<typeof useNowPlaying>;
 
@@ -39,10 +41,29 @@ export function NowPlaying({
       {items.length === 0 ? (
         <p>Nothing is playing right now.</p>
       ) : (
-        <SessionCards watches={items} label="Playing now" />
+        <>
+          <StreamTotals
+            watches={items}
+            more={(query.data.next_cursor ?? "") !== ""}
+          />
+          <SessionCards
+            watches={items}
+            label="Playing now"
+            asOf={query.dataUpdatedAt}
+          />
+        </>
       )}
     </>
   );
+}
+
+// How much is going on at a glance: every stream, how many are transcoded,
+// and what they add up to on the network.
+function StreamTotals({
+  watches,
+  more,
+}: Readonly<{ watches: readonly Watch[]; more: boolean }>): ReactNode {
+  return <p className="stream-totals">{streamTotalsLabel(watches, more)}</p>;
 }
 
 function RetryButton({

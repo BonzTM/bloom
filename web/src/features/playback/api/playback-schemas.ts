@@ -114,6 +114,8 @@ export type HistoryWatch = z.output<typeof historyWatchSchema>;
 
 export const nowPlayingSchema = z.object({
   items: z.array(watchSchema).max(MAX_NOW_ITEMS),
+  // Not empty when more streams are open than one page carries.
+  next_cursor: z.string().max(MAX_CURSOR_LENGTH).optional(),
 });
 
 export type NowPlaying = z.output<typeof nowPlayingSchema>;

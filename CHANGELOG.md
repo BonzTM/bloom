@@ -185,6 +185,10 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- Playing-now cards show the resolution, how far along the stream is, and when
+  it is expected to end. A fold on each card holds the codecs, bitrate, audio
+  channels, and the reasons for a transcode. A line above the cards adds up
+  streams, transcodes, and bandwidth.
 - Statistics has a page with everyone who watched something in the window:
   plays, watch time, last watch, last client, and last title, sortable by each
   column. `GET /api/v1/stats/users` returns up to 500 people instead of 50 and

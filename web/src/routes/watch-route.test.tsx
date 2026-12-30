@@ -10,9 +10,8 @@ it("opens a watch from its card and shows it with artwork and facts", async () =
   renderApp("/admin/playback");
   const cards = await screen.findByRole("list", { name: "Playing now" });
   const alice = within(cards).getByRole("article", { name: "alice" });
-  // The card keeps to who, what, how far, and where; the stream lives on
-  // the watch's own page.
-  expect(alice).not.toHaveTextContent("h264");
+  // The card keeps to who, what, how far, and where; the stream is folded.
+  expect(within(alice).getByText(/h264/)).not.toBeVisible();
   expect(alice).toHaveTextContent("Direct play");
 
   await user.click(
