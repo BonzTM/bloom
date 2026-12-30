@@ -22,8 +22,11 @@ func (q CatalogTitleQuery) Valid() bool {
 }
 
 // ItemType returns the catalog item type that holds the query's kind.
-func (q CatalogTitleQuery) ItemType() string {
-	if q.Kind == MediaKindSeries {
+func (q CatalogTitleQuery) ItemType() string { return CatalogItemType(q.Kind) }
+
+// CatalogItemType returns the catalog item type that holds a media kind.
+func CatalogItemType(kind MediaKind) string {
+	if kind == MediaKindSeries {
 		return "Series"
 	}
 	return "Movie"
@@ -33,4 +36,9 @@ func (q CatalogTitleQuery) ItemType() string {
 // A title the catalog does not hold has no items and no error.
 type CatalogTitleItems interface {
 	ListCatalogTitleItemIDs(ctx context.Context, query CatalogTitleQuery) ([]string, error)
+	// ListTitleCopies lists the items that hold a title on any server.
+	ListTitleCopies(ctx context.Context, kind MediaKind, tmdbID int64, limit int) ([]TitleCopy, error)
 }
+
+// MaxTitleCopies bounds the copies of one title across every media server.
+const MaxTitleCopies = 100

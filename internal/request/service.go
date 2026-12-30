@@ -49,6 +49,9 @@ type Service struct {
 	quotaReader   core.RequestQuotaReader
 	quotaWriter   core.RequestQuotaWriter
 	quotaDeleter  core.AccountRequestQuotaDeleter
+	closer        core.RequestCloser
+	requesters    core.RequesterReader
+	allowances    core.RequestAllowanceReader
 	metadata      core.MetadataProvider
 	clock         core.Clock
 	metrics       Metrics
@@ -68,6 +71,9 @@ type Dependencies struct {
 	QuotaReader   core.RequestQuotaReader
 	QuotaWriter   core.RequestQuotaWriter
 	QuotaDeleter  core.AccountRequestQuotaDeleter
+	Closer        core.RequestCloser
+	Requesters    core.RequesterReader
+	Allowances    core.RequestAllowanceReader
 	Metadata      core.MetadataProvider
 	Clock         core.Clock
 	Metrics       Metrics
@@ -80,7 +86,8 @@ type Dependencies struct {
 // NewService constructs a request service from required boundaries.
 func NewService(deps Dependencies) (*Service, error) {
 	if deps.Profiles == nil || deps.ProfileWriter == nil || deps.Requests == nil || deps.Usernames == nil || deps.RequestWriter == nil ||
-		deps.QuotaReader == nil || deps.QuotaWriter == nil || deps.QuotaDeleter == nil || deps.Metadata == nil || deps.Clock == nil {
+		deps.QuotaReader == nil || deps.QuotaWriter == nil || deps.QuotaDeleter == nil || deps.Closer == nil || deps.Requesters == nil ||
+		deps.Allowances == nil || deps.Metadata == nil || deps.Clock == nil {
 		return nil, errors.New("request service: all dependencies are required")
 	}
 	if deps.Metrics == nil {
@@ -93,6 +100,7 @@ func NewService(deps Dependencies) (*Service, error) {
 		profiles: deps.Profiles, profileWriter: deps.ProfileWriter, reader: deps.Requests, usernames: deps.Usernames,
 		writer:      deps.RequestWriter,
 		quotaReader: deps.QuotaReader, quotaWriter: deps.QuotaWriter, quotaDeleter: deps.QuotaDeleter,
+		closer: deps.Closer, requesters: deps.Requesters, allowances: deps.Allowances,
 		metadata: deps.Metadata, clock: deps.Clock, metrics: deps.Metrics, events: deps.Events,
 		managers: deps.Managers, progress: deps.Progress, fulfilment: deps.Fulfilment,
 	}, nil
@@ -118,7 +126,7 @@ func (s *Service) Create(ctx context.Context, requester core.Account, input Crea
 	if !slices.Contains(profile.Kinds, input.Kind) {
 		return core.MediaRequest{}, core.ErrInvalidArgument
 	}
-	title, seasons, err := s.resolveMetadata(ctx, input)
+	title, seasons, aired, err := s.resolveMetadata(ctx, input)
 	if err != nil {
 		return core.MediaRequest{}, err
 	}
@@ -130,7 +138,10 @@ func (s *Service) Create(ctx context.Context, requester core.Account, input Crea
 	if autoApprove {
 		events = append(events, requestEvent(request, core.RequestEventApproved, requester.ID))
 	}
-	if err := s.writer.CreateRequest(ctx, request, request.CreatedAt, autoApprove, events...); err != nil {
+	admission := core.RequestAdmission{
+		QuotaExempt: autoApprove, SeparateCopy: profile.SeparateCopy, AiredEpisodes: aired,
+	}
+	if err := s.writer.CreateRequest(ctx, request, request.CreatedAt, admission, events...); err != nil {
 		s.metrics.IncMediaRequest(string(request.Kind), requestOutcome(err))
 		return core.MediaRequest{}, fmt.Errorf("create request: %w", err)
 	}
@@ -144,20 +155,22 @@ func (s *Service) Create(ctx context.Context, requester core.Account, input Crea
 	return request, nil
 }
 
-func (s *Service) resolveMetadata(ctx context.Context, input CreateInput) (core.MetadataTitle, []core.RequestSeason, error) {
+func (s *Service) resolveMetadata(
+	ctx context.Context, input CreateInput,
+) (core.MetadataTitle, []core.RequestSeason, map[int]int, error) {
 	if input.Kind == core.MediaKindMovie {
 		if len(input.Seasons) != 0 {
-			return core.MetadataTitle{}, nil, core.ErrInvalidArgument
+			return core.MetadataTitle{}, nil, nil, core.ErrInvalidArgument
 		}
 		title, err := s.metadata.Movie(ctx, input.ProviderID)
-		return title, nil, err
+		return title, nil, nil, err
 	}
 	if err := core.ValidateSeasonNumbers(input.Seasons); err != nil {
-		return core.MetadataTitle{}, nil, err
+		return core.MetadataTitle{}, nil, nil, err
 	}
 	series, err := s.metadata.Series(ctx, input.ProviderID, false)
 	if err != nil {
-		return core.MetadataTitle{}, nil, err
+		return core.MetadataTitle{}, nil, nil, err
 	}
 	available := make(map[int]struct{}, len(series.Seasons))
 	for _, season := range series.Seasons {
@@ -166,11 +179,11 @@ func (s *Service) resolveMetadata(ctx context.Context, input CreateInput) (core.
 	seasons := make([]core.RequestSeason, 0, len(input.Seasons))
 	for _, number := range input.Seasons {
 		if _, ok := available[number]; !ok {
-			return core.MetadataTitle{}, nil, core.ErrInvalidArgument
+			return core.MetadataTitle{}, nil, nil, core.ErrInvalidArgument
 		}
 		seasons = append(seasons, core.RequestSeason{Number: number, Status: core.SeasonPending})
 	}
-	return series.MetadataTitle, seasons, nil
+	return series.MetadataTitle, seasons, core.AiredEpisodes(series.Seasons), nil
 }
 
 func (s *Service) newRequest(requester core.Account, profileID string, title core.MetadataTitle, seasons []core.RequestSeason, autoApprove bool) (core.MediaRequest, error) {
@@ -431,6 +444,9 @@ func requestOutcome(err error) string {
 	}
 	if errors.Is(err, core.ErrAlreadyExists) {
 		return "conflict"
+	}
+	if errors.Is(err, core.ErrAlreadyAvailable) {
+		return "already_available"
 	}
 	return "failed"
 }

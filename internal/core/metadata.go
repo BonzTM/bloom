@@ -35,6 +35,9 @@ const (
 	MaxMetadataPage = 500
 	// MetadataPageSize is TMDB's fixed discovery page size.
 	MetadataPageSize = 20
+	// MaxTitleStates bounds the titles one state lookup answers. It fits the
+	// longest list Bloom shows, a filmography, so every list is one round trip.
+	MaxTitleStates = 200
 	// MaxMetadataFilterID bounds a TMDB genre, company, or network identifier.
 	MaxMetadataFilterID = 1_000_000_000
 	// MinMetadataCredentialBytes is the shortest accepted TMDB Read Access Token.
@@ -182,10 +185,12 @@ func (s MetadataRequestState) Valid() bool {
 		s == MetadataRequestFailed
 }
 
-// MetadataDiscoverItem combines provider metadata with the caller's request state.
+// MetadataDiscoverItem combines provider metadata with the caller's own
+// request state and the title's availability to everyone.
 type MetadataDiscoverItem struct {
 	MetadataTitle
 	RequestState MetadataRequestState
+	Availability TitleAvailability
 }
 
 // MetadataDiscoverPage is one caller-specific discovery page.
@@ -200,7 +205,10 @@ type MetadataSeason struct {
 	Number       int
 	Name         string
 	EpisodeCount int
-	AirDate      *time.Time
+	// AiredEpisodes counts the episodes broadcast so far. A season the
+	// provider gives no broadcast facts for counts every listed episode.
+	AiredEpisodes int
+	AirDate       *time.Time
 }
 
 // MetadataSeries combines normalized title and season details.
@@ -364,7 +372,8 @@ func ValidateMetadataSeasons(seasons []MetadataSeason, includeSpecials bool) err
 	seen := make(map[int]struct{}, len(seasons))
 	for _, season := range seasons {
 		if season.Number < 0 || season.Number > 999 || (!includeSpecials && season.Number == 0) ||
-			season.EpisodeCount < 0 || season.EpisodeCount > 9999 || !boundedText(season.Name, MaxMetadataTitleBytes) {
+			season.EpisodeCount < 0 || season.EpisodeCount > 9999 ||
+			season.AiredEpisodes < 0 || season.AiredEpisodes > season.EpisodeCount || !boundedText(season.Name, MaxMetadataTitleBytes) {
 			return ErrInvalidArgument
 		}
 		if _, exists := seen[season.Number]; exists {

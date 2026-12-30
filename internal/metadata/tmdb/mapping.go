@@ -29,7 +29,8 @@ type rawTitle struct {
 
 type rawSeries struct {
 	rawTitle
-	Seasons *[]json.RawMessage `json:"seasons"`
+	Seasons     *[]json.RawMessage `json:"seasons"`
+	LastEpisode json.RawMessage    `json:"last_episode_to_air"`
 }
 
 type rawSeason struct {
@@ -92,7 +93,37 @@ func decodeSeriesResponse(body []byte, status int, includeSpecials bool) (core.M
 		encoded = *raw.Seasons
 	}
 	seasons, skipped := mapSeasons(encoded, includeSpecials)
+	setAiredEpisodes(seasons, lastAiredEpisode(raw.LastEpisode))
 	return core.MetadataSeries{MetadataTitle: title, Seasons: seasons}, skipped, nil
+}
+
+// lastAiredEpisode decodes the newest broadcast episode, or nil when the
+// provider names none. A special does not say how far a regular season got.
+func lastAiredEpisode(encoded json.RawMessage) *core.MetadataEpisode {
+	var raw *rawEpisode
+	if len(encoded) == 0 || json.Unmarshal(encoded, &raw) != nil {
+		return nil
+	}
+	episode := nextEpisode(raw)
+	if episode == nil || episode.Season < 1 || episode.Episode < 1 {
+		return nil
+	}
+	return episode
+}
+
+// setAiredEpisodes counts what has been broadcast: all of an earlier season,
+// the newest season up to its last aired episode, and nothing later. The count
+// never exceeds the season, which also covers series numbered across seasons.
+func setAiredEpisodes(seasons []core.MetadataSeason, last *core.MetadataEpisode) {
+	for index := range seasons {
+		season := &seasons[index]
+		switch {
+		case last == nil || season.Number < last.Season:
+			season.AiredEpisodes = season.EpisodeCount
+		case season.Number == last.Season:
+			season.AiredEpisodes = min(last.Episode, season.EpisodeCount)
+		}
+	}
 }
 
 func mapSeasons(encoded []json.RawMessage, includeSpecials bool) ([]core.MetadataSeason, int) {

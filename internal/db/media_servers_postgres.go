@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db/postgres"
@@ -29,8 +30,8 @@ func (s *postgresMediaServers) CreateMediaServer(ctx context.Context, record cor
 		ID: record.ID, Kind: string(record.Kind), Name: record.Name,
 		NameKey: core.MediaServerNameKey(record.Name), BaseUrl: record.BaseURL,
 		AllowInsecure:        record.AllowInsecure,
-		CredentialCiphertext: record.CredentialCiphertext,
-		CreatedAt:            core.NormalizeTime(record.CreatedAt), UpdatedAt: core.NormalizeTime(record.UpdatedAt),
+		CredentialCiphertext: record.CredentialCiphertext, PublicUrl: record.PublicURL,
+		CreatedAt: core.NormalizeTime(record.CreatedAt), UpdatedAt: core.NormalizeTime(record.UpdatedAt),
 	})
 	if isPostgresUnique(err) {
 		return fmt.Errorf("insert media server: %w", core.ErrAlreadyExists)
@@ -50,7 +51,7 @@ func (s *postgresMediaServers) GetMediaServer(ctx context.Context, id string) (c
 		return core.MediaServerRecord{}, fmt.Errorf("select media server: %w", err)
 	}
 	return core.MediaServerRecord{
-		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure,
+		ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl, BaseURL: row.BaseUrl, AllowInsecure: row.AllowInsecure,
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt), CredentialCiphertext: row.CredentialCiphertext,
 	}, nil
 }
@@ -69,12 +70,28 @@ func (s *postgresMediaServers) ListMediaServers(ctx context.Context, afterNameKe
 	servers := make([]core.MediaServer, 0, len(rows))
 	for _, row := range rows {
 		servers = append(servers, core.MediaServer{
-			ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, BaseURL: row.BaseUrl,
+			ID: row.ID, Kind: core.MediaServerKind(row.Kind), Name: row.Name, PublicURL: row.PublicUrl, BaseURL: row.BaseUrl,
 			AllowInsecure: row.AllowInsecure,
 			CreatedAt:     core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 		})
 	}
 	return servers, nil
+}
+
+func (s *postgresMediaServers) UpdateMediaServerPublicURL(ctx context.Context, id, publicURL string, at time.Time) error {
+	if normalized, err := core.ValidateMediaServerPublicURL(publicURL); err != nil || normalized != publicURL {
+		return core.ErrInvalidArgument
+	}
+	rows, err := s.q.UpdateMediaServerPublicURL(ctx, postgres.UpdateMediaServerPublicURLParams{
+		PublicUrl: publicURL, UpdatedAt: core.NormalizeTime(at), ID: id,
+	})
+	if err != nil {
+		return fmt.Errorf("update media server public URL: %w", err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("update media server public URL: %w", core.ErrNotFound)
+	}
+	return nil
 }
 
 func (s *postgresMediaServers) DeleteMediaServer(ctx context.Context, id string) error {

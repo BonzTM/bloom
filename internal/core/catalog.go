@@ -45,10 +45,15 @@ const (
 // movie or series TMDB ID from the media server's provider IDs, or zero when
 // it is unknown or the item is neither.
 type LibraryItem struct {
-	MediaServerID, ItemID, LibraryID   string
-	ParentID, ItemType, Name           string
-	SeriesID, SeriesName, SeasonID     string
-	SeasonNumber, IndexNumber          *int32
+	MediaServerID, ItemID, LibraryID string
+	ParentID, ItemType, Name         string
+	SeriesID, SeriesName, SeasonID   string
+	SeasonNumber, IndexNumber        *int32
+	// IndexNumberEnd is the last episode a multi-episode file covers.
+	IndexNumberEnd *int32
+	// Virtual marks a placeholder the media server lists without a file. Both
+	// fields are read only while the item is written to the catalog.
+	Virtual                            bool
 	Runtime                            *time.Duration
 	PremiereDate                       *time.Time
 	ProductionYear                     *int32
@@ -59,6 +64,17 @@ type LibraryItem struct {
 	TMDBID                             int64
 	Archived                           bool
 	FirstSeenAt, LastSeenAt, UpdatedAt time.Time
+}
+
+// EpisodeFile returns the season and episode numbers an item's file covers. An
+// item that is not a numbered episode with a file has none.
+func (i LibraryItem) EpisodeFile() (season, first, last int32, ok bool) {
+	if i.ItemType != "Episode" || i.Virtual || i.Archived || i.SeriesID == "" || i.SeasonNumber == nil ||
+		i.IndexNumber == nil || *i.SeasonNumber < 0 || *i.IndexNumber < 0 {
+		return 0, 0, 0, false
+	}
+	_, end := EpisodeSpan(*i.IndexNumber, i.IndexNumberEnd)
+	return *i.SeasonNumber, *i.IndexNumber, int32(end), true //nolint:gosec // EpisodeSpan returns one of its int32 inputs.
 }
 
 // Valid reports whether an item fits both supported persistence engines.

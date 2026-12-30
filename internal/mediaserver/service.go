@@ -524,42 +524,61 @@ func (s *Service) ResolveLibrary(
 	return library, found, nil
 }
 
-// HasTitle checks every registered provider-id-capable server until one reports the title.
-func (s *Service) HasTitle(
+// TitlePresence combines what every registered provider-id-capable server holds of a title.
+func (s *Service) TitlePresence(
 	ctx context.Context, kind core.MediaKind, provider core.MetadataProviderKind,
 	providerID string, seasons []int,
-) (bool, []int, error) {
+) (core.TitlePresence, error) {
 	servers, err := s.reader.ListMediaServers(ctx, "", 101)
 	if err != nil {
-		return false, nil, fmt.Errorf("list media servers for availability: %w", err)
+		return core.TitlePresence{}, fmt.Errorf("list media servers for availability: %w", err)
 	}
+	var presence core.TitlePresence
 	for _, server := range servers {
-		capabilities, capabilityErr := s.factory.Capabilities(server.Kind)
-		if capabilityErr != nil {
-			return false, nil, capabilityErr
-		}
-		if !capabilities.ProviderIDLookup {
-			continue
-		}
-		call, callErr := s.adapter(ctx, server.ID, "provider_id_lookup")
-		if callErr != nil {
-			return false, nil, callErr
-		}
-		lookup, ok := call.entry.adapter.(core.MediaAvailabilityLookup)
-		if !ok {
-			call.release()
-			continue
-		}
-		found, availableSeasons, lookupErr := lookup.HasTitle(ctx, kind, provider, providerID, seasons)
-		call.release()
+		found, lookupErr := s.serverTitlePresence(ctx, server, kind, provider, providerID, seasons)
 		if lookupErr != nil {
-			return false, nil, lookupErr
+			return core.TitlePresence{}, lookupErr
 		}
-		if found {
-			return true, availableSeasons, nil
+		presence.Merge(found)
+		if presence.Found && kind == core.MediaKindMovie {
+			break
 		}
 	}
-	return false, nil, nil
+	return presence, nil
+}
+
+func (s *Service) serverTitlePresence(
+	ctx context.Context, server core.MediaServer, kind core.MediaKind, provider core.MetadataProviderKind,
+	providerID string, seasons []int,
+) (core.TitlePresence, error) {
+	capabilities, err := s.factory.Capabilities(server.Kind)
+	if err != nil || !capabilities.ProviderIDLookup {
+		return core.TitlePresence{}, err
+	}
+	call, err := s.adapter(ctx, server.ID, "provider_id_lookup")
+	if err != nil {
+		return core.TitlePresence{}, err
+	}
+	defer call.release()
+	lookup, ok := call.entry.adapter.(core.MediaAvailabilityLookup)
+	if !ok {
+		return core.TitlePresence{}, nil
+	}
+	return lookup.TitlePresence(ctx, kind, provider, providerID, seasons)
+}
+
+// SetPublicURL stores the optional address people open in a browser.
+func (s *Service) SetPublicURL(ctx context.Context, id, publicURL string) (core.MediaServerConnection, error) {
+	normalized, err := core.ValidateMediaServerPublicURL(publicURL)
+	if err != nil {
+		return core.MediaServerConnection{}, err
+	}
+	callCtx, cancel := dependencyContext(ctx)
+	defer cancel()
+	if err := s.writer.UpdateMediaServerPublicURL(callCtx, id, normalized, core.NormalizeTime(s.clock.Now())); err != nil {
+		return core.MediaServerConnection{}, fmt.Errorf("update media server public URL: %w", err)
+	}
+	return s.Get(ctx, id)
 }
 
 func (s *Service) adapter(ctx context.Context, id, operation string) (*adapterCall, error) {

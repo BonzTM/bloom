@@ -33,6 +33,11 @@ func (s *Service) MovieDetail(ctx context.Context, accountID, providerID string)
 		return core.MetadataMovieDetail{}, err
 	}
 	movie := value.movie
+	state, holdings, err := s.titleState(ctx, accountID, movie.MetadataTitle)
+	if err != nil {
+		return core.MetadataMovieDetail{}, err
+	}
+	movie.RequestState, movie.Availability = state, holdings.MovieAvailability()
 	movie.Details, err = s.withRelatedStates(ctx, accountID, movie.Details)
 	return movie, err
 }
@@ -62,6 +67,13 @@ func (s *Service) SeriesDetail(
 	}
 	series := value.seriesDetail
 	series.MetadataSeries = filterSpecials(series.MetadataSeries, includeSpecials)
+	state, holdings, err := s.titleState(ctx, accountID, series.MetadataTitle)
+	if err != nil {
+		return core.MetadataSeriesDetail{}, err
+	}
+	s.rememberAired(providerID, series.Seasons)
+	series.RequestState, series.Availability = state, holdings.SeriesAvailability(series.Seasons)
+	series.Holdings = holdings.SeasonHoldings(series.Seasons)
 	series.Details, err = s.withRelatedStates(ctx, accountID, series.Details)
 	return series, err
 }
@@ -79,7 +91,7 @@ func (s *Service) detailProvider(ctx context.Context) (core.MetadataDetailProvid
 }
 
 // withRelatedStates marks each recommended and similar title with the
-// caller's latest request for it, one bounded lookup per row.
+// caller's latest request for it and its availability.
 func (s *Service) withRelatedStates(
 	ctx context.Context, accountID string, details core.MetadataDetails,
 ) (core.MetadataDetails, error) {
@@ -103,16 +115,11 @@ func (s *Service) relatedStates(
 	for _, item := range items {
 		titles = append(titles, item.MetadataTitle)
 	}
-	marked := make([]core.MetadataDiscoverItem, 0, len(titles))
-	// The state lookup accepts one page of titles, so a longer list asks in turns.
-	for batch := range slices.Chunk(titles, core.MetadataPageSize) {
-		states, err := s.states.MetadataRequestStates(ctx, accountID, batch)
-		if err != nil {
-			return nil, fmt.Errorf("load related request states: %w", err)
-		}
-		marked = append(marked, discoverPageWithStates(core.MetadataPage{Items: batch}, states).Items...)
+	decorated, err := s.withStates(ctx, accountID, titles)
+	if err != nil {
+		return nil, fmt.Errorf("load related title states: %w", err)
 	}
-	return marked, nil
+	return decorated, nil
 }
 
 func cloneDetails(details core.MetadataDetails) core.MetadataDetails {

@@ -17,7 +17,7 @@ WHERE library_syncs.state NOT IN ('pending', 'running');
 
 -- name: SelectClaimableLibrarySync :one
 SELECT media_server_id, state, cursor, seen_count, upserted_count, archived_count,
-       last_error, lease_token, lease_expires_at, started_at, finished_at
+       last_error, lease_token, lease_expires_at, started_at, finished_at, completed_walk_started_at
 FROM library_syncs
 WHERE state = 'pending'
    OR (state = 'running' AND lease_expires_at <= sqlc.arg(now))
@@ -43,7 +43,7 @@ WHERE media_server_id = sqlc.arg(media_server_id)
 
 -- name: GetLibrarySync :one
 SELECT media_server_id, state, cursor, seen_count, upserted_count, archived_count,
-       last_error, lease_token, lease_expires_at, started_at, finished_at
+       last_error, lease_token, lease_expires_at, started_at, finished_at, completed_walk_started_at
 FROM library_syncs WHERE media_server_id = sqlc.arg(media_server_id);
 
 -- name: FenceLibrarySync :one
@@ -245,7 +245,7 @@ WHERE library_items.media_server_id = sqlc.arg(media_server_id)
 
 -- name: CompleteLibrarySync :execrows
 UPDATE library_syncs
-SET state = 'completed', cursor = '',
+SET state = 'completed', cursor = '', completed_walk_started_at = started_at,
     last_error = '', lease_token = '', lease_expires_at = NULL, finished_at = sqlc.arg(now)
 WHERE media_server_id = sqlc.arg(media_server_id)
   AND state = 'running' AND lease_token = sqlc.arg(token);

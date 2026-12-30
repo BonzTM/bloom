@@ -249,7 +249,7 @@ func newQuotaHandlerService(t *testing.T, store *requestHandlerStore) *requestap
 	clock := testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC))
 	service, err := requestapp.NewService(requestapp.Dependencies{
 		Profiles: store, ProfileWriter: store, Requests: store, Usernames: store, RequestWriter: store,
-		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store,
+		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store, Closer: store, Requesters: store, Allowances: store,
 		Metadata: &staticRequestMetadata{movie: validRequestMovie()}, Clock: clock,
 	})
 	if err != nil {
@@ -359,7 +359,7 @@ func newHandlerRequestServiceWithDependencies(
 	clock := testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC))
 	service, err := requestapp.NewService(requestapp.Dependencies{
 		Profiles: store, ProfileWriter: store, Requests: store, Usernames: store, RequestWriter: store,
-		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store, Metadata: provider, Clock: clock,
+		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store, Closer: store, Requesters: store, Allowances: store, Metadata: provider, Clock: clock,
 	})
 	if err != nil {
 		t.Fatalf("new request service: %v", err)
@@ -386,7 +386,7 @@ func newProgressHandlerService(
 	t.Helper()
 	service, err := requestapp.NewService(requestapp.Dependencies{
 		Profiles: store, ProfileWriter: store, Requests: store, Usernames: store, RequestWriter: store,
-		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store,
+		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store, Closer: store, Requesters: store, Allowances: store,
 		Metadata: &staticRequestMetadata{}, Clock: testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)),
 		Progress: progress,
 	})
@@ -420,8 +420,12 @@ func validRequestMovie() core.MetadataTitle {
 }
 
 type requestHandlerStore struct {
-	profile core.RequestProfile
-	created core.MediaRequest
+	profile      core.RequestProfile
+	created      core.MediaRequest
+	cancelEvents []core.RequestEvent
+	deleted      []string
+	allowance    core.RequestAllowance
+	createErr    error
 	// quotaErr is what every quota delete answers with; nil means success.
 	quotaErr error
 	// setRole is the last role quota stored, if any.
@@ -459,10 +463,13 @@ func (*requestHandlerStore) UsernamesByAccountIDs(context.Context, []string) (ma
 }
 
 func (s *requestHandlerStore) CreateRequest(
-	_ context.Context, request core.MediaRequest, _ time.Time, _ bool, _ ...core.RequestEvent,
+	_ context.Context, request core.MediaRequest, _ time.Time, _ core.RequestAdmission, _ ...core.RequestEvent,
 ) error {
 	if err := core.ValidateMediaRequest(request); err != nil {
 		return err
+	}
+	if s.createErr != nil {
+		return s.createErr
 	}
 	s.created = request
 	return nil
@@ -502,4 +509,25 @@ func (*requestHandlerStore) SetAccountRequestQuota(context.Context, core.Account
 
 func (s *requestHandlerStore) DeleteAccountRequestQuota(context.Context, string) error {
 	return s.quotaErr
+}
+
+func (s *requestHandlerStore) CancelRequest(
+	_ context.Context, _, actorID string, at time.Time, events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	s.created.Status, s.created.DecidedBy, s.created.CancelledAt = core.RequestCancelled, actorID, &at
+	s.cancelEvents = events
+	return s.created, nil
+}
+
+func (s *requestHandlerStore) DeleteRequest(_ context.Context, id string) error {
+	s.deleted = append(s.deleted, id)
+	return nil
+}
+
+func (*requestHandlerStore) ListRequesters(context.Context, int) ([]core.Requester, error) {
+	return []core.Requester{{AccountID: "11111111-1111-4111-8111-111111111111", Username: "alice"}}, nil
+}
+
+func (s *requestHandlerStore) RequestAllowance(context.Context, string, time.Time) (core.RequestAllowance, error) {
+	return s.allowance, nil
 }

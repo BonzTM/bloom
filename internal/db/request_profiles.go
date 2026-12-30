@@ -232,12 +232,13 @@ func sqliteProfileParams(p core.RequestProfile, movies, series bool) sqliteProfi
 	create := sqlite.CreateRequestProfileParams{
 		ID: p.ID, Name: p.Name, AcceptsMovies: boolToInt64(movies), AcceptsSeries: boolToInt64(series),
 		DownloadManagerKind: p.DownloadManagerKind, DownloadManagerInstance: p.DownloadManagerInstance, QualityProfile: p.QualityProfile,
-		RootFolder: p.RootFolder, CreatedAt: formatSQLiteTime(p.CreatedAt), UpdatedAt: formatSQLiteTime(p.UpdatedAt),
+		RootFolder: p.RootFolder, SeparateCopy: boolToInt64(p.SeparateCopy),
+		CreatedAt: formatSQLiteTime(p.CreatedAt), UpdatedAt: formatSQLiteTime(p.UpdatedAt),
 	}
 	return sqliteProfilePair{create: create, update: sqlite.UpdateRequestProfileParams{
 		ID: p.ID, Name: p.Name, AcceptsMovies: create.AcceptsMovies,
 		AcceptsSeries: create.AcceptsSeries, DownloadManagerKind: p.DownloadManagerKind, DownloadManagerInstance: p.DownloadManagerInstance,
-		QualityProfile: p.QualityProfile, RootFolder: p.RootFolder, UpdatedAt: create.UpdatedAt,
+		QualityProfile: p.QualityProfile, RootFolder: p.RootFolder, SeparateCopy: create.SeparateCopy, UpdatedAt: create.UpdatedAt,
 	}}
 }
 
@@ -245,12 +246,13 @@ func postgresProfileParams(p core.RequestProfile, movies, series bool) postgresP
 	create := postgres.CreateRequestProfileParams{
 		ID: p.ID, Name: p.Name, AcceptsMovies: movies, AcceptsSeries: series,
 		DownloadManagerKind: p.DownloadManagerKind, DownloadManagerInstance: p.DownloadManagerInstance, QualityProfile: p.QualityProfile,
-		RootFolder: p.RootFolder, CreatedAt: core.NormalizeTime(p.CreatedAt), UpdatedAt: core.NormalizeTime(p.UpdatedAt),
+		RootFolder: p.RootFolder, SeparateCopy: p.SeparateCopy,
+		CreatedAt: core.NormalizeTime(p.CreatedAt), UpdatedAt: core.NormalizeTime(p.UpdatedAt),
 	}
 	return postgresProfilePair{create: create, update: postgres.UpdateRequestProfileParams{
 		ID: p.ID, Name: p.Name, AcceptsMovies: movies,
 		AcceptsSeries: series, DownloadManagerKind: p.DownloadManagerKind, DownloadManagerInstance: p.DownloadManagerInstance,
-		QualityProfile: p.QualityProfile, RootFolder: p.RootFolder, UpdatedAt: create.UpdatedAt,
+		QualityProfile: p.QualityProfile, RootFolder: p.RootFolder, SeparateCopy: create.SeparateCopy, UpdatedAt: create.UpdatedAt,
 	}}
 }
 
@@ -266,7 +268,7 @@ func sqliteProfile(row sqlite.RequestProfile) (core.RequestProfile, error) {
 	return core.RequestProfile{
 		ID: row.ID, Name: row.Name, Kinds: acceptedKindList(row.AcceptsMovies != 0, row.AcceptsSeries != 0),
 		DownloadManagerKind: row.DownloadManagerKind, DownloadManagerInstance: row.DownloadManagerInstance,
-		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, CreatedAt: created, UpdatedAt: updated,
+		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, SeparateCopy: row.SeparateCopy != 0, CreatedAt: created, UpdatedAt: updated,
 	}, nil
 }
 
@@ -274,7 +276,7 @@ func postgresProfile(row postgres.RequestProfile) core.RequestProfile {
 	return core.RequestProfile{
 		ID: row.ID, Name: row.Name, Kinds: acceptedKindList(row.AcceptsMovies, row.AcceptsSeries),
 		DownloadManagerKind: row.DownloadManagerKind, DownloadManagerInstance: row.DownloadManagerInstance,
-		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
+		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, SeparateCopy: row.SeparateCopy, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 	}
 }
 

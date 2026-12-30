@@ -113,6 +113,8 @@ type DownloadProgress struct {
 	EstimatedCompletion *time.Time
 	Complete            bool
 	HasFile             bool
+	// SeasonFiles counts the episodes with a file per requested season.
+	SeasonFiles map[int]int
 }
 
 // DownloadManagerAdapter is the consumer-owned external manager seam.

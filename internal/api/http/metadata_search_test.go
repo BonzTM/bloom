@@ -18,7 +18,7 @@ func (s *metadataReaderStub) SearchTitles(
 	return core.MetadataSearchResults{
 		Titles: []core.MetadataDiscoverItem{{
 			Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: "11", Title: "Film",
-			RequestState: core.MetadataRequestPending,
+			RequestState: core.MetadataRequestPending, Availability: core.TitleNone,
 		}},
 		People: []core.MetadataPersonMatch{{ID: 31, Name: "Person"}},
 		Page:   input.Page, TotalPages: 3,

@@ -23,8 +23,9 @@ type metadataTitleResponse struct {
 }
 
 type metadataTitleDetailResponse struct {
-	metadataTitleResponse
+	metadataDiscoverItemResponse
 	Subscribed bool                    `json:"subscribed"`
+	WatchLinks []watchLinkResponse     `json:"watch_links"`
 	Details    metadataDetailsResponse `json:"details"`
 }
 
@@ -33,11 +34,17 @@ type metadataSeasonResponse struct {
 	Name         string     `json:"name"`
 	EpisodeCount int        `json:"episode_count"`
 	AirDate      *time.Time `json:"air_date,omitempty"`
+	// Availability, Requested, and the two counts describe the library, not the caller.
+	Availability      core.SeasonLibraryState `json:"availability"`
+	Requested         core.TitleAvailability  `json:"requested"`
+	EpisodesAvailable int                     `json:"episodes_available"`
+	EpisodesAired     int                     `json:"episodes_aired"`
 }
 
 type metadataSeriesResponse struct {
-	metadataTitleResponse
+	metadataDiscoverItemResponse
 	Subscribed bool                     `json:"subscribed"`
+	WatchLinks []watchLinkResponse      `json:"watch_links"`
 	Seasons    []metadataSeasonResponse `json:"seasons"`
 	Details    metadataDetailsResponse  `json:"details"`
 }
@@ -72,8 +79,16 @@ func (s *Server) handleMetadataMovie(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
+	links, err := s.titleWatchLinks(r, movie.MetadataTitle, movie.Availability)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
 	writeJSON(w, r, s.logger, http.StatusOK, metadataTitleDetailResponse{
-		metadataTitleResponse: metadataTitleDTO(movie.MetadataTitle), Subscribed: subscribed,
+		metadataDiscoverItemResponse: metadataDiscoverItemDTO(core.MetadataDiscoverItem{
+			MetadataTitle: movie.MetadataTitle, RequestState: movie.RequestState, Availability: movie.Availability,
+		}),
+		Subscribed: subscribed, WatchLinks: links,
 		Details: metadataDetailsDTO(movie.Details, core.MediaKindMovie),
 	})
 }
@@ -100,9 +115,17 @@ func (s *Server) handleMetadataSeries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
+	links, err := s.titleWatchLinks(r, series.MetadataTitle, series.Availability)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
 	writeJSON(w, r, s.logger, http.StatusOK, metadataSeriesResponse{
-		metadataTitleResponse: metadataTitleDTO(series.MetadataTitle), Subscribed: subscribed,
-		Seasons: mapDTOs(series.Seasons, metadataSeasonDTO), Details: metadataDetailsDTO(series.Details, core.MediaKindSeries),
+		metadataDiscoverItemResponse: metadataDiscoverItemDTO(core.MetadataDiscoverItem{
+			MetadataTitle: series.MetadataTitle, RequestState: series.RequestState, Availability: series.Availability,
+		}),
+		Subscribed: subscribed, WatchLinks: links,
+		Seasons: metadataSeasonDTOs(series.Seasons, series.Holdings), Details: metadataDetailsDTO(series.Details, core.MediaKindSeries),
 	})
 }
 
@@ -113,10 +136,22 @@ func parseIncludeSpecials(raw string) (bool, error) {
 	return strconv.ParseBool(raw)
 }
 
-func metadataSeasonDTO(season core.MetadataSeason) metadataSeasonResponse {
-	return metadataSeasonResponse{
-		Number: season.Number, Name: season.Name, EpisodeCount: season.EpisodeCount, AirDate: season.AirDate,
+func metadataSeasonDTOs(seasons []core.MetadataSeason, holdings []core.SeasonHolding) []metadataSeasonResponse {
+	held := make(map[int]core.SeasonHolding, len(holdings))
+	for _, holding := range holdings {
+		held[holding.Number] = holding
 	}
+	return mapDTOs(seasons, func(season core.MetadataSeason) metadataSeasonResponse {
+		holding, ok := held[season.Number]
+		if !ok {
+			holding = core.SeasonHolding{State: core.SeasonMissing, Request: core.TitleNone, EpisodesAired: season.AiredEpisodes}
+		}
+		return metadataSeasonResponse{
+			Number: season.Number, Name: season.Name, EpisodeCount: season.EpisodeCount, AirDate: season.AirDate,
+			Availability: holding.State, Requested: holding.Request,
+			EpisodesAvailable: holding.EpisodesPresent, EpisodesAired: holding.EpisodesAired,
+		}
+	})
 }
 
 func (s *Server) titleSubscribed(
@@ -202,7 +237,7 @@ func metadataTitleDTO(title core.MetadataTitle) metadataTitleResponse {
 	}
 }
 
-func hasPermission(r *http.Request, permission core.Permission) bool { //nolint:unparam // kept generic for route-policy checks.
+func hasPermission(r *http.Request, permission core.Permission) bool {
 	permissions, ok := permissionsFrom(r.Context())
 	return ok && slices.Contains(permissions, permission)
 }

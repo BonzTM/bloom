@@ -207,6 +207,20 @@ func parseRequestFilter(r *http.Request) (core.RequestListFilter, error) {
 		}
 		filter.Status = &value
 	}
+	if raw := r.URL.Query().Get("kind"); raw != "" {
+		value := core.MediaKind(raw)
+		if !value.Valid() {
+			return filter, core.ErrInvalidArgument
+		}
+		filter.Kind = &value
+	}
+	switch r.URL.Query().Get("sort") {
+	case "", "newest":
+	case "oldest":
+		filter.OldestFirst = true
+	default:
+		return filter, core.ErrInvalidArgument
+	}
 	if raw := r.URL.Query().Get("page_size"); raw != "" {
 		value, err := strconv.Atoi(raw)
 		if err != nil || value < 1 || value > maxRequestPageSize {

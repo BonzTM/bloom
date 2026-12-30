@@ -50,30 +50,37 @@ func NewRequestStores(pool *sql.DB, driver config.Driver) (core.RequestReader, c
 }
 
 func (s *requests) CreateRequest(
-	ctx context.Context, request core.MediaRequest, now time.Time, quotaExempt bool, events ...core.RequestEvent,
+	ctx context.Context, request core.MediaRequest, now time.Time, admission core.RequestAdmission,
+	events ...core.RequestEvent,
 ) error {
 	events, err := requestCreationEvents(request, events)
 	if err != nil {
 		return err
 	}
 	if s.sqlite != nil {
-		return s.createSQLiteRequest(ctx, request, now, quotaExempt, events)
+		return s.createSQLiteRequest(ctx, request, now, admission, events)
 	}
-	return s.createPostgresRequest(ctx, request, now, quotaExempt, events)
+	return s.createPostgresRequest(ctx, request, now, admission, events)
 }
 
 func (s *requests) createSQLiteRequest(
-	ctx context.Context, request core.MediaRequest, now time.Time, quotaExempt bool, events []core.RequestEvent,
+	ctx context.Context, request core.MediaRequest, now time.Time, admission core.RequestAdmission,
+	events []core.RequestEvent,
 ) error {
 	return withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
 		q := sqlite.New(conn)
-		if !quotaExempt {
+		// Open requests are read before the library: a request completing in
+		// between is then seen by at least one of the two checks.
+		if err := checkSQLiteOverlap(ctx, q, request); err != nil {
+			return err
+		}
+		if err := checkSQLiteNeeded(ctx, q, request, admission); err != nil {
+			return err
+		}
+		if !admission.QuotaExempt {
 			if err := checkSQLiteQuota(ctx, q, request, now); err != nil {
 				return err
 			}
-		}
-		if err := checkSQLiteSeasonOverlap(ctx, q, request); err != nil {
-			return err
 		}
 		if err := insertSQLiteRequest(ctx, q, request); err != nil {
 			return err
@@ -83,23 +90,29 @@ func (s *requests) createSQLiteRequest(
 }
 
 func (s *requests) createPostgresRequest(
-	ctx context.Context, request core.MediaRequest, now time.Time, quotaExempt bool, events []core.RequestEvent,
+	ctx context.Context, request core.MediaRequest, now time.Time, admission core.RequestAdmission,
+	events []core.RequestEvent,
 ) error {
 	return withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
 		q := s.postgres.WithTx(tx)
 		if err := q.LockRequestTitle(ctx, requestTitleLockKey(request)); err != nil {
 			return fmt.Errorf("lock request title: %w", err)
 		}
-		if !quotaExempt {
+		// Open requests are read before the library: a request completing in
+		// between is then seen by at least one of the two checks.
+		if err := checkPostgresOverlap(ctx, q, request); err != nil {
+			return err
+		}
+		if err := checkPostgresNeeded(ctx, q, request, admission); err != nil {
+			return err
+		}
+		if !admission.QuotaExempt {
 			if err := q.LockAccountRequestQuota(ctx, request.RequesterID); err != nil {
 				return fmt.Errorf("lock request quota: %w", err)
 			}
 			if err := checkPostgresQuota(ctx, q, request, now); err != nil {
 				return err
 			}
-		}
-		if err := checkPostgresSeasonOverlap(ctx, q, request); err != nil {
-			return err
 		}
 		if err := insertPostgresRequest(ctx, q, request); err != nil {
 			return err
@@ -112,8 +125,17 @@ func requestTitleLockKey(request core.MediaRequest) string {
 	return string(request.Provider) + ":" + request.ProviderID + ":" + request.ProfileID
 }
 
-func checkSQLiteSeasonOverlap(ctx context.Context, q *sqlite.Queries, request core.MediaRequest) error {
-	if request.Kind != core.MediaKindSeries {
+func checkSQLiteOverlap(ctx context.Context, q *sqlite.Queries, request core.MediaRequest) error {
+	if request.Kind == core.MediaKindMovie {
+		count, err := q.CountActiveRequestMovie(ctx, sqlite.CountActiveRequestMovieParams{
+			Provider: string(request.Provider), ProviderID: request.ProviderID, ProfileID: request.ProfileID,
+		})
+		if err != nil {
+			return fmt.Errorf("check active request movie: %w", err)
+		}
+		if count != 0 {
+			return fmt.Errorf("active movie request exists: %w", core.ErrAlreadyExists)
+		}
 		return nil
 	}
 	for _, season := range request.Seasons {
@@ -131,8 +153,17 @@ func checkSQLiteSeasonOverlap(ctx context.Context, q *sqlite.Queries, request co
 	return nil
 }
 
-func checkPostgresSeasonOverlap(ctx context.Context, q *postgres.Queries, request core.MediaRequest) error {
-	if request.Kind != core.MediaKindSeries {
+func checkPostgresOverlap(ctx context.Context, q *postgres.Queries, request core.MediaRequest) error {
+	if request.Kind == core.MediaKindMovie {
+		count, err := q.CountActiveRequestMovie(ctx, postgres.CountActiveRequestMovieParams{
+			Provider: string(request.Provider), ProviderID: request.ProviderID, ProfileID: request.ProfileID,
+		})
+		if err != nil {
+			return fmt.Errorf("check active request movie: %w", err)
+		}
+		if count != 0 {
+			return fmt.Errorf("active movie request exists: %w", core.ErrAlreadyExists)
+		}
 		return nil
 	}
 	for _, season := range request.Seasons {
@@ -231,7 +262,7 @@ func (s *requests) GetRequest(ctx context.Context, id string) (core.MediaRequest
 			return core.MediaRequest{}, fmt.Errorf("list request seasons: %w", err)
 		}
 		for _, season := range seasons {
-			request.Seasons = append(request.Seasons, core.RequestSeason{Number: int(season.SeasonNumber), Status: core.SeasonStatus(season.Status)})
+			request.Seasons = append(request.Seasons, readRequestSeason(request, int(season.SeasonNumber), season.Status))
 		}
 		return request, nil
 	}
@@ -248,7 +279,7 @@ func (s *requests) GetRequest(ctx context.Context, id string) (core.MediaRequest
 		return core.MediaRequest{}, fmt.Errorf("list request seasons: %w", err)
 	}
 	for _, season := range seasons {
-		request.Seasons = append(request.Seasons, core.RequestSeason{Number: int(season.SeasonNumber), Status: core.SeasonStatus(season.Status)})
+		request.Seasons = append(request.Seasons, readRequestSeason(request, int(season.SeasonNumber), season.Status))
 	}
 	return request, nil
 }
@@ -270,6 +301,9 @@ func validateRequestFilter(filter core.RequestListFilter) error {
 	if filter.Status != nil && !filter.Status.Valid() {
 		return core.ErrInvalidArgument
 	}
+	if filter.Kind != nil && !filter.Kind.Valid() {
+		return core.ErrInvalidArgument
+	}
 	if filter.After != nil && (!core.ValidID(filter.After.ID) || filter.After.CreatedAt.IsZero()) {
 		return core.ErrInvalidArgument
 	}
@@ -282,12 +316,25 @@ func (s *requests) listSQLiteRequests(ctx context.Context, filter core.RequestLi
 		params.HasRequester = 1
 	}
 	if filter.Status != nil {
-		params.HasStatus, params.StatusFilter = 1, string(*filter.Status)
+		params.HasStatus = 1
+		params.StatusFilter = storedRequestStatus(*filter.Status)
+		if *filter.Status == core.RequestCancelled {
+			params.Cancelled = 1
+		}
+	}
+	if filter.Kind != nil {
+		params.HasKind, params.KindFilter = 1, string(*filter.Kind)
 	}
 	if filter.After != nil {
 		params.HasCursor, params.AfterCreatedAt, params.AfterID = 1, formatSQLiteTime(filter.After.CreatedAt), filter.After.ID
 	}
-	rows, err := s.sqlite.ListRequests(ctx, params)
+	list := s.sqlite.ListRequests
+	if filter.OldestFirst {
+		list = func(ctx context.Context, params sqlite.ListRequestsParams) ([]sqlite.Request, error) {
+			return s.sqlite.ListRequestsOldest(ctx, sqlite.ListRequestsOldestParams(params))
+		}
+	}
+	rows, err := list(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("list requests: %w", err)
 	}
@@ -302,7 +349,7 @@ func (s *requests) listSQLiteRequests(ctx context.Context, filter core.RequestLi
 			return nil, fmt.Errorf("list request seasons: %w", listErr)
 		}
 		for _, season := range seasons {
-			request.Seasons = append(request.Seasons, core.RequestSeason{Number: int(season.SeasonNumber), Status: core.SeasonStatus(season.Status)})
+			request.Seasons = append(request.Seasons, readRequestSeason(request, int(season.SeasonNumber), season.Status))
 		}
 		result = append(result, request)
 	}
@@ -319,12 +366,25 @@ func (s *requests) listPostgresRequests(ctx context.Context, filter core.Request
 		params.HasRequester = 1
 	}
 	if filter.Status != nil {
-		params.HasStatus, params.StatusFilter = 1, string(*filter.Status)
+		params.HasStatus = 1
+		params.StatusFilter = storedRequestStatus(*filter.Status)
+		if *filter.Status == core.RequestCancelled {
+			params.Cancelled = 1
+		}
+	}
+	if filter.Kind != nil {
+		params.HasKind, params.KindFilter = 1, string(*filter.Kind)
 	}
 	if filter.After != nil {
 		params.HasCursor, params.AfterCreatedAt, params.AfterID = 1, core.NormalizeTime(filter.After.CreatedAt), filter.After.ID
 	}
-	rows, err := s.postgres.ListRequests(ctx, params)
+	list := s.postgres.ListRequests
+	if filter.OldestFirst {
+		list = func(ctx context.Context, params postgres.ListRequestsParams) ([]postgres.Request, error) {
+			return s.postgres.ListRequestsOldest(ctx, postgres.ListRequestsOldestParams(params))
+		}
+	}
+	rows, err := list(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("list requests: %w", err)
 	}
@@ -339,7 +399,7 @@ func (s *requests) listPostgresRequests(ctx context.Context, filter core.Request
 			return nil, fmt.Errorf("list request seasons: %w", listErr)
 		}
 		for _, season := range seasons {
-			request.Seasons = append(request.Seasons, core.RequestSeason{Number: int(season.SeasonNumber), Status: core.SeasonStatus(season.Status)})
+			request.Seasons = append(request.Seasons, readRequestSeason(request, int(season.SeasonNumber), season.Status))
 		}
 		result = append(result, request)
 	}
@@ -674,9 +734,7 @@ func sqliteRequestWithSeasons(
 		return core.MediaRequest{}, fmt.Errorf("list request seasons: %w", err)
 	}
 	for _, season := range seasons {
-		request.Seasons = append(request.Seasons, core.RequestSeason{
-			Number: int(season.SeasonNumber), Status: core.SeasonStatus(season.Status),
-		})
+		request.Seasons = append(request.Seasons, readRequestSeason(request, int(season.SeasonNumber), season.Status))
 	}
 	return request, nil
 }
@@ -693,9 +751,7 @@ func postgresRequestWithSeasons(
 		return core.MediaRequest{}, fmt.Errorf("list request seasons: %w", err)
 	}
 	for _, season := range seasons {
-		request.Seasons = append(request.Seasons, core.RequestSeason{
-			Number: int(season.SeasonNumber), Status: core.SeasonStatus(season.Status),
-		})
+		request.Seasons = append(request.Seasons, readRequestSeason(request, int(season.SeasonNumber), season.Status))
 	}
 	return request, nil
 }
@@ -721,6 +777,10 @@ func sqliteRequest(row sqlite.Request) (core.MediaRequest, error) {
 	if err != nil {
 		return core.MediaRequest{}, err
 	}
+	cancelled, err := parseNullableSQLiteTime(row.CancelledAt)
+	if err != nil {
+		return core.MediaRequest{}, err
+	}
 	tags, err := decodeDispatchTags(row.DispatchTags)
 	if err != nil {
 		return core.MediaRequest{}, err
@@ -728,7 +788,7 @@ func sqliteRequest(row sqlite.Request) (core.MediaRequest, error) {
 	return core.MediaRequest{
 		ID: row.ID, Kind: core.MediaKind(row.Kind), Provider: core.MetadataProviderKind(row.Provider), ProviderID: row.ProviderID,
 		Title: row.Title, Year: int(row.ReleaseYear), PosterPath: row.PosterPath, RequesterID: row.RequesterAccountID, ProfileID: row.ProfileID,
-		Status: core.RequestStatus(row.Status), DecisionReason: row.DecisionReason, FailureReason: row.FailureReason,
+		Status: readRequestStatus(row.Status, cancelled), CancelledAt: cancelled, DecisionReason: row.DecisionReason, FailureReason: row.FailureReason,
 		DownloadManagerID: row.DownloadManagerID, DownloadManagerItemID: row.DownloadManagerItemID,
 		DispatchQualityProfile: row.DispatchQualityProfile, DispatchRootFolder: row.DispatchRootFolder, DispatchTags: tags,
 		DispatchLeaseToken: row.DispatchLeaseToken, DispatchLeaseExpiresAt: leaseExpiry,
@@ -753,6 +813,11 @@ func postgresRequest(row postgres.Request) (core.MediaRequest, error) {
 		value := core.NormalizeTime(row.DispatchLeaseExpiresAt.Time)
 		leaseExpiry = &value
 	}
+	var cancelled *time.Time
+	if row.CancelledAt.Valid {
+		value := core.NormalizeTime(row.CancelledAt.Time)
+		cancelled = &value
+	}
 	tags, err := decodeDispatchTags(row.DispatchTags)
 	if err != nil {
 		return core.MediaRequest{}, err
@@ -760,7 +825,7 @@ func postgresRequest(row postgres.Request) (core.MediaRequest, error) {
 	return core.MediaRequest{
 		ID: row.ID, Kind: core.MediaKind(row.Kind), Provider: core.MetadataProviderKind(row.Provider), ProviderID: row.ProviderID,
 		Title: row.Title, Year: int(row.ReleaseYear), PosterPath: row.PosterPath, RequesterID: row.RequesterAccountID, ProfileID: row.ProfileID,
-		Status: core.RequestStatus(row.Status), DecisionReason: row.DecisionReason, FailureReason: row.FailureReason,
+		Status: readRequestStatus(row.Status, cancelled), CancelledAt: cancelled, DecisionReason: row.DecisionReason, FailureReason: row.FailureReason,
 		DownloadManagerID: row.DownloadManagerID, DownloadManagerItemID: row.DownloadManagerItemID,
 		DispatchQualityProfile: row.DispatchQualityProfile, DispatchRootFolder: row.DispatchRootFolder, DispatchTags: tags,
 		DispatchLeaseToken: row.DispatchLeaseToken, DispatchLeaseExpiresAt: leaseExpiry,

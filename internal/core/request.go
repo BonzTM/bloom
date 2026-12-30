@@ -51,11 +51,13 @@ const (
 	RequestAvailable RequestStatus = "available"
 	// RequestFailed indicates terminal processing failure.
 	RequestFailed RequestStatus = "failed"
+	// RequestCancelled is a pending request its owner or an approver took back.
+	RequestCancelled RequestStatus = "cancelled"
 )
 
 // Valid reports whether the request status belongs to the closed set.
 func (s RequestStatus) Valid() bool {
-	return slices.Contains([]RequestStatus{RequestPending, RequestApproved, RequestDeclined, RequestProcessing, RequestAvailable, RequestFailed}, s)
+	return slices.Contains([]RequestStatus{RequestPending, RequestApproved, RequestDeclined, RequestProcessing, RequestAvailable, RequestFailed, RequestCancelled}, s)
 }
 
 // SeasonStatus is the closed lifecycle state of a requested series season.
@@ -74,6 +76,8 @@ const (
 	SeasonAvailable SeasonStatus = "available"
 	// SeasonFailed indicates terminal processing failure.
 	SeasonFailed SeasonStatus = "failed"
+	// SeasonCancelled belongs to a request that was taken back.
+	SeasonCancelled SeasonStatus = "cancelled"
 )
 
 // RequestProfile selects accepted media kinds and future downloader settings.
@@ -86,8 +90,11 @@ type RequestProfile struct {
 	QualityProfile          string
 	RootFolder              string
 	Tags                    []string
-	CreatedAt               time.Time
-	UpdatedAt               time.Time
+	// SeparateCopy marks a profile that fills its own copy of a title, for
+	// example 4K, so a copy already in the library does not satisfy it.
+	SeparateCopy bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // MediaRequest is a metadata snapshot and its approval state.
@@ -116,6 +123,7 @@ type MediaRequest struct {
 	LastAvailabilityCheckAt *time.Time
 	DecidedBy               string
 	DecidedAt               *time.Time
+	CancelledAt             *time.Time
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 }
@@ -140,7 +148,7 @@ type RequestSeason struct {
 	Status SeasonStatus
 }
 
-// RequestCursor identifies a stable newest-first pagination boundary.
+// RequestCursor identifies a stable creation-order pagination boundary.
 type RequestCursor struct {
 	CreatedAt time.Time
 	ID        string
@@ -150,6 +158,8 @@ type RequestCursor struct {
 type RequestListFilter struct {
 	RequesterID string
 	Status      *RequestStatus
+	Kind        *MediaKind
+	OldestFirst bool
 	After       *RequestCursor
 	PageSize    int
 }
@@ -287,7 +297,7 @@ type RequestReader interface {
 
 // RequestWriter creates and transitions media requests transactionally.
 type RequestWriter interface {
-	CreateRequest(ctx context.Context, request MediaRequest, now time.Time, quotaExempt bool, events ...RequestEvent) error
+	CreateRequest(ctx context.Context, request MediaRequest, now time.Time, admission RequestAdmission, events ...RequestEvent) error
 	TransitionRequest(ctx context.Context, id string, from, to RequestStatus, actorID, reason string, decidedAt time.Time, events ...RequestEvent) (MediaRequest, error)
 }
 

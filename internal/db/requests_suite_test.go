@@ -73,13 +73,13 @@ func testMetadataRequestStates(
 	}
 	createMetadataRequestHistory(t, writer, accountID, profileID, "901", now)
 	series := seriesRequestFixture(t, accountID, profileID, "902", []int{1}, now)
-	if err := writer.CreateRequest(t.Context(), series, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), series, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create series request: %v", err)
 	}
 	otherAccount := requestTestAccount(t, accounts, now, "request-state-other")
 	otherProfile := metadataStateProfile(t, profiles, now)
 	other := requestFixture(t, otherAccount.ID, otherProfile.ID, "901", now.Add(3*time.Second))
-	if err := writer.CreateRequest(t.Context(), other, other.CreatedAt, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), other, other.CreatedAt, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create other caller request: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), other.ID, core.RequestPending, core.RequestDeclined, otherAccount.ID, "", other.CreatedAt); err != nil {
@@ -101,7 +101,7 @@ func createMetadataRequestHistory(
 	for offset := range 3 {
 		createdAt := now.Add(time.Duration(offset) * time.Second)
 		request := requestFixture(t, accountID, profileID, providerID, createdAt)
-		if err := writer.CreateRequest(t.Context(), request, createdAt, true); err != nil {
+		if err := writer.CreateRequest(t.Context(), request, createdAt, core.RequestAdmission{QuotaExempt: true}); err != nil {
 			t.Fatalf("create request history item %d: %v", offset, err)
 		}
 		if offset == 2 {
@@ -175,7 +175,7 @@ func testFulfilmentTransitions(
 		t.Fatal("request store does not implement RequestDispatchWriter")
 	}
 	available := requestFixture(t, accountID, profileID, "401", now)
-	if err := writer.CreateRequest(t.Context(), available, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), available, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create available fixture: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), available.ID, core.RequestPending, core.RequestApproved, accountID, "", now); err != nil {
@@ -200,7 +200,7 @@ func testFulfilmentTransitions(
 	}
 
 	failed := requestFixture(t, accountID, profileID, "402", now)
-	if err := writer.CreateRequest(t.Context(), failed, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), failed, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create failed fixture: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), failed.ID, core.RequestPending, core.RequestApproved, accountID, "", now); err != nil {
@@ -301,7 +301,7 @@ func approvedRequestFixture(
 ) core.MediaRequest {
 	t.Helper()
 	request := requestFixture(t, accountID, profileID, providerID, now)
-	if err := writer.CreateRequest(t.Context(), request, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), request, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create lease request: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), request.ID, core.RequestPending, core.RequestApproved, accountID, "", now); err != nil {
@@ -320,7 +320,7 @@ func testSeriesFulfilmentTransitions(
 	t.Helper()
 	dispatch := requireRequestDispatchWriter(t, writer)
 	series := seriesRequestFixture(t, accountID, profileID, "403", []int{1, 2}, now)
-	if err := writer.CreateRequest(t.Context(), series, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), series, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create series: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), series.ID, core.RequestPending, core.RequestApproved, accountID, "", now); err != nil {
@@ -353,7 +353,7 @@ func prepareProcessingSeries(
 	accountID string, snapshot core.RequestDispatchSnapshot, now time.Time,
 ) {
 	t.Helper()
-	if err := writer.CreateRequest(t.Context(), request, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), request, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create failure series: %v", err)
 	}
 	if _, err := writer.TransitionRequest(t.Context(), request.ID, core.RequestPending, core.RequestApproved, accountID, "", now); err != nil {
@@ -392,7 +392,7 @@ func testAvailabilityClaimsAreFair(
 	ids := make([]string, 0, 3)
 	for index, providerID := range []string{"405", "406", "407"} {
 		request := requestFixture(t, accountID, profileID, providerID, now.Add(time.Duration(index)*time.Second))
-		if err := writer.CreateRequest(t.Context(), request, now, true); err != nil {
+		if err := writer.CreateRequest(t.Context(), request, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 			t.Fatalf("create processing request: %v", err)
 		}
 		if _, err := writer.TransitionRequest(t.Context(), request.ID, core.RequestPending, core.RequestApproved, accountID, "", now); err != nil {
@@ -488,18 +488,18 @@ func testRequestTransitionAndUniqueness(
 ) {
 	t.Helper()
 	request := requestFixture(t, accountID, profileID, "101", now)
-	if err := writer.CreateRequest(t.Context(), request, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), request, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("CreateRequest: %v", err)
 	}
 	duplicate := requestFixture(t, accountID, profileID, "101", now.Add(time.Second))
-	if err := writer.CreateRequest(t.Context(), duplicate, now, true); !errors.Is(err, core.ErrAlreadyExists) {
+	if err := writer.CreateRequest(t.Context(), duplicate, now, core.RequestAdmission{QuotaExempt: true}); !errors.Is(err, core.ErrAlreadyExists) {
 		t.Fatalf("active duplicate error = %v", err)
 	}
 	decided, err := writer.TransitionRequest(t.Context(), request.ID, core.RequestPending, core.RequestDeclined, accountID, "not now", now.Add(time.Minute))
 	if err != nil || decided.Status != core.RequestDeclined || decided.DecisionReason != "not now" {
 		t.Fatalf("TransitionRequest = %+v, %v", decided, err)
 	}
-	if createErr := writer.CreateRequest(t.Context(), duplicate, now, true); createErr != nil {
+	if createErr := writer.CreateRequest(t.Context(), duplicate, now, core.RequestAdmission{QuotaExempt: true}); createErr != nil {
 		t.Fatalf("re-request after decline: %v", createErr)
 	}
 	loaded, err := reader.GetRequest(t.Context(), duplicate.ID)
@@ -514,20 +514,19 @@ func testRequestTransitionAndUniqueness(
 func testSeriesSeasonOverlap(t *testing.T, writer core.RequestWriter, accountID, profileID string, now time.Time) {
 	t.Helper()
 	seasonOne := seriesRequestFixture(t, accountID, profileID, "301", []int{1}, now)
-	if err := writer.CreateRequest(t.Context(), seasonOne, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), seasonOne, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create season 1 request: %v", err)
 	}
 	seasonTwo := seriesRequestFixture(t, accountID, profileID, "301", []int{2}, now.Add(time.Second))
-	if err := writer.CreateRequest(t.Context(), seasonTwo, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), seasonTwo, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create disjoint season 2 request: %v", err)
 	}
 	overlap := seriesRequestFixture(t, accountID, profileID, "301", []int{2, 3}, now.Add(2*time.Second))
-	if err := writer.CreateRequest(t.Context(), overlap, now, true); !errors.Is(err, core.ErrAlreadyExists) {
+	if err := writer.CreateRequest(t.Context(), overlap, now, core.RequestAdmission{QuotaExempt: true}); !errors.Is(err, core.ErrAlreadyExists) {
 		t.Fatalf("overlapping season request error = %v, want ErrAlreadyExists", err)
 	}
 	assertTerminalSeriesDoesNotBlock(t, writer, accountID, profileID, core.RequestDeclined, "302", now)
 	assertTerminalSeriesDoesNotBlock(t, writer, accountID, profileID, core.RequestFailed, "303", now)
-	assertTerminalSeriesDoesNotBlock(t, writer, accountID, profileID, core.RequestAvailable, "305", now)
 }
 
 func assertTerminalSeriesDoesNotBlock(
@@ -535,14 +534,14 @@ func assertTerminalSeriesDoesNotBlock(
 ) {
 	t.Helper()
 	first := seriesRequestFixture(t, accountID, profileID, providerID, []int{1}, now)
-	if err := writer.CreateRequest(t.Context(), first, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), first, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("create request before %s: %v", status, err)
 	}
 	if err := transitionSeriesToTerminal(t, writer, first.ID, accountID, status, now); err != nil {
 		t.Fatalf("transition request to %s: %v", status, err)
 	}
 	second := seriesRequestFixture(t, accountID, profileID, providerID, []int{1}, now.Add(time.Second))
-	if err := writer.CreateRequest(t.Context(), second, now, true); err != nil {
+	if err := writer.CreateRequest(t.Context(), second, now, core.RequestAdmission{QuotaExempt: true}); err != nil {
 		t.Fatalf("request after %s: %v", status, err)
 	}
 }
@@ -600,7 +599,7 @@ func testConcurrentSeriesSeasonOverlap(
 		go func() {
 			ready.Done()
 			<-start
-			results <- writer.CreateRequest(t.Context(), request, now, true)
+			results <- writer.CreateRequest(t.Context(), request, now, core.RequestAdmission{QuotaExempt: true})
 		}()
 	}
 	ready.Wait()
@@ -648,7 +647,7 @@ func testConcurrentRequestQuota(
 		go func() {
 			ready.Done()
 			<-start
-			results <- writer.CreateRequest(t.Context(), request, now, false)
+			results <- writer.CreateRequest(t.Context(), request, now, core.RequestAdmission{})
 		}()
 	}
 	ready.Wait()

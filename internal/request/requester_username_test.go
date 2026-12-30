@@ -107,7 +107,7 @@ func newRequesterUsernameService(t *testing.T, store *requesterUsernameStore) *S
 	t.Helper()
 	service, err := NewService(Dependencies{
 		Profiles: store, ProfileWriter: store, Requests: store, Usernames: store, RequestWriter: store,
-		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store,
+		QuotaReader: store, QuotaWriter: store, QuotaDeleter: store, Closer: store, Requesters: store, Allowances: store,
 		Metadata: &lifecycleMetadata{}, Clock: fixedClock{},
 	})
 	if err != nil {

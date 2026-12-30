@@ -246,3 +246,31 @@ func newTransportClient(t *testing.T, transport http.RoundTripper, metrics Metri
 	t.Cleanup(client.CloseIdleConnections)
 	return client
 }
+
+func TestSeriesCountsAiredEpisodes(t *testing.T) {
+	const seasons = `"seasons":[{"season_number":0,"name":"Specials","episode_count":3},` +
+		`{"season_number":1,"name":"One","episode_count":10},{"season_number":2,"name":"Two","episode_count":8},` +
+		`{"season_number":3,"name":"Three","episode_count":6}]}`
+	for name, test := range map[string]struct {
+		last string
+		want []int
+	}{
+		"airing season":      {`"last_episode_to_air":{"season_number":2,"episode_number":3,"name":"x"},`, []int{3, 10, 3, 0}},
+		"absolute numbering": {`"last_episode_to_air":{"season_number":2,"episode_number":18,"name":"x"},`, []int{3, 10, 8, 0}},
+		"unknown":            {`"last_episode_to_air":null,`, []int{3, 10, 8, 6}},
+		"special was last":   {`"last_episode_to_air":{"season_number":0,"episode_number":1},`, []int{3, 10, 8, 6}},
+		"malformed":          {`"last_episode_to_air":"soon",`, []int{3, 10, 8, 6}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			series, _, err := decodeSeriesResponse([]byte(`{"id":12,"name":"Show",`+test.last+seasons), 200, true)
+			if err != nil {
+				t.Fatalf("decodeSeriesResponse: %v", err)
+			}
+			for index, season := range series.Seasons {
+				if season.AiredEpisodes != test.want[index] {
+					t.Errorf("season %d aired = %d, want %d", season.Number, season.AiredEpisodes, test.want[index])
+				}
+			}
+		})
+	}
+}

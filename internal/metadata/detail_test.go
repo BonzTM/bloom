@@ -78,7 +78,7 @@ func TestMovieDetailCachesProviderAndMarksCallerRequestStates(t *testing.T) {
 	if provider.detailCalls.Load() != 1 || second.Details.Cast[0].Name != "Actor" {
 		t.Fatalf("provider calls = %d, cast = %+v", provider.detailCalls.Load(), second.Details.Cast)
 	}
-	if second.Details.Recommendations[0].RequestState != core.MetadataRequestPending || states.callCount() != 4 {
+	if second.Details.Recommendations[0].RequestState != core.MetadataRequestPending || states.callCount() != 6 {
 		t.Fatalf("second caller state = %s, state lookups = %d", second.Details.Recommendations[0].RequestState, states.callCount())
 	}
 }

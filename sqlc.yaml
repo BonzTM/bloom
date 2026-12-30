@@ -36,9 +36,11 @@ sql:
       - internal/db/queries/catalog.sql
       - internal/db/queries/catalog_recently_added.sql
       - internal/db/queries/catalog_title_items.sql
+      - internal/db/queries/library_episode_files.sql
       - internal/db/queries/stats.sql
       - internal/db/queries/requests.sql
       - internal/db/queries/requests_sqlite.sql
+      - internal/db/queries/title_availability_sqlite.sql
     gen:
       go:
         package: sqlite
@@ -74,9 +76,11 @@ sql:
       - internal/db/queries/catalog.sql
       - internal/db/queries/catalog_recently_added.sql
       - internal/db/queries/catalog_title_items.sql
+      - internal/db/queries/library_episode_files.sql
       - internal/db/queries/stats.sql
       - internal/db/queries/requests.sql
       - internal/db/queries/requests_postgres.sql
+      - internal/db/queries/title_availability_postgres.sql
     gen:
       go:
         package: postgres

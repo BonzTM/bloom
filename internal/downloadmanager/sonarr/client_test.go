@@ -487,7 +487,7 @@ func TestProbeOptionsAndQueueFallback(t *testing.T) {
 		t.Fatalf("Probe = %+v, %v", info, err)
 	}
 	progress, err := client.Queue(t.Context(), "20", []int{1})
-	if err != nil || !progress.HasFile || !progress.Complete || progress.Status != "not_queued" {
+	if err != nil || !progress.HasFile || !progress.Complete || progress.Status != "not_queued" || progress.SeasonFiles[1] == 0 {
 		t.Fatalf("Queue = %+v, %v", progress, err)
 	}
 }

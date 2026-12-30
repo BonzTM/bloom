@@ -35,13 +35,14 @@ func detailTestDetails() core.MetadataDetails {
 		Crew:           []core.MetadataCredit{{PersonID: 10, Name: "Ridley Scott", Role: "Director"}},
 		Recommendations: []core.MetadataDiscoverItem{{
 			MetadataTitle: detailTestTitle(core.MediaKindMovie, "41", "I Am Legend"), RequestState: core.MetadataRequestAvailable,
+			Availability: core.TitleNone,
 		}},
 	}
 }
 
 const movieDetailWire = `{"kind":"movie","provider":"tmdb","provider_id":"11","title":"The Dog Stars","year":2026,` +
-	`"overview":"Plot","poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","subscribed":false,` +
-	`"details":{"tagline":"Alone","status":"Released","certification":"R","runtime_minutes":119,` +
+	`"overview":"Plot","poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","request_state":"pending","availability":"available",` +
+	`"subscribed":false,"watch_links":[],"details":{"tagline":"Alone","status":"Released","certification":"R","runtime_minutes":119,` +
 	`"vote_average":6.6,"vote_count":120,"original_language":"en","imdb_id":"tt9850370",` +
 	`"trailer_youtube_key":"official012","budget":110000000,"revenue":37416959,"genres":["Action"],` +
 	`"keywords":["dystopia"],"production_countries":[{"code":"US","name":"United States of America"}],` +
@@ -51,12 +52,13 @@ const movieDetailWire = `{"kind":"movie","provider":"tmdb","provider_id":"11","t
 	`"cast":[{"person_id":1,"name":"Jacob Elordi","role":"Hig","profile_path":"/elordi.jpg"}],` +
 	`"crew":[{"person_id":10,"name":"Ridley Scott","role":"Director","profile_path":""}],` +
 	`"recommendations":[{"kind":"movie","provider":"tmdb","provider_id":"41","title":"I Am Legend","year":2026,` +
-	`"overview":"Plot","poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","request_state":"available"}],` +
+	`"overview":"Plot","poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","request_state":"available","availability":"none"}],` +
 	`"similar":[]}}`
 
 func TestMetadataMovieReturnsExactDetailWireShape(t *testing.T) {
 	reader := &metadataReaderStub{movie: core.MetadataMovieDetail{
 		MetadataTitle: detailTestTitle(core.MediaKindMovie, "11", "The Dog Stars"), Details: detailTestDetails(),
+		RequestState: core.MetadataRequestPending, Availability: core.TitleAvailable,
 	}}
 	recorder := serveMetadataTitle(t, reader, "/api/v1/metadata/movies/11", "11", (*Server).handleMetadataMovie)
 	if recorder.Code != http.StatusOK {
@@ -80,8 +82,12 @@ func TestMetadataSeriesReturnsExactSeriesFactsWireShape(t *testing.T) {
 	reader := &metadataReaderStub{series: core.MetadataSeriesDetail{
 		MetadataSeries: core.MetadataSeries{
 			MetadataTitle: detailTestTitle(core.MediaKindSeries, "1399", "Show"),
-			Seasons:       []core.MetadataSeason{{Number: 1, Name: "Season 1", EpisodeCount: 10}},
+			Seasons:       []core.MetadataSeason{{Number: 1, Name: "Season 1", EpisodeCount: 10, AiredEpisodes: 10}},
 		},
+		RequestState: core.MetadataRequestNone, Availability: core.TitlePartial,
+		Holdings: []core.SeasonHolding{{
+			Number: 1, State: core.SeasonPartial, Request: core.TitleProcessing, EpisodesPresent: 4, EpisodesAired: 10,
+		}},
 		Details: core.MetadataDetails{Series: core.MetadataSeriesFacts{
 			Creators:     []core.MetadataCredit{{PersonID: 9813, Name: "David Benioff", Role: "Creator"}},
 			Networks:     []core.MetadataCompany{{ID: 49, Name: "HBO", LogoPath: "/hbo.png"}},
@@ -95,8 +101,9 @@ func TestMetadataSeriesReturnsExactSeriesFactsWireShape(t *testing.T) {
 		t.Fatalf("status = %d, specials = %t: %s", recorder.Code, reader.includeSpecials, recorder.Body.String())
 	}
 	want := `{"kind":"series","provider":"tmdb","provider_id":"1399","title":"Show","year":2026,"overview":"Plot",` +
-		`"poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","subscribed":false,` +
-		`"seasons":[{"number":1,"name":"Season 1","episode_count":10}],` +
+		`"poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","request_state":"none","availability":"partial",` +
+		`"subscribed":false,"watch_links":[],"seasons":[{"number":1,"name":"Season 1","episode_count":10,` +
+		`"availability":"partial","requested":"processing","episodes_available":4,"episodes_aired":10}],` +
 		`"details":{"tagline":"","status":"","certification":"","runtime_minutes":0,"vote_average":0,"vote_count":0,` +
 		`"original_language":"","imdb_id":"","trailer_youtube_key":"","budget":0,"revenue":0,"genres":[],"keywords":[],` +
 		`"production_countries":[],"studios":[],"release_dates":[],"watch_providers":[],"cast":[],"crew":[],` +

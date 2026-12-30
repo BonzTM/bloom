@@ -102,8 +102,11 @@ type MediaServer struct {
 	BaseURL string
 	// AllowInsecure records the operator's explicit acceptance of plaintext HTTP.
 	AllowInsecure bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// PublicURL is the address people open in a browser, or empty when the
+	// operator has not set one.
+	PublicURL string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // MediaServerRecord is the storage-only value that includes encrypted credentials.
@@ -162,7 +165,7 @@ type MediaServerAdapter interface {
 
 // MediaAvailabilityLookup is implemented by adapters that can find titles by provider id.
 type MediaAvailabilityLookup interface {
-	HasTitle(ctx context.Context, kind MediaKind, provider MetadataProviderKind, providerID string, seasons []int) (bool, []int, error)
+	TitlePresence(ctx context.Context, kind MediaKind, provider MetadataProviderKind, providerID string, seasons []int) (TitlePresence, error)
 }
 
 // MediaUserLookup is an optional adapter capability for resolving a user by current username.
@@ -201,6 +204,7 @@ type MediaServerReader interface {
 // MediaServerWriter changes registered server configuration.
 type MediaServerWriter interface {
 	CreateMediaServer(ctx context.Context, server MediaServerRecord) error
+	UpdateMediaServerPublicURL(ctx context.Context, id, publicURL string, at time.Time) error
 	DeleteMediaServer(ctx context.Context, id string) error
 }
 
@@ -263,6 +267,26 @@ func ValidateMediaServerURL(raw string, allowInsecure bool) (string, error) {
 	}
 	if address, addressErr := netip.ParseAddr(parsed.Hostname()); addressErr == nil && !MediaServerAddressAllowed(address) {
 		return "", fmt.Errorf("media server URL: %w", ErrInvalidArgument)
+	}
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+	return parsed.String(), nil
+}
+
+// ValidateMediaServerPublicURL validates and normalizes the optional browser
+// address. Bloom never connects to it, so any HTTP or HTTPS host is accepted.
+func ValidateMediaServerPublicURL(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if len(raw) > MaxMediaServerBaseURLBytes || !validText(raw) || raw != strings.TrimSpace(raw) {
+		return "", fmt.Errorf("media server public URL: %w", ErrInvalidArgument)
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Hostname() == "" || parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return "", fmt.Errorf("media server public URL: %w", ErrInvalidArgument)
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return "", fmt.Errorf("media server public URL: %w", ErrInvalidArgument)
 	}
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	return parsed.String(), nil

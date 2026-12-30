@@ -46,6 +46,7 @@ type mediaServerResponse struct {
 	Name          string               `json:"name"`
 	BaseURL       string               `json:"base_url"`
 	AllowInsecure bool                 `json:"allow_insecure"`
+	PublicURL     string               `json:"public_url"`
 	CreatedAt     time.Time            `json:"created_at"`
 	UpdatedAt     time.Time            `json:"updated_at"`
 	Capabilities  capabilitiesResponse `json:"capabilities"`
@@ -301,8 +302,8 @@ func (s *Server) emitMediaServerAudit(
 func mediaServerDTO(server core.MediaServer, capabilities core.Capabilities) mediaServerResponse {
 	return mediaServerResponse{
 		ID: server.ID, Kind: server.Kind, Name: server.Name, BaseURL: server.BaseURL,
-		AllowInsecure: server.AllowInsecure,
-		CreatedAt:     server.CreatedAt, UpdatedAt: server.UpdatedAt, Capabilities: capabilitiesDTO(capabilities),
+		AllowInsecure: server.AllowInsecure, PublicURL: server.PublicURL,
+		CreatedAt: server.CreatedAt, UpdatedAt: server.UpdatedAt, Capabilities: capabilitiesDTO(capabilities),
 	}
 }
 

@@ -19,11 +19,12 @@ DELETE FROM metadata_providers WHERE kind = sqlc.arg(kind);
 -- name: CreateRequestProfile :exec
 INSERT INTO request_profiles (
     id, name, accepts_movies, accepts_series, download_manager_kind,
-    download_manager_instance, quality_profile, root_folder, created_at, updated_at
+    download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
 ) VALUES (
     sqlc.arg(id), sqlc.arg(name), sqlc.arg(accepts_movies), sqlc.arg(accepts_series),
     sqlc.arg(download_manager_kind), sqlc.arg(download_manager_instance),
-    sqlc.arg(quality_profile), sqlc.arg(root_folder), sqlc.arg(created_at), sqlc.arg(updated_at)
+    sqlc.arg(quality_profile), sqlc.arg(root_folder), sqlc.arg(created_at), sqlc.arg(updated_at),
+    sqlc.arg(separate_copy)
 );
 
 -- name: UpdateRequestProfile :execrows
@@ -31,7 +32,8 @@ UPDATE request_profiles SET
     name = sqlc.arg(name), accepts_movies = sqlc.arg(accepts_movies),
     accepts_series = sqlc.arg(accepts_series), download_manager_kind = sqlc.arg(download_manager_kind),
     download_manager_instance = sqlc.arg(download_manager_instance), quality_profile = sqlc.arg(quality_profile),
-    root_folder = sqlc.arg(root_folder), updated_at = sqlc.arg(updated_at)
+    root_folder = sqlc.arg(root_folder), separate_copy = sqlc.arg(separate_copy),
+    updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
 
 -- name: DeleteRequestProfile :execrows
@@ -46,12 +48,12 @@ VALUES (sqlc.arg(profile_id), sqlc.arg(position), sqlc.arg(tag));
 
 -- name: GetRequestProfile :one
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
 FROM request_profiles WHERE id = sqlc.arg(id);
 
 -- name: ListRequestProfiles :many
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
 FROM request_profiles
 WHERE name > sqlc.arg(after_name)
 ORDER BY name, id
@@ -79,6 +81,15 @@ INSERT INTO requests (
 INSERT INTO request_seasons (request_id, season_number, status)
 VALUES (sqlc.arg(request_id), sqlc.arg(season_number), sqlc.arg(status));
 
+-- name: CountActiveRequestMovie :one
+SELECT COUNT(*)
+FROM requests
+WHERE kind = 'movie'
+  AND provider = sqlc.arg(provider)
+  AND provider_id = sqlc.arg(provider_id)
+  AND profile_id = sqlc.arg(profile_id)
+  AND status IN ('pending', 'approved', 'processing');
+
 -- name: CountActiveRequestSeason :one
 SELECT COUNT(*)
 FROM request_seasons
@@ -95,7 +106,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
 FROM requests WHERE id = sqlc.arg(id);
 
 -- name: ListRequests :many
@@ -103,14 +114,37 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
 FROM requests
 WHERE (CAST(sqlc.arg(has_requester) AS INTEGER) = 0 OR requester_account_id = sqlc.arg(requester_id))
-  AND (CAST(sqlc.arg(has_status) AS INTEGER) = 0 OR status = sqlc.arg(status_filter))
+  AND (CAST(sqlc.arg(has_status) AS INTEGER) = 0
+       OR (status = sqlc.arg(status_filter)
+           AND ((CAST(sqlc.arg(cancelled) AS INTEGER) = 0 AND cancelled_at IS NULL)
+             OR (CAST(sqlc.arg(cancelled) AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
+  AND (CAST(sqlc.arg(has_kind) AS INTEGER) = 0 OR kind = sqlc.arg(kind_filter))
   AND (CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
        OR created_at < sqlc.arg(after_created_at)
        OR (created_at = sqlc.arg(after_created_at) AND id < sqlc.arg(after_id)))
 ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(page_size);
+
+-- name: ListRequestsOldest :many
+SELECT id, kind, provider, provider_id, title, release_year, poster_path,
+       requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
+       decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
+       download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+FROM requests
+WHERE (CAST(sqlc.arg(has_requester) AS INTEGER) = 0 OR requester_account_id = sqlc.arg(requester_id))
+  AND (CAST(sqlc.arg(has_status) AS INTEGER) = 0
+       OR (status = sqlc.arg(status_filter)
+           AND ((CAST(sqlc.arg(cancelled) AS INTEGER) = 0 AND cancelled_at IS NULL)
+             OR (CAST(sqlc.arg(cancelled) AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
+  AND (CAST(sqlc.arg(has_kind) AS INTEGER) = 0 OR kind = sqlc.arg(kind_filter))
+  AND (CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
+       OR created_at > sqlc.arg(after_created_at)
+       OR (created_at = sqlc.arg(after_created_at) AND id > sqlc.arg(after_id)))
+ORDER BY created_at, id
 LIMIT sqlc.arg(page_size);
 
 -- name: ListRequestSeasons :many
@@ -136,6 +170,36 @@ WHERE id = sqlc.arg(id) AND status = sqlc.arg(from_status);
 
 -- name: TransitionRequestSeasons :exec
 UPDATE request_seasons SET status = sqlc.arg(to_status) WHERE request_id = sqlc.arg(request_id);
+
+-- A cancelled request keeps the stored status 'declined'; cancelled_at tells the two apart.
+-- name: CancelRequest :execrows
+UPDATE requests SET
+    status = 'declined', cancelled_at = sqlc.arg(cancelled_at), decision_reason = '',
+    decided_by_account_id = sqlc.arg(actor_account_id), decided_at = sqlc.arg(cancelled_at),
+    updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND status = 'pending';
+
+-- name: DeleteClosedRequest :execrows
+DELETE FROM requests
+WHERE id = sqlc.arg(id) AND status IN ('available', 'declined', 'failed');
+
+-- Seasons a profile has already filled for one title. A movie answers season 0.
+-- name: ListProfileFulfilledSeasons :many
+SELECT DISTINCT COALESCE(request_seasons.season_number, 0) AS season_number
+FROM requests
+LEFT JOIN request_seasons ON request_seasons.request_id = requests.id
+WHERE requests.provider = sqlc.arg(provider) AND requests.kind = sqlc.arg(kind)
+  AND requests.provider_id = sqlc.arg(provider_id) AND requests.status = 'available'
+  AND requests.profile_id = sqlc.arg(profile_id)
+ORDER BY season_number
+LIMIT 1000;
+
+-- name: ListRequesters :many
+SELECT accounts.id, accounts.username
+FROM accounts
+WHERE EXISTS (SELECT 1 FROM requests WHERE requests.requester_account_id = accounts.id)
+ORDER BY accounts.username, accounts.id
+LIMIT CAST(sqlc.arg(row_limit) AS BIGINT);
 
 -- name: RecordRequestDispatch :execrows
 UPDATE requests SET status = 'processing', download_manager_item_id = sqlc.arg(manager_item_id),

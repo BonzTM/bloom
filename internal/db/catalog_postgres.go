@@ -158,6 +158,14 @@ func archivePostgresCatalogIDs(
 		if err != nil {
 			return 0, catalogStoreError("archive catalog item", err)
 		}
+		if rows > 0 {
+			err = q.DeleteLibraryEpisodeFile(ctx, postgres.DeleteLibraryEpisodeFileParams{
+				MediaServerID: sync.MediaServerID, ItemID: itemID,
+			})
+			if err != nil {
+				return 0, catalogStoreError("delete archived episode file", err)
+			}
+		}
 		archived += rows
 	}
 	return archived, nil
@@ -256,6 +264,9 @@ func postgresUpsertCatalogItem(ctx context.Context, q *postgres.Queries, item co
 	}
 	if _, upsertErr := q.UpsertLibraryItem(ctx, params); upsertErr != nil {
 		return catalogStoreError("upsert catalog item", upsertErr)
+	}
+	if fileErr := postgresSyncEpisodeFile(ctx, q, item); fileErr != nil {
+		return fileErr
 	}
 	if genresErr := replacePostgresCatalogGenres(ctx, q, item); genresErr != nil {
 		return genresErr

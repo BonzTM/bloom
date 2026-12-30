@@ -11,8 +11,8 @@ import (
 
 const createMediaServer = `-- name: CreateMediaServer :exec
 
-INSERT INTO media_servers (id, kind, name, name_key, base_url, allow_insecure, credential_ciphertext, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+INSERT INTO media_servers (id, kind, name, name_key, base_url, allow_insecure, credential_ciphertext, created_at, updated_at, public_url)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 `
 
 type CreateMediaServerParams struct {
@@ -25,6 +25,7 @@ type CreateMediaServerParams struct {
 	CredentialCiphertext []byte
 	CreatedAt            string
 	UpdatedAt            string
+	PublicUrl            string
 }
 
 // Media-server queries are portable across SQLite and PostgreSQL.
@@ -39,6 +40,7 @@ func (q *Queries) CreateMediaServer(ctx context.Context, arg CreateMediaServerPa
 		arg.CredentialCiphertext,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.PublicUrl,
 	)
 	return err
 }
@@ -57,7 +59,7 @@ func (q *Queries) DeleteMediaServer(ctx context.Context, id string) (int64, erro
 }
 
 const getMediaServer = `-- name: GetMediaServer :one
-SELECT id, kind, name, base_url, allow_insecure, credential_ciphertext, created_at, updated_at
+SELECT id, kind, name, base_url, allow_insecure, credential_ciphertext, created_at, updated_at, public_url
 FROM media_servers
 WHERE id = ?1
 `
@@ -71,6 +73,7 @@ type GetMediaServerRow struct {
 	CredentialCiphertext []byte
 	CreatedAt            string
 	UpdatedAt            string
+	PublicUrl            string
 }
 
 func (q *Queries) GetMediaServer(ctx context.Context, id string) (GetMediaServerRow, error) {
@@ -85,12 +88,13 @@ func (q *Queries) GetMediaServer(ctx context.Context, id string) (GetMediaServer
 		&i.CredentialCiphertext,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublicUrl,
 	)
 	return i, err
 }
 
 const listMediaServers = `-- name: ListMediaServers :many
-SELECT id, kind, name, base_url, allow_insecure, created_at, updated_at
+SELECT id, kind, name, base_url, allow_insecure, created_at, updated_at, public_url
 FROM media_servers
 WHERE name_key > ?1
 ORDER BY name_key, id
@@ -110,6 +114,7 @@ type ListMediaServersRow struct {
 	AllowInsecure int64
 	CreatedAt     string
 	UpdatedAt     string
+	PublicUrl     string
 }
 
 func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error) {
@@ -129,6 +134,7 @@ func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersPara
 			&i.AllowInsecure,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PublicUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -141,4 +147,23 @@ func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateMediaServerPublicURL = `-- name: UpdateMediaServerPublicURL :execrows
+UPDATE media_servers SET public_url = ?1, updated_at = ?2
+WHERE id = ?3
+`
+
+type UpdateMediaServerPublicURLParams struct {
+	PublicUrl string
+	UpdatedAt string
+	ID        string
+}
+
+func (q *Queries) UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateMediaServerPublicURL, arg.PublicUrl, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

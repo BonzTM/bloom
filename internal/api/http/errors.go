@@ -44,6 +44,7 @@ const (
 	codeQuotaExceeded           = "request_quota_exceeded"
 	codeMetadataNotConfigured   = "metadata_not_configured"
 	codeMetadataProviderFailure = "metadata_provider_failure"
+	codeAlreadyAvailable        = "title_already_available"
 	codeProfileInUse            = "request_profile_in_use"
 	codeInvalidTransition       = "invalid_request_transition"
 	codeDownloadManagerFailure  = "download_manager_failure"
@@ -80,6 +81,8 @@ func errorClass(err error) (status int, code string) {
 		return http.StatusUnprocessableEntity, codeTitleSubscriptionLimit
 	case errors.Is(err, core.ErrQuotaExceeded):
 		return http.StatusUnprocessableEntity, codeQuotaExceeded
+	case errors.Is(err, core.ErrAlreadyAvailable):
+		return http.StatusConflict, codeAlreadyAvailable
 	case errors.Is(err, core.ErrProfileInUse):
 		return http.StatusConflict, codeProfileInUse
 	case errors.Is(err, core.ErrImportInProgress):

@@ -837,3 +837,22 @@ func mediaRequestWithMalformedSession(
 	cookie := &http.Cookie{Name: sessionCookieName, Value: token}
 	return h.requestWithContentType(t, method, concreteMediaPath(path), body, cookie, contentType)
 }
+
+func (*unusedMediaServerStore) UpdateMediaServerPublicURL(context.Context, string, string, time.Time) error {
+	return core.ErrNotFound
+}
+
+func (f *fakeMediaServerService) SetPublicURL(_ context.Context, _, publicURL string) (core.MediaServerConnection, error) {
+	connection := f.connection
+	connection.Server.PublicURL = publicURL
+	return connection, f.err
+}
+
+func (*fakeMediaServerService) WatchLinks(
+	_ context.Context, _ core.MediaKind, _ string, operator bool,
+) ([]core.WatchLink, error) {
+	if !operator {
+		return []core.WatchLink{}, nil
+	}
+	return []core.WatchLink{{ServerName: "Home", URL: "https://watch.example.test/web/#/details?id=1"}}, nil
+}

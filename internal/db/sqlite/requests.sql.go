@@ -10,6 +10,35 @@ import (
 	"database/sql"
 )
 
+const cancelRequest = `-- name: CancelRequest :execrows
+UPDATE requests SET
+    status = 'declined', cancelled_at = ?1, decision_reason = '',
+    decided_by_account_id = ?2, decided_at = ?1,
+    updated_at = ?3
+WHERE id = ?4 AND status = 'pending'
+`
+
+type CancelRequestParams struct {
+	CancelledAt    sql.NullString
+	ActorAccountID sql.NullString
+	UpdatedAt      string
+	ID             string
+}
+
+// A cancelled request keeps the stored status 'declined'; cancelled_at tells the two apart.
+func (q *Queries) CancelRequest(ctx context.Context, arg CancelRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, cancelRequest,
+		arg.CancelledAt,
+		arg.ActorAccountID,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimRequestDispatch = `-- name: ClaimRequestDispatch :execrows
 UPDATE requests SET
     download_manager_id = ?1,
@@ -49,6 +78,29 @@ func (q *Queries) ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDisp
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const countActiveRequestMovie = `-- name: CountActiveRequestMovie :one
+SELECT COUNT(*)
+FROM requests
+WHERE kind = 'movie'
+  AND provider = ?1
+  AND provider_id = ?2
+  AND profile_id = ?3
+  AND status IN ('pending', 'approved', 'processing')
+`
+
+type CountActiveRequestMovieParams struct {
+	Provider   string
+	ProviderID string
+	ProfileID  string
+}
+
+func (q *Queries) CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveRequestMovie, arg.Provider, arg.ProviderID, arg.ProfileID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countActiveRequestSeason = `-- name: CountActiveRequestSeason :one
@@ -181,11 +233,12 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) er
 const createRequestProfile = `-- name: CreateRequestProfile :exec
 INSERT INTO request_profiles (
     id, name, accepts_movies, accepts_series, download_manager_kind,
-    download_manager_instance, quality_profile, root_folder, created_at, updated_at
+    download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
 ) VALUES (
     ?1, ?2, ?3, ?4,
     ?5, ?6,
-    ?7, ?8, ?9, ?10
+    ?7, ?8, ?9, ?10,
+    ?11
 )
 `
 
@@ -200,6 +253,7 @@ type CreateRequestProfileParams struct {
 	RootFolder              string
 	CreatedAt               string
 	UpdatedAt               string
+	SeparateCopy            int64
 }
 
 func (q *Queries) CreateRequestProfile(ctx context.Context, arg CreateRequestProfileParams) error {
@@ -214,6 +268,7 @@ func (q *Queries) CreateRequestProfile(ctx context.Context, arg CreateRequestPro
 		arg.RootFolder,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.SeparateCopy,
 	)
 	return err
 }
@@ -256,6 +311,19 @@ DELETE FROM account_request_quotas WHERE account_id = ?1
 
 func (q *Queries) DeleteAccountRequestQuota(ctx context.Context, accountID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteAccountRequestQuota, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteClosedRequest = `-- name: DeleteClosedRequest :execrows
+DELETE FROM requests
+WHERE id = ?1 AND status IN ('available', 'declined', 'failed')
+`
+
+func (q *Queries) DeleteClosedRequest(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteClosedRequest, id)
 	if err != nil {
 		return 0, err
 	}
@@ -383,7 +451,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
 FROM requests WHERE id = ?1
 `
 
@@ -415,13 +483,14 @@ func (q *Queries) GetRequest(ctx context.Context, id string) (Request, error) {
 		&i.DispatchLeaseExpiresAt,
 		&i.DispatchLeaseToken,
 		&i.LastAvailabilityCheckAt,
+		&i.CancelledAt,
 	)
 	return i, err
 }
 
 const getRequestProfile = `-- name: GetRequestProfile :one
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
 FROM request_profiles WHERE id = ?1
 `
 
@@ -439,6 +508,7 @@ func (q *Queries) GetRequestProfile(ctx context.Context, id string) (RequestProf
 		&i.RootFolder,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SeparateCopy,
 	)
 	return i, err
 }
@@ -459,6 +529,53 @@ func (q *Queries) GetRoleRequestQuota(ctx context.Context, roleID string) (RoleR
 		&i.SeasonPeriodSeconds,
 	)
 	return i, err
+}
+
+const listProfileFulfilledSeasons = `-- name: ListProfileFulfilledSeasons :many
+SELECT DISTINCT COALESCE(request_seasons.season_number, 0) AS season_number
+FROM requests
+LEFT JOIN request_seasons ON request_seasons.request_id = requests.id
+WHERE requests.provider = ?1 AND requests.kind = ?2
+  AND requests.provider_id = ?3 AND requests.status = 'available'
+  AND requests.profile_id = ?4
+ORDER BY season_number
+LIMIT 1000
+`
+
+type ListProfileFulfilledSeasonsParams struct {
+	Provider   string
+	Kind       string
+	ProviderID string
+	ProfileID  string
+}
+
+// Seasons a profile has already filled for one title. A movie answers season 0.
+func (q *Queries) ListProfileFulfilledSeasons(ctx context.Context, arg ListProfileFulfilledSeasonsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listProfileFulfilledSeasons,
+		arg.Provider,
+		arg.Kind,
+		arg.ProviderID,
+		arg.ProfileID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var season_number int64
+		if err := rows.Scan(&season_number); err != nil {
+			return nil, err
+		}
+		items = append(items, season_number)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRequestProfileTags = `-- name: ListRequestProfileTags :many
@@ -490,7 +607,7 @@ func (q *Queries) ListRequestProfileTags(ctx context.Context, profileID string) 
 
 const listRequestProfiles = `-- name: ListRequestProfiles :many
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
 FROM request_profiles
 WHERE name > ?1
 ORDER BY name, id
@@ -522,6 +639,7 @@ func (q *Queries) ListRequestProfiles(ctx context.Context, arg ListRequestProfil
 			&i.RootFolder,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SeparateCopy,
 		); err != nil {
 			return nil, err
 		}
@@ -568,20 +686,60 @@ func (q *Queries) ListRequestSeasons(ctx context.Context, requestID string) ([]L
 	return items, nil
 }
 
+const listRequesters = `-- name: ListRequesters :many
+SELECT accounts.id, accounts.username
+FROM accounts
+WHERE EXISTS (SELECT 1 FROM requests WHERE requests.requester_account_id = accounts.id)
+ORDER BY accounts.username, accounts.id
+LIMIT CAST(?1 AS BIGINT)
+`
+
+type ListRequestersRow struct {
+	ID       string
+	Username string
+}
+
+func (q *Queries) ListRequesters(ctx context.Context, rowLimit int64) ([]ListRequestersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRequesters, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRequestersRow{}
+	for rows.Next() {
+		var i ListRequestersRow
+		if err := rows.Scan(&i.ID, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRequests = `-- name: ListRequests :many
 SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
 FROM requests
 WHERE (CAST(?1 AS INTEGER) = 0 OR requester_account_id = ?2)
-  AND (CAST(?3 AS INTEGER) = 0 OR status = ?4)
-  AND (CAST(?5 AS INTEGER) = 0
-       OR created_at < ?6
-       OR (created_at = ?6 AND id < ?7))
+  AND (CAST(?3 AS INTEGER) = 0
+       OR (status = ?4
+           AND ((CAST(?5 AS INTEGER) = 0 AND cancelled_at IS NULL)
+             OR (CAST(?5 AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
+  AND (CAST(?6 AS INTEGER) = 0 OR kind = ?7)
+  AND (CAST(?8 AS INTEGER) = 0
+       OR created_at < ?9
+       OR (created_at = ?9 AND id < ?10))
 ORDER BY created_at DESC, id DESC
-LIMIT ?8
+LIMIT ?11
 `
 
 type ListRequestsParams struct {
@@ -589,6 +747,9 @@ type ListRequestsParams struct {
 	RequesterID    string
 	HasStatus      int64
 	StatusFilter   string
+	Cancelled      int64
+	HasKind        int64
+	KindFilter     string
 	HasCursor      int64
 	AfterCreatedAt string
 	AfterID        string
@@ -601,6 +762,9 @@ func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]R
 		arg.RequesterID,
 		arg.HasStatus,
 		arg.StatusFilter,
+		arg.Cancelled,
+		arg.HasKind,
+		arg.KindFilter,
 		arg.HasCursor,
 		arg.AfterCreatedAt,
 		arg.AfterID,
@@ -638,6 +802,102 @@ func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]R
 			&i.DispatchLeaseExpiresAt,
 			&i.DispatchLeaseToken,
 			&i.LastAvailabilityCheckAt,
+			&i.CancelledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRequestsOldest = `-- name: ListRequestsOldest :many
+SELECT id, kind, provider, provider_id, title, release_year, poster_path,
+       requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
+       decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
+       download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+FROM requests
+WHERE (CAST(?1 AS INTEGER) = 0 OR requester_account_id = ?2)
+  AND (CAST(?3 AS INTEGER) = 0
+       OR (status = ?4
+           AND ((CAST(?5 AS INTEGER) = 0 AND cancelled_at IS NULL)
+             OR (CAST(?5 AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
+  AND (CAST(?6 AS INTEGER) = 0 OR kind = ?7)
+  AND (CAST(?8 AS INTEGER) = 0
+       OR created_at > ?9
+       OR (created_at = ?9 AND id > ?10))
+ORDER BY created_at, id
+LIMIT ?11
+`
+
+type ListRequestsOldestParams struct {
+	HasRequester   int64
+	RequesterID    string
+	HasStatus      int64
+	StatusFilter   string
+	Cancelled      int64
+	HasKind        int64
+	KindFilter     string
+	HasCursor      int64
+	AfterCreatedAt string
+	AfterID        string
+	PageSize       int64
+}
+
+func (q *Queries) ListRequestsOldest(ctx context.Context, arg ListRequestsOldestParams) ([]Request, error) {
+	rows, err := q.db.QueryContext(ctx, listRequestsOldest,
+		arg.HasRequester,
+		arg.RequesterID,
+		arg.HasStatus,
+		arg.StatusFilter,
+		arg.Cancelled,
+		arg.HasKind,
+		arg.KindFilter,
+		arg.HasCursor,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Request{}
+	for rows.Next() {
+		var i Request
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Provider,
+			&i.ProviderID,
+			&i.Title,
+			&i.ReleaseYear,
+			&i.PosterPath,
+			&i.RequesterAccountID,
+			&i.ProfileID,
+			&i.Status,
+			&i.DecisionReason,
+			&i.DecidedByAccountID,
+			&i.DecidedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DownloadManagerItemID,
+			&i.FailureReason,
+			&i.DownloadManagerID,
+			&i.DispatchQualityProfile,
+			&i.DispatchRootFolder,
+			&i.DispatchTags,
+			&i.DispatchLeaseExpiresAt,
+			&i.DispatchLeaseToken,
+			&i.LastAvailabilityCheckAt,
+			&i.CancelledAt,
 		); err != nil {
 			return nil, err
 		}
@@ -802,8 +1062,9 @@ UPDATE request_profiles SET
     name = ?1, accepts_movies = ?2,
     accepts_series = ?3, download_manager_kind = ?4,
     download_manager_instance = ?5, quality_profile = ?6,
-    root_folder = ?7, updated_at = ?8
-WHERE id = ?9
+    root_folder = ?7, separate_copy = ?8,
+    updated_at = ?9
+WHERE id = ?10
 `
 
 type UpdateRequestProfileParams struct {
@@ -814,6 +1075,7 @@ type UpdateRequestProfileParams struct {
 	DownloadManagerInstance string
 	QualityProfile          string
 	RootFolder              string
+	SeparateCopy            int64
 	UpdatedAt               string
 	ID                      string
 }
@@ -827,6 +1089,7 @@ func (q *Queries) UpdateRequestProfile(ctx context.Context, arg UpdateRequestPro
 		arg.DownloadManagerInstance,
 		arg.QualityProfile,
 		arg.RootFolder,
+		arg.SeparateCopy,
 		arg.UpdatedAt,
 		arg.ID,
 	)
