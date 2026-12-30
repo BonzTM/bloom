@@ -119,12 +119,16 @@ func TestStreamActivityCSVStopsAtTheRowLimitAndFailsMidway(t *testing.T) {
 	// Exactly the limit is complete, not cut short.
 	out.Reset()
 	reader.queries = nil
-	first, _ = reader.ListActivity(t.Context(), query)
+	if first, err = reader.ListActivity(t.Context(), query); err != nil {
+		t.Fatal(err)
+	}
 	if err = server.streamActivityCSV(t.Context(), &out, query, first, 5); err != nil || len(readExport(t, out.String())) != 6 {
 		t.Fatalf("full export = %d rows, %v", len(readExport(t, out.String())), err)
 	}
 	reader.queries, reader.failAt = nil, 2
-	first, _ = reader.ListActivity(t.Context(), query)
+	if first, err = reader.ListActivity(t.Context(), query); err != nil {
+		t.Fatal(err)
+	}
 	if err = server.streamActivityCSV(t.Context(), &out, query, first, 5); err == nil {
 		t.Fatal("a failed page did not fail the export")
 	}

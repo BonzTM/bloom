@@ -65,7 +65,7 @@ function Controls({
   }
 
   return (
-    <div className="session-controls">
+    <div className="stream-controls">
       {panel === "closed" ? (
         <div className="form-actions">
           <button

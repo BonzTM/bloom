@@ -34,10 +34,14 @@ type sessionServer struct {
 
 func (s *sessionServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		_, _ = io.WriteString(w, s.sessions)
+		_, _ = fmt.Fprint(w, s.sessions)
 		return
 	}
-	body, _ := io.ReadAll(r.Body)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	s.mu.Lock()
 	s.sent = append(s.sent, sentCommand{path: r.URL.EscapedPath(), body: string(body)})
 	s.mu.Unlock()

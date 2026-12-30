@@ -15,12 +15,18 @@ func TestStatsRangeWindowCoversWholeLocalDays(t *testing.T) {
 		days                 int
 		start, end           time.Time
 	}{
-		{"spring forward", "2026-03-07", "2026-03-08", "America/New_York", 2,
-			time.Date(2026, 3, 7, 5, 0, 0, 0, time.UTC), time.Date(2026, 3, 9, 4, 0, 0, 0, time.UTC)},
-		{"ends today at the latest", "2026-09-22", "2027-01-01", "UTC", 2,
-			time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC)},
-		{"midnight does not exist", "2025-09-07", "2025-09-07", "America/Santiago", 1,
-			time.Date(2025, 9, 7, 4, 0, 0, 0, time.UTC), time.Date(2025, 9, 8, 3, 0, 0, 0, time.UTC)},
+		{
+			"spring forward", "2026-03-07", "2026-03-08", "America/New_York", 2,
+			time.Date(2026, 3, 7, 5, 0, 0, 0, time.UTC), time.Date(2026, 3, 9, 4, 0, 0, 0, time.UTC),
+		},
+		{
+			"ends today at the latest", "2026-09-22", "2027-01-01", "UTC", 2,
+			time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			"midnight does not exist", "2025-09-07", "2025-09-07", "America/Santiago", 1,
+			time.Date(2025, 9, 7, 4, 0, 0, 0, time.UTC), time.Date(2025, 9, 8, 3, 0, 0, 0, time.UTC),
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -42,8 +48,11 @@ func TestStatsRangeWindowCoversWholeLocalDays(t *testing.T) {
 func TestStatsRangeWindowRejectsBadRanges(t *testing.T) {
 	t.Parallel()
 	for _, test := range [][2]string{
-		{"2026-09-02", "2026-09-01"}, {"2026-13-01", "2026-13-02"}, {"", "2026-09-01"},
-		{"1990-01-01", "2026-09-01"}, {"2026-10-01", "2026-10-02"},
+		{"2026-09-02", "2026-09-01"},
+		{"2026-13-01", "2026-13-02"},
+		{"", "2026-09-01"},
+		{"1990-01-01", "2026-09-01"},
+		{"2026-10-01", "2026-10-02"},
 	} {
 		if _, err := NewStatsRangeWindow(test[0], test[1], "", "UTC", windowNow); !errors.Is(err, ErrInvalidArgument) {
 			t.Errorf("range %v = %v, want ErrInvalidArgument", test, err)

@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -15,20 +16,36 @@ import (
 func runWatchDeletionEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
 	t.Run("deleting a collected watch updates rollups and keeps active ones", func(t *testing.T) {
-		testDeleteCollectedWatches(t, pool, driver, newImportFixture(t, pool, driver))
+		testDeleteCollectedWatches(t, pool, driver, deletionFixture(t, pool, driver))
 	})
 	t.Run("a deleted import does not return from any source", func(t *testing.T) {
-		testDeletedImportStaysDeleted(t, pool, driver, newImportFixture(t, pool, driver))
+		testDeletedImportStaysDeleted(t, pool, driver, deletionFixture(t, pool, driver))
 	})
 	t.Run("a deleted Playback Reporting row blocks its Jellystat copy", func(t *testing.T) {
-		testDeletedOriginBlocksJellystat(t, pool, driver, newImportFixture(t, pool, driver))
+		testDeletedOriginBlocksJellystat(t, pool, driver, deletionFixture(t, pool, driver))
 	})
 	t.Run("a deleted collected watch blocks its export and user data", func(t *testing.T) {
-		testDeletedCollectedBlocksImports(t, pool, driver, newImportFixture(t, pool, driver))
+		testDeletedCollectedBlocksImports(t, pool, driver, deletionFixture(t, pool, driver))
 	})
 	t.Run("deletion rejects bad requests", func(t *testing.T) {
 		testDeletionValidation(t, pool, driver)
 	})
+}
+
+// deletionFixture takes its watches away again: other suites count every watch.
+func deletionFixture(t *testing.T, pool *sql.DB, driver config.Driver) importFixture {
+	t.Helper()
+	fixture := newImportFixture(t, pool, driver)
+	_, writer, err := db.NewMediaServerStores(pool, driver)
+	if err != nil {
+		t.Fatalf("NewMediaServerStores: %v", err)
+	}
+	t.Cleanup(func() {
+		if deleteErr := writer.DeleteMediaServer(context.Background(), fixture.serverID); deleteErr != nil {
+			t.Errorf("DeleteMediaServer: %v", deleteErr)
+		}
+	})
+	return fixture
 }
 
 func deletionStore(t *testing.T, pool *sql.DB, driver config.Driver) core.WatchDeletionStore {
@@ -69,6 +86,7 @@ func testDeleteCollectedWatches(t *testing.T, pool *sql.DB, driver config.Driver
 	old := finishedWatch(t, fixture, itemID, fixture.now.Add(-3*time.Hour), fixture.now.Add(-2*time.Hour))
 	kept := finishedWatch(t, fixture, itemID, fixture.now.Add(-30*time.Hour), fixture.now.Add(-29*time.Hour))
 	recent := finishedWatch(t, fixture, itemID, fixture.now.Add(-time.Hour), fixture.now.Add(-time.Minute))
+	recent.MediaUserID = "other-user"
 	open := playbackStoreWatch(t, fixture.serverID, fixture.now.Add(-time.Minute))
 	open.ItemID, open.ServerSessionID = "open-item", "open-session"
 	store := newPlaybackTestStore(t, pool, driver)
@@ -84,7 +102,7 @@ func testDeleteCollectedWatches(t *testing.T, pool *sql.DB, driver config.Driver
 	if _, err := store.GetWatch(t.Context(), old.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("deleted watch = %v, want not found", err)
 	}
-	assertLibraryItemRollup(t, pool, driver, fixture.serverID, itemID, 2, 180, 1, kept.StartedAt, recent.StartedAt)
+	assertLibraryItemRollup(t, pool, driver, fixture.serverID, itemID, 2, 180, 2, kept.StartedAt, recent.StartedAt)
 	if again := deleteFixtureWatches(t, pool, driver, fixture.now, old.ID); !slices.Equal(again.Missing, []string{old.ID}) {
 		t.Fatalf("second delete = %+v", again)
 	}

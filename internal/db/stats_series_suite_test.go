@@ -36,11 +36,13 @@ func seedSeriesFixture(t *testing.T, pool *sql.DB, driver config.Driver, end tim
 		t.Fatalf("CreateMediaServer: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := writer.DeleteMediaServer(context.Background(), server.ID); err != nil {
-			t.Errorf("DeleteMediaServer: %v", err)
+		if deleteErr := writer.DeleteMediaServer(context.Background(), server.ID); deleteErr != nil {
+			t.Errorf("DeleteMediaServer: %v", deleteErr)
 		}
 	})
 	at := func(day, hour, minute int) time.Time { return time.Date(2026, 9, day, hour, minute, 0, 0, time.UTC) }
+	imported := statsWatch(t, server.ID, "series-user", "series", end.AddDate(-2, 0, 0),
+		"imported", "Imported", "Movie", "", "Web", "TV", core.PlayMethodDirectPlay, 60)
 	mutations := []core.PlaybackMutation{
 		// Two overlap late on the 22nd; the second crosses midnight and meets a third.
 		seriesPlay(t, server.ID, "one", at(22, 22, 0), at(22, 23, 30), "A", "B"),
@@ -48,10 +50,8 @@ func seedSeriesFixture(t *testing.T, pool *sql.DB, driver config.Driver, end tim
 		seriesPlay(t, server.ID, "three", at(23, 0, 30), at(23, 1, 0)),
 		// One starts exactly when another ends: they never play together.
 		seriesPlay(t, server.ID, "four", at(23, 1, 0), at(23, 2, 0)),
+		{Watch: imported},
 	}
-	imported := statsWatch(t, server.ID, "series-user", "series", end.AddDate(-2, 0, 0),
-		"imported", "Imported", "Movie", "", "Web", "TV", core.PlayMethodDirectPlay, 60)
-	mutations = append(mutations, core.PlaybackMutation{Watch: imported})
 	store := newPlaybackTestStore(t, pool, driver)
 	if err = store.SaveWatches(t.Context(), mutations); err != nil {
 		t.Fatalf("SaveWatches: %v", err)
@@ -78,9 +78,10 @@ func seriesPlay(t *testing.T, serverID, item string, from, to time.Time, reasons
 	}
 }
 
-func seriesRange(t *testing.T, serverID, from, to, zone string, end time.Time) core.StatsWindow {
+// seriesRange ends on the last day the fixture has plays.
+func seriesRange(t *testing.T, serverID, from, zone string, end time.Time) core.StatsWindow {
 	t.Helper()
-	window, err := core.NewStatsRangeWindow(from, to, serverID, zone, end)
+	window, err := core.NewStatsRangeWindow(from, "2026-09-23", serverID, zone, end)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func seriesRange(t *testing.T, serverID, from, to, zone string, end time.Time) c
 func assertStatsConcurrency(t *testing.T, reader core.StatsReader, serverID string, end time.Time) {
 	t.Helper()
 	result, err := reader.ReadStats(t.Context(), core.StatsQuery{
-		Window: seriesRange(t, serverID, "2026-09-21", "2026-09-23", "UTC", end), Report: core.StatsReportConcurrency,
+		Window: seriesRange(t, serverID, "2026-09-21", "UTC", end), Report: core.StatsReportConcurrency,
 	})
 	want := []core.StatsConcurrencyBucket{{Date: "2026-09-21"}, {Date: "2026-09-22", Peak: 2}, {Date: "2026-09-23", Peak: 2}}
 	if err != nil || !slices.Equal(result.Concurrency, want) || result.UnmeasuredPlays != 0 {
@@ -98,7 +99,7 @@ func assertStatsConcurrency(t *testing.T, reader core.StatsReader, serverID stri
 	}
 	// The stream that began the evening before still counts on the next day.
 	result, err = reader.ReadStats(t.Context(), core.StatsQuery{
-		Window: seriesRange(t, serverID, "2026-09-23", "2026-09-23", "UTC", end), Report: core.StatsReportConcurrency,
+		Window: seriesRange(t, serverID, "2026-09-23", "UTC", end), Report: core.StatsReportConcurrency,
 	})
 	if err != nil || len(result.Concurrency) != 1 || result.Concurrency[0].Peak != 2 {
 		t.Fatalf("concurrency across midnight = %+v, %v", result.Concurrency, err)
@@ -108,7 +109,7 @@ func assertStatsConcurrency(t *testing.T, reader core.StatsReader, serverID stri
 func assertStatsReasons(t *testing.T, reader core.StatsReader, serverID string, end time.Time) {
 	t.Helper()
 	result, err := reader.ReadStats(t.Context(), core.StatsQuery{
-		Window: seriesRange(t, serverID, "2026-09-22", "2026-09-23", "UTC", end), Report: core.StatsReportOverview,
+		Window: seriesRange(t, serverID, "2026-09-22", "UTC", end), Report: core.StatsReportOverview,
 	})
 	want := []core.StatsBreakdown{{Name: "B", Plays: 2, WatchSeconds: 11700}, {Name: "A", Plays: 1, WatchSeconds: 5400}}
 	if err != nil || !slices.Equal(result.TranscodeReasons, want) {
@@ -145,7 +146,7 @@ func assertStatsAllTime(t *testing.T, reader core.StatsReader, serverID string, 
 func assertStatsHalfHourZone(t *testing.T, reader core.StatsReader, serverID string, end time.Time) {
 	t.Helper()
 	result, err := reader.ReadStats(t.Context(), core.StatsQuery{
-		Window: seriesRange(t, serverID, "2026-09-23", "2026-09-23", "Asia/Kolkata", end), Report: core.StatsReportPatterns,
+		Window: seriesRange(t, serverID, "2026-09-23", "Asia/Kolkata", end), Report: core.StatsReportPatterns,
 	})
 	// 22:00, 23:00, 00:30 and 01:00 UTC are 03:30, 04:30, 06:00 and 06:30.
 	if err != nil || result.Hours[3].Plays != 1 || result.Hours[4].Plays != 1 || result.Hours[6].Plays != 2 ||
