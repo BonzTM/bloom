@@ -14,7 +14,10 @@ import { server } from "../../../test/server.js";
 async function openCard(): Promise<HTMLElement> {
   signInMockSession();
   renderApp("/admin/playback");
-  return screen.findByRole("article", { name: "alice" });
+  const card = await screen.findByRole("article", { name: "alice" });
+  // What can be done about a stream is folded away with its details.
+  await userEvent.click(within(card).getByText(/^Stream details/));
+  return card;
 }
 
 it("stops a stream only after saying what will happen", async () => {

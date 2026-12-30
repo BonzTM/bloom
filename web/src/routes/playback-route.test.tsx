@@ -58,7 +58,7 @@ it("shows who is watching what, where, and how far along", async () => {
   expect(alice).toHaveTextContent("Direct play · 1080p");
   expect(alice).toHaveTextContent(/27% · ends at /);
   await userEvent.click(
-    within(alice).getByText("Stream", { selector: "summary" }),
+    within(alice).getByText(/^Stream details/, { selector: "summary" }),
   );
   expect(
     within(alice).getByText("1080p · h264/aac · 8.2 Mbit/s"),
