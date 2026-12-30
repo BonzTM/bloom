@@ -35,6 +35,8 @@ const (
 	MaxCatalogReadPageSize = 100
 	// MaxCatalogReadCursorBytes bounds an opaque public catalog cursor.
 	MaxCatalogReadCursorBytes = 2048
+	// MaxCatalogSearchBytes bounds one item name search.
+	MaxCatalogSearchBytes = 200
 	// MaxCatalogTMDBID bounds a stored TMDB movie or series ID.
 	MaxCatalogTMDBID = 1_000_000_000
 )
@@ -356,18 +358,24 @@ func (w CatalogWindow) Valid() bool { return !w.Enabled || (!w.Start.IsZero() &&
 // CatalogItemQuery describes one bounded library item page.
 type CatalogItemQuery struct {
 	MediaServerID, LibraryID, ItemType string
-	Sort                               CatalogSort
-	Order                              SortOrder
-	Archived                           *bool
-	Limit                              int
-	After                              *CatalogItemPosition
-	Window                             CatalogWindow
+	// TitlesOnly keeps top-level titles such as movies, series and albums, and
+	// leaves out what sits below them. It has no effect with ItemType.
+	TitlesOnly bool
+	// Name keeps items whose name contains this text. Empty matches every item.
+	Name     string
+	Sort     CatalogSort
+	Order    SortOrder
+	Archived *bool
+	Limit    int
+	After    *CatalogItemPosition
+	Window   CatalogWindow
 }
 
 // Valid reports whether the list query is bounded and safe.
 func (q CatalogItemQuery) Valid() bool {
 	return ValidID(q.MediaServerID) && ValidLibraryID(q.LibraryID) &&
-		(q.ItemType == "" || validCatalogText(q.ItemType, true)) && q.Sort.Valid() && q.Order.Valid() &&
+		(q.ItemType == "" || validCatalogText(q.ItemType, true)) &&
+		validCatalogTextLimit(q.Name, MaxCatalogSearchBytes, false) && q.Sort.Valid() && q.Order.Valid() &&
 		q.Limit >= 1 && q.Limit <= MaxCatalogReadPageSize+1 && validCatalogItemPosition(q.Sort, q.After) && q.Window.Valid()
 }
 
@@ -401,6 +409,10 @@ type CatalogTypeCount struct {
 type CatalogLibrarySummary struct {
 	LibraryID string
 	Types     []CatalogTypeCount
+	// UniqueUsers counts the people who watched in the requested window.
+	UniqueUsers int64
+	// LastPlayedAt is the latest play ever recorded, whatever the window.
+	LastPlayedAt *time.Time
 }
 
 // CatalogChildSummary describes direct or linked descendants by type.
@@ -443,9 +455,11 @@ func (q CatalogHistoryQuery) Valid() bool {
 // CatalogStaleQuery describes one bounded stale-media page.
 type CatalogStaleQuery struct {
 	MediaServerID, LibraryID string
-	Before                   time.Time
-	Limit                    int
-	After                    *CatalogStalePosition
+	// TitlesOnly leaves out seasons, episodes and tracks.
+	TitlesOnly bool
+	Before     time.Time
+	Limit      int
+	After      *CatalogStalePosition
 }
 
 // CatalogStalePosition is the decoded keyset position for a stale page.
@@ -464,6 +478,51 @@ func validCatalogStalePosition(value *CatalogStalePosition) bool {
 	return value == nil || validCatalogText(value.Name, true) && ValidCatalogID(value.ItemID) &&
 		(value.LastPlayedAt == nil || !value.LastPlayedAt.IsZero())
 }
+
+// CatalogChildQuery describes one page of a series' seasons or a season's episodes.
+type CatalogChildQuery struct {
+	MediaServerID, ParentID, ParentType string
+	// Archived selects children that left the media server, for a parent that did.
+	Archived bool
+	Limit    int
+	After    *CatalogChildPosition
+}
+
+// CatalogChildPosition is the decoded keyset position for a page of children.
+type CatalogChildPosition struct {
+	Number int64
+	ItemID string
+}
+
+// CatalogUnnumbered is the sort number of a child without one; it sorts last.
+const CatalogUnnumbered = math.MaxInt32
+
+// ChildPosition returns the item's place among its siblings.
+func (i LibraryItem) ChildPosition() CatalogChildPosition {
+	number := int64(CatalogUnnumbered)
+	if i.IndexNumber != nil {
+		number = int64(*i.IndexNumber)
+	}
+	return CatalogChildPosition{Number: number, ItemID: i.ItemID}
+}
+
+// Valid reports whether the child query is bounded and names a parent type.
+func (q CatalogChildQuery) Valid() bool {
+	return ValidID(q.MediaServerID) && ValidCatalogID(q.ParentID) &&
+		(q.ParentType == CatalogTypeSeries || q.ParentType == CatalogTypeSeason) &&
+		q.Limit >= 1 && q.Limit <= MaxCatalogReadPageSize+1 && (q.After == nil || q.After.valid())
+}
+
+func (p CatalogChildPosition) valid() bool {
+	return ValidCatalogID(p.ItemID) && p.Number >= math.MinInt32 && p.Number <= CatalogUnnumbered
+}
+
+const (
+	// CatalogTypeSeries is the media server's type for a series.
+	CatalogTypeSeries = "Series"
+	// CatalogTypeSeason is the media server's type for a season.
+	CatalogTypeSeason = "Season"
+)
 
 // LibraryCatalogSyncer is the optional adapter capability used by full sync and user data import.
 type LibraryCatalogSyncer interface {
@@ -484,6 +543,7 @@ type LibraryCatalogStore interface {
 	ListCatalogLibraries(context.Context, string, CatalogWindow) ([]CatalogLibrarySummary, error)
 	ListCatalogItems(context.Context, CatalogItemQuery) ([]CatalogItemStats, error)
 	GetCatalogItem(context.Context, string, string) (CatalogItemDetail, error)
+	ListCatalogChildren(context.Context, CatalogChildQuery) ([]CatalogItemStats, error)
 	ListCatalogHistory(context.Context, CatalogHistoryQuery) ([]PlaybackWatch, error)
 	ListRecentCatalogItems(context.Context, string, string, int) ([]CatalogItemStats, error)
 	ListCatalogGenres(context.Context, string, string, CatalogWindow) ([]CatalogGenreSummary, error)

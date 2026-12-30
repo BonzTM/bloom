@@ -18,6 +18,7 @@ import {
   libraryPath,
   typePlural,
 } from "../features/catalog/components/catalog-format.js";
+import { ItemChildren } from "../features/catalog/components/item-children.js";
 import { ItemHistoryTable } from "../features/catalog/components/item-history-table.js";
 import {
   useCatalogItem,
@@ -87,6 +88,7 @@ function ItemPage({ accountId, serverId, itemId }: ItemPageProps): ReactNode {
         <h2 id="item-plays-heading">Plays</h2>
         <PlaySummary detail={detail.data} />
       </section>
+      <ItemChildren accountId={accountId} item={detail.data.item} />
       <section aria-labelledby="item-history-heading" className="card">
         <h2 id="item-history-heading">Who watched it</h2>
         <ItemHistoryTable query={history} />
@@ -161,6 +163,16 @@ function ItemHero({
               <Link to={itemPath(item.media_server_id, item.series_id)}>
                 {item.series_name === "" ? "Series" : item.series_name}
               </Link>
+              {item.season_id === "" ? null : (
+                <>
+                  {" · "}
+                  <Link to={itemPath(item.media_server_id, item.season_id)}>
+                    {item.season_number === undefined
+                      ? "Season"
+                      : `Season ${String(item.season_number)}`}
+                  </Link>
+                </>
+              )}
             </p>
           )}
           {detail.children.length === 0 ? null : (

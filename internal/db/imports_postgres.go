@@ -177,6 +177,9 @@ func (s *postgresImportStore) CommitImportBatch(ctx context.Context, batch core.
 	if err != nil {
 		return out, err
 	}
+	if rollupErr := refreshCatalogRollups(ctx, postgresCatalogRollups{q}, importRollupKeys(batch)); rollupErr != nil {
+		return core.ImportBatchResult{}, importStoreError("refresh catalog rollups", rollupErr)
+	}
 	rows, err := q.CheckpointImport(ctx, postgres.CheckpointImportParams{
 		ID: batch.JobID, Token: batch.LeaseToken, Cursor: batch.Cursor,
 		ReadDelta: int64(len(batch.Records)) + batch.Skipped, ImportedDelta: imported,
@@ -249,9 +252,6 @@ func insertPostgresImportRecords(ctx context.Context, q *postgres.Queries, batch
 		}
 		if dupe {
 			duplicate++
-			if rebuildErr := rebuildPostgresImportRollup(ctx, q, batch.MediaServerID, record.ItemID); rebuildErr != nil {
-				return 0, 0, rebuildErr
-			}
 			continue
 		}
 		id, err := core.NewID()
@@ -271,18 +271,8 @@ func insertPostgresImportRecords(ctx context.Context, q *postgres.Queries, batch
 		} else {
 			duplicate++
 		}
-		if err := rebuildPostgresImportRollup(ctx, q, batch.MediaServerID, record.ItemID); err != nil {
-			return 0, 0, err
-		}
 	}
 	return imported, duplicate, nil
-}
-
-func rebuildPostgresImportRollup(ctx context.Context, q *postgres.Queries, serverID, itemID string) error {
-	err := q.RebuildLibraryItemRollup(ctx, postgres.RebuildLibraryItemRollupParams{
-		MediaServerID: serverID, ItemID: itemID,
-	})
-	return importStoreError("rebuild catalog item rollup", err)
 }
 
 func supersedePostgresUserData(

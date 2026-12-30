@@ -19,6 +19,7 @@ func mapSQLiteMovieTitles(rows []sqlite.StatsMovieTitlesRow, queryErr error) ([]
 		if err != nil {
 			return nil, statsStoreError("map statistics movie titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -35,6 +36,7 @@ func mapSQLiteSeriesTitles(rows []sqlite.StatsSeriesTitlesRow, queryErr error) (
 		if err != nil {
 			return nil, statsStoreError("map statistics series titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -69,6 +71,7 @@ func mapSQLiteMovieTitlesByUniqueUsers(
 		if err != nil {
 			return nil, statsStoreError("map statistics movie titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil
@@ -87,6 +90,7 @@ func mapSQLiteSeriesTitlesByUniqueUsers(
 		if err != nil {
 			return nil, statsStoreError("map statistics series titles", err)
 		}
+		mapped.ItemID = row.ItemID
 		result = append(result, mapped)
 	}
 	return result, nil

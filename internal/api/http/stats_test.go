@@ -226,7 +226,7 @@ func TestStatsTitleResponseIncludesUniqueUsers(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	h.stats.result.Titles = []core.StatsTitle{{
 		Kind: core.StatsTitleMovie, MediaServerID: playbackTestServerID,
-		Key: "movie-1", Name: "Movie", Plays: 3, UniqueUsers: 2,
+		Key: "movie-1", ItemID: "movie-1", Name: "Movie", Plays: 3, UniqueUsers: 2,
 		LastWatchedAt: h.clock.Now(),
 	}}
 	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
@@ -235,7 +235,7 @@ func TestStatsTitleResponseIncludesUniqueUsers(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Items) != 1 || response.Items[0].UniqueUsers != 2 {
+	if len(response.Items) != 1 || response.Items[0].UniqueUsers != 2 || response.Items[0].ItemID != "movie-1" {
 		t.Fatalf("titles response = %+v", response)
 	}
 }

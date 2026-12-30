@@ -29,7 +29,7 @@ func (f fakeCatalogReader) RequestSync(context.Context, string) (core.LibrarySyn
 }
 
 func (f fakeCatalogReader) ListLibraries(context.Context, string, core.CatalogWindow) ([]core.CatalogLibrarySummary, error) {
-	return []core.CatalogLibrarySummary{{LibraryID: catalogTestLibraryID, Types: []core.CatalogTypeCount{{
+	return []core.CatalogLibrarySummary{{LibraryID: catalogTestLibraryID, UniqueUsers: 1, LastPlayedAt: &f.now, Types: []core.CatalogTypeCount{{
 		ItemType: "Movie", Items: 1, Plays: 2, WatchSeconds: 30,
 	}}}}, nil
 }
@@ -42,6 +42,13 @@ func (f fakeCatalogReader) Item(context.Context, string, string) (core.CatalogIt
 	return core.CatalogItemDetail{Item: f.item(), Children: []core.CatalogChildSummary{{
 		ItemType: "Episode", Items: 3,
 	}}}, nil
+}
+
+func (f fakeCatalogReader) Children(_ context.Context, query core.CatalogChildQuery) ([]core.CatalogItemStats, error) {
+	if query.ParentID == "missing" {
+		return nil, core.ErrNotFound
+	}
+	return []core.CatalogItemStats{f.item()}, nil
 }
 
 func (fakeCatalogReader) History(context.Context, core.CatalogHistoryQuery) ([]core.PlaybackWatch, error) {
@@ -83,6 +90,8 @@ func TestCatalogHandlersMatchOpenAPIContracts(t *testing.T) {
 		{"libraries", http.MethodGet, "/api/v1/media-servers/x/libraries/catalog?days=30", "#/components/schemas/CatalogLibrariesResponse", server.handleCatalogLibraries},
 		{"items", http.MethodGet, "/api/v1/media-servers/x/libraries/y/items?limit=10&sort=plays&order=desc", "#/components/schemas/CatalogItemsResponse", server.handleCatalogItems},
 		{"item", http.MethodGet, "/api/v1/media-servers/x/items/z", "#/components/schemas/CatalogItemDetailResponse", server.handleCatalogItem},
+		{"children", http.MethodGet, "/api/v1/media-servers/x/items/z/children?limit=10", "#/components/schemas/CatalogItemsResponse", server.handleCatalogChildren},
+		{"filtered items", http.MethodGet, "/api/v1/media-servers/x/libraries/y/items?scope=titles&q=100%25", "#/components/schemas/CatalogItemsResponse", server.handleCatalogItems},
 		{"history", http.MethodGet, "/api/v1/media-servers/x/items/z/history", "#/components/schemas/CatalogHistoryResponse", server.handleCatalogHistory},
 		{"recent", http.MethodGet, "/api/v1/media-servers/x/libraries/y/recent", "#/components/schemas/CatalogItemsResponse", server.handleCatalogRecent},
 		{"genres", http.MethodGet, "/api/v1/media-servers/x/libraries/y/genres", "#/components/schemas/CatalogGenresResponse", server.handleCatalogGenres},
@@ -115,6 +124,7 @@ func TestCatalogOpenAPIDocumentsEveryRoute(t *testing.T) {
 		"/api/v1/media-servers/{id}/libraries/catalog",
 		"/api/v1/media-servers/{id}/libraries/{library_id}/items",
 		"/api/v1/media-servers/{id}/items/{item_id}",
+		"/api/v1/media-servers/{id}/items/{item_id}/children",
 		"/api/v1/media-servers/{id}/items/{item_id}/history",
 		"/api/v1/media-servers/{id}/libraries/{library_id}/recent",
 		"/api/v1/media-servers/{id}/libraries/{library_id}/genres",
@@ -244,6 +254,8 @@ func catalogCursorMutations() map[string]func(*core.CatalogItemQuery) {
 	return map[string]func(*core.CatalogItemQuery){
 		"server":    func(q *core.CatalogItemQuery) { q.MediaServerID = catalogCursorProbeID },
 		"library":   func(q *core.CatalogItemQuery) { q.LibraryID = "another-library" },
+		"scope":     func(q *core.CatalogItemQuery) { q.TitlesOnly = true },
+		"name":      func(q *core.CatalogItemQuery) { q.Name = "alp" },
 		"item type": func(q *core.CatalogItemQuery) { q.ItemType = "Episode" },
 		"archived":  func(q *core.CatalogItemQuery) { value := true; q.Archived = &value },
 		"sort":      func(q *core.CatalogItemQuery) { q.Sort = core.CatalogSortPlays },
@@ -276,6 +288,11 @@ func TestCatalogHistoryAndStaleCursorsBindRouteAndWindow(t *testing.T) {
 	if _, fields := catalogStaleCursor(request, &query, 30); len(fields) != 0 || !query.Before.Equal(now.AddDate(0, 0, -30)) {
 		t.Fatalf("stale fixed-window cursor = %+v/%v", fields, query.Before)
 	}
+	query.TitlesOnly = true
+	if _, fields := catalogStaleCursor(request, &query, 30); len(fields) != 1 {
+		t.Fatalf("stale scope mismatch fields = %+v", fields)
+	}
+	query.TitlesOnly = false
 	query.LibraryID = "other-library"
 	if _, fields := catalogStaleCursor(request, &query, 30); len(fields) != 1 {
 		t.Fatalf("stale mismatch fields = %+v", fields)

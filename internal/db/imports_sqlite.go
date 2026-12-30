@@ -179,6 +179,9 @@ func commitSQLiteImportBatch(
 	if err != nil {
 		return core.ImportBatchResult{}, err
 	}
+	if rollupErr := refreshCatalogRollups(ctx, sqliteCatalogRollups{q}, importRollupKeys(batch)); rollupErr != nil {
+		return core.ImportBatchResult{}, importStoreError("refresh catalog rollups", rollupErr)
+	}
 	rows, err = q.CheckpointImport(ctx, sqlite.CheckpointImportParams{
 		ID: batch.JobID, Token: batch.LeaseToken, Cursor: batch.Cursor,
 		ReadDelta: int64(len(batch.Records)) + batch.Skipped, ImportedDelta: imported,
@@ -219,9 +222,6 @@ func insertSQLiteImportRecords(ctx context.Context, q *sqlite.Queries, batch cor
 		}
 		if dupe {
 			duplicate++
-			if rebuildErr := rebuildSQLiteImportRollup(ctx, q, batch.MediaServerID, record.ItemID); rebuildErr != nil {
-				return 0, 0, rebuildErr
-			}
 			continue
 		}
 		id, err := core.NewID()
@@ -241,18 +241,8 @@ func insertSQLiteImportRecords(ctx context.Context, q *sqlite.Queries, batch cor
 		} else {
 			duplicate++
 		}
-		if err := rebuildSQLiteImportRollup(ctx, q, batch.MediaServerID, record.ItemID); err != nil {
-			return 0, 0, err
-		}
 	}
 	return imported, duplicate, nil
-}
-
-func rebuildSQLiteImportRollup(ctx context.Context, q *sqlite.Queries, serverID, itemID string) error {
-	err := q.RebuildLibraryItemRollup(ctx, sqlite.RebuildLibraryItemRollupParams{
-		MediaServerID: serverID, ItemID: itemID,
-	})
-	return importStoreError("rebuild catalog item rollup", err)
 }
 
 func supersedeSQLiteUserData(

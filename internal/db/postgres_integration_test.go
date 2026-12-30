@@ -55,6 +55,9 @@ func TestPostgresEngineSuite(t *testing.T) {
 			t, pool, newImportFixture(t, pool, config.DriverPostgres),
 		)
 	})
+	t.Run("catalog rollup writers serialize per server", func(t *testing.T) {
+		testPostgresRollupWritersSerialize(t, pool)
+	})
 	assertPostgresSchema(t, pool)
 }
 

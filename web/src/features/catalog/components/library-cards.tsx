@@ -6,12 +6,14 @@ import {
 } from "../../../components/charts/chart-data.js";
 import type { CatalogLibrarySummary, Library } from "../api/catalog-schemas.js";
 import {
+  formatDay,
   headlineTypes,
   libraryPath,
   totalPlays,
   totalWatchSeconds,
   typePlural,
 } from "./catalog-format.js";
+import { LibraryArt } from "./library-art.js";
 
 type LibraryCardsProps = Readonly<{
   serverId: string;
@@ -29,13 +31,19 @@ export function LibraryCards({
   libraries,
   summaries,
 }: LibraryCardsProps): ReactNode {
-  const byId = new Map(summaries.map((s) => [s.library_id, s.types]));
+  const byId = new Map(summaries.map((s) => [s.library_id, s]));
   return (
     <ul className="library-grid" aria-label={`Libraries on ${serverName}`}>
       {libraries.map((library) => {
-        const types = byId.get(library.id) ?? [];
+        const summary = byId.get(library.id);
+        const types = summary?.types ?? [];
         return (
           <li key={library.id} className="library-card">
+            <LibraryArt
+              serverId={serverId}
+              libraryId={library.id}
+              type={library.type}
+            />
             <Link
               to={libraryPath(serverId, library.id)}
               className="library-card-name"
@@ -57,6 +65,18 @@ export function LibraryCards({
                 <dt>Watch time</dt>
                 <dd>{formatDuration(totalWatchSeconds(types))}</dd>
               </div>
+              {summary === undefined || types.length === 0 ? null : (
+                <>
+                  <div>
+                    <dt>Viewers</dt>
+                    <dd>{formatCount(summary.unique_users)}</dd>
+                  </div>
+                  <div>
+                    <dt>Last played</dt>
+                    <dd>{formatDay(summary.last_played_at) || "Never"}</dd>
+                  </div>
+                </>
+              )}
             </dl>
             {types.length === 0 ? (
               <p className="row-detail">Not walked yet.</p>

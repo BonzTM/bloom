@@ -1,3 +1,4 @@
+import { formatCount } from "../../../components/charts/chart-data.js";
 import type {
   CatalogItem,
   CatalogTypeSummary,
@@ -42,7 +43,8 @@ export function totalWatchSeconds(
   return types.reduce((sum, t) => sum + t.watch_seconds, 0);
 }
 
-// "Series S02E05 · Name" for an episode, "Name (2021)" otherwise.
+// "Series S02E05 · Name" for an episode, "Series · Season 2" for a season,
+// "Name (2021)" otherwise.
 export function itemTitle(item: CatalogItem): string {
   if (item.item_type === "Episode" && item.series_name !== "") {
     const numbering =
@@ -50,6 +52,9 @@ export function itemTitle(item: CatalogItem): string {
         ? ` S${pad(item.season_number)}E${pad(item.index_number)}`
         : "";
     return `${item.series_name}${numbering} · ${item.name}`;
+  }
+  if (item.item_type === "Season" && item.series_name !== "") {
+    return `${item.series_name} · ${item.name}`;
   }
   return item.production_year === undefined
     ? item.name
@@ -65,6 +70,18 @@ export function formatRuntime(runtimeMs: number | undefined): string {
   return hours > 0
     ? `${String(hours)} h ${String(minutes % 60)} min`
     : `${String(minutes)} min`;
+}
+
+export function playsLabel(plays: number): string {
+  return `${formatCount(plays)} ${plays === 1 ? "play" : "plays"}`;
+}
+
+export function lastPlayedLabel(
+  item: Pick<CatalogItem, "last_played_at">,
+): string {
+  return item.last_played_at === undefined
+    ? "Never played"
+    : `Last played ${formatDay(item.last_played_at)}`;
 }
 
 export function formatDay(value: string | undefined): string {

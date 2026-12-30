@@ -3,7 +3,10 @@ package http
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/httputil"
@@ -60,8 +63,10 @@ type catalogTypeResponse struct {
 }
 
 type catalogLibraryResponse struct {
-	LibraryID string                `json:"library_id"`
-	Types     []catalogTypeResponse `json:"types"`
+	LibraryID    string                `json:"library_id"`
+	Types        []catalogTypeResponse `json:"types"`
+	UniqueUsers  int64                 `json:"unique_users"`
+	LastPlayedAt *time.Time            `json:"last_played_at,omitempty"`
 }
 
 type catalogChildResponse struct {
@@ -188,8 +193,10 @@ func (s *Server) handleCatalogStale(w http.ResponseWriter, r *http.Request) {
 	days, fields := boundedQueryInt(r, "days", defaultStaleDays, 1, maxCatalogDays)
 	limit, pageFields := catalogLimit(r)
 	fields = append(fields, pageFields...)
+	titlesOnly, scopeFields := catalogTitlesOnly(r)
+	fields = append(fields, scopeFields...)
 	query := core.CatalogStaleQuery{
-		MediaServerID: r.PathValue("id"), LibraryID: r.PathValue("library_id"),
+		MediaServerID: r.PathValue("id"), LibraryID: r.PathValue("library_id"), TitlesOnly: titlesOnly,
 		Before: core.NormalizeTime(s.clock.Now()).AddDate(0, 0, -days), Limit: limit + 1,
 	}
 	after, cursorFields := catalogStaleCursor(r, &query, days)
@@ -236,9 +243,13 @@ func catalogItemQuery(r *http.Request, now time.Time) (core.CatalogItemQuery, in
 	fields = append(fields, archivedFields...)
 	itemType, itemTypeFields := optionalCatalogQuery(r, "item_type")
 	fields = append(fields, itemTypeFields...)
+	titlesOnly, scopeFields := catalogTitlesOnly(r)
+	fields = append(fields, scopeFields...)
+	name, nameFields := catalogNameSearch(r)
+	fields = append(fields, nameFields...)
 	query := core.CatalogItemQuery{
 		MediaServerID: r.PathValue("id"), LibraryID: r.PathValue("library_id"),
-		ItemType: itemType, Sort: sort, Order: order,
+		ItemType: itemType, TitlesOnly: titlesOnly, Name: name, Sort: sort, Order: order,
 		Archived: archived, Limit: limit + 1, Window: window,
 	}
 	after, cursorFields := catalogItemCursor(r, &query)
@@ -293,6 +304,34 @@ func optionalCatalogQuery(r *http.Request, name string) (string, []httputil.Fiel
 		return "", []httputil.FieldError{catalogField(name, "must appear once and not be empty")}
 	}
 	return values[0], nil
+}
+
+const (
+	catalogScopeAll    = "all"
+	catalogScopeTitles = "titles"
+)
+
+// catalogTitlesOnly reads scope: every item, or only top-level titles.
+func catalogTitlesOnly(r *http.Request) (bool, []httputil.FieldError) {
+	scope, fields := optionalCatalogQuery(r, "scope")
+	if len(fields) > 0 {
+		return false, fields
+	}
+	if scope != "" && scope != catalogScopeAll && scope != catalogScopeTitles {
+		return false, []httputil.FieldError{catalogField("scope", "must be all or titles")}
+	}
+	return scope == catalogScopeTitles, nil
+}
+
+func catalogNameSearch(r *http.Request) (string, []httputil.FieldError) {
+	name, fields := optionalCatalogQuery(r, "q")
+	if len(fields) > 0 {
+		return "", fields
+	}
+	if !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) || len(name) > core.MaxCatalogSearchBytes {
+		return "", []httputil.FieldError{catalogField("q", "must be printable text of at most 200 bytes")}
+	}
+	return strings.TrimSpace(name), nil
 }
 
 func catalogArchived(values []string) (*bool, []httputil.FieldError) {
@@ -354,7 +393,9 @@ func catalogLibraryDTOs(items []core.CatalogLibrarySummary) []catalogLibraryResp
 				ItemType: value.ItemType, Items: value.Items, Plays: value.Plays, WatchSeconds: value.WatchSeconds,
 			})
 		}
-		result = append(result, catalogLibraryResponse{LibraryID: item.LibraryID, Types: types})
+		result = append(result, catalogLibraryResponse{
+			LibraryID: item.LibraryID, Types: types, UniqueUsers: item.UniqueUsers, LastPlayedAt: item.LastPlayedAt,
+		})
 	}
 	return result
 }

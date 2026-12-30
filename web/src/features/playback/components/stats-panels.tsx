@@ -102,8 +102,7 @@ export function PatternCharts({
   );
 }
 
-// Ranked artwork rows, one per kind. Series have no item of their own
-// until the library catalog lands, so they show a lettered tile.
+// Ranked artwork rows, one per kind.
 export function TitleTileRows({
   titles,
   metric,

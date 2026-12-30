@@ -128,75 +128,120 @@ SET item_name = sqlc.arg(item_name), series_id = sqlc.narg(series_id),
 WHERE media_server_id = sqlc.arg(media_server_id) AND item_id = sqlc.arg(item_id)
   AND (series_id IS NULL OR series_id = '');
 
--- name: RebuildLibraryItemRollup :exec
-UPDATE library_items
-SET plays = (SELECT COUNT(*) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    watch_seconds = COALESCE((SELECT SUM(w.active_seconds) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))), 0),
-    unique_users = (SELECT COUNT(DISTINCT w.media_user_id) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    first_played_at = (SELECT MIN(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    last_played_at = (SELECT MAX(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id))))
-WHERE library_items.media_server_id = sqlc.arg(media_server_id)
-  AND library_items.item_id = sqlc.arg(item_id);
+-- name: GetLibraryItemAncestors :one
+SELECT season_id, series_id FROM library_items
+WHERE media_server_id = sqlc.arg(media_server_id) AND item_id = sqlc.arg(item_id);
 
--- Only items with a watch or a nonzero rollup can change: every other item
--- already holds the zero rollup. Rewriting all of them costs one write per
--- catalog index per item, and the planner's estimate for a full rewrite pays
--- for JIT compilation as well.
--- name: RebuildLibraryItemRollups :exec
+-- A rollup counts the watches of the item itself and, for a season or series,
+-- of every episode below it, as CatalogItemPlaySummary does. Watches carry the
+-- episode's ID, so a caller that changes one also rebuilds the episode's season
+-- and series. Exclusions apply after the target's watches are selected, so the
+-- plan seeks them by index instead of reading every watch on the server.
+-- name: RebuildLibraryItemRollup :exec
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = sqlc.arg(server_key) AND r.item_id = sqlc.arg(catalog_key)
+), target_watches AS (
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
+        AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
+    WHERE root.item_type = 'Season'
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
+        AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
+    WHERE root.item_type = 'Series'
+), totals AS (
+    SELECT COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+           COUNT(DISTINCT w.media_user_id) AS unique_users,
+           MIN(w.started_at) AS first_played_at, MAX(w.started_at) AS last_played_at
+    FROM target_watches w
+    WHERE NOT EXISTS (
+        SELECT 1 FROM media_server_exclusions e
+        WHERE e.media_server_id = w.media_server_id
+          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                SELECT 1 FROM library_items excluded_item
+                WHERE excluded_item.media_server_id = w.media_server_id
+                  AND excluded_item.item_id = w.item_id
+                  AND excluded_item.library_id = e.external_id))))
+    )
+)
 UPDATE library_items
-SET plays = (SELECT COUNT(*) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    watch_seconds = COALESCE((SELECT SUM(w.active_seconds) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))), 0),
-    unique_users = (SELECT COUNT(DISTINCT w.media_user_id) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    first_played_at = (SELECT MIN(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id)))),
-    last_played_at = (SELECT MAX(w.started_at) FROM watches w
-             WHERE w.media_server_id = library_items.media_server_id AND w.item_id = library_items.item_id
-               AND NOT EXISTS (SELECT 1 FROM media_server_exclusions e WHERE e.media_server_id = w.media_server_id
-                   AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-                     OR (e.kind = 'library' AND e.external_id = library_items.library_id))))
+SET plays = totals.plays, watch_seconds = totals.watch_seconds, unique_users = totals.unique_users,
+    first_played_at = totals.first_played_at, last_played_at = totals.last_played_at
+FROM totals
+WHERE library_items.media_server_id = sqlc.arg(server_key)
+  AND library_items.item_id = sqlc.arg(catalog_key)
+  AND (library_items.plays <> totals.plays OR library_items.watch_seconds <> totals.watch_seconds
+    OR library_items.unique_users <> totals.unique_users
+    OR library_items.first_played_at IS DISTINCT FROM totals.first_played_at
+    OR library_items.last_played_at IS DISTINCT FROM totals.last_played_at);
+
+-- One pass over the server's watches yields every total. Only an item with a
+-- watch at or below it or a nonzero rollup can change, and only a row whose
+-- totals differ is written: each write touches every catalog index.
+-- name: RebuildLibraryItemRollups :execrows
+WITH visible_watches AS (
+    SELECT w.item_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM watches w
+    WHERE w.media_server_id = sqlc.arg(media_server_id)
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                  SELECT 1 FROM library_items excluded_item
+                  WHERE excluded_item.media_server_id = w.media_server_id
+                    AND excluded_item.item_id = w.item_id
+                    AND excluded_item.library_id = e.external_id))))
+      )
+), attributed AS (
+    SELECT w.item_id, w.active_seconds, w.media_user_id, w.started_at FROM visible_watches w
+    UNION ALL
+    SELECT season.item_id, w.active_seconds, w.media_user_id, w.started_at FROM visible_watches w
+    JOIN library_items li ON li.media_server_id = sqlc.arg(media_server_id) AND li.item_id = w.item_id
+    JOIN library_items season ON season.media_server_id = sqlc.arg(media_server_id)
+        AND season.item_id = li.season_id AND season.item_type = 'Season'
+    WHERE li.season_id <> li.item_id
+    UNION ALL
+    SELECT series.item_id, w.active_seconds, w.media_user_id, w.started_at FROM visible_watches w
+    JOIN library_items li ON li.media_server_id = sqlc.arg(media_server_id) AND li.item_id = w.item_id
+    JOIN library_items series ON series.media_server_id = sqlc.arg(media_server_id)
+        AND series.item_id = li.series_id AND series.item_type = 'Series'
+    WHERE li.series_id <> li.item_id
+), computed AS (
+    SELECT item_id, COUNT(*) AS plays, COALESCE(SUM(active_seconds), 0) AS watch_seconds,
+           COUNT(DISTINCT media_user_id) AS unique_users,
+           MIN(started_at) AS first_played_at, MAX(started_at) AS last_played_at
+    FROM attributed GROUP BY item_id
+), totals AS (
+    SELECT item_id, plays, watch_seconds, unique_users, first_played_at, last_played_at FROM computed
+    UNION ALL
+    SELECT p.item_id, 0, 0, 0, NULL, NULL FROM library_items p
+    WHERE p.media_server_id = sqlc.arg(media_server_id)
+      AND (p.plays <> 0 OR p.watch_seconds <> 0 OR p.unique_users <> 0
+        OR p.first_played_at IS NOT NULL OR p.last_played_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM computed c WHERE c.item_id = p.item_id)
+)
+UPDATE library_items
+SET plays = totals.plays, watch_seconds = totals.watch_seconds, unique_users = totals.unique_users,
+    first_played_at = totals.first_played_at, last_played_at = totals.last_played_at
+FROM totals
 WHERE library_items.media_server_id = sqlc.arg(media_server_id)
-  AND library_items.item_id IN (
-      SELECT w.item_id FROM watches w WHERE w.media_server_id = sqlc.arg(media_server_id)
-      UNION
-      SELECT p.item_id FROM library_items p
-      WHERE p.media_server_id = sqlc.arg(media_server_id)
-        AND (p.plays <> 0 OR p.watch_seconds <> 0 OR p.unique_users <> 0
-          OR p.first_played_at IS NOT NULL OR p.last_played_at IS NOT NULL));
+  AND library_items.item_id = totals.item_id
+  AND (library_items.plays <> totals.plays OR library_items.watch_seconds <> totals.watch_seconds
+    OR library_items.unique_users <> totals.unique_users
+    OR library_items.first_played_at IS DISTINCT FROM totals.first_played_at
+    OR library_items.last_played_at IS DISTINCT FROM totals.last_played_at);
 
 -- name: CompleteLibrarySync :execrows
 UPDATE library_syncs
@@ -242,13 +287,61 @@ GROUP BY li.library_id, li.item_type
 ORDER BY li.library_id, li.item_type
 LIMIT 10001;
 
+-- Viewers follow the requested window; the last play is all-time, from the
+-- stored rollups, so a library nobody opened lately still says when it was used.
+-- name: CatalogLibraryActivityRows :many
+WITH viewers AS (
+    SELECT li.library_id, COUNT(DISTINCT w.media_user_id) AS unique_users
+    FROM watches w
+    JOIN library_items li ON li.media_server_id = w.media_server_id AND li.item_id = w.item_id
+    WHERE w.media_server_id = sqlc.arg(media_server_id) AND li.archived = FALSE
+      AND (CAST(sqlc.arg(window_enabled) AS INTEGER) = 0
+           OR (w.started_at >= sqlc.arg(window_start) AND w.started_at < sqlc.arg(window_end)))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND e.external_id IN (w.library_id, li.library_id)))
+      )
+    GROUP BY li.library_id
+), played AS (
+    SELECT library_id, MAX(last_played_at) AS last_played_at
+    FROM library_items
+    WHERE media_server_id = sqlc.arg(media_server_id) AND archived = FALSE
+    GROUP BY library_id
+)
+SELECT p.library_id, COALESCE(v.unique_users, 0) AS unique_users, p.last_played_at
+FROM played p LEFT JOIN viewers v ON v.library_id = p.library_id
+ORDER BY p.library_id LIMIT 257;
+
 -- name: CatalogItemWindowSummary :one
-SELECT COUNT(*) AS plays, COALESCE(SUM(active_seconds), 0) AS watch_seconds,
-       COUNT(DISTINCT media_user_id) AS unique_users,
-       MIN(started_at) AS first_played_at, MAX(started_at) AS last_played_at
-FROM watches w
-WHERE w.media_server_id = sqlc.arg(media_server_id) AND w.item_id = sqlc.arg(item_id)
-  AND w.started_at >= sqlc.arg(window_start) AND w.started_at < sqlc.arg(window_end)
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = sqlc.arg(server_key) AND r.item_id = sqlc.arg(catalog_key)
+), target_watches AS (
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
+        AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
+    WHERE root.item_type = 'Season'
+    UNION ALL
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
+        AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
+    WHERE root.item_type = 'Series'
+)
+SELECT COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+       COUNT(DISTINCT w.media_user_id) AS unique_users,
+       MIN(w.started_at) AS first_played_at, MAX(w.started_at) AS last_played_at
+FROM target_watches w
+WHERE w.started_at >= sqlc.arg(window_start) AND w.started_at < sqlc.arg(window_end)
   AND NOT EXISTS (
       SELECT 1 FROM media_server_exclusions e
       WHERE e.media_server_id = w.media_server_id
@@ -271,6 +364,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.name > sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.name ASC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -285,6 +381,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.name > sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
@@ -300,6 +398,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.name < sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.name DESC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -314,6 +415,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.name < sqlc.arg(after_name)
            OR (li.name = sqlc.arg(after_name) AND li.item_id > sqlc.arg(after_item_id)))
@@ -329,6 +432,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -344,6 +450,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created > sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -360,6 +468,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.date_created IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -375,6 +486,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.date_created IS NULL OR li.date_created < sqlc.arg(after_time)
                OR (li.date_created = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -391,6 +504,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -406,6 +522,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date > sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -422,6 +540,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.premiere_date IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -437,6 +558,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.premiere_date IS NULL OR li.premiere_date < sqlc.arg(after_time)
                OR (li.premiere_date = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -453,6 +576,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.plays > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.plays ASC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -467,6 +593,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.plays > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -482,6 +610,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.plays < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.plays DESC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -496,6 +627,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.plays < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.plays = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -511,6 +644,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.watch_seconds > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.watch_seconds ASC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -525,6 +661,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.watch_seconds > CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -540,6 +678,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND (li.watch_seconds < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
     ORDER BY li.watch_seconds DESC, li.item_id LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
@@ -554,6 +695,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND (li.watch_seconds < CAST(sqlc.arg(after_number) AS BIGINT)
            OR (li.watch_seconds = CAST(sqlc.arg(after_number) AS BIGINT) AND li.item_id > sqlc.arg(after_item_id)))
@@ -569,6 +712,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -584,6 +730,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at > sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -600,6 +748,9 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
            OR (CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND li.last_played_at IS NULL AND li.item_id > sqlc.arg(after_item_id)))
@@ -615,6 +766,8 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
     WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
       AND li.archived = (CAST(sqlc.arg(archived_filter) AS BIGINT) <> 0)
+      AND (CAST(sqlc.arg(name_pattern) AS TEXT) = ''
+           OR LOWER(li.name) LIKE CAST(sqlc.arg(name_pattern) AS TEXT) ESCAPE '!')
       AND li.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT)
       AND ((CAST(sqlc.arg(after_null) AS INTEGER) = 0 AND (li.last_played_at IS NULL OR li.last_played_at < sqlc.arg(after_time)
                OR (li.last_played_at = sqlc.arg(after_time) AND li.item_id > sqlc.arg(after_item_id))))
@@ -635,52 +788,75 @@ SELECT library_id FROM library_items
 WHERE media_server_id = sqlc.arg(media_server_id) AND item_id = sqlc.arg(item_id);
 
 -- name: CatalogItemPlaySummary :one
-WITH visible_watches AS (
-    SELECT w.* FROM watches w
-    WHERE NOT EXISTS (
-        SELECT 1 FROM media_server_exclusions e
-        WHERE e.media_server_id = w.media_server_id
-          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
-                SELECT 1 FROM library_items excluded_item
-                WHERE excluded_item.media_server_id = w.media_server_id
-                  AND excluded_item.item_id = w.item_id
-                  AND excluded_item.library_id = e.external_id))))
-    )
-), root AS (
-    SELECT library_items.item_id, library_items.item_type FROM library_items
-    WHERE library_items.media_server_id = sqlc.arg(server_key)
-      AND library_items.item_id = sqlc.arg(catalog_key)
-), target_items AS (
-    SELECT item_id, item_type AS root_type FROM root
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = sqlc.arg(server_key) AND r.item_id = sqlc.arg(catalog_key)
+), target_watches AS (
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
     UNION ALL
-    SELECT li.item_id, root.item_type FROM root
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
     JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
         AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
     WHERE root.item_type = 'Season'
     UNION ALL
-    SELECT li.item_id, root.item_type FROM root
+    SELECT w.media_server_id, w.item_id, w.library_id, w.active_seconds, w.media_user_id, w.started_at
+    FROM root
     JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
         AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
     WHERE root.item_type = 'Series'
-), target_watches AS (
-    SELECT w.active_seconds, w.media_user_id, w.started_at FROM target_items ti
-    JOIN visible_watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = ti.item_id
-    WHERE ti.root_type <> 'Series'
-    UNION ALL
-    SELECT w.active_seconds, w.media_user_id, w.started_at FROM root
-    JOIN visible_watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
-    WHERE root.item_type = 'Series'
-    UNION ALL
-    SELECT w.active_seconds, w.media_user_id, w.started_at FROM root
-    JOIN visible_watches w ON w.media_server_id = sqlc.arg(server_key) AND w.series_id = root.item_id
-    JOIN target_items ti ON ti.item_id = w.item_id AND ti.root_type = 'Series'
-    WHERE root.item_type = 'Series' AND w.item_id <> root.item_id
 )
-SELECT COUNT(*) AS plays, COALESCE(SUM(active_seconds), 0) AS watch_seconds,
-       COUNT(DISTINCT media_user_id) AS unique_users,
-       MIN(started_at) AS first_played_at, MAX(started_at) AS last_played_at
-FROM target_watches;
+SELECT COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+       COUNT(DISTINCT w.media_user_id) AS unique_users,
+       MIN(w.started_at) AS first_played_at, MAX(w.started_at) AS last_played_at
+FROM target_watches w
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+);
+
+-- Children sort by their number; an unnumbered one sorts last.
+-- name: ListSeriesSeasons :many
+SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
+       li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
+       li.runtime_ms, li.premiere_date, li.production_year, li.community_rating, li.genres,
+       li.primary_image_tag, li.date_created, li.archived, li.plays, li.watch_seconds,
+       li.unique_users, li.first_played_at, li.last_played_at, li.first_seen_at,
+       li.last_seen_at, li.updated_at, li.tmdb_id
+FROM library_items li
+WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.series_id = sqlc.arg(parent_item_id)
+  AND li.archived = sqlc.arg(archived) AND li.item_type = 'Season'
+  AND (COALESCE(li.index_number, 2147483647) > CAST(sqlc.arg(after_number) AS BIGINT)
+       OR (COALESCE(li.index_number, 2147483647) = CAST(sqlc.arg(after_number) AS BIGINT)
+           AND li.item_id > sqlc.arg(after_item_id)))
+ORDER BY COALESCE(li.index_number, 2147483647), li.item_id
+LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
+
+-- name: ListSeasonEpisodes :many
+SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
+       li.series_id, li.series_name, li.season_id, li.season_number, li.index_number,
+       li.runtime_ms, li.premiere_date, li.production_year, li.community_rating, li.genres,
+       li.primary_image_tag, li.date_created, li.archived, li.plays, li.watch_seconds,
+       li.unique_users, li.first_played_at, li.last_played_at, li.first_seen_at,
+       li.last_seen_at, li.updated_at, li.tmdb_id
+FROM library_items li
+WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.season_id = sqlc.arg(parent_item_id)
+  AND li.archived = sqlc.arg(archived) AND li.item_type = 'Episode'
+  AND (COALESCE(li.index_number, 2147483647) > CAST(sqlc.arg(after_number) AS BIGINT)
+       OR (COALESCE(li.index_number, 2147483647) = CAST(sqlc.arg(after_number) AS BIGINT)
+           AND li.item_id > sqlc.arg(after_item_id)))
+ORDER BY COALESCE(li.index_number, 2147483647), li.item_id
+LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
 
 -- name: CatalogChildSummary :many
 SELECT item_type, COUNT(*) AS item_count
@@ -690,34 +866,9 @@ WHERE media_server_id = sqlc.arg(media_server_id) AND archived = FALSE
 GROUP BY item_type ORDER BY item_type LIMIT 100;
 
 -- name: ListCatalogItemHistory :many
-WITH visible_watches AS (
-    SELECT w.* FROM watches w
-    WHERE NOT EXISTS (
-        SELECT 1 FROM media_server_exclusions e
-        WHERE e.media_server_id = w.media_server_id
-          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
-                SELECT 1 FROM library_items excluded_item
-                WHERE excluded_item.media_server_id = w.media_server_id
-                  AND excluded_item.item_id = w.item_id
-                  AND excluded_item.library_id = e.external_id))))
-    )
-), root AS (
-    SELECT library_items.item_id, library_items.item_type FROM library_items
-    WHERE library_items.media_server_id = sqlc.arg(server_key)
-      AND library_items.item_id = sqlc.arg(catalog_key)
-), target_items AS (
-    SELECT item_id, item_type AS root_type FROM root
-    UNION ALL
-    SELECT li.item_id, root.item_type FROM root
-    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
-        AND li.season_id = root.item_id AND li.item_id <> root.item_id
-    WHERE root.item_type = 'Season'
-    UNION ALL
-    SELECT li.item_id, root.item_type FROM root
-    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
-        AND li.series_id = root.item_id AND li.item_id <> root.item_id
-    WHERE root.item_type = 'Series'
+WITH root AS (
+    SELECT r.item_id, r.item_type FROM library_items r
+    WHERE r.media_server_id = sqlc.arg(server_key) AND r.item_id = sqlc.arg(catalog_key)
 ), target_watches AS (
     SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
            w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -728,9 +879,8 @@ WITH visible_watches AS (
            w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
            w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
            w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
-    FROM target_items ti
-    JOIN visible_watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = ti.item_id
-    WHERE ti.root_type <> 'Series'
+    FROM root
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
     UNION ALL
     SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
            w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -742,22 +892,25 @@ WITH visible_watches AS (
            w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
            w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
     FROM root
-    JOIN visible_watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
+    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
+        AND li.season_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
+    WHERE root.item_type = 'Season'
+    UNION ALL
+    SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
+           w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
+           w.season_number, w.episode_number, w.play_method, w.state, w.started_at, w.last_seen_at,
+           w.ended_at, w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at,
+           w.library_id, w.library_name, w.stream_container, w.stream_video_codec,
+           w.stream_audio_codec, w.stream_bitrate, w.stream_width, w.stream_height,
+           w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
+           w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
+           w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
+    FROM root
+    JOIN library_items li ON li.media_server_id = sqlc.arg(server_key)
+        AND li.series_id = root.item_id AND li.item_id <> root.item_id
+    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = li.item_id
     WHERE root.item_type = 'Series'
-    UNION ALL
-    SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
-           w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
-           w.season_number, w.episode_number, w.play_method, w.state, w.started_at, w.last_seen_at,
-           w.ended_at, w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at,
-           w.library_id, w.library_name, w.stream_container, w.stream_video_codec,
-           w.stream_audio_codec, w.stream_bitrate, w.stream_width, w.stream_height,
-           w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
-           w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
-           w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
-    FROM root
-    JOIN visible_watches w ON w.media_server_id = sqlc.arg(server_key) AND w.series_id = root.item_id
-    JOIN target_items ti ON ti.item_id = w.item_id AND ti.root_type = 'Series'
-    WHERE root.item_type = 'Series' AND w.item_id <> root.item_id
 )
 SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
        w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -771,8 +924,18 @@ SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.devi
        ms.name AS media_server_name
 FROM target_watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
-WHERE w.started_at < sqlc.arg(after_started_at)
-   OR (w.started_at = sqlc.arg(after_started_at) AND w.id < sqlc.arg(after_id))
+WHERE (w.started_at < sqlc.arg(after_started_at)
+       OR (w.started_at = sqlc.arg(after_started_at) AND w.id < sqlc.arg(after_id)))
+  AND NOT EXISTS (
+      SELECT 1 FROM media_server_exclusions e
+      WHERE e.media_server_id = w.media_server_id
+        AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+          OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+              SELECT 1 FROM library_items excluded_item
+              WHERE excluded_item.media_server_id = w.media_server_id
+                AND excluded_item.item_id = w.item_id
+                AND excluded_item.library_id = e.external_id))))
+  )
 ORDER BY w.started_at DESC, w.id DESC
 LIMIT CAST(sqlc.arg(page_size) AS BIGINT);
 
@@ -789,23 +952,51 @@ WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.ar
 ORDER BY (li.date_created IS NULL), li.date_created DESC, li.item_id
 LIMIT CAST(sqlc.arg(row_limit) AS BIGINT);
 
+-- Genres often sit on the series alone, so an episode's watches count toward
+-- its own genres and its series' genres, once per genre.
 -- name: ListCatalogGenreRows :many
-SELECT lig.genre, COUNT(DISTINCT lig.item_id) AS item_count,
-       COUNT(w.id) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
-FROM library_item_genres lig
-JOIN library_items li ON li.media_server_id = lig.media_server_id AND li.item_id = lig.item_id
-LEFT JOIN watches w ON w.media_server_id = lig.media_server_id AND w.item_id = lig.item_id
-  AND (CAST(sqlc.arg(window_enabled) AS INTEGER) = 0
-       OR (w.started_at >= sqlc.arg(window_start) AND w.started_at < sqlc.arg(window_end)))
-  AND NOT EXISTS (
-      SELECT 1 FROM media_server_exclusions e
-      WHERE e.media_server_id = w.media_server_id
-        AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-          OR (e.kind = 'library' AND e.external_id = li.library_id))
-  )
-WHERE lig.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
-  AND li.archived = FALSE
-GROUP BY lig.genre ORDER BY lig.genre LIMIT 1001;
+WITH tagged AS (
+    SELECT lig.genre, li.item_id, li.item_type
+    FROM library_items li
+    JOIN library_item_genres lig ON lig.media_server_id = li.media_server_id AND lig.item_id = li.item_id
+    WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
+      AND li.archived = FALSE
+), item_plays AS (
+    SELECT w.item_id, COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
+    FROM watches w
+    WHERE w.media_server_id = sqlc.arg(media_server_id)
+      AND (CAST(sqlc.arg(window_enabled) AS INTEGER) = 0
+           OR (w.started_at >= sqlc.arg(window_start) AND w.started_at < sqlc.arg(window_end)))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = w.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+              OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                  SELECT 1 FROM library_items excluded_item
+                  WHERE excluded_item.media_server_id = w.media_server_id
+                    AND excluded_item.item_id = w.item_id
+                    AND excluded_item.library_id = e.external_id))))
+      )
+    GROUP BY w.item_id
+), genre_plays AS (
+    SELECT t.genre, p.plays, p.watch_seconds FROM tagged t
+    JOIN item_plays p ON p.item_id = t.item_id
+    UNION ALL
+    SELECT t.genre, p.plays, p.watch_seconds FROM tagged t
+    JOIN library_items li ON li.media_server_id = sqlc.arg(media_server_id)
+        AND li.series_id = t.item_id AND li.item_id <> t.item_id
+    JOIN item_plays p ON p.item_id = li.item_id
+    WHERE t.item_type = 'Series'
+      AND NOT EXISTS (SELECT 1 FROM tagged own WHERE own.item_id = p.item_id AND own.genre = t.genre)
+), genre_items AS (
+    SELECT genre, COUNT(*) AS item_count FROM tagged GROUP BY genre
+), genre_totals AS (
+    SELECT genre, SUM(plays) AS plays, SUM(watch_seconds) AS watch_seconds FROM genre_plays GROUP BY genre
+)
+SELECT gi.genre, gi.item_count, CAST(COALESCE(gt.plays, 0) AS BIGINT) AS plays,
+       CAST(COALESCE(gt.watch_seconds, 0) AS BIGINT) AS watch_seconds
+FROM genre_items gi LEFT JOIN genre_totals gt ON gt.genre = gi.genre
+ORDER BY gi.genre LIMIT 1001;
 
 -- name: ListStaleCatalogItems :many
 SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type, li.name,
@@ -817,6 +1008,7 @@ SELECT li.media_server_id, li.item_id, li.library_id, li.parent_id, li.item_type
 FROM library_items li
 WHERE li.media_server_id = sqlc.arg(media_server_id) AND li.library_id = sqlc.arg(library_id)
   AND li.archived = FALSE AND (li.last_played_at IS NULL OR li.last_played_at < sqlc.arg(stale_before))
+  AND (CAST(sqlc.arg(titles_only) AS BIGINT) = 0 OR li.item_type NOT IN ('Season', 'Episode', 'Audio', 'MusicArtist', 'Folder'))
   AND ((CAST(sqlc.arg(after_null) AS INTEGER) <> 0 AND
        (li.last_played_at IS NOT NULL
         OR (li.last_played_at IS NULL AND

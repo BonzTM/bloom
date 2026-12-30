@@ -4,8 +4,8 @@ import { itemImageUrl, type ItemImageType } from "../api/item-image.js";
 export type ItemImageShape = "poster" | "wide";
 
 type ItemImageProps = Readonly<{
-  // Without an item there is nothing to fetch: series are ranked by name
-  // until the library catalog gives them an item of their own.
+  // Without an item there is nothing to fetch, such as a series the library
+  // catalog does not hold.
   mediaServerId?: string | undefined;
   itemId?: string | undefined;
   title: string;

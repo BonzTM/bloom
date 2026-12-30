@@ -3451,3 +3451,135 @@ a.cast-card:hover {
 .title-providers .field-hint {
   margin-top: var(--space-2);
 }
+
+/* ---------- library browsing ---------- */
+
+/* A wide episode tile beside posters keeps its text under its image. */
+.tile,
+.tile .poster-card {
+  align-content: start;
+}
+
+/* The newest items stay on one scrolling row, so browsing starts high up.
+   The padding leaves room for a hovered or focused poster to grow. */
+.library-recent .tile-figure {
+  margin-bottom: 0;
+}
+
+.library-recent .tile-grid {
+  grid-auto-columns: 8.5rem;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  margin: calc(-1 * var(--space-2));
+  overflow-x: auto;
+  padding: var(--space-2);
+}
+
+.library-controls {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.library-control {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.library-control label {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+form.library-search[role="search"]:not(.global-search) {
+  align-items: end;
+  display: flex;
+  flex: 1 1 18rem;
+  gap: var(--space-2);
+  margin: 0;
+  max-width: 32rem;
+}
+
+.library-search .library-control {
+  flex: 1;
+}
+
+.library-search input,
+.library-search button {
+  margin: 0;
+}
+
+.library-card .item-image {
+  margin-bottom: var(--space-3);
+}
+
+.library-icon {
+  fill: none;
+  height: 2.75rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  width: 2.75rem;
+}
+
+.child-list {
+  display: grid;
+  gap: var(--space-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.child-list-seasons {
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+
+.child-list-episodes {
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+}
+
+.child-link {
+  color: var(--text);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.child-list-episodes .child-link {
+  align-items: center;
+  gap: var(--space-3);
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+}
+
+.child-body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.child-link:hover {
+  text-decoration: none;
+}
+
+.child-link:hover .tile-name {
+  text-decoration: underline;
+}
+
+@media (max-width: 40rem) {
+  .library-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .library-search {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .library-control select {
+    width: 100%;
+  }
+}

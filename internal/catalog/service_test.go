@@ -91,6 +91,45 @@ func TestServiceFiltersExcludedLibraries(t *testing.T) {
 	}
 }
 
+func TestServiceChildrenFollowTheParent(t *testing.T) {
+	t.Parallel()
+	store := &fakeCatalogStore{}
+	service, err := NewService(store, catalogServerStub{}, nil, testutil.NewFakeClock(time.Now()), time.Minute,
+		catalogServiceExclusions{value: core.MediaServerExclusions{
+			MediaServerID: catalogWorkerServerID, LibraryIDs: []string{"excluded"},
+		}})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	query := core.CatalogChildQuery{MediaServerID: catalogWorkerServerID, ParentID: "parent", Limit: 10}
+	parent := func(itemType, libraryID string) {
+		store.detail = core.CatalogItemDetail{Item: core.CatalogItemStats{Item: core.LibraryItem{
+			ItemID: "parent", ItemType: itemType, LibraryID: libraryID, Archived: true,
+		}}}
+	}
+	parent(core.CatalogTypeSeason, "included")
+	items, err := service.Children(t.Context(), query)
+	if err != nil || len(items) != 1 || len(store.childQueries) != 1 ||
+		store.childQueries[0].ParentType != core.CatalogTypeSeason || !store.childQueries[0].Archived {
+		t.Fatalf("season children = %+v, %v, queries %+v", items, err, store.childQueries)
+	}
+	parent("Movie", "included")
+	if items, err = service.Children(t.Context(), query); err != nil || items == nil || len(items) != 0 {
+		t.Fatalf("movie children = %+v, %v; want an empty page", items, err)
+	}
+	parent(core.CatalogTypeSeries, "excluded")
+	if _, err = service.Children(t.Context(), query); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("excluded library = %v; want ErrNotFound", err)
+	}
+	store.detailErr = core.ErrNotFound
+	if _, err = service.Children(t.Context(), query); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown parent = %v; want ErrNotFound", err)
+	}
+	if len(store.childQueries) != 1 {
+		t.Fatalf("store read children %d times; want 1", len(store.childQueries))
+	}
+}
+
 type catalogServiceExclusions struct{ value core.MediaServerExclusions }
 
 func (e catalogServiceExclusions) GetExclusions(context.Context, string) (core.MediaServerExclusions, error) {

@@ -76,6 +76,7 @@ type statsTitleResponse struct {
 	Kind          core.StatsTitleKind `json:"kind"`
 	MediaServerID string              `json:"media_server_id"`
 	Key           string              `json:"key"`
+	ItemID        string              `json:"item_id,omitempty"`
 	Name          string              `json:"name"`
 	Plays         int64               `json:"plays"`
 	WatchSeconds  int64               `json:"watch_seconds"`

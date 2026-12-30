@@ -114,6 +114,7 @@ type catalogReader interface {
 	ListLibraries(context.Context, string, core.CatalogWindow) ([]core.CatalogLibrarySummary, error)
 	ListItems(context.Context, core.CatalogItemQuery) ([]core.CatalogItemStats, error)
 	Item(context.Context, string, string) (core.CatalogItemDetail, error)
+	Children(context.Context, core.CatalogChildQuery) ([]core.CatalogItemStats, error)
 	History(context.Context, core.CatalogHistoryQuery) ([]core.PlaybackWatch, error)
 	Recent(context.Context, string, string, int) ([]core.CatalogItemStats, error)
 	Genres(context.Context, string, string, core.CatalogWindow) ([]core.CatalogGenreSummary, error)

@@ -94,7 +94,7 @@ func (s *sqlitePlaybackStore) SaveWatches(
 				return saveErr
 			}
 		}
-		return nil
+		return refreshCatalogRollups(ctx, sqliteCatalogRollups{queries}, playbackRollupKeys(mutations))
 	})
 	if err != nil {
 		return playbackStoreError("save playback transaction", err)
@@ -120,11 +120,6 @@ func (s *sqlitePlaybackStore) saveSQLiteMutation(
 	}
 	if err := s.deleteSQLiteImportDuplicates(ctx, queries, mutation.Watch); err != nil {
 		return err
-	}
-	if err := queries.RebuildLibraryItemRollup(ctx, sqlite.RebuildLibraryItemRollupParams{
-		MediaServerID: mutation.Watch.MediaServerID, ItemID: mutation.Watch.ItemID,
-	}); err != nil {
-		return playbackStoreError("rebuild catalog item rollup", err)
 	}
 	if mutation.SegmentEnd != nil {
 		params := sqlite.CloseOpenWatchSegmentParams{

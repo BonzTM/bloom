@@ -26,6 +26,9 @@ type Querier interface {
 	CatalogChildSummary(ctx context.Context, arg CatalogChildSummaryParams) ([]CatalogChildSummaryRow, error)
 	CatalogItemPlaySummary(ctx context.Context, arg CatalogItemPlaySummaryParams) (CatalogItemPlaySummaryRow, error)
 	CatalogItemWindowSummary(ctx context.Context, arg CatalogItemWindowSummaryParams) (CatalogItemWindowSummaryRow, error)
+	// Viewers follow the requested window; the last play is all-time, from the
+	// stored rollups, so a library nobody opened lately still says when it was used.
+	CatalogLibraryActivityRows(ctx context.Context, arg CatalogLibraryActivityRowsParams) ([]CatalogLibraryActivityRowsRow, error)
 	CatalogLibraryTypeRows(ctx context.Context, arg CatalogLibraryTypeRowsParams) ([]CatalogLibraryTypeRowsRow, error)
 	CheckpointImport(ctx context.Context, arg CheckpointImportParams) (int64, error)
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
@@ -127,6 +130,7 @@ type Querier interface {
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
 	GetInvite(ctx context.Context, id string) (GetInviteRow, error)
 	GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error)
+	GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error)
 	GetLibrarySync(ctx context.Context, mediaServerID string) (LibrarySync, error)
 	GetMediaServer(ctx context.Context, id string) (GetMediaServerRow, error)
 	// Metadata, request profile, request, and quota queries shared by both engines.
@@ -163,6 +167,8 @@ type Querier interface {
 	ListAdminAccountRoles(ctx context.Context, arg ListAdminAccountRolesParams) ([]ListAdminAccountRolesRow, error)
 	// SQLite account queries whose parameter syntax is engine-specific.
 	ListAdminAccounts(ctx context.Context, arg ListAdminAccountsParams) ([]ListAdminAccountsRow, error)
+	// Genres often sit on the series alone, so an episode's watches count toward
+	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
 	ListCatalogImportItems(ctx context.Context, arg ListCatalogImportItemsParams) ([]ListCatalogImportItemsRow, error)
 	ListCatalogItemHistory(ctx context.Context, arg ListCatalogItemHistoryParams) ([]ListCatalogItemHistoryRow, error)
@@ -223,6 +229,9 @@ type Querier interface {
 	ListRequestsForAvailability(ctx context.Context, pageSize int64) ([]Request, error)
 	ListRoleRequestQuotasForAccount(ctx context.Context, accountID string) ([]RoleRequestQuota, error)
 	ListRolesWithPermissions(ctx context.Context, arg ListRolesWithPermissionsParams) ([]ListRolesWithPermissionsRow, error)
+	ListSeasonEpisodes(ctx context.Context, arg ListSeasonEpisodesParams) ([]LibraryItem, error)
+	// Children sort by their number; an unnumbered one sorts last.
+	ListSeriesSeasons(ctx context.Context, arg ListSeriesSeasonsParams) ([]LibraryItem, error)
 	ListServerActivityWatches(ctx context.Context, arg ListServerActivityWatchesParams) ([]ListServerActivityWatchesRow, error)
 	ListServerUserActivityWatches(ctx context.Context, arg ListServerUserActivityWatchesParams) ([]ListServerUserActivityWatchesRow, error)
 	ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalogItemsParams) ([]LibraryItem, error)
@@ -253,12 +262,16 @@ type Querier interface {
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
+	// A rollup counts the watches of the item itself and, for a season or series,
+	// of every episode below it, as CatalogItemPlaySummary does. Watches carry the
+	// episode's ID, so a caller that changes one also rebuilds the episode's season
+	// and series. Exclusions apply after the target's watches are selected, so the
+	// plan seeks them by index instead of reading every watch on the server.
 	RebuildLibraryItemRollup(ctx context.Context, arg RebuildLibraryItemRollupParams) error
-	// Only items with a watch or a nonzero rollup can change: every other item
-	// already holds the zero rollup. Rewriting all of them costs one write per
-	// catalog index per item, and the planner's estimate for a full rewrite pays
-	// for JIT compilation as well.
-	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) error
+	// One pass over the server's watches yields every total. Only an item with a
+	// watch at or below it or a nonzero rollup can change, and only a row whose
+	// totals differ is written: each write touches every catalog index.
+	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error)
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
@@ -277,6 +290,8 @@ type Querier interface {
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
 	StatsDevices(ctx context.Context, arg StatsDevicesParams) ([]StatsDevicesRow, error)
 	StatsLibraries(ctx context.Context, arg StatsLibrariesParams) ([]StatsLibrariesRow, error)
+	// item_id is the title's catalog item, for a link and artwork. A name can cover
+	// several items after a series is replaced; one still on the server wins.
 	StatsMovieTitles(ctx context.Context, arg StatsMovieTitlesParams) ([]StatsMovieTitlesRow, error)
 	StatsMovieTitlesByUniqueUsers(ctx context.Context, arg StatsMovieTitlesByUniqueUsersParams) ([]StatsMovieTitlesByUniqueUsersRow, error)
 	StatsOtherTitles(ctx context.Context, arg StatsOtherTitlesParams) ([]StatsOtherTitlesRow, error)

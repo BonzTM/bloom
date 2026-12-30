@@ -66,6 +66,8 @@ export const statsTitleSchema = z.object({
   kind: statsTitleKindSchema,
   media_server_id: z.uuid(),
   key: z.string(),
+  // The title's page and artwork in the library catalog, when it has one.
+  item_id: z.string().min(1).optional(),
   name: z.string(),
   plays: int64(),
   watch_seconds: int64(),

@@ -34,12 +34,17 @@ WHERE NOT EXISTS (
        OR (w.media_server_id = CAST(sqlc.arg(user_server_filter) AS TEXT)
            AND w.media_user_id = CAST(sqlc.arg(media_user_filter) AS TEXT)));
 
+-- item_id is the title's catalog item, for a link and artwork. A name can cover
+-- several items after a series is replaced; one still on the server wins.
 -- name: StatsMovieTitles :many
 SELECT w.media_server_id, w.item_id AS title_key, MAX(w.item_name) AS title_name,
 	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
 	   COUNT(DISTINCT w.media_user_id) AS unique_users,
-	   MAX(w.started_at) AS last_watched_at
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
 FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.item_id
 WHERE NOT EXISTS (
     SELECT 1 FROM media_server_exclusions e
     WHERE e.media_server_id = w.media_server_id
@@ -68,8 +73,11 @@ LIMIT sqlc.arg(row_limit);
 SELECT w.media_server_id, w.item_id AS title_key, MAX(w.item_name) AS title_name,
 	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
 	   COUNT(DISTINCT w.media_user_id) AS unique_users,
-	   MAX(w.started_at) AS last_watched_at
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
 FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.item_id
 WHERE NOT EXISTS (
     SELECT 1 FROM media_server_exclusions e
     WHERE e.media_server_id = w.media_server_id
@@ -99,8 +107,11 @@ LIMIT sqlc.arg(row_limit);
 SELECT w.media_server_id, w.series_name AS title_key, w.series_name AS title_name,
 	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
 	   COUNT(DISTINCT w.media_user_id) AS unique_users,
-	   MAX(w.started_at) AS last_watched_at
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
 FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.series_id AND title.item_type = 'Series'
 WHERE NOT EXISTS (
     SELECT 1 FROM media_server_exclusions e
     WHERE e.media_server_id = w.media_server_id
@@ -130,8 +141,11 @@ LIMIT sqlc.arg(row_limit);
 SELECT w.media_server_id, w.series_name AS title_key, w.series_name AS title_name,
 	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
 	   COUNT(DISTINCT w.media_user_id) AS unique_users,
-	   MAX(w.started_at) AS last_watched_at
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
 FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.series_id AND title.item_type = 'Series'
 WHERE NOT EXISTS (
     SELECT 1 FROM media_server_exclusions e
     WHERE e.media_server_id = w.media_server_id
