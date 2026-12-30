@@ -35,6 +35,7 @@ import type {
   Watch,
   TimelineEntry,
 } from "../features/playback/api/playback-schemas.js";
+import { sessionMessageSchema } from "../features/playback/api/playback-schemas.js";
 import {
   registerDownloadManagerRequestSchema,
   type DownloadManager,
@@ -238,6 +239,8 @@ export const errorCodeSchema = z.enum([
   "download_manager_not_found",
   "download_manager_in_use",
   "import_in_progress",
+  "session_ended",
+  "session_not_controllable",
   "conflict",
   "notification_channel_failure",
   "title_subscription_limit_exceeded",
@@ -464,6 +467,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       set_password: true,
       quick_connect_approval: false,
       provider_id_lookup: false,
+      control_sessions: true,
     },
   },
   {
@@ -480,6 +484,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       set_password: true,
       quick_connect_approval: true,
       provider_id_lookup: true,
+      control_sessions: true,
     },
   },
 ];
@@ -515,6 +520,7 @@ function registerMockMediaServer(
       set_password: true,
       quick_connect_approval: true,
       provider_id_lookup: false,
+      control_sessions: true,
     },
   };
   mediaServers = [...mediaServers, server].sort((a, b) =>
@@ -4491,6 +4497,52 @@ const accountHandlers = [
   ),
 ];
 
+// Stop and message: accepted for a watch that is playing now. The mock keeps
+// the card, as the server does until the next poll.
+function sessionCommandDenial(id: unknown) {
+  if (!signedIn) {
+    return envelope(401, "unauthorized", "sign in required");
+  }
+  if (!granted.includes("admin.settings")) {
+    return envelope(403, "forbidden", "missing permission admin.settings");
+  }
+  if (mockNowPlaying.some((candidate) => candidate.id === id)) {
+    return undefined;
+  }
+  return mockPlaybackHistory.some((candidate) => candidate.id === id)
+    ? envelope(409, "session_ended", "playback session ended")
+    : envelope(404, "not_found", "watch not found");
+}
+
+const sessionControlHandlers = [
+  http.post(
+    "*/api/v1/playback/watches/:id/stop",
+    jsonApi(
+      ({ params }) =>
+        sessionCommandDenial(params.id) ??
+        new HttpResponse(null, { status: 204 }),
+    ),
+  ),
+  http.post(
+    "*/api/v1/playback/watches/:id/message",
+    jsonApi(async ({ params, request }) => {
+      if (!sendsJson(request)) {
+        return envelope(415, "unsupported_media_type", "expected JSON");
+      }
+      const body = z
+        .object({ text: sessionMessageSchema })
+        .safeParse(await request.json());
+      if (!body.success) {
+        return envelope(422, "validation_failed", "invalid message");
+      }
+      return (
+        sessionCommandDenial(params.id) ??
+        new HttpResponse(null, { status: 204 })
+      );
+    }),
+  ),
+];
+
 export const handlers = [
   ...accountHandlers,
   ...catalogHandlers,
@@ -4522,6 +4574,7 @@ export const handlers = [
         : HttpResponse.json(watch);
     }),
   ),
+  ...sessionControlHandlers,
   http.get(
     "*/api/v1/playback/watches/:id/positions",
     jsonApi(({ params }) => {

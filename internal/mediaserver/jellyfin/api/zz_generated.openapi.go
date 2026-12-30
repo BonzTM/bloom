@@ -3054,6 +3054,18 @@ type MediaUrl struct {
 	Url  *string `json:"Url,omitempty"`
 }
 
+// MessageCommand A command to display a message on a client.
+type MessageCommand struct {
+	// Header Gets or sets the message header.
+	Header *string `json:"Header,omitempty"`
+
+	// Text Gets or sets the message text.
+	Text string `json:"Text"`
+
+	// TimeoutMs Gets or sets the timeout in milliseconds after which the message should be dismissed.
+	TimeoutMs *int64 `json:"TimeoutMs,omitempty"`
+}
+
 // MetadataField Enum MetadataFields.
 type MetadataField string
 
@@ -4097,6 +4109,12 @@ type GetSessionsParams struct {
 	ActiveWithinSeconds *int32 `form:"activeWithinSeconds,omitempty" json:"activeWithinSeconds,omitempty"`
 }
 
+// SendMessageCommandApplicationWildcardPlusJSONBody defines body for SendMessageCommand for application/*+json ContentType.
+type SendMessageCommandApplicationWildcardPlusJSONBody = MessageCommand
+
+// SendMessageCommandJSONBody defines body for SendMessageCommand for application/json ContentType.
+type SendMessageCommandJSONBody = MessageCommand
+
 // GetUsersParams defines parameters for GetUsers.
 type GetUsersParams struct {
 	// IsHidden Optional filter by IsHidden=true or false.
@@ -4117,6 +4135,12 @@ type UpdateUserPolicyApplicationWildcardPlusJSONBody = UserPolicy
 
 // UpdateUserPolicyJSONBody defines body for UpdateUserPolicy for application/json ContentType.
 type UpdateUserPolicyJSONBody = UserPolicy
+
+// SendMessageCommandApplicationWildcardPlusJSONRequestBody defines body for SendMessageCommand for application/*+json ContentType.
+type SendMessageCommandApplicationWildcardPlusJSONRequestBody = SendMessageCommandApplicationWildcardPlusJSONBody
+
+// SendMessageCommandJSONRequestBody defines body for SendMessageCommand for application/json ContentType.
+type SendMessageCommandJSONRequestBody = SendMessageCommandJSONBody
 
 // CreateUserByNameApplicationWildcardPlusJSONRequestBody defines body for CreateUserByName for application/*+json ContentType.
 type CreateUserByNameApplicationWildcardPlusJSONRequestBody = CreateUserByNameApplicationWildcardPlusJSONBody
@@ -4352,6 +4376,27 @@ type ClientInterface interface {
 	// Corresponds with GET /Sessions (the `GetSessions` operationId).
 	GetSessions(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SendMessageCommandWithBody Issues a command to a client to display a message to the user.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+	SendMessageCommandWithBody(ctx context.Context, sessionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendMessageCommandWithApplicationWildcardPlusJSONBody Issues a command to a client to display a message to the user.
+	//
+	// Takes a body of the `application/*+json` content type.
+	//
+	// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+	SendMessageCommandWithApplicationWildcardPlusJSONBody(ctx context.Context, sessionId string, body SendMessageCommandApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendMessageCommand Issues a command to a client to display a message to the user.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+	SendMessageCommand(ctx context.Context, sessionId string, body SendMessageCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetSystemInfo Gets information about the server.
 	//
 	// Corresponds with GET /System/Info (the `GetSystemInfo` operationId).
@@ -4465,6 +4510,57 @@ func (c *Client) GetVirtualFolders(ctx context.Context, reqEditors ...RequestEdi
 // Corresponds with GET /Sessions (the `GetSessions` operationId).
 func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendMessageCommandWithBody Issues a command to a client to display a message to the user.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+func (c *Client) SendMessageCommandWithBody(ctx context.Context, sessionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageCommandRequestWithBody(c.Server, sessionId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendMessageCommandWithApplicationWildcardPlusJSONBody Issues a command to a client to display a message to the user.
+//
+// Takes a body of the `application/*+json` content type.
+//
+// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+func (c *Client) SendMessageCommandWithApplicationWildcardPlusJSONBody(ctx context.Context, sessionId string, body SendMessageCommandApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageCommandRequestWithApplicationWildcardPlusJSONBody(c.Server, sessionId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendMessageCommand Issues a command to a client to display a message to the user.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+func (c *Client) SendMessageCommand(ctx context.Context, sessionId string, body SendMessageCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageCommandRequest(c.Server, sessionId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5901,6 +5997,64 @@ func NewGetSessionsRequest(server string, params *GetSessionsParams) (*http.Requ
 	return req, nil
 }
 
+// NewSendMessageCommandRequestWithApplicationWildcardPlusJSONBody calls the generic SendMessageCommand builder with application/*+json body
+func NewSendMessageCommandRequestWithApplicationWildcardPlusJSONBody(server string, sessionId string, body SendMessageCommandApplicationWildcardPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSendMessageCommandRequestWithBody(server, sessionId, "application/*+json", bodyReader)
+}
+
+// NewSendMessageCommandRequest calls the generic SendMessageCommand builder with application/json body
+func NewSendMessageCommandRequest(server string, sessionId string, body SendMessageCommandJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSendMessageCommandRequestWithBody(server, sessionId, "application/json", bodyReader)
+}
+
+// NewSendMessageCommandRequestWithBody constructs an http.Request for the SendMessageCommand method, with any body, and a specified content type
+func NewSendMessageCommandRequestWithBody(server string, sessionId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "sessionId", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/Sessions/" + pathParam0 + "/Message"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetSystemInfoRequest constructs an http.Request for the GetSystemInfo method
 func NewGetSystemInfoRequest(server string) (*http.Request, error) {
 	var err error
@@ -6243,6 +6397,27 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /Sessions (the `GetSessions` operationId).
 	GetSessionsWithResponse(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*GetSessionsResponse, error)
 
+	// SendMessageCommandWithBodyWithResponse Issues a command to a client to display a message to the user.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+	SendMessageCommandWithBodyWithResponse(ctx context.Context, sessionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageCommandResponse, error)
+
+	// SendMessageCommandWithApplicationWildcardPlusJSONBodyWithResponse Issues a command to a client to display a message to the user.
+	//
+	// Takes a body of the `application/*+json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+	SendMessageCommandWithApplicationWildcardPlusJSONBodyWithResponse(ctx context.Context, sessionId string, body SendMessageCommandApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageCommandResponse, error)
+
+	// SendMessageCommandWithResponse Issues a command to a client to display a message to the user.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+	SendMessageCommandWithResponse(ctx context.Context, sessionId string, body SendMessageCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageCommandResponse, error)
+
 	// GetSystemInfoWithResponse Gets information about the server.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -6581,6 +6756,48 @@ func (r GetSessionsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetSessionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SendMessageCommandResponse503Headers the declared response headers of an HTTP 503 response for SendMessageCommand
+type SendMessageCommandResponse503Headers struct {
+	Message    *string
+	RetryAfter *int32
+}
+
+type SendMessageCommandResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *SendMessageCommandResponse503Headers
+}
+
+// GetBody returns the raw response body bytes
+func (r SendMessageCommandResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SendMessageCommandResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SendMessageCommandResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SendMessageCommandResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7080,6 +7297,45 @@ func (c *ClientWithResponses) GetSessionsWithResponse(ctx context.Context, param
 	return ParseGetSessionsResponse(rsp)
 }
 
+// SendMessageCommandWithBodyWithResponse Issues a command to a client to display a message to the user.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+func (c *ClientWithResponses) SendMessageCommandWithBodyWithResponse(ctx context.Context, sessionId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageCommandResponse, error) {
+	rsp, err := c.SendMessageCommandWithBody(ctx, sessionId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageCommandResponse(rsp)
+}
+
+// SendMessageCommandWithApplicationWildcardPlusJSONBodyWithResponse Issues a command to a client to display a message to the user.
+//
+// Takes a body of the `application/*+json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+func (c *ClientWithResponses) SendMessageCommandWithApplicationWildcardPlusJSONBodyWithResponse(ctx context.Context, sessionId string, body SendMessageCommandApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageCommandResponse, error) {
+	rsp, err := c.SendMessageCommandWithApplicationWildcardPlusJSONBody(ctx, sessionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageCommandResponse(rsp)
+}
+
+// SendMessageCommandWithResponse Issues a command to a client to display a message to the user.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Sessions/{sessionId}/Message (the `SendMessageCommand` operationId).
+func (c *ClientWithResponses) SendMessageCommandWithResponse(ctx context.Context, sessionId string, body SendMessageCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageCommandResponse, error) {
+	rsp, err := c.SendMessageCommand(ctx, sessionId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageCommandResponse(rsp)
+}
+
 // GetSystemInfoWithResponse Gets information about the server.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -7475,6 +7731,42 @@ func ParseGetSessionsResponse(rsp *http.Response) (*GetSessionsResponse, error) 
 	switch {
 	case rsp.StatusCode == 503:
 		var headers GetSessionsResponse503Headers
+		if values := rsp.Header.Values("Message"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {
+				return nil, err
+			}
+			headers.Message = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSendMessageCommandResponse parses an HTTP response from a SendMessageCommandWithResponse call
+func ParseSendMessageCommandResponse(rsp *http.Response) (*SendMessageCommandResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SendMessageCommandResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers SendMessageCommandResponse503Headers
 		if values := rsp.Header.Values("Message"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {

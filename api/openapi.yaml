@@ -2352,6 +2352,43 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/playback/watches/{id}/stop:
+    post:
+      tags: [playback]
+      operationId: stopPlaybackWatch
+      summary: Ask the player behind an open watch to stop.
+      description: >-
+        Requires `admin.settings`. The live session is read again first, so a command never reaches
+        something the player started since. The watch closes when collection confirms it. Answers
+        `409 session_ended` when the playback is over and `409 session_not_controllable` when the
+        player takes no commands.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses: &SessionCommandResponses
+        "204": { $ref: "#/components/responses/SessionCommandSent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPost" }
+  /api/v1/playback/watches/{id}/message:
+    post:
+      tags: [playback]
+      operationId: messagePlaybackWatch
+      summary: Show a short message on the device behind an open watch.
+      description: Requires `admin.settings`. The message text is never written to the audit stream or the log.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SessionMessageRequest" } } }
+      responses:
+        <<: *SessionCommandResponses
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /api/v1/exports/watches:
     get:
       tags: [imports]
@@ -3142,6 +3179,9 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    SessionCommandSent:
+      description: The media server accepted the command.
+      headers: *AuthenticatedHeaders
     Conflict:
       description: The requested unique name is already in use, or the requested change otherwise conflicts with existing resource state.
       headers:
@@ -4422,13 +4462,20 @@ components:
           description: Explicitly permits plaintext HTTP and its credential-exposure risk. It must remain false for HTTPS.
     Capabilities:
       type: object
-      required: [create_user_with_password, set_password, quick_connect_approval, provider_id_lookup]
+      required: [create_user_with_password, set_password, quick_connect_approval, provider_id_lookup, control_sessions]
       additionalProperties: false
       properties:
         create_user_with_password: { type: boolean }
         set_password: { type: boolean }
         quick_connect_approval: { type: boolean }
         provider_id_lookup: { type: boolean }
+        control_sessions: { type: boolean, description: Live sessions can be stopped and sent messages. }
+    SessionMessageRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text: { type: string, minLength: 1, x-max-bytes: 500, pattern: '^[^\x00-\x1F\x7F-\x9F]+$', description: One line without surrounding whitespace. }
     MediaServer:
       type: object
       required: [id, kind, name, base_url, allow_insecure, public_url, created_at, updated_at, capabilities]
@@ -5378,6 +5425,8 @@ components:
         - media_user_not_linked
         - invite_provisioning_failure_leased
         - import_in_progress
+        - session_ended
+        - session_not_controllable
     OIDCCallbackErrorCode:
       type: string
       description: Closed browser-facing OIDC callback failure code set.

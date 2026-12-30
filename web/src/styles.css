@@ -3809,3 +3809,33 @@ form.library-search[role="search"]:not(.global-search) {
   font-size: 0.8125rem;
   margin: var(--space-2) 0 0;
 }
+
+.session-controls {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.session-controls p {
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.session-controls p:empty {
+  display: none;
+}
+
+.session-controls .form-actions {
+  justify-content: start;
+  margin: 0;
+}
+
+.session-controls button {
+  font-size: 0.875rem;
+  min-height: 2rem;
+  padding: var(--space-1) var(--space-3);
+}
+
+.session-controls form {
+  display: grid;
+  gap: var(--space-2);
+}

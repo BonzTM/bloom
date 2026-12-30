@@ -1,5 +1,6 @@
 import {
   useInfiniteQuery,
+  useMutation,
   useQuery,
   useQueryClient,
   type InfiniteData,
@@ -78,6 +79,27 @@ export function useNowPlaying(accountId: string) {
     staleTime: NOW_PLAYING_REFRESH_MS / 2,
     refetchInterval: NOW_PLAYING_REFRESH_MS,
     meta: { sessionScoped: true },
+  });
+}
+
+// Neither command is retried: a second one could reach whatever the player
+// started in the meantime. The list is read again so a stopped stream goes as
+// soon as the server has noticed.
+export function useStopWatch(accountId: string) {
+  const api = usePlaybackApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (watchId: string) => api.stopWatch(watchId),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: playbackKeys.now(accountId) }),
+  });
+}
+
+export function useMessageWatch() {
+  const api = usePlaybackApi();
+  return useMutation({
+    mutationFn: (input: Readonly<{ watchId: string; text: string }>) =>
+      api.messageWatch(input.watchId, input.text),
   });
 }
 

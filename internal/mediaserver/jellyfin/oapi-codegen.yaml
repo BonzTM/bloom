@@ -12,6 +12,7 @@ output-options:
         template: '{{.FieldName}}{{if or .OmitEmpty .IsOptional}},omitempty{{end}}{{if .OmitZero}},omitzero{{end}}'
   include-operation-ids:
     - GetSessions
+    - SendMessageCommand
     - GetItems
     - GetAncestors
     - GetSystemInfo

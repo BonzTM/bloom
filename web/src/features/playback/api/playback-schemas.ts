@@ -132,6 +132,18 @@ export const historyCursorSchema = z.string().min(1).max(MAX_CURSOR_LENGTH);
 
 export const mediaServerIdSchema = z.uuid();
 
+export const MAX_SESSION_MESSAGE_BYTES = 500;
+
+export const sessionMessageSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => !/\p{Cc}/u.test(value))
+  .refine(
+    (value) =>
+      new TextEncoder().encode(value).length <= MAX_SESSION_MESSAGE_BYTES,
+  );
+
 // ---- activity (stats.read.all): every watch across servers and people,
 // filtered and paged by keyset.
 

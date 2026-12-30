@@ -55,6 +55,8 @@ const (
 	codeMediaUserNotLinked      = "media_user_not_linked"
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
 	codeImportInProgress        = "import_in_progress"
+	codeSessionEnded            = "session_ended"
+	codeSessionNotControllable  = "session_not_controllable"
 	reasonUnreachable           = "unreachable"
 	reasonUnauthorized          = "unauthorized"
 	reasonNotFound              = "not_found"
@@ -137,6 +139,12 @@ func specializedErrorClass(err error) (int, string, bool) {
 	}
 	if errors.Is(err, core.ErrMediaUserNotLinked) {
 		return http.StatusNotFound, codeMediaUserNotLinked, true
+	}
+	if errors.Is(err, core.ErrPlaybackSessionEnded) {
+		return http.StatusConflict, codeSessionEnded, true
+	}
+	if errors.Is(err, core.ErrPlaybackSessionNotControllable) {
+		return http.StatusConflict, codeSessionNotControllable, true
 	}
 	return downloadManagerErrorClass(err)
 }

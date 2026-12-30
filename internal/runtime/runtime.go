@@ -571,6 +571,7 @@ func assembleHTTPServer(
 		AccountMediaUsers:      wiring.accountMediaUsers,
 		PlaybackReader:         wiring.playbackStore,
 		ActivityReader:         wiring.playbackStore,
+		SessionController:      wiring.mediaServers,
 		StatsReader:            wiring.stats,
 		MetadataReader:         wiring.metadata,
 		MetadataDiscovery:      wiring.metadata,

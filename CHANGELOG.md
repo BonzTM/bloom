@@ -185,6 +185,12 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- An account with `admin.settings` can stop a stream or show a message on its
+  device from a playing-now card. `POST /api/v1/playback/watches/{id}/stop` and
+  `POST /api/v1/playback/watches/{id}/message` read the live session again
+  first, answer `409 session_ended` or `409 session_not_controllable` when
+  nothing can be done, and write an audit event without the message text.
+  Media-server capabilities add `control_sessions`.
 - Playing-now cards show the resolution, how far along the stream is, and when
   it is expected to end. A fold on each card holds the codecs, bitrate, audio
   channels, and the reasons for a transcode. A line above the cards adds up

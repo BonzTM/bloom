@@ -41,6 +41,7 @@ import {
   mediaServerIdSchema,
   nowPlayingSchema,
   playbackPositionsSchema,
+  sessionMessageSchema,
   timelineGapSchema,
   timelinePageSchema,
   timelineUserIdSchema,
@@ -89,6 +90,24 @@ export class PlaybackApi {
       playbackPositionsSchema,
       { signal },
     );
+  }
+
+  // Ask the player behind an open watch to stop (admin.settings).
+  stopWatch(watchId: string): Promise<void> {
+    const id = encodeURIComponent(watchIdSchema.parse(watchId));
+    return this.#client.requestEmpty(`api/v1/playback/watches/${id}/stop`, {
+      method: "POST",
+    });
+  }
+
+  // Show one line of text on the device behind an open watch
+  // (admin.settings).
+  messageWatch(watchId: string, text: string): Promise<void> {
+    const id = encodeURIComponent(watchIdSchema.parse(watchId));
+    return this.#client.requestEmpty(`api/v1/playback/watches/${id}/message`, {
+      method: "POST",
+      body: { text: sessionMessageSchema.parse(text) },
+    });
   }
 
   now(signal: AbortSignal): Promise<NowPlaying> {

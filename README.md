@@ -288,6 +288,17 @@ available. Those watch responses also include nullable `runtime_ms` so clients
 can calculate progress and remaining time. Successful reads emit no playback audit event;
 authorization denials continue to use the shared security audit stream.
 
+An account with `admin.settings` can act on a live stream. `POST
+/api/v1/playback/watches/{id}/stop` asks the player to stop, and `POST
+/api/v1/playback/watches/{id}/message` with `{"text": "..."}` shows one line of
+at most 500 bytes on the device. Reading statistics does not grant either: both
+use the stored administrator key of the media server. Bloom reads the live
+session again before it sends the command. A playback that ended, or a player
+that moved on to another item, answers `409 session_ended`. A player that takes
+no commands answers `409 session_not_controllable`. A stopped watch closes when
+collection next confirms it. Both commands write `playback.session.stop` or
+`playback.session.message` audit events that never contain the message text.
+
 ### Activity, timelines, and collection exclusions
 
 An account with `stats.read.all` can list visible watches across every user at

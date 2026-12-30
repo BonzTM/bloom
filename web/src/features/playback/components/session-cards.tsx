@@ -2,6 +2,7 @@ import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Watch } from "../api/playback-schemas.js";
 import { ItemImage } from "./item-image.js";
+import { SessionControls } from "./session-controls.js";
 import {
   deliveryLabel,
   endsAt,
@@ -80,6 +81,7 @@ function SessionCard({ watch, asOf }: SessionCardProps): ReactNode {
           {deliveryLabel(watch)}
         </p>
         <StreamDetailsList watch={watch} />
+        <SessionControls watch={watch} />
         <Link to={watchPath(watch.id)} className="session-card-link">
           Details
           <span className="visually-hidden">
