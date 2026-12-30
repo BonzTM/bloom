@@ -11,12 +11,12 @@ const CONTROL_CHARACTERS = /\p{Cc}/u;
 export const accountSearchSchema = z
   .string()
   .refine((value) => !CONTROL_CHARACTERS.test(value), {
-    message: "A search cannot contain control characters.",
+    error: "A search cannot contain control characters.",
   })
   .refine(
     (value) =>
       new TextEncoder().encode(value).byteLength <= MAX_ACCOUNT_SEARCH_BYTES,
-    { message: "A search is at most 128 bytes." },
+    { error: "A search is at most 128 bytes." },
   );
 
 export const accountCursorSchema = z
