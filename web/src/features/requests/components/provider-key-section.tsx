@@ -7,6 +7,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { clearAnswer } from "../../../components/create-flow.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import type { MetadataKeyProvider } from "../api/requests-api.js";
 import { metadataKeyRequestSchema } from "../api/requests-schemas.js";
@@ -173,7 +174,7 @@ function ConnectionRow({
           aria-expanded={open}
           onClick={() => {
             setSaved("no");
-            set.reset();
+            clearAnswer(set);
             onOpen(open ? undefined : copy.provider);
           }}
         >

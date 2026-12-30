@@ -12,6 +12,7 @@ import {
   signInMockSession,
 } from "../mocks/handlers.js";
 import { renderApp, type AppRender } from "../test/render-app.js";
+import { createGate } from "../test/gate.js";
 import { openArea } from "../test/navigation.js";
 import { server } from "../test/server.js";
 
@@ -49,6 +50,25 @@ function cachedMutationText(queryClient: QueryClient): string {
       .map((mutation) => mutation.state),
   );
 }
+
+it("still shows the one-time link when the form was opened again", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(http.post("*/api/v1/invites", () => answer.wait));
+  await openInvites();
+  await fillInvite(user, "slow");
+  await user.click(screen.getByRole("button", { name: "Create invite" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await openForm(user);
+  await user.type(screen.getByLabelText("Label"), "next");
+
+  answer.open();
+
+  expect(
+    await screen.findByRole("button", { name: "Copy link" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Label")).toHaveValue("next");
+});
 
 it("offers the invites page from the Users tabs", async () => {
   const user = userEvent.setup();

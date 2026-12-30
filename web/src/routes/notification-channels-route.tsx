@@ -45,7 +45,7 @@ function ChannelsPage({
   const save = useSaveChannel(accountId);
   const remove = useRemoveChannel(accountId);
   const test = useTestChannel(accountId);
-  const flow = useCreateFlow<NotificationChannel>(save.reset);
+  const flow = useCreateFlow<NotificationChannel>(save);
   const [shown, setShown] = useState<string | undefined>(undefined);
   const denial =
     accessDenial(channels.error) ??

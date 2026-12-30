@@ -44,7 +44,7 @@ function ImportsPage({
   const servers = useMediaServers(accountId);
   const start = useStartImport(accountId);
   const cancel = useCancelImport(accountId);
-  const flow = useCreateFlow(start.reset);
+  const flow = useCreateFlow(start);
   const denial =
     accessDenial(imports.error) ??
     accessDenial(servers.error) ??

@@ -74,12 +74,13 @@ function InvitesPage({
   const dismiss = useDismissFailure(accountId);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const { reset: resetCreate } = create;
-  const flow = useCreateFlow<Invite>(
-    useCallback(() => {
+  const flow = useCreateFlow<Invite>({
+    isPending: create.isPending,
+    reset: useCallback(() => {
       setCreated(null);
       resetCreate();
     }, [resetCreate]),
-  );
+  });
   const denial =
     accessDenial(invites.error) ??
     accessDenial(servers.error) ??

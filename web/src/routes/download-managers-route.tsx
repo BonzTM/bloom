@@ -41,7 +41,7 @@ function DownloadManagersPage({
   const managers = useDownloadManagers(accountId);
   const register = useRegisterDownloadManager(accountId);
   const remove = useRemoveDownloadManager(accountId);
-  const flow = useCreateFlow(register.reset);
+  const flow = useCreateFlow(register);
   const denial =
     accessDenial(managers.error) ??
     accessDenial(register.error) ??

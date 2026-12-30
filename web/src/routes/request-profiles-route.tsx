@@ -11,6 +11,7 @@ import {
   CreateNote,
   CreatePanel,
   PageHead,
+  clearAnswer,
   useCreateFlow,
 } from "../components/create-flow.js";
 import type { MetadataKeyProvider } from "../features/requests/api/requests-api.js";
@@ -60,7 +61,7 @@ function RequestProfilesPage({
   const setOmdbKey = useSetMetadataKey(accountId, "omdb");
   const removeOmdbKey = useRemoveMetadataKey(accountId, "omdb");
   const managers = useDownloadManagers(accountId);
-  const flow = useCreateFlow<RequestProfile>(save.reset);
+  const flow = useCreateFlow<RequestProfile>(save);
   const [connection, setConnection] = useState<MetadataKeyProvider>();
   const denial =
     accessDenial(profiles.error) ??
@@ -112,7 +113,7 @@ function RequestProfilesPage({
       {presence.data?.configured === false ? (
         <MissingTmdbToken
           onAdd={() => {
-            setKey.reset();
+            clearAnswer(setKey);
             setConnection("tmdb");
           }}
         />

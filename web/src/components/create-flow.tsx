@@ -18,13 +18,26 @@ export type CreateFlow<Subject> = Readonly<{
   open: (subject?: Subject) => void;
   // Closes without a result; focus goes back to what opened the form.
   cancel: () => void;
-  // Closes with a result, which is said where the form was.
+  // Says the result where the form was, and closes the form it belongs to. A
+  // form opened since then, while the first was still saving, stays open.
   finish: (note: string) => void;
 }>;
 
+// What the form sends. Opening the form clears the last answer, but a save
+// still running keeps its state: forgetting it would make the form look ready
+// while the next save is dropped.
+type Sending = Readonly<{ isPending: boolean; reset: () => void }>;
+
+export function clearAnswer({ isPending, reset }: Sending): void {
+  if (!isPending) {
+    reset();
+  }
+}
+
 export function useCreateFlow<Subject = never>(
-  onOpen?: () => void,
+  sending: Sending,
 ): CreateFlow<Subject> {
+  const { isPending, reset } = sending;
   const [draft, setDraft] = useState<CreateFlow<Subject>["draft"]>();
   const [note, setNote] = useState("");
   const buttonId = useId();
@@ -38,9 +51,9 @@ export function useCreateFlow<Subject = never>(
       openings.current += 1;
       setNote("");
       setDraft({ key: openings.current, subject });
-      onOpen?.();
+      clearAnswer({ isPending, reset });
     },
-    [onOpen],
+    [isPending, reset],
   );
   const cancel = useCallback(() => {
     setDraft(undefined);
@@ -50,10 +63,14 @@ export function useCreateFlow<Subject = never>(
       : document.getElementById(buttonId)
     )?.focus();
   }, [buttonId]);
-  const finish = useCallback((text: string) => {
-    setDraft(undefined);
-    setNote(text);
-  }, []);
+  const key = draft?.key;
+  const finish = useCallback(
+    (text: string) => {
+      setDraft((current) => (current?.key === key ? undefined : current));
+      setNote(text);
+    },
+    [key],
+  );
   return { draft, note, buttonId, open, cancel, finish };
 }
 
@@ -118,14 +135,19 @@ export function CreatePanel({
 }
 
 // What came of the form, said where it was. The form took the focus with it,
-// so the outcome receives it.
+// so the outcome receives it, unless another form is open by then.
 export function CreateNote<Subject>({
   flow,
 }: Readonly<{ flow: CreateFlow<Subject> }>): ReactNode {
   const ref = useRef<HTMLParagraphElement>(null);
   const { note } = flow;
+  const isOpen = flow.draft !== undefined;
+  const openRef = useRef(isOpen);
   useEffect(() => {
-    if (note !== "") {
+    openRef.current = isOpen;
+  }, [isOpen]);
+  useEffect(() => {
+    if (note !== "" && !openRef.current) {
       ref.current?.focus();
     }
   }, [note]);

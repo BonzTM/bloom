@@ -243,6 +243,29 @@ it("leaves another form alone when a slow save ends", async () => {
   expect(field).toHaveValue("a1b2");
 });
 
+it("shows a save that is still running when its form is opened again", async () => {
+  const user = userEvent.setup();
+  const answer = createGate();
+  server.use(
+    http.put("*/api/v1/metadata/providers/omdb/key", () => answer.wait),
+  );
+  await openSettings();
+  const toggle = await screen.findByRole("button", {
+    name: "Add the OMDb key",
+  });
+  await user.click(toggle);
+  await user.type(screen.getByLabelText("OMDb API key"), "a1b2c3d4");
+  await user.click(screen.getByRole("button", { name: "Store key" }));
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+  answer.open();
+
+  expect(await screen.findByText("The OMDb key was saved.")).toBeVisible();
+  expect(screen.getByText("Key stored")).toBeVisible();
+});
+
 it("refuses an OMDb key with the wrong shape before sending it", async () => {
   const user = userEvent.setup();
   let puts = 0;
