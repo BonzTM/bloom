@@ -89,7 +89,7 @@ func (*reconcilerProvisioner) CreateUser(context.Context, string, string) (core.
 	return core.MediaUser{}, errors.New("unexpected create")
 }
 
-func (p *reconcilerProvisioner) SetLibraryAccess(ctx context.Context, _ string, _ []string, _ bool) error {
+func (p *reconcilerProvisioner) UpdateUserPolicy(ctx context.Context, _ string, _ core.MediaUserPolicyChange) error {
 	p.policies++
 	p.opContext = ctx
 	if p.panicPolicy {

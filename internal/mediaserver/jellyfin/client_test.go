@@ -109,14 +109,14 @@ func TestClientUserProvisioningPreservesWholePolicy(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"Id":%q,"Name":"new-user"}`, userID)
 		case r.Method == http.MethodGet && r.URL.Path == "/Users/"+userID:
 			getCalls++
-			_, _ = fmt.Fprint(w, `{"Id":"`+userID+`","Name":"new-user","Policy":{"AuthenticationProviderId":"auth","PasswordResetProviderId":"reset","IsAdministrator":true,"EnableAllFolders":true,"EnabledFolders":[]}}`)
+			_, _ = fmt.Fprint(w, `{"Id":"`+userID+`","Name":"new-user","Policy":{"AuthenticationProviderId":"auth","PasswordResetProviderId":"reset","IsAdministrator":false,"EnableAllFolders":true,"EnabledFolders":[]}}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/Users/"+userID+"/Policy":
 			policyCalls++
 			var policy map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&policy); err != nil {
 				t.Errorf("decode policy: %v", err)
 			}
-			if policy["IsAdministrator"] != true || policy["EnableAllFolders"] != false {
+			if policy["IsAdministrator"] != false || policy["EnableAllFolders"] != false {
 				t.Errorf("policy fields = %#v", policy)
 			}
 			folders, ok := policy["EnabledFolders"].([]any)
@@ -137,13 +137,15 @@ func TestClientUserProvisioningPreservesWholePolicy(t *testing.T) {
 	if err != nil || user.ID != userID || !user.Created {
 		t.Fatalf("CreateUser = %+v, %v", user, err)
 	}
-	if err := client.SetLibraryAccess(context.Background(), user.ID, []string{libraryID}, false); err != nil {
-		t.Fatalf("SetLibraryAccess: %v", err)
+	if err := client.UpdateUserPolicy(context.Background(), user.ID, core.MediaUserPolicyChange{
+		Libraries: &core.MediaUserLibraryAccess{IDs: []string{libraryID}},
+	}); err != nil {
+		t.Fatalf("UpdateUserPolicy: %v", err)
 	}
 	if err := client.DeleteUser(context.Background(), user.ID); err != nil {
 		t.Fatalf("DeleteUser: %v", err)
 	}
-	if createCalls != 1 || getCalls != 1 || policyCalls != 1 || deleteCalls != 1 {
+	if createCalls != 1 || getCalls != 2 || policyCalls != 1 || deleteCalls != 1 {
 		t.Fatalf("calls create=%d get=%d policy=%d delete=%d", createCalls, getCalls, policyCalls, deleteCalls)
 	}
 }
@@ -332,7 +334,7 @@ func TestClientPolicyAndDeleteRetryIdempotentFailures(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			_, _ = fmt.Fprint(w, `{"Id":"`+userID+`","Name":"new-user","Policy":{"AuthenticationProviderId":"auth","PasswordResetProviderId":"reset"}}`)
+			_, _ = fmt.Fprint(w, `{"Id":"`+userID+`","Name":"new-user","Policy":{"AuthenticationProviderId":"auth","PasswordResetProviderId":"reset","IsAdministrator":false}}`)
 		case http.MethodPost:
 			policyCalls++
 			if policyCalls == 1 {
@@ -351,7 +353,9 @@ func TestClientPolicyAndDeleteRetryIdempotentFailures(t *testing.T) {
 	}))
 	defer server.Close()
 	client := newTestClient(t, server, nil)
-	if err := client.SetLibraryAccess(context.Background(), userID, nil, true); err != nil {
+	if err := client.UpdateUserPolicy(context.Background(), userID, core.MediaUserPolicyChange{
+		Libraries: &core.MediaUserLibraryAccess{All: true},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.DeleteUser(context.Background(), userID); err != nil {

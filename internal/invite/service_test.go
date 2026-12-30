@@ -167,7 +167,7 @@ func (p *fakeProvisioner) CreateUser(_ context.Context, name, password string) (
 	}, p.createErr
 }
 
-func (p *fakeProvisioner) SetLibraryAccess(context.Context, string, []string, bool) error {
+func (p *fakeProvisioner) UpdateUserPolicy(context.Context, string, core.MediaUserPolicyChange) error {
 	p.policies++
 	if p.panicPolicy {
 		panic("policy panic with " + p.lastPassword)

@@ -68,6 +68,17 @@ func (i Invite) Status(now time.Time) InviteStatus {
 	return InviteActive
 }
 
+// PolicyChange returns the media-server policy a new user of this invite gets.
+func (i Invite) PolicyChange() MediaUserPolicyChange {
+	return invitePolicyChange(i.LibraryIDs)
+}
+
+func invitePolicyChange(libraryIDs []string) MediaUserPolicyChange {
+	return MediaUserPolicyChange{
+		Libraries: &MediaUserLibraryAccess{All: len(libraryIDs) == 0, IDs: libraryIDs},
+	}
+}
+
 // InviteCursor is the stable newest-first keyset position.
 type InviteCursor struct {
 	CreatedAt time.Time
@@ -125,6 +136,11 @@ type InviteProvisioningFailure struct {
 	LibraryIDs      []string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+// PolicyChange returns the policy a recovered signup gets, equal to the invite's.
+func (f InviteProvisioningFailure) PolicyChange() MediaUserPolicyChange {
+	return invitePolicyChange(f.LibraryIDs)
 }
 
 // InviteProvisioningFailureCursor is a stable newest-first page boundary.
@@ -207,8 +223,7 @@ type MediaUser struct {
 // MediaUserProvisioner is the consumer-owned adapter seam for invite acceptance.
 type MediaUserProvisioner interface {
 	CreateUser(ctx context.Context, name, password string) (MediaUser, error)
-	SetLibraryAccess(ctx context.Context, userID string, libraryIDs []string, all bool) error
-	DeleteUser(ctx context.Context, userID string) error
+	MediaUserWriter
 }
 
 // MediaUserNameError classifies Jellyfin's 400 response to user creation.

@@ -151,7 +151,7 @@ func (p *panicInviteProvisioner) CreateUser(_ context.Context, _, password strin
 	return core.MediaUser{ID: "55555555-5555-4555-8555-555555555555", Name: "new-user", Created: true}, nil
 }
 
-func (p *panicInviteProvisioner) SetLibraryAccess(context.Context, string, []string, bool) error {
+func (p *panicInviteProvisioner) UpdateUserPolicy(context.Context, string, core.MediaUserPolicyChange) error {
 	panic("provisioning panic " + p.password + " " + p.code)
 }
 

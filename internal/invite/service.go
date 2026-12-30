@@ -20,7 +20,7 @@ const (
 
 var (
 	errCreateUserPanic = errors.New("media user creation failed unexpectedly")
-	errSetAccessPanic  = errors.New("media user library access failed unexpectedly")
+	errSetPolicyPanic  = errors.New("media user policy update failed unexpectedly")
 	errDeleteUserPanic = errors.New("media user cleanup failed unexpectedly")
 )
 
@@ -342,9 +342,8 @@ func (s *acceptanceState) redeem(ctx context.Context, invite core.Invite) (core.
 		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, core.ErrMediaUserCreateAmbiguous, 1)
 	}
 	s.cleanup = true
-	allLibraries := len(invite.LibraryIDs) == 0
-	if policyErr := setMediaUserLibraryAccess(ctx, s.provisioner, user.ID, invite.LibraryIDs, allLibraries); policyErr != nil {
-		cause := fmt.Errorf("set media user library access: %w", policyErr)
+	if policyErr := applyMediaUserPolicy(ctx, s.provisioner, user.ID, invite.PolicyChange()); policyErr != nil {
+		cause := fmt.Errorf("set media user policy: %w", policyErr)
 		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, cause, 2)
 	}
 	id, err := core.NewID()
@@ -452,15 +451,15 @@ func createMediaUser(
 	return provisioner.CreateUser(ctx, username, password)
 }
 
-func setMediaUserLibraryAccess(
-	ctx context.Context, provisioner core.MediaUserProvisioner, userID string, libraryIDs []string, all bool,
+func applyMediaUserPolicy(
+	ctx context.Context, provisioner core.MediaUserProvisioner, userID string, change core.MediaUserPolicyChange,
 ) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = errSetAccessPanic
+			err = errSetPolicyPanic
 		}
 	}()
-	return provisioner.SetLibraryAccess(ctx, userID, libraryIDs, all)
+	return provisioner.UpdateUserPolicy(ctx, userID, change)
 }
 
 func deleteMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner, userID string) (err error) {

@@ -1139,7 +1139,7 @@ func (*inviteReconcileProvisioner) CreateUser(context.Context, string, string) (
 	return core.MediaUser{}, errors.New("unexpected create")
 }
 
-func (p *inviteReconcileProvisioner) SetLibraryAccess(_ context.Context, userID string, _ []string, _ bool) error {
+func (p *inviteReconcileProvisioner) UpdateUserPolicy(_ context.Context, userID string, _ core.MediaUserPolicyChange) error {
 	p.policyUsers = append(p.policyUsers, userID)
 	return nil
 }

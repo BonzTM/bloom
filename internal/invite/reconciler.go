@@ -204,7 +204,7 @@ func (w *Reconciler) prepareAmbiguousPolicy(
 	if !found || user.ID != failure.MediaUserID || user.Name != failure.Username {
 		return core.InviteRedemption{}, errManualResolution
 	}
-	err = provisioner.SetLibraryAccess(ctx, user.ID, failure.LibraryIDs, len(failure.LibraryIDs) == 0)
+	err = provisioner.UpdateUserPolicy(ctx, user.ID, failure.PolicyChange())
 	if err != nil {
 		return core.InviteRedemption{}, err
 	}
@@ -222,6 +222,9 @@ func (w *Reconciler) prepareAmbiguousPolicy(
 
 func (w *Reconciler) fail(ctx context.Context, failure core.InviteProvisioningFailure, cause error) error {
 	now := core.NormalizeTime(w.deps.Clock.Now())
+	if errors.Is(cause, core.ErrMediaUserAdministrator) {
+		cause = errManualResolution
+	}
 	terminal := errors.Is(cause, errManualResolution) || failure.Attempts >= core.MaxInviteProvisioningAttempts
 	next := now.Add(w.retryDelay(failure.Attempts))
 	safeError := safeReconciliationError(cause)

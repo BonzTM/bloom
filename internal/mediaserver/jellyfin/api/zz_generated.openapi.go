@@ -3581,6 +3581,21 @@ type TypeOptions struct {
 // UnratedItem An enum representing an unrated item.
 type UnratedItem string
 
+// UpdateUserPassword The update user password request body.
+type UpdateUserPassword struct {
+	// CurrentPassword Gets or sets the current sha1-hashed password.
+	CurrentPassword *string `json:"CurrentPassword,omitempty"`
+
+	// CurrentPw Gets or sets the current plain text password.
+	CurrentPw *string `json:"CurrentPw,omitempty"`
+
+	// NewPw Gets or sets the new plain text password.
+	NewPw *string `json:"NewPw,omitempty"`
+
+	// ResetPassword Gets or sets a value indicating whether to reset the password.
+	ResetPassword *bool `json:"ResetPassword,omitempty"`
+}
+
 // UserConfiguration Class UserConfiguration.
 type UserConfiguration struct {
 	// AudioLanguagePreference Gets or sets the audio language preference.
@@ -4130,6 +4145,18 @@ type CreateUserByNameApplicationWildcardPlusJSONBody = CreateUserByName
 // CreateUserByNameJSONBody defines body for CreateUserByName for application/json ContentType.
 type CreateUserByNameJSONBody = CreateUserByName
 
+// UpdateUserPasswordApplicationWildcardPlusJSONBody defines body for UpdateUserPassword for application/*+json ContentType.
+type UpdateUserPasswordApplicationWildcardPlusJSONBody = UpdateUserPassword
+
+// UpdateUserPasswordJSONBody defines body for UpdateUserPassword for application/json ContentType.
+type UpdateUserPasswordJSONBody = UpdateUserPassword
+
+// UpdateUserPasswordParams defines parameters for UpdateUserPassword.
+type UpdateUserPasswordParams struct {
+	// UserId The user id.
+	UserId *openapi_types.UUID `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
 // UpdateUserPolicyApplicationWildcardPlusJSONBody defines body for UpdateUserPolicy for application/*+json ContentType.
 type UpdateUserPolicyApplicationWildcardPlusJSONBody = UserPolicy
 
@@ -4147,6 +4174,12 @@ type CreateUserByNameApplicationWildcardPlusJSONRequestBody = CreateUserByNameAp
 
 // CreateUserByNameJSONRequestBody defines body for CreateUserByName for application/json ContentType.
 type CreateUserByNameJSONRequestBody = CreateUserByNameJSONBody
+
+// UpdateUserPasswordApplicationWildcardPlusJSONRequestBody defines body for UpdateUserPassword for application/*+json ContentType.
+type UpdateUserPasswordApplicationWildcardPlusJSONRequestBody = UpdateUserPasswordApplicationWildcardPlusJSONBody
+
+// UpdateUserPasswordJSONRequestBody defines body for UpdateUserPassword for application/json ContentType.
+type UpdateUserPasswordJSONRequestBody = UpdateUserPasswordJSONBody
 
 // UpdateUserPolicyApplicationWildcardPlusJSONRequestBody defines body for UpdateUserPolicy for application/*+json ContentType.
 type UpdateUserPolicyApplicationWildcardPlusJSONRequestBody = UpdateUserPolicyApplicationWildcardPlusJSONBody
@@ -4428,6 +4461,27 @@ type ClientInterface interface {
 	// Corresponds with POST /Users/New (the `CreateUserByName` operationId).
 	CreateUserByName(ctx context.Context, body CreateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// UpdateUserPasswordWithBody Updates a user's password.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+	UpdateUserPasswordWithBody(ctx context.Context, params *UpdateUserPasswordParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateUserPasswordWithApplicationWildcardPlusJSONBody Updates a user's password.
+	//
+	// Takes a body of the `application/*+json` content type.
+	//
+	// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+	UpdateUserPasswordWithApplicationWildcardPlusJSONBody(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateUserPassword Updates a user's password.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+	UpdateUserPassword(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteUser Deletes a user.
 	//
 	// Corresponds with DELETE /Users/{userId} (the `DeleteUser` operationId).
@@ -4642,6 +4696,57 @@ func (c *Client) CreateUserByNameWithApplicationWildcardPlusJSONBody(ctx context
 // Corresponds with POST /Users/New (the `CreateUserByName` operationId).
 func (c *Client) CreateUserByName(ctx context.Context, body CreateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUserByNameRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateUserPasswordWithBody Updates a user's password.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+func (c *Client) UpdateUserPasswordWithBody(ctx context.Context, params *UpdateUserPasswordParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateUserPasswordRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateUserPasswordWithApplicationWildcardPlusJSONBody Updates a user's password.
+//
+// Takes a body of the `application/*+json` content type.
+//
+// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+func (c *Client) UpdateUserPasswordWithApplicationWildcardPlusJSONBody(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateUserPasswordRequestWithApplicationWildcardPlusJSONBody(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateUserPassword Updates a user's password.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+func (c *Client) UpdateUserPassword(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateUserPasswordRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6199,6 +6304,84 @@ func NewCreateUserByNameRequestWithBody(server string, contentType string, body 
 	return req, nil
 }
 
+// NewUpdateUserPasswordRequestWithApplicationWildcardPlusJSONBody calls the generic UpdateUserPassword builder with application/*+json body
+func NewUpdateUserPasswordRequestWithApplicationWildcardPlusJSONBody(server string, params *UpdateUserPasswordParams, body UpdateUserPasswordApplicationWildcardPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateUserPasswordRequestWithBody(server, params, "application/*+json", bodyReader)
+}
+
+// NewUpdateUserPasswordRequest calls the generic UpdateUserPassword builder with application/json body
+func NewUpdateUserPasswordRequest(server string, params *UpdateUserPasswordParams, body UpdateUserPasswordJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateUserPasswordRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewUpdateUserPasswordRequestWithBody constructs an http.Request for the UpdateUserPassword method, with any body, and a specified content type
+func NewUpdateUserPasswordRequestWithBody(server string, params *UpdateUserPasswordParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/Users/Password"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.UserId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "userId", *params.UserId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewDeleteUserRequest constructs an http.Request for the DeleteUser method
 func NewDeleteUserRequest(server string, userId openapi_types.UUID) (*http.Request, error) {
 	var err error
@@ -6452,6 +6635,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /Users/New (the `CreateUserByName` operationId).
 	CreateUserByNameWithResponse(ctx context.Context, body CreateUserByNameJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUserByNameResponse, error)
+
+	// UpdateUserPasswordWithBodyWithResponse Updates a user's password.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+	UpdateUserPasswordWithBodyWithResponse(ctx context.Context, params *UpdateUserPasswordParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateUserPasswordResponse, error)
+
+	// UpdateUserPasswordWithApplicationWildcardPlusJSONBodyWithResponse Updates a user's password.
+	//
+	// Takes a body of the `application/*+json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+	UpdateUserPasswordWithApplicationWildcardPlusJSONBodyWithResponse(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateUserPasswordResponse, error)
+
+	// UpdateUserPasswordWithResponse Updates a user's password.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+	UpdateUserPasswordWithResponse(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateUserPasswordResponse, error)
 
 	// DeleteUserWithResponse Deletes a user.
 	//
@@ -7014,6 +7218,90 @@ func (r CreateUserByNameResponse) ContentType() string {
 	return ""
 }
 
+// UpdateUserPasswordResponse503Headers the declared response headers of an HTTP 503 response for UpdateUserPassword
+type UpdateUserPasswordResponse503Headers struct {
+	Message    *string
+	RetryAfter *int32
+}
+
+type UpdateUserPasswordResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ProblemDetails
+	// ApplicationjsonProfileCamelCase403 the response for an HTTP 403 `application/json; profile="CamelCase"` response
+	ApplicationjsonProfileCamelCase403 *ProblemDetails
+	// ApplicationjsonProfilePascalCase403 the response for an HTTP 403 `application/json; profile="PascalCase"` response
+	ApplicationjsonProfilePascalCase403 *ProblemDetails
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ProblemDetails
+	// ApplicationjsonProfileCamelCase404 the response for an HTTP 404 `application/json; profile="CamelCase"` response
+	ApplicationjsonProfileCamelCase404 *ProblemDetails
+	// ApplicationjsonProfilePascalCase404 the response for an HTTP 404 `application/json; profile="PascalCase"` response
+	ApplicationjsonProfilePascalCase404 *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *UpdateUserPasswordResponse503Headers
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateUserPasswordResponse) GetJSON403() *ProblemDetails {
+	return r.JSON403
+}
+
+// GetApplicationjsonProfileCamelCase403 returns the response for an HTTP 403 `application/json; profile="CamelCase"` response
+func (r UpdateUserPasswordResponse) GetApplicationjsonProfileCamelCase403() *ProblemDetails {
+	return r.ApplicationjsonProfileCamelCase403
+}
+
+// GetApplicationjsonProfilePascalCase403 returns the response for an HTTP 403 `application/json; profile="PascalCase"` response
+func (r UpdateUserPasswordResponse) GetApplicationjsonProfilePascalCase403() *ProblemDetails {
+	return r.ApplicationjsonProfilePascalCase403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateUserPasswordResponse) GetJSON404() *ProblemDetails {
+	return r.JSON404
+}
+
+// GetApplicationjsonProfileCamelCase404 returns the response for an HTTP 404 `application/json; profile="CamelCase"` response
+func (r UpdateUserPasswordResponse) GetApplicationjsonProfileCamelCase404() *ProblemDetails {
+	return r.ApplicationjsonProfileCamelCase404
+}
+
+// GetApplicationjsonProfilePascalCase404 returns the response for an HTTP 404 `application/json; profile="PascalCase"` response
+func (r UpdateUserPasswordResponse) GetApplicationjsonProfilePascalCase404() *ProblemDetails {
+	return r.ApplicationjsonProfilePascalCase404
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateUserPasswordResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateUserPasswordResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateUserPasswordResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateUserPasswordResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // DeleteUserResponse503Headers the declared response headers of an HTTP 503 response for DeleteUser
 type DeleteUserResponse503Headers struct {
 	Message    *string
@@ -7399,6 +7687,45 @@ func (c *ClientWithResponses) CreateUserByNameWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseCreateUserByNameResponse(rsp)
+}
+
+// UpdateUserPasswordWithBodyWithResponse Updates a user's password.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+func (c *ClientWithResponses) UpdateUserPasswordWithBodyWithResponse(ctx context.Context, params *UpdateUserPasswordParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateUserPasswordResponse, error) {
+	rsp, err := c.UpdateUserPasswordWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateUserPasswordResponse(rsp)
+}
+
+// UpdateUserPasswordWithApplicationWildcardPlusJSONBodyWithResponse Updates a user's password.
+//
+// Takes a body of the `application/*+json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+func (c *ClientWithResponses) UpdateUserPasswordWithApplicationWildcardPlusJSONBodyWithResponse(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordApplicationWildcardPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateUserPasswordResponse, error) {
+	rsp, err := c.UpdateUserPasswordWithApplicationWildcardPlusJSONBody(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateUserPasswordResponse(rsp)
+}
+
+// UpdateUserPasswordWithResponse Updates a user's password.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /Users/Password (the `UpdateUserPassword` operationId).
+func (c *ClientWithResponses) UpdateUserPasswordWithResponse(ctx context.Context, params *UpdateUserPasswordParams, body UpdateUserPasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateUserPasswordResponse, error) {
+	rsp, err := c.UpdateUserPassword(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateUserPasswordResponse(rsp)
 }
 
 // DeleteUserWithResponse Deletes a user.
@@ -7983,6 +8310,93 @@ func ParseCreateUserByNameResponse(rsp *http.Response) (*CreateUserByNameRespons
 	switch {
 	case rsp.StatusCode == 503:
 		var headers CreateUserByNameResponse503Headers
+		if values := rsp.Header.Values("Message"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {
+				return nil, err
+			}
+			headers.Message = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseUpdateUserPasswordResponse parses an HTTP response from a UpdateUserPasswordWithResponse call
+func ParseUpdateUserPasswordResponse(rsp *http.Response) (*UpdateUserPasswordResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateUserPasswordResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.Header.Get("Content-Type") == "application/json" && rsp.StatusCode == 403:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json; profile=\"CamelCase\"" && rsp.StatusCode == 403:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationjsonProfileCamelCase403 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json; profile=\"PascalCase\"" && rsp.StatusCode == 403:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationjsonProfilePascalCase403 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json" && rsp.StatusCode == 404:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json; profile=\"CamelCase\"" && rsp.StatusCode == 404:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationjsonProfileCamelCase404 = &dest
+
+	case rsp.Header.Get("Content-Type") == "application/json; profile=\"PascalCase\"" && rsp.StatusCode == 404:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationjsonProfilePascalCase404 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers UpdateUserPasswordResponse503Headers
 		if values := rsp.Header.Values("Message"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Message", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "text"}); err != nil {
