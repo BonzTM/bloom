@@ -1,5 +1,13 @@
 import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
+  newPasswordSchema,
+  passwordResetLinkSchema,
+  passwordResetPreviewSchema,
+  resetCodeSchema,
+  type PasswordResetLink,
+  type PasswordResetPreview,
+} from "./password-reset-schemas.js";
+import {
   libraryChoicesSchema,
   peopleSchema,
   peopleServerIdSchema,
@@ -89,11 +97,46 @@ export class PeopleApi {
     );
   }
 
+  // Makes a one-time link that sets a new password; its code comes back once.
+  createPasswordReset(
+    serverId: string,
+    personId: string,
+  ): Promise<PasswordResetLink> {
+    return this.#client.requestJson(
+      `${personPath(serverId, personId)}/password-reset`,
+      passwordResetLinkSchema,
+      { method: "POST" },
+    );
+  }
+
+  previewPasswordReset(
+    code: string,
+    signal: AbortSignal,
+  ): Promise<PasswordResetPreview> {
+    return this.#client.requestJson(
+      resetPath(code),
+      passwordResetPreviewSchema,
+      { signal },
+    );
+  }
+
+  // The password travels once, in this body, straight to the media server.
+  redeemPasswordReset(code: string, password: string): Promise<void> {
+    return this.#client.requestEmpty(resetPath(code), {
+      method: "POST",
+      body: { password: newPasswordSchema.parse(password) },
+    });
+  }
+
   delete(serverId: string, personId: string): Promise<void> {
     return this.#client.requestEmpty(personPath(serverId, personId), {
       method: "DELETE",
     });
   }
+}
+
+function resetPath(code: string): string {
+  return `api/v1/password-reset/${resetCodeSchema.parse(code)}`;
 }
 
 function personPath(serverId: string, personId: string): string {

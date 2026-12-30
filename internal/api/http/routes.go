@@ -101,6 +101,9 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodDelete, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleDeletePerson},
 	{method: http.MethodPut, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleSetPersonExpiry},
 	{method: http.MethodDelete, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleClearPersonExpiry},
+	{method: http.MethodPost, path: "/api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleCreatePasswordReset},
+	{method: http.MethodGet, path: "/api/v1/password-reset/{code}", access: routePublic, handler: (*Server).handlePreviewPasswordReset},
+	{method: http.MethodPost, path: "/api/v1/password-reset/{code}", access: routePublic, handler: (*Server).handleRedeemPasswordReset},
 	{method: http.MethodGet, path: "/api/v1/playback/now", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackNow},
 	{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackHistory},
 	{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackWatch},
@@ -283,7 +286,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			(s.inviteReader == nil || s.inviteManager == nil) {
 			continue
 		}
-		if strings.HasPrefix(route.path, "/api/v1/people") && s.people == nil {
+		if (strings.HasPrefix(route.path, "/api/v1/people") || strings.HasPrefix(route.path, "/api/v1/password-reset")) && s.people == nil {
 			continue
 		}
 		if strings.HasPrefix(route.path, "/api/v1/playback") && s.playbackReader == nil {
@@ -404,10 +407,10 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	if strings.HasPrefix(route.path, "/api/v1/invite") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
-	if strings.HasPrefix(route.path, "/api/v1/people") {
+	if strings.HasPrefix(route.path, "/api/v1/people") || strings.HasPrefix(route.path, "/api/v1/password-reset") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
-	if isPublicInviteRoute(route.path) {
+	if carriesOneTimeCode(route.path) {
 		handler = sanitizedInviteTrace(route)(handler)
 	}
 	if strings.HasPrefix(route.path, "/api/v1/playback") {
@@ -423,8 +426,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	return handler, nil
 }
 
-func isPublicInviteRoute(pattern string) bool {
-	return pattern == "/api/v1/invite/{code}" || pattern == "/api/v1/invite/{code}/accept"
+func carriesOneTimeCode(pattern string) bool {
+	return pattern == "/api/v1/invite/{code}" || pattern == "/api/v1/invite/{code}/accept" ||
+		pattern == "/api/v1/password-reset/{code}"
 }
 
 func sanitizedInviteTrace(route apiRoute) func(http.Handler) http.Handler {

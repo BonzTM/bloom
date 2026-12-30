@@ -1,0 +1,141 @@
+package mediauser
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+const (
+	restoreResetTimeout  = 5 * time.Second
+	invalidResetHashSeed = "bloom invalid password reset code fixed-work digest"
+)
+
+var errSetPasswordPanic = errors.New("media user password update failed unexpectedly")
+
+// ResetStore is the password-reset persistence this package needs.
+type ResetStore interface {
+	core.MediaUserPasswordResetReader
+	core.MediaUserPasswordResetWriter
+}
+
+// CreatedReset carries the only copy of a reset link's plaintext code.
+type CreatedReset struct {
+	Code      string
+	ExpiresAt time.Time
+}
+
+// ResetPreview is what the holder of a valid link may learn before using it.
+type ResetPreview struct {
+	ServerName string
+	Username   string
+}
+
+// CreatePasswordReset makes a one-time link for a user that is not an
+// administrator. The user's earlier link stops working.
+func (s *Service) CreatePasswordReset(ctx context.Context, ref Ref, createdBy string) (CreatedReset, error) {
+	user, err := s.changeable(ctx, ref)
+	if err != nil {
+		return CreatedReset{}, err
+	}
+	server, err := s.deps.Servers.Get(ctx, ref.ServerID)
+	if err != nil {
+		return CreatedReset{}, fmt.Errorf("get password reset media server: %w", err)
+	}
+	if !server.Capabilities.SetPassword {
+		return CreatedReset{}, core.ErrMediaUserManagementUnsupported
+	}
+	code, hash, err := core.NewInviteCode()
+	if err != nil {
+		return CreatedReset{}, err
+	}
+	now := core.NormalizeTime(s.deps.Clock.Now())
+	reset := core.MediaUserPasswordReset{
+		MediaServerID: ref.ServerID, MediaUserID: user.ID, Username: user.Name, CreatedBy: createdBy,
+		ExpiresAt: now.Add(core.MediaUserPasswordResetLifetime), CreatedAt: now,
+	}
+	if err := s.deps.Resets.ReplaceMediaUserPasswordReset(ctx, reset, hash); err != nil {
+		return CreatedReset{}, fmt.Errorf("store password reset: %w", err)
+	}
+	return CreatedReset{Code: code, ExpiresAt: reset.ExpiresAt}, nil
+}
+
+// PreviewPasswordReset names the account a valid link belongs to.
+func (s *Service) PreviewPasswordReset(ctx context.Context, code string) (ResetPreview, error) {
+	hash, valid := resetHash(code)
+	reset, err := s.deps.Resets.FindMediaUserPasswordReset(ctx, hash, core.NormalizeTime(s.deps.Clock.Now()))
+	if lookupErr := resetLookupError(valid, err); lookupErr != nil {
+		return ResetPreview{}, lookupErr
+	}
+	server, err := s.deps.Servers.Get(ctx, reset.MediaServerID)
+	if err != nil {
+		return ResetPreview{}, fmt.Errorf("get password reset media server: %w", err)
+	}
+	return ResetPreview{ServerName: server.Server.Name, Username: reset.Username}, nil
+}
+
+// RedeemPasswordReset uses a link once to set a new password. The link is taken
+// before the media server is called, so two requests can never both use it, and
+// is put back when the server fails, so the person can try again. The password
+// is only passed on: it is never stored, logged, or part of an error.
+func (s *Service) RedeemPasswordReset(ctx context.Context, code, password string) (Ref, error) {
+	if err := core.ValidateNewPassword(password); err != nil {
+		return Ref{}, err
+	}
+	hash, valid := resetHash(code)
+	reset, err := s.deps.Resets.ConsumeMediaUserPasswordReset(ctx, hash, core.NormalizeTime(s.deps.Clock.Now()))
+	if lookupErr := resetLookupError(valid, err); lookupErr != nil {
+		return Ref{}, lookupErr
+	}
+	ref := Ref{ServerID: reset.MediaServerID, UserID: reset.MediaUserID}
+	err = s.replacePassword(ctx, ref, password)
+	if err == nil {
+		return ref, nil
+	}
+	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrMediaUserAdministrator) {
+		// The user is gone or was promoted since: the link stays used up, and
+		// its holder learns no more than from any other dead link.
+		return ref, fmt.Errorf("%w: %w", core.ErrPasswordResetUnavailable, err)
+	}
+	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreResetTimeout)
+	defer cancel()
+	return ref, errors.Join(err, s.deps.Resets.RestoreMediaUserPasswordReset(restoreCtx, reset, hash))
+}
+
+func (s *Service) replacePassword(ctx context.Context, ref Ref, password string) (retErr error) {
+	defer func() {
+		if recover() != nil {
+			retErr = errSetPasswordPanic
+		}
+	}()
+	if _, err := s.changeable(ctx, ref); err != nil {
+		return err
+	}
+	if err := s.deps.Servers.SetUserPassword(ctx, ref.ServerID, ref.UserID, password); err != nil {
+		return fmt.Errorf("set media user password: %w", err)
+	}
+	return nil
+}
+
+// resetHash gives a malformed code a digest too, so it costs the same lookup.
+func resetHash(code string) ([sha256.Size]byte, bool) {
+	hash, err := core.ParseInviteCode(code)
+	if err != nil {
+		return sha256.Sum256([]byte(invalidResetHashSeed)), false
+	}
+	return hash, true
+}
+
+func resetLookupError(valid bool, err error) error {
+	if !valid || errors.Is(err, core.ErrNotFound) {
+		return core.ErrPasswordResetUnavailable
+	}
+	if err != nil {
+		return fmt.Errorf("look up password reset: %w", err)
+	}
+	return nil
+}

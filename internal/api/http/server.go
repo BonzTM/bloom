@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -83,6 +84,9 @@ type peopleManager interface {
 	Delete(ctx context.Context, ref mediauser.Ref) error
 	SetExpiry(ctx context.Context, ref mediauser.Ref, expiresAt time.Time, action core.MediaUserExpiryAction) error
 	ClearExpiry(ctx context.Context, ref mediauser.Ref) error
+	CreatePasswordReset(ctx context.Context, ref mediauser.Ref, createdBy string) (mediauser.CreatedReset, error)
+	PreviewPasswordReset(ctx context.Context, code string) (mediauser.ResetPreview, error)
+	RedeemPasswordReset(ctx context.Context, code, password string) (mediauser.Ref, error)
 }
 
 type accountMediaUserManager interface {
@@ -219,6 +223,8 @@ type Server struct {
 	inviteAcceptances      chan struct{}
 	inviteMetrics          telemetry.InviteMetrics
 	people                 peopleManager
+	resetLimiter           *loginLimiter
+	resetSlots             chan struct{}
 	accountMediaUsers      accountMediaUserManager
 	playbackReader         playbackReader
 	activityReader         activityReader
@@ -496,6 +502,13 @@ func (s *Server) configureAuthentication(writeTimeout time.Duration, deps Deps) 
 		s.oidcExchanges = make(chan struct{}, oidcMaxConcurrentExchanges)
 		s.authOperationTimeout = derivedAuthOperationTimeout(writeTimeout)
 	}
+	if deps.People != nil && deps.Clock != nil {
+		s.resetLimiter = newLoginLimiter(
+			deps.Clock, deps.Auth.LoginRateRefillInterval,
+			deps.Auth.LoginRateBurst, deps.Auth.LoginRateMaxKeys,
+		)
+		s.resetSlots = make(chan struct{}, deps.Auth.LoginMaxConcurrent)
+	}
 	if deps.InviteReader != nil && deps.InviteManager != nil && deps.Clock != nil {
 		s.inviteLimiter = newLoginLimiter(
 			deps.Clock, deps.Auth.LoginRateRefillInterval,
@@ -622,8 +635,15 @@ func (s *Server) requestBodyLimit(next http.Handler) http.Handler {
 	})
 }
 
+// oneTimeCodePrefixes are the paths whose next segment is a secret. The first
+// two are API routes with their own sanitized spans; the last two are the
+// pages those links open.
+var oneTimeCodePrefixes = []string{"/api/v1/invite/", "/api/v1/password-reset/", "/invite/", "/reset/"}
+
 func traceGeneralAPIRequest(r *http.Request) bool {
-	return !strings.HasPrefix(r.URL.Path, "/api/v1/invite/")
+	return !slices.ContainsFunc(oneTimeCodePrefixes, func(prefix string) bool {
+		return strings.HasPrefix(r.URL.Path, prefix)
+	})
 }
 
 func (s *Server) sessionHandler(handler http.Handler, accountRequired bool) http.Handler {
@@ -683,7 +703,9 @@ func csrfAuditResource(path string) string {
 	case "/api/v1/people/servers", "/api/v1/people/servers/{media_server_id}/libraries",
 		"/api/v1/people/servers/{media_server_id}/users",
 		"/api/v1/people/servers/{media_server_id}/users/{media_user_id}",
-		"/api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry":
+		"/api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry",
+		"/api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset",
+		"/api/v1/password-reset/{code}":
 		return auditResourcePeople
 	case "/api/v1/accounts/{id}/media-users/{media_server_id}":
 		return auditResourceMediaServers

@@ -49,6 +49,7 @@ type Querier interface {
 	CompleteInviteProvisioningCleanup(ctx context.Context, arg CompleteInviteProvisioningCleanupParams) (int64, error)
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
+	ConsumeMediaUserPasswordReset(ctx context.Context, arg ConsumeMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
@@ -89,6 +90,7 @@ type Querier interface {
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
+	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt string) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
 	DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error
@@ -127,6 +129,7 @@ type Querier interface {
 	// the person is part of the match there.
 	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
 	FindJellystatImportDuplicate(ctx context.Context, arg FindJellystatImportDuplicateParams) (bool, error)
+	FindMediaUserPasswordReset(ctx context.Context, arg FindMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
@@ -325,9 +328,11 @@ type Querier interface {
 	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
+	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
+	RestoreMediaUserPasswordReset(ctx context.Context, arg RestoreMediaUserPasswordResetParams) error
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
 	// SQLite claim rechecks eligibility in the guarded update inside one transaction.
 	SelectClaimableImport(ctx context.Context, now sql.NullString) (Import, error)

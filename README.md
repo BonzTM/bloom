@@ -713,6 +713,18 @@ access already ended; enabling them drops the spent date. The worker's audit
 events carry the actor `system` and the action `media_user.expire`, and
 `bloom_media_user_expiries_total{action,outcome}` counts them.
 
+`POST /api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset`
+returns a one-time `reset_path` for one user, never for an administrator. Send
+the link only to that person: whoever opens it can set the password. It works
+once within 24 hours, and a new link voids the earlier one. The public page
+`/reset/<code>` passes the new password to the media server, which then signs
+the user's devices out. Passwords follow the same rule as invites. Bloom stores
+a SHA-256 digest of the code and never stores, logs, or audits the password. If
+the media server fails, the link stays usable; an unknown, expired, replaced, or
+used link always gets the same not-found answer. Attempts are limited per client
+address and per code by the `BLOOM_LOGIN_RATE_*` settings. Audit events are
+`media_user.password_reset.create` and `media_user.password_reset.redeem`.
+
 ### Requests
 
 Bloom starts without a metadata credential. An account with `admin.settings`

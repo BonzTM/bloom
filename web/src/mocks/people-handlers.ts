@@ -94,10 +94,14 @@ const mockPeople: Readonly<Record<string, readonly Person[]>> = {
   ],
 };
 
+export const VALID_RESET_CODE = "RESETRESETRESETRESETRESETA";
+let resetUsed = false;
+
 let people = new Map<string, readonly Person[]>();
 
 export function resetMockPeople(): void {
   people = new Map(Object.entries(mockPeople));
+  resetUsed = false;
 }
 resetMockPeople();
 
@@ -179,6 +183,44 @@ export function createPeopleHandlers(kit: MockKit) {
           ...found,
           expiry: { ...expiry, state: "scheduled" },
         }));
+      }),
+    ),
+    http.post(
+      `${PERSON}/password-reset`,
+      kit.jsonApi(({ params }) => {
+        const answer = changePerson(kit, params, (found) => found);
+        return answer.ok
+          ? HttpResponse.json(
+              {
+                reset_path: `/reset/${VALID_RESET_CODE}`,
+                expires_at: "2026-09-25T12:00:00Z",
+              },
+              { status: 201 },
+            )
+          : answer;
+      }),
+    ),
+    http.get(
+      "*/api/v1/password-reset/:code",
+      kit.jsonApi(({ params }) =>
+        params.code === VALID_RESET_CODE && !resetUsed
+          ? HttpResponse.json({
+              media_server_name: "Cabin",
+              username: "sam",
+              password_rule:
+                "15 to 1024 characters. Common passwords are refused.",
+            })
+          : kit.notFound("password reset link not found"),
+      ),
+    ),
+    http.post(
+      "*/api/v1/password-reset/:code",
+      kit.jsonApi(({ params }) => {
+        if (params.code !== VALID_RESET_CODE || resetUsed) {
+          return kit.notFound("password reset link not found");
+        }
+        resetUsed = true;
+        return new HttpResponse(null, { status: 204 });
       }),
     ),
     http.delete(

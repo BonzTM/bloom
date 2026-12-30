@@ -20,6 +20,8 @@ type Servers interface {
 	ManagedUser(ctx context.Context, id, userID string) (core.ManagedMediaUser, error)
 	UpdateUserPolicy(ctx context.Context, id, userID string, change core.MediaUserPolicyChange) error
 	DeleteUser(ctx context.Context, id, userID string) error
+	SetUserPassword(ctx context.Context, id, userID, password string) error
+	Get(ctx context.Context, id string) (core.MediaServerConnection, error)
 }
 
 // Dependencies are the required people-management boundaries.
@@ -28,7 +30,9 @@ type Dependencies struct {
 	Links   core.MediaServerAccountLinkReader
 	// Expiries reads and schedules the end of a person's access.
 	Expiries ExpiryStore
-	Clock    core.Clock
+	// Resets holds one-time password reset links.
+	Resets ResetStore
+	Clock  core.Clock
 }
 
 // ExpiryStore is the access-expiry persistence this package needs.
@@ -63,7 +67,8 @@ type People struct {
 
 // NewService validates dependencies.
 func NewService(deps Dependencies) (*Service, error) {
-	if deps.Servers == nil || deps.Links == nil || deps.Expiries == nil || deps.Clock == nil {
+	if deps.Servers == nil || deps.Links == nil || deps.Expiries == nil ||
+		deps.Resets == nil || deps.Clock == nil {
 		return nil, errors.New("media user service: all dependencies are required")
 	}
 	return &Service{deps: deps}, nil

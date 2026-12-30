@@ -11,6 +11,8 @@ contracts) gets an entry here.
 
 ### Security
 
+- Opening an invite link in a browser no longer writes its code into the
+  exported trace of the page request.
 - The image builds with Go 1.27.5 and `golang.org/x/net` 0.65.0, which
   close reachable flaws in the HTTP server and client (GO-2026-6859,
   GO-2026-7051, GO-2026-7052). The web app uses `react-router-dom` 7.18.8,
@@ -267,6 +269,12 @@ contracts) gets an entry here.
   `users.invite`. Migration 00037 adds the invite columns.
 - The invites page shows signups that stopped halfway, with what to do about
   each, to accounts with `admin.settings`, and only while there are any.
+- An operator can create a one-time password reset link for a person. It works
+  once within 24 hours, voids the earlier link, and opens a public page that
+  sets a new password on the media server. Bloom stores only a digest of the
+  code and never stores or logs the password. New routes:
+  `POST .../users/{media_user_id}/password-reset` and `GET` and
+  `POST /api/v1/password-reset/{code}`, rate limited like invite acceptance.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

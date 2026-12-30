@@ -8,6 +8,7 @@ import {
   PERSON_KIM,
   PERSON_ROOT,
   PERSON_SAM,
+  VALID_RESET_CODE,
 } from "../mocks/people-handlers.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
@@ -148,6 +149,34 @@ it("says that a new date does not enable someone whose access ended", async () =
   ).toBeVisible();
 });
 
+it("makes a reset link that is shown once and never cached", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  const { queryClient } = renderApp(`/admin/people/${CABIN}/${PERSON_SAM}`);
+  await user.click(
+    await screen.findByRole("button", { name: "Create reset link" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Reset link for sam" }),
+  ).toHaveFocus();
+  expect(
+    screen.getByText(`http://localhost/reset/${VALID_RESET_CODE}`),
+  ).toBeVisible();
+  const cached = JSON.stringify([
+    queryClient
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state),
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.state.data),
+  ]);
+  expect(cached).not.toContain(VALID_RESET_CODE);
+  await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/\/reset\//)).not.toBeInTheDocument();
+});
+
 it("deletes only after the name is typed", async () => {
   const user = userEvent.setup();
   await openPerson("sam", PERSON_SAM);
@@ -176,7 +205,7 @@ it("deletes only after the name is typed", async () => {
 it("offers nothing to change on an administrator", async () => {
   await openPerson("root", PERSON_ROOT);
   expect(screen.getByText(/Bloom never changes administrators/)).toBeVisible();
-  for (const name of [/Disable/, /Delete/, /Save/]) {
+  for (const name of [/Disable/, /Delete/, /Save/, /reset/]) {
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   }
 });

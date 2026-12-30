@@ -187,6 +187,8 @@ func inviteErrorClass(err error) (int, string, bool) {
 
 func mediaUserErrorClass(err error) (int, string, bool) {
 	switch {
+	case errors.Is(err, core.ErrPasswordResetUnavailable):
+		return http.StatusNotFound, codeNotFound, true
 	case errors.Is(err, core.ErrMediaUserAdministrator):
 		return http.StatusConflict, codeMediaUserAdministrator, true
 	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
@@ -450,6 +452,9 @@ func setDownloadManagerRetryAfter(w http.ResponseWriter, err error) {
 func safeMessage(status int, err error) string {
 	if errors.Is(err, core.ErrInviteUnavailable) {
 		return core.ErrInviteUnavailable.Error()
+	}
+	if errors.Is(err, core.ErrPasswordResetUnavailable) {
+		return core.ErrPasswordResetUnavailable.Error()
 	}
 	if status >= http.StatusInternalServerError {
 		return http.StatusText(status)

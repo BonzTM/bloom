@@ -28,6 +28,7 @@ sql:
       - internal/db/queries/invites_sqlite.sql
       - internal/db/queries/media_user_expiries.sql
       - internal/db/queries/media_user_expiries_sqlite.sql
+      - internal/db/queries/media_user_password_resets.sql
       - internal/db/queries/playback.sql
       - internal/db/queries/deletions.sql
       - internal/db/queries/activity.sql
@@ -73,6 +74,7 @@ sql:
       - internal/db/queries/invites_postgres.sql
       - internal/db/queries/media_user_expiries.sql
       - internal/db/queries/media_user_expiries_postgres.sql
+      - internal/db/queries/media_user_password_resets.sql
       - internal/db/queries/playback.sql
       - internal/db/queries/deletions.sql
       - internal/db/queries/activity.sql

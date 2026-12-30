@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AsyncStatus } from "../components/async-status.js";
 import {
@@ -14,6 +14,9 @@ import {
 } from "../features/people/api/people-schemas.js";
 import { AccessForm } from "../features/people/components/access-form.js";
 import { DeletePerson } from "../features/people/components/delete-person.js";
+import type { PasswordResetLink } from "../features/people/api/password-reset-schemas.js";
+import { OneTimeLink } from "../features/people/components/one-time-link.js";
+import { useCreatePasswordReset } from "../features/people/hooks/password-reset.js";
 import { ExpiryForm } from "../features/people/components/expiry-form.js";
 import { describePersonError } from "../features/people/components/people-errors.js";
 import { describeServerFailure } from "../features/people/components/people-format.js";
@@ -211,6 +214,9 @@ function PersonDetails({
           <SignInSection viewerId={viewerId} server={server} person={person} />
           <AccessSection viewerId={viewerId} server={server} person={person} />
           <ExpirySection viewerId={viewerId} server={server} person={person} />
+          {server.set_password ? (
+            <PasswordSection server={server} person={person} />
+          ) : null}
           <DeleteSection viewerId={viewerId} server={server} person={person} />
         </>
       )}
@@ -335,6 +341,58 @@ function expirySentence({ name, disabled, expiry }: Person): string {
         ? `${name}'s access ends after ${day}.`
         : `${name}'s access was to end after ${day}. Bloom keeps trying: ${expiry.last_error}.`;
   }
+}
+
+function PasswordSection({
+  server,
+  person,
+}: Omit<PersonProps, "viewerId">): ReactNode {
+  const reset = useCreatePasswordReset(server.id, person.id);
+  const [link, setLink] = useState<PasswordResetLink>();
+  const url =
+    link === undefined ? "" : `${window.location.origin}${link.reset_path}`;
+  return (
+    <section aria-labelledby="password-heading" className="card">
+      <h2 id="password-heading">Password</h2>
+      <p>
+        A reset link lets {person.name} choose a new password themselves. It
+        works once within 24 hours, and a new link voids the one before.
+      </p>
+      <ActionFailed
+        summary={describePersonError(
+          reset.error,
+          "The link could not be created.",
+        )}
+      />
+      {link === undefined ? (
+        <button
+          type="button"
+          disabled={reset.isPending}
+          onClick={() => {
+            reset.create(setLink);
+          }}
+        >
+          {reset.isPending ? "Creating…" : "Create reset link"}
+        </button>
+      ) : (
+        <OneTimeLink
+          heading={`Reset link for ${person.name}`}
+          link={url}
+          onDismiss={() => {
+            setLink(undefined);
+          }}
+        >
+          <p>
+            Send this only to {person.name}: whoever opens it can set the
+            password. It is shown once.
+          </p>
+          <p>
+            <code>{url}</code>
+          </p>
+        </OneTimeLink>
+      )}
+    </section>
+  );
 }
 
 function DeleteSection({ viewerId, server, person }: PersonProps): ReactNode {

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { QrCode } from "./qr-code.js";
+import type { ReactNode } from "react";
+import { OneTimeLink } from "../../people/components/one-time-link.js";
 import type { CreatedInvite } from "../api/invites-schemas.js";
+import { QrCode } from "./qr-code.js";
 
 type InviteLinkProps = Readonly<{
   created: CreatedInvite;
@@ -8,71 +9,26 @@ type InviteLinkProps = Readonly<{
   onDismiss: () => void;
 }>;
 
-type CopyState = "idle" | "copied" | "failed";
-
-// The one time the invite link is visible. Focus lands on it so a keyboard
-// user finds it immediately; dismissing it drops the code from the page.
 export function InviteLink({
   created,
   origin,
   onDismiss,
 }: InviteLinkProps): ReactNode {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const [copy, setCopy] = useState<CopyState>("idle");
   const link = `${origin}${created.accept_path}`;
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
-
-  async function copyLink(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopy("copied");
-    } catch {
-      setCopy("failed");
-    }
-  }
-
+  const { label } = created.invite;
   return (
-    <section className="invite-link" aria-labelledby="invite-link-heading">
-      <h3 id="invite-link-heading" tabIndex={-1} ref={headingRef}>
-        Invite {created.invite.label} is ready
-      </h3>
+    <OneTimeLink
+      heading={`Invite ${label} is ready`}
+      link={link}
+      onDismiss={onDismiss}
+    >
       <p>
         Share this link now. It is shown once and cannot be recovered later.
       </p>
       <p>
         <code>{link}</code>
       </p>
-      <QrCode
-        text={link}
-        label={`QR code for the ${created.invite.label} invite`}
-      />
-      <div className="invite-link-actions">
-        <button
-          type="button"
-          onClick={() => {
-            void copyLink();
-          }}
-        >
-          Copy link
-        </button>
-        <button type="button" onClick={onDismiss}>
-          Dismiss
-        </button>
-      </div>
-      <p role="status">{copyMessage(copy)}</p>
-    </section>
+      <QrCode text={link} label={`QR code for the ${label} invite`} />
+    </OneTimeLink>
   );
-}
-
-function copyMessage(state: CopyState): string {
-  switch (state) {
-    case "copied":
-      return "Link copied.";
-    case "failed":
-      return "Copying failed. Select the link and copy it by hand.";
-    case "idle":
-      return "";
-  }
 }

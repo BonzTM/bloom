@@ -1,5 +1,26 @@
 import { ApiError, CSRF_REJECTED } from "../../../lib/api/errors.js";
 
+// Why a new password was not set, for the person holding the link.
+export function describeResetError(error: unknown): string | undefined {
+  if (error === null || error === undefined) {
+    return undefined;
+  }
+  const status = error instanceof ApiError ? error.status : undefined;
+  switch (status) {
+    case 422:
+      return "That password was refused. Choose a longer or less common one.";
+    case 429:
+      return "Too many attempts. Wait a minute and try again.";
+    case 502:
+    case 503:
+      return "The media server did not answer. Your link still works; try again in a moment.";
+    case undefined:
+      return "Bloom could not be reached. Check your connection and try again.";
+    default:
+      return "The password could not be set. Try again in a moment.";
+  }
+}
+
 const MESSAGES: Readonly<Record<number, string>> = {
   401: "Your sign-in could not be confirmed. Sign in again and retry.",
   403: "You no longer have permission to manage people.",

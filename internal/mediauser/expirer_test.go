@@ -19,6 +19,7 @@ import (
 type expirerFixture struct {
 	servers  *fakeServers
 	expiries *memoryExpiries
+	resets   *memoryResets
 	people   *mediauser.Service
 	clock    *testutil.FakeClock
 	audits   []telemetry.AuditEvent
@@ -37,8 +38,8 @@ func (f *expirerFixture) IncMediaUserExpiry(action, outcome string) {
 
 func newExpirerFixture(t *testing.T) *expirerFixture {
 	t.Helper()
-	f := &expirerFixture{servers: newFakeServers(), expiries: newMemoryExpiries(), clock: testutil.NewFakeClock(testNow)}
-	f.people = newTestServiceWith(t, f.servers, f.expiries, f.clock)
+	f := &expirerFixture{servers: newFakeServers(), expiries: newMemoryExpiries(), resets: newMemoryResets(), clock: testutil.NewFakeClock(testNow)}
+	f.people = newTestServiceWith(t, f.servers, f.expiries, f.resets, f.clock)
 	return f
 }
 

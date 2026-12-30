@@ -30,6 +30,8 @@ type fakeServers struct {
 	writeErr     error
 	panicOnWrite bool
 	skipped      int
+	noPasswords  bool
+	password     string
 }
 
 func newFakeServers() *fakeServers {
@@ -69,15 +71,15 @@ func (l fakeLinks) ListMediaServerAccountLinks(context.Context, string) ([]core.
 
 func newTestService(t *testing.T, servers *fakeServers) *mediauser.Service {
 	t.Helper()
-	return newTestServiceWith(t, servers, newMemoryExpiries(), testutil.NewFakeClock(testNow))
+	return newTestServiceWith(t, servers, newMemoryExpiries(), newMemoryResets(), testutil.NewFakeClock(testNow))
 }
 
 func newTestServiceWith(
-	t *testing.T, servers *fakeServers, expiries mediauser.ExpiryStore, clock core.Clock,
+	t *testing.T, servers *fakeServers, expiries mediauser.ExpiryStore, resets mediauser.ResetStore, clock core.Clock,
 ) *mediauser.Service {
 	t.Helper()
 	service, err := mediauser.NewService(mediauser.Dependencies{
-		Servers: servers, Expiries: expiries, Clock: clock,
+		Servers: servers, Expiries: expiries, Resets: resets, Clock: clock,
 		// The link stores the identifier without hyphens.
 		Links: fakeLinks{links: []core.MediaServerAccountLink{{AccountID: accountID, Username: "alice", MediaUserID: core.CompactMediaID(samID)}}},
 	})

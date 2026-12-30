@@ -20,13 +20,15 @@ const (
 )
 
 type fakePeople struct {
-	servers []mediauser.Server
-	person  mediauser.Person
-	err     error
-	refs    []mediauser.Ref
-	changes []core.MediaUserPolicyChange
-	expires []time.Time
-	actions []core.MediaUserExpiryAction
+	servers   []mediauser.Server
+	person    mediauser.Person
+	err       error
+	refs      []mediauser.Ref
+	changes   []core.MediaUserPolicyChange
+	expires   []time.Time
+	actions   []core.MediaUserExpiryAction
+	password  string
+	createdBy string
 }
 
 func newFakePeople() *fakePeople {
@@ -79,6 +81,20 @@ func (f *fakePeople) ClearExpiry(_ context.Context, ref mediauser.Ref) error {
 	return f.err
 }
 
+func (f *fakePeople) CreatePasswordReset(_ context.Context, ref mediauser.Ref, createdBy string) (mediauser.CreatedReset, error) {
+	f.refs, f.createdBy = append(f.refs, ref), createdBy
+	return mediauser.CreatedReset{Code: testInviteCode, ExpiresAt: *f.person.User.LastSeenAt}, f.err
+}
+
+func (f *fakePeople) PreviewPasswordReset(context.Context, string) (mediauser.ResetPreview, error) {
+	return mediauser.ResetPreview{ServerName: "Home", Username: "sam"}, f.err
+}
+
+func (f *fakePeople) RedeemPasswordReset(_ context.Context, _, password string) (mediauser.Ref, error) {
+	f.password = password
+	return mediauser.Ref{ServerID: peopleServerID, UserID: peopleUserID}, f.err
+}
+
 func (h authHarness) setPermissions(username string, permissions ...core.Permission) {
 	h.authorization.mu.Lock()
 	defer h.authorization.mu.Unlock()
@@ -108,6 +124,7 @@ func peopleRoutes() []peopleRoute {
 		{http.MethodDelete, peopleUser, peopleSpecUser, "", "", http.StatusNoContent},
 		{http.MethodPut, peopleUser + "/expiry", peopleSpecUser + "/expiry", `{"expires_at":"2026-12-01T00:00:00Z"}`, "", http.StatusNoContent},
 		{http.MethodDelete, peopleUser + "/expiry", peopleSpecUser + "/expiry", "", "", http.StatusNoContent},
+		{http.MethodPost, peopleUser + "/password-reset", peopleSpecUser + "/password-reset", "", "PasswordResetLink", http.StatusCreated},
 	}
 }
 

@@ -25,8 +25,12 @@ func peopleDependencies(
 	if err != nil {
 		return nil, nil, fmt.Errorf("build media user expiry store: %w", err)
 	}
+	resets, err := db.NewMediaUserPasswordResetStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build media user password reset store: %w", err)
+	}
 	service, err := mediauser.NewService(mediauser.Dependencies{
-		Servers: mediaServers, Links: links, Expiries: expiries, Clock: clock,
+		Servers: mediaServers, Links: links, Expiries: expiries, Resets: resets, Clock: clock,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build media user service: %w", err)

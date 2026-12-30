@@ -1550,6 +1550,64 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedPutDelete" }
+  /api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset:
+    post:
+      tags: [people]
+      operationId: createPasswordReset
+      summary: Create a one-time password reset link for one user.
+      description: Requires `users.manage`. The link works once within 24 hours and voids the user's earlier link. Bloom stores only a digest of its code. An administrator is refused with `media_user_administrator`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AccountMediaServerID"
+        - $ref: "#/components/parameters/PersonID"
+      responses:
+        "201": { $ref: "#/components/responses/PasswordResetCreated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonChangeRefused" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPost" }
+  /api/v1/password-reset/{code}:
+    get:
+      tags: [people]
+      operationId: previewPasswordReset
+      summary: Name the user a password reset link belongs to.
+      description: Rate limited per client address and per code.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/InviteCode"
+      responses:
+        "200": { $ref: "#/components/responses/PasswordResetPreviewed" }
+        "404": { $ref: "#/components/responses/PasswordResetNotFound" }
+        "429": { $ref: "#/components/responses/PublicInviteRateLimited" }
+        "500": { $ref: "#/components/responses/PublicInternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPostGet" }
+    post:
+      tags: [people]
+      operationId: redeemPasswordReset
+      summary: Set a new media-server password with a one-time link.
+      description: Rate limited per client address and per code. The password is passed to the media server and never stored or logged. When the media server fails, the link stays usable.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/InviteCode"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RedeemPasswordResetRequest" } } }
+      responses:
+        "204": { $ref: "#/components/responses/PasswordResetRedeemed" }
+        "403": { $ref: "#/components/responses/PublicForbidden" }
+        "404": { $ref: "#/components/responses/PasswordResetNotFound" }
+        "415": { $ref: "#/components/responses/PublicUnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/PublicValidationFailed" }
+        "429": { $ref: "#/components/responses/PublicInviteRateLimited" }
+        "500": { $ref: "#/components/responses/PublicInternalError" }
+        "502": { $ref: "#/components/responses/PublicMediaServerFailure" }
+        "503": { $ref: "#/components/responses/PublicMediaServerBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPostGet" }
   /api/v1/playback/now:
     get:
       tags: [playback]
@@ -3271,6 +3329,21 @@ components:
       description: At most 1000 users ordered by normalized name.
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/PeopleResponse" } } }
+    PasswordResetCreated:
+      description: Reset link created. Its code is returned only in this response.
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/PasswordResetLink" } } }
+    PasswordResetPreviewed:
+      description: The server, the user, and the password rule for a usable link.
+      headers: *PublicHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/PasswordResetPreview" } } }
+    PasswordResetRedeemed:
+      description: The media server accepted the new password. The link no longer works.
+      headers: *PublicHeaders
+    PasswordResetNotFound:
+      description: Opaque response for an unknown, expired, replaced, or used link.
+      headers: *PublicHeaders
+      content: *ErrorContent
     PersonChanged:
       description: The media server applied the change.
       headers: *AuthenticatedHeaders
@@ -4708,6 +4781,27 @@ components:
       properties:
         expires_at: { type: string, format: date-time, description: "In the future and at most 3650 days away." }
         action: { allOf: [{ $ref: "#/components/schemas/PersonExpiryAction" }], default: disable }
+    PasswordResetLink:
+      type: object
+      required: [reset_path, expires_at]
+      additionalProperties: false
+      properties:
+        reset_path: { type: string, pattern: "^/reset/[A-Z2-7]{26}$" }
+        expires_at: { type: string, format: date-time }
+    PasswordResetPreview:
+      type: object
+      required: [media_server_name, username, password_rule]
+      additionalProperties: false
+      properties:
+        media_server_name: { type: string, minLength: 1, x-max-bytes: 100 }
+        username: { type: string, minLength: 1, x-max-bytes: 64 }
+        password_rule: { type: string, minLength: 1 }
+    RedeemPasswordResetRequest:
+      type: object
+      required: [password]
+      additionalProperties: false
+      properties:
+        password: { type: string, format: password, minLength: 15, maxLength: 1024, x-max-bytes: 4096 }
     UpdatePersonRequest:
       type: object
       minProperties: 1

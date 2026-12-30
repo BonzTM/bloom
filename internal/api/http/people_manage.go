@@ -202,6 +202,8 @@ func personFailureReason(err error) string {
 	switch {
 	case errors.Is(err, core.ErrMediaUserAdministrator):
 		return "administrator"
+	case errors.Is(err, core.ErrPasswordResetUnavailable):
+		return "unavailable"
 	case errors.Is(err, core.ErrMediaUserManagementUnsupported):
 		return "unsupported"
 	case isMediaServerError(err):
