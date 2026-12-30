@@ -30,9 +30,6 @@ const (
 	MaxMetadataRelated = MetadataPageSize
 	// MaxMetadataShortTextBytes bounds names, roles, keywords, and image paths.
 	MaxMetadataShortTextBytes = 500
-	// MetadataDetailRegion is the country whose certification, release
-	// dates, and streaming providers a title page shows.
-	MetadataDetailRegion = "US"
 )
 
 // MetadataReleaseType is TMDB's release type, by name.

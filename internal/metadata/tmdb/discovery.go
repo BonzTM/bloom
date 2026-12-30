@@ -71,7 +71,7 @@ func (c *Client) Discover(ctx context.Context, input core.MetadataDiscover) (cor
 }
 
 func (c *Client) callDiscover(ctx context.Context, input core.MetadataDiscover) (*http.Response, error) {
-	page := int32(input.Page) //nolint:gosec // ValidateMetadataDiscover bounds this value to 1..20.
+	page := int32(input.Page) //nolint:gosec // ValidateMetadataDiscover bounds this value to 1..500.
 	switch input.List {
 	case core.MetadataTrending:
 		return c.api.TrendingAll(ctx, tmdbapi.Week, nil, withPage(page))
@@ -87,6 +87,10 @@ func (c *Client) callDiscover(ctx context.Context, input core.MetadataDiscover) 
 		return c.api.DiscoverMovie(ctx, discoverMovieParams(input, page))
 	case core.MetadataSeriesGenre, core.MetadataSeriesNetwork:
 		return c.api.DiscoverTv(ctx, discoverSeriesParams(input, page))
+	case core.MetadataMoviesBrowse:
+		return c.api.DiscoverMovie(ctx, c.browseMovieParams(*input.Filter, page))
+	case core.MetadataSeriesBrowse:
+		return c.api.DiscoverTv(ctx, c.browseSeriesParams(*input.Filter, page))
 	default:
 		return nil, core.ErrInvalidArgument
 	}
@@ -182,9 +186,11 @@ func mapDiscoverTitle(raw rawDiscoverTitle, list core.MetadataDiscoverList) (cor
 
 func discoverKind(list core.MetadataDiscoverList, mediaType string) (core.MediaKind, bool) {
 	switch list {
-	case core.MetadataMoviesPopular, core.MetadataMoviesUpcoming, core.MetadataMoviesGenre, core.MetadataMoviesStudio:
+	case core.MetadataMoviesPopular, core.MetadataMoviesUpcoming, core.MetadataMoviesGenre, core.MetadataMoviesStudio,
+		core.MetadataMoviesBrowse:
 		return core.MediaKindMovie, true
-	case core.MetadataSeriesPopular, core.MetadataSeriesUpcoming, core.MetadataSeriesGenre, core.MetadataSeriesNetwork:
+	case core.MetadataSeriesPopular, core.MetadataSeriesUpcoming, core.MetadataSeriesGenre, core.MetadataSeriesNetwork,
+		core.MetadataSeriesBrowse:
 		return core.MediaKindSeries, true
 	case core.MetadataTrending:
 		return resultKind(mediaType)

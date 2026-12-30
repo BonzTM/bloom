@@ -359,6 +359,23 @@ type TvSeriesDetailsParams struct {
 	Language         *string `form:"language,omitempty" json:"language,omitempty"`
 }
 
+// WatchProvidersMovieListParams defines parameters for WatchProvidersMovieList.
+type WatchProvidersMovieListParams struct {
+	Language    *string `form:"language,omitempty" json:"language,omitempty"`
+	WatchRegion *string `form:"watch_region,omitempty" json:"watch_region,omitempty"`
+}
+
+// WatchProvidersAvailableRegionsParams defines parameters for WatchProvidersAvailableRegions.
+type WatchProvidersAvailableRegionsParams struct {
+	Language *string `form:"language,omitempty" json:"language,omitempty"`
+}
+
+// WatchProviderTvListParams defines parameters for WatchProviderTvList.
+type WatchProviderTvListParams struct {
+	Language    *string `form:"language,omitempty" json:"language,omitempty"`
+	WatchRegion *string `form:"watch_region,omitempty" json:"watch_region,omitempty"`
+}
+
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
@@ -440,6 +457,13 @@ type ClientInterface interface {
 	// Corresponds with GET /3/authentication (the `AuthenticationValidateKey` operationId).
 	AuthenticationValidateKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CompanyDetails Details
+	//
+	// Get the company details by ID.
+	//
+	// Corresponds with GET /3/company/{company_id} (the `CompanyDetails` operationId).
+	CompanyDetails(ctx context.Context, companyId int32, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DiscoverMovie Movie
 	//
 	// Find movies using over 30 filters and sort options.
@@ -468,6 +492,11 @@ type ClientInterface interface {
 	// Corresponds with GET /3/genre/tv/list (the `GenreTvList` operationId).
 	GenreTvList(ctx context.Context, params *GenreTvListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// KeywordDetails Details
+	//
+	// Corresponds with GET /3/keyword/{keyword_id} (the `KeywordDetails` operationId).
+	KeywordDetails(ctx context.Context, keywordId int32, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// MoviePopularList Popular
 	//
 	// Get a list of movies ordered by popularity.
@@ -488,6 +517,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /3/movie/{movie_id} (the `MovieDetails` operationId).
 	MovieDetails(ctx context.Context, movieId int32, params *MovieDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// NetworkDetails Details
+	//
+	// Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
+	NetworkDetails(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SearchMovie Movie
 	//
@@ -537,6 +571,27 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /3/tv/{series_id} (the `TvSeriesDetails` operationId).
 	TvSeriesDetails(ctx context.Context, seriesId int32, params *TvSeriesDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WatchProvidersMovieList Movie Providers
+	//
+	// Get the list of streaming providers we have for movies.
+	//
+	// Corresponds with GET /3/watch/providers/movie (the `WatchProvidersMovieList` operationId).
+	WatchProvidersMovieList(ctx context.Context, params *WatchProvidersMovieListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WatchProvidersAvailableRegions Available Regions
+	//
+	// Get the list of the countries we have watch provider (OTT/streaming) data for.
+	//
+	// Corresponds with GET /3/watch/providers/regions (the `WatchProvidersAvailableRegions` operationId).
+	WatchProvidersAvailableRegions(ctx context.Context, params *WatchProvidersAvailableRegionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WatchProviderTvList TV Providers
+	//
+	// Get the list of streaming providers we have for TV shows.
+	//
+	// Corresponds with GET /3/watch/providers/tv (the `WatchProviderTvList` operationId).
+	WatchProviderTvList(ctx context.Context, params *WatchProviderTvListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // AuthenticationValidateKey Validate Key
@@ -546,6 +601,23 @@ type ClientInterface interface {
 // Corresponds with GET /3/authentication (the `AuthenticationValidateKey` operationId).
 func (c *Client) AuthenticationValidateKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAuthenticationValidateKeyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompanyDetails Details
+//
+// Get the company details by ID.
+//
+// Corresponds with GET /3/company/{company_id} (the `CompanyDetails` operationId).
+func (c *Client) CompanyDetails(ctx context.Context, companyId int32, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompanyDetailsRequest(c.Server, companyId)
 	if err != nil {
 		return nil, err
 	}
@@ -624,6 +696,21 @@ func (c *Client) GenreTvList(ctx context.Context, params *GenreTvListParams, req
 	return c.Client.Do(req)
 }
 
+// KeywordDetails Details
+//
+// Corresponds with GET /3/keyword/{keyword_id} (the `KeywordDetails` operationId).
+func (c *Client) KeywordDetails(ctx context.Context, keywordId int32, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewKeywordDetailsRequest(c.Server, keywordId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // MoviePopularList Popular
 //
 // Get a list of movies ordered by popularity.
@@ -665,6 +752,21 @@ func (c *Client) MovieUpcomingList(ctx context.Context, params *MovieUpcomingLis
 // Corresponds with GET /3/movie/{movie_id} (the `MovieDetails` operationId).
 func (c *Client) MovieDetails(ctx context.Context, movieId int32, params *MovieDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewMovieDetailsRequest(c.Server, movieId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// NetworkDetails Details
+//
+// Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
+func (c *Client) NetworkDetails(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewNetworkDetailsRequest(c.Server, networkId)
 	if err != nil {
 		return nil, err
 	}
@@ -794,6 +896,57 @@ func (c *Client) TvSeriesDetails(ctx context.Context, seriesId int32, params *Tv
 	return c.Client.Do(req)
 }
 
+// WatchProvidersMovieList Movie Providers
+//
+// Get the list of streaming providers we have for movies.
+//
+// Corresponds with GET /3/watch/providers/movie (the `WatchProvidersMovieList` operationId).
+func (c *Client) WatchProvidersMovieList(ctx context.Context, params *WatchProvidersMovieListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWatchProvidersMovieListRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WatchProvidersAvailableRegions Available Regions
+//
+// Get the list of the countries we have watch provider (OTT/streaming) data for.
+//
+// Corresponds with GET /3/watch/providers/regions (the `WatchProvidersAvailableRegions` operationId).
+func (c *Client) WatchProvidersAvailableRegions(ctx context.Context, params *WatchProvidersAvailableRegionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWatchProvidersAvailableRegionsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WatchProviderTvList TV Providers
+//
+// Get the list of streaming providers we have for TV shows.
+//
+// Corresponds with GET /3/watch/providers/tv (the `WatchProviderTvList` operationId).
+func (c *Client) WatchProviderTvList(ctx context.Context, params *WatchProviderTvListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWatchProviderTvListRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // NewAuthenticationValidateKeyRequest constructs an http.Request for the AuthenticationValidateKey method
 func NewAuthenticationValidateKeyRequest(server string) (*http.Request, error) {
 	var err error
@@ -804,6 +957,40 @@ func NewAuthenticationValidateKeyRequest(server string) (*http.Request, error) {
 	}
 
 	operationPath := "/3/authentication"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCompanyDetailsRequest constructs an http.Request for the CompanyDetails method
+func NewCompanyDetailsRequest(server string, companyId int32) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "company_id", companyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/company/" + pathParam0
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1865,6 +2052,40 @@ func NewGenreTvListRequest(server string, params *GenreTvListParams) (*http.Requ
 	return req, nil
 }
 
+// NewKeywordDetailsRequest constructs an http.Request for the KeywordDetails method
+func NewKeywordDetailsRequest(server string, keywordId int32) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyword_id", keywordId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/keyword/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewMoviePopularListRequest constructs an http.Request for the MoviePopularList method
 func NewMoviePopularListRequest(server string, params *MoviePopularListParams) (*http.Request, error) {
 	var err error
@@ -2084,6 +2305,40 @@ func NewMovieDetailsRequest(server string, movieId int32, params *MovieDetailsPa
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewNetworkDetailsRequest constructs an http.Request for the NetworkDetails method
+func NewNetworkDetailsRequest(server string, networkId int32) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "network_id", networkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/network/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -2690,6 +2945,192 @@ func NewTvSeriesDetailsRequest(server string, seriesId int32, params *TvSeriesDe
 	return req, nil
 }
 
+// NewWatchProvidersMovieListRequest constructs an http.Request for the WatchProvidersMovieList method
+func NewWatchProvidersMovieListRequest(server string, params *WatchProvidersMovieListParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/watch/providers/movie"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WatchRegion != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "watch_region", *params.WatchRegion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWatchProvidersAvailableRegionsRequest constructs an http.Request for the WatchProvidersAvailableRegions method
+func NewWatchProvidersAvailableRegionsRequest(server string, params *WatchProvidersAvailableRegionsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/watch/providers/regions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWatchProviderTvListRequest constructs an http.Request for the WatchProviderTvList method
+func NewWatchProviderTvListRequest(server string, params *WatchProviderTvListParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/watch/providers/tv"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WatchRegion != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "watch_region", *params.WatchRegion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -2743,6 +3184,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /3/authentication (the `AuthenticationValidateKey` operationId).
 	AuthenticationValidateKeyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*AuthenticationValidateKeyResponse, error)
 
+	// CompanyDetailsWithResponse Details
+	//
+	// Get the company details by ID.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/company/{company_id} (the `CompanyDetails` operationId).
+	CompanyDetailsWithResponse(ctx context.Context, companyId int32, reqEditors ...RequestEditorFn) (*CompanyDetailsResponse, error)
+
 	// DiscoverMovieWithResponse Movie
 	//
 	// Find movies using over 30 filters and sort options.
@@ -2779,6 +3229,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /3/genre/tv/list (the `GenreTvList` operationId).
 	GenreTvListWithResponse(ctx context.Context, params *GenreTvListParams, reqEditors ...RequestEditorFn) (*GenreTvListResponse, error)
 
+	// KeywordDetailsWithResponse Details
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/keyword/{keyword_id} (the `KeywordDetails` operationId).
+	KeywordDetailsWithResponse(ctx context.Context, keywordId int32, reqEditors ...RequestEditorFn) (*KeywordDetailsResponse, error)
+
 	// MoviePopularListWithResponse Popular
 	//
 	// Get a list of movies ordered by popularity.
@@ -2805,6 +3262,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /3/movie/{movie_id} (the `MovieDetails` operationId).
 	MovieDetailsWithResponse(ctx context.Context, movieId int32, params *MovieDetailsParams, reqEditors ...RequestEditorFn) (*MovieDetailsResponse, error)
+
+	// NetworkDetailsWithResponse Details
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
+	NetworkDetailsWithResponse(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*NetworkDetailsResponse, error)
 
 	// SearchMovieWithResponse Movie
 	//
@@ -2868,6 +3332,33 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /3/tv/{series_id} (the `TvSeriesDetails` operationId).
 	TvSeriesDetailsWithResponse(ctx context.Context, seriesId int32, params *TvSeriesDetailsParams, reqEditors ...RequestEditorFn) (*TvSeriesDetailsResponse, error)
+
+	// WatchProvidersMovieListWithResponse Movie Providers
+	//
+	// Get the list of streaming providers we have for movies.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/watch/providers/movie (the `WatchProvidersMovieList` operationId).
+	WatchProvidersMovieListWithResponse(ctx context.Context, params *WatchProvidersMovieListParams, reqEditors ...RequestEditorFn) (*WatchProvidersMovieListResponse, error)
+
+	// WatchProvidersAvailableRegionsWithResponse Available Regions
+	//
+	// Get the list of the countries we have watch provider (OTT/streaming) data for.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/watch/providers/regions (the `WatchProvidersAvailableRegions` operationId).
+	WatchProvidersAvailableRegionsWithResponse(ctx context.Context, params *WatchProvidersAvailableRegionsParams, reqEditors ...RequestEditorFn) (*WatchProvidersAvailableRegionsResponse, error)
+
+	// WatchProviderTvListWithResponse TV Providers
+	//
+	// Get the list of streaming providers we have for TV shows.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/watch/providers/tv (the `WatchProviderTvList` operationId).
+	WatchProviderTvListWithResponse(ctx context.Context, params *WatchProviderTvListParams, reqEditors ...RequestEditorFn) (*WatchProviderTvListResponse, error)
 }
 
 type AuthenticationValidateKeyResponse struct {
@@ -2948,6 +3439,91 @@ func (r AuthenticationValidateKeyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AuthenticationValidateKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CompanyDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// Description Example:
+		Description *string `json:"description,omitempty"`
+
+		// Headquarters Example: San Francisco, California
+		Headquarters *string `json:"headquarters,omitempty"`
+
+		// Homepage Example: https://www.lucasfilm.com
+		Homepage *string `json:"homepage,omitempty"`
+
+		// Id Example: 1
+		Id *int `json:"id,omitempty"`
+
+		// LogoPath Example: /o86DbpburjxrqAzEDhXZcyE8pDb.png
+		LogoPath *string `json:"logo_path,omitempty"`
+
+		// Name Example: Lucasfilm Ltd.
+		Name *string `json:"name,omitempty"`
+
+		// OriginCountry Example: US
+		OriginCountry *string `json:"origin_country,omitempty"`
+		ParentCompany any     `json:"parent_company,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CompanyDetailsResponse) GetJSON200() *struct {
+	// Description Example:
+	Description *string `json:"description,omitempty"`
+
+	// Headquarters Example: San Francisco, California
+	Headquarters *string `json:"headquarters,omitempty"`
+
+	// Homepage Example: https://www.lucasfilm.com
+	Homepage *string `json:"homepage,omitempty"`
+
+	// Id Example: 1
+	Id *int `json:"id,omitempty"`
+
+	// LogoPath Example: /o86DbpburjxrqAzEDhXZcyE8pDb.png
+	LogoPath *string `json:"logo_path,omitempty"`
+
+	// Name Example: Lucasfilm Ltd.
+	Name *string `json:"name,omitempty"`
+
+	// OriginCountry Example: US
+	OriginCountry *string `json:"origin_country,omitempty"`
+	ParentCompany any     `json:"parent_company,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r CompanyDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CompanyDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CompanyDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CompanyDetailsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3334,6 +3910,59 @@ func (r GenreTvListResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GenreTvListResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type KeywordDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// Id Example: 1701
+		Id *int `json:"id,omitempty"`
+
+		// Name Example: hero
+		Name *string `json:"name,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r KeywordDetailsResponse) GetJSON200() *struct {
+	// Id Example: 1701
+	Id *int `json:"id,omitempty"`
+
+	// Name Example: hero
+	Name *string `json:"name,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r KeywordDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r KeywordDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r KeywordDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r KeywordDetailsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3895,6 +4524,83 @@ func (r MovieDetailsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r MovieDetailsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type NetworkDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// Headquarters Example: New York City, New York
+		Headquarters *string `json:"headquarters,omitempty"`
+
+		// Homepage Example: https://www.hbo.com
+		Homepage *string `json:"homepage,omitempty"`
+
+		// Id Example: 49
+		Id *int `json:"id,omitempty"`
+
+		// LogoPath Example: /tuomPhY2UtuPTqqFnKMVHvSb724.png
+		LogoPath *string `json:"logo_path,omitempty"`
+
+		// Name Example: HBO
+		Name *string `json:"name,omitempty"`
+
+		// OriginCountry Example: US
+		OriginCountry *string `json:"origin_country,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r NetworkDetailsResponse) GetJSON200() *struct {
+	// Headquarters Example: New York City, New York
+	Headquarters *string `json:"headquarters,omitempty"`
+
+	// Homepage Example: https://www.hbo.com
+	Homepage *string `json:"homepage,omitempty"`
+
+	// Id Example: 49
+	Id *int `json:"id,omitempty"`
+
+	// LogoPath Example: /tuomPhY2UtuPTqqFnKMVHvSb724.png
+	LogoPath *string `json:"logo_path,omitempty"`
+
+	// Name Example: HBO
+	Name *string `json:"name,omitempty"`
+
+	// OriginCountry Example: US
+	OriginCountry *string `json:"origin_country,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r NetworkDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r NetworkDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r NetworkDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r NetworkDetailsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5164,6 +5870,971 @@ func (r TvSeriesDetailsResponse) ContentType() string {
 	return ""
 }
 
+type WatchProvidersMovieListResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Results *[]struct {
+			DisplayPriorities *struct {
+				// AE Example: 1
+				AE *int `json:"AE,omitempty"`
+
+				// AR Example: 3
+				AR *int `json:"AR,omitempty"`
+
+				// AT Example: 4
+				AT *int `json:"AT,omitempty"`
+
+				// AU Example: 10
+				AU *int `json:"AU,omitempty"`
+
+				// BE Example: 6
+				BE *int `json:"BE,omitempty"`
+
+				// BG Example: 2
+				BG *int `json:"BG,omitempty"`
+
+				// BO Example: 6
+				BO *int `json:"BO,omitempty"`
+
+				// BR Example: 8
+				BR *int `json:"BR,omitempty"`
+
+				// CA Example: 6
+				CA *int `json:"CA,omitempty"`
+
+				// CH Example: 4
+				CH *int `json:"CH,omitempty"`
+
+				// CL Example: 3
+				CL *int `json:"CL,omitempty"`
+
+				// CO Example: 4
+				CO *int `json:"CO,omitempty"`
+
+				// CR Example: 5
+				CR *int `json:"CR,omitempty"`
+
+				// CV Example: 13
+				CV *int `json:"CV,omitempty"`
+
+				// CZ Example: 3
+				CZ *int `json:"CZ,omitempty"`
+
+				// DE Example: 4
+				DE *int `json:"DE,omitempty"`
+
+				// DK Example: 7
+				DK *int `json:"DK,omitempty"`
+
+				// EC Example: 7
+				EC *int `json:"EC,omitempty"`
+
+				// EE Example: 3
+				EE *int `json:"EE,omitempty"`
+
+				// EG Example: 2
+				EG *int `json:"EG,omitempty"`
+
+				// ES Example: 4
+				ES *int `json:"ES,omitempty"`
+
+				// FI Example: 10
+				FI *int `json:"FI,omitempty"`
+
+				// FR Example: 5
+				FR *int `json:"FR,omitempty"`
+
+				// GB Example: 5
+				GB *int `json:"GB,omitempty"`
+
+				// GH Example: 17
+				GH *int `json:"GH,omitempty"`
+
+				// GR Example: 2
+				GR *int `json:"GR,omitempty"`
+
+				// GT Example: 7
+				GT *int `json:"GT,omitempty"`
+
+				// HK Example: 5
+				HK *int `json:"HK,omitempty"`
+
+				// HN Example: 7
+				HN *int `json:"HN,omitempty"`
+
+				// HU Example: 3
+				HU *int `json:"HU,omitempty"`
+
+				// ID Example: 4
+				ID *int `json:"ID,omitempty"`
+
+				// IE Example: 4
+				IE *int `json:"IE,omitempty"`
+
+				// IL Example: 28
+				IL *int `json:"IL,omitempty"`
+
+				// IN Example: 8
+				IN *int `json:"IN,omitempty"`
+
+				// IT Example: 4
+				IT *int `json:"IT,omitempty"`
+
+				// JP Example: 7
+				JP *int `json:"JP,omitempty"`
+
+				// LT Example: 3
+				LT *int `json:"LT,omitempty"`
+
+				// LV Example: 3
+				LV *int `json:"LV,omitempty"`
+
+				// MU Example: 15
+				MU *int `json:"MU,omitempty"`
+
+				// MX Example: 4
+				MX *int `json:"MX,omitempty"`
+
+				// MY Example: 4
+				MY *int `json:"MY,omitempty"`
+
+				// MZ Example: 16
+				MZ *int `json:"MZ,omitempty"`
+
+				// NL Example: 8
+				NL *int `json:"NL,omitempty"`
+
+				// NO Example: 6
+				NO *int `json:"NO,omitempty"`
+
+				// NZ Example: 4
+				NZ *int `json:"NZ,omitempty"`
+
+				// PE Example: 3
+				PE *int `json:"PE,omitempty"`
+
+				// PH Example: 4
+				PH *int `json:"PH,omitempty"`
+
+				// PL Example: 1
+				PL *int `json:"PL,omitempty"`
+
+				// PT Example: 4
+				PT *int `json:"PT,omitempty"`
+
+				// PY Example: 7
+				PY *int `json:"PY,omitempty"`
+
+				// RU Example: 2
+				RU *int `json:"RU,omitempty"`
+
+				// SA Example: 1
+				SA *int `json:"SA,omitempty"`
+
+				// SE Example: 8
+				SE *int `json:"SE,omitempty"`
+
+				// SG Example: 5
+				SG *int `json:"SG,omitempty"`
+
+				// SI Example: 31
+				SI *int `json:"SI,omitempty"`
+
+				// SK Example: 3
+				SK *int `json:"SK,omitempty"`
+
+				// TH Example: 4
+				TH *int `json:"TH,omitempty"`
+
+				// TR Example: 6
+				TR *int `json:"TR,omitempty"`
+
+				// TW Example: 7
+				TW *int `json:"TW,omitempty"`
+
+				// UG Example: 16
+				UG *int `json:"UG,omitempty"`
+
+				// US Example: 4
+				US *int `json:"US,omitempty"`
+
+				// VE Example: 4
+				VE *int `json:"VE,omitempty"`
+
+				// ZA Example: 2
+				ZA *int `json:"ZA,omitempty"`
+			} `json:"display_priorities,omitempty"`
+
+			// DisplayPriority Example: 2
+			DisplayPriority *int `json:"display_priority,omitempty"`
+
+			// LogoPath Example: /peURlLlr8jggOwK53fJ5wdQl05y.jpg
+			LogoPath *string `json:"logo_path,omitempty"`
+
+			// ProviderId Example: 2
+			ProviderId *int `json:"provider_id,omitempty"`
+
+			// ProviderName Example: Apple TV
+			ProviderName *string `json:"provider_name,omitempty"`
+		} `json:"results,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r WatchProvidersMovieListResponse) GetJSON200() *struct {
+	Results *[]struct {
+		DisplayPriorities *struct {
+			// AE Example: 1
+			AE *int `json:"AE,omitempty"`
+
+			// AR Example: 3
+			AR *int `json:"AR,omitempty"`
+
+			// AT Example: 4
+			AT *int `json:"AT,omitempty"`
+
+			// AU Example: 10
+			AU *int `json:"AU,omitempty"`
+
+			// BE Example: 6
+			BE *int `json:"BE,omitempty"`
+
+			// BG Example: 2
+			BG *int `json:"BG,omitempty"`
+
+			// BO Example: 6
+			BO *int `json:"BO,omitempty"`
+
+			// BR Example: 8
+			BR *int `json:"BR,omitempty"`
+
+			// CA Example: 6
+			CA *int `json:"CA,omitempty"`
+
+			// CH Example: 4
+			CH *int `json:"CH,omitempty"`
+
+			// CL Example: 3
+			CL *int `json:"CL,omitempty"`
+
+			// CO Example: 4
+			CO *int `json:"CO,omitempty"`
+
+			// CR Example: 5
+			CR *int `json:"CR,omitempty"`
+
+			// CV Example: 13
+			CV *int `json:"CV,omitempty"`
+
+			// CZ Example: 3
+			CZ *int `json:"CZ,omitempty"`
+
+			// DE Example: 4
+			DE *int `json:"DE,omitempty"`
+
+			// DK Example: 7
+			DK *int `json:"DK,omitempty"`
+
+			// EC Example: 7
+			EC *int `json:"EC,omitempty"`
+
+			// EE Example: 3
+			EE *int `json:"EE,omitempty"`
+
+			// EG Example: 2
+			EG *int `json:"EG,omitempty"`
+
+			// ES Example: 4
+			ES *int `json:"ES,omitempty"`
+
+			// FI Example: 10
+			FI *int `json:"FI,omitempty"`
+
+			// FR Example: 5
+			FR *int `json:"FR,omitempty"`
+
+			// GB Example: 5
+			GB *int `json:"GB,omitempty"`
+
+			// GH Example: 17
+			GH *int `json:"GH,omitempty"`
+
+			// GR Example: 2
+			GR *int `json:"GR,omitempty"`
+
+			// GT Example: 7
+			GT *int `json:"GT,omitempty"`
+
+			// HK Example: 5
+			HK *int `json:"HK,omitempty"`
+
+			// HN Example: 7
+			HN *int `json:"HN,omitempty"`
+
+			// HU Example: 3
+			HU *int `json:"HU,omitempty"`
+
+			// ID Example: 4
+			ID *int `json:"ID,omitempty"`
+
+			// IE Example: 4
+			IE *int `json:"IE,omitempty"`
+
+			// IL Example: 28
+			IL *int `json:"IL,omitempty"`
+
+			// IN Example: 8
+			IN *int `json:"IN,omitempty"`
+
+			// IT Example: 4
+			IT *int `json:"IT,omitempty"`
+
+			// JP Example: 7
+			JP *int `json:"JP,omitempty"`
+
+			// LT Example: 3
+			LT *int `json:"LT,omitempty"`
+
+			// LV Example: 3
+			LV *int `json:"LV,omitempty"`
+
+			// MU Example: 15
+			MU *int `json:"MU,omitempty"`
+
+			// MX Example: 4
+			MX *int `json:"MX,omitempty"`
+
+			// MY Example: 4
+			MY *int `json:"MY,omitempty"`
+
+			// MZ Example: 16
+			MZ *int `json:"MZ,omitempty"`
+
+			// NL Example: 8
+			NL *int `json:"NL,omitempty"`
+
+			// NO Example: 6
+			NO *int `json:"NO,omitempty"`
+
+			// NZ Example: 4
+			NZ *int `json:"NZ,omitempty"`
+
+			// PE Example: 3
+			PE *int `json:"PE,omitempty"`
+
+			// PH Example: 4
+			PH *int `json:"PH,omitempty"`
+
+			// PL Example: 1
+			PL *int `json:"PL,omitempty"`
+
+			// PT Example: 4
+			PT *int `json:"PT,omitempty"`
+
+			// PY Example: 7
+			PY *int `json:"PY,omitempty"`
+
+			// RU Example: 2
+			RU *int `json:"RU,omitempty"`
+
+			// SA Example: 1
+			SA *int `json:"SA,omitempty"`
+
+			// SE Example: 8
+			SE *int `json:"SE,omitempty"`
+
+			// SG Example: 5
+			SG *int `json:"SG,omitempty"`
+
+			// SI Example: 31
+			SI *int `json:"SI,omitempty"`
+
+			// SK Example: 3
+			SK *int `json:"SK,omitempty"`
+
+			// TH Example: 4
+			TH *int `json:"TH,omitempty"`
+
+			// TR Example: 6
+			TR *int `json:"TR,omitempty"`
+
+			// TW Example: 7
+			TW *int `json:"TW,omitempty"`
+
+			// UG Example: 16
+			UG *int `json:"UG,omitempty"`
+
+			// US Example: 4
+			US *int `json:"US,omitempty"`
+
+			// VE Example: 4
+			VE *int `json:"VE,omitempty"`
+
+			// ZA Example: 2
+			ZA *int `json:"ZA,omitempty"`
+		} `json:"display_priorities,omitempty"`
+
+		// DisplayPriority Example: 2
+		DisplayPriority *int `json:"display_priority,omitempty"`
+
+		// LogoPath Example: /peURlLlr8jggOwK53fJ5wdQl05y.jpg
+		LogoPath *string `json:"logo_path,omitempty"`
+
+		// ProviderId Example: 2
+		ProviderId *int `json:"provider_id,omitempty"`
+
+		// ProviderName Example: Apple TV
+		ProviderName *string `json:"provider_name,omitempty"`
+	} `json:"results,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r WatchProvidersMovieListResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WatchProvidersMovieListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WatchProvidersMovieListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WatchProvidersMovieListResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WatchProvidersAvailableRegionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Results *[]struct {
+			// EnglishName Example: Andorra
+			EnglishName *string `json:"english_name,omitempty"`
+
+			// Iso31661 Example: AD
+			Iso31661 *string `json:"iso_3166_1,omitempty"`
+
+			// NativeName Example: Andorra
+			NativeName *string `json:"native_name,omitempty"`
+		} `json:"results,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r WatchProvidersAvailableRegionsResponse) GetJSON200() *struct {
+	Results *[]struct {
+		// EnglishName Example: Andorra
+		EnglishName *string `json:"english_name,omitempty"`
+
+		// Iso31661 Example: AD
+		Iso31661 *string `json:"iso_3166_1,omitempty"`
+
+		// NativeName Example: Andorra
+		NativeName *string `json:"native_name,omitempty"`
+	} `json:"results,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r WatchProvidersAvailableRegionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WatchProvidersAvailableRegionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WatchProvidersAvailableRegionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WatchProvidersAvailableRegionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WatchProviderTvListResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Results *[]struct {
+			DisplayPriorities *struct {
+				// AE Example: 1
+				AE *int `json:"AE,omitempty"`
+
+				// AR Example: 3
+				AR *int `json:"AR,omitempty"`
+
+				// AT Example: 4
+				AT *int `json:"AT,omitempty"`
+
+				// AU Example: 10
+				AU *int `json:"AU,omitempty"`
+
+				// BE Example: 6
+				BE *int `json:"BE,omitempty"`
+
+				// BG Example: 2
+				BG *int `json:"BG,omitempty"`
+
+				// BO Example: 6
+				BO *int `json:"BO,omitempty"`
+
+				// BR Example: 8
+				BR *int `json:"BR,omitempty"`
+
+				// CA Example: 6
+				CA *int `json:"CA,omitempty"`
+
+				// CH Example: 4
+				CH *int `json:"CH,omitempty"`
+
+				// CL Example: 3
+				CL *int `json:"CL,omitempty"`
+
+				// CO Example: 4
+				CO *int `json:"CO,omitempty"`
+
+				// CR Example: 5
+				CR *int `json:"CR,omitempty"`
+
+				// CV Example: 13
+				CV *int `json:"CV,omitempty"`
+
+				// CZ Example: 3
+				CZ *int `json:"CZ,omitempty"`
+
+				// DE Example: 4
+				DE *int `json:"DE,omitempty"`
+
+				// DK Example: 7
+				DK *int `json:"DK,omitempty"`
+
+				// EC Example: 7
+				EC *int `json:"EC,omitempty"`
+
+				// EE Example: 3
+				EE *int `json:"EE,omitempty"`
+
+				// EG Example: 2
+				EG *int `json:"EG,omitempty"`
+
+				// ES Example: 4
+				ES *int `json:"ES,omitempty"`
+
+				// FI Example: 10
+				FI *int `json:"FI,omitempty"`
+
+				// FR Example: 5
+				FR *int `json:"FR,omitempty"`
+
+				// GB Example: 5
+				GB *int `json:"GB,omitempty"`
+
+				// GH Example: 17
+				GH *int `json:"GH,omitempty"`
+
+				// GR Example: 2
+				GR *int `json:"GR,omitempty"`
+
+				// GT Example: 7
+				GT *int `json:"GT,omitempty"`
+
+				// HK Example: 5
+				HK *int `json:"HK,omitempty"`
+
+				// HN Example: 7
+				HN *int `json:"HN,omitempty"`
+
+				// HU Example: 3
+				HU *int `json:"HU,omitempty"`
+
+				// ID Example: 4
+				ID *int `json:"ID,omitempty"`
+
+				// IE Example: 4
+				IE *int `json:"IE,omitempty"`
+
+				// IL Example: 28
+				IL *int `json:"IL,omitempty"`
+
+				// IN Example: 8
+				IN *int `json:"IN,omitempty"`
+
+				// IT Example: 4
+				IT *int `json:"IT,omitempty"`
+
+				// JP Example: 7
+				JP *int `json:"JP,omitempty"`
+
+				// LT Example: 3
+				LT *int `json:"LT,omitempty"`
+
+				// LV Example: 3
+				LV *int `json:"LV,omitempty"`
+
+				// MU Example: 15
+				MU *int `json:"MU,omitempty"`
+
+				// MX Example: 4
+				MX *int `json:"MX,omitempty"`
+
+				// MY Example: 4
+				MY *int `json:"MY,omitempty"`
+
+				// MZ Example: 16
+				MZ *int `json:"MZ,omitempty"`
+
+				// NL Example: 8
+				NL *int `json:"NL,omitempty"`
+
+				// NO Example: 6
+				NO *int `json:"NO,omitempty"`
+
+				// NZ Example: 4
+				NZ *int `json:"NZ,omitempty"`
+
+				// PE Example: 3
+				PE *int `json:"PE,omitempty"`
+
+				// PH Example: 4
+				PH *int `json:"PH,omitempty"`
+
+				// PL Example: 1
+				PL *int `json:"PL,omitempty"`
+
+				// PT Example: 4
+				PT *int `json:"PT,omitempty"`
+
+				// PY Example: 7
+				PY *int `json:"PY,omitempty"`
+
+				// RU Example: 2
+				RU *int `json:"RU,omitempty"`
+
+				// SA Example: 1
+				SA *int `json:"SA,omitempty"`
+
+				// SE Example: 8
+				SE *int `json:"SE,omitempty"`
+
+				// SG Example: 5
+				SG *int `json:"SG,omitempty"`
+
+				// SI Example: 31
+				SI *int `json:"SI,omitempty"`
+
+				// SK Example: 3
+				SK *int `json:"SK,omitempty"`
+
+				// TH Example: 4
+				TH *int `json:"TH,omitempty"`
+
+				// TR Example: 6
+				TR *int `json:"TR,omitempty"`
+
+				// TW Example: 7
+				TW *int `json:"TW,omitempty"`
+
+				// UG Example: 16
+				UG *int `json:"UG,omitempty"`
+
+				// US Example: 4
+				US *int `json:"US,omitempty"`
+
+				// VE Example: 4
+				VE *int `json:"VE,omitempty"`
+
+				// ZA Example: 2
+				ZA *int `json:"ZA,omitempty"`
+			} `json:"display_priorities,omitempty"`
+
+			// DisplayPriority Example: 2
+			DisplayPriority *int `json:"display_priority,omitempty"`
+
+			// LogoPath Example: /peURlLlr8jggOwK53fJ5wdQl05y.jpg
+			LogoPath *string `json:"logo_path,omitempty"`
+
+			// ProviderId Example: 2
+			ProviderId *int `json:"provider_id,omitempty"`
+
+			// ProviderName Example: Apple TV
+			ProviderName *string `json:"provider_name,omitempty"`
+		} `json:"results,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r WatchProviderTvListResponse) GetJSON200() *struct {
+	Results *[]struct {
+		DisplayPriorities *struct {
+			// AE Example: 1
+			AE *int `json:"AE,omitempty"`
+
+			// AR Example: 3
+			AR *int `json:"AR,omitempty"`
+
+			// AT Example: 4
+			AT *int `json:"AT,omitempty"`
+
+			// AU Example: 10
+			AU *int `json:"AU,omitempty"`
+
+			// BE Example: 6
+			BE *int `json:"BE,omitempty"`
+
+			// BG Example: 2
+			BG *int `json:"BG,omitempty"`
+
+			// BO Example: 6
+			BO *int `json:"BO,omitempty"`
+
+			// BR Example: 8
+			BR *int `json:"BR,omitempty"`
+
+			// CA Example: 6
+			CA *int `json:"CA,omitempty"`
+
+			// CH Example: 4
+			CH *int `json:"CH,omitempty"`
+
+			// CL Example: 3
+			CL *int `json:"CL,omitempty"`
+
+			// CO Example: 4
+			CO *int `json:"CO,omitempty"`
+
+			// CR Example: 5
+			CR *int `json:"CR,omitempty"`
+
+			// CV Example: 13
+			CV *int `json:"CV,omitempty"`
+
+			// CZ Example: 3
+			CZ *int `json:"CZ,omitempty"`
+
+			// DE Example: 4
+			DE *int `json:"DE,omitempty"`
+
+			// DK Example: 7
+			DK *int `json:"DK,omitempty"`
+
+			// EC Example: 7
+			EC *int `json:"EC,omitempty"`
+
+			// EE Example: 3
+			EE *int `json:"EE,omitempty"`
+
+			// EG Example: 2
+			EG *int `json:"EG,omitempty"`
+
+			// ES Example: 4
+			ES *int `json:"ES,omitempty"`
+
+			// FI Example: 10
+			FI *int `json:"FI,omitempty"`
+
+			// FR Example: 5
+			FR *int `json:"FR,omitempty"`
+
+			// GB Example: 5
+			GB *int `json:"GB,omitempty"`
+
+			// GH Example: 17
+			GH *int `json:"GH,omitempty"`
+
+			// GR Example: 2
+			GR *int `json:"GR,omitempty"`
+
+			// GT Example: 7
+			GT *int `json:"GT,omitempty"`
+
+			// HK Example: 5
+			HK *int `json:"HK,omitempty"`
+
+			// HN Example: 7
+			HN *int `json:"HN,omitempty"`
+
+			// HU Example: 3
+			HU *int `json:"HU,omitempty"`
+
+			// ID Example: 4
+			ID *int `json:"ID,omitempty"`
+
+			// IE Example: 4
+			IE *int `json:"IE,omitempty"`
+
+			// IL Example: 28
+			IL *int `json:"IL,omitempty"`
+
+			// IN Example: 8
+			IN *int `json:"IN,omitempty"`
+
+			// IT Example: 4
+			IT *int `json:"IT,omitempty"`
+
+			// JP Example: 7
+			JP *int `json:"JP,omitempty"`
+
+			// LT Example: 3
+			LT *int `json:"LT,omitempty"`
+
+			// LV Example: 3
+			LV *int `json:"LV,omitempty"`
+
+			// MU Example: 15
+			MU *int `json:"MU,omitempty"`
+
+			// MX Example: 4
+			MX *int `json:"MX,omitempty"`
+
+			// MY Example: 4
+			MY *int `json:"MY,omitempty"`
+
+			// MZ Example: 16
+			MZ *int `json:"MZ,omitempty"`
+
+			// NL Example: 8
+			NL *int `json:"NL,omitempty"`
+
+			// NO Example: 6
+			NO *int `json:"NO,omitempty"`
+
+			// NZ Example: 4
+			NZ *int `json:"NZ,omitempty"`
+
+			// PE Example: 3
+			PE *int `json:"PE,omitempty"`
+
+			// PH Example: 4
+			PH *int `json:"PH,omitempty"`
+
+			// PL Example: 1
+			PL *int `json:"PL,omitempty"`
+
+			// PT Example: 4
+			PT *int `json:"PT,omitempty"`
+
+			// PY Example: 7
+			PY *int `json:"PY,omitempty"`
+
+			// RU Example: 2
+			RU *int `json:"RU,omitempty"`
+
+			// SA Example: 1
+			SA *int `json:"SA,omitempty"`
+
+			// SE Example: 8
+			SE *int `json:"SE,omitempty"`
+
+			// SG Example: 5
+			SG *int `json:"SG,omitempty"`
+
+			// SI Example: 31
+			SI *int `json:"SI,omitempty"`
+
+			// SK Example: 3
+			SK *int `json:"SK,omitempty"`
+
+			// TH Example: 4
+			TH *int `json:"TH,omitempty"`
+
+			// TR Example: 6
+			TR *int `json:"TR,omitempty"`
+
+			// TW Example: 7
+			TW *int `json:"TW,omitempty"`
+
+			// UG Example: 16
+			UG *int `json:"UG,omitempty"`
+
+			// US Example: 4
+			US *int `json:"US,omitempty"`
+
+			// VE Example: 4
+			VE *int `json:"VE,omitempty"`
+
+			// ZA Example: 2
+			ZA *int `json:"ZA,omitempty"`
+		} `json:"display_priorities,omitempty"`
+
+		// DisplayPriority Example: 2
+		DisplayPriority *int `json:"display_priority,omitempty"`
+
+		// LogoPath Example: /peURlLlr8jggOwK53fJ5wdQl05y.jpg
+		LogoPath *string `json:"logo_path,omitempty"`
+
+		// ProviderId Example: 2
+		ProviderId *int `json:"provider_id,omitempty"`
+
+		// ProviderName Example: Apple TV
+		ProviderName *string `json:"provider_name,omitempty"`
+	} `json:"results,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r WatchProviderTvListResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WatchProviderTvListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WatchProviderTvListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WatchProviderTvListResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // AuthenticationValidateKeyWithResponse Validate Key
 //
 // Test your API Key to see if it's valid.
@@ -5177,6 +6848,21 @@ func (c *ClientWithResponses) AuthenticationValidateKeyWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseAuthenticationValidateKeyResponse(rsp)
+}
+
+// CompanyDetailsWithResponse Details
+//
+// Get the company details by ID.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/company/{company_id} (the `CompanyDetails` operationId).
+func (c *ClientWithResponses) CompanyDetailsWithResponse(ctx context.Context, companyId int32, reqEditors ...RequestEditorFn) (*CompanyDetailsResponse, error) {
+	rsp, err := c.CompanyDetails(ctx, companyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompanyDetailsResponse(rsp)
 }
 
 // DiscoverMovieWithResponse Movie
@@ -5239,6 +6925,19 @@ func (c *ClientWithResponses) GenreTvListWithResponse(ctx context.Context, param
 	return ParseGenreTvListResponse(rsp)
 }
 
+// KeywordDetailsWithResponse Details
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/keyword/{keyword_id} (the `KeywordDetails` operationId).
+func (c *ClientWithResponses) KeywordDetailsWithResponse(ctx context.Context, keywordId int32, reqEditors ...RequestEditorFn) (*KeywordDetailsResponse, error) {
+	rsp, err := c.KeywordDetails(ctx, keywordId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseKeywordDetailsResponse(rsp)
+}
+
 // MoviePopularListWithResponse Popular
 //
 // Get a list of movies ordered by popularity.
@@ -5282,6 +6981,19 @@ func (c *ClientWithResponses) MovieDetailsWithResponse(ctx context.Context, movi
 		return nil, err
 	}
 	return ParseMovieDetailsResponse(rsp)
+}
+
+// NetworkDetailsWithResponse Details
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/network/{network_id} (the `NetworkDetails` operationId).
+func (c *ClientWithResponses) NetworkDetailsWithResponse(ctx context.Context, networkId int32, reqEditors ...RequestEditorFn) (*NetworkDetailsResponse, error) {
+	rsp, err := c.NetworkDetails(ctx, networkId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseNetworkDetailsResponse(rsp)
 }
 
 // SearchMovieWithResponse Movie
@@ -5389,6 +7101,51 @@ func (c *ClientWithResponses) TvSeriesDetailsWithResponse(ctx context.Context, s
 	return ParseTvSeriesDetailsResponse(rsp)
 }
 
+// WatchProvidersMovieListWithResponse Movie Providers
+//
+// Get the list of streaming providers we have for movies.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/watch/providers/movie (the `WatchProvidersMovieList` operationId).
+func (c *ClientWithResponses) WatchProvidersMovieListWithResponse(ctx context.Context, params *WatchProvidersMovieListParams, reqEditors ...RequestEditorFn) (*WatchProvidersMovieListResponse, error) {
+	rsp, err := c.WatchProvidersMovieList(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWatchProvidersMovieListResponse(rsp)
+}
+
+// WatchProvidersAvailableRegionsWithResponse Available Regions
+//
+// Get the list of the countries we have watch provider (OTT/streaming) data for.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/watch/providers/regions (the `WatchProvidersAvailableRegions` operationId).
+func (c *ClientWithResponses) WatchProvidersAvailableRegionsWithResponse(ctx context.Context, params *WatchProvidersAvailableRegionsParams, reqEditors ...RequestEditorFn) (*WatchProvidersAvailableRegionsResponse, error) {
+	rsp, err := c.WatchProvidersAvailableRegions(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWatchProvidersAvailableRegionsResponse(rsp)
+}
+
+// WatchProviderTvListWithResponse TV Providers
+//
+// Get the list of streaming providers we have for TV shows.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/watch/providers/tv (the `WatchProviderTvList` operationId).
+func (c *ClientWithResponses) WatchProviderTvListWithResponse(ctx context.Context, params *WatchProviderTvListParams, reqEditors ...RequestEditorFn) (*WatchProviderTvListResponse, error) {
+	rsp, err := c.WatchProviderTvList(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWatchProviderTvListResponse(rsp)
+}
+
 // ParseAuthenticationValidateKeyResponse parses an HTTP response from a AuthenticationValidateKeyWithResponse call
 func ParseAuthenticationValidateKeyResponse(rsp *http.Response) (*AuthenticationValidateKeyResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -5434,6 +7191,54 @@ func ParseAuthenticationValidateKeyResponse(rsp *http.Response) (*Authentication
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCompanyDetailsResponse parses an HTTP response from a CompanyDetailsWithResponse call
+func ParseCompanyDetailsResponse(rsp *http.Response) (*CompanyDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CompanyDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Description Example:
+			Description *string `json:"description,omitempty"`
+
+			// Headquarters Example: San Francisco, California
+			Headquarters *string `json:"headquarters,omitempty"`
+
+			// Homepage Example: https://www.lucasfilm.com
+			Homepage *string `json:"homepage,omitempty"`
+
+			// Id Example: 1
+			Id *int `json:"id,omitempty"`
+
+			// LogoPath Example: /o86DbpburjxrqAzEDhXZcyE8pDb.png
+			LogoPath *string `json:"logo_path,omitempty"`
+
+			// Name Example: Lucasfilm Ltd.
+			Name *string `json:"name,omitempty"`
+
+			// OriginCountry Example: US
+			OriginCountry *string `json:"origin_country,omitempty"`
+			ParentCompany any     `json:"parent_company,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 
@@ -5644,6 +7449,38 @@ func ParseGenreTvListResponse(rsp *http.Response) (*GenreTvListResponse, error) 
 				// Name Example: Action & Adventure
 				Name *string `json:"name,omitempty"`
 			} `json:"genres,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseKeywordDetailsResponse parses an HTTP response from a KeywordDetailsWithResponse call
+func ParseKeywordDetailsResponse(rsp *http.Response) (*KeywordDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &KeywordDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Id Example: 1701
+			Id *int `json:"id,omitempty"`
+
+			// Name Example: hero
+			Name *string `json:"name,omitempty"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -5941,6 +7778,50 @@ func ParseMovieDetailsResponse(rsp *http.Response) (*MovieDetailsResponse, error
 
 			// VoteCount Example: 22061
 			VoteCount *int `json:"vote_count,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseNetworkDetailsResponse parses an HTTP response from a NetworkDetailsWithResponse call
+func ParseNetworkDetailsResponse(rsp *http.Response) (*NetworkDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &NetworkDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Headquarters Example: New York City, New York
+			Headquarters *string `json:"headquarters,omitempty"`
+
+			// Homepage Example: https://www.hbo.com
+			Homepage *string `json:"homepage,omitempty"`
+
+			// Id Example: 49
+			Id *int `json:"id,omitempty"`
+
+			// LogoPath Example: /tuomPhY2UtuPTqqFnKMVHvSb724.png
+			LogoPath *string `json:"logo_path,omitempty"`
+
+			// Name Example: HBO
+			Name *string `json:"name,omitempty"`
+
+			// OriginCountry Example: US
+			OriginCountry *string `json:"origin_country,omitempty"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -6611,6 +8492,505 @@ func ParseTvSeriesDetailsResponse(rsp *http.Response) (*TvSeriesDetailsResponse,
 
 			// VoteCount Example: 21390
 			VoteCount *int `json:"vote_count,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWatchProvidersMovieListResponse parses an HTTP response from a WatchProvidersMovieListWithResponse call
+func ParseWatchProvidersMovieListResponse(rsp *http.Response) (*WatchProvidersMovieListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WatchProvidersMovieListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Results *[]struct {
+				DisplayPriorities *struct {
+					// AE Example: 1
+					AE *int `json:"AE,omitempty"`
+
+					// AR Example: 3
+					AR *int `json:"AR,omitempty"`
+
+					// AT Example: 4
+					AT *int `json:"AT,omitempty"`
+
+					// AU Example: 10
+					AU *int `json:"AU,omitempty"`
+
+					// BE Example: 6
+					BE *int `json:"BE,omitempty"`
+
+					// BG Example: 2
+					BG *int `json:"BG,omitempty"`
+
+					// BO Example: 6
+					BO *int `json:"BO,omitempty"`
+
+					// BR Example: 8
+					BR *int `json:"BR,omitempty"`
+
+					// CA Example: 6
+					CA *int `json:"CA,omitempty"`
+
+					// CH Example: 4
+					CH *int `json:"CH,omitempty"`
+
+					// CL Example: 3
+					CL *int `json:"CL,omitempty"`
+
+					// CO Example: 4
+					CO *int `json:"CO,omitempty"`
+
+					// CR Example: 5
+					CR *int `json:"CR,omitempty"`
+
+					// CV Example: 13
+					CV *int `json:"CV,omitempty"`
+
+					// CZ Example: 3
+					CZ *int `json:"CZ,omitempty"`
+
+					// DE Example: 4
+					DE *int `json:"DE,omitempty"`
+
+					// DK Example: 7
+					DK *int `json:"DK,omitempty"`
+
+					// EC Example: 7
+					EC *int `json:"EC,omitempty"`
+
+					// EE Example: 3
+					EE *int `json:"EE,omitempty"`
+
+					// EG Example: 2
+					EG *int `json:"EG,omitempty"`
+
+					// ES Example: 4
+					ES *int `json:"ES,omitempty"`
+
+					// FI Example: 10
+					FI *int `json:"FI,omitempty"`
+
+					// FR Example: 5
+					FR *int `json:"FR,omitempty"`
+
+					// GB Example: 5
+					GB *int `json:"GB,omitempty"`
+
+					// GH Example: 17
+					GH *int `json:"GH,omitempty"`
+
+					// GR Example: 2
+					GR *int `json:"GR,omitempty"`
+
+					// GT Example: 7
+					GT *int `json:"GT,omitempty"`
+
+					// HK Example: 5
+					HK *int `json:"HK,omitempty"`
+
+					// HN Example: 7
+					HN *int `json:"HN,omitempty"`
+
+					// HU Example: 3
+					HU *int `json:"HU,omitempty"`
+
+					// ID Example: 4
+					ID *int `json:"ID,omitempty"`
+
+					// IE Example: 4
+					IE *int `json:"IE,omitempty"`
+
+					// IL Example: 28
+					IL *int `json:"IL,omitempty"`
+
+					// IN Example: 8
+					IN *int `json:"IN,omitempty"`
+
+					// IT Example: 4
+					IT *int `json:"IT,omitempty"`
+
+					// JP Example: 7
+					JP *int `json:"JP,omitempty"`
+
+					// LT Example: 3
+					LT *int `json:"LT,omitempty"`
+
+					// LV Example: 3
+					LV *int `json:"LV,omitempty"`
+
+					// MU Example: 15
+					MU *int `json:"MU,omitempty"`
+
+					// MX Example: 4
+					MX *int `json:"MX,omitempty"`
+
+					// MY Example: 4
+					MY *int `json:"MY,omitempty"`
+
+					// MZ Example: 16
+					MZ *int `json:"MZ,omitempty"`
+
+					// NL Example: 8
+					NL *int `json:"NL,omitempty"`
+
+					// NO Example: 6
+					NO *int `json:"NO,omitempty"`
+
+					// NZ Example: 4
+					NZ *int `json:"NZ,omitempty"`
+
+					// PE Example: 3
+					PE *int `json:"PE,omitempty"`
+
+					// PH Example: 4
+					PH *int `json:"PH,omitempty"`
+
+					// PL Example: 1
+					PL *int `json:"PL,omitempty"`
+
+					// PT Example: 4
+					PT *int `json:"PT,omitempty"`
+
+					// PY Example: 7
+					PY *int `json:"PY,omitempty"`
+
+					// RU Example: 2
+					RU *int `json:"RU,omitempty"`
+
+					// SA Example: 1
+					SA *int `json:"SA,omitempty"`
+
+					// SE Example: 8
+					SE *int `json:"SE,omitempty"`
+
+					// SG Example: 5
+					SG *int `json:"SG,omitempty"`
+
+					// SI Example: 31
+					SI *int `json:"SI,omitempty"`
+
+					// SK Example: 3
+					SK *int `json:"SK,omitempty"`
+
+					// TH Example: 4
+					TH *int `json:"TH,omitempty"`
+
+					// TR Example: 6
+					TR *int `json:"TR,omitempty"`
+
+					// TW Example: 7
+					TW *int `json:"TW,omitempty"`
+
+					// UG Example: 16
+					UG *int `json:"UG,omitempty"`
+
+					// US Example: 4
+					US *int `json:"US,omitempty"`
+
+					// VE Example: 4
+					VE *int `json:"VE,omitempty"`
+
+					// ZA Example: 2
+					ZA *int `json:"ZA,omitempty"`
+				} `json:"display_priorities,omitempty"`
+
+				// DisplayPriority Example: 2
+				DisplayPriority *int `json:"display_priority,omitempty"`
+
+				// LogoPath Example: /peURlLlr8jggOwK53fJ5wdQl05y.jpg
+				LogoPath *string `json:"logo_path,omitempty"`
+
+				// ProviderId Example: 2
+				ProviderId *int `json:"provider_id,omitempty"`
+
+				// ProviderName Example: Apple TV
+				ProviderName *string `json:"provider_name,omitempty"`
+			} `json:"results,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWatchProvidersAvailableRegionsResponse parses an HTTP response from a WatchProvidersAvailableRegionsWithResponse call
+func ParseWatchProvidersAvailableRegionsResponse(rsp *http.Response) (*WatchProvidersAvailableRegionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WatchProvidersAvailableRegionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Results *[]struct {
+				// EnglishName Example: Andorra
+				EnglishName *string `json:"english_name,omitempty"`
+
+				// Iso31661 Example: AD
+				Iso31661 *string `json:"iso_3166_1,omitempty"`
+
+				// NativeName Example: Andorra
+				NativeName *string `json:"native_name,omitempty"`
+			} `json:"results,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWatchProviderTvListResponse parses an HTTP response from a WatchProviderTvListWithResponse call
+func ParseWatchProviderTvListResponse(rsp *http.Response) (*WatchProviderTvListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WatchProviderTvListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Results *[]struct {
+				DisplayPriorities *struct {
+					// AE Example: 1
+					AE *int `json:"AE,omitempty"`
+
+					// AR Example: 3
+					AR *int `json:"AR,omitempty"`
+
+					// AT Example: 4
+					AT *int `json:"AT,omitempty"`
+
+					// AU Example: 10
+					AU *int `json:"AU,omitempty"`
+
+					// BE Example: 6
+					BE *int `json:"BE,omitempty"`
+
+					// BG Example: 2
+					BG *int `json:"BG,omitempty"`
+
+					// BO Example: 6
+					BO *int `json:"BO,omitempty"`
+
+					// BR Example: 8
+					BR *int `json:"BR,omitempty"`
+
+					// CA Example: 6
+					CA *int `json:"CA,omitempty"`
+
+					// CH Example: 4
+					CH *int `json:"CH,omitempty"`
+
+					// CL Example: 3
+					CL *int `json:"CL,omitempty"`
+
+					// CO Example: 4
+					CO *int `json:"CO,omitempty"`
+
+					// CR Example: 5
+					CR *int `json:"CR,omitempty"`
+
+					// CV Example: 13
+					CV *int `json:"CV,omitempty"`
+
+					// CZ Example: 3
+					CZ *int `json:"CZ,omitempty"`
+
+					// DE Example: 4
+					DE *int `json:"DE,omitempty"`
+
+					// DK Example: 7
+					DK *int `json:"DK,omitempty"`
+
+					// EC Example: 7
+					EC *int `json:"EC,omitempty"`
+
+					// EE Example: 3
+					EE *int `json:"EE,omitempty"`
+
+					// EG Example: 2
+					EG *int `json:"EG,omitempty"`
+
+					// ES Example: 4
+					ES *int `json:"ES,omitempty"`
+
+					// FI Example: 10
+					FI *int `json:"FI,omitempty"`
+
+					// FR Example: 5
+					FR *int `json:"FR,omitempty"`
+
+					// GB Example: 5
+					GB *int `json:"GB,omitempty"`
+
+					// GH Example: 17
+					GH *int `json:"GH,omitempty"`
+
+					// GR Example: 2
+					GR *int `json:"GR,omitempty"`
+
+					// GT Example: 7
+					GT *int `json:"GT,omitempty"`
+
+					// HK Example: 5
+					HK *int `json:"HK,omitempty"`
+
+					// HN Example: 7
+					HN *int `json:"HN,omitempty"`
+
+					// HU Example: 3
+					HU *int `json:"HU,omitempty"`
+
+					// ID Example: 4
+					ID *int `json:"ID,omitempty"`
+
+					// IE Example: 4
+					IE *int `json:"IE,omitempty"`
+
+					// IL Example: 28
+					IL *int `json:"IL,omitempty"`
+
+					// IN Example: 8
+					IN *int `json:"IN,omitempty"`
+
+					// IT Example: 4
+					IT *int `json:"IT,omitempty"`
+
+					// JP Example: 7
+					JP *int `json:"JP,omitempty"`
+
+					// LT Example: 3
+					LT *int `json:"LT,omitempty"`
+
+					// LV Example: 3
+					LV *int `json:"LV,omitempty"`
+
+					// MU Example: 15
+					MU *int `json:"MU,omitempty"`
+
+					// MX Example: 4
+					MX *int `json:"MX,omitempty"`
+
+					// MY Example: 4
+					MY *int `json:"MY,omitempty"`
+
+					// MZ Example: 16
+					MZ *int `json:"MZ,omitempty"`
+
+					// NL Example: 8
+					NL *int `json:"NL,omitempty"`
+
+					// NO Example: 6
+					NO *int `json:"NO,omitempty"`
+
+					// NZ Example: 4
+					NZ *int `json:"NZ,omitempty"`
+
+					// PE Example: 3
+					PE *int `json:"PE,omitempty"`
+
+					// PH Example: 4
+					PH *int `json:"PH,omitempty"`
+
+					// PL Example: 1
+					PL *int `json:"PL,omitempty"`
+
+					// PT Example: 4
+					PT *int `json:"PT,omitempty"`
+
+					// PY Example: 7
+					PY *int `json:"PY,omitempty"`
+
+					// RU Example: 2
+					RU *int `json:"RU,omitempty"`
+
+					// SA Example: 1
+					SA *int `json:"SA,omitempty"`
+
+					// SE Example: 8
+					SE *int `json:"SE,omitempty"`
+
+					// SG Example: 5
+					SG *int `json:"SG,omitempty"`
+
+					// SI Example: 31
+					SI *int `json:"SI,omitempty"`
+
+					// SK Example: 3
+					SK *int `json:"SK,omitempty"`
+
+					// TH Example: 4
+					TH *int `json:"TH,omitempty"`
+
+					// TR Example: 6
+					TR *int `json:"TR,omitempty"`
+
+					// TW Example: 7
+					TW *int `json:"TW,omitempty"`
+
+					// UG Example: 16
+					UG *int `json:"UG,omitempty"`
+
+					// US Example: 4
+					US *int `json:"US,omitempty"`
+
+					// VE Example: 4
+					VE *int `json:"VE,omitempty"`
+
+					// ZA Example: 2
+					ZA *int `json:"ZA,omitempty"`
+				} `json:"display_priorities,omitempty"`
+
+				// DisplayPriority Example: 2
+				DisplayPriority *int `json:"display_priority,omitempty"`
+
+				// LogoPath Example: /peURlLlr8jggOwK53fJ5wdQl05y.jpg
+				LogoPath *string `json:"logo_path,omitempty"`
+
+				// ProviderId Example: 2
+				ProviderId *int `json:"provider_id,omitempty"`
+
+				// ProviderName Example: Apple TV
+				ProviderName *string `json:"provider_name,omitempty"`
+			} `json:"results,omitempty"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

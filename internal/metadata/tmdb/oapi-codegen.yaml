@@ -26,3 +26,9 @@ output-options:
     - genre-tv-list
     - discover-movie
     - discover-tv
+    - watch-providers-available-regions
+    - watch-providers-movie-list
+    - watch-provider-tv-list
+    - company-details
+    - network-details
+    - keyword-details

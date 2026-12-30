@@ -291,6 +291,24 @@ func TestLoadLibrarySyncConfiguration(t *testing.T) {
 	}
 }
 
+func TestLoadMetadataRegion(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load(nil)
+	if err != nil || cfg.Metadata.Region != "US" {
+		t.Fatalf("default metadata region = %q, %v", cfg.Metadata.Region, err)
+	}
+	t.Setenv("BLOOM_METADATA_REGION", "DE")
+	if cfg, err = Load(nil); err != nil || cfg.Metadata.Region != "DE" {
+		t.Fatalf("metadata region = %q, %v", cfg.Metadata.Region, err)
+	}
+	for _, value := range []string{"de", "DEU", "D1"} {
+		t.Setenv("BLOOM_METADATA_REGION", value)
+		if _, err := Load(nil); err == nil || !strings.Contains(err.Error(), "BLOOM_METADATA_REGION") {
+			t.Fatalf("Load(%q) error = %v", value, err)
+		}
+	}
+}
+
 func TestImportTransferTimeoutConfiguration(t *testing.T) {
 	setRequired(t)
 	t.Setenv("BLOOM_IMPORT_TRANSFER_TIMEOUT", "45m")

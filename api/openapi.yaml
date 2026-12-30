@@ -1612,6 +1612,146 @@ paths:
         "503": { $ref: "#/components/responses/MetadataNotConfigured" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/discover/movies:
+    get:
+      tags: [metadata]
+      operationId: browseMovies
+      description: Movies from TMDB's movie discovery without adult titles, narrowed by every given filter.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: genres, in: query, description: "Up to 10 comma-separated TMDB genre identifiers. A title matches every one.", schema: { type: string, pattern: "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$" } }
+        - { name: year_from, in: query, description: "Earliest release year.", schema: { type: integer, minimum: 1870, maximum: 2100 } }
+        - { name: year_to, in: query, description: "Latest release year. Not before year_from.", schema: { type: integer, minimum: 1870, maximum: 2100 } }
+        - { name: language, in: query, description: "ISO 639-1 original language.", schema: { type: string, pattern: "^[a-z]{2}$" } }
+        - { name: rating, in: query, description: "Minimum TMDB rating. Titles with very few votes are left out.", schema: { type: integer, minimum: 1, maximum: 10 } }
+        - { name: runtime_min, in: query, description: "Shortest runtime in minutes.", schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: runtime_max, in: query, description: "Longest runtime in minutes. Not below runtime_min.", schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: providers, in: query, description: "Up to 20 comma-separated streaming provider identifiers. A title streams on at least one in the region.", schema: { type: string, pattern: "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,19}$" } }
+        - { name: region, in: query, description: "ISO 3166-1 country the providers filter applies to. Defaults to BLOOM_METADATA_REGION.", schema: { type: string, pattern: "^[A-Z]{2}$" } }
+        - { name: studio, in: query, description: "TMDB production company identifier.", schema: { type: integer, minimum: 1, maximum: 1000000000 } }
+        - { name: keyword, in: query, description: "TMDB keyword identifier.", schema: { type: integer, minimum: 1, maximum: 1000000000 } }
+        - { name: sort, in: query, description: "Rating asks for a minimum vote count. release_date is newest first and ends today unless year_to is set.", schema: { type: string, enum: [popularity, rating, release_date, title], default: popularity } }
+        - { $ref: "#/components/parameters/MetadataCursor" }
+      responses:
+        "200": { description: Movies with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/discover/series:
+    get:
+      tags: [metadata]
+      operationId: browseSeries
+      description: Series from TMDB's TV discovery without adult titles, narrowed by every given filter.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: genres, in: query, description: "Up to 10 comma-separated TMDB genre identifiers. A title matches every one.", schema: { type: string, pattern: "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$" } }
+        - { name: year_from, in: query, description: "Earliest first air year.", schema: { type: integer, minimum: 1870, maximum: 2100 } }
+        - { name: year_to, in: query, description: "Latest first air year. Not before year_from.", schema: { type: integer, minimum: 1870, maximum: 2100 } }
+        - { name: language, in: query, description: "ISO 639-1 original language.", schema: { type: string, pattern: "^[a-z]{2}$" } }
+        - { name: rating, in: query, description: "Minimum TMDB rating. Titles with very few votes are left out.", schema: { type: integer, minimum: 1, maximum: 10 } }
+        - { name: runtime_min, in: query, description: "Shortest runtime in minutes.", schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: runtime_max, in: query, description: "Longest runtime in minutes. Not below runtime_min.", schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: providers, in: query, description: "Up to 20 comma-separated streaming provider identifiers. A title streams on at least one in the region.", schema: { type: string, pattern: "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,19}$" } }
+        - { name: region, in: query, description: "ISO 3166-1 country the providers filter applies to. Defaults to BLOOM_METADATA_REGION.", schema: { type: string, pattern: "^[A-Z]{2}$" } }
+        - { name: network, in: query, description: "TMDB network identifier.", schema: { type: integer, minimum: 1, maximum: 1000000000 } }
+        - { name: keyword, in: query, description: "TMDB keyword identifier.", schema: { type: integer, minimum: 1, maximum: 1000000000 } }
+        - { name: sort, in: query, description: "Rating asks for a minimum vote count. release_date is newest first and ends today unless year_to is set.", schema: { type: string, enum: [popularity, rating, release_date, title], default: popularity } }
+        - { $ref: "#/components/parameters/MetadataCursor" }
+      responses:
+        "200": { description: Series with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/watch-regions:
+    get:
+      tags: [metadata]
+      operationId: listMetadataWatchRegions
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Countries with streaming data by name and the default one., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataWatchRegionsResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/watch-providers:
+    get:
+      tags: [metadata]
+      operationId: listMetadataWatchProviders
+      description: Streaming providers in a region in display order. The data comes from JustWatch through TMDB.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: kind, in: query, required: true, schema: { $ref: "#/components/schemas/MediaKind" } }
+        - { name: region, in: query, description: "ISO 3166-1 country. Defaults to BLOOM_METADATA_REGION.", schema: { type: string, pattern: "^[A-Z]{2}$" } }
+      responses:
+        "200": { description: Streaming providers for the media kind., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataWatchProvidersResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/studios/{id}:
+    get:
+      tags: [metadata]
+      operationId: getMetadataStudio
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, description: Canonical decimal TMDB production company identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+      responses:
+        "200": { description: The production company's name., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataNamed" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/networks/{id}:
+    get:
+      tags: [metadata]
+      operationId: getMetadataNetwork
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, description: Canonical decimal TMDB network identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+      responses:
+        "200": { description: The network's name., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataNamed" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/metadata/keywords/{id}:
+    get:
+      tags: [metadata]
+      operationId: getMetadataKeyword
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, description: Canonical decimal TMDB keyword identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+      responses:
+        "200": { description: The keyword's name., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataNamed" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MetadataProviderFailure" }
+        "503": { $ref: "#/components/responses/MetadataNotConfigured" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/metadata/genres:
     get:
       tags: [metadata]
@@ -2440,7 +2580,7 @@ components:
     MetadataCursor:
       name: cursor
       in: query
-      description: Opaque cursor for the next TMDB page. Each page contains at most 20 titles and page 20 is the final exposed page.
+      description: Opaque cursor for the next TMDB page. Each page contains at most 20 titles and page 500 is the final page TMDB serves.
       schema: { type: string, minLength: 1, maxLength: 4 }
     EntityID:
       name: id
@@ -3409,6 +3549,27 @@ components:
           type: array
           maxItems: 40
           items: { $ref: "#/components/schemas/RecentlyAddedTitle" }
+    MetadataNamed:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id: { type: integer, minimum: 1, maximum: 1000000000 }
+        name: { type: string, minLength: 1, x-max-bytes: 500 }
+    MetadataWatchRegionsResponse:
+      type: object
+      required: [default_region, items]
+      additionalProperties: false
+      properties:
+        default_region: { type: string, pattern: "^[A-Z]{2}$" }
+        items: { type: array, maxItems: 250, items: { $ref: "#/components/schemas/MetadataCountry" } }
+    MetadataWatchProvidersResponse:
+      type: object
+      required: [region, items]
+      additionalProperties: false
+      properties:
+        region: { type: string, pattern: "^[A-Z]{2}$" }
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/MetadataWatchProvider" } }
     MetadataGenresResponse:
       type: object
       required: [items]
@@ -3450,7 +3611,7 @@ components:
       type: object
       description: >-
         The rich detail a title page shows, from one bounded TMDB call. Certification,
-        release dates, and watch providers are for the US. A movie has no `series`;
+        release dates, and watch providers are for the BLOOM_METADATA_REGION country. A movie has no `series`;
         a series has zero budget, revenue, and release dates. Recommended and
         similar titles carry an empty overview.
       required: [tagline, status, certification, runtime_minutes, vote_average, vote_count, original_language, imdb_id, trailer_youtube_key, budget, revenue, genres, keywords, production_countries, studios, release_dates, watch_providers, cast, crew, recommendations, similar]

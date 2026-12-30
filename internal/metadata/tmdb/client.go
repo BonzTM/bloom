@@ -2,6 +2,7 @@
 package tmdb
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,6 +55,9 @@ type Dependencies struct {
 	RandomInt64N     func(int64) int64
 	AttemptTimeout   time.Duration
 	OperationTimeout time.Duration
+	// Region is the country whose certification, release dates, and streaming
+	// providers are read; empty means core.DefaultMetadataRegion.
+	Region string
 }
 
 // Client implements the metadata provider seam with TMDB's v3 API and v4 Read Access Token.
@@ -63,6 +67,7 @@ type Client struct {
 	metrics          Metrics
 	clock            core.Clock
 	operationTimeout time.Duration
+	region           string
 }
 
 // New constructs a TMDB client with bounded network behavior.
@@ -85,6 +90,10 @@ func New(token string, deps Dependencies) (*Client, error) {
 	if err != nil || base.Scheme == "" || base.Host == "" {
 		return nil, fmt.Errorf("parse TMDB base URL: %w", core.ErrInvalidArgument)
 	}
+	region := cmp.Or(deps.Region, core.DefaultMetadataRegion)
+	if !core.ValidRegionCode(region) {
+		return nil, fmt.Errorf("tmdb client region: %w", core.ErrInvalidArgument)
+	}
 	metrics := deps.Metrics
 	if metrics == nil {
 		metrics = nopMetrics{}
@@ -105,7 +114,7 @@ func New(token string, deps Dependencies) (*Client, error) {
 	}
 	return &Client{
 		api: generated, http: httpClient, metrics: metrics, clock: deps.Clock,
-		operationTimeout: timeouts.operation,
+		operationTimeout: timeouts.operation, region: region,
 	}, nil
 }
 
@@ -509,7 +518,8 @@ func unavailableStatus(status int) bool {
 
 func receivedStatusClassification(operation string, status int) error {
 	listNotFound := status == http.StatusNotFound &&
-		(strings.HasPrefix(operation, "discover_") || strings.HasPrefix(operation, "genres_"))
+		(strings.HasPrefix(operation, "discover_") || strings.HasPrefix(operation, "genres_") ||
+			strings.HasPrefix(operation, "watch_"))
 	if unavailableStatus(status) || listNotFound {
 		return core.ErrMetadataUnavailable
 	}

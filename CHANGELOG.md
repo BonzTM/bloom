@@ -112,6 +112,18 @@ contracts) gets an entry here.
 
 ### Added
 
+- Movies and Series pages in the sidebar browse everything TMDB lists, with
+  combined filters for genres, release years, original language, minimum
+  rating, runtime, streaming service by country, and studio or network, and a
+  choice of order. The filters live in the page address. The API gains
+  `GET /api/v1/metadata/discover/{movies,series}`, `/watch-regions`,
+  `/watch-providers`, and `/{studios,networks,keywords}/{id}` under
+  `/api/v1/metadata`.
+- `BLOOM_METADATA_REGION` sets the country for streaming services,
+  certifications, and release dates. The default stays `US`.
+- Long title lists load the next page as their end comes near, never repeat a
+  title, and return to the same place after opening one. Metadata cursors now
+  reach page 500, the last page TMDB serves, instead of page 20.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

@@ -129,6 +129,7 @@ type metadataReader interface {
 type metadataDiscoveryReader interface {
 	Discover(context.Context, string, core.MetadataDiscover) (core.MetadataDiscoverPage, error)
 	Genres(context.Context, core.MediaKind) ([]core.MetadataGenre, error)
+	core.MetadataFilterProvider
 }
 
 type metadataManager interface {

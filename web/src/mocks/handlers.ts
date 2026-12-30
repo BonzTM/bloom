@@ -39,6 +39,7 @@ import {
   type DownloadManager,
   type DownloadManagerOptions,
 } from "../features/requests/api/download-manager-schemas.js";
+import { createDiscoveryHandlers } from "./discovery-handlers.js";
 import {
   createMediaRequestSchema,
   type MetadataSeries,
@@ -3165,6 +3166,12 @@ function filteredDiscoverPage(request: Request, params: PathParams) {
 }
 
 const discoverHandlers = [
+  ...createDiscoveryHandlers({
+    jsonApi,
+    envelope,
+    denial: discoverDenial,
+    requestState: requestStateFor,
+  }),
   http.get(
     "*/api/v1/metadata/discover/:kind/:filter/:id",
     jsonApi(

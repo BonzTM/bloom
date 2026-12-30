@@ -32,8 +32,8 @@ var releaseTypes = map[int]core.MetadataReleaseType{
 
 // mapDetails bounds and validates every appended field. It returns the
 // number of items it dropped as malformed.
-func mapDetails(raw rawDetail, kind core.MediaKind) (core.MetadataDetails, int) {
-	details := mapFacts(raw, kind)
+func mapDetails(raw rawDetail, kind core.MediaKind, region string) (core.MetadataDetails, int) {
+	details := mapFacts(raw, kind, region)
 	dropped := 0
 	var count int
 	details.Genres, count = mapBounded(raw.Genres, core.MaxMetadataGenres, genreName)
@@ -47,7 +47,7 @@ func mapDetails(raw rawDetail, kind core.MediaKind) (core.MetadataDetails, int) 
 	details.Cast, count = mapBounded(raw.Credits.Cast, core.MaxMetadataCast, castCredit)
 	dropped += count
 	details.Crew = keyCrew(raw.Credits.Crew)
-	details.WatchProviders, count = watchProviders(raw.WatchProviders)
+	details.WatchProviders, count = watchProviders(raw.WatchProviders.Results[region])
 	dropped += count
 	details.Recommendations, count = mapBounded(raw.Recommendations.Results, core.MaxMetadataRelated, relatedTitle(kind))
 	dropped += count
@@ -61,7 +61,7 @@ func mapDetails(raw rawDetail, kind core.MediaKind) (core.MetadataDetails, int) 
 }
 
 // mapFacts maps the scalar facts and the region-specific release detail.
-func mapFacts(raw rawDetail, kind core.MediaKind) core.MetadataDetails {
+func mapFacts(raw rawDetail, kind core.MediaKind, region string) core.MetadataDetails {
 	details := core.MetadataDetails{
 		Tagline: optionalText(raw.Tagline, core.MaxMetadataShortTextBytes), Status: optionalText(raw.Status, maxStatusBytes),
 		RuntimeMinutes: runtimeMinutes(raw), VoteAverage: voteAverage(raw.VoteAverage), VoteCount: max(raw.VoteCount, 0),
@@ -69,13 +69,13 @@ func mapFacts(raw rawDetail, kind core.MediaKind) core.MetadataDetails {
 		TrailerKey: trailerKey(raw.Videos.Results),
 	}
 	if kind == core.MediaKindSeries {
-		details.Certification = seriesCertification(raw.ContentRatings.Results)
+		details.Certification = seriesCertification(raw.ContentRatings.Results, region)
 		return details
 	}
 	details.Budget, details.Revenue = max(raw.Budget, 0), max(raw.Revenue, 0)
-	region := regionReleases(raw.ReleaseDates.Results)
-	details.Certification = movieCertification(region)
-	details.ReleaseDates = releaseDates(region)
+	releases := regionReleases(raw.ReleaseDates.Results, region)
+	details.Certification = movieCertification(releases)
+	details.ReleaseDates = releaseDates(releases)
 	return details
 }
 
@@ -187,8 +187,7 @@ func relatedTitle(parent core.MediaKind) func(rawTitle) (core.MetadataDiscoverIt
 	}
 }
 
-func watchProviders(raw rawWatchProviders) ([]core.MetadataWatchProvider, int) {
-	region := raw.Results[core.MetadataDetailRegion]
+func watchProviders(region rawRegionProviders) ([]core.MetadataWatchProvider, int) {
 	all := slices.Concat(region.Flatrate, region.Free, region.Ads)
 	seen := make(map[int]struct{}, len(all))
 	unique := make([]rawProvider, 0, len(all))
@@ -218,9 +217,9 @@ func nextEpisode(raw *rawEpisode) *core.MetadataEpisode {
 	}
 }
 
-func regionReleases(regions []rawRegion) []rawReleaseDate {
+func regionReleases(regions []rawRegion, code string) []rawReleaseDate {
 	for _, region := range regions {
-		if region.Code == core.MetadataDetailRegion {
+		if region.Code == code {
 			return region.Releases
 		}
 	}
@@ -242,9 +241,9 @@ func movieCertification(releases []rawReleaseDate) string {
 	return fallback
 }
 
-func seriesCertification(ratings []rawRating) string {
+func seriesCertification(ratings []rawRating, code string) string {
 	for _, rating := range ratings {
-		if rating.Code == core.MetadataDetailRegion {
+		if rating.Code == code {
 			return optionalText(rating.Rating, maxCertificationBytes)
 		}
 	}

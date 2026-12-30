@@ -27,6 +27,20 @@ export type NavGroup = Readonly<{
 // everyone.
 export const NAV_GROUPS: readonly NavGroup[] = [
   {
+    label: "Movies",
+    icon: "film",
+    pages: [
+      { to: "/movies", label: "Movies", anyOf: [permissions.requestsCreate] },
+    ],
+  },
+  {
+    label: "Series",
+    icon: "tv",
+    pages: [
+      { to: "/series", label: "Series", anyOf: [permissions.requestsCreate] },
+    ],
+  },
+  {
     label: "Requests",
     icon: "inbox",
     pages: [

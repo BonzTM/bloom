@@ -404,12 +404,12 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 }
 
 const (
-	discoverMixedFixture = `{"page":2,"total_pages":50,"results":[` +
+	discoverMixedFixture = `{"page":2,"total_pages":900,"results":[` +
 		`{"id":11,"media_type":"movie","title":"Film","release_date":"2024-01-02","backdrop_path":"/backdrop.jpg"},` +
 		`{"id":12,"media_type":"tv","name":"Show","first_air_date":"2023-04-05","backdrop_path":"/show.jpg"},` +
 		`{"id":13,"media_type":"person","name":"Ignored"}]}`
-	discoverMovieFixture  = `{"page":2,"total_pages":50,"results":[{"id":11,"title":"Film","release_date":"2024-01-02","backdrop_path":"/backdrop.jpg"}]}`
-	discoverSeriesFixture = `{"page":2,"total_pages":50,"results":[{"id":12,"name":"Show","first_air_date":"2023-04-05","backdrop_path":"/backdrop.jpg"}]}`
+	discoverMovieFixture  = `{"page":2,"total_pages":900,"results":[{"id":11,"title":"Film","release_date":"2024-01-02","backdrop_path":"/backdrop.jpg"}]}`
+	discoverSeriesFixture = `{"page":2,"total_pages":900,"results":[{"id":12,"name":"Show","first_air_date":"2023-04-05","backdrop_path":"/backdrop.jpg"}]}`
 	realTVPopularFixture  = `{"page":1,"results":[` +
 		`{"adult":false,"backdrop_path":null,"first_air_date":"","genre_ids":[18],"id":108978,"name":"Reacher","overview":"Plot","poster_path":null,"vote_average":8.1,"unexpected":"ignored"},` +
 		`{"id":"not-an-integer","name":"Bad Item"}],"total_pages":4,"total_results":61,"unexpected_top":{"ignored":true}}`

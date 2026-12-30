@@ -175,7 +175,7 @@ func TestClientSeriesDetailMapsSeriesFacts(t *testing.T) {
 func TestDecodeDetailsKeepsFieldsAroundATypeMismatch(t *testing.T) {
 	t.Parallel()
 	body := []byte(`{"id":1,"title":"T","tagline":"Kept","runtime":"long","genres":[{"id":1,"name":"Drama"}]}`)
-	details, skipped := decodeDetails(body, core.MediaKindMovie)
+	details, skipped := decodeDetails(body, core.MediaKindMovie, "US")
 	if details.Tagline != "Kept" || details.RuntimeMinutes != 0 || len(details.Genres) != 1 || skipped != 1 {
 		t.Fatalf("decodeDetails = %+v, %d", details, skipped)
 	}
@@ -193,7 +193,7 @@ func TestDecodeDetailsBoundsEveryList(t *testing.T) {
 	}
 	body := []byte(`{"id":1,"title":"T","credits":{"cast":[` + strings.Join(cast, ",") +
 		`],"crew":[` + strings.Join(crew, ",") + `]}}`)
-	details, _ := decodeDetails(body, core.MediaKindMovie)
+	details, _ := decodeDetails(body, core.MediaKindMovie, "US")
 	if len(details.Cast) != core.MaxMetadataCast || len(details.Crew) != core.MaxMetadataKeyCrew {
 		t.Fatalf("cast = %d, crew = %d", len(details.Cast), len(details.Crew))
 	}

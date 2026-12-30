@@ -2946,3 +2946,242 @@ form[role="search"]:not(.global-search) {
 .preferences-form {
   max-width: 34rem;
 }
+
+/* ---------- discovery: browse, people, collections, search ---------- */
+
+.browse-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.browse-head h1 {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.browse-sort {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.browse-sort label {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.browse-sort select {
+  margin: 0;
+  width: auto;
+}
+
+/* On a phone the select says what it orders by itself. */
+@media (max-width: 40rem) {
+  .browse-sort label {
+    block-size: 1px;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    overflow: hidden;
+    position: absolute;
+  }
+}
+
+.browse-empty {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  padding-block: var(--space-8);
+}
+
+.browse-empty p {
+  margin: 0;
+}
+
+.filter-chips {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.filter-chip {
+  background: var(--accent-soft);
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  font-size: 0.875rem;
+  gap: var(--space-1);
+  padding: 0.35rem 0.6rem 0.35rem 0.85rem;
+}
+
+.filter-chip .nav-icon {
+  height: 1rem;
+  opacity: 0.75;
+  width: 1rem;
+}
+
+.side-drawer {
+  background: var(--bg);
+  block-size: 100dvh;
+  border: 0;
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  inline-size: min(28rem, 100vw);
+  inset: 0 0 0 auto;
+  margin: 0;
+  max-block-size: none;
+  max-inline-size: none;
+  padding: 0;
+}
+
+.side-drawer::backdrop {
+  background: var(--scrim);
+}
+
+html:has(.side-drawer[open]) {
+  overflow: hidden;
+}
+
+.side-drawer-panel {
+  block-size: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-drawer-head {
+  align-items: center;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+.side-drawer-head h2 {
+  margin: 0;
+}
+
+.filter-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+  max-width: none;
+  min-block-size: 0;
+}
+
+.filter-form-fields {
+  display: grid;
+  flex: 1;
+  gap: var(--space-5);
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.filter-field {
+  border: 0;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.filter-field legend {
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.filter-pair {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: 1fr 1fr;
+}
+
+.filter-form-foot {
+  align-items: center;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+}
+
+.filter-form-foot .field-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.filter-form-foot .field-error:empty {
+  display: none;
+}
+
+.choice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.choice-chips label {
+  align-items: center;
+  background: var(--bg-control);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.875rem;
+  font-weight: 500;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+}
+
+/* The checkbox keeps its place under the chip, for the keyboard. */
+.choice-chips input {
+  appearance: none;
+  block-size: 1px;
+  border: 0;
+  inline-size: 1px;
+  margin: 0;
+  opacity: 0;
+  padding: 0;
+  position: absolute;
+}
+
+.choice-chips li {
+  position: relative;
+}
+
+.choice-chips label:has(input:checked) {
+  background: var(--button-primary);
+  border-color: var(--button-primary);
+  color: var(--accent-contrast);
+}
+
+.choice-chips label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.choice-chips img {
+  block-size: 1.375rem;
+  border-radius: var(--radius-sm);
+  inline-size: 1.375rem;
+}
+
+.filter-services {
+  max-block-size: 18rem;
+  overflow-y: auto;
+  padding: 3px;
+}

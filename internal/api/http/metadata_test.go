@@ -233,7 +233,7 @@ func TestMetadataFilteredDiscoverRejectsNonCanonicalID(t *testing.T) {
 func TestMetadataDiscoverRejectsInvalidCursor(t *testing.T) {
 	server := &Server{logger: slog.New(slog.DiscardHandler), metadataDiscovery: &metadataReaderStub{}}
 	request := requestWithAccount(
-		t, http.MethodGet, "/api/v1/metadata/discover/movies/popular?cursor=MjE", "", core.PermissionRequestsCreate,
+		t, http.MethodGet, "/api/v1/metadata/discover/movies/popular?cursor=NTAx", "", core.PermissionRequestsCreate,
 	)
 	recorder := httptest.NewRecorder()
 	server.handleMetadataMoviesPopular(recorder, request)

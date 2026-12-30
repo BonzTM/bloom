@@ -77,7 +77,7 @@ func (s *Server) handleMetadataFilteredDiscover(
 ) {
 	filter, err := metadataFilterID(r.PathValue("id"))
 	if err != nil {
-		s.writeValidation(w, r, []httputil.FieldError{{Field: "id", Code: "invalid", Message: "must be a positive TMDB identifier"}})
+		s.writeInvalidMetadataID(w, r)
 		return
 	}
 	s.discover(w, r, core.MetadataDiscover{List: list, FilterID: filter})

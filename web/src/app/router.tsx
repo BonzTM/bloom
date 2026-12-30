@@ -40,6 +40,9 @@ const LazyRequestsAdminRoute = lazy(
 );
 const LazySearchRoute = lazy(() => import("../routes/search-route.js"));
 const LazyBrowseRoute = lazy(() => import("../routes/browse-route.js"));
+const LazyBrowseTitlesRoute = lazy(
+  () => import("../routes/browse-titles-route.js"),
+);
 const LazyTitleRoute = lazy(() => import("../routes/title-route.js"));
 const LazyDownloadManagersRoute = lazy(
   () => import("../routes/download-managers-route.js"),
@@ -142,6 +145,26 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.requestsCreate]}>
             <LazyPage loading="Loading search…">
               <LazySearchRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "movies",
+        element: (
+          <RequirePermission anyOf={[permissions.requestsCreate]}>
+            <LazyPage loading="Loading titles…">
+              <LazyBrowseTitlesRoute kind="movie" />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "series",
+        element: (
+          <RequirePermission anyOf={[permissions.requestsCreate]}>
+            <LazyPage loading="Loading titles…">
+              <LazyBrowseTitlesRoute kind="series" />
             </LazyPage>
           </RequirePermission>
         ),

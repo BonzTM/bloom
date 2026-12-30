@@ -16,8 +16,22 @@ import {
   type RequestProgress,
 } from "./download-manager-schemas.js";
 import {
+  browseParams,
+  filterNameKindSchema,
+  metadataNamedSchema,
+  regionSchema,
+  watchProvidersSchema,
+  watchRegionsSchema,
+  type BrowseFilter,
+  type FilterNameKind,
+  type MetadataNamed,
+  type WatchProvidersList,
+  type WatchRegions,
+} from "./browse-schemas.js";
+import {
   createMediaRequestSchema,
   discoverCursorSchema,
+  discoverFilterIdSchema,
   discoverSourcePath,
   metadataDiscoverResponseSchema,
   metadataGenresResponseSchema,
@@ -213,6 +227,63 @@ export class RequestsApi {
     return this.#client.requestJson(
       `${METADATA_PATH}/discover/${discoverSourcePath(source)}${query}`,
       metadataDiscoverResponseSchema,
+      { signal },
+    );
+  }
+
+  // One page of movies or series narrowed by the browse page's filters.
+  browse(
+    kind: MediaKind,
+    filter: BrowseFilter,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<MetadataDiscoverResponse> {
+    const collection = kind === "movie" ? "movies" : "series";
+    return this.#client.requestJson(
+      pagedPath(
+        `${METADATA_PATH}/discover/${collection}`,
+        Object.fromEntries(browseParams(filter)),
+        cursor,
+        discoverCursorSchema,
+      ),
+      metadataDiscoverResponseSchema,
+      { signal },
+    );
+  }
+
+  watchRegions(signal: AbortSignal): Promise<WatchRegions> {
+    return this.#client.requestJson(
+      `${METADATA_PATH}/watch-regions`,
+      watchRegionsSchema,
+      { signal },
+    );
+  }
+
+  watchProviders(
+    kind: MediaKind,
+    region: string | undefined,
+    signal: AbortSignal,
+  ): Promise<WatchProvidersList> {
+    const params = new URLSearchParams({ kind: mediaKindSchema.parse(kind) });
+    if (region !== undefined) {
+      params.set("region", regionSchema.parse(region));
+    }
+    return this.#client.requestJson(
+      `${METADATA_PATH}/watch-providers?${params.toString()}`,
+      watchProvidersSchema,
+      { signal },
+    );
+  }
+
+  filterName(
+    kind: FilterNameKind,
+    id: number,
+    signal: AbortSignal,
+  ): Promise<MetadataNamed> {
+    const collection = filterNameKindSchema.parse(kind);
+    return this.#client.requestJson(
+      `${METADATA_PATH}/${collection}/${String(discoverFilterIdSchema.parse(id))}`,
+      metadataNamedSchema,
       { signal },
     );
   }
