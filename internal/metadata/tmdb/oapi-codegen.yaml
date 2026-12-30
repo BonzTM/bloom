@@ -34,3 +34,4 @@ output-options:
     - keyword-details
     - person-details
     - collection-details
+    - search-person

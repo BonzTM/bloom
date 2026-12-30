@@ -53,8 +53,6 @@ export const requestsKeys = {
     ["requests", "manager-options", accountId, managerId] as const,
   progress: (accountId: string, requestId: string) =>
     ["requests", "progress", accountId, requestId] as const,
-  search: (accountId: string, query: string, kind: MediaKind | undefined) =>
-    ["requests", "search", accountId, query, kind ?? ""] as const,
   discover: (accountId: string, source: DiscoverSource) =>
     ["requests", "discover", accountId, source] as const,
   genres: (accountId: string, kind: MediaKind) =>
@@ -338,22 +336,6 @@ export function useRequestProgress(accountId: string, requestId: string) {
     staleTime: 10_000,
     gcTime: 30_000,
     retry: false,
-    meta: { sessionScoped: true },
-  });
-}
-
-// Titles matching a query. Nothing is sent for an empty query.
-export function useSearchTitles(
-  accountId: string,
-  query: string,
-  kind: MediaKind | undefined,
-) {
-  const api = useRequestsApi();
-  return useQuery({
-    queryKey: requestsKeys.search(accountId, query, kind),
-    queryFn: ({ signal }) => api.search(query, kind, signal),
-    enabled: query !== "",
-    staleTime: 60_000,
     meta: { sessionScoped: true },
   });
 }

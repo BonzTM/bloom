@@ -328,6 +328,14 @@ type SearchMultiParams struct {
 	Page         *int32  `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// SearchPersonParams defines parameters for SearchPerson.
+type SearchPersonParams struct {
+	Query        string  `form:"query" json:"query"`
+	IncludeAdult *bool   `form:"include_adult,omitempty" json:"include_adult,omitempty"`
+	Language     *string `form:"language,omitempty" json:"language,omitempty"`
+	Page         *int32  `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // SearchTvParams defines parameters for SearchTv.
 type SearchTvParams struct {
 	Query string `form:"query" json:"query"`
@@ -562,6 +570,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /3/search/multi (the `SearchMulti` operationId).
 	SearchMulti(ctx context.Context, params *SearchMultiParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchPerson Person
+	//
+	// Search for people by their name and also known as names.
+	//
+	// Corresponds with GET /3/search/person (the `SearchPerson` operationId).
+	SearchPerson(ctx context.Context, params *SearchPersonParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SearchTv TV
 	//
@@ -861,6 +876,23 @@ func (c *Client) SearchMovie(ctx context.Context, params *SearchMovieParams, req
 // Corresponds with GET /3/search/multi (the `SearchMulti` operationId).
 func (c *Client) SearchMulti(ctx context.Context, params *SearchMultiParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSearchMultiRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchPerson Person
+//
+// Search for people by their name and also known as names.
+//
+// Corresponds with GET /3/search/person (the `SearchPerson` operationId).
+func (c *Client) SearchPerson(ctx context.Context, params *SearchPersonParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchPersonRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2751,6 +2783,92 @@ func NewSearchMultiRequest(server string, params *SearchMultiParams) (*http.Requ
 	return req, nil
 }
 
+// NewSearchPersonRequest constructs an http.Request for the SearchPerson method
+func NewSearchPersonRequest(server string, params *SearchPersonParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/search/person"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.IncludeAdult != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_adult", *params.IncludeAdult, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Page != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page", *params.Page, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewSearchTvRequest constructs an http.Request for the SearchTv method
 func NewSearchTvRequest(server string, params *SearchTvParams) (*http.Request, error) {
 	var err error
@@ -3499,6 +3617,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /3/search/multi (the `SearchMulti` operationId).
 	SearchMultiWithResponse(ctx context.Context, params *SearchMultiParams, reqEditors ...RequestEditorFn) (*SearchMultiResponse, error)
+
+	// SearchPersonWithResponse Person
+	//
+	// Search for people by their name and also known as names.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/search/person (the `SearchPerson` operationId).
+	SearchPersonWithResponse(ctx context.Context, params *SearchPersonParams, reqEditors ...RequestEditorFn) (*SearchPersonResponse, error)
 
 	// SearchTvWithResponse TV
 	//
@@ -5401,6 +5528,203 @@ func (r SearchMultiResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SearchMultiResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SearchPersonResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// Page Example: 1
+		Page    *int `json:"page,omitempty"`
+		Results *[]struct {
+			// Adult Example: false
+			Adult *bool `json:"adult,omitempty"`
+
+			// Gender Example: 2
+			Gender *int `json:"gender,omitempty"`
+
+			// Id Example: 31
+			Id       *int `json:"id,omitempty"`
+			KnownFor *[]struct {
+				// Adult Example: false
+				Adult *bool `json:"adult,omitempty"`
+
+				// BackdropPath Example: /3h1JZGDhZ8nzxdgvkxha0qBqi05.jpg
+				BackdropPath *string `json:"backdrop_path,omitempty"`
+				GenreIds     *[]int  `json:"genre_ids,omitempty"`
+
+				// Id Example: 13
+				Id *int `json:"id,omitempty"`
+
+				// MediaType Example: movie
+				MediaType *string `json:"media_type,omitempty"`
+
+				// OriginalLanguage Example: en
+				OriginalLanguage *string `json:"original_language,omitempty"`
+
+				// OriginalTitle Example: Forrest Gump
+				OriginalTitle *string `json:"original_title,omitempty"`
+
+				// Overview Example: A man with a low IQ has accomplished great things in his life and been present during significant historic events—in each case, far exceeding what anyone imagined he could do. But despite all he has achieved, his one true love eludes him.
+				Overview *string `json:"overview,omitempty"`
+
+				// Popularity Example: 67.209
+				Popularity *float32 `json:"popularity,omitempty"`
+
+				// PosterPath Example: /arw2vcBveWOVZr6pxd9XTd1TdQa.jpg
+				PosterPath *string `json:"poster_path,omitempty"`
+
+				// ReleaseDate Example: 1994-06-23
+				ReleaseDate *string `json:"release_date,omitempty"`
+
+				// Title Example: Forrest Gump
+				Title *string `json:"title,omitempty"`
+
+				// Video Example: false
+				Video *bool `json:"video,omitempty"`
+
+				// VoteAverage Example: 8.481
+				VoteAverage *float32 `json:"vote_average,omitempty"`
+
+				// VoteCount Example: 24525
+				VoteCount *int `json:"vote_count,omitempty"`
+			} `json:"known_for,omitempty"`
+
+			// KnownForDepartment Example: Acting
+			KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+			// Name Example: Tom Hanks
+			Name *string `json:"name,omitempty"`
+
+			// OriginalName Example: Tom Hanks
+			OriginalName *string `json:"original_name,omitempty"`
+
+			// Popularity Example: 84.631
+			Popularity *float32 `json:"popularity,omitempty"`
+
+			// ProfilePath Example: /xndWFsBlClOJFRdhSt4NBwiPq2o.jpg
+			ProfilePath *string `json:"profile_path,omitempty"`
+		} `json:"results,omitempty"`
+
+		// TotalPages Example: 1
+		TotalPages *int `json:"total_pages,omitempty"`
+
+		// TotalResults Example: 1
+		TotalResults *int `json:"total_results,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchPersonResponse) GetJSON200() *struct {
+	// Page Example: 1
+	Page    *int `json:"page,omitempty"`
+	Results *[]struct {
+		// Adult Example: false
+		Adult *bool `json:"adult,omitempty"`
+
+		// Gender Example: 2
+		Gender *int `json:"gender,omitempty"`
+
+		// Id Example: 31
+		Id       *int `json:"id,omitempty"`
+		KnownFor *[]struct {
+			// Adult Example: false
+			Adult *bool `json:"adult,omitempty"`
+
+			// BackdropPath Example: /3h1JZGDhZ8nzxdgvkxha0qBqi05.jpg
+			BackdropPath *string `json:"backdrop_path,omitempty"`
+			GenreIds     *[]int  `json:"genre_ids,omitempty"`
+
+			// Id Example: 13
+			Id *int `json:"id,omitempty"`
+
+			// MediaType Example: movie
+			MediaType *string `json:"media_type,omitempty"`
+
+			// OriginalLanguage Example: en
+			OriginalLanguage *string `json:"original_language,omitempty"`
+
+			// OriginalTitle Example: Forrest Gump
+			OriginalTitle *string `json:"original_title,omitempty"`
+
+			// Overview Example: A man with a low IQ has accomplished great things in his life and been present during significant historic events—in each case, far exceeding what anyone imagined he could do. But despite all he has achieved, his one true love eludes him.
+			Overview *string `json:"overview,omitempty"`
+
+			// Popularity Example: 67.209
+			Popularity *float32 `json:"popularity,omitempty"`
+
+			// PosterPath Example: /arw2vcBveWOVZr6pxd9XTd1TdQa.jpg
+			PosterPath *string `json:"poster_path,omitempty"`
+
+			// ReleaseDate Example: 1994-06-23
+			ReleaseDate *string `json:"release_date,omitempty"`
+
+			// Title Example: Forrest Gump
+			Title *string `json:"title,omitempty"`
+
+			// Video Example: false
+			Video *bool `json:"video,omitempty"`
+
+			// VoteAverage Example: 8.481
+			VoteAverage *float32 `json:"vote_average,omitempty"`
+
+			// VoteCount Example: 24525
+			VoteCount *int `json:"vote_count,omitempty"`
+		} `json:"known_for,omitempty"`
+
+		// KnownForDepartment Example: Acting
+		KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+		// Name Example: Tom Hanks
+		Name *string `json:"name,omitempty"`
+
+		// OriginalName Example: Tom Hanks
+		OriginalName *string `json:"original_name,omitempty"`
+
+		// Popularity Example: 84.631
+		Popularity *float32 `json:"popularity,omitempty"`
+
+		// ProfilePath Example: /xndWFsBlClOJFRdhSt4NBwiPq2o.jpg
+		ProfilePath *string `json:"profile_path,omitempty"`
+	} `json:"results,omitempty"`
+
+	// TotalPages Example: 1
+	TotalPages *int `json:"total_pages,omitempty"`
+
+	// TotalResults Example: 1
+	TotalResults *int `json:"total_results,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchPersonResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchPersonResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchPersonResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchPersonResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7564,6 +7888,21 @@ func (c *ClientWithResponses) SearchMultiWithResponse(ctx context.Context, param
 	return ParseSearchMultiResponse(rsp)
 }
 
+// SearchPersonWithResponse Person
+//
+// Search for people by their name and also known as names.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/search/person (the `SearchPerson` operationId).
+func (c *ClientWithResponses) SearchPersonWithResponse(ctx context.Context, params *SearchPersonParams, reqEditors ...RequestEditorFn) (*SearchPersonResponse, error) {
+	rsp, err := c.SearchPerson(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchPersonResponse(rsp)
+}
+
 // SearchTvWithResponse TV
 //
 // Search for TV shows by their original, translated and also known as names.
@@ -8675,6 +9014,110 @@ func ParseSearchMultiResponse(rsp *http.Response) (*SearchMultiResponse, error) 
 			TotalPages *int `json:"total_pages,omitempty"`
 
 			// TotalResults Example: 201
+			TotalResults *int `json:"total_results,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSearchPersonResponse parses an HTTP response from a SearchPersonWithResponse call
+func ParseSearchPersonResponse(rsp *http.Response) (*SearchPersonResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchPersonResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Page Example: 1
+			Page    *int `json:"page,omitempty"`
+			Results *[]struct {
+				// Adult Example: false
+				Adult *bool `json:"adult,omitempty"`
+
+				// Gender Example: 2
+				Gender *int `json:"gender,omitempty"`
+
+				// Id Example: 31
+				Id       *int `json:"id,omitempty"`
+				KnownFor *[]struct {
+					// Adult Example: false
+					Adult *bool `json:"adult,omitempty"`
+
+					// BackdropPath Example: /3h1JZGDhZ8nzxdgvkxha0qBqi05.jpg
+					BackdropPath *string `json:"backdrop_path,omitempty"`
+					GenreIds     *[]int  `json:"genre_ids,omitempty"`
+
+					// Id Example: 13
+					Id *int `json:"id,omitempty"`
+
+					// MediaType Example: movie
+					MediaType *string `json:"media_type,omitempty"`
+
+					// OriginalLanguage Example: en
+					OriginalLanguage *string `json:"original_language,omitempty"`
+
+					// OriginalTitle Example: Forrest Gump
+					OriginalTitle *string `json:"original_title,omitempty"`
+
+					// Overview Example: A man with a low IQ has accomplished great things in his life and been present during significant historic events—in each case, far exceeding what anyone imagined he could do. But despite all he has achieved, his one true love eludes him.
+					Overview *string `json:"overview,omitempty"`
+
+					// Popularity Example: 67.209
+					Popularity *float32 `json:"popularity,omitempty"`
+
+					// PosterPath Example: /arw2vcBveWOVZr6pxd9XTd1TdQa.jpg
+					PosterPath *string `json:"poster_path,omitempty"`
+
+					// ReleaseDate Example: 1994-06-23
+					ReleaseDate *string `json:"release_date,omitempty"`
+
+					// Title Example: Forrest Gump
+					Title *string `json:"title,omitempty"`
+
+					// Video Example: false
+					Video *bool `json:"video,omitempty"`
+
+					// VoteAverage Example: 8.481
+					VoteAverage *float32 `json:"vote_average,omitempty"`
+
+					// VoteCount Example: 24525
+					VoteCount *int `json:"vote_count,omitempty"`
+				} `json:"known_for,omitempty"`
+
+				// KnownForDepartment Example: Acting
+				KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+				// Name Example: Tom Hanks
+				Name *string `json:"name,omitempty"`
+
+				// OriginalName Example: Tom Hanks
+				OriginalName *string `json:"original_name,omitempty"`
+
+				// Popularity Example: 84.631
+				Popularity *float32 `json:"popularity,omitempty"`
+
+				// ProfilePath Example: /xndWFsBlClOJFRdhSt4NBwiPq2o.jpg
+				ProfilePath *string `json:"profile_path,omitempty"`
+			} `json:"results,omitempty"`
+
+			// TotalPages Example: 1
+			TotalPages *int `json:"total_pages,omitempty"`
+
+			// TotalResults Example: 1
 			TotalResults *int `json:"total_results,omitempty"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {

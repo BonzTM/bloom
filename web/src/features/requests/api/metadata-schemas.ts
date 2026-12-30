@@ -1,12 +1,11 @@
 import { z } from "zod/v4";
 import { mediaKindSchema, utf8Length } from "./requests-schemas.js";
 
-// Wire contract for `/api/v1/metadata/search`, `/api/v1/metadata/movies/{id}`,
+// Wire contract for `/api/v1/metadata/movies/{id}`,
 // `/api/v1/metadata/series/{id}`, and `POST /api/v1/requests`, mirroring
 // `MetadataTitle`, `MetadataSeries`, `MetadataSeason`, and
 // `CreateMediaRequest` in api/openapi.yaml.
 const MAX_QUERY_LENGTH = 200;
-const MAX_RESULTS = 100;
 const MAX_SEASONS = 100;
 const MAX_SEASON_NUMBER = 999;
 const MAX_TITLE_BYTES = 500;
@@ -264,10 +263,6 @@ export const metadataTitleDetailSchema = metadataTitleSchema.extend({
 });
 
 export type MetadataTitleDetail = z.output<typeof metadataTitleDetailSchema>;
-
-export const metadataSearchResponseSchema = z.object({
-  items: z.array(metadataTitleSchema).max(MAX_RESULTS),
-});
 
 export const metadataSeasonSchema = z.object({
   number: z.number().int().min(0).max(MAX_SEASON_NUMBER),

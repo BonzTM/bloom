@@ -118,6 +118,7 @@ const STATE_LISTS = [
   "list",
   "discover",
   "browse",
+  "search",
   "person",
   "collection",
 ] as const;

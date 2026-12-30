@@ -297,7 +297,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 
 // metadataDiscoveryPrefixes are the metadata routes the discovery reader answers.
 var metadataDiscoveryPrefixes = []string{
-	"discover/", "genres", "watch-regions", "watch-providers", "studios/", "networks/", "keywords/", "collections/", "people/",
+	"search", "discover/", "genres", "watch-regions", "watch-providers", "studios/", "networks/", "keywords/", "collections/", "people/",
 }
 
 func usesMetadataDiscovery(path string) bool {

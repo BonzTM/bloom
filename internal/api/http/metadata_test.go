@@ -25,16 +25,13 @@ type metadataManagerStub struct {
 
 type metadataReaderStub struct {
 	discoverInput   core.MetadataDiscover
+	searchInput     core.MetadataSearch
 	accountID       string
 	discoverErr     error
 	movie           core.MetadataMovieDetail
 	series          core.MetadataSeriesDetail
 	detailErr       error
 	includeSpecials bool
-}
-
-func (*metadataReaderStub) Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error) {
-	return nil, nil
 }
 
 func (s *metadataReaderStub) MovieDetail(_ context.Context, accountID, _ string) (core.MetadataMovieDetail, error) {

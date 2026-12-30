@@ -675,7 +675,9 @@ is the country used when a request names none.
 filmography: each title once with every character and job, newest first. Guest
 appearances on news and talk shows are left out, and the 200 most popular
 titles are kept. `GET /api/v1/metadata/collections/{id}` returns a movie
-collection with its films in release order.
+collection with its films in release order. `GET /api/v1/metadata/search`
+matches movies, series, and people together, or one of them with `kind`
+(`movie`, `series`, or `person`), and pages with `cursor`.
 
 The same accounts can read `GET /api/v1/library/recently-added`: the newest
 active movies and series in the synced library catalog across every media

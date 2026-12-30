@@ -128,6 +128,11 @@ contracts) gets an entry here.
   and a reached quota stops the rest. The API gains
   `GET /api/v1/metadata/collections/{id}` and an optional `collection` in a
   movie's details.
+- Search finds people as well as titles, answers as you type, goes past the
+  first page, and marks titles you requested. The top bar suggests titles and
+  people in a list the arrow keys move through. `GET /api/v1/metadata/search`
+  accepts `kind=person` and `cursor`, and its answer gains `people`,
+  `next_cursor`, and a `request_state` on every title.
 - `BLOOM_METADATA_REGION` sets the country for streaming services,
   certifications, and release dates. The default stays `US`.
 - Long title lists load the next page as their end comes near, never repeat a

@@ -39,7 +39,6 @@ import {
   discoverSourcePath,
   metadataDiscoverResponseSchema,
   metadataGenresResponseSchema,
-  metadataSearchResponseSchema,
   metadataSeriesSchema,
   metadataTitleDetailSchema,
   providerIdSchema,
@@ -47,13 +46,18 @@ import {
   titleRatingsSchema,
   type CreateMediaRequest,
   type MetadataSeries,
-  type MetadataTitle,
   type MetadataTitleDetail,
   type DiscoverSource,
   type MetadataDiscoverResponse,
   type MetadataGenre,
   type TitleRatings,
 } from "./metadata-schemas.js";
+import {
+  metadataSearchResponseSchema,
+  searchKindSchema,
+  type MetadataSearchResponse,
+  type SearchKind,
+} from "./search-schemas.js";
 import { metadataPersonSchema, type MetadataPerson } from "./person-schemas.js";
 import {
   mediaKindSchema,
@@ -199,22 +203,29 @@ export class RequestsApi {
 
   // ---- metadata (requests.create)
 
+  // One page of matches; without a kind it finds movies, series, and people.
   search(
     query: string,
-    kind: MediaKind | undefined,
+    kind: SearchKind | undefined,
+    cursor: string | undefined,
     signal: AbortSignal,
-  ): Promise<readonly MetadataTitle[]> {
-    const params = new URLSearchParams({ q: searchQuerySchema.parse(query) });
+  ): Promise<MetadataSearchResponse> {
+    const params: Record<string, string> = {
+      q: searchQuerySchema.parse(query),
+    };
     if (kind !== undefined) {
-      params.set("kind", mediaKindSchema.parse(kind));
+      params.kind = searchKindSchema.parse(kind);
     }
-    return this.#client
-      .requestJson(
-        `${METADATA_PATH}/search?${params.toString()}`,
-        metadataSearchResponseSchema,
-        { signal },
-      )
-      .then((response) => response.items);
+    return this.#client.requestJson(
+      pagedPath(
+        `${METADATA_PATH}/search`,
+        params,
+        cursor,
+        discoverCursorSchema,
+      ),
+      metadataSearchResponseSchema,
+      { signal },
+    );
   }
 
   // One page of a discover row; `cursor` is the previous page's

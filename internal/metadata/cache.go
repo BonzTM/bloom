@@ -26,6 +26,7 @@ type cacheValue struct {
 	named        core.MetadataNamed
 	person       core.MetadataPerson
 	collection   core.MetadataCollection
+	search       core.MetadataSearchPage
 }
 
 type cacheEntry struct {

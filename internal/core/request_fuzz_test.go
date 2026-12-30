@@ -10,7 +10,7 @@ func FuzzValidateMetadataSearch(f *testing.F) {
 	f.Add(" show ", "series")
 	f.Fuzz(func(t *testing.T, query, rawKind string) {
 		kind := MediaKind(rawKind)
-		err := ValidateMetadataSearch(MetadataSearch{Query: query, Kind: &kind})
+		err := ValidateMetadataSearch(MetadataSearch{Query: query, Kind: &kind, Page: 1})
 		if err != nil && !errors.Is(err, ErrInvalidArgument) {
 			t.Fatalf("unexpected validation error: %v", err)
 		}

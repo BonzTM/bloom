@@ -86,7 +86,7 @@ func (s *Server) handleMetadataFilteredDiscover(
 func (s *Server) discover(w http.ResponseWriter, r *http.Request, input core.MetadataDiscover) {
 	page, err := metadataPage(r)
 	if err != nil {
-		s.writeValidation(w, r, []httputil.FieldError{{Field: "cursor", Code: "invalid", Message: "must be a valid discovery cursor"}})
+		s.writeInvalidMetadataCursor(w, r)
 		return
 	}
 	input.Page = page
@@ -133,11 +133,7 @@ func metadataFilterID(raw string) (int, error) {
 
 func metadataDiscoverDTO(page core.MetadataDiscoverPage) metadataDiscoverResponse {
 	items := mapDTOs(page.Items, metadataDiscoverItemDTO)
-	next := ""
-	if page.Page < page.TotalPages && page.Page < core.MaxMetadataPage {
-		next = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(page.Page + 1)))
-	}
-	return metadataDiscoverResponse{Items: items, NextCursor: next}
+	return metadataDiscoverResponse{Items: items, NextCursor: nextMetadataCursor(page.Page, page.TotalPages)}
 }
 
 func (s *Server) handleMetadataGenres(w http.ResponseWriter, r *http.Request) {

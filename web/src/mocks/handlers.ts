@@ -39,9 +39,11 @@ import {
   type DownloadManager,
   type DownloadManagerOptions,
 } from "../features/requests/api/download-manager-schemas.js";
+import { searchKindSchema } from "../features/requests/api/search-schemas.js";
 import {
   createDiscoveryHandlers,
   mockCollectionRef,
+  mockSearch,
 } from "./discovery-handlers.js";
 import {
   createMediaRequestSchema,
@@ -51,7 +53,6 @@ import {
   type MetadataTitle,
 } from "../features/requests/api/metadata-schemas.js";
 import {
-  mediaKindSchema,
   metadataKeyRequestSchema,
   requestDecisionSchema,
   requestProfileInputSchema,
@@ -1602,7 +1603,7 @@ function searchTitles(url: URL) {
   ) {
     return envelope(422, "validation_failed", "invalid query");
   }
-  if (kind !== null && !mediaKindSchema.safeParse(kind).success) {
+  if (kind !== null && !searchKindSchema.safeParse(kind).success) {
     return envelope(422, "validation_failed", "invalid kind");
   }
   if (q === UNCONFIGURED_QUERY) {
@@ -1611,14 +1612,15 @@ function searchTitles(url: URL) {
   if (q === BROKEN_QUERY) {
     return envelope(502, "metadata_provider_failure", "provider failed");
   }
-  const needle = q.toLowerCase();
-  return HttpResponse.json({
-    items: mockCatalogue.filter(
-      (title) =>
-        title.title.toLowerCase().includes(needle) &&
-        (kind === null || title.kind === kind),
+  return HttpResponse.json(
+    mockSearch(
+      q.toLowerCase(),
+      kind,
+      url.searchParams.get("cursor"),
+      mockCatalogue,
+      requestStateFor,
     ),
-  });
+  );
 }
 
 // A title page's rich detail: a cast member without a photo, related titles

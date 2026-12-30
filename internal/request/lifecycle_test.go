@@ -79,8 +79,8 @@ func (*lifecycleStore) DeleteAccountRequestQuota(context.Context, string) error 
 
 type lifecycleMetadata struct{ movie core.MetadataTitle }
 
-func (*lifecycleMetadata) Search(context.Context, core.MetadataSearch) ([]core.MetadataTitle, error) {
-	return nil, nil
+func (*lifecycleMetadata) Search(context.Context, core.MetadataSearch) (core.MetadataSearchPage, error) {
+	return core.MetadataSearchPage{}, nil
 }
 
 func (m *lifecycleMetadata) Movie(context.Context, string) (core.MetadataTitle, error) {

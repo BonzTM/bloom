@@ -296,36 +296,6 @@ func sameOrigin(candidate, base *url.URL) bool {
 		strings.EqualFold(candidate.Host, base.Host)
 }
 
-// Search searches TMDB movies and series.
-func (c *Client) Search(ctx context.Context, input core.MetadataSearch) ([]core.MetadataTitle, error) {
-	if err := core.ValidateMetadataSearch(input); err != nil {
-		return nil, err
-	}
-	ctx, cancel := c.operationContext(ctx)
-	defer cancel()
-	started := c.clock.Now()
-	httpResponse, callErr := c.api.SearchMulti( //nolint:bodyclose // readProviderResponse closes every returned body.
-		ctx, &tmdbapi.SearchMultiParams{Query: input.Query},
-	)
-	response, err := readProviderResponse(httpResponse, callErr)
-	status := response.StatusCode()
-	if err != nil {
-		c.observe("search", started, status, err)
-		return nil, classifyCallError("search", err)
-	}
-	if statusErr := validateStatus("search", response.StatusCode()); statusErr != nil {
-		c.observe("search", started, status, statusErr)
-		return nil, statusErr
-	}
-	items, skipped, err := decodeSearchResults(response.GetBody(), input.Kind)
-	c.observe("search", started, status, err)
-	c.observeSkipped("search", skipped)
-	if err != nil {
-		return nil, classifyError("search", status, err)
-	}
-	return items, nil
-}
-
 // Movie returns TMDB movie details.
 func (c *Client) Movie(ctx context.Context, providerID string) (core.MetadataTitle, error) {
 	id, err := parseProviderID(providerID)

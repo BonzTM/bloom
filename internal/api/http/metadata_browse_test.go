@@ -156,3 +156,18 @@ func TestMetadataFilterChoicesRejectInvalidInput(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscoveryRoutesAreAuditedAsMetadata(t *testing.T) {
+	for _, path := range []string{
+		"search", "discover/movies", "genres", "watch-regions", "studios/{id}", "people/{id}", "collections/{id}",
+	} {
+		if !usesMetadataDiscovery("/api/v1/metadata/" + path) {
+			t.Errorf("%s is not a discovery route", path)
+		}
+	}
+	for _, path := range []string{"/api/v1/metadata/movies/{id}", "/api/v1/metadata/providers/tmdb/key", "/api/v1/requests"} {
+		if usesMetadataDiscovery(path) {
+			t.Errorf("%s is a discovery route", path)
+		}
+	}
+}

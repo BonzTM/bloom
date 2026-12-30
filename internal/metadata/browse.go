@@ -95,6 +95,7 @@ func cloneDiscoveryValues(value cacheValue) cacheValue {
 	value.regions.Items = slices.Clone(value.regions.Items)
 	value.watch.Items = slices.Clone(value.watch.Items)
 	value.person = clonePerson(value.person)
+	value.search = cloneSearchPage(value.search)
 	value.collection.Parts = slices.Clone(value.collection.Parts)
 	return value
 }

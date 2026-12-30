@@ -47,8 +47,8 @@ func TestClientSearchMovieAndSeries(t *testing.T) {
 	}))
 	defer server.Close()
 	client := newTestClient(t, server.URL)
-	results, err := client.Search(t.Context(), core.MetadataSearch{Query: "title"})
-	if err != nil || len(results) != 2 || results[0].Title != "Film" || results[1].Title != "Show" {
+	results, err := client.Search(t.Context(), core.MetadataSearch{Query: "title", Page: 1})
+	if err != nil || len(results.Titles) != 2 || results.Titles[0].Title != "Film" || results.Titles[1].Title != "Show" {
 		t.Fatalf("Search = %+v, %v", results, err)
 	}
 	movie, err := client.Movie(t.Context(), "11")
@@ -596,7 +596,7 @@ func TestClientBoundsUnreachableOperation(t *testing.T) {
 	}
 	client.operationTimeout = 50 * time.Millisecond
 	started := time.Now()
-	_, err = client.Search(t.Context(), core.MetadataSearch{Query: "title"})
+	_, err = client.Search(t.Context(), core.MetadataSearch{Query: "title", Page: 1})
 	if !errors.Is(err, core.ErrMetadataUnreachable) {
 		t.Fatalf("Search error = %v, want %v", err, core.ErrMetadataUnreachable)
 	}

@@ -1811,9 +1811,10 @@ paths:
       security: [{ sessionCookie: [] }]
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
-        - { name: kind, in: query, schema: { $ref: "#/components/schemas/MediaKind" } }
+        - { name: kind, in: query, description: "Search one kind only. Without it movies, series, and people are searched together.", schema: { type: string, enum: [movie, series, person] } }
+        - { $ref: "#/components/parameters/MetadataCursor" }
       responses:
-        "200": { description: Matching movies and series., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataSearchResponse" } } } }
+        "200": { description: "One page of matching movies, series, and people, with the caller's request state on every title.", content: { application/json: { schema: { $ref: "#/components/schemas/MetadataSearchResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
@@ -3523,13 +3524,28 @@ components:
         details: { $ref: "#/components/schemas/MetadataDetails" }
     MetadataSearchResponse:
       type: object
-      required: [items]
+      required: [items, people, next_cursor]
       additionalProperties: false
       properties:
         items:
           type: array
           maxItems: 100
-          items: { $ref: "#/components/schemas/MetadataTitle" }
+          items: { $ref: "#/components/schemas/MetadataDiscoverTitle" }
+        people:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MetadataPersonMatch" }
+        next_cursor: { type: string, maxLength: 4 }
+    MetadataPersonMatch:
+      type: object
+      required: [id, name, known_for_department, profile_path, known_for]
+      additionalProperties: false
+      properties:
+        id: { type: integer, minimum: 1, maximum: 1000000000 }
+        name: { type: string, minLength: 1, x-max-bytes: 500 }
+        known_for_department: { type: string, x-max-bytes: 100 }
+        profile_path: { type: string, x-max-bytes: 500 }
+        known_for: { type: array, maxItems: 3, items: { type: string, minLength: 1, x-max-bytes: 500 } }
     MetadataRequestState:
       type: string
       enum: [none, pending, approved, processing, available, declined, failed]

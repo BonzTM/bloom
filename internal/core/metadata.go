@@ -104,10 +104,13 @@ func (l MetadataDiscoverList) Filtered() bool {
 		l == MetadataSeriesNetwork
 }
 
-// MetadataSearch is a validated provider search request.
+// MetadataSearch is a validated provider search request. A nil Kind searches
+// movies, series, and people together; PeopleOnly excludes titles.
 type MetadataSearch struct {
-	Query string
-	Kind  *MediaKind
+	Query      string
+	Kind       *MediaKind
+	PeopleOnly bool
+	Page       int
 }
 
 // MetadataTitle is a normalized movie or series result.
@@ -208,7 +211,7 @@ type MetadataSeries struct {
 
 // MetadataProvider searches and retrieves normalized provider metadata.
 type MetadataProvider interface {
-	Search(ctx context.Context, input MetadataSearch) ([]MetadataTitle, error)
+	Search(ctx context.Context, input MetadataSearch) (MetadataSearchPage, error)
 	Movie(ctx context.Context, providerID string) (MetadataTitle, error)
 	Series(ctx context.Context, providerID string, includeSpecials bool) (MetadataSeries, error)
 }
@@ -249,8 +252,11 @@ func ValidateMetadataSearch(input MetadataSearch) error {
 	if input.Query == "" || len(input.Query) > MaxMetadataQueryBytes || !validText(input.Query) || input.Query != strings.TrimSpace(input.Query) {
 		return fmt.Errorf("metadata search query: %w", ErrInvalidArgument)
 	}
-	if input.Kind != nil && !input.Kind.Valid() {
+	if input.Kind != nil && (!input.Kind.Valid() || input.PeopleOnly) {
 		return fmt.Errorf("metadata search kind: %w", ErrInvalidArgument)
+	}
+	if input.Page < 1 || input.Page > MaxMetadataPage {
+		return fmt.Errorf("metadata search page: %w", ErrInvalidArgument)
 	}
 	return nil
 }

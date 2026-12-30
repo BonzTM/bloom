@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpResponseResolver } from "msw";
+import type { MetadataTitle } from "../features/requests/api/metadata-schemas.js";
 import {
   readBrowseFilter,
   type BrowseFilter,
@@ -184,6 +185,60 @@ function mockCollection(
       film("27205", "Inception", 2010),
       film("438631", "Dune", 2021),
     ],
+  };
+}
+
+const MOCK_PEOPLE = [
+  {
+    id: 1,
+    name: "Timothée Chalamet",
+    known_for_department: "Acting",
+    profile_path: "/chalamet.jpg",
+    known_for: ["Dune", "Wonka"],
+  },
+  {
+    id: 2,
+    name: "Unpictured Actor",
+    known_for_department: "Acting",
+    profile_path: "",
+    known_for: [],
+  },
+];
+
+// Matching titles and people. "film" finds two pages of numbered films.
+export function mockSearch(
+  needle: string,
+  kind: string | null,
+  cursor: string | null,
+  catalogue: readonly MetadataTitle[],
+  requestState: DiscoveryMockDependencies["requestState"],
+) {
+  const page = Number(cursor ?? "1");
+  if (needle === "film" && kind !== "person") {
+    const filter = readBrowseFilter("movie", new URLSearchParams());
+    return {
+      items: browseItems("movie", filter, page, requestState),
+      people: [],
+      next_cursor: page >= 2 ? "" : String(page + 1),
+    };
+  }
+  return {
+    items: catalogue
+      .filter(
+        (title) =>
+          title.title.toLowerCase().includes(needle) &&
+          (kind === null || title.kind === kind),
+      )
+      .map((title) => ({
+        ...title,
+        request_state: requestState(title.kind, title.provider_id),
+      })),
+    people: MOCK_PEOPLE.filter(
+      (person) =>
+        (kind === null || kind === "person") &&
+        person.name.toLowerCase().includes(needle),
+    ),
+    next_cursor: "",
   };
 }
 
