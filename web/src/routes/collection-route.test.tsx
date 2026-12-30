@@ -13,12 +13,12 @@ const PATH = `/collections/${String(mockCollectionRef.id)}`;
 
 async function openDrawer(user: User) {
   await user.click(
-    await screen.findByRole("button", { name: "Request 3 missing films" }),
+    await screen.findByRole("button", { name: "Request 2 missing films" }),
   );
   const drawer = within(
     await screen.findByRole("dialog", { name: "Request missing films" }),
   );
-  await drawer.findByRole("button", { name: "Request 3 films" });
+  await drawer.findByRole("button", { name: "Request 2 films" });
   return drawer;
 }
 
@@ -63,22 +63,21 @@ it("requests each missing film and reports the ones that failed", async () => {
   );
   renderApp(PATH);
   const drawer = await openDrawer(user);
-  await user.click(drawer.getByRole("button", { name: "Request 3 films" }));
+  await user.click(drawer.getByRole("button", { name: "Request 2 films" }));
 
   expect(
-    await drawer.findByText("2 of 3 requested. 1 not requested."),
+    await drawer.findByText("1 of 2 requested. 1 not requested."),
   ).toBeVisible();
   const rows = within(drawer.getByRole("list", { name: "Missing films" }));
-  const [heat, fight, dune] = rows.getAllByRole("listitem");
-  expect(heat).toHaveTextContent("Heat (1995)Already requested");
+  const [fight, dune] = rows.getAllByRole("listitem");
   expect(fight).toHaveTextContent(
     "Fight Club (1999)That title or profile no longer exists.",
   );
   expect(dune).toHaveTextContent("Dune (2021)Requested");
-  expect(bodies).toHaveLength(3);
+  expect(bodies).toHaveLength(2);
   expect(bodies).toContainEqual({
     kind: "movie",
-    provider_id: "949",
+    provider_id: "438631",
     profile_id: "9c1d2e3f-0000-4000-8000-000000000001",
     seasons: [],
   });
@@ -86,16 +85,57 @@ it("requests each missing film and reports the ones that failed", async () => {
   // Only the failed film is asked for again.
   await user.click(drawer.getByRole("button", { name: "Try 1 film again" }));
   await waitFor(() => {
-    expect(bodies).toHaveLength(4);
+    expect(bodies).toHaveLength(3);
   });
-  // The page behind already knows Dune is requested. Heat is someone else's
-  // request, which the caller's own state does not show.
+  // The page behind already knows Dune is requested.
   await user.click(
     drawer.getByRole("button", { name: "Close request missing films" }),
   );
   expect(
+    await screen.findByRole("button", { name: "Request 1 missing film" }),
+  ).toBeVisible();
+});
+
+it("leaves out films the library holds or someone asked for", async () => {
+  signInMockSession();
+  renderApp(PATH);
+  // Inception is held and Heat is another account's request.
+  expect(
     await screen.findByRole("button", { name: "Request 2 missing films" }),
   ).toBeVisible();
+  const films = within(screen.getByRole("list", { name: "Films" }));
+  expect(
+    films.getByRole("link", { name: "Inception (2010) Movie, Available" }),
+  ).toBeVisible();
+  expect(
+    films.getByRole("link", { name: "Heat (1995) Movie, Requested" }),
+  ).toBeVisible();
+});
+
+it("tells a film that arrived meanwhile from one someone asked for", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  server.use(
+    http.post(
+      "*/api/v1/requests",
+      jsonApi(async ({ request }) =>
+        (await request.clone().text()).includes('"550"')
+          ? envelope(409, "title_already_available", "held")
+          : envelope(409, "already_exists", "requested"),
+      ),
+    ),
+  );
+  renderApp(PATH);
+  const drawer = await openDrawer(user);
+  await user.click(drawer.getByRole("button", { name: "Request 2 films" }));
+  expect(
+    await drawer.findByText("1 of 2 requested. 1 already in the library."),
+  ).toBeVisible();
+  const [fight, dune] = within(
+    drawer.getByRole("list", { name: "Missing films" }),
+  ).getAllByRole("listitem");
+  expect(fight).toHaveTextContent("Fight Club (1999)In the library");
+  expect(dune).toHaveTextContent("Dune (2021)Already requested");
 });
 
 it("asks for a few films at a time and stops when the quota is met", async () => {
@@ -115,6 +155,7 @@ it("asks for a few films at a time and stops when the quota is met", async () =>
     poster_path: "",
     backdrop_path: "",
     request_state: "none",
+    availability: "none",
   }));
   server.use(
     http.get("*/api/v1/metadata/collections/:id", () =>

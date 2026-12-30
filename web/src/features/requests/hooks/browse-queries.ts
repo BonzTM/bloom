@@ -113,12 +113,16 @@ export function useCollection(accountId: string, id: number) {
   });
 }
 
-// Every list that shows the account's request state on a title.
+// Every answer that shows what became of a title or a request.
 const STATE_LISTS = [
   "list",
+  "allowance",
+  "requesters",
+  "title",
   "discover",
   "browse",
   "search",
+  "suggestions",
   "person",
   "collection",
 ] as const;

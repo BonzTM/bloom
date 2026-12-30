@@ -6,10 +6,13 @@ import {
   mediaServerIdSchema,
   mediaServersCursorSchema,
   mediaServerExclusionsSchema,
+  mediaServerSchema,
   mediaServersPageSchema,
+  publicUrlSchema,
   registeredMediaServerSchema,
   registerMediaServerRequestSchema,
   replaceExclusionsRequestSchema,
+  type MediaServer,
   type MediaServerExclusions,
   type MediaServersPage,
   type RegisteredMediaServer,
@@ -50,6 +53,15 @@ export class MediaServersApi {
 
   remove(id: string): Promise<void> {
     return this.#client.requestEmpty(serverPath(id), { method: "DELETE" });
+  }
+
+  // An empty address removes the stored one.
+  setPublicUrl(id: string, publicUrl: string): Promise<MediaServer> {
+    return this.#client.requestJson(
+      `${serverPath(id)}/public-url`,
+      mediaServerSchema,
+      { method: "PUT", body: { public_url: publicUrlSchema.parse(publicUrl) } },
+    );
   }
 
   exclusions(id: string, signal: AbortSignal): Promise<MediaServerExclusions> {

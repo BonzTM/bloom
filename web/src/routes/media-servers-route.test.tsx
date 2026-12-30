@@ -281,3 +281,30 @@ it("reports a cross-site rejection as a plain failure, not a lost right", async 
   ).not.toBeInTheDocument();
   expect(screen.getByLabelText("API key")).toHaveValue("k3y");
 });
+
+it("sets the public address people open to watch", async () => {
+  const user = userEvent.setup();
+  const { table } = await openMediaServers();
+  await user.click(
+    within(table).getByRole("button", {
+      name: "Set the public address of Cabin",
+    }),
+  );
+  const form = within(table).getByRole("form", {
+    name: "Public address of Cabin",
+  });
+  const input = within(form).getByLabelText("Public address");
+  expect(input).toHaveFocus();
+  await user.type(input, "javascript:alert(1)");
+  await user.click(within(form).getByRole("button", { name: "Save address" }));
+  expect(input).toBeInvalid();
+  await user.clear(input);
+  await user.type(input, "https://cabin.example");
+  await user.click(within(form).getByRole("button", { name: "Save address" }));
+  expect(await within(table).findByText("https://cabin.example")).toBeVisible();
+  expect(
+    within(table).getByRole("button", {
+      name: "Change the public address of Cabin",
+    }),
+  ).toHaveFocus();
+});

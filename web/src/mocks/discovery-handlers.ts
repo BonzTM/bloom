@@ -1,5 +1,8 @@
 import { http, HttpResponse, type HttpResponseResolver } from "msw";
-import type { MetadataTitle } from "../features/requests/api/metadata-schemas.js";
+import type {
+  MetadataDiscoverTitle,
+  MetadataTitle,
+} from "../features/requests/api/metadata-schemas.js";
 import {
   readBrowseFilter,
   type BrowseFilter,
@@ -14,7 +17,10 @@ export type DiscoveryMockDependencies = Readonly<{
     message: string,
   ) => Response;
   denial: () => Response | undefined;
-  requestState: (kind: "movie" | "series", providerId: string) => string;
+  titleStates: (
+    kind: "movie" | "series",
+    providerId: string,
+  ) => Pick<MetadataDiscoverTitle, "request_state" | "availability">;
 }>;
 
 // A keyword no title carries, for the empty state.
@@ -49,7 +55,7 @@ function browseItems(
   kind: "movie" | "series",
   filter: BrowseFilter,
   page: number,
-  requestState: DiscoveryMockDependencies["requestState"],
+  titleStates: DiscoveryMockDependencies["titleStates"],
 ) {
   if (filter.keyword === EMPTY_KEYWORD_ID) {
     return [];
@@ -67,7 +73,7 @@ function browseItems(
       overview: "",
       poster_path: ordinal % 5 === 0 ? "" : `/browse-${String(ordinal)}.jpg`,
       backdrop_path: "",
-      request_state: requestState(kind, providerId),
+      ...titleStates(kind, providerId),
     };
   });
 }
@@ -90,7 +96,7 @@ function plainTitle(credit: object): object {
 // both roles; the others have neither photo, facts, nor titles.
 function mockPerson(
   id: number,
-  requestState: DiscoveryMockDependencies["requestState"],
+  titleStates: DiscoveryMockDependencies["titleStates"],
 ) {
   if (id !== 1) {
     return {
@@ -122,7 +128,7 @@ function mockPerson(
     overview: "",
     poster_path: `/person-${providerId}.jpg`,
     backdrop_path: "",
-    request_state: requestState(kind, providerId),
+    ...titleStates(kind, providerId),
     characters,
     jobs,
     ...(year === 0 ? {} : { release_date: `${String(year)}-06-01T00:00:00Z` }),
@@ -165,9 +171,7 @@ export const mockCollectionRef = {
 
 // Three films the mock catalogue can request, one of which always meets the
 // quota, and one already in the library.
-function mockCollection(
-  requestState: DiscoveryMockDependencies["requestState"],
-) {
+function mockCollection(titleStates: DiscoveryMockDependencies["titleStates"]) {
   const film = (providerId: string, title: string, year: number) => ({
     kind: "movie",
     provider: "tmdb",
@@ -177,7 +181,7 @@ function mockCollection(
     overview: "",
     poster_path: `/collection-${providerId}.jpg`,
     backdrop_path: "",
-    request_state: requestState("movie", providerId),
+    ...titleStates("movie", providerId),
     release_date: `${String(year)}-01-01T00:00:00Z`,
   });
   return {
@@ -215,13 +219,13 @@ export function mockSearch(
   kind: string | null,
   cursor: string | null,
   catalogue: readonly MetadataTitle[],
-  requestState: DiscoveryMockDependencies["requestState"],
+  titleStates: DiscoveryMockDependencies["titleStates"],
 ) {
   const page = Number(cursor ?? "1");
   if (needle === "film" && kind !== "person") {
     const filter = readBrowseFilter("movie", new URLSearchParams());
     return {
-      items: browseItems("movie", filter, page, requestState),
+      items: browseItems("movie", filter, page, titleStates),
       people: [],
       next_cursor: page >= 2 ? "" : String(page + 1),
     };
@@ -235,7 +239,7 @@ export function mockSearch(
       )
       .map((title) => ({
         ...title,
-        request_state: requestState(title.kind, title.provider_id),
+        ...titleStates(title.kind, title.provider_id),
       })),
     people: MOCK_PEOPLE.filter(
       (person) =>
@@ -250,7 +254,7 @@ export function createDiscoveryHandlers({
   jsonApi,
   envelope,
   denial,
-  requestState,
+  titleStates,
 }: DiscoveryMockDependencies) {
   const browse = (kind: "movie" | "series") =>
     jsonApi(({ request }) => {
@@ -261,7 +265,7 @@ export function createDiscoveryHandlers({
       }
       const page = Number(cursor);
       const filter = readBrowseFilter(kind, params);
-      const items = browseItems(kind, filter, page, requestState);
+      const items = browseItems(kind, filter, page, titleStates);
       return (
         denial() ??
         HttpResponse.json({
@@ -311,7 +315,7 @@ export function createDiscoveryHandlers({
           denial() ??
           (id === MISSING_PERSON_ID
             ? envelope(404, "not_found", "unknown person")
-            : HttpResponse.json(mockPerson(id, requestState)))
+            : HttpResponse.json(mockPerson(id, titleStates)))
         );
       }),
     ),
@@ -321,7 +325,7 @@ export function createDiscoveryHandlers({
         ({ params }) =>
           denial() ??
           (Number(params.id) === mockCollectionRef.id
-            ? HttpResponse.json(mockCollection(requestState))
+            ? HttpResponse.json(mockCollection(titleStates))
             : envelope(404, "not_found", "unknown collection")),
       ),
     ),

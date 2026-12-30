@@ -95,6 +95,27 @@ export function useRegisterMediaServer(accountId: string) {
   };
 }
 
+// The public address changes where "Watch on" leads, so titles and items are
+// read again too.
+export function useSetPublicUrl(accountId: string) {
+  const api = useMediaServersApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      publicUrl,
+    }: Readonly<{ id: string; publicUrl: string }>) =>
+      api.setPublicUrl(id, publicUrl),
+    onSuccess: async () => {
+      await Promise.all([
+        invalidateList(queryClient, accountId),
+        queryClient.invalidateQueries({ queryKey: ["requests", "title"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog"] }),
+      ]);
+    },
+  });
+}
+
 // Remove a server by id; ids are public, so they may be mutation variables.
 export function useRemoveMediaServer(accountId: string) {
   const api = useMediaServersApi();

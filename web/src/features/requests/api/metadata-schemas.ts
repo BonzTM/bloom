@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { watchLinksSchema } from "../../media-servers/api/watch-links.js";
 import { mediaKindSchema, utf8Length } from "./requests-schemas.js";
 
 // Wire contract for `/api/v1/metadata/movies/{id}`,
@@ -51,8 +52,21 @@ export const metadataRequestStateSchema = z.enum([
 
 export type MetadataRequestState = z.output<typeof metadataRequestStateSchema>;
 
+// What anyone can expect of a title, whoever asked for it: held whole, held
+// in part, on its way, waiting for a decision, or none of these.
+export const titleAvailabilitySchema = z.enum([
+  "none",
+  "requested",
+  "processing",
+  "partial",
+  "available",
+]);
+
+export type TitleAvailability = z.output<typeof titleAvailabilitySchema>;
+
 export const metadataDiscoverTitleSchema = metadataTitleSchema.extend({
   request_state: metadataRequestStateSchema,
+  availability: titleAvailabilitySchema,
 });
 
 export type MetadataDiscoverTitle = z.output<
@@ -269,8 +283,9 @@ export type TitleRating = NonNullable<TitleRatings["imdb"]>;
 
 // A title page's answer always says whether the caller follows the title,
 // and carries the rich detail the page shows.
-export const metadataTitleDetailSchema = metadataTitleSchema.extend({
+export const metadataTitleDetailSchema = metadataDiscoverTitleSchema.extend({
   subscribed: z.boolean(),
+  watch_links: watchLinksSchema,
   details: metadataDetailsSchema,
 });
 
@@ -281,6 +296,12 @@ export const metadataSeasonSchema = z.object({
   name: z.string().min(1).pipe(boundedBytes(MAX_TITLE_BYTES)),
   episode_count: z.number().int().min(0).max(9999),
   air_date: z.iso.datetime({ offset: true }).optional(),
+  // What the library holds of the season, and the furthest open request for
+  // it by anyone.
+  availability: z.enum(["missing", "partial", "available"]),
+  requested: z.enum(["none", "requested", "processing"]),
+  episodes_available: z.number().int().min(0),
+  episodes_aired: z.number().int().min(0).max(9999),
 });
 
 export type MetadataSeason = z.output<typeof metadataSeasonSchema>;

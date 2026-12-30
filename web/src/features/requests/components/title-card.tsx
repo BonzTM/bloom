@@ -2,41 +2,34 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { NavIcon, type IconName } from "../../../app/nav-icons.js";
 import type {
-  MetadataRequestState,
   MetadataTitle,
+  TitleAvailability,
 } from "../api/metadata-schemas.js";
 import type { MediaKind } from "../api/requests-schemas.js";
 import { Poster } from "./poster.js";
 import { kindLabel, titleWithYear } from "./request-format.js";
 import { titlePath } from "./title-grid.js";
 
-// What Bloom knows about a title in the library or the requests: available,
-// requested and waiting, or on its way. A declined or failed request, or
-// none, shows no mark.
-export type TitleMark = "available" | "requested" | "processing";
+// What Bloom knows about a title in the library or the requests: held whole
+// or in part, requested and waiting, or on its way. It is the same for every
+// person and never says who asked.
+export type TitleMark = Exclude<TitleAvailability, "none">;
 
 const MARKS: Readonly<
   Record<TitleMark, Readonly<{ label: string; icon: IconName }>>
 > = {
   available: { label: "Available", icon: "check" },
+  partial: { label: "Partly available", icon: "minus" },
   requested: { label: "Requested", icon: "clock" },
   processing: { label: "Processing", icon: "download" },
 };
 
-export function titleMark(state: MetadataRequestState): TitleMark | undefined {
-  switch (state) {
-    case "available":
-      return "available";
-    case "pending":
-      return "requested";
-    case "approved":
-    case "processing":
-      return "processing";
-    case "none":
-    case "declined":
-    case "failed":
-      return undefined;
-  }
+export function markLabel(mark: TitleMark): string {
+  return MARKS[mark].label;
+}
+
+export function titleMark(state: TitleAvailability): TitleMark | undefined {
+  return state === "none" ? undefined : state;
 }
 
 // The art of a card: the image, the MOVIE or SERIES badge, and the status
@@ -102,7 +95,7 @@ export function TitleCard({
   state = "none",
 }: Readonly<{
   title: MetadataTitle;
-  state?: MetadataRequestState | undefined;
+  state?: TitleAvailability | undefined;
 }>): ReactNode {
   const mark = titleMark(state);
   return (

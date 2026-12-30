@@ -58,7 +58,7 @@ it("shows the dashboard to a signed-in administrator", async () => {
   expect(await screen.findByRole("heading", { name: "alice" })).toBeVisible();
   // The mock trending row lists Heat more than once.
   const trending = await screen.findAllByRole("link", {
-    name: "Heat (1995) Movie",
+    name: "Heat (1995) Movie, Requested",
   });
   expect(trending[0]).toHaveAttribute("href", "/requests/movies/949");
   expect(

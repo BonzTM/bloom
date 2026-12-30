@@ -26,6 +26,7 @@ export const requestStatusSchema = z.enum([
   "processing",
   "available",
   "failed",
+  "cancelled",
 ]);
 
 export type RequestStatus = z.output<typeof requestStatusSchema>;
@@ -48,6 +49,9 @@ export const requestProfileSchema = z.object({
   quality_profile: boundedString(MAX_FIELD_BYTES),
   root_folder: boundedString(MAX_FIELD_BYTES),
   tags: z.array(boundedString(MAX_TAG_BYTES)),
+  // The profile fills its own copy, so a copy in the library does not
+  // satisfy it.
+  separate_copy: z.boolean(),
   created_at: z.iso.datetime({ offset: true }),
   updated_at: z.iso.datetime({ offset: true }),
 });
@@ -78,6 +82,7 @@ export const requestProfileInputSchema = z.strictObject({
   tags: z
     .array(trimmedBoundedString(MAX_TAG_BYTES))
     .refine((tags) => new Set(tags).size === tags.length),
+  separate_copy: z.boolean(),
 });
 
 export type RequestProfileInput = z.output<typeof requestProfileInputSchema>;
@@ -136,6 +141,41 @@ export const mediaRequestsPageSchema = z.object({
 export type MediaRequestsPage = z.output<typeof mediaRequestsPageSchema>;
 
 export const requestsCursorSchema = z.string().min(1).max(MAX_REQUEST_CURSOR);
+
+export const requestSortSchema = z.enum(["newest", "oldest"]);
+
+export type RequestSort = z.output<typeof requestSortSchema>;
+
+// `/api/v1/requests/requesters`: accounts with at least one request.
+const MAX_REQUESTERS = 500;
+
+export const requestersResponseSchema = z.object({
+  items: z
+    .array(z.object({ account_id: z.uuid(), username: z.string() }))
+    .max(MAX_REQUESTERS),
+});
+
+export type Requester = z.output<
+  typeof requestersResponseSchema
+>["items"][number];
+
+// `/api/v1/requests/quota`: what the account may still request. A null side
+// has no limit.
+export const quotaAllowanceSchema = z.object({
+  limit: z.number().int().min(1),
+  used: z.number().int().min(0),
+  remaining: z.number().int().min(0),
+  period_days: z.number().int().min(0),
+});
+
+export type QuotaAllowance = z.output<typeof quotaAllowanceSchema>;
+
+export const requestAllowanceSchema = z.object({
+  movies: quotaAllowanceSchema.nullable(),
+  seasons: quotaAllowanceSchema.nullable(),
+});
+
+export type RequestAllowance = z.output<typeof requestAllowanceSchema>;
 
 // An approval or decline may carry a reason the requester will see.
 export const requestDecisionSchema = z.strictObject({

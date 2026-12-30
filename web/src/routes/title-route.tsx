@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AsyncStatus } from "../components/async-status.js";
 import {
@@ -11,14 +11,15 @@ import {
   type MetadataSeason,
   type MetadataTitle,
 } from "../features/requests/api/metadata-schemas.js";
-import type {
-  MediaKind,
-  MediaRequest,
-} from "../features/requests/api/requests-schemas.js";
+import type { MediaKind } from "../features/requests/api/requests-schemas.js";
+import { WatchLinks } from "../features/media-servers/components/watch-links.js";
 import { CollectionLink } from "../features/requests/components/collection-link.js";
 import { RelatedRow } from "../features/requests/components/related-row.js";
 import { describeSearchError } from "../features/requests/components/request-errors.js";
-import { RequestForm } from "../features/requests/components/request-form.js";
+import {
+  needsRequest,
+  RequestPanel,
+} from "../features/requests/components/request-panel.js";
 import {
   CastRow,
   CrewGrid,
@@ -31,7 +32,6 @@ import {
 } from "../features/requests/components/title-hero.js";
 import {
   kindLabel,
-  statusLabel,
   titleWithYear,
 } from "../features/requests/components/request-format.js";
 import {
@@ -125,8 +125,23 @@ function TitlePage({
     return <TitleFailed error={title.error} onRetry={title.refetch} />;
   }
   const seasons: readonly MetadataSeason[] | undefined =
-    kind === "series" ? series.data?.seasons : undefined;
+    kind === "series"
+      ? series.data?.seasons.filter((season) => season.number >= 1)
+      : undefined;
   const detail = title.data;
+  const needed = needsRequest(detail, seasons);
+  const held = detail.availability === "available";
+  // Following a held title only makes sense to stop. A title someone already
+  // asked for offers it in the request panel, where the form would be.
+  const follow =
+    canFollow && (!held || detail.subscribed) ? (
+      <NotifyMe
+        accountId={accountId}
+        providerId={providerId}
+        title={titleWithYear(detail)}
+        subscribed={detail.subscribed}
+      />
+    ) : null;
   return (
     <article className="title-page">
       <TitleHero
@@ -134,25 +149,21 @@ function TitlePage({
         details={detail.details}
         actions={
           <>
-            {canFollow ? (
-              <NotifyMe
-                accountId={accountId}
-                providerId={providerId}
-                title={titleWithYear(detail)}
-                subscribed={detail.subscribed}
-              />
-            ) : null}
+            <WatchLinks links={detail.watch_links} />
+            {needed || held ? follow : null}
             <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                // Focusing the request panel also scrolls it into view.
-                requestRef.current?.focus();
-              }}
-            >
-              Request<span className="visually-hidden"> {detail.title}</span>
-            </button>
+            {needed ? (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  // Focusing the request panel also scrolls it into view.
+                  requestRef.current?.focus();
+                }}
+              >
+                Request<span className="visually-hidden"> {detail.title}</span>
+              </button>
+            ) : null}
           </>
         }
       />
@@ -165,11 +176,13 @@ function TitlePage({
         />
       </div>
       <div className="title-body" ref={requestRef} tabIndex={-1}>
-        <RequestSection
+        <RequestPanel
           title={detail}
           seasons={seasons}
+          accountId={accountId}
           profiles={profiles}
           create={create}
+          follow={follow}
         />
       </div>
       <CastRow cast={detail.details.cast} />
@@ -214,83 +227,6 @@ function Overview({ title }: Readonly<{ title: MetadataTitle }>): ReactNode {
   return <p className="title-overview">{title.overview}</p>;
 }
 
-type RequestSectionProps = Readonly<{
-  title: MetadataTitle;
-  seasons: readonly MetadataSeason[] | undefined;
-  profiles: ReturnType<typeof useRequestProfiles>;
-  create: ReturnType<typeof useCreateRequest>;
-}>;
-
-function RequestSection({
-  title,
-  seasons,
-  profiles,
-  create,
-}: RequestSectionProps): ReactNode {
-  const [created, setCreated] = useState<MediaRequest | null>(null);
-  const doneRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (created !== null) {
-      doneRef.current?.focus();
-    }
-  }, [created]);
-  if (created !== null) {
-    return (
-      <section aria-labelledby="requested-heading" className="card">
-        <h2 id="requested-heading" ref={doneRef} tabIndex={-1}>
-          Requested {titleWithYear(created)}
-        </h2>
-        <p>
-          Status: {statusLabel(created.status)}.{" "}
-          <Link to="/requests">See your requests.</Link>
-        </p>
-      </section>
-    );
-  }
-  if (profiles.status === "pending") {
-    return <AsyncStatus>Loading request profiles…</AsyncStatus>;
-  }
-  if (profiles.status === "error" && profiles.data === undefined) {
-    return (
-      <>
-        <AsyncStatus kind="alert">
-          The request profiles could not be loaded, so nothing can be requested
-          yet.
-        </AsyncStatus>
-        <button
-          type="button"
-          onClick={() => {
-            void profiles.refetch();
-          }}
-        >
-          Retry
-        </button>
-      </>
-    );
-  }
-  return (
-    <section aria-labelledby="request-heading" className="card panel">
-      <h2 id="request-heading">
-        Request this {kindLabel(title.kind).toLowerCase()}
-      </h2>
-      <RequestForm
-        title={title}
-        seasons={seasons}
-        profiles={profiles.data.pages.flatMap((page) => page.items)}
-        pending={create.isPending}
-        serverError={create.error}
-        onSubmit={(input) => {
-          create.mutate(input, {
-            onSuccess: (request) => {
-              setCreated(request);
-            },
-          });
-        }}
-      />
-    </section>
-  );
-}
-
 function TitleFailed({
   error,
   onRetry,
@@ -308,7 +244,7 @@ function TitleFailed({
         >
           Retry
         </button>{" "}
-        <Link to="/requests">Back to requests</Link>
+        <Link to="/">Back to discover</Link>
       </p>
     </>
   );

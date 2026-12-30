@@ -66,6 +66,7 @@ function MediaServersPage({
         ) : (
           <MediaServersTable
             query={servers}
+            accountId={accountId}
             removing={remove.isPending ? remove.variables : undefined}
             removeError={remove.error}
             onRemove={(id) => {

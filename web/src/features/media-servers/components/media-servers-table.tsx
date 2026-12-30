@@ -8,11 +8,13 @@ import type {
 } from "../api/media-servers-schemas.js";
 import type { useMediaServers } from "../hooks/media-servers-queries.js";
 import { describeRemoveError } from "./media-server-errors.js";
+import { PublicAddress } from "./public-address.js";
 
 type MediaServersQuery = ReturnType<typeof useMediaServers>;
 
 type MediaServersTableProps = Readonly<{
   query: MediaServersQuery;
+  accountId: string;
   // The id of the server whose removal is in flight, if any.
   removing: string | undefined;
   removeError: unknown;
@@ -24,6 +26,7 @@ type MediaServersTableProps = Readonly<{
 // rows, a failed later page that keeps the rows, and a failed first load.
 export function MediaServersTable({
   query,
+  accountId,
   removing,
   removeError,
   onRemove,
@@ -48,7 +51,12 @@ export function MediaServersTable({
       {items.length === 0 ? (
         <p>No media servers are registered yet.</p>
       ) : (
-        <Table servers={items} removing={removing} onRemove={onRemove} />
+        <Table
+          servers={items}
+          accountId={accountId}
+          removing={removing}
+          onRemove={onRemove}
+        />
       )}
       <Pager
         hasMore={query.hasNextPage}
@@ -62,11 +70,17 @@ export function MediaServersTable({
 
 type TableProps = Readonly<{
   servers: readonly MediaServer[];
+  accountId: string;
   removing: string | undefined;
   onRemove: (id: string) => void;
 }>;
 
-function Table({ servers, removing, onRemove }: TableProps): ReactNode {
+function Table({
+  servers,
+  accountId,
+  removing,
+  onRemove,
+}: TableProps): ReactNode {
   return (
     <div
       className="table-scroll"
@@ -91,6 +105,7 @@ function Table({ servers, removing, onRemove }: TableProps): ReactNode {
             <ServerRow
               key={server.id}
               server={server}
+              accountId={accountId}
               removing={removing === server.id}
               onRemove={onRemove}
             />
@@ -103,11 +118,17 @@ function Table({ servers, removing, onRemove }: TableProps): ReactNode {
 
 type ServerRowProps = Readonly<{
   server: MediaServer;
+  accountId: string;
   removing: boolean;
   onRemove: (id: string) => void;
 }>;
 
-function ServerRow({ server, removing, onRemove }: ServerRowProps): ReactNode {
+function ServerRow({
+  server,
+  accountId,
+  removing,
+  onRemove,
+}: ServerRowProps): ReactNode {
   return (
     <tr>
       <th scope="row">{server.name}</th>
@@ -119,6 +140,7 @@ function ServerRow({ server, removing, onRemove }: ServerRowProps): ReactNode {
             <span className="badge badge-warning">Plaintext HTTP allowed</span>
           </p>
         ) : null}
+        <PublicAddress server={server} accountId={accountId} />
       </td>
       <td>
         <CapabilityList

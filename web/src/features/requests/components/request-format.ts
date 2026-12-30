@@ -11,6 +11,7 @@ const STATUS_LABELS: Readonly<Record<RequestStatus, string>> = {
   processing: "Processing",
   available: "Available",
   failed: "Failed",
+  cancelled: "Cancelled",
 };
 
 const STATUS_BADGES: Readonly<Record<RequestStatus, string>> = {
@@ -20,6 +21,7 @@ const STATUS_BADGES: Readonly<Record<RequestStatus, string>> = {
   processing: "badge-info",
   available: "badge-success",
   failed: "badge-danger",
+  cancelled: "badge-neutral",
 };
 
 const KIND_LABELS: Readonly<Record<MediaKind, string>> = {

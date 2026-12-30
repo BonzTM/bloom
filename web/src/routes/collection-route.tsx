@@ -11,7 +11,6 @@ import { backdropUrl, Poster } from "../features/requests/components/poster.js";
 import { describeSearchError } from "../features/requests/components/request-errors.js";
 import { RequestMissing } from "../features/requests/components/request-missing.js";
 import { SideDrawer } from "../features/requests/components/side-drawer.js";
-import { titleMark } from "../features/requests/components/title-card.js";
 import { TitleGrid } from "../features/requests/components/title-grid.js";
 import { useCollection } from "../features/requests/hooks/browse-queries.js";
 import { useRequestMany } from "../features/requests/hooks/request-many.js";
@@ -22,7 +21,7 @@ import { NotFoundRoute } from "./not-found-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
 // Every film of a collection in release order, and one action to request
-// the ones nobody has asked for yet.
+// the ones the library lacks and nobody has asked for yet.
 export default function CollectionRoute(): ReactNode {
   const id = readEntityId(useParams().id ?? "");
   const accountId = useSession().data?.account.id;
@@ -149,7 +148,7 @@ function MissingFilms({
   collection: MetadataCollection;
 }>): ReactNode {
   const missing = collection.parts.filter(
-    (film) => titleMark(film.request_state) === undefined,
+    (film) => film.availability === "none",
   );
   const profiles = useRequestProfiles(accountId);
   const { outcomes, running, start } = useRequestMany(accountId);

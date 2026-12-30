@@ -18,6 +18,7 @@ import {
   registerMediaServerRequestSchema,
   type MediaServer,
   type RegisterMediaServerRequest,
+  publicUrlSchema,
   replaceExclusionsRequestSchema,
 } from "../features/media-servers/api/media-servers-schemas.js";
 import {
@@ -50,9 +51,12 @@ import {
   type MetadataSeries,
   type MetadataDetails,
   type MetadataRequestState,
+  type MetadataDiscoverTitle,
   type MetadataTitle,
+  type TitleAvailability,
 } from "../features/requests/api/metadata-schemas.js";
 import {
+  mediaKindSchema,
   metadataKeyRequestSchema,
   requestDecisionSchema,
   requestProfileInputSchema,
@@ -211,6 +215,7 @@ export function signInMockSession(): void {
 export const errorCodeSchema = z.enum([
   "not_found",
   "already_exists",
+  "title_already_available",
   "invalid_argument",
   "unavailable",
   "internal",
@@ -451,6 +456,7 @@ export const mockMediaServers: readonly MediaServer[] = [
     name: "Cabin",
     base_url: "http://10.0.0.5:8096",
     allow_insecure: true,
+    public_url: "",
     created_at: "2026-09-12T10:00:00Z",
     updated_at: "2026-09-12T10:00:00Z",
     capabilities: {
@@ -466,6 +472,7 @@ export const mockMediaServers: readonly MediaServer[] = [
     name: "Living room",
     base_url: "https://jellyfin.example",
     allow_insecure: false,
+    public_url: "https://watch.example",
     created_at: "2026-09-01T08:00:00Z",
     updated_at: "2026-09-01T08:00:00Z",
     capabilities: {
@@ -500,6 +507,7 @@ function registerMockMediaServer(
     name: input.name,
     base_url: input.base_url.replace(/\/+$/u, ""),
     allow_insecure: input.allow_insecure,
+    public_url: "",
     created_at: "2026-09-23T12:00:00Z",
     updated_at: "2026-09-23T12:00:00Z",
     capabilities: {
@@ -558,6 +566,27 @@ async function registerMediaServer(request: Request) {
   }
   const server = registerMockMediaServer(input.data);
   return HttpResponse.json({ server, info: mockServerInfo }, { status: 201 });
+}
+
+async function setPublicUrl(id: unknown, request: Request) {
+  if (!sendsJson(request)) {
+    return envelope(415, "unsupported_media_type", "expected JSON");
+  }
+  const input = z
+    .strictObject({ public_url: publicUrlSchema })
+    .safeParse(await request.json());
+  if (!input.success) {
+    return envelope(422, "validation_failed", "invalid public_url");
+  }
+  const existing = mediaServers.find((server) => server.id === id);
+  if (existing === undefined) {
+    return envelope(404, "not_found", "media server not found");
+  }
+  const updated = { ...existing, public_url: input.data.public_url };
+  mediaServers = mediaServers.map((server) =>
+    server.id === id ? updated : server,
+  );
+  return HttpResponse.json(updated);
 }
 
 function removeMediaServer(id: string | readonly string[] | undefined) {
@@ -1142,6 +1171,7 @@ export const mockRequestProfiles: readonly RequestProfile[] = [
     quality_profile: "HD-1080p",
     root_folder: "/data/movies",
     tags: ["bloom"],
+    separate_copy: false,
     created_at: "2026-09-15T10:00:00Z",
     updated_at: "2026-09-15T10:00:00Z",
   },
@@ -1154,6 +1184,7 @@ export const mockRequestProfiles: readonly RequestProfile[] = [
     quality_profile: "Any",
     root_folder: "/data/tv",
     tags: [],
+    separate_copy: false,
     created_at: "2026-09-16T10:00:00Z",
     updated_at: "2026-09-16T10:00:00Z",
   },
@@ -1400,14 +1431,188 @@ function listRequests(url: URL) {
   ) {
     return envelope(422, "validation_failed", "invalid requester_id");
   }
+  const kind = mediaKindSchema.safeParse(url.searchParams.get("kind"));
+  if (url.searchParams.has("kind") && !kind.success) {
+    return envelope(422, "validation_failed", "invalid kind");
+  }
+  const sort = url.searchParams.get("sort") ?? "newest";
+  if (sort !== "newest" && sort !== "oldest") {
+    return envelope(422, "validation_failed", "invalid sort");
+  }
   const items = requests.filter(
     (request) =>
+      (!kind.success || request.kind === kind.data) &&
       (statuses[0] === undefined || request.status === statuses[0]) &&
       (requesters[0] === undefined ||
         request.requester_account_id === requesters[0]),
   );
+  if (sort === "oldest") {
+    items.reverse();
+  }
   return pagedItems(url, requestsQuerySchema, items);
 }
+
+// What the mock library holds. Every other title is absent.
+export const HELD_MOVIE_ID = "27205";
+const MOCK_PUBLIC_LINK = {
+  server_name: "Living room",
+  url: "https://watch.example/web/#/details?id=11111111111141118111111111111111",
+};
+const mockHeldMovie: MetadataTitle = {
+  kind: "movie",
+  provider: "tmdb",
+  provider_id: HELD_MOVIE_ID,
+  title: "Inception",
+  year: 2010,
+  overview: "A thief who steals secrets through dreams is offered a way home.",
+  poster_path: "/inception.jpg",
+  backdrop_path: "/backdrop.jpg",
+};
+
+function openRequestState(
+  kind: string,
+  providerId: string,
+  season?: number,
+): "none" | "requested" | "processing" {
+  const open = requests.filter(
+    (request) =>
+      request.kind === kind &&
+      request.provider_id === providerId &&
+      ["pending", "approved", "processing"].includes(request.status) &&
+      (season === undefined ||
+        request.seasons.some((entry) => entry.number === season)),
+  );
+  if (open.length === 0) {
+    return "none";
+  }
+  return open.every((request) => request.status === "pending")
+    ? "requested"
+    : "processing";
+}
+
+function availabilityFor(kind: string, providerId: string): TitleAvailability {
+  if (kind === "movie" && providerId === HELD_MOVIE_ID) {
+    return "available";
+  }
+  if (kind === "series" && providerId === "1396") {
+    return "partial";
+  }
+  return openRequestState(kind, providerId);
+}
+
+function withStates(title: MetadataTitle): MetadataDiscoverTitle {
+  return {
+    ...title,
+    ...mockTitleStates(title.kind, title.provider_id),
+  };
+}
+
+// What every title answer adds: the account's own request and the library's.
+function mockTitleStates(
+  kind: string,
+  providerId: string,
+): Pick<MetadataDiscoverTitle, "request_state" | "availability"> {
+  return {
+    request_state: requestStateFor(kind, providerId),
+    availability: availabilityFor(kind, providerId),
+  };
+}
+
+// Takes back a pending request: the account's own, or any for an approver.
+function cancelRequest(id: unknown) {
+  const existing = requests.find((candidate) => candidate.id === id);
+  if (
+    existing === undefined ||
+    (existing.requester_account_id !== mockAccount.id &&
+      !granted.includes("requests.approve"))
+  ) {
+    return envelope(404, "not_found", "request not found");
+  }
+  if (existing.status !== "pending") {
+    return envelope(409, "invalid_request_transition", "already decided");
+  }
+  const cancelled: MediaRequest = {
+    ...existing,
+    status: "cancelled",
+    seasons: existing.seasons.map((season) => ({
+      ...season,
+      status: "cancelled",
+    })),
+  };
+  requests = requests.map((candidate) =>
+    candidate.id === id ? cancelled : candidate,
+  );
+  return HttpResponse.json(cancelled);
+}
+
+function deleteRequest(id: unknown) {
+  const existing = requests.find((candidate) => candidate.id === id);
+  if (existing === undefined) {
+    return envelope(404, "not_found", "request not found");
+  }
+  if (["pending", "approved", "processing"].includes(existing.status)) {
+    return envelope(409, "invalid_request_transition", "not finished");
+  }
+  requests = requests.filter((candidate) => candidate.id !== id);
+  return new HttpResponse(null, { status: 204 });
+}
+
+function listRequesters() {
+  const people = new Map(
+    requests.map((request) => [
+      request.requester_account_id,
+      request.requester_username,
+    ]),
+  );
+  return HttpResponse.json({
+    items: [...people]
+      .map(([account_id, username]) => ({ account_id, username }))
+      .sort((a, b) => a.username.localeCompare(b.username, "en")),
+  });
+}
+
+// An approver has no limit; anyone else has five movies a week and no limit
+// on seasons.
+function requestAllowance() {
+  const used = requests.filter(
+    (request) =>
+      request.kind === "movie" &&
+      request.requester_account_id === mockAccount.id &&
+      request.status === "pending",
+  ).length;
+  return HttpResponse.json({
+    movies: granted.includes("requests.approve")
+      ? null
+      : { limit: 5, used, remaining: Math.max(5 - used, 0), period_days: 7 },
+    seasons: null,
+  });
+}
+
+const requestClosingHandlers = [
+  http.get(
+    "*/api/v1/requests/requesters",
+    jsonApi(() => permissionDenial("requests.approve") ?? listRequesters()),
+  ),
+  http.get(
+    "*/api/v1/requests/quota",
+    jsonApi(() => permissionDenial("requests.create") ?? requestAllowance()),
+  ),
+  http.post(
+    "*/api/v1/requests/:id/cancel",
+    jsonApi(
+      ({ params }) =>
+        anyPermissionDenial(["requests.read.own", "requests.approve"]) ??
+        cancelRequest(params.id),
+    ),
+  ),
+  http.delete(
+    "*/api/v1/requests/:id",
+    jsonApi(
+      ({ params }) =>
+        permissionDenial("requests.approve") ?? deleteRequest(params.id),
+    ),
+  ),
+];
 
 async function decideRequest(
   id: string | readonly string[] | undefined,
@@ -1572,24 +1777,54 @@ export const mockCatalogue: readonly MetadataTitle[] = [
 ];
 
 const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
-  { number: 0, name: "Specials", episode_count: 2 },
+  {
+    number: 0,
+    name: "Specials",
+    episode_count: 2,
+    availability: "missing",
+    requested: "none",
+    episodes_available: 0,
+    episodes_aired: 2,
+  },
   {
     number: 1,
     name: "Season 1",
     episode_count: 8,
     air_date: "2021-03-01T00:00:00Z",
+    availability: "available",
+    requested: "none",
+    episodes_available: 8,
+    episodes_aired: 8,
   },
   {
     number: 2,
     name: "Season 2",
     episode_count: 8,
     air_date: "2022-03-01T00:00:00Z",
+    availability: "partial",
+    requested: "none",
+    episodes_available: 3,
+    episodes_aired: 8,
   },
   {
     number: 3,
     name: "Season 3",
     episode_count: 10,
     air_date: "2023-03-01T00:00:00Z",
+    availability: "missing",
+    requested: "none",
+    episodes_available: 0,
+    episodes_aired: 10,
+  },
+  {
+    number: 4,
+    name: "Season 4",
+    episode_count: 6,
+    air_date: "2027-01-02T00:00:00Z",
+    availability: "missing",
+    requested: "none",
+    episodes_available: 0,
+    episodes_aired: 0,
   },
 ];
 
@@ -1617,8 +1852,8 @@ function searchTitles(url: URL) {
       q.toLowerCase(),
       kind,
       url.searchParams.get("cursor"),
-      mockCatalogue,
-      requestStateFor,
+      [...mockCatalogue, mockHeldMovie],
+      mockTitleStates,
     ),
   );
 }
@@ -1631,14 +1866,15 @@ function mockTitleDetails(
 ): MetadataDetails {
   const related = (
     wanted: "movie" | "series",
-    states: readonly MetadataRequestState[],
+    states: readonly TitleAvailability[],
   ) =>
     mockCatalogue
       .filter((title) => title.kind === wanted && title.provider_id !== id)
       .slice(0, states.length)
       .map((title, index) => ({
         ...title,
-        request_state: states[index] ?? "none",
+        request_state: "none" as const,
+        availability: states[index] ?? "none",
       }));
   const movie = kind === "movie";
   return {
@@ -1704,7 +1940,7 @@ function mockTitleDetails(
       },
     ],
     recommendations: related("movie", ["available", "none"]),
-    similar: related("series", ["pending"]),
+    similar: related("series", ["requested"]),
     collection: id === MOCK_MOVIE_ID ? mockCollectionRef : undefined,
     series: movie
       ? undefined
@@ -1740,22 +1976,36 @@ function titleDetail(
   if (typeof id !== "string" || !/^[1-9][0-9]{0,19}$/.test(id)) {
     return envelope(422, "validation_failed", "invalid id");
   }
-  const title = mockCatalogue.find(
+  const found = [...mockCatalogue, mockHeldMovie].find(
     (candidate) => candidate.kind === kind && candidate.provider_id === id,
   );
-  if (title === undefined) {
+  if (found === undefined) {
     return envelope(404, "not_found", "title not found");
   }
+  const title = withStates(found);
+  const watch_links =
+    title.availability === "available" || title.availability === "partial"
+      ? [MOCK_PUBLIC_LINK]
+      : [];
   const subscribed = subscriptions.has(title.provider_id);
   return HttpResponse.json(
     kind === "series"
       ? {
           ...title,
           subscribed,
-          seasons: mockSeasons,
+          watch_links,
+          seasons: mockSeasons.map((season) => ({
+            ...season,
+            requested: openRequestState(kind, id, season.number),
+          })),
           details: mockTitleDetails(kind, id),
         }
-      : { ...title, subscribed, details: mockTitleDetails(kind, id) },
+      : {
+          ...title,
+          subscribed,
+          watch_links,
+          details: mockTitleDetails(kind, id),
+        },
   );
 }
 
@@ -1789,7 +2039,7 @@ async function createRequest(request: Request) {
   if (!input.success) {
     return envelope(422, "validation_failed", "invalid request");
   }
-  const title = mockCatalogue.find(
+  const title = [...mockCatalogue, mockHeldMovie].find(
     (candidate) =>
       candidate.kind === input.data.kind &&
       candidate.provider_id === input.data.provider_id,
@@ -1804,11 +2054,16 @@ async function createRequest(request: Request) {
   if (input.data.provider_id === QUOTA_MOVIE_ID) {
     return envelope(422, "request_quota_exceeded", "quota exceeded");
   }
+  if (title.provider_id === HELD_MOVIE_ID && !profile.separate_copy) {
+    return envelope(409, "title_already_available", "already available");
+  }
   const active = requests.filter(
     (existing) =>
       existing.provider_id === input.data.provider_id &&
       existing.kind === input.data.kind &&
       existing.status !== "declined" &&
+      existing.status !== "cancelled" &&
+      existing.status !== "available" &&
       existing.status !== "failed",
   );
   const overlap = active.some(
@@ -2052,6 +2307,7 @@ const downloadManagerHandlers = [
 ];
 
 const requestHandlers = [
+  ...requestClosingHandlers,
   ...downloadManagerHandlers,
   http.get(
     "*/api/v1/request-profiles",
@@ -3072,14 +3328,18 @@ function discoverDenial() {
     : (permissionDenial("requests.create") ?? undefined);
 }
 
-function requestStateFor(kind: string, providerId: string): string {
+function requestStateFor(
+  kind: string,
+  providerId: string,
+): MetadataRequestState {
   const own = requests.find(
     (request) =>
       request.kind === kind &&
       request.provider_id === providerId &&
-      request.requester_account_id === mockAccount.id,
+      request.requester_account_id === mockAccount.id &&
+      request.status !== "cancelled",
   );
-  return own?.status ?? "none";
+  return own === undefined || own.status === "cancelled" ? "none" : own.status;
 }
 
 function discoverPage(url: URL, kind: "movie" | "series" | undefined) {
@@ -3125,7 +3385,7 @@ function discoverPage(url: URL, kind: "movie" | "series" | undefined) {
     return {
       ...source,
       provider_id: providerId,
-      request_state: requestStateFor(source.kind, providerId),
+      ...mockTitleStates(source.kind, providerId),
     };
   }).filter((item) => item !== undefined);
   return HttpResponse.json({
@@ -3188,7 +3448,7 @@ const discoverHandlers = [
     jsonApi,
     envelope,
     denial: discoverDenial,
-    requestState: requestStateFor,
+    titleStates: mockTitleStates,
   }),
   http.get(
     "*/api/v1/metadata/discover/:kind/:filter/:id",
@@ -3967,7 +4227,11 @@ const catalogHandlers = [
               { item_type: "Episode", items: 3 },
             ]
           : [];
-      return HttpResponse.json({ item, children });
+      return HttpResponse.json({
+        item,
+        children,
+        watch_links: item.archived ? [] : [MOCK_PUBLIC_LINK],
+      });
     }),
   ),
   http.get(
@@ -4381,6 +4645,13 @@ export const handlers = [
     jsonApi(
       async ({ request }) =>
         mediaServerDenial() ?? (await registerMediaServer(request)),
+    ),
+  ),
+  http.put(
+    "*/api/v1/media-servers/:id/public-url",
+    jsonApi(
+      async ({ params, request }) =>
+        mediaServerDenial() ?? (await setPublicUrl(params.id, request)),
     ),
   ),
   http.delete(

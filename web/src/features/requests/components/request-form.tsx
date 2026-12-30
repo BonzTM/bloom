@@ -6,7 +6,6 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-import { Link } from "react-router-dom";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
   createMediaRequestSchema,
@@ -14,14 +13,23 @@ import {
   type MetadataSeason,
   type MetadataTitle,
 } from "../api/metadata-schemas.js";
-import type { RequestProfile } from "../api/requests-schemas.js";
+import type {
+  RequestAllowance,
+  RequestProfile,
+} from "../api/requests-schemas.js";
+import { MyRequestsLink } from "./my-requests-link.js";
+import { QuotaHint } from "./quota-hint.js";
 import { describeCreateError } from "./request-errors.js";
+import { SeasonFacts } from "./season-list.js";
+import { isRequestable } from "./season-status.js";
 
 type RequestFormProps = Readonly<{
   title: MetadataTitle;
   // Seasons a series offers; undefined for a movie.
   seasons: readonly MetadataSeason[] | undefined;
+  // Profiles that can still do something for the title.
   profiles: readonly RequestProfile[];
+  allowance: RequestAllowance | undefined;
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: CreateMediaRequest) => void;
@@ -31,12 +39,14 @@ type Field = "profile_id" | "seasons";
 
 type FieldErrors = Partial<Record<Field, string>>;
 
-// Uncontrolled on purpose: the browser keeps the chosen profile and seasons,
-// so a rejected submit never loses them.
+// The choices live in state because they depend on each other: a profile
+// that keeps a separate copy may ask for seasons the library already has. A
+// rejected submit never loses them.
 export function RequestForm({
   title,
   seasons,
   profiles,
+  allowance,
   pending,
   serverError,
   onSubmit,
@@ -46,11 +56,21 @@ export function RequestForm({
   const profileRef = useRef<HTMLSelectElement>(null);
   const seasonsRef = useRef<HTMLInputElement>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const summary = describeCreateError(serverError);
-  const choices = profiles.filter((profile) =>
-    profile.kinds.includes(title.kind),
+  const [profileId, setProfileId] = useState(
+    profiles.length === 1 ? (profiles[0]?.id ?? "") : "",
   );
-  const requestable = (seasons ?? []).filter((season) => season.number >= 1);
+  const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
+  const summary = describeCreateError(serverError);
+  const separate =
+    profiles.find((profile) => profile.id === profileId)?.separate_copy ??
+    false;
+  const choices = (seasons ?? []).map((season) => ({
+    season,
+    enabled: separate || isRequestable(season),
+  }));
+  const selected = choices
+    .filter(({ season, enabled }) => enabled && chosen.has(season.number))
+    .map(({ season }) => season.number);
 
   useEffect(() => {
     if (summary !== undefined) {
@@ -63,7 +83,7 @@ export function RequestForm({
     if (pending) {
       return;
     }
-    const result = readInput(new FormData(event.currentTarget), title);
+    const result = readInput(title, profileId, selected);
     if (result.errors !== undefined) {
       setErrors(result.errors);
       (result.errors.profile_id === undefined
@@ -76,15 +96,6 @@ export function RequestForm({
     onSubmit(result.input);
   }
 
-  if (choices.length === 0) {
-    return (
-      <p role="status">
-        No request profile accepts{" "}
-        {title.kind === "movie" ? "movies" : "series"} yet, so this title cannot
-        be requested. Ask an administrator to add one.
-      </p>
-    );
-  }
   const summaryId = `${formId}-summary`;
   return (
     <form
@@ -100,25 +111,30 @@ export function RequestForm({
           {isQuota(serverError) ? (
             <>
               {" "}
-              <Link to="/requests">See your requests.</Link>
+              <MyRequestsLink />
             </>
           ) : null}
         </p>
       )}
       <ProfileField
         formId={formId}
-        choices={choices}
+        choices={profiles}
+        value={profileId}
+        onChange={setProfileId}
         error={errors.profile_id}
         selectRef={profileRef}
       />
       {seasons === undefined ? null : (
         <SeasonsField
           formId={formId}
-          seasons={requestable}
+          choices={choices}
+          selected={selected}
+          onChange={setChosen}
           error={errors.seasons}
           inputRef={seasonsRef}
         />
       )}
+      <QuotaHint kind={title.kind} allowance={allowance} />
       <button type="submit" className="btn-primary" disabled={pending}>
         {pending ? "Requesting…" : "Request"}
       </button>
@@ -140,16 +156,15 @@ type ReadResult =
   | Readonly<{ input: CreateMediaRequest; errors?: undefined }>
   | Readonly<{ input?: undefined; errors: FieldErrors }>;
 
-function readInput(data: FormData, title: MetadataTitle): ReadResult {
+function readInput(
+  title: MetadataTitle,
+  profileId: string,
+  seasons: readonly number[],
+): ReadResult {
   const errors: FieldErrors = {};
-  const profileId = data.get("profile_id");
-  if (typeof profileId !== "string" || profileId === "") {
+  if (profileId === "") {
     errors.profile_id = "Choose a profile for this request.";
   }
-  const seasons = data
-    .getAll("seasons")
-    .filter((value): value is string => typeof value === "string")
-    .map(Number);
   if (title.kind === "series" && seasons.length === 0) {
     errors.seasons = "Choose at least one season.";
   }
@@ -160,7 +175,7 @@ function readInput(data: FormData, title: MetadataTitle): ReadResult {
     kind: title.kind,
     provider_id: title.provider_id,
     profile_id: profileId,
-    seasons: title.kind === "movie" ? [] : seasons.sort((a, b) => a - b),
+    seasons: title.kind === "movie" ? [] : [...seasons].sort((a, b) => a - b),
   });
   if (!parsed.success) {
     return { errors: { seasons: "Choose valid seasons." } };
@@ -171,11 +186,15 @@ function readInput(data: FormData, title: MetadataTitle): ReadResult {
 function ProfileField({
   formId,
   choices,
+  value,
+  onChange,
   error,
   selectRef,
 }: Readonly<{
   formId: string;
   choices: readonly RequestProfile[];
+  value: string;
+  onChange: (value: string) => void;
   error: string | undefined;
   selectRef: React.RefObject<HTMLSelectElement | null>;
 }>): ReactNode {
@@ -188,7 +207,10 @@ function ProfileField({
         id={id}
         name="profile_id"
         required
-        defaultValue={choices.length === 1 ? choices[0]?.id : ""}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
         aria-invalid={error !== undefined}
         aria-describedby={fieldErrorId(formId, "profile_id")}
       >
@@ -206,45 +228,102 @@ function ProfileField({
   );
 }
 
+type SeasonChoice = Readonly<{ season: MetadataSeason; enabled: boolean }>;
+
 function SeasonsField({
   formId,
-  seasons,
+  choices,
+  selected,
+  onChange,
   error,
   inputRef,
 }: Readonly<{
   formId: string;
-  seasons: readonly MetadataSeason[];
+  choices: readonly SeasonChoice[];
+  selected: readonly number[];
+  onChange: (value: ReadonlySet<number>) => void;
   error: string | undefined;
   inputRef: React.RefObject<HTMLInputElement | null>;
 }>): ReactNode {
+  const firstEnabled = choices.find((choice) => choice.enabled)?.season.number;
+  // A season that has not aired can be asked for, but it is not missing.
+  const missing = choices
+    .filter(({ season, enabled }) => enabled && season.episodes_aired > 0)
+    .map(({ season }) => season.number);
   return (
     <fieldset
-      className="checkbox-group"
+      className="checkbox-group season-choices"
       aria-invalid={error !== undefined}
       aria-describedby={fieldErrorId(formId, "seasons")}
     >
       <legend>Seasons</legend>
-      {seasons.map((season, index) => {
+      {missing.length > 1 ? (
+        <AllMissing
+          id={`${formId}-all-missing`}
+          missing={missing}
+          selected={selected}
+          onChange={onChange}
+        />
+      ) : null}
+      {choices.map(({ season, enabled }) => {
         const id = `${formId}-season-${String(season.number)}`;
         return (
           <div key={season.number} className="checkbox-field">
             <label htmlFor={id}>
               <input
-                ref={index === 0 ? inputRef : undefined}
+                ref={season.number === firstEnabled ? inputRef : undefined}
                 id={id}
                 name="seasons"
                 type="checkbox"
                 value={season.number}
+                disabled={!enabled}
+                checked={selected.includes(season.number)}
+                onChange={(event) => {
+                  const next = new Set(selected);
+                  if (event.target.checked) {
+                    next.add(season.number);
+                  } else {
+                    next.delete(season.number);
+                  }
+                  onChange(next);
+                }}
               />{" "}
-              {season.name}
-              <span className="row-detail">
-                {String(season.episode_count)} episodes
-              </span>
+              <SeasonFacts season={season} />
             </label>
           </div>
         );
       })}
       <FieldError formId={formId} field="seasons" message={error} />
     </fieldset>
+  );
+}
+
+function AllMissing({
+  id,
+  missing,
+  selected,
+  onChange,
+}: Readonly<{
+  id: string;
+  missing: readonly number[];
+  selected: readonly number[];
+  onChange: (value: ReadonlySet<number>) => void;
+}>): ReactNode {
+  const all = missing.every((number) => selected.includes(number));
+  return (
+    <div className="checkbox-field season-all">
+      <label htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={all}
+          onChange={() => {
+            const rest = selected.filter((number) => !missing.includes(number));
+            onChange(new Set(all ? rest : [...rest, ...missing]));
+          }}
+        />{" "}
+        All missing seasons
+      </label>
+    </div>
   );
 }

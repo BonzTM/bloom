@@ -35,6 +35,9 @@ const LazyMyNotificationsRoute = lazy(
 const LazyUserStatsRoute = lazy(() => import("../routes/user-stats-route.js"));
 const LazyActivityRoute = lazy(() => import("../routes/activity-route.js"));
 const LazyExclusionsRoute = lazy(() => import("../routes/exclusions-route.js"));
+const LazyMyRequestsRoute = lazy(
+  () => import("../routes/my-requests-route.js"),
+);
 const LazyRequestsAdminRoute = lazy(
   () => import("../routes/requests-admin-route.js"),
 );
@@ -140,6 +143,16 @@ const routes: RouteObject[] = [
       {
         path: "requests",
         element: <RequestsRedirect />,
+      },
+      {
+        path: "my-requests",
+        element: (
+          <RequirePermission anyOf={[permissions.requestsReadOwn]}>
+            <LazyPage loading="Loading your requests…">
+              <LazyMyRequestsRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
       },
       {
         path: "search",

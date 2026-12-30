@@ -63,6 +63,9 @@ import {
   mediaKindSchema,
   mediaRequestSchema,
   mediaRequestsPageSchema,
+  requestAllowanceSchema,
+  requestersResponseSchema,
+  requestSortSchema,
   metadataKeyPresenceSchema,
   metadataKeyRequestSchema,
   profilesCursorSchema,
@@ -78,7 +81,10 @@ import {
   type MediaRequestsPage,
   type MetadataKeyPresence,
   type MetadataKeyRequest,
+  type RequestAllowance,
   type RequestDecision,
+  type Requester,
+  type RequestSort,
   type RequestProfile,
   type RequestProfileInput,
   type RequestProfilesPage,
@@ -101,6 +107,9 @@ function keyPath(provider: MetadataKeyProvider): string {
 export type RequestsFilter = Readonly<{
   status?: RequestStatus;
   requesterId?: string;
+  kind?: MediaKind;
+  // Newest first when absent.
+  sort?: RequestSort;
 }>;
 
 export class RequestsApi {
@@ -382,9 +391,47 @@ export class RequestsApi {
     if (filter.requesterId !== undefined) {
       query.requester_id = requestIdSchema.parse(filter.requesterId);
     }
+    if (filter.kind !== undefined) {
+      query.kind = mediaKindSchema.parse(filter.kind);
+    }
+    if (filter.sort !== undefined) {
+      query.sort = requestSortSchema.parse(filter.sort);
+    }
     return this.#client.requestJson(
       pagedPath(REQUESTS_PATH, query, cursor, requestsCursorSchema),
       mediaRequestsPageSchema,
+      { signal },
+    );
+  }
+
+  // Takes back a pending request; the requester's own, or any for an approver.
+  cancel(id: string): Promise<MediaRequest> {
+    return this.#client.requestJson(
+      `${REQUESTS_PATH}/${uuidSegment(id)}/cancel`,
+      mediaRequestSchema,
+      { method: "POST" },
+    );
+  }
+
+  // Removes the record of a finished request (requests.approve).
+  removeRequest(id: string): Promise<void> {
+    return this.#client.requestEmpty(`${REQUESTS_PATH}/${uuidSegment(id)}`, {
+      method: "DELETE",
+    });
+  }
+
+  requesters(signal: AbortSignal): Promise<readonly Requester[]> {
+    return this.#client
+      .requestJson(`${REQUESTS_PATH}/requesters`, requestersResponseSchema, {
+        signal,
+      })
+      .then((response) => response.items);
+  }
+
+  allowance(signal: AbortSignal): Promise<RequestAllowance> {
+    return this.#client.requestJson(
+      `${REQUESTS_PATH}/quota`,
+      requestAllowanceSchema,
       { signal },
     );
   }

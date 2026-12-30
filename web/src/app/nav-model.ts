@@ -49,6 +49,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Requests",
         anyOf: [permissions.requestsApprove],
       },
+      {
+        to: "/my-requests",
+        label: "My requests",
+        anyOf: [permissions.requestsReadOwn],
+      },
     ],
   },
   {

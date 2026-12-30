@@ -11,6 +11,7 @@ const server = {
   kind: "jellyfin",
   name: "Cabin",
   base_url: "http://10.0.0.5:8096",
+  public_url: "",
   allow_insecure: true,
   created_at: "2026-09-12T10:00:00Z",
   updated_at: "2026-09-12T10:00:00Z",

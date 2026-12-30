@@ -98,6 +98,7 @@ export function readProfileInput(
       quality_profile: parsed.data.quality_profile,
       root_folder: parsed.data.root_folder,
       tags: parsed.data.tags,
+      separate_copy: data.get("separate_copy") !== null,
     }),
   };
 }

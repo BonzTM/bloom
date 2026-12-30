@@ -86,9 +86,22 @@ describe("metadataSeriesSchema", () => {
       year: 2021,
       overview: "",
       poster_path: "",
+      request_state: "none",
+      availability: "none",
+      watch_links: [],
       subscribed: false,
       backdrop_path: "",
-      seasons: [{ number: 0, name: "Specials", episode_count: 2 }],
+      seasons: [
+        {
+          number: 0,
+          name: "Specials",
+          episode_count: 2,
+          availability: "missing",
+          requested: "none",
+          episodes_available: 0,
+          episodes_aired: 2,
+        },
+      ],
       details: { ...emptyDetails, series: seriesFacts },
     });
     expect(parsed.success).toBe(true);
@@ -150,6 +163,10 @@ const seriesFacts = {
   next_episode: { season: 2, episode: 1, name: "" },
   season_count: 1,
   episode_count: 8,
+  availability: "missing",
+  requested: "none",
+  episodes_available: 0,
+  episodes_aired: 8,
   in_production: true,
 };
 
@@ -201,6 +218,9 @@ describe("metadataDetailsSchema", () => {
       overview: "",
       poster_path: "",
       backdrop_path: "",
+      request_state: "none",
+      availability: "none",
+      watch_links: [],
       subscribed: false,
     };
     expect(metadataTitleDetailSchema.safeParse(title).success).toBe(false);

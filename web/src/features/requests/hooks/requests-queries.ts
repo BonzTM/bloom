@@ -43,7 +43,13 @@ export const requestsKeys = {
       accountId,
       filter.status ?? "",
       filter.requesterId ?? "",
+      filter.kind ?? "",
+      filter.sort ?? "newest",
     ] as const,
+  requesters: (accountId: string) =>
+    ["requests", "requesters", accountId] as const,
+  allowance: (accountId: string) =>
+    ["requests", "allowance", accountId] as const,
   key: (accountId: string, provider: MetadataKeyProvider) =>
     ["requests", `${provider}-key`, accountId] as const,
   ratings: (accountId: string, kind: MediaKind, providerId: string) =>
@@ -114,9 +120,62 @@ export function useRequests(
     getNextPageParam: (page: MediaRequestsPage) => nextCursor(page),
     enabled,
     staleTime: 15_000,
+    // While a download runs, the first page is read again now and then so a
+    // finished one changes state. The interval stops in a hidden tab, and a
+    // longer list waits for the reader instead of re-reading every page.
+    refetchInterval: ({ state }) =>
+      state.data?.pages.length === 1 &&
+      state.data.pages[0]?.items.some(
+        (item) => item.status === "processing",
+      ) === true
+        ? LIST_REFRESH_MS
+        : false,
     meta: { sessionScoped: true },
   });
 }
+
+const LIST_REFRESH_MS = 60_000;
+const PROGRESS_REFRESH_MS = 15_000;
+const PROGRESS_RETRY_MS = 60_000;
+
+// Accounts to filter by; reading them needs requests.approve.
+export function useRequesters(accountId: string) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: requestsKeys.requesters(accountId),
+    queryFn: ({ signal }) => api.requesters(signal),
+    staleTime: 60_000,
+    meta: { sessionScoped: true },
+  });
+}
+
+// What the account may still request. It only informs: the server decides,
+// so a failure leaves the form without the hint.
+export function useRequestAllowance(accountId: string) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: requestsKeys.allowance(accountId),
+    queryFn: ({ signal }) => api.allowance(signal),
+    staleTime: 30_000,
+    retry: false,
+    meta: { sessionScoped: true },
+  });
+}
+
+// Taking a request back or removing its record changes the lists, the quota,
+// and what every title shows, so the whole family is read again.
+export function useCloseRequest(accountId: string) {
+  const api = useRequestsApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, verb }: ClosingAction): Promise<void> => {
+      await (verb === "cancel" ? api.cancel(id) : api.removeRequest(id));
+    },
+    onSuccess: () => invalidateRequestStates(queryClient, accountId),
+  });
+}
+
+export type ClosingAction = Readonly<{ id: string; verb: "cancel" | "delete" }>;
 
 export type Decision = Readonly<{
   id: string;
@@ -134,10 +193,7 @@ export function useDecideRequest(accountId: string) {
       verb === "approve"
         ? api.approve(id, decision)
         : api.decline(id, decision),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["requests", "list", accountId],
-      }),
+    onSuccess: () => invalidateRequestStates(queryClient, accountId),
   });
 }
 
@@ -326,15 +382,27 @@ export function useDownloadManagerOptions(
   });
 }
 
-// Live queue state for one processing request; read only while shown and
-// never kept long, since it changes as the download runs.
-export function useRequestProgress(accountId: string, requestId: string) {
+// Live queue state for one processing request, read while it is shown. A live
+// row reads it again on an interval that stops in a hidden tab and slows down
+// while the manager does not answer.
+export function useRequestProgress(
+  accountId: string,
+  requestId: string,
+  live = false,
+) {
   const api = useRequestsApi();
   return useQuery({
     queryKey: requestsKeys.progress(accountId, requestId),
     queryFn: ({ signal }) => api.progress(requestId, signal),
     staleTime: 10_000,
     gcTime: 30_000,
+    refetchInterval: ({ state }) => {
+      if (!live) {
+        return false;
+      }
+      return state.status === "error" ? PROGRESS_RETRY_MS : PROGRESS_REFRESH_MS;
+    },
+    refetchIntervalInBackground: false,
     retry: false,
     meta: { sessionScoped: true },
   });

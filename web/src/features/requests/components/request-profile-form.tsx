@@ -139,6 +139,10 @@ export function RequestProfileForm({
           tagsRef={fieldRefs.tags}
         />
       )}
+      <SeparateCopyField
+        formId={formId}
+        defaultChecked={profile?.separate_copy ?? false}
+      />
       <div className="form-actions">
         <button type="submit" className="btn-primary" disabled={pending}>
           {pending ? "Saving…" : editing ? "Save profile" : "Create profile"}
@@ -182,6 +186,34 @@ function NameField({
         aria-describedby={fieldErrorId(formId, "name")}
       />
       <FieldError formId={formId} field="name" message={error} />
+    </div>
+  );
+}
+
+// Bloom cannot see the quality of a copy, so the operator says which profiles
+// are for a second one.
+function SeparateCopyField({
+  formId,
+  defaultChecked,
+}: Readonly<{ formId: string; defaultChecked: boolean }>): ReactNode {
+  const id = `${formId}-separate_copy`;
+  const hintId = `${id}-hint`;
+  return (
+    <div className="checkbox-field">
+      <label htmlFor={id}>
+        <input
+          id={id}
+          name="separate_copy"
+          type="checkbox"
+          defaultChecked={defaultChecked}
+          aria-describedby={hintId}
+        />{" "}
+        Keep a separate copy
+      </label>
+      <p id={hintId} className="field-hint">
+        For a second quality such as 4K. People can use this profile even when
+        the library already has the title.
+      </p>
     </div>
   );
 }

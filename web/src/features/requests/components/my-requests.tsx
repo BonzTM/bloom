@@ -2,10 +2,14 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
 import type { MediaRequest } from "../api/requests-schemas.js";
-import type { useRequests } from "../hooks/requests-queries.js";
+import type {
+  useCloseRequest,
+  useRequests,
+} from "../hooks/requests-queries.js";
+import { CancelRequest, ClosingFailed } from "./closing-actions.js";
 import { LoadFailed, Pager, RefreshFailed } from "./list-states.js";
 import { Poster } from "./poster.js";
-import { RequestProgress } from "./request-progress.js";
+import { liveRequestIds, RequestProgress } from "./request-progress.js";
 import {
   seasonsLabel,
   statusBadgeClass,
@@ -16,16 +20,23 @@ import { titlePath } from "./title-grid.js";
 
 type MyRequestsProps = Readonly<{
   query: ReturnType<typeof useRequests>;
+  close: ReturnType<typeof useCloseRequest>;
   accountId: string;
   // Title pages need requests.create; without it the rows carry no links.
   linkTitles?: boolean;
+  oldestFirst?: boolean;
+  // Whether a filter hides some of them, which an empty list should say.
+  filtered?: boolean;
 }>;
 
-// The signed-in account's own requests, newest first, as a list of cards.
+// The signed-in account's own requests as a list of cards.
 export function MyRequests({
   query,
+  close,
   accountId,
   linkTitles = true,
+  oldestFirst = false,
+  filtered = false,
 }: MyRequestsProps): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading your requests…</AsyncStatus>;
@@ -34,6 +45,7 @@ export function MyRequests({
     return <LoadFailed noun="requests" onRetry={query.refetch} />;
   }
   const items = query.data.pages.flatMap((page) => page.items);
+  const live = liveRequestIds(items);
   const refreshFailed = query.isError && !query.isFetchNextPageError;
   return (
     <>
@@ -44,14 +56,24 @@ export function MyRequests({
           onRetry={query.refetch}
         />
       ) : null}
+      <ClosingFailed close={close} />
       {items.length === 0 ? (
-        <p>You have not requested anything yet.</p>
+        <p>
+          {filtered
+            ? "None of your requests match."
+            : "You have not requested anything yet."}
+        </p>
       ) : (
-        <ul className="request-list" aria-label="Your requests, newest first">
+        <ul
+          className="request-list"
+          aria-label={`Your requests, ${oldestFirst ? "oldest" : "newest"} first`}
+        >
           {items.map((request) => (
             <RequestCard
               key={request.id}
               request={request}
+              close={close}
+              live={live.has(request.id)}
               accountId={accountId}
               linkTitle={linkTitles}
             />
@@ -71,10 +93,14 @@ export function MyRequests({
 
 function RequestCard({
   request,
+  close,
+  live,
   accountId,
   linkTitle,
 }: Readonly<{
   request: MediaRequest;
+  close: ReturnType<typeof useCloseRequest>;
+  live: boolean;
   accountId: string;
   linkTitle: boolean;
 }>): ReactNode {
@@ -119,13 +145,19 @@ function RequestCard({
           <p className="row-detail failure-reason">{request.failure_reason}</p>
         )}
         {request.status === "processing" ? (
-          <p>
+          <div>
             <RequestProgress
               accountId={accountId}
               requestId={request.id}
               title={titleWithYear(request)}
+              live={live}
             />
-          </p>
+          </div>
+        ) : null}
+        {request.status === "pending" ? (
+          <div>
+            <CancelRequest request={request} close={close} />
+          </div>
         ) : null}
       </div>
     </li>

@@ -136,7 +136,12 @@ function ProfileRow({
 }: ProfileRowProps): ReactNode {
   return (
     <tr>
-      <th scope="row">{profile.name}</th>
+      <th scope="row">
+        {profile.name}
+        {profile.separate_copy ? (
+          <span className="row-detail">Separate copy</span>
+        ) : null}
+      </th>
       <td>{profile.kinds.map(kindLabel).join(", ")}</td>
       <td>
         {profile.download_manager_kind} · {profile.download_manager_instance}

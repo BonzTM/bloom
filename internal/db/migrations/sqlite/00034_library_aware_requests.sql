@@ -17,16 +17,17 @@ ALTER TABLE media_servers ADD COLUMN public_url TEXT NOT NULL DEFAULT ''
 ALTER TABLE requests ADD COLUMN cancelled_at TEXT;
 CREATE INDEX requests_title_state_idx ON requests(provider, kind, provider_id, status, updated_at);
 
+-- Profiles named for a second quality start with the flag when another profile covers the same kind.
 ALTER TABLE request_profiles ADD COLUMN separate_copy INTEGER NOT NULL DEFAULT 0 CHECK (separate_copy IN (0, 1));
 UPDATE request_profiles SET separate_copy = 1
-WHERE (LOWER(name) LIKE '%4k%' OR LOWER(name) LIKE '%uhd%' OR LOWER(name) LIKE '%2160%' OR LOWER(name) LIKE '%ultra%hd%')
+WHERE (LOWER(name || ' ' || quality_profile) LIKE '%4k%' OR LOWER(name || ' ' || quality_profile) LIKE '%uhd%' OR LOWER(name || ' ' || quality_profile) LIKE '%2160%' OR LOWER(name || ' ' || quality_profile) LIKE '%ultra%hd%')
   AND EXISTS (
       SELECT 1 FROM request_profiles AS other
       WHERE other.id <> request_profiles.id
         AND ((other.accepts_movies = 1 AND request_profiles.accepts_movies = 1)
           OR (other.accepts_series = 1 AND request_profiles.accepts_series = 1))
-        AND LOWER(other.name) NOT LIKE '%4k%' AND LOWER(other.name) NOT LIKE '%uhd%'
-        AND LOWER(other.name) NOT LIKE '%2160%' AND LOWER(other.name) NOT LIKE '%ultra%hd%'
+        AND LOWER(other.name || ' ' || other.quality_profile) NOT LIKE '%4k%' AND LOWER(other.name || ' ' || other.quality_profile) NOT LIKE '%uhd%'
+        AND LOWER(other.name || ' ' || other.quality_profile) NOT LIKE '%2160%' AND LOWER(other.name || ' ' || other.quality_profile) NOT LIKE '%ultra%hd%'
   );
 
 ALTER TABLE library_syncs ADD COLUMN completed_walk_started_at TEXT;

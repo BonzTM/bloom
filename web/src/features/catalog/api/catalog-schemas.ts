@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { watchLinksSchema } from "../../media-servers/api/watch-links.js";
 import { watchSchema } from "../../playback/api/playback-schemas.js";
 
 // Wire shapes mirror api/openapi.yaml (Library, Catalog*).
@@ -97,6 +98,7 @@ export const catalogChildSummarySchema = z.object({
 export const catalogItemDetailSchema = z.object({
   item: catalogItemSchema,
   children: z.array(catalogChildSummarySchema).max(100),
+  watch_links: watchLinksSchema,
 });
 
 export type CatalogItemDetail = z.output<typeof catalogItemDetailSchema>;

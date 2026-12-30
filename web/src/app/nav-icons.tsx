@@ -31,7 +31,8 @@ export type IconName =
   | "film"
   | "tv"
   | "filter"
-  | "close";
+  | "close"
+  | "minus";
 
 const PATHS: Readonly<Record<IconName, string>> = {
   home: "M3 11.5 12 4l9 7.5M5 10v10h5v-6h4v6h5V10",
@@ -63,6 +64,7 @@ const PATHS: Readonly<Record<IconName, string>> = {
   tv: "M4 7h16v11H4zM8 21h8M8.5 3 12 7l3.5-4",
   filter: "M4 6h16M7 12h10M10 18h4",
   close: "m6 6 12 12M18 6 6 18",
+  minus: "M6 12h12",
 };
 
 export function NavIcon({ name }: IconProps): ReactNode {
