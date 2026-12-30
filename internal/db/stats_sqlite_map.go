@@ -238,3 +238,39 @@ func sqliteStatsWatch(row sqlite.StatsUserRecentWatchesRow) (core.PlaybackWatch,
 		CreatedAt: created, UpdatedAt: updated,
 	}, nil
 }
+
+func mapSQLiteMusicTitles(rows []sqlite.StatsMusicTitlesRow, queryErr error) ([]core.StatsTitle, error) {
+	if queryErr != nil {
+		return nil, statsStoreError("query statistics music titles", queryErr)
+	}
+	result := make([]core.StatsTitle, 0, len(rows))
+	for _, row := range rows {
+		mapped, err := mapStatsTitle(core.StatsTitleMusic, row.MediaServerID, row.TitleKey,
+			row.TitleName, row.Plays, row.WatchSeconds, row.UniqueUsers, row.LastWatchedAt)
+		if err != nil {
+			return nil, statsStoreError("map statistics music titles", err)
+		}
+		mapped.ItemID = row.ItemID
+		result = append(result, mapped)
+	}
+	return result, nil
+}
+
+func mapSQLiteMusicTitlesByUniqueUsers(
+	rows []sqlite.StatsMusicTitlesByUniqueUsersRow, queryErr error,
+) ([]core.StatsTitle, error) {
+	if queryErr != nil {
+		return nil, statsStoreError("query statistics music titles", queryErr)
+	}
+	result := make([]core.StatsTitle, 0, len(rows))
+	for _, row := range rows {
+		mapped, err := mapStatsTitle(core.StatsTitleMusic, row.MediaServerID, row.TitleKey,
+			row.TitleName, row.Plays, row.WatchSeconds, row.UniqueUsers, row.LastWatchedAt)
+		if err != nil {
+			return nil, statsStoreError("map statistics music titles", err)
+		}
+		mapped.ItemID = row.ItemID
+		result = append(result, mapped)
+	}
+	return result, nil
+}

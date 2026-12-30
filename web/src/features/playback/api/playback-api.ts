@@ -6,6 +6,7 @@ import {
   linkMediaUserRequestSchema,
   mediaServerUsersSchema,
   mediaUserIdSchema,
+  statsConcurrencySchema,
   statsDailySchema,
   statsDaysSchema,
   statsLibrariesSchema,
@@ -21,6 +22,7 @@ import {
   type AccountMediaUser,
   type AccountMediaUsers,
   type MediaServerUsers,
+  type StatsConcurrency,
   type StatsDaily,
   type StatsLibraries,
   type StatsOverview,
@@ -36,11 +38,14 @@ import {
   activityCursorSchema,
   activityFilterSchema,
   activityPageSchema,
+  deletedWatchesSchema,
+  deleteWatchesRequestSchema,
   historyCursorSchema,
   historyPageSchema,
   mediaServerIdSchema,
   nowPlayingSchema,
   playbackPositionsSchema,
+  sessionMessageSchema,
   timelineGapSchema,
   timelinePageSchema,
   timelineUserIdSchema,
@@ -48,6 +53,7 @@ import {
   watchSchema,
   type ActivityFilter,
   type ActivityPage,
+  type DeletedWatches,
   type HistoryPage,
   type NowPlaying,
   type PlaybackPositions,
@@ -55,8 +61,9 @@ import {
   type Watch,
 } from "./playback-schemas.js";
 
-const NOW_PATH = "api/v1/playback/now";
+const NOW_PATH = "api/v1/playback/now?page_size=100";
 const ACTIVITY_PATH = "api/v1/activity";
+const ACTIVITY_CSV_PATH = "api/v1/exports/activity";
 const MEDIA_SERVERS_PATH = "api/v1/media-servers";
 const HISTORY_PATH = "api/v1/playback/history";
 const STATS_PATH = "api/v1/stats";
@@ -89,6 +96,36 @@ export class PlaybackApi {
       playbackPositionsSchema,
       { signal },
     );
+  }
+
+  // Delete finished watches for good (admin.settings).
+  deleteWatches(watchIds: readonly string[]): Promise<DeletedWatches> {
+    return this.#client.requestJson(
+      "api/v1/playback/watches/delete",
+      deletedWatchesSchema,
+      {
+        method: "POST",
+        body: deleteWatchesRequestSchema.parse({ watch_ids: watchIds }),
+      },
+    );
+  }
+
+  // Ask the player behind an open watch to stop (admin.settings).
+  stopWatch(watchId: string): Promise<void> {
+    const id = encodeURIComponent(watchIdSchema.parse(watchId));
+    return this.#client.requestEmpty(`api/v1/playback/watches/${id}/stop`, {
+      method: "POST",
+    });
+  }
+
+  // Show one line of text on the device behind an open watch
+  // (admin.settings).
+  messageWatch(watchId: string, text: string): Promise<void> {
+    const id = encodeURIComponent(watchIdSchema.parse(watchId));
+    return this.#client.requestEmpty(`api/v1/playback/watches/${id}/message`, {
+      method: "POST",
+      body: { text: sessionMessageSchema.parse(text) },
+    });
   }
 
   now(signal: AbortSignal): Promise<NowPlaying> {
@@ -159,6 +196,17 @@ export class PlaybackApi {
       {
         signal,
       },
+    );
+  }
+
+  statsConcurrency(
+    params: StatsParams,
+    signal: AbortSignal,
+  ): Promise<StatsConcurrency> {
+    return this.#client.requestJson(
+      statsPath("concurrency", params),
+      statsConcurrencySchema,
+      { signal },
     );
   }
 
@@ -274,13 +322,24 @@ export class PlaybackApi {
   }
 }
 
+function setWindow(query: URLSearchParams, params: StatsParams): void {
+  if (params.range !== undefined) {
+    query.set("range", params.range);
+  } else if (params.from !== undefined || params.to !== undefined) {
+    query.set("from", z.iso.date().parse(params.from));
+    query.set("to", z.iso.date().parse(params.to));
+  } else {
+    query.set("days", String(statsDaysSchema.parse(params.days)));
+  }
+}
+
 function statsPath(
   report: string,
   params: StatsParams,
   extra: Readonly<Record<string, string>> = {},
 ): string {
   const query = new URLSearchParams(extra);
-  query.set("days", String(statsDaysSchema.parse(params.days)));
+  setWindow(query, params);
   query.set("tz", statsZoneSchema.parse(params.timeZone));
   if (params.mediaServerId !== undefined) {
     query.set(
@@ -320,6 +379,13 @@ const ACTIVITY_QUERY_NAMES: readonly (readonly [
   string,
 ])[] = [
   ["mediaServerId", "media_server_id"],
+  ["mediaUserId", "media_user_id"],
+  ["libraryId", "library_id"],
+  ["itemType", "item_type"],
+  ["client", "client"],
+  ["deviceId", "device_id"],
+  ["importSource", "import_source"],
+  ["transcodeReason", "transcode_reason"],
   ["q", "q"],
   ["playMethod", "play_method"],
   ["source", "source"],
@@ -327,10 +393,7 @@ const ACTIVITY_QUERY_NAMES: readonly (readonly [
   ["startedBefore", "started_before"],
 ];
 
-function activityPath(
-  filter: ActivityFilter,
-  cursor: string | undefined,
-): string {
+function activityQuery(filter: ActivityFilter): URLSearchParams {
   const valid = activityFilterSchema.parse(filter);
   const query = new URLSearchParams();
   for (const [key, name] of ACTIVITY_QUERY_NAMES) {
@@ -339,11 +402,28 @@ function activityPath(
       query.set(name, value);
     }
   }
+  return query;
+}
+
+function activityPath(
+  filter: ActivityFilter,
+  cursor: string | undefined,
+): string {
+  const query = activityQuery(filter);
   if (cursor !== undefined) {
     query.set("cursor", activityCursorSchema.parse(cursor));
   }
   const encoded = query.toString();
   return encoded === "" ? ACTIVITY_PATH : `${ACTIVITY_PATH}?${encoded}`;
+}
+
+// The same-origin address of everything the filter matches, as CSV. The
+// browser downloads it itself, so a long history never sits in memory.
+export function activityCsvPath(filter: ActivityFilter): string {
+  const encoded = activityQuery(filter).toString();
+  return encoded === ""
+    ? `/${ACTIVITY_CSV_PATH}`
+    : `/${ACTIVITY_CSV_PATH}?${encoded}`;
 }
 
 function timelinePath(

@@ -26,6 +26,9 @@ func runActivityEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("activity search has ASCII parity", func(t *testing.T) {
 		testActivitySearchParity(t, pool, driver)
 	})
+	t.Run("activity filters by a whole transcode reason", func(t *testing.T) {
+		testActivityTranscodeReason(t, pool, driver)
+	})
 	t.Run("activity cursor is stable across equal start times", func(t *testing.T) {
 		testActivityCursorBoundary(t, pool, driver)
 	})
@@ -226,14 +229,14 @@ type activityPlanFilters struct{ serverID, userID, search string }
 func activityPlanArgs(filters activityPlanFilters) []any {
 	minimum := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
 	maximum := time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)
-	args := make([]any, 0, 17)
+	args := make([]any, 0, 18)
 	if filters.serverID != "" {
 		args = append(args, filters.serverID)
 	}
 	if filters.userID != "" {
 		args = append(args, filters.userID)
 	}
-	return append(args, "", "", "", "", "", "", "", 0, minimum, 0, maximum,
+	return append(args, "", "", "", "", "", "", "", "", 0, minimum, 0, maximum,
 		filters.search, maximum, "z", 50)
 }
 
@@ -255,6 +258,36 @@ func testActivitySearchParity(t *testing.T, pool *sql.DB, driver config.Driver) 
 	assertActivitySearchIDs(t, activity, "ascii mixed", ascii.ID)
 	assertActivitySearchIDs(t, activity, "éclair")
 	assertActivitySearchIDs(t, activity, "Éclair", unicode.ID)
+}
+
+func testActivityTranscodeReason(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	const serverID = "87000000-0000-4000-8000-000000000005"
+	now := time.Date(2026, 9, 28, 15, 0, 0, 0, time.UTC)
+	createCatalogServer(t, pool, driver, serverID, "Activity Reasons", now)
+	playback := newPlaybackTestStore(t, pool, driver)
+	audio := activityWatch(t, serverID, "reason-a", "Audio", now)
+	audio.Stream = &core.StreamDetails{TranscodeReasons: []string{"VideoCodecNotSupported", "AudioCodecNotSupported"}}
+	longer := activityWatch(t, serverID, "reason-b", "Longer", now.Add(-time.Minute))
+	longer.Stream = &core.StreamDetails{TranscodeReasons: []string{"AudioCodecNotSupportedAtAll"}}
+	direct := activityWatch(t, serverID, "reason-c", "Direct", now.Add(-2*time.Minute))
+	direct.Stream = nil
+	audio.ID = "89000000-0000-4000-8000-000000000011"
+	longer.ID = "89000000-0000-4000-8000-000000000012"
+	direct.ID = "89000000-0000-4000-8000-000000000013"
+	if err := playback.SaveWatches(t.Context(), playbackMutations(audio, longer, direct)); err != nil {
+		t.Fatalf("SaveWatches: %v", err)
+	}
+	activity, ok := playback.(core.ActivityStore)
+	if !ok {
+		t.Fatal("playback store does not implement ActivityStore")
+	}
+	watches, err := activity.ListActivity(t.Context(), core.ActivityQuery{
+		MediaServerID: serverID, TranscodeReason: "AudioCodecNotSupported", Limit: 10,
+	})
+	if err != nil || len(watches) != 1 || watches[0].ID != audio.ID {
+		t.Fatalf("ListActivity by reason = %+v, %v; want only the exact reason", watches, err)
+	}
 }
 
 func assertActivitySearchIDs(t *testing.T, activity core.ActivityStore, search string, want ...string) {

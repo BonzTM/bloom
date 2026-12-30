@@ -20,6 +20,7 @@ const server = {
     set_password: true,
     quick_connect_approval: false,
     provider_id_lookup: false,
+    control_sessions: true,
   },
 };
 

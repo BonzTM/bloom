@@ -10,9 +10,8 @@ it("opens a watch from its card and shows it with artwork and facts", async () =
   renderApp("/admin/playback");
   const cards = await screen.findByRole("list", { name: "Playing now" });
   const alice = within(cards).getByRole("article", { name: "alice" });
-  // The card keeps to who, what, how far, and where; the stream lives on
-  // the watch's own page.
-  expect(alice).not.toHaveTextContent("h264");
+  // The card keeps to who, what, how far, and where; the stream is folded.
+  expect(within(alice).getByText(/h264/)).not.toBeVisible();
   expect(alice).toHaveTextContent("Direct play");
 
   await user.click(
@@ -35,7 +34,7 @@ it("opens a watch from its card and shows it with artwork and facts", async () =
   expect(events[1]).toHaveTextContent("Switched to transcode at 12:34");
   expect(events[1]).toHaveTextContent("720p · h264/aac · 4.0 Mbit/s");
   expect(events[1]).toHaveTextContent(
-    "because ContainerNotSupported, AudioCodecNotSupported",
+    "because container not supported, audio codec not supported",
   );
   expect(events.at(-1)).toHaveTextContent("Last seen at 12:34");
   expect(screen.queryByText(/All samples/)).not.toBeInTheDocument();
@@ -73,4 +72,24 @@ it("rejects an id that is not a uuid", async () => {
     await screen.findByRole("heading", { name: /not found/i }),
   ).toBeVisible();
   expect(WATCH_WITH_SERIES).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+it("deletes a finished watch from its own page and returns to the list", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp("/admin/playback/watches/7b2c3d4e-0000-4000-8000-000000000012");
+  await user.click(await screen.findByRole("button", { name: "Delete" }));
+  await user.click(screen.getByRole("button", { name: "Delete 1 watch" }));
+  expect(
+    await screen.findByRole("heading", { name: "Activity", level: 1 }),
+  ).toBeVisible();
+});
+
+it("offers no deletion for a watch that is still playing", async () => {
+  signInMockSession();
+  renderApp("/admin/playback/watches/7b2c3d4e-0000-4000-8000-000000000001");
+  await screen.findByRole("list", { name: "Watch timeline" });
+  expect(
+    screen.queryByRole("button", { name: "Delete" }),
+  ).not.toBeInTheDocument();
 });

@@ -1422,6 +1422,7 @@ paths:
         - { name: play_method, in: query, schema: { $ref: "#/components/schemas/PlayMethod" } }
         - { name: source, in: query, schema: { $ref: "#/components/schemas/PlaybackSource" } }
         - { name: import_source, in: query, schema: { $ref: "#/components/schemas/ImportSource" } }
+        - { name: transcode_reason, in: query, description: "One transcode reason exactly as the media server reported it.", schema: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
         - { name: started_after, in: query, schema: { type: string, format: date-time } }
         - { name: started_before, in: query, schema: { type: string, format: date-time } }
         - { name: q, in: query, description: "ASCII case-insensitive literal substring matched against item and series names; other scripts match exactly.", schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
@@ -2351,6 +2352,114 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/playback/watches/delete:
+    post:
+      tags: [playback]
+      operationId: deletePlaybackWatches
+      summary: Delete finished watches from history for good.
+      description: >-
+        Requires `admin.settings`. Statistics and catalog totals are recomputed at once, and a later
+        import does not bring the watches back. A collected watch that is open, or that ended so recently
+        that it may still resume, is left alone and listed in `still_active`.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [watch_ids]
+              additionalProperties: false
+              properties:
+                watch_ids: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/WatchesDeleted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPost" }
+  /api/v1/playback/watches/{id}/stop:
+    post:
+      tags: [playback]
+      operationId: stopPlaybackWatch
+      summary: Ask the player behind an open watch to stop.
+      description: >-
+        Requires `admin.settings`. The live session is read again first, so a command never reaches
+        something the player started since. The watch closes when collection confirms it. Answers
+        `409 session_ended` when the playback is over and `409 session_not_controllable` when the
+        player takes no commands.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses: &SessionCommandResponses
+        "204": { $ref: "#/components/responses/SessionCommandSent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/MediaServerFailure" }
+        "503": { $ref: "#/components/responses/MediaServerBusy" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedPost" }
+  /api/v1/playback/watches/{id}/message:
+    post:
+      tags: [playback]
+      operationId: messagePlaybackWatch
+      summary: Show a short message on the device behind an open watch.
+      description: Requires `admin.settings`. The message text is never written to the audit stream or the log.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SessionMessageRequest" } } }
+      responses:
+        <<: *SessionCommandResponses
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/v1/exports/activity:
+    get:
+      tags: [activity]
+      operationId: exportActivity
+      summary: Stream the filtered activity as CSV, newest first.
+      description: >-
+        Takes the filters of `GET /api/v1/activity`. Every value is quoted, and one that a spreadsheet
+        could run as a formula starts with an apostrophe. The download holds at most 100,000 watches; one
+        that reaches the limit says so in its last row. A connection that ends early means the file is
+        incomplete.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: media_server_id, in: query, schema: { type: string, format: uuid } }
+        - { name: media_user_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: library_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: item_type, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: client, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: device_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: play_method, in: query, schema: { $ref: "#/components/schemas/PlayMethod" } }
+        - { name: source, in: query, schema: { $ref: "#/components/schemas/PlaybackSource" } }
+        - { name: import_source, in: query, schema: { $ref: "#/components/schemas/ImportSource" } }
+        - { name: transcode_reason, in: query, description: "One transcode reason exactly as the media server reported it.", schema: { type: string, minLength: 1, x-max-bytes: 64, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+        - { name: started_after, in: query, schema: { type: string, format: date-time } }
+        - { name: started_before, in: query, schema: { type: string, format: date-time } }
+        - { name: q, in: query, description: "ASCII case-insensitive literal substring matched against item and series names; other scripts match exactly.", schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
+      responses:
+        "200":
+          description: UTF-8 CSV with a byte-order mark, a header row, and one row per watch.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+            Vary: { $ref: "#/components/headers/VaryCookie" }
+            X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+            Content-Disposition:
+              description: Attachment filename in the form `bloom-activity-YYYY-MM-DD.csv`, using the UTC date.
+              schema: { type: string }
+          content:
+            text/csv: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
   /api/v1/exports/watches:
     get:
       tags: [imports]
@@ -2462,6 +2571,9 @@ paths:
       security: [{ sessionCookie: [] }]
       parameters: &StatsWindowParameters
         - { $ref: "#/components/parameters/StatsDays" }
+        - { $ref: "#/components/parameters/StatsFrom" }
+        - { $ref: "#/components/parameters/StatsTo" }
+        - { $ref: "#/components/parameters/StatsRange" }
         - { $ref: "#/components/parameters/StatsMediaServerID" }
         - { $ref: "#/components/parameters/StatsLibraryID" }
         - { $ref: "#/components/parameters/StatsTimeZone" }
@@ -2482,6 +2594,19 @@ paths:
       responses:
         <<: *StatsOverviewResponses
         "200": { $ref: "#/components/responses/StatsDailyReturned" }
+  /api/v1/stats/concurrency:
+    get:
+      tags: [stats]
+      operationId: getStatsConcurrency
+      summary: Return the highest number of streams playing at the same time in each bucket.
+      description: >-
+        Counts recorded playing intervals, so a paused stream does not count. Imported history has no
+        intervals; `unmeasured_plays` says how many watches in the window are missing for that reason.
+      security: [{ sessionCookie: [] }]
+      parameters: *StatsWindowParameters
+      responses:
+        <<: *StatsOverviewResponses
+        "200": { $ref: "#/components/responses/StatsConcurrencyReturned" }
   /api/v1/stats/patterns:
     get:
       tags: [stats]
@@ -2512,7 +2637,7 @@ paths:
     get:
       tags: [stats]
       operationId: listStatsUsers
-      summary: Return the top 50 media-server users.
+      summary: Return up to 500 media-server users ranked by plays, each with their latest visible watch.
       security: [{ sessionCookie: [] }]
       parameters: *StatsWindowParameters
       responses:
@@ -2665,6 +2790,21 @@ components:
       name: days
       in: query
       schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+    StatsFrom:
+      name: from
+      in: query
+      description: First local calendar day of a chosen range in `tz`. Sent with `to` and without `days` or `range`.
+      schema: { type: string, format: date }
+    StatsTo:
+      name: to
+      in: query
+      description: Last local calendar day of the range, included. A later day than today means today. A range covers at most thirty years.
+      schema: { type: string, format: date }
+    StatsRange:
+      name: range
+      in: query
+      description: "`all` starts the window at the earliest recorded watch, at most thirty years back."
+      schema: { type: string, enum: [all] }
     StatsMediaServerID:
       name: media_server_id
       in: query
@@ -3087,8 +3227,12 @@ components:
       description: At most 50 ranked title groups.
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/StatsTitlesResponse" } } }
+    StatsConcurrencyReturned:
+      description: Peak simultaneous streams per bucket, quiet buckets included.
+      headers: *AuthenticatedHeaders
+      content: { application/json: { schema: { $ref: "#/components/schemas/StatsConcurrencyResponse" } } }
     StatsUsersReturned:
-      description: At most 50 ranked media-server users.
+      description: At most 500 ranked media-server users.
       headers: *AuthenticatedHeaders
       content: { application/json: { schema: { $ref: "#/components/schemas/StatsUsersResponse" } } }
     StatsLibrariesReturned:
@@ -3141,6 +3285,22 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    WatchesDeleted:
+      description: What happened to every requested watch.
+      headers: *AuthenticatedHeaders
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [deleted, still_active, not_found]
+            additionalProperties: false
+            properties:
+              deleted: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+              still_active: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+              not_found: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+    SessionCommandSent:
+      description: The media server accepted the command.
+      headers: *AuthenticatedHeaders
     Conflict:
       description: The requested unique name is already in use, or the requested change otherwise conflicts with existing resource state.
       headers:
@@ -4421,13 +4581,20 @@ components:
           description: Explicitly permits plaintext HTTP and its credential-exposure risk. It must remain false for HTTPS.
     Capabilities:
       type: object
-      required: [create_user_with_password, set_password, quick_connect_approval, provider_id_lookup]
+      required: [create_user_with_password, set_password, quick_connect_approval, provider_id_lookup, control_sessions]
       additionalProperties: false
       properties:
         create_user_with_password: { type: boolean }
         set_password: { type: boolean }
         quick_connect_approval: { type: boolean }
         provider_id_lookup: { type: boolean }
+        control_sessions: { type: boolean, description: Live sessions can be stopped and sent messages. }
+    SessionMessageRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text: { type: string, minLength: 1, x-max-bytes: 500, pattern: '^[^\x00-\x1F\x7F-\x9F]+$', description: One line without surrounding whitespace. }
     MediaServer:
       type: object
       required: [id, kind, name, base_url, allow_insecure, public_url, created_at, updated_at, capabilities]
@@ -4896,13 +5063,14 @@ components:
         excluded_library_ids: { type: array, maxItems: 500, uniqueItems: true, items: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
     StatsTitleKind:
       type: string
-      enum: [movie, series, other]
+      enum: [movie, series, music, other]
     StatsWindow:
       type: object
-      required: [days, start, end, media_server_id, time_zone]
+      required: [days, start, end, media_server_id, time_zone, bucket]
       additionalProperties: false
       properties:
-        days: { type: integer, minimum: 1, maximum: 365 }
+        days: { type: integer, minimum: 1, maximum: 10958 }
+        bucket: { type: string, enum: [day, week, month], description: "Length of one point in a series over this window: days up to 366 days, weeks from Monday up to five years, then months." }
         start: { type: string, format: date-time }
         end: { type: string, format: date-time }
         media_server_id:
@@ -4940,10 +5108,15 @@ components:
         last_watched_at: { type: string, format: date-time }
     StatsUser:
       type: object
-      required: [media_server_id, media_user_id, username, plays, watch_seconds, last_watched_at]
+      required: [media_server_id, media_server_name, media_user_id, username, plays, watch_seconds, last_watched_at, last_client, last_item_id, last_item_name, last_series_name]
       additionalProperties: false
       properties:
         media_server_id: { type: string, format: uuid }
+        media_server_name: { type: string }
+        last_client: { type: string, description: Client of the latest visible watch in the window. }
+        last_item_id: { type: string }
+        last_item_name: { type: string }
+        last_series_name: { type: string, description: Empty when the latest item is not part of a series. }
         media_user_id: { type: string, minLength: 1 }
         username: { type: string }
         plays: { type: integer, format: int64, minimum: 1 }
@@ -4975,42 +5148,62 @@ components:
       required: [date, plays, watch_seconds]
       additionalProperties: false
       properties:
-        date: { type: string, format: date }
+        date: { type: string, format: date, description: First local day of the bucket. }
         plays: { type: integer, format: int64, minimum: 0 }
         watch_seconds: { type: integer, format: int64, minimum: 0 }
     StatsWeekdayBucket:
       type: object
-      required: [weekday, plays]
+      required: [weekday, plays, watch_seconds]
       additionalProperties: false
       properties:
         weekday: { type: integer, minimum: 0, maximum: 6 }
+        watch_seconds: { type: integer, format: int64, minimum: 0 }
         plays: { type: integer, format: int64, minimum: 0 }
     StatsHourBucket:
       type: object
-      required: [hour, plays]
+      required: [hour, plays, watch_seconds]
       additionalProperties: false
       properties:
         hour: { type: integer, minimum: 0, maximum: 23 }
+        watch_seconds: { type: integer, format: int64, minimum: 0 }
         plays: { type: integer, format: int64, minimum: 0 }
     StatsOverviewResponse:
       type: object
-      required: [window, totals, titles, users, clients, devices, play_methods]
+      required: [window, totals, titles, users, clients, devices, play_methods, transcode_reasons]
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
         totals: { $ref: "#/components/schemas/StatsTotals" }
-        titles: { type: array, maxItems: 15, items: { $ref: "#/components/schemas/StatsTitle" } }
+        titles: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/StatsTitle" } }
         users: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/StatsUser" } }
         clients: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         devices: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         play_methods: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/StatsBreakdown" } }
+        transcode_reasons: { type: array, maxItems: 64, description: "Watches per transcode reason, most first. A watch counts once for each reason it carries.", items: { $ref: "#/components/schemas/StatsBreakdown" } }
     StatsDailyResponse:
       type: object
       required: [window, items]
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
-        items: { type: array, maxItems: 367, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
+        items: { type: array, maxItems: 370, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
+    StatsConcurrencyResponse:
+      type: object
+      required: [window, items, unmeasured_plays]
+      additionalProperties: false
+      properties:
+        window: { $ref: "#/components/schemas/StatsWindow" }
+        items:
+          type: array
+          maxItems: 370
+          items:
+            type: object
+            required: [date, peak]
+            additionalProperties: false
+            properties:
+              date: { type: string, format: date }
+              peak: { type: integer, format: int64, minimum: 0 }
+        unmeasured_plays: { type: integer, format: int64, minimum: 0, description: Watches in the window without recorded playing intervals. }
     StatsPatternsResponse:
       type: object
       required: [window, weekdays, hours]
@@ -5033,7 +5226,7 @@ components:
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
-        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/StatsUser" } }
+        items: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/StatsUser" } }
     StatsLibrariesResponse:
       type: object
       required: [window, items]
@@ -5043,16 +5236,17 @@ components:
         items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/StatsLibrary" } }
     StatsUserResponse:
       type: object
-      required: [window, totals, titles, clients, devices, play_methods, daily, watches]
+      required: [window, totals, titles, clients, devices, play_methods, transcode_reasons, daily, watches]
       additionalProperties: false
       properties:
         window: { $ref: "#/components/schemas/StatsWindow" }
         totals: { $ref: "#/components/schemas/StatsTotals" }
-        titles: { type: array, maxItems: 15, items: { $ref: "#/components/schemas/StatsTitle" } }
+        titles: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/StatsTitle" } }
         clients: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         devices: { type: array, maxItems: 1024, items: { $ref: "#/components/schemas/StatsBreakdown" } }
         play_methods: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/StatsBreakdown" } }
-        daily: { type: array, maxItems: 367, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
+        transcode_reasons: { type: array, maxItems: 64, description: "Watches per transcode reason, most first. A watch counts once for each reason it carries.", items: { $ref: "#/components/schemas/StatsBreakdown" } }
+        daily: { type: array, maxItems: 370, items: { $ref: "#/components/schemas/StatsDailyBucket" } }
         watches: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/PlaybackWatch" } }
     AccountMediaUser:
       type: object
@@ -5372,6 +5566,8 @@ components:
         - media_user_not_linked
         - invite_provisioning_failure_leased
         - import_in_progress
+        - session_ended
+        - session_not_controllable
     OIDCCallbackErrorCode:
       type: string
       description: Closed browser-facing OIDC callback failure code set.

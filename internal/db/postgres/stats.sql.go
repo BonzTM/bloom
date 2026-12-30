@@ -11,78 +11,6 @@ import (
 	"time"
 )
 
-const statsBucketRows = `-- name: StatsBucketRows :many
-SELECT w.started_at, w.active_seconds
-FROM watches w
-WHERE NOT EXISTS (
-    SELECT 1 FROM media_server_exclusions e
-    WHERE e.media_server_id = w.media_server_id
-      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
-            SELECT 1 FROM library_items excluded_item
-            WHERE excluded_item.media_server_id = w.media_server_id
-              AND excluded_item.item_id = w.item_id
-              AND excluded_item.library_id = e.external_id))))
-)
-  AND w.started_at >= $1
-  AND w.started_at < $2
-  AND (CAST($3 AS TEXT) = ''
-       OR w.media_server_id = CAST($3 AS TEXT))
-  AND (CAST($4 AS TEXT) = ''
-       OR w.library_id = CAST($4 AS TEXT))
-  AND (CAST($5 AS TEXT) = ''
-       OR (w.media_server_id = CAST($5 AS TEXT)
-           AND w.media_user_id = CAST($6 AS TEXT)))
-ORDER BY w.started_at, w.id
-LIMIT $7
-`
-
-type StatsBucketRowsParams struct {
-	WindowStart       time.Time
-	WindowEnd         time.Time
-	MediaServerFilter string
-	LibraryFilter     string
-	UserServerFilter  string
-	MediaUserFilter   string
-	RowLimit          int32
-}
-
-type StatsBucketRowsRow struct {
-	StartedAt     time.Time
-	ActiveSeconds int64
-}
-
-func (q *Queries) StatsBucketRows(ctx context.Context, arg StatsBucketRowsParams) ([]StatsBucketRowsRow, error) {
-	rows, err := q.db.QueryContext(ctx, statsBucketRows,
-		arg.WindowStart,
-		arg.WindowEnd,
-		arg.MediaServerFilter,
-		arg.LibraryFilter,
-		arg.UserServerFilter,
-		arg.MediaUserFilter,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []StatsBucketRowsRow{}
-	for rows.Next() {
-		var i StatsBucketRowsRow
-		if err := rows.Scan(&i.StartedAt, &i.ActiveSeconds); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const statsClients = `-- name: StatsClients :many
 SELECT w.client AS name, COUNT(*) AS plays,
        COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
@@ -227,6 +155,43 @@ func (q *Queries) StatsDevices(ctx context.Context, arg StatsDevicesParams) ([]S
 		return nil, err
 	}
 	return items, nil
+}
+
+const statsEarliestUserWatch = `-- name: StatsEarliestUserWatch :one
+SELECT w.started_at
+FROM watches w
+WHERE w.media_server_id = $1
+  AND w.media_user_id = $2
+ORDER BY w.started_at ASC, w.id ASC
+LIMIT 1
+`
+
+type StatsEarliestUserWatchParams struct {
+	UserServerID string
+	MediaUserID  string
+}
+
+func (q *Queries) StatsEarliestUserWatch(ctx context.Context, arg StatsEarliestUserWatchParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, statsEarliestUserWatch, arg.UserServerID, arg.MediaUserID)
+	var started_at time.Time
+	err := row.Scan(&started_at)
+	return started_at, err
+}
+
+const statsEarliestWatch = `-- name: StatsEarliestWatch :one
+SELECT w.started_at
+FROM watches w
+WHERE (CAST($1 AS TEXT) = ''
+       OR w.media_server_id = CAST($1 AS TEXT))
+ORDER BY w.started_at ASC, w.id ASC
+LIMIT 1
+`
+
+func (q *Queries) StatsEarliestWatch(ctx context.Context, mediaServerFilter string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, statsEarliestWatch, mediaServerFilter)
+	var started_at time.Time
+	err := row.Scan(&started_at)
+	return started_at, err
 }
 
 const statsLibraries = `-- name: StatsLibraries :many
@@ -490,6 +455,197 @@ func (q *Queries) StatsMovieTitlesByUniqueUsers(ctx context.Context, arg StatsMo
 	items := []StatsMovieTitlesByUniqueUsersRow{}
 	for rows.Next() {
 		var i StatsMovieTitlesByUniqueUsersRow
+		if err := rows.Scan(
+			&i.MediaServerID,
+			&i.TitleKey,
+			&i.TitleName,
+			&i.Plays,
+			&i.WatchSeconds,
+			&i.UniqueUsers,
+			&i.LastWatchedAt,
+			&i.ItemID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statsMusicTitles = `-- name: StatsMusicTitles :many
+SELECT w.media_server_id, w.item_id AS title_key, MAX(w.item_name) AS title_name,
+	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+	   COUNT(DISTINCT w.media_user_id) AS unique_users,
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
+FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.item_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+)
+  AND w.started_at >= $1
+  AND w.started_at < $2
+  AND LOWER(w.item_type) = 'audio'
+  AND (CAST($3 AS TEXT) = ''
+       OR w.media_server_id = CAST($3 AS TEXT))
+  AND (CAST($4 AS TEXT) = ''
+       OR w.library_id = CAST($4 AS TEXT))
+  AND (CAST($5 AS TEXT) = ''
+       OR (w.media_server_id = CAST($5 AS TEXT)
+           AND w.media_user_id = CAST($6 AS TEXT)))
+GROUP BY w.media_server_id, w.item_id
+ORDER BY plays DESC, watch_seconds DESC, title_key ASC, w.media_server_id ASC
+LIMIT $7
+`
+
+type StatsMusicTitlesParams struct {
+	WindowStart       time.Time
+	WindowEnd         time.Time
+	MediaServerFilter string
+	LibraryFilter     string
+	UserServerFilter  string
+	MediaUserFilter   string
+	RowLimit          int32
+}
+
+type StatsMusicTitlesRow struct {
+	MediaServerID string
+	TitleKey      string
+	TitleName     any
+	Plays         int64
+	WatchSeconds  any
+	UniqueUsers   int64
+	LastWatchedAt any
+	ItemID        string
+}
+
+func (q *Queries) StatsMusicTitles(ctx context.Context, arg StatsMusicTitlesParams) ([]StatsMusicTitlesRow, error) {
+	rows, err := q.db.QueryContext(ctx, statsMusicTitles,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.MediaServerFilter,
+		arg.LibraryFilter,
+		arg.UserServerFilter,
+		arg.MediaUserFilter,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StatsMusicTitlesRow{}
+	for rows.Next() {
+		var i StatsMusicTitlesRow
+		if err := rows.Scan(
+			&i.MediaServerID,
+			&i.TitleKey,
+			&i.TitleName,
+			&i.Plays,
+			&i.WatchSeconds,
+			&i.UniqueUsers,
+			&i.LastWatchedAt,
+			&i.ItemID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statsMusicTitlesByUniqueUsers = `-- name: StatsMusicTitlesByUniqueUsers :many
+SELECT w.media_server_id, w.item_id AS title_key, MAX(w.item_name) AS title_name,
+	   COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+	   COUNT(DISTINCT w.media_user_id) AS unique_users,
+	   MAX(w.started_at) AS last_watched_at,
+       CAST(COALESCE(MAX(CASE WHEN title.archived = FALSE THEN title.item_id END), MAX(title.item_id), '') AS TEXT) AS item_id
+FROM watches w
+LEFT JOIN library_items title ON title.media_server_id = w.media_server_id
+    AND title.item_id = w.item_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+)
+  AND w.started_at >= $1
+  AND w.started_at < $2
+  AND LOWER(w.item_type) = 'audio'
+  AND (CAST($3 AS TEXT) = ''
+       OR w.media_server_id = CAST($3 AS TEXT))
+  AND (CAST($4 AS TEXT) = ''
+       OR w.library_id = CAST($4 AS TEXT))
+  AND (CAST($5 AS TEXT) = ''
+       OR (w.media_server_id = CAST($5 AS TEXT)
+           AND w.media_user_id = CAST($6 AS TEXT)))
+GROUP BY w.media_server_id, w.item_id
+ORDER BY unique_users DESC, plays DESC, watch_seconds DESC,
+         title_key ASC, w.media_server_id ASC
+LIMIT $7
+`
+
+type StatsMusicTitlesByUniqueUsersParams struct {
+	WindowStart       time.Time
+	WindowEnd         time.Time
+	MediaServerFilter string
+	LibraryFilter     string
+	UserServerFilter  string
+	MediaUserFilter   string
+	RowLimit          int32
+}
+
+type StatsMusicTitlesByUniqueUsersRow struct {
+	MediaServerID string
+	TitleKey      string
+	TitleName     any
+	Plays         int64
+	WatchSeconds  any
+	UniqueUsers   int64
+	LastWatchedAt any
+	ItemID        string
+}
+
+func (q *Queries) StatsMusicTitlesByUniqueUsers(ctx context.Context, arg StatsMusicTitlesByUniqueUsersParams) ([]StatsMusicTitlesByUniqueUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, statsMusicTitlesByUniqueUsers,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.MediaServerFilter,
+		arg.LibraryFilter,
+		arg.UserServerFilter,
+		arg.MediaUserFilter,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StatsMusicTitlesByUniqueUsersRow{}
+	for rows.Next() {
+		var i StatsMusicTitlesByUniqueUsersRow
 		if err := rows.Scan(
 			&i.MediaServerID,
 			&i.TitleKey,
@@ -1034,6 +1190,130 @@ func (q *Queries) StatsTotals(ctx context.Context, arg StatsTotalsParams) (Stats
 	return i, err
 }
 
+const statsTranscodeReasons = `-- name: StatsTranscodeReasons :many
+SELECT COALESCE(w.stream_transcode_reasons, '') AS reasons, COUNT(*) AS plays,
+       COALESCE(SUM(w.active_seconds), 0) AS watch_seconds
+FROM watches w
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+)
+  AND w.started_at >= $1
+  AND w.started_at < $2
+  AND (CAST($3 AS TEXT) = ''
+       OR w.media_server_id = CAST($3 AS TEXT))
+  AND (CAST($4 AS TEXT) = ''
+       OR w.library_id = CAST($4 AS TEXT))
+  AND (CAST($5 AS TEXT) = ''
+       OR (w.media_server_id = CAST($5 AS TEXT)
+           AND w.media_user_id = CAST($6 AS TEXT)))
+  AND w.stream_transcode_reasons IS NOT NULL
+GROUP BY w.stream_transcode_reasons
+ORDER BY plays DESC, watch_seconds DESC, reasons ASC
+LIMIT 1024
+`
+
+type StatsTranscodeReasonsParams struct {
+	WindowStart       time.Time
+	WindowEnd         time.Time
+	MediaServerFilter string
+	LibraryFilter     string
+	UserServerFilter  string
+	MediaUserFilter   string
+}
+
+type StatsTranscodeReasonsRow struct {
+	Reasons      string
+	Plays        int64
+	WatchSeconds any
+}
+
+// Rows group by the stored list of reasons; the reader splits each list.
+func (q *Queries) StatsTranscodeReasons(ctx context.Context, arg StatsTranscodeReasonsParams) ([]StatsTranscodeReasonsRow, error) {
+	rows, err := q.db.QueryContext(ctx, statsTranscodeReasons,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.MediaServerFilter,
+		arg.LibraryFilter,
+		arg.UserServerFilter,
+		arg.MediaUserFilter,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StatsTranscodeReasonsRow{}
+	for rows.Next() {
+		var i StatsTranscodeReasonsRow
+		if err := rows.Scan(&i.Reasons, &i.Plays, &i.WatchSeconds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statsUnmeasuredPlays = `-- name: StatsUnmeasuredPlays :one
+SELECT COUNT(*) AS plays
+FROM watches w
+WHERE NOT EXISTS (
+    SELECT 1 FROM media_server_exclusions e
+    WHERE e.media_server_id = w.media_server_id
+      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+            SELECT 1 FROM library_items excluded_item
+            WHERE excluded_item.media_server_id = w.media_server_id
+              AND excluded_item.item_id = w.item_id
+              AND excluded_item.library_id = e.external_id))))
+)
+  AND w.started_at >= $1
+  AND w.started_at < $2
+  AND (CAST($3 AS TEXT) = ''
+       OR w.media_server_id = CAST($3 AS TEXT))
+  AND (CAST($4 AS TEXT) = ''
+       OR w.library_id = CAST($4 AS TEXT))
+  AND (CAST($5 AS TEXT) = ''
+       OR (w.media_server_id = CAST($5 AS TEXT)
+           AND w.media_user_id = CAST($6 AS TEXT)))
+  AND NOT EXISTS (SELECT 1 FROM watch_segments s WHERE s.watch_id = w.id)
+`
+
+type StatsUnmeasuredPlaysParams struct {
+	WindowStart       time.Time
+	WindowEnd         time.Time
+	MediaServerFilter string
+	LibraryFilter     string
+	UserServerFilter  string
+	MediaUserFilter   string
+}
+
+// Watches without a single playing interval, such as imported history.
+func (q *Queries) StatsUnmeasuredPlays(ctx context.Context, arg StatsUnmeasuredPlaysParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, statsUnmeasuredPlays,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.MediaServerFilter,
+		arg.LibraryFilter,
+		arg.UserServerFilter,
+		arg.MediaUserFilter,
+	)
+	var plays int64
+	err := row.Scan(&plays)
+	return plays, err
+}
+
 const statsUserRecentWatches = `-- name: StatsUserRecentWatches :many
 SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
        w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,
@@ -1197,29 +1477,58 @@ func (q *Queries) StatsUserRecentWatches(ctx context.Context, arg StatsUserRecen
 }
 
 const statsUsers = `-- name: StatsUsers :many
-SELECT w.media_server_id, w.media_user_id, MAX(w.username) AS username,
-       COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
-       MAX(w.started_at) AS last_watched_at
-FROM watches w
-WHERE NOT EXISTS (
-    SELECT 1 FROM media_server_exclusions e
-    WHERE e.media_server_id = w.media_server_id
-      AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
-        OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
-            SELECT 1 FROM library_items excluded_item
-            WHERE excluded_item.media_server_id = w.media_server_id
-              AND excluded_item.item_id = w.item_id
-              AND excluded_item.library_id = e.external_id))))
+SELECT u.media_server_id, ms.name AS media_server_name, u.media_user_id, u.username,
+       u.plays, u.watch_seconds, u.last_watched_at,
+       l.client AS last_client, l.item_id AS last_item_id,
+       l.item_name AS last_item_name, l.series_name AS last_series_name
+FROM (
+    SELECT w.media_server_id, w.media_user_id, MAX(w.username) AS username,
+           COUNT(*) AS plays, COALESCE(SUM(w.active_seconds), 0) AS watch_seconds,
+           MAX(w.started_at) AS last_watched_at
+    FROM watches w
+    WHERE NOT EXISTS (
+        SELECT 1 FROM media_server_exclusions e
+        WHERE e.media_server_id = w.media_server_id
+          AND ((e.kind = 'media_user' AND e.external_id = w.media_user_id)
+            OR (e.kind = 'library' AND (e.external_id = w.library_id OR EXISTS (
+                SELECT 1 FROM library_items excluded_item
+                WHERE excluded_item.media_server_id = w.media_server_id
+                  AND excluded_item.item_id = w.item_id
+                  AND excluded_item.library_id = e.external_id))))
+    )
+      AND w.started_at >= $1
+      AND w.started_at < $2
+      AND (CAST($3 AS TEXT) = ''
+           OR w.media_server_id = CAST($3 AS TEXT))
+      AND (CAST($4 AS TEXT) = ''
+           OR w.library_id = CAST($4 AS TEXT))
+    GROUP BY w.media_server_id, w.media_user_id
+    ORDER BY plays DESC, watch_seconds DESC, w.media_user_id ASC, w.media_server_id ASC
+    LIMIT $5
+) u
+JOIN media_servers ms ON ms.id = u.media_server_id
+JOIN watches l ON l.id = (
+    SELECT r.id FROM watches r
+    WHERE r.media_server_id = u.media_server_id
+      AND r.media_user_id = u.media_user_id
+      AND r.started_at >= $1
+      AND r.started_at < $2
+      AND (CAST($4 AS TEXT) = ''
+           OR r.library_id = CAST($4 AS TEXT))
+      AND NOT EXISTS (
+          SELECT 1 FROM media_server_exclusions e
+          WHERE e.media_server_id = r.media_server_id
+            AND ((e.kind = 'media_user' AND e.external_id = r.media_user_id)
+              OR (e.kind = 'library' AND (e.external_id = r.library_id OR EXISTS (
+                  SELECT 1 FROM library_items excluded_item
+                  WHERE excluded_item.media_server_id = r.media_server_id
+                    AND excluded_item.item_id = r.item_id
+                    AND excluded_item.library_id = e.external_id))))
+      )
+    ORDER BY r.started_at DESC, r.id DESC
+    LIMIT 1
 )
-  AND w.started_at >= $1
-  AND w.started_at < $2
-  AND (CAST($3 AS TEXT) = ''
-       OR w.media_server_id = CAST($3 AS TEXT))
-  AND (CAST($4 AS TEXT) = ''
-       OR w.library_id = CAST($4 AS TEXT))
-GROUP BY w.media_server_id, w.media_user_id
-ORDER BY plays DESC, watch_seconds DESC, w.media_user_id ASC, w.media_server_id ASC
-LIMIT $5
+ORDER BY u.plays DESC, u.watch_seconds DESC, u.media_user_id ASC, u.media_server_id ASC
 `
 
 type StatsUsersParams struct {
@@ -1231,14 +1540,21 @@ type StatsUsersParams struct {
 }
 
 type StatsUsersRow struct {
-	MediaServerID string
-	MediaUserID   string
-	Username      any
-	Plays         int64
-	WatchSeconds  any
-	LastWatchedAt any
+	MediaServerID   string
+	MediaServerName string
+	MediaUserID     string
+	Username        any
+	Plays           int64
+	WatchSeconds    any
+	LastWatchedAt   any
+	LastClient      string
+	LastItemID      string
+	LastItemName    string
+	LastSeriesName  string
 }
 
+// The inner query ranks and bounds the people; each one's latest visible watch
+// is then one seek on watches_server_user_started_idx.
 func (q *Queries) StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error) {
 	rows, err := q.db.QueryContext(ctx, statsUsers,
 		arg.WindowStart,
@@ -1256,11 +1572,16 @@ func (q *Queries) StatsUsers(ctx context.Context, arg StatsUsersParams) ([]Stats
 		var i StatsUsersRow
 		if err := rows.Scan(
 			&i.MediaServerID,
+			&i.MediaServerName,
 			&i.MediaUserID,
 			&i.Username,
 			&i.Plays,
 			&i.WatchSeconds,
 			&i.LastWatchedAt,
+			&i.LastClient,
+			&i.LastItemID,
+			&i.LastItemName,
+			&i.LastSeriesName,
 		); err != nil {
 			return nil, err
 		}

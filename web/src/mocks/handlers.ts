@@ -36,6 +36,10 @@ import type {
   TimelineEntry,
 } from "../features/playback/api/playback-schemas.js";
 import {
+  deleteWatchesRequestSchema,
+  sessionMessageSchema,
+} from "../features/playback/api/playback-schemas.js";
+import {
   registerDownloadManagerRequestSchema,
   type DownloadManager,
   type DownloadManagerOptions,
@@ -196,6 +200,7 @@ export function resetMockSession(): void {
   granted = allPermissions;
   providers = [localProvider];
   resetMockExclusions();
+  resetMockDeletedWatches();
   resetMockNotificationPreferences();
 }
 
@@ -238,6 +243,8 @@ export const errorCodeSchema = z.enum([
   "download_manager_not_found",
   "download_manager_in_use",
   "import_in_progress",
+  "session_ended",
+  "session_not_controllable",
   "conflict",
   "notification_channel_failure",
   "title_subscription_limit_exceeded",
@@ -464,6 +471,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       set_password: true,
       quick_connect_approval: false,
       provider_id_lookup: false,
+      control_sessions: true,
     },
   },
   {
@@ -480,6 +488,7 @@ export const mockMediaServers: readonly MediaServer[] = [
       set_password: true,
       quick_connect_approval: true,
       provider_id_lookup: true,
+      control_sessions: true,
     },
   },
 ];
@@ -515,6 +524,7 @@ function registerMockMediaServer(
       set_password: true,
       quick_connect_approval: true,
       provider_id_lookup: false,
+      control_sessions: true,
     },
   };
   mediaServers = [...mediaServers, server].sort((a, b) =>
@@ -960,6 +970,7 @@ export const mockNowPlaying: readonly Watch[] = [
     position_ms: 5_400_000,
     paused: true,
     play_method: "transcode",
+    stream: transcodeStream,
     active_seconds: 3_610,
     started_at: "2026-09-24T18:00:00Z",
   }),
@@ -1050,17 +1061,31 @@ function playbackActivity(url: URL) {
   const q = params.get("q")?.toLowerCase();
   const method = params.get("play_method");
   const source = params.get("source");
+  const reason = params.get("transcode_reason");
+  const matches = (name: string, value: string | undefined): boolean => {
+    const wanted = params.get(name);
+    return wanted === null || wanted === value;
+  };
   const after = params.get("started_after");
   const before = params.get("started_before");
   const items = [...mockNowPlaying, ...mockPlaybackHistory]
     .filter(
       (w) =>
+        !deletedWatches.has(w.id) &&
         (serverId === null || w.media_server_id === serverId) &&
         (q === undefined ||
           w.item_name.toLowerCase().includes(q) ||
           w.series_name.toLowerCase().includes(q)) &&
         (method === null || w.play_method === method) &&
         (source === null || w.source === source) &&
+        matches("media_user_id", w.media_user_id) &&
+        matches("library_id", w.library_id) &&
+        matches("item_type", w.item_type) &&
+        matches("client", w.client) &&
+        matches("device_id", w.device_id) &&
+        matches("import_source", w.import_source) &&
+        (reason === null ||
+          (w.stream?.transcode_reasons ?? []).includes(reason)) &&
         (after === null || w.started_at >= after) &&
         (before === null || w.started_at < before),
     )
@@ -1145,7 +1170,11 @@ function playbackHistory(url: URL) {
     serverId === undefined
       ? mockPlaybackHistory
       : mockPlaybackHistory.filter((w) => w.media_server_id === serverId);
-  return pagedItems(url, playbackHistoryQuerySchema, items);
+  return pagedItems(
+    url,
+    playbackHistoryQuerySchema,
+    items.filter((w) => !deletedWatches.has(w.id)),
+  );
 }
 
 // Requests: profiles, the TMDB key's presence, and the requests themselves.
@@ -2578,6 +2607,9 @@ const requestHandlers = [
 const STATS_ZONE_MAX_BYTES = 64;
 
 function statsWindow(url: URL) {
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  const allTime = url.searchParams.get("range") === "all";
   const daysRaw = url.searchParams.get("days") ?? "30";
   const tz = url.searchParams.get("tz") ?? "UTC";
   const serverId = url.searchParams.get("media_server_id") ?? "";
@@ -2593,8 +2625,23 @@ function statsWindow(url: URL) {
   ) {
     return undefined;
   }
-  const days = Number(daysRaw);
-  const end = new Date("2026-09-24T00:00:00Z");
+  if ((from === null) !== (to === null)) {
+    return undefined;
+  }
+  // The mock's history began two years before its last day.
+  const days = allTime
+    ? 730
+    : from !== null && to !== null
+      ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
+      : Number(daysRaw);
+  if (!Number.isInteger(days) || days < 1) {
+    return undefined;
+  }
+  const end = new Date(
+    to === null
+      ? "2026-09-24T00:00:00Z"
+      : Date.parse(`${to}T00:00:00Z`) + 86_400_000,
+  );
   const start = new Date(end.getTime() - days * 86_400_000);
   return {
     days,
@@ -2602,10 +2649,22 @@ function statsWindow(url: URL) {
     end: end.toISOString(),
     media_server_id: serverId,
     time_zone: tz,
+    bucket: days <= 366 ? "day" : days <= 1827 ? "week" : "month",
   };
 }
 
 const statsTitles = [
+  {
+    kind: "music",
+    media_server_id: CABIN,
+    key: "i-20",
+    item_id: "i-20",
+    name: "So What",
+    plays: 5,
+    watch_seconds: 2_700,
+    unique_users: 1,
+    last_watched_at: "2026-09-19T08:00:00Z",
+  },
   {
     kind: "movie",
     media_server_id: LIVING_ROOM,
@@ -2649,6 +2708,11 @@ const statsUsers = [
     plays: 17,
     watch_seconds: 64_920,
     last_watched_at: "2026-09-23T21:44:00Z",
+    media_server_name: "Cabin",
+    last_client: "Jellyfin Web",
+    last_item_id: "i-3",
+    last_item_name: "The Arrival",
+    last_series_name: "Fringe",
   },
   {
     media_server_id: LIVING_ROOM,
@@ -2657,6 +2721,11 @@ const statsUsers = [
     plays: 6,
     watch_seconds: 39_600,
     last_watched_at: "2026-09-22T22:02:00Z",
+    media_server_name: "Living room",
+    last_client: "Findroid",
+    last_item_id: "i-4",
+    last_item_name: "Ronin",
+    last_series_name: "",
   },
 ] as const;
 
@@ -2673,12 +2742,20 @@ const statsBreakdowns = {
     { name: "direct_play", plays: 20, watch_seconds: 90_000 },
     { name: "transcode", plays: 3, watch_seconds: 14_520 },
   ],
+  transcode_reasons: [
+    { name: "AudioCodecNotSupported", plays: 3, watch_seconds: 14_520 },
+    { name: "ContainerNotSupported", plays: 1, watch_seconds: 3_600 },
+  ],
 };
 
-function statsDailyItems(days: number) {
-  const end = new Date("2026-09-24T00:00:00Z");
-  return Array.from({ length: days }, (_, index) => {
-    const day = new Date(end.getTime() - (days - index) * 86_400_000);
+// One point per day, or per seven days in a long window.
+function statsDailyItems(window: Readonly<{ days: number; end: string }>) {
+  const step = window.days <= 366 ? 1 : 7;
+  const count = Math.ceil(window.days / step);
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(
+      Date.parse(window.end) - (count - index) * step * 86_400_000,
+    );
     const plays = index % 3 === 0 ? 0 : (index % 5) + 1;
     return {
       date: day.toISOString().slice(0, 10),
@@ -2874,7 +2951,22 @@ const statsHandlers = [
         statsDenial() ??
         statsReport(new URL(request.url), (window) => ({
           window,
-          items: statsDailyItems(window.days),
+          items: statsDailyItems(window),
+        })),
+    ),
+  ),
+  http.get(
+    "*/api/v1/stats/concurrency",
+    jsonApi(
+      ({ request }) =>
+        statsDenial() ??
+        statsReport(new URL(request.url), (window) => ({
+          window,
+          items: statsDailyItems(window).map((item) => ({
+            date: item.date,
+            peak: Math.min(item.plays, 3),
+          })),
+          unmeasured_plays: window.days > 366 ? 1_240 : 0,
         })),
     ),
   ),
@@ -2888,10 +2980,12 @@ const statsHandlers = [
           weekdays: Array.from({ length: 7 }, (_, weekday) => ({
             weekday,
             plays: weekday === 6 ? 9 : weekday === 0 ? 7 : 1,
+            watch_seconds: weekday === 6 ? 32_400 : 3_600,
           })),
           hours: Array.from({ length: 24 }, (_, hour) => ({
             hour,
             plays: hour === 21 ? 12 : hour >= 18 && hour <= 23 ? 3 : 0,
+            watch_seconds: hour >= 18 && hour <= 23 ? 7_200 : 0,
           })),
         })),
     ),
@@ -2905,7 +2999,12 @@ const statsHandlers = [
       }
       const url = new URL(request.url);
       const kind = url.searchParams.get("kind");
-      if (kind !== "movie" && kind !== "series" && kind !== "other") {
+      if (
+        kind !== "movie" &&
+        kind !== "series" &&
+        kind !== "music" &&
+        kind !== "other"
+      ) {
         return envelope(422, "validation_failed", "invalid kind");
       }
       const order = url.searchParams.get("order") ?? "plays";
@@ -3001,7 +3100,7 @@ const statsHandlers = [
           media_server_id: link.media_server_id,
           media_user_id: link.media_user_id,
         },
-        ...userReport(user, window.days),
+        ...userReport(user, window),
       }));
     }),
   ),
@@ -3022,13 +3121,16 @@ const statsHandlers = [
       }
       return statsReport(new URL(request.url), (window) => ({
         window,
-        ...userReport(user, window.days),
+        ...userReport(user, window),
       }));
     }),
   ),
 ];
 
-function userReport(user: (typeof statsUsers)[number], days: number) {
+function userReport(
+  user: (typeof statsUsers)[number],
+  window: Readonly<{ days: number; end: string }>,
+) {
   return {
     totals: {
       plays: user.plays,
@@ -3040,7 +3142,7 @@ function userReport(user: (typeof statsUsers)[number], days: number) {
       (t) => t.media_server_id === user.media_server_id,
     ),
     ...statsBreakdowns,
-    daily: statsDailyItems(days),
+    daily: statsDailyItems(window),
     watches: mockPlaybackHistory.filter(
       (watch) => watch.media_user_id === user.media_user_id,
     ),
@@ -3729,6 +3831,19 @@ const importHandlers = [
       return HttpResponse.json(cancelled);
     }),
   ),
+  http.get("*/api/v1/exports/activity", () => {
+    const denied = playbackDenial();
+    return (
+      denied ??
+      new HttpResponse('\uFEFF"started_at","person","title"\r\n', {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition":
+            'attachment; filename="bloom-activity-2026-09-24.csv"',
+        },
+      })
+    );
+  }),
   http.get("*/api/v1/exports/watches", () => {
     const denied = mediaServerDenial();
     if (denied !== undefined) {
@@ -4467,6 +4582,89 @@ const accountHandlers = [
   ),
 ];
 
+// History rows an administrator removed in this session.
+const deletedWatches = new Set<string>();
+
+export function resetMockDeletedWatches(): void {
+  deletedWatches.clear();
+}
+
+// Stop and message: accepted for a watch that is playing now. The mock keeps
+// the card, as the server does until the next poll.
+function sessionCommandDenial(id: unknown) {
+  if (!signedIn) {
+    return envelope(401, "unauthorized", "sign in required");
+  }
+  if (!granted.includes("admin.settings")) {
+    return envelope(403, "forbidden", "missing permission admin.settings");
+  }
+  if (mockNowPlaying.some((candidate) => candidate.id === id)) {
+    return undefined;
+  }
+  return mockPlaybackHistory.some((candidate) => candidate.id === id)
+    ? envelope(409, "session_ended", "playback session ended")
+    : envelope(404, "not_found", "watch not found");
+}
+
+const sessionControlHandlers = [
+  http.post(
+    "*/api/v1/playback/watches/delete",
+    jsonApi(async ({ request }) => {
+      if (!signedIn) {
+        return envelope(401, "unauthorized", "sign in required");
+      }
+      if (!granted.includes("admin.settings")) {
+        return envelope(403, "forbidden", "missing permission admin.settings");
+      }
+      const body = deleteWatchesRequestSchema.safeParse(await request.json());
+      if (!body.success) {
+        return envelope(422, "validation_failed", "invalid watch_ids");
+      }
+      const ids = body.data.watch_ids;
+      const known = (list: readonly Watch[], id: string): boolean =>
+        list.some((candidate) => candidate.id === id);
+      const active = ids.filter((id) => known(mockNowPlaying, id));
+      const deleted = ids.filter(
+        (id) => !deletedWatches.has(id) && known(mockPlaybackHistory, id),
+      );
+      deleted.forEach((id) => deletedWatches.add(id));
+      return HttpResponse.json({
+        deleted,
+        still_active: active,
+        not_found: ids.filter(
+          (id) => !deleted.includes(id) && !active.includes(id),
+        ),
+      });
+    }),
+  ),
+  http.post(
+    "*/api/v1/playback/watches/:id/stop",
+    jsonApi(
+      ({ params }) =>
+        sessionCommandDenial(params.id) ??
+        new HttpResponse(null, { status: 204 }),
+    ),
+  ),
+  http.post(
+    "*/api/v1/playback/watches/:id/message",
+    jsonApi(async ({ params, request }) => {
+      if (!sendsJson(request)) {
+        return envelope(415, "unsupported_media_type", "expected JSON");
+      }
+      const body = z
+        .object({ text: sessionMessageSchema })
+        .safeParse(await request.json());
+      if (!body.success) {
+        return envelope(422, "validation_failed", "invalid message");
+      }
+      return (
+        sessionCommandDenial(params.id) ??
+        new HttpResponse(null, { status: 204 })
+      );
+    }),
+  ),
+];
+
 export const handlers = [
   ...accountHandlers,
   ...catalogHandlers,
@@ -4498,6 +4696,7 @@ export const handlers = [
         : HttpResponse.json(watch);
     }),
   ),
+  ...sessionControlHandlers,
   http.get(
     "*/api/v1/playback/watches/:id/positions",
     jsonApi(({ params }) => {

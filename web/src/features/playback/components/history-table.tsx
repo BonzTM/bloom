@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AsyncStatus } from "../../../components/async-status.js";
+import { itemPath } from "../../catalog/components/catalog-format.js";
 import type { HistoryWatch } from "../api/playback-schemas.js";
 import type { usePlaybackHistory } from "../hooks/playback-queries.js";
+import { activityHref } from "./activity-filter-url.js";
+import { ReasonLinks, WhereLinks } from "./activity-table.js";
 import {
   formatActiveTime,
   itemTitle,
   playMethodLabel,
   streamSummary,
   watchPath,
-  whereLabel,
 } from "./watch-format.js";
 
 type HistoryQuery = ReturnType<typeof usePlaybackHistory>;
@@ -87,9 +89,24 @@ function Table({
         <tbody>
           {watches.map((watch) => (
             <tr key={watch.id}>
-              <th scope="row">{watch.username || watch.media_user_id}</th>
-              <td>{itemTitle(watch)}</td>
-              <td>{whereLabel(watch)}</td>
+              <th scope="row">
+                <Link
+                  to={activityHref({
+                    mediaServerId: watch.media_server_id,
+                    mediaUserId: watch.media_user_id,
+                  })}
+                >
+                  {watch.username || watch.media_user_id}
+                </Link>
+              </th>
+              <td>
+                <Link to={itemPath(watch.media_server_id, watch.item_id)}>
+                  {itemTitle(watch)}
+                </Link>
+              </td>
+              <td>
+                <WhereLinks watch={watch} filter={{}} />
+              </td>
               <td>{watch.media_server_name}</td>
               <td>
                 <time dateTime={watch.started_at}>
@@ -97,7 +114,10 @@ function Table({
                 </time>
               </td>
               <td>{formatActiveTime(watch.active_seconds)}</td>
-              <td>{playMethodLabel(watch.play_method)}</td>
+              <td>
+                {playMethodLabel(watch.play_method)}
+                <ReasonLinks watch={watch} filter={{}} />
+              </td>
               <td>{streamSummary(watch.stream)}</td>
               <td>
                 <Link to={watchPath(watch.id)}>

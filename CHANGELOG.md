@@ -70,12 +70,18 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A link to a title that is no longer in the library opens a page that says so
+  and shows who watched it, instead of an error. Its history route returns the
+  watches recorded for it.
 - A season or series counts the plays of its episodes. Library lists used to
   show a watched series with no plays, sort it last, and list it as not played
   in 90 days. Plays by genre and `days` windows follow the same rule, so a genre
   set only on a series counts its episodes. Migration
   `00033_descendant_rollups` corrects stored totals during the upgrade.
 - A completed library walk writes only the items whose play totals change.
+- Recalculating a server's play totals no longer stalls on PostgreSQL when its
+  items arrived after the planner last gathered statistics, such as right after
+  a second server is added.
 - Deleting a request profile that requests still use answers `409` on
   PostgreSQL 18 as well, not `500`.
 - A series request becomes available when every aired episode of its seasons is
@@ -185,6 +191,45 @@ contracts) gets an entry here.
   optional public address per server,
   `PUT /api/v1/media-servers/{id}/public-url`, is what people without
   `admin.settings` are sent to.
+- Activity can be downloaded as CSV with the filters in force.
+  `GET /api/v1/exports/activity` streams up to 100,000 watches and marks values
+  that a spreadsheet could run as a formula.
+- An account with `admin.settings` can delete wrong history rows, one from its
+  watch page or several from Activity. Statistics and catalog totals follow at
+  once, each row is audited, and a later import does not bring it back.
+  Deleting an episode corrects its season and series too.
+  `POST /api/v1/playback/watches/delete` is new. Migration 00035 adds the
+  `deleted_watches` table that remembers what was removed.
+- Statistics cover a custom range of days or all time as well as the rolling
+  windows. Long windows are charted by week or month. A switch turns the charts
+  over time, by weekday, and by hour from plays to watch time. New are the
+  reasons streams are transcoded, the most streams at once per day, and the
+  most played music. The statistics routes accept `from` with `to`, or
+  `range=all`; windows report their `bucket`; `GET /api/v1/stats/concurrency` and
+  `kind=music` are new; overview and per-user reports add `transcode_reasons`;
+  and weekday and hour buckets add `watch_seconds`.
+- An account with `admin.settings` can stop a stream or show a message on its
+  device from a playing-now card. `POST /api/v1/playback/watches/{id}/stop` and
+  `POST /api/v1/playback/watches/{id}/message` read the live session again
+  first, answer `409 session_ended` or `409 session_not_controllable` when
+  nothing can be done, and write an audit event without the message text.
+  Media-server capabilities add `control_sessions`.
+- Playing-now cards show the resolution, how far along the stream is, and when
+  it is expected to end. A fold on each card holds the codecs, bitrate, audio
+  channels, and the reasons for a transcode. A line above the cards adds up
+  streams, transcodes, and bandwidth.
+- Statistics has a page with everyone who watched something in the window:
+  plays, watch time, last watch, last client, and last title, sortable by each
+  column. `GET /api/v1/stats/users` returns up to 500 people instead of 50 and
+  adds `media_server_name`, `last_client`, `last_item_id`, `last_item_name`,
+  and `last_series_name`.
+- The Activity page filters by person, library, client, device, type,
+  transcode reason, and import source as well as before. Filters in force
+  show as removable chips and live in the address. A person, library, client,
+  or transcode reason in a history row narrows the list to it, and a person's
+  statistics and each library card link to their full history.
+  `GET /api/v1/activity` accepts `transcode_reason`. Transcode reasons read as
+  words instead of the media server's codes.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an

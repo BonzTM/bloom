@@ -113,6 +113,19 @@ func encodeStreamReasons(reasons []string) (sql.NullString, error) {
 	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
+// encodedReasonFilter quotes a reason the way encodeStreamReasons stores it, so
+// a substring match finds the whole reason and never part of another one.
+func encodedReasonFilter(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	encoded, err := json.Marshal(reason)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
 func (s storedStreamDetails) domain() (*core.StreamDetails, error) {
 	if !s.present() {
 		return nil, nil
@@ -207,7 +220,7 @@ func validatePlaybackCursor(query core.PlaybackQuery) error {
 }
 
 func validateActivityQuery(query core.ActivityQuery) error {
-	if query.Limit < 1 || query.Limit > core.MaxActivityPageSize+1 ||
+	if query.Limit < 1 || query.Limit > core.MaxActivityExportPageSize ||
 		query.MediaServerID != "" && !core.ValidID(query.MediaServerID) ||
 		!validActivityText(query.MediaUserID) || !validActivityText(query.LibraryID) ||
 		!validActivityText(query.ItemType) || !validActivityText(query.Client) ||
@@ -215,7 +228,8 @@ func validateActivityQuery(query core.ActivityQuery) error {
 		!utf8.ValidString(query.Search) || strings.IndexFunc(query.Search, unicode.IsControl) >= 0 ||
 		query.PlayMethod != "" && !query.PlayMethod.Valid() ||
 		query.Source != "" && !query.Source.Valid() ||
-		query.ImportSource != "" && !query.ImportSource.Valid() {
+		query.ImportSource != "" && !query.ImportSource.Valid() ||
+		query.TranscodeReason != "" && !core.ValidTranscodeReason(query.TranscodeReason) {
 		return core.ErrInvalidArgument
 	}
 	if query.StartedAfter != nil && query.StartedBefore != nil &&

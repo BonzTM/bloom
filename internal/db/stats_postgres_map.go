@@ -180,3 +180,39 @@ func postgresStatsWatch(row postgres.StatsUserRecentWatchesRow) (core.PlaybackWa
 		UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 	}, nil
 }
+
+func mapPostgresMusicTitles(rows []postgres.StatsMusicTitlesRow, queryErr error) ([]core.StatsTitle, error) {
+	if queryErr != nil {
+		return nil, statsStoreError("query statistics music titles", queryErr)
+	}
+	result := make([]core.StatsTitle, 0, len(rows))
+	for _, row := range rows {
+		mapped, err := mapStatsTitle(core.StatsTitleMusic, row.MediaServerID, row.TitleKey,
+			row.TitleName, row.Plays, row.WatchSeconds, row.UniqueUsers, row.LastWatchedAt)
+		if err != nil {
+			return nil, statsStoreError("map statistics music titles", err)
+		}
+		mapped.ItemID = row.ItemID
+		result = append(result, mapped)
+	}
+	return result, nil
+}
+
+func mapPostgresMusicTitlesByUniqueUsers(
+	rows []postgres.StatsMusicTitlesByUniqueUsersRow, queryErr error,
+) ([]core.StatsTitle, error) {
+	if queryErr != nil {
+		return nil, statsStoreError("query statistics music titles", queryErr)
+	}
+	result := make([]core.StatsTitle, 0, len(rows))
+	for _, row := range rows {
+		mapped, err := mapStatsTitle(core.StatsTitleMusic, row.MediaServerID, row.TitleKey,
+			row.TitleName, row.Plays, row.WatchSeconds, row.UniqueUsers, row.LastWatchedAt)
+		if err != nil {
+			return nil, statsStoreError("map statistics music titles", err)
+		}
+		mapped.ItemID = row.ItemID
+		result = append(result, mapped)
+	}
+	return result, nil
+}

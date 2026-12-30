@@ -12,8 +12,11 @@ import {
 import {
   browserTimeZone,
   StatsControls,
-  type WindowDays,
 } from "../features/playback/components/stats-controls.js";
+import {
+  DEFAULT_WINDOW,
+  windowParams,
+} from "../features/playback/components/stats-window.js";
 import { LinkMediaUserForm } from "../features/playback/components/link-media-user-form.js";
 import { ReportFailed } from "../features/playback/components/stats-panels.js";
 import { useMediaServers } from "../features/media-servers/hooks/media-servers-queries.js";
@@ -50,16 +53,16 @@ function MyStatsPage({
   accountId,
   canLink,
 }: Readonly<{ accountId: string; canLink: boolean }>): ReactNode {
-  const [days, setDays] = useState<WindowDays>(30);
+  const [window, setWindow] = useState(DEFAULT_WINDOW);
   const [serverId, setServerId] = useState<string | undefined>(undefined);
   const timeZone = useMemo(() => browserTimeZone(), []);
   const params: StatsParams = useMemo(
     () => ({
-      days,
+      ...windowParams(window),
       timeZone,
       ...(serverId === undefined ? {} : { mediaServerId: serverId }),
     }),
-    [days, serverId, timeZone],
+    [window, serverId, timeZone],
   );
   const links = useMyMediaUsers(accountId);
   const me = useStatsMe(accountId, params);
@@ -82,8 +85,8 @@ function MyStatsPage({
         account.
       </p>
       <StatsControls
-        days={days}
-        onDaysChange={setDays}
+        window={window}
+        onWindowChange={setWindow}
         servers={items.map((link) => ({
           id: link.media_server_id,
           name: link.media_server_name,

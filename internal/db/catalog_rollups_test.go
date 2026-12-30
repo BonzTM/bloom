@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -35,6 +36,9 @@ func runCatalogRollupTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	})
 	t.Run("series genres count episode watches once", func(t *testing.T) {
 		testSeriesGenrePlays(t, pool, driver)
+	})
+	t.Run("an item outside the catalog keeps its history", func(t *testing.T) {
+		testHistoryWithoutCatalogItem(t, pool, driver)
 	})
 	t.Run("full rebuild of a large catalog writes only changed rows", func(t *testing.T) {
 		testLargeRollupRebuild(t, pool, driver)
@@ -419,15 +423,37 @@ SELECT $1||'-'||n,$1,'user-'||(n%%7),'u','d','d','c','s-'||n,'episode-'||(n%%%d+
 
 func rebuildAllRollups(t *testing.T, pool *sql.DB, driver config.Driver, serverID string) int64 {
 	t.Helper()
-	var changed int64
-	var err error
 	if driver == config.DriverPostgres {
-		changed, err = postgres.New(pool).RebuildLibraryItemRollups(t.Context(), serverID)
-	} else {
-		changed, err = sqlite.New(pool).RebuildLibraryItemRollups(t.Context(), serverID)
+		return rebuildAllPostgresRollups(t, pool, serverID)
 	}
+	changed, err := sqlite.New(pool).RebuildLibraryItemRollups(t.Context(), serverID)
 	if err != nil {
 		t.Fatalf("RebuildLibraryItemRollups: %v", err)
+	}
+	return changed
+}
+
+func rebuildAllPostgresRollups(t *testing.T, pool *sql.DB, serverID string) int64 {
+	t.Helper()
+	tx, err := pool.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin rollup rebuild: %v", err)
+	}
+	t.Cleanup(func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			t.Errorf("roll back rollup rebuild: %v", rollbackErr)
+		}
+	})
+	queries := postgres.New(tx)
+	if err = queries.PreferSetBasedPlans(t.Context()); err != nil {
+		t.Fatalf("PreferSetBasedPlans: %v", err)
+	}
+	changed, err := queries.RebuildLibraryItemRollups(t.Context(), serverID)
+	if err != nil {
+		t.Fatalf("RebuildLibraryItemRollups: %v", err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatalf("commit rollup rebuild: %v", err)
 	}
 	return changed
 }
@@ -523,5 +549,20 @@ first_played_at=NULL,last_played_at=NULL WHERE media_server_id=$1 AND item_type<
 	execTestSQL(t, pool, "DELETE FROM media_servers WHERE id=$1", fixture.serverID)
 	if err := db.MigrateDownAll(ctx, pool, driver); err != nil {
 		t.Fatalf("clean descendant rollup migration fixture: %v", err)
+	}
+}
+
+func testHistoryWithoutCatalogItem(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	fixture := newRollupFixture(t, pool, driver, "Rollup Missing Item")
+	gone := fixture.watch(t, "gone-from-library", "user-1", time.Hour)
+	if err := fixture.playback.SaveWatches(t.Context(), []core.PlaybackMutation{gone}); err != nil {
+		t.Fatalf("SaveWatches: %v", err)
+	}
+	watches, err := fixture.store.ListCatalogHistory(t.Context(), core.CatalogHistoryQuery{
+		MediaServerID: fixture.serverID, ItemID: "gone-from-library", Limit: 10,
+	})
+	if err != nil || len(watches) != 1 || watches[0].ID != gone.Watch.ID {
+		t.Fatalf("history of a missing item = %+v, %v", watches, err)
 	}
 }

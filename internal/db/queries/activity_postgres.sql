@@ -23,6 +23,8 @@ WHERE (CAST(sqlc.arg(library_filter) AS TEXT) = '' OR w.library_id = CAST(sqlc.a
   AND (CAST(sqlc.arg(play_method_filter) AS TEXT) = '' OR w.play_method = CAST(sqlc.arg(play_method_filter) AS TEXT))
   AND (CAST(sqlc.arg(source_filter) AS TEXT) = '' OR w.source = CAST(sqlc.arg(source_filter) AS TEXT))
   AND (CAST(sqlc.arg(import_source_filter) AS TEXT) = '' OR w.import_source = CAST(sqlc.arg(import_source_filter) AS TEXT))
+  AND (CAST(sqlc.arg(transcode_reason_filter) AS TEXT) = ''
+       OR strpos(w.stream_transcode_reasons, CAST(sqlc.arg(transcode_reason_filter) AS TEXT)) > 0)
   AND (CAST(sqlc.arg(started_after_set) AS INTEGER) = 0 OR w.started_at >= sqlc.arg(started_after))
   AND (CAST(sqlc.arg(started_before_set) AS INTEGER) = 0 OR w.started_at < sqlc.arg(started_before))
   AND (CAST(sqlc.arg(search_text) AS TEXT) = ''
@@ -65,6 +67,8 @@ WHERE w.media_user_id = sqlc.arg(media_user_id)
   AND (CAST(sqlc.arg(play_method_filter) AS TEXT) = '' OR w.play_method = CAST(sqlc.arg(play_method_filter) AS TEXT))
   AND (CAST(sqlc.arg(source_filter) AS TEXT) = '' OR w.source = CAST(sqlc.arg(source_filter) AS TEXT))
   AND (CAST(sqlc.arg(import_source_filter) AS TEXT) = '' OR w.import_source = CAST(sqlc.arg(import_source_filter) AS TEXT))
+  AND (CAST(sqlc.arg(transcode_reason_filter) AS TEXT) = ''
+       OR strpos(w.stream_transcode_reasons, CAST(sqlc.arg(transcode_reason_filter) AS TEXT)) > 0)
   AND (CAST(sqlc.arg(started_after_set) AS INTEGER) = 0 OR w.started_at >= sqlc.arg(started_after))
   AND (CAST(sqlc.arg(started_before_set) AS INTEGER) = 0 OR w.started_at < sqlc.arg(started_before))
   AND (CAST(sqlc.arg(search_text) AS TEXT) = ''
@@ -107,6 +111,8 @@ WHERE w.media_server_id = sqlc.arg(media_server_id)
   AND (CAST(sqlc.arg(play_method_filter) AS TEXT) = '' OR w.play_method = CAST(sqlc.arg(play_method_filter) AS TEXT))
   AND (CAST(sqlc.arg(source_filter) AS TEXT) = '' OR w.source = CAST(sqlc.arg(source_filter) AS TEXT))
   AND (CAST(sqlc.arg(import_source_filter) AS TEXT) = '' OR w.import_source = CAST(sqlc.arg(import_source_filter) AS TEXT))
+  AND (CAST(sqlc.arg(transcode_reason_filter) AS TEXT) = ''
+       OR strpos(w.stream_transcode_reasons, CAST(sqlc.arg(transcode_reason_filter) AS TEXT)) > 0)
   AND (CAST(sqlc.arg(started_after_set) AS INTEGER) = 0 OR w.started_at >= sqlc.arg(started_after))
   AND (CAST(sqlc.arg(started_before_set) AS INTEGER) = 0 OR w.started_at < sqlc.arg(started_before))
   AND (CAST(sqlc.arg(search_text) AS TEXT) = ''
@@ -150,6 +156,8 @@ WHERE w.media_server_id = sqlc.arg(media_server_id)
   AND (CAST(sqlc.arg(play_method_filter) AS TEXT) = '' OR w.play_method = CAST(sqlc.arg(play_method_filter) AS TEXT))
   AND (CAST(sqlc.arg(source_filter) AS TEXT) = '' OR w.source = CAST(sqlc.arg(source_filter) AS TEXT))
   AND (CAST(sqlc.arg(import_source_filter) AS TEXT) = '' OR w.import_source = CAST(sqlc.arg(import_source_filter) AS TEXT))
+  AND (CAST(sqlc.arg(transcode_reason_filter) AS TEXT) = ''
+       OR strpos(w.stream_transcode_reasons, CAST(sqlc.arg(transcode_reason_filter) AS TEXT)) > 0)
   AND (CAST(sqlc.arg(started_after_set) AS INTEGER) = 0 OR w.started_at >= sqlc.arg(started_after))
   AND (CAST(sqlc.arg(started_before_set) AS INTEGER) = 0 OR w.started_at < sqlc.arg(started_before))
   AND (CAST(sqlc.arg(search_text) AS TEXT) = ''

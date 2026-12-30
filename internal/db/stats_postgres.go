@@ -50,6 +50,13 @@ func (s *postgresStatsBackend) titles(
 			MediaUserFilter: filter.user, RowLimit: limit,
 		})
 		return mapPostgresMovieTitles(rows, err)
+	case core.StatsTitleMusic:
+		rows, err := s.q.StatsMusicTitles(ctx, postgres.StatsMusicTitlesParams{
+			WindowStart: filter.start, WindowEnd: filter.end, MediaServerFilter: filter.server,
+			LibraryFilter: filter.library, UserServerFilter: filter.userServer,
+			MediaUserFilter: filter.user, RowLimit: limit,
+		})
+		return mapPostgresMusicTitles(rows, err)
 	case core.StatsTitleSeries:
 		rows, err := s.q.StatsSeriesTitles(ctx, postgres.StatsSeriesTitlesParams{
 			WindowStart: filter.start, WindowEnd: filter.end, MediaServerFilter: filter.server,
@@ -81,6 +88,9 @@ func (s *postgresStatsBackend) titlesByUniqueUsers(
 	case core.StatsTitleMovie:
 		rows, err := s.q.StatsMovieTitlesByUniqueUsers(ctx, params)
 		return mapPostgresMovieTitlesByUniqueUsers(rows, err)
+	case core.StatsTitleMusic:
+		rows, err := s.q.StatsMusicTitlesByUniqueUsers(ctx, postgres.StatsMusicTitlesByUniqueUsersParams(params))
+		return mapPostgresMusicTitlesByUniqueUsers(rows, err)
 	case core.StatsTitleSeries:
 		rows, err := s.q.StatsSeriesTitlesByUniqueUsers(ctx, postgres.StatsSeriesTitlesByUniqueUsersParams(params))
 		return mapPostgresSeriesTitlesByUniqueUsers(rows, err)
@@ -112,6 +122,8 @@ func (s *postgresStatsBackend) users(ctx context.Context, query core.StatsQuery,
 		result = append(result, core.StatsUser{
 			MediaServerID: row.MediaServerID, MediaUserID: row.MediaUserID, Username: username,
 			Plays: row.Plays, WatchSeconds: seconds, LastWatchedAt: watched,
+			MediaServerName: row.MediaServerName, LastClient: row.LastClient,
+			LastItemID: row.LastItemID, LastItemName: row.LastItemName, LastSeriesName: row.LastSeriesName,
 		})
 	}
 	return result, nil
@@ -166,28 +178,6 @@ func (s *postgresStatsBackend) breakdowns(
 	}
 	methodRows, err := mapPostgresMethodBreakdowns(methods)
 	return clientRows, deviceRows, methodRows, err
-}
-
-func (s *postgresStatsBackend) bucketRows(ctx context.Context, query core.StatsQuery) ([]core.StatsBucketRow, error) {
-	filter := postgresStatsFilter(query)
-	rows, err := s.q.StatsBucketRows(ctx, postgres.StatsBucketRowsParams{
-		WindowStart: filter.start, WindowEnd: filter.end, MediaServerFilter: filter.server,
-		LibraryFilter: filter.library, UserServerFilter: filter.userServer, MediaUserFilter: filter.user,
-		RowLimit: core.MaxStatsBucketRows + 1,
-	})
-	if err != nil {
-		return nil, statsStoreError("query statistics buckets", err)
-	}
-	if err := enforceStatsBucketRowLimit(len(rows)); err != nil {
-		return nil, err
-	}
-	result := make([]core.StatsBucketRow, 0, len(rows))
-	for _, row := range rows {
-		result = append(result, core.StatsBucketRow{
-			StartedAt: core.NormalizeTime(row.StartedAt), WatchSeconds: row.ActiveSeconds,
-		})
-	}
-	return result, nil
 }
 
 func (s *postgresStatsBackend) recentWatches(ctx context.Context, query core.StatsQuery) ([]core.PlaybackWatch, error) {

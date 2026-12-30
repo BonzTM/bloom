@@ -865,6 +865,8 @@ WHERE media_server_id = sqlc.arg(media_server_id) AND archived = FALSE
   AND (parent_id = sqlc.arg(item_id) OR series_id = sqlc.arg(item_id) OR season_id = sqlc.arg(item_id))
 GROUP BY item_type ORDER BY item_type LIMIT 100;
 
+-- The item's own watches do not need its catalog row: history outlives an item
+-- that left the library.
 -- name: ListCatalogItemHistory :many
 WITH root AS (
     SELECT r.item_id, r.item_type FROM library_items r
@@ -879,8 +881,8 @@ WITH root AS (
            w.stream_framerate_hundredths, w.stream_audio_channels, w.stream_is_video_direct,
            w.stream_is_audio_direct, w.stream_transcode_reasons, w.runtime_ms, w.import_record_id,
            w.series_id, w.import_source, w.import_provenance_guard, w.import_origin_record_id
-    FROM root
-    JOIN watches w ON w.media_server_id = sqlc.arg(server_key) AND w.item_id = root.item_id
+    FROM watches w
+    WHERE w.media_server_id = sqlc.arg(server_key) AND w.item_id = sqlc.arg(catalog_key)
     UNION ALL
     SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,
            w.client, w.server_session_id, w.item_id, w.item_name, w.item_type, w.series_name,

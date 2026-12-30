@@ -437,6 +437,7 @@ func newAuthHarnessConfigured(
 		MediaServerReader: mediaServers, MediaServerManager: mediaServers,
 		DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
+		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,
 		AccountMediaUsers: accountMediaUsers, Sessions: sessions, Audit: audit, Clock: clock, Auth: authCfg,
 		AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"),

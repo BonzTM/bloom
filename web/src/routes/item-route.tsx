@@ -25,9 +25,10 @@ import {
   useItemHistory,
 } from "../features/catalog/hooks/catalog-queries.js";
 import { WatchLinks } from "../features/media-servers/components/watch-links.js";
+import { activityHref } from "../features/playback/components/activity-filter-url.js";
 import { ItemImage } from "../features/playback/components/item-image.js";
 import { ReportFailed } from "../features/playback/components/stats-panels.js";
-import { accessDenial } from "../lib/api/errors.js";
+import { accessDenial, ApiError } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { NotFoundRoute } from "./not-found-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -74,6 +75,9 @@ function ItemPage({ accountId, serverId, itemId }: ItemPageProps): ReactNode {
   if (detail.status === "pending") {
     return <AsyncStatus>Loading the item…</AsyncStatus>;
   }
+  if (detail.error instanceof ApiError && detail.error.status === 404) {
+    return <MissingItem serverId={serverId} history={history} />;
+  }
   if (detail.status === "error") {
     return (
       <>
@@ -95,6 +99,38 @@ function ItemPage({ accountId, serverId, itemId }: ItemPageProps): ReactNode {
         <ItemHistoryTable query={history} />
       </section>
     </article>
+  );
+}
+
+// Watches outlive the item they were of, so a title that left the library
+// still has its history to show.
+function MissingItem({
+  serverId,
+  history,
+}: Readonly<{
+  serverId: string;
+  history: ReturnType<typeof useItemHistory>;
+}>): ReactNode {
+  const name = history.data?.pages[0]?.items[0]?.item_name ?? "";
+  return (
+    <>
+      <h1>{name === "" ? "Item" : name}</h1>
+      <p>
+        This item is no longer in the library.
+        {name === "" ? null : (
+          <>
+            {" "}
+            <Link to={activityHref({ mediaServerId: serverId, q: name })}>
+              Find it in Activity
+            </Link>
+          </>
+        )}
+      </p>
+      <section aria-labelledby="item-history-heading" className="card">
+        <h2 id="item-history-heading">Who watched it</h2>
+        <ItemHistoryTable query={history} />
+      </section>
+    </>
   );
 }
 

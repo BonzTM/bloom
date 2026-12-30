@@ -422,7 +422,7 @@ func uuidString(value *openapi_types.UUID) string {
 
 // Capabilities returns Jellyfin's known optional-operation support.
 func (*Client) Capabilities() core.Capabilities {
-	return core.Capabilities{CreateUserWithPassword: true, SetPassword: true, QuickConnectApproval: true, ProviderIDLookup: true}
+	return core.Capabilities{CreateUserWithPassword: true, SetPassword: true, QuickConnectApproval: true, ProviderIDLookup: true, ControlSessions: true}
 }
 
 // CloseIdleConnections releases pooled HTTP connections owned by this client.

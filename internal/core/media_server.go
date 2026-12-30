@@ -147,6 +147,7 @@ type Capabilities struct {
 	SetPassword            bool
 	QuickConnectApproval   bool
 	ProviderIDLookup       bool
+	ControlSessions        bool
 }
 
 // MediaServerConnection joins persisted configuration with probed adapter data.

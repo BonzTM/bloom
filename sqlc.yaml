@@ -27,6 +27,7 @@ sql:
       - internal/db/queries/invites.sql
       - internal/db/queries/invites_sqlite.sql
       - internal/db/queries/playback.sql
+      - internal/db/queries/deletions.sql
       - internal/db/queries/activity.sql
       - internal/db/queries/activity_sqlite.sql
       - internal/db/queries/exclusions.sql
@@ -34,10 +35,12 @@ sql:
       - internal/db/queries/imports.sql
       - internal/db/queries/imports_sqlite.sql
       - internal/db/queries/catalog.sql
+      - internal/db/queries/catalog_sqlite.sql
       - internal/db/queries/catalog_recently_added.sql
       - internal/db/queries/catalog_title_items.sql
       - internal/db/queries/library_episode_files.sql
       - internal/db/queries/stats.sql
+      - internal/db/queries/stats_sqlite.sql
       - internal/db/queries/requests.sql
       - internal/db/queries/requests_sqlite.sql
       - internal/db/queries/title_availability_sqlite.sql
@@ -67,6 +70,7 @@ sql:
       - internal/db/queries/invites.sql
       - internal/db/queries/invites_postgres.sql
       - internal/db/queries/playback.sql
+      - internal/db/queries/deletions.sql
       - internal/db/queries/activity.sql
       - internal/db/queries/activity_postgres.sql
       - internal/db/queries/exclusions.sql
@@ -74,10 +78,12 @@ sql:
       - internal/db/queries/imports.sql
       - internal/db/queries/imports_postgres.sql
       - internal/db/queries/catalog.sql
+      - internal/db/queries/catalog_postgres.sql
       - internal/db/queries/catalog_recently_added.sql
       - internal/db/queries/catalog_title_items.sql
       - internal/db/queries/library_episode_files.sql
       - internal/db/queries/stats.sql
+      - internal/db/queries/stats_postgres.sql
       - internal/db/queries/requests.sql
       - internal/db/queries/requests_postgres.sql
       - internal/db/queries/title_availability_postgres.sql

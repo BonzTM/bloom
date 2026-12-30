@@ -189,7 +189,9 @@ func testStatsTitleItems(t *testing.T, pool *sql.DB, driver config.Driver) {
 	replaced.ItemType = "Series"
 	movie := catalogSuiteItem(fixture.serverID, "stats-movie", "Film", fixture.now)
 	movie.ItemType = "Movie"
-	fixture.sync(t, []core.LibraryItem{replaced, movie})
+	track := catalogSuiteItem(fixture.serverID, "stats-track", "Song", fixture.now)
+	track.ItemType = "Audio"
+	fixture.sync(t, []core.LibraryItem{replaced, movie, track})
 	execTestSQL(t, pool, "UPDATE library_items SET archived=TRUE WHERE media_server_id=$1 AND item_id=$2",
 		fixture.serverID, replaced.ItemID)
 	episode := func(seriesID, name string) core.PlaybackMutation {
@@ -202,7 +204,13 @@ func testStatsTitleItems(t *testing.T, pool *sql.DB, driver config.Driver) {
 		mutation.Watch.ItemType, mutation.Watch.SeriesName = "Movie", ""
 		return mutation
 	}
+	song := func(itemID string) core.PlaybackMutation {
+		mutation := film(itemID)
+		mutation.Watch.ItemType = "Audio"
+		return mutation
+	}
 	if err := fixture.playback.SaveWatches(t.Context(), []core.PlaybackMutation{
+		song(track.ItemID), song("track-outside-catalog"),
 		episode(rollupSeriesID, "Kept"), episode(replaced.ItemID, "Kept"),
 		episode(replaced.ItemID, "Replaced"), episode("", "Unlinked"),
 		film(movie.ItemID), film("movie-outside-catalog"),
@@ -213,6 +221,8 @@ func testStatsTitleItems(t *testing.T, pool *sql.DB, driver config.Driver) {
 		map[string]string{"Kept": rollupSeriesID, "Replaced": replaced.ItemID, "Unlinked": ""})
 	assertStatsTitleItems(t, pool, driver, fixture, core.StatsTitleMovie,
 		map[string]string{movie.ItemID: movie.ItemID, "movie-outside-catalog": ""})
+	assertStatsTitleItems(t, pool, driver, fixture, core.StatsTitleMusic,
+		map[string]string{track.ItemID: track.ItemID, "track-outside-catalog": ""})
 }
 
 func assertStatsTitleItems(

@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { AsyncStatus } from "../components/async-status.js";
 import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import {
   watchIdSchema,
   type PlaybackPosition,
   type Watch,
 } from "../features/playback/api/playback-schemas.js";
+import { DeleteSelected } from "../features/playback/components/delete-watches.js";
 import { ItemImage } from "../features/playback/components/item-image.js";
 import {
   formatActiveTime,
@@ -52,6 +54,12 @@ function WatchPage({
   id,
 }: Readonly<{ accountId: string; id: string }>): ReactNode {
   const known = useKnownWatch(accountId, id);
+  const navigate = useNavigate();
+  const session = useSession();
+  const canDelete =
+    session.data !== undefined &&
+    session.data !== null &&
+    hasPermission(session.data.permissions, permissions.adminSettings);
   const fetched = useWatch(accountId, id);
   const positions = useWatchPositions(accountId, id);
   const watch = fetched.data ?? known;
@@ -110,6 +118,17 @@ function WatchPage({
           <Timeline items={positions.data.items} />
         )}
       </section>
+      {canDelete && watch?.ended_at !== undefined ? (
+        <DeleteSelected
+          watchIds={[watch.id]}
+          intro="Is this entry wrong?"
+          onDeleted={(result) => {
+            if (result.deleted.length > 0) {
+              void navigate("/admin/activity", { replace: true });
+            }
+          }}
+        />
+      ) : null}
     </>
   );
 }

@@ -209,6 +209,8 @@ type Server struct {
 	accountMediaUsers      accountMediaUserManager
 	playbackReader         playbackReader
 	activityReader         activityReader
+	sessionController      sessionController
+	watchDeleter           watchDeleter
 	exclusions             exclusionManager
 	imports                importManager
 	catalog                catalogReader
@@ -275,6 +277,10 @@ type Deps struct {
 	PlaybackReader playbackReader
 	// ActivityReader supplies filtered activity and per-user timeline reads.
 	ActivityReader activityReader
+	// WatchDeleter removes wrong history rows.
+	WatchDeleter watchDeleter
+	// SessionController sends stop and message commands to live sessions.
+	SessionController sessionController
 	// Exclusions supplies cached per-media-server collection settings.
 	Exclusions exclusionManager
 	// Imports supplies history import lifecycle operations.
@@ -433,6 +439,8 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		accountMediaUsers:      deps.AccountMediaUsers,
 		playbackReader:         deps.PlaybackReader,
 		activityReader:         deps.ActivityReader,
+		sessionController:      deps.SessionController,
+		watchDeleter:           deps.WatchDeleter,
 		exclusions:             deps.Exclusions,
 		imports:                deps.Imports,
 		catalog:                deps.Catalog,

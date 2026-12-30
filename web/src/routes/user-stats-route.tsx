@@ -10,11 +10,15 @@ import {
   mediaUserIdSchema,
   type StatsParams,
 } from "../features/playback/api/stats-schemas.js";
+import { activityHref } from "../features/playback/components/activity-filter-url.js";
 import {
   browserTimeZone,
   StatsControls,
-  type WindowDays,
 } from "../features/playback/components/stats-controls.js";
+import {
+  DEFAULT_WINDOW,
+  windowParams,
+} from "../features/playback/components/stats-window.js";
 import { ReportFailed } from "../features/playback/components/stats-panels.js";
 import { UserDashboard } from "../features/playback/components/user-dashboard.js";
 import {
@@ -61,11 +65,11 @@ function UserStatsPage({
   serverId: string;
   userId: string;
 }>): ReactNode {
-  const [days, setDays] = useState<WindowDays>(30);
+  const [window, setWindow] = useState(DEFAULT_WINDOW);
   const timeZone = useMemo(() => browserTimeZone(), []);
   const params: StatsParams = useMemo(
-    () => ({ days, timeZone }),
-    [days, timeZone],
+    () => ({ ...windowParams(window), timeZone }),
+    [window, timeZone],
   );
   const user = useStatsUser(accountId, params, serverId, userId);
   const [gap, setGap] = useState(DEFAULT_TIMELINE_GAP);
@@ -94,11 +98,16 @@ function UserStatsPage({
       </p>
       <h1>{username === undefined || username === "" ? "Person" : username}</h1>
       <p className="page-intro">
-        <code>{userId}</code> on this media server.
+        <code>{userId}</code> on this media server.{" "}
+        <Link
+          to={activityHref({ mediaServerId: serverId, mediaUserId: userId })}
+        >
+          Full history
+        </Link>
       </p>
       <StatsControls
-        days={days}
-        onDaysChange={setDays}
+        window={window}
+        onWindowChange={setWindow}
         servers={[]}
         serverId={undefined}
         onServerChange={() => undefined}
@@ -122,7 +131,7 @@ function UserStatsPage({
           />
         )
       ) : (
-        <UserDashboard data={user.data} />
+        <UserDashboard data={user.data} mediaUserId={userId} />
       )}
       <section aria-labelledby="user-timeline-heading" className="card">
         <h2 id="user-timeline-heading">Timeline</h2>

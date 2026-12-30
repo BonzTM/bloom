@@ -105,6 +105,8 @@ type Querier interface {
 	DeleteRoleRequestQuota(ctx context.Context, roleID string) (int64, error)
 	DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error
 	DeleteTombstonedNotificationChannel(ctx context.Context, arg DeleteTombstonedNotificationChannelParams) (int64, error)
+	DeleteWatch(ctx context.Context, id string) (int64, error)
+	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	EnsureLibrarySyncRows(ctx context.Context) error
@@ -116,6 +118,12 @@ type Querier interface {
 	FenceLibrarySync(ctx context.Context, arg FenceLibrarySyncParams) (string, error)
 	FindAnyWatchForUserItem(ctx context.Context, arg FindAnyWatchForUserItemParams) (bool, error)
 	FindCollectedImportDuplicate(ctx context.Context, arg FindCollectedImportDuplicateParams) (bool, error)
+	FindDeletedOrigin(ctx context.Context, arg FindDeletedOriginParams) (bool, error)
+	// The same person and item at the same time, whichever source tells of it.
+	FindDeletedPlay(ctx context.Context, arg FindDeletedPlayParams) (bool, error)
+	// The same upstream record. A record ID names one person's item in user data, so
+	// the person is part of the match there.
+	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
 	FindJellystatImportDuplicate(ctx context.Context, arg FindJellystatImportDuplicateParams) (bool, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
@@ -152,6 +160,8 @@ type Querier interface {
 	GetRoleIDByName(ctx context.Context, roleName string) (string, error)
 	GetRoleRequestQuota(ctx context.Context, roleID string) (RoleRequestQuota, error)
 	GetUnfannedNotificationEvent(ctx context.Context) (NotificationEvent, error)
+	// History deletion queries shared by SQLite and PostgreSQL.
+	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
 	InsertImportUploadChunk(ctx context.Context, arg InsertImportUploadChunkParams) error
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)
@@ -179,6 +189,8 @@ type Querier interface {
 	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
 	ListCatalogImportItems(ctx context.Context, arg ListCatalogImportItemsParams) ([]ListCatalogImportItemsRow, error)
+	// The item's own watches do not need its catalog row: history outlives an item
+	// that left the library.
 	ListCatalogItemHistory(ctx context.Context, arg ListCatalogItemHistoryParams) ([]ListCatalogItemHistoryRow, error)
 	ListCatalogItemsDateAsc(ctx context.Context, arg ListCatalogItemsDateAscParams) ([]LibraryItem, error)
 	ListCatalogItemsDateAscFiltered(ctx context.Context, arg ListCatalogItemsDateAscFilteredParams) ([]LibraryItem, error)
@@ -284,6 +296,8 @@ type Querier interface {
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
+	// SQLite always seeks the item by its key here, so it has nothing to set.
+	PreferSetBasedPlans(ctx context.Context) (int64, error)
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
 	// A rollup counts the watches of the item itself and, for a season or series,
@@ -296,6 +310,7 @@ type Querier interface {
 	// watch at or below it or a nonzero rollup can change, and only a row whose
 	// totals differ is written: each write touches every catalog index.
 	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error)
+	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
@@ -310,22 +325,41 @@ type Querier interface {
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)
 	SetAccountMediaUser(ctx context.Context, arg SetAccountMediaUserParams) error
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
-	StatsBucketRows(ctx context.Context, arg StatsBucketRowsParams) ([]StatsBucketRowsRow, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
+	// A running sum over the starts and ends of playing intervals. A stream that ends
+	// exactly where a slot opens never played in it, so its end belongs to the slot before.
+	// lead_start reaches back for watches that began before the window.
+	// Slot -1 gathers what happened before the window; net is how many more streams
+	// started than ended, so the reader can carry a stream through quiet slots.
+	StatsConcurrencySlots(ctx context.Context, arg StatsConcurrencySlotsParams) ([]StatsConcurrencySlotsRow, error)
 	StatsDevices(ctx context.Context, arg StatsDevicesParams) ([]StatsDevicesRow, error)
+	StatsEarliestUserWatch(ctx context.Context, arg StatsEarliestUserWatchParams) (string, error)
+	StatsEarliestWatch(ctx context.Context, mediaServerFilter string) (string, error)
 	StatsLibraries(ctx context.Context, arg StatsLibrariesParams) ([]StatsLibrariesRow, error)
 	// item_id is the title's catalog item, for a link and artwork. A name can cover
 	// several items after a series is replaced; one still on the server wins.
 	StatsMovieTitles(ctx context.Context, arg StatsMovieTitlesParams) ([]StatsMovieTitlesRow, error)
 	StatsMovieTitlesByUniqueUsers(ctx context.Context, arg StatsMovieTitlesByUniqueUsersParams) ([]StatsMovieTitlesByUniqueUsersRow, error)
+	StatsMusicTitles(ctx context.Context, arg StatsMusicTitlesParams) ([]StatsMusicTitlesRow, error)
+	StatsMusicTitlesByUniqueUsers(ctx context.Context, arg StatsMusicTitlesByUniqueUsersParams) ([]StatsMusicTitlesByUniqueUsersRow, error)
 	StatsOtherTitles(ctx context.Context, arg StatsOtherTitlesParams) ([]StatsOtherTitlesRow, error)
 	StatsOtherTitlesByUniqueUsers(ctx context.Context, arg StatsOtherTitlesByUniqueUsersParams) ([]StatsOtherTitlesByUniqueUsersRow, error)
 	StatsPlayMethods(ctx context.Context, arg StatsPlayMethodsParams) ([]StatsPlayMethodsRow, error)
 	StatsSeriesTitles(ctx context.Context, arg StatsSeriesTitlesParams) ([]StatsSeriesTitlesRow, error)
 	StatsSeriesTitlesByUniqueUsers(ctx context.Context, arg StatsSeriesTitlesByUniqueUsersParams) ([]StatsSeriesTitlesByUniqueUsersRow, error)
+	// SQLite statistics over time. Watches are counted in slots of the epoch short
+	// enough to belong to one local hour, so a long window returns few rows and the
+	// reader can still place each one on the viewer's calendar.
+	StatsSlotRows(ctx context.Context, arg StatsSlotRowsParams) ([]StatsSlotRowsRow, error)
 	// Statistics queries are portable across SQLite and PostgreSQL.
 	StatsTotals(ctx context.Context, arg StatsTotalsParams) (StatsTotalsRow, error)
+	// Rows group by the stored list of reasons; the reader splits each list.
+	StatsTranscodeReasons(ctx context.Context, arg StatsTranscodeReasonsParams) ([]StatsTranscodeReasonsRow, error)
+	// Watches without a single playing interval, such as imported history.
+	StatsUnmeasuredPlays(ctx context.Context, arg StatsUnmeasuredPlaysParams) (int64, error)
 	StatsUserRecentWatches(ctx context.Context, arg StatsUserRecentWatchesParams) ([]StatsUserRecentWatchesRow, error)
+	// The inner query ranks and bounds the people; each one's latest visible watch
+	// is then one seek on watches_server_user_started_idx.
 	StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error)
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
 	TitleSubscriptionExists(ctx context.Context, arg TitleSubscriptionExistsParams) (bool, error)

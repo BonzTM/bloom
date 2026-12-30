@@ -288,6 +288,17 @@ available. Those watch responses also include nullable `runtime_ms` so clients
 can calculate progress and remaining time. Successful reads emit no playback audit event;
 authorization denials continue to use the shared security audit stream.
 
+An account with `admin.settings` can act on a live stream. `POST
+/api/v1/playback/watches/{id}/stop` asks the player to stop, and `POST
+/api/v1/playback/watches/{id}/message` with `{"text": "..."}` shows one line of
+at most 500 bytes on the device. Reading statistics does not grant either: both
+use the stored administrator key of the media server. Bloom reads the live
+session again before it sends the command. A playback that ended, or a player
+that moved on to another item, answers `409 session_ended`. A player that takes
+no commands answers `409 session_not_controllable`. A stopped watch closes when
+collection next confirms it. Both commands write `playback.session.stop` or
+`playback.session.message` audit events that never contain the message text.
+
 ### Activity, timelines, and collection exclusions
 
 An account with `stats.read.all` can list visible watches across every user at
@@ -295,11 +306,18 @@ An account with `stats.read.all` can list visible watches across every user at
 pagination. `limit` defaults to 50 and accepts 1 through 100. Pass the returned
 `next_cursor` as `cursor`. The route accepts `media_server_id`,
 `media_user_id`, `library_id`, `item_type`, `client`, `device_id`,
-`play_method`, `source`, `import_source`, `started_after`, `started_before`,
-and `q`. Title search is an ASCII case-insensitive literal substring of
+`play_method`, `transcode_reason`, `source`, `import_source`, `started_after`,
+`started_before`, and `q`. `transcode_reason` matches one reason exactly as the
+media server reported it. Title search is an ASCII case-insensitive literal substring of
 `item_name` or `series_name`; other scripts match exactly. Search is limited
 to 128 UTF-8 bytes. A catalog assignment can satisfy `library_id` when an
 older watch has no stored library.
+
+`GET /api/v1/exports/activity` takes the same filters and permission and streams
+the matching watches as CSV. It reads one page at a time and stops at 100,000
+rows, which its last row then says. Titles, names, and devices come from media
+servers and their users, so a value that a spreadsheet could run as a formula
+starts with an apostrophe. Each download writes an `activity.export` audit event.
 
 `GET /api/v1/media-servers/{id}/users/{media_user_id}/timeline` uses the same
 permission. It groups consecutive watches of the same `item_id` when their
@@ -331,6 +349,25 @@ statistics query, catalog library/item/detail/history/recent/genre/stale
 reads, catalog activity rollups, the activity list, and per-user timelines
 exclude matching users and libraries. Changing exclusions rebuilds stored
 catalog rollups and clears the statistics and catalog result caches.
+
+### Deleting history
+
+An account with `admin.settings` can delete wrong history rows with `POST
+/api/v1/playback/watches/delete` and `{"watch_ids": [...]}`, 1 through 100 at a
+time. The response lists each watch under `deleted`, `still_active`, or
+`not_found`. A collected watch that is open, or that ended within
+`BLOOM_PLAYBACK_RESUME_WINDOW` and one more minute, is kept because the collector
+may still reopen it. Catalog totals of the item, its season, and its series are
+rebuilt in the same transaction and the
+statistics and catalog caches are cleared. Each deleted row writes a
+`playback.watch.delete` audit event.
+
+Deletion is permanent. Bloom keeps a tombstone with the row's identifiers and
+start time, without titles, names, or devices, so that no import brings it back:
+not the same upstream record, not its copy in another source, not another record
+of the same person playing the same item within the resume window, and not a
+media server's played mark for that person and item. An import counts such a
+record as a duplicate. Removing the media server removes its tombstones.
 
 ### Importing history
 
@@ -495,7 +532,9 @@ An account with `stats.read.all` can also read the statistics dashboards at
 Watch time is the row's recorded `active_seconds`. A watch belongs to the
 half-open window when `started_at` is at or after the window start and before
 the response's end time. The `days` parameter defaults to 30 and accepts 1
-through 365 rolling 24-hour days. The optional `media_server_id` limits the SQL
+through 365 rolling 24-hour days. Instead of `days`, `from` and `to` choose whole
+local calendar days in `tz`, both included, and `range=all` starts at the
+earliest recorded watch; either reaches back thirty years at most. The optional `media_server_id` limits the SQL
 query to one server. Every report also accepts `library_id` when
 `media_server_id` is present. The `/libraries` report returns at most 50 ranked
 library rows. Watches whose library is unresolved appear in one row with empty
@@ -506,10 +545,21 @@ title. `GET /api/v1/stats/titles` accepts `order=plays|unique_users` and
 defaults to `plays`, so clients can request most-viewed and most-popular title
 rankings separately. The selected order is part of the statistics cache key.
 
+`GET /api/v1/stats/titles` also accepts `kind=music`, which ranks audio tracks.
+Overview and per-user reports carry `transcode_reasons`, where a watch counts
+once for each reason it has. `GET /api/v1/stats/concurrency` returns the most
+streams playing at the same time in each bucket. It counts recorded playing
+intervals, so paused streams do not count. Imported history has no intervals, and
+`unmeasured_plays` says how many watches are missing for that reason.
+
 Every response states its resolved window and time zone. `tz` defaults to UTC
 and accepts an IANA time-zone name of at most 64 bytes; the host-dependent
 `Local` value is rejected. Bloom converts
-`started_at` to that zone in Go for daily, weekday, and hour buckets; totals,
+`started_at` to that zone in Go for daily, weekday, and hour buckets. The
+database first counts watches in slots of an hour, or of 30 or 15 minutes where
+the zone's offset needs it, so a long window returns few rows. The window's
+`bucket` says how long one point in a series is: a day up to 366 days, a week
+from Monday up to five years, and a month beyond that. Totals,
 rankings, and breakdowns remain portable SQL on both database engines. A
 bounded in-process LRU caches complete results for 30 seconds by default. A
 cached window end is rounded down to its cache-TTL boundary; with caching

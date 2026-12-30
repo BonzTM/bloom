@@ -99,6 +99,8 @@ func TestActivityQueryBounds(t *testing.T) {
 		{name: "play method", query: "play_method=copy", field: "play_method"},
 		{name: "source", query: "source=manual", field: "source"},
 		{name: "import source", query: "import_source=other", field: "import_source"},
+		{name: "transcode reason empty", query: "transcode_reason=", field: "transcode_reason"},
+		{name: "transcode reason long", query: "transcode_reason=" + strings.Repeat("r", core.MaxStreamTextBytes+1), field: "transcode_reason"},
 		{name: "after", query: "started_after=yesterday", field: "started_after"},
 		{name: "before", query: "started_before=tomorrow", field: "started_before"},
 		{name: "window", query: "started_after=2026-01-02T00%3A00%3A00Z&started_before=2026-01-01T00%3A00%3A00Z", field: "started_before"},

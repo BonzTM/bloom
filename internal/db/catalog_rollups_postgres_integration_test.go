@@ -3,12 +3,14 @@
 package db_test
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/db/postgres"
 )
 
@@ -45,6 +47,39 @@ VALUES ($1,$2,'user-9','u','d','d','c','s',$3,'e','Episode','s','direct_play','s
 		t.Fatalf("SaveWatches: %v", err)
 	}
 	fixture.assertRollup(t, rollupSeriesID, rollupWant{2, 120, 2, 0, time.Hour})
+}
+
+// testPostgresRebuildIgnoresStaleStatistics rebuilds a server whose items
+// arrived after the last ANALYZE. The planner then expects a few rows for it,
+// and nested loops over tens of thousands take minutes.
+func testPostgresRebuildIgnoresStaleStatistics(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	serverID, now := mustID(t), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	other := newRollupFixture(t, pool, config.DriverPostgres, "Rollup Statistics Other")
+	createCatalogServer(t, pool, config.DriverPostgres, serverID, "Rollup Statistics", now)
+	analyzeCatalogPlanTables(t, pool, config.DriverPostgres)
+	size := newLargeRollupSize(config.DriverPostgres)
+	seedLargeRollupCatalog(t, pool, config.DriverPostgres, serverID, size)
+	store, err := db.NewExclusionStore(pool, config.DriverPostgres)
+	if err != nil {
+		t.Fatalf("NewExclusionStore: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*largeRollupBudget)
+	defer cancel()
+	started := time.Now()
+	if err = store.ReplaceExclusions(ctx, core.MediaServerExclusions{MediaServerID: serverID}); err != nil {
+		t.Fatalf("rebuild with stale statistics after %s: %v", time.Since(started), err)
+	}
+	t.Logf("rebuild with stale statistics took %s", time.Since(started))
+	var plays int
+	if err = pool.QueryRowContext(t.Context(), `SELECT SUM(plays) FROM library_items
+WHERE media_server_id=$1 AND item_type='Series'`, serverID).Scan(&plays); err != nil || plays != size.watches {
+		t.Fatalf("series plays = %d, %v; want %d", plays, err, size.watches)
+	}
+	for _, id := range []string{serverID, other.serverID} {
+		execTestSQL(t, pool, "DELETE FROM media_servers WHERE id=$1", id)
+	}
+	analyzeCatalogPlanTables(t, pool, config.DriverPostgres)
 }
 
 func waitForAdvisoryWaiter(t *testing.T, pool *sql.DB, saved <-chan error) {

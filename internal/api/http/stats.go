@@ -21,20 +21,15 @@ type statsWindowResponse struct {
 	MediaServerID string    `json:"media_server_id"`
 	MediaUserID   string    `json:"media_user_id,omitzero"`
 	TimeZone      string    `json:"time_zone"`
+	// Bucket is the length of one point in a series over this window.
+	Bucket core.StatsBucket `json:"bucket"`
 }
 
 func (s *Server) handleStatsMe(w http.ResponseWriter, r *http.Request) {
 	values, fields := statsQueryValues(r.URL.RawQuery)
-	days, fields := statsDays(values["days"], fields)
 	serverID, fields := statsServer(values["media_server_id"], fields)
 	libraryID, fields := statsLibrary(values["library_id"], serverID, fields)
-	zone, fields := statsZone(values["tz"], fields)
-	window, err := core.NewStatsWindow(days, serverID, zone, s.clock.Now())
-	if err != nil && len(fields) == 0 {
-		fields = append(fields, httputil.FieldError{
-			Field: "tz", Code: "invalid", Message: "must be one IANA time-zone name of at most 64 bytes",
-		})
-	}
+	window, fields := statsWindow(values, serverID, s.clock.Now(), fields)
 	if len(fields) > 0 {
 		s.writeValidation(w, r, fields)
 		return
@@ -91,6 +86,12 @@ type statsUserResponse struct {
 	Plays         int64     `json:"plays"`
 	WatchSeconds  int64     `json:"watch_seconds"`
 	LastWatchedAt time.Time `json:"last_watched_at"`
+
+	MediaServerName string `json:"media_server_name"`
+	LastClient      string `json:"last_client"`
+	LastItemID      string `json:"last_item_id"`
+	LastItemName    string `json:"last_item_name"`
+	LastSeriesName  string `json:"last_series_name"`
 }
 
 type statsLibraryResponse struct {
@@ -111,18 +112,30 @@ type statsBreakdownResponse struct {
 }
 
 type statsOverviewResponse struct {
-	Window      statsWindowResponse      `json:"window"`
-	Totals      statsTotalsResponse      `json:"totals"`
-	Titles      []statsTitleResponse     `json:"titles"`
-	Users       []statsUserResponse      `json:"users"`
-	Clients     []statsBreakdownResponse `json:"clients"`
-	Devices     []statsBreakdownResponse `json:"devices"`
-	PlayMethods []statsBreakdownResponse `json:"play_methods"`
+	Window           statsWindowResponse      `json:"window"`
+	Totals           statsTotalsResponse      `json:"totals"`
+	Titles           []statsTitleResponse     `json:"titles"`
+	Users            []statsUserResponse      `json:"users"`
+	Clients          []statsBreakdownResponse `json:"clients"`
+	Devices          []statsBreakdownResponse `json:"devices"`
+	PlayMethods      []statsBreakdownResponse `json:"play_methods"`
+	TranscodeReasons []statsBreakdownResponse `json:"transcode_reasons"`
 }
 
 type statsDailyResponse struct {
 	Window statsWindowResponse        `json:"window"`
 	Items  []statsDailyBucketResponse `json:"items"`
+}
+
+type statsConcurrencyBucketResponse struct {
+	Date string `json:"date"`
+	Peak int64  `json:"peak"`
+}
+
+type statsConcurrencyResponse struct {
+	Window          statsWindowResponse              `json:"window"`
+	Items           []statsConcurrencyBucketResponse `json:"items"`
+	UnmeasuredPlays int64                            `json:"unmeasured_plays"`
 }
 
 type statsDailyBucketResponse struct {
@@ -132,13 +145,15 @@ type statsDailyBucketResponse struct {
 }
 
 type statsWeekdayBucketResponse struct {
-	Weekday int   `json:"weekday"`
-	Plays   int64 `json:"plays"`
+	Weekday      int   `json:"weekday"`
+	Plays        int64 `json:"plays"`
+	WatchSeconds int64 `json:"watch_seconds"`
 }
 
 type statsHourBucketResponse struct {
-	Hour  int   `json:"hour"`
-	Plays int64 `json:"plays"`
+	Hour         int   `json:"hour"`
+	Plays        int64 `json:"plays"`
+	WatchSeconds int64 `json:"watch_seconds"`
 }
 
 type statsPatternsResponse struct {
@@ -164,14 +179,15 @@ type statsLibrariesResponse struct {
 }
 
 type statsUserDetailResponse struct {
-	Window      statsWindowResponse        `json:"window"`
-	Totals      statsTotalsResponse        `json:"totals"`
-	Titles      []statsTitleResponse       `json:"titles"`
-	Clients     []statsBreakdownResponse   `json:"clients"`
-	Devices     []statsBreakdownResponse   `json:"devices"`
-	PlayMethods []statsBreakdownResponse   `json:"play_methods"`
-	Daily       []statsDailyBucketResponse `json:"daily"`
-	Watches     []playbackWatchResponse    `json:"watches"`
+	Window           statsWindowResponse        `json:"window"`
+	Totals           statsTotalsResponse        `json:"totals"`
+	Titles           []statsTitleResponse       `json:"titles"`
+	Clients          []statsBreakdownResponse   `json:"clients"`
+	Devices          []statsBreakdownResponse   `json:"devices"`
+	PlayMethods      []statsBreakdownResponse   `json:"play_methods"`
+	TranscodeReasons []statsBreakdownResponse   `json:"transcode_reasons"`
+	Daily            []statsDailyBucketResponse `json:"daily"`
+	Watches          []playbackWatchResponse    `json:"watches"`
 }
 
 func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +196,10 @@ func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStatsDaily(w http.ResponseWriter, r *http.Request) {
 	s.handleStatsReport(w, r, core.StatsReportDaily)
+}
+
+func (s *Server) handleStatsConcurrency(w http.ResponseWriter, r *http.Request) {
+	s.handleStatsReport(w, r, core.StatsReportConcurrency)
 }
 
 func (s *Server) handleStatsPatterns(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +219,7 @@ func (s *Server) handleStatsTitles(w http.ResponseWriter, r *http.Request) {
 	kind := core.StatsTitleKind(firstValue(values["kind"]))
 	if len(values["kind"]) != 1 || !kind.Valid() {
 		fields = append(fields, httputil.FieldError{
-			Field: "kind", Code: "invalid", Message: "must be one of movie, series, or other",
+			Field: "kind", Code: "invalid", Message: "must be one of movie, series, music, or other",
 		})
 	}
 	order, fields := statsTitleOrder(values["order"], fields)
@@ -252,14 +272,9 @@ func (s *Server) handleParsedStats(
 	w http.ResponseWriter, r *http.Request, values url.Values, fields []httputil.FieldError,
 	report core.StatsReport, kind core.StatsTitleKind, userServerID, userID string,
 ) {
-	days, fields := statsDays(values["days"], fields)
 	serverID, fields := statsServer(values["media_server_id"], fields)
 	libraryID, fields := statsLibrary(values["library_id"], serverID, fields)
-	zone, fields := statsZone(values["tz"], fields)
-	window, err := core.NewStatsWindow(days, serverID, zone, s.clock.Now())
-	if err != nil && len(fields) == 0 {
-		fields = append(fields, httputil.FieldError{Field: "tz", Code: "invalid", Message: "must be one IANA time-zone name of at most 64 bytes"})
-	}
+	window, fields := statsWindow(values, serverID, s.clock.Now(), fields)
 	if len(fields) > 0 {
 		s.writeValidation(w, r, fields)
 		return
@@ -359,6 +374,8 @@ func (s *Server) writeStatsResult(
 		writeJSON(w, r, s.logger, http.StatusOK, statsDailyResponse{Window: window, Items: nonNilDaily(result.Daily)})
 	case core.StatsReportPatterns:
 		writeJSON(w, r, s.logger, http.StatusOK, statsPatternsResponse{Window: window, Weekdays: nonNilWeekdays(result.Weekdays), Hours: nonNilHours(result.Hours)})
+	case core.StatsReportConcurrency:
+		writeJSON(w, r, s.logger, http.StatusOK, statsConcurrencyDTO(window, result))
 	case core.StatsReportTitles:
 		writeJSON(w, r, s.logger, http.StatusOK, statsTitlesResponse{Window: window, Kind: kind, Items: statsTitleDTOs(result.Titles)})
 	case core.StatsReportUsers:
@@ -370,10 +387,18 @@ func (s *Server) writeStatsResult(
 	}
 }
 
+func statsConcurrencyDTO(window statsWindowResponse, result core.StatsResult) statsConcurrencyResponse {
+	items := make([]statsConcurrencyBucketResponse, 0, len(result.Concurrency))
+	for _, bucket := range result.Concurrency {
+		items = append(items, statsConcurrencyBucketResponse(bucket))
+	}
+	return statsConcurrencyResponse{Window: window, Items: items, UnmeasuredPlays: result.UnmeasuredPlays}
+}
+
 func statsWindowDTO(window core.StatsWindow) statsWindowResponse {
 	return statsWindowResponse{
 		Days: window.Days, Start: window.Start, End: window.End,
-		MediaServerID: window.MediaServerID, TimeZone: window.Zone,
+		MediaServerID: window.MediaServerID, TimeZone: window.Zone, Bucket: window.Bucket(),
 	}
 }
 
@@ -382,6 +407,7 @@ func statsOverviewDTO(window statsWindowResponse, result core.StatsResult) stats
 		Window: window, Totals: statsTotalsDTO(result.Totals), Titles: statsTitleDTOs(result.Titles),
 		Users: statsUserDTOs(result.Users), Clients: statsBreakdownDTOs(result.Clients),
 		Devices: statsBreakdownDTOs(result.Devices), PlayMethods: statsBreakdownDTOs(result.PlayMethods),
+		TranscodeReasons: statsBreakdownDTOs(result.TranscodeReasons),
 	}
 }
 
@@ -393,7 +419,8 @@ func statsUserDetailDTO(window statsWindowResponse, result core.StatsResult) sta
 	return statsUserDetailResponse{
 		Window: window, Totals: statsTotalsDTO(result.Totals), Titles: statsTitleDTOs(result.Titles),
 		Clients: statsBreakdownDTOs(result.Clients), Devices: statsBreakdownDTOs(result.Devices),
-		PlayMethods: statsBreakdownDTOs(result.PlayMethods), Daily: nonNilDaily(result.Daily), Watches: watches,
+		PlayMethods:      statsBreakdownDTOs(result.PlayMethods),
+		TranscodeReasons: statsBreakdownDTOs(result.TranscodeReasons), Daily: nonNilDaily(result.Daily), Watches: watches,
 	}
 }
 

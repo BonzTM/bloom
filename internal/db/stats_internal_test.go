@@ -75,7 +75,7 @@ func TestDailyBucketsEnumerateCivilDatesAcrossDST(t *testing.T) {
 func statsBucketRows(instants ...time.Time) []core.StatsBucketRow {
 	rows := make([]core.StatsBucketRow, 0, len(instants))
 	for _, instant := range instants {
-		rows = append(rows, core.StatsBucketRow{StartedAt: instant, WatchSeconds: 10})
+		rows = append(rows, core.StatsBucketRow{StartedAt: instant, Plays: 1, WatchSeconds: 10})
 	}
 	return rows
 }

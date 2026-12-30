@@ -114,6 +114,8 @@ export type HistoryWatch = z.output<typeof historyWatchSchema>;
 
 export const nowPlayingSchema = z.object({
   items: z.array(watchSchema).max(MAX_NOW_ITEMS),
+  // Not empty when more streams are open than one page carries.
+  next_cursor: z.string().max(MAX_CURSOR_LENGTH).optional(),
 });
 
 export type NowPlaying = z.output<typeof nowPlayingSchema>;
@@ -130,6 +132,35 @@ export const historyCursorSchema = z.string().min(1).max(MAX_CURSOR_LENGTH);
 
 export const mediaServerIdSchema = z.uuid();
 
+// ---- deleting history (admin.settings)
+
+export const MAX_WATCH_DELETIONS = 100;
+
+export const deleteWatchesRequestSchema = z.object({
+  watch_ids: z.array(z.uuid()).min(1).max(MAX_WATCH_DELETIONS),
+});
+
+// What happened to each requested watch.
+export const deletedWatchesSchema = z.object({
+  deleted: z.array(z.uuid()).max(MAX_WATCH_DELETIONS),
+  still_active: z.array(z.uuid()).max(MAX_WATCH_DELETIONS),
+  not_found: z.array(z.uuid()).max(MAX_WATCH_DELETIONS),
+});
+
+export type DeletedWatches = z.output<typeof deletedWatchesSchema>;
+
+export const MAX_SESSION_MESSAGE_BYTES = 500;
+
+export const sessionMessageSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => !/\p{Cc}/u.test(value))
+  .refine(
+    (value) =>
+      new TextEncoder().encode(value).length <= MAX_SESSION_MESSAGE_BYTES,
+  );
+
 // ---- activity (stats.read.all): every watch across servers and people,
 // filtered and paged by keyset.
 
@@ -144,6 +175,15 @@ const filterText = z
 
 export const activityFilterSchema = z.object({
   mediaServerId: z.uuid().optional(),
+  mediaUserId: filterText.optional(),
+  libraryId: filterText.optional(),
+  itemType: filterText.optional(),
+  client: filterText.optional(),
+  deviceId: filterText.optional(),
+  importSource: importSourceSchema.optional(),
+  transcodeReason: filterText
+    .refine((value) => new TextEncoder().encode(value).length <= 64)
+    .optional(),
   q: filterText.optional(),
   playMethod: playMethodSchema.optional(),
   source: playbackSourceSchema.optional(),

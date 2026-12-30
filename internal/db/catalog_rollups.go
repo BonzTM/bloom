@@ -143,6 +143,9 @@ func (r postgresCatalogRollups) rebuildAll(ctx context.Context, serverID string)
 	if err := r.lock(ctx, serverID); err != nil {
 		return fmt.Errorf("lock catalog rollups: %w", err)
 	}
+	if err := r.q.PreferSetBasedPlans(ctx); err != nil {
+		return fmt.Errorf("set catalog rollup plan: %w", err)
+	}
 	_, err := r.q.RebuildLibraryItemRollups(ctx, serverID)
 	return err
 }
