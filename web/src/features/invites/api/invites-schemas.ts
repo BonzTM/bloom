@@ -167,6 +167,29 @@ export const acceptedInviteSchema = z.object({
 
 export type AcceptedInvite = z.output<typeof acceptedInviteSchema>;
 
+// A signup that stopped halfway and may have left a user behind.
+export const provisioningFailureSchema = z.object({
+  id: z.uuid(),
+  media_server_name: z.string().min(1),
+  media_user_owned: z.boolean(),
+  username: z.string().min(1),
+  reason: z.enum(["cleanup_failed", "ambiguous_create"]),
+  attempts: z.number().int().min(0),
+  last_error: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+export type ProvisioningFailure = z.output<typeof provisioningFailureSchema>;
+
+export const provisioningFailuresPageSchema = z.object({
+  items: z.array(provisioningFailureSchema).max(MAX_PAGE_ITEMS),
+  next_cursor: z.string().max(MAX_CURSOR_LENGTH),
+});
+
+export type ProvisioningFailuresPage = z.output<
+  typeof provisioningFailuresPageSchema
+>;
+
 export const inviteIdSchema = z.uuid();
 
 export const inviteLimits = {

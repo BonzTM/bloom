@@ -14,6 +14,7 @@ import {
   invitesPageSchema,
   inviteServersCursorSchema,
   inviteServersPageSchema,
+  provisioningFailuresPageSchema,
   publicInviteSchema,
   type AcceptedInvite,
   type AcceptInviteRequest,
@@ -21,10 +22,12 @@ import {
   type CreateInviteRequest,
   type InviteServersPage,
   type InvitesPage,
+  type ProvisioningFailuresPage,
   type PublicInvite,
 } from "./invites-schemas.js";
 
 const ADMIN_PATH = "api/v1/invites";
+const FAILURES_PATH = `${ADMIN_PATH}/provisioning-failures`;
 const PUBLIC_PATH = "api/v1/invite";
 
 export class InvitesApi {
@@ -84,6 +87,29 @@ export class InvitesApi {
   revoke(id: string): Promise<void> {
     return this.#client.requestEmpty(
       `${ADMIN_PATH}/${encodeURIComponent(inviteIdSchema.parse(id))}`,
+      { method: "DELETE" },
+    );
+  }
+
+  // Signups that stopped halfway, newest first. Needs admin.settings.
+  failures(
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<ProvisioningFailuresPage> {
+    const query =
+      cursor === undefined
+        ? ""
+        : `?${new URLSearchParams({ cursor: invitesCursorSchema.parse(cursor) }).toString()}`;
+    return this.#client.requestJson(
+      `${FAILURES_PATH}${query}`,
+      provisioningFailuresPageSchema,
+      { signal },
+    );
+  }
+
+  dismissFailure(id: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `${FAILURES_PATH}/${encodeURIComponent(inviteIdSchema.parse(id))}`,
       { method: "DELETE" },
     );
   }

@@ -29,6 +29,13 @@ const revokeMessages: Messages = {
   404: "That invite was already gone.",
 };
 
+const dismissMessages: Messages = {
+  401: SIGN_IN_AGAIN,
+  403: NO_PERMISSION,
+  404: "That signup was already settled.",
+  409: "Bloom is working on that signup right now. Try again in a minute.",
+};
+
 const previewMessages: Messages = {
   404: INVITE_INVALID,
 };
@@ -46,6 +53,10 @@ export function describeCreateInviteError(error: unknown): string | undefined {
 
 export function describeRevokeInviteError(error: unknown): string | undefined {
   return describe(error, revokeMessages, "The invite could not be revoked.");
+}
+
+export function describeDismissError(error: unknown): string | undefined {
+  return describe(error, dismissMessages, "It could not be dismissed.");
 }
 
 export function describePreviewError(error: unknown): string | undefined {

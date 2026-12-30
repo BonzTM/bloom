@@ -4,6 +4,7 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import type {
   CreatedInvite,
   Invite,
@@ -13,10 +14,13 @@ import {
   CreateInviteSection,
   type ServerListState,
 } from "../features/invites/components/create-invite-section.js";
+import { ProvisioningFailures } from "../features/invites/components/provisioning-failures.js";
 import { InviteLink } from "../features/invites/components/invite-link.js";
 import { InvitesTable } from "../features/invites/components/invites-table.js";
 import {
   useCreateInvite,
+  useDismissFailure,
+  useProvisioningFailures,
   useInvites,
   useInviteServers,
   useRevokeInvite,
@@ -35,7 +39,16 @@ export default function InvitesRoute(): ReactNode {
   if (accountId === undefined) {
     return null;
   }
-  return <InvitesPage key={accountId} accountId={accountId} />;
+  return (
+    <InvitesPage
+      key={accountId}
+      accountId={accountId}
+      mayManageServers={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.adminSettings,
+      )}
+    />
+  );
 }
 
 // A form being filled in, blank or started from another invite.
@@ -43,11 +56,14 @@ type Draft = Readonly<{ key: number; template: Invite | undefined }>;
 
 function InvitesPage({
   accountId,
-}: Readonly<{ accountId: string }>): ReactNode {
+  mayManageServers,
+}: Readonly<{ accountId: string; mayManageServers: boolean }>): ReactNode {
   const invites = useInvites(accountId);
   const servers = useInviteServers(accountId);
   const create = useCreateInvite(accountId);
   const revoke = useRevokeInvite(accountId);
+  const failures = useProvisioningFailures(accountId, mayManageServers);
+  const dismiss = useDismissFailure(accountId);
   const [draft, setDraft] = useState<Draft>();
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const newInviteRef = useRef<HTMLButtonElement>(null);
@@ -162,6 +178,16 @@ function InvitesPage({
           }}
         />
       )}
+      {mayManageServers ? (
+        <ProvisioningFailures
+          query={failures}
+          dismissing={dismiss.isPending ? dismiss.variables : undefined}
+          dismissError={dismiss.error}
+          onDismiss={(id) => {
+            dismiss.mutate(id);
+          }}
+        />
+      ) : null}
       <section aria-labelledby="invites-heading" className="card">
         <h2 id="invites-heading">Invites</h2>
         {denial === "unauthenticated" ? (

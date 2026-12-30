@@ -1,6 +1,6 @@
 import { expect, it } from "@jest/globals";
 import type { QueryClient } from "@tanstack/react-query";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { endOfLocalDay, localDay } from "../lib/day.js";
@@ -8,6 +8,7 @@ import {
   envelope,
   jsonApi,
   setMockPermissions,
+  setMockProvisioningFailures,
   signInMockSession,
 } from "../mocks/handlers.js";
 import { renderApp, type AppRender } from "../test/render-app.js";
@@ -448,4 +449,93 @@ it("creates nothing while the libraries cannot be loaded", async () => {
   failing = false;
   await user.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByLabelText("Movies")).toBeChecked();
+});
+
+const FAILURE = {
+  id: "7c1b2c3d-0000-4000-8000-000000000001",
+  media_server_name: "Cabin",
+  media_user_owned: true,
+  username: "newbie",
+  reason: "cleanup_failed",
+  attempts: 2,
+  last_error: "media server delete_user: unavailable",
+  created_at: "2026-09-24T09:00:00Z",
+} as const;
+
+it("shows unfinished signups only when there are any, and dismisses them", async () => {
+  const user = userEvent.setup();
+  setMockProvisioningFailures([
+    FAILURE,
+    {
+      ...FAILURE,
+      id: "7c1b2c3d-0000-4000-8000-000000000002",
+      username: "stranger",
+      media_user_owned: false,
+      attempts: 0,
+    },
+  ]);
+  await openInvites();
+  const section = await screen.findByRole("region", {
+    name: "Unfinished signups",
+  });
+  expect(section).toHaveTextContent("Bloom keeps trying to remove newbie");
+  expect(section).toHaveTextContent("tried 2 times");
+  expect(section).toHaveTextContent("Check Cabin for stranger");
+
+  server.use(
+    http.delete(
+      "*/api/v1/invites/provisioning-failures/:id",
+      jsonApi(() =>
+        envelope(409, "invite_provisioning_failure_leased", "leased"),
+      ),
+      { once: true },
+    ),
+  );
+  for (const attempt of ["leased", "free"]) {
+    await user.click(
+      within(section).getByRole("button", { name: "Dismiss newbie" }),
+    );
+    await user.click(
+      within(section).getByRole("button", {
+        name: "Confirm dismissing newbie",
+      }),
+    );
+    if (attempt === "leased") {
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Bloom is working on that signup right now.",
+      );
+    }
+  }
+  await waitFor(() => {
+    expect(section).not.toHaveTextContent("newbie");
+  });
+  await user.click(
+    within(section).getByRole("button", { name: "Dismiss stranger" }),
+  );
+  await user.click(
+    within(section).getByRole("button", {
+      name: "Confirm dismissing stranger",
+    }),
+  );
+  await waitFor(() => {
+    expect(section).not.toBeInTheDocument();
+  });
+});
+
+it("never asks for unfinished signups without admin.settings", async () => {
+  setMockPermissions(["users.invite"]);
+  setMockProvisioningFailures([FAILURE]);
+  let asked = false;
+  server.use(
+    http.get(
+      "*/api/v1/invites/provisioning-failures",
+      jsonApi(() => {
+        asked = true;
+        return undefined;
+      }),
+    ),
+  );
+  await openInvites();
+  expect(asked).toBe(false);
+  expect(screen.queryByText("Unfinished signups")).not.toBeInTheDocument();
 });

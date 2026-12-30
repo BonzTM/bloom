@@ -4067,3 +4067,16 @@ form.library-search[role="search"]:not(.global-search) {
   font-size: 0.875rem;
   padding: 0.35rem 0.75rem;
 }
+
+.failure-list {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+}
+
+.failure-list h3 {
+  margin-block-start: 0;
+}

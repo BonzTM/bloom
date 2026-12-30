@@ -27,6 +27,7 @@ import {
   createInviteRequestSchema,
   INVITE_CODE_PATTERN,
   type Invite,
+  type ProvisioningFailure,
   type CreateInviteRequest,
 } from "../features/invites/api/invites-schemas.js";
 import type {
@@ -253,6 +254,7 @@ export const errorCodeSchema = z.enum([
   "media_user_administrator",
   "media_user_unsupported",
   "media_user_expiry_leased",
+  "invite_provisioning_failure_leased",
 ]);
 
 export type ErrorCode = z.output<typeof errorCodeSchema>;
@@ -662,6 +664,15 @@ export const mockInvites: readonly Invite[] = [
   },
 ];
 
+// None by default, as on a healthy installation.
+let provisioningFailures: readonly ProvisioningFailure[] = [];
+
+export function setMockProvisioningFailures(
+  next: readonly ProvisioningFailure[],
+): void {
+  provisioningFailures = next;
+}
+
 let invites: Invite[] = [...mockInvites];
 let inviteIdsByCode = new Map<string, string>();
 let createdInvites = 0;
@@ -673,6 +684,7 @@ export function resetMockInvites(): void {
     [REVOKED_INVITE_CODE, "6a1b2c3d-0000-4000-8000-000000000002"],
   ]);
   createdInvites = 0;
+  provisioningFailures = [];
 }
 resetMockInvites();
 
@@ -4892,6 +4904,27 @@ export const handlers = [
           mediaServers.map((server) => ({ id: server.id, name: server.name })),
         ),
     ),
+  ),
+  http.get(
+    "*/api/v1/invites/provisioning-failures",
+    jsonApi(
+      () =>
+        permissionDenial("admin.settings") ??
+        HttpResponse.json({ items: provisioningFailures, next_cursor: "" }),
+    ),
+  ),
+  http.delete(
+    "*/api/v1/invites/provisioning-failures/:id",
+    jsonApi(({ params }) => {
+      const denied = permissionDenial("admin.settings");
+      if (denied !== undefined) {
+        return denied;
+      }
+      provisioningFailures = provisioningFailures.filter(
+        (failure) => failure.id !== params.id,
+      );
+      return new HttpResponse(null, { status: 204 });
+    }),
   ),
   http.get(
     "*/api/v1/invites/servers/:id/libraries",

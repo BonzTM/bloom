@@ -265,6 +265,8 @@ contracts) gets an entry here.
   `max_active_sessions`, and `remote_bitrate_limit`. New route:
   `GET /api/v1/invites/servers/{media_server_id}/libraries`, which needs only
   `users.invite`. Migration 00037 adds the invite columns.
+- The invites page shows signups that stopped halfway, with what to do about
+  each, to accounts with `admin.settings`, and only while there are any.
 - Title pages show IMDb, Rotten Tomatoes critics, and Metacritic scores
   beside TMDB's. For a title the operator holds they come from Radarr's library
   entry and the media server's critics score; OMDb fills the rest when an
