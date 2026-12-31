@@ -108,5 +108,17 @@ BLOOM_TEST_POSTGRES_DSN='postgres://bloom:bloom@localhost:5432/bloom?sslmode=dis
   go test -tags=integration ./internal/db/...
 ```
 
+A green gate proves the code, not the program. For a change of behavior, also run
+`make verify-runtime`, which starts the built binary on an empty database and uses
+it. Then drive the change itself with the
+[verify skill](.agents/skills/verify/SKILL.md), and put the claim, the evidence and
+what you did not verify into the PR.
+
 After a schema or query change, `go tool sqlc generate` must produce no diff.
 A change is not done until `make verify` passes locally and in CI.
+
+## Handbook Pages For Every Change
+
+- Before you plan or change behavior, read `platform/process/change-spec.md` and `platform/process/agent-verification.md` of the [coding handbook](https://github.com/BonzTM/coding-handbook) from its `main` branch. A local checkout can be on another branch, so read the published text: `git -C ~/git/coding-handbook fetch -q origin && git -C ~/git/coding-handbook show origin/main:platform/process/change-spec.md`. Without a checkout, use `https://raw.githubusercontent.com/BonzTM/coding-handbook/main/<path>`.
+- Each page ends with a reading key. CI rejects a pull request without the keys, the handbook commit and a complete proof section.
+- A risky change gets an independent review with the skill `.agents/skills/review-change/SKILL.md`.
