@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-runtime web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -89,6 +89,9 @@ build: ## Compile all packages.
 
 run: web-build ## Build the SPA, then run the service locally (SQLite by default; needs BLOOM_SECRET_KEY).
 	go run ./cmd/bloom
+
+verify-runtime: ## Start the built binary on an empty database and use it (needs web-build).
+	scripts/verify-runtime.sh
 
 # --- Frontend (web/, ADR 0002) -----------------------------------------------
 # The SPA has its own toolchain and its own gate (`npm run verify` in web/).
