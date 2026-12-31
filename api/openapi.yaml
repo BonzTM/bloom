@@ -2967,7 +2967,7 @@ paths:
     post:
       tags: [imports]
       operationId: createImport
-      summary: Create a Playback Reporting, Jellyfin user-data, Jellystat JSONL, or compressed Bloom ZIP import job.
+      summary: Create a Playback Reporting, Jellyfin user-data, statistics-backup JSONL, or compressed Bloom ZIP import job.
       security: [{ sessionCookie: [] }]
       requestBody:
         required: true
@@ -2978,7 +2978,7 @@ paths:
             schema:
               oneOf:
                 - { $ref: "#/components/schemas/CreateBloomExportImportRequest" }
-                - { $ref: "#/components/schemas/CreateJellystatImportRequest" }
+                - { $ref: "#/components/schemas/CreateStatisticsBackupImportRequest" }
             encoding:
               file:
                 contentType: application/x-ndjson, application/zip, application/octet-stream
@@ -5640,7 +5640,7 @@ components:
       enum: [poll, websocket, webhook, import]
     ImportSource:
       type: string
-      enum: [playback_reporting, jellystat, bloom_export, jellyfin_userdata]
+      enum: [playback_reporting, statistics_backup, bloom_export, jellyfin_userdata]
     ImportState:
       type: string
       enum: [pending, running, completed, failed, cancelled]
@@ -5659,14 +5659,14 @@ components:
         media_server_id: { type: string, format: uuid }
         source: { type: string, const: bloom_export }
         file: { type: string, format: binary, x-max-bytes: 268435456, description: "A Bloom export ZIP limited to 256 MiB of compressed upload data. Every entry must use Deflate compression. Declared uncompressed watches.jsonl and imports.jsonl entries are each limited to 4 GiB. The sum of all declared uncompressed entry sizes is limited to 4 GiB + 2 MiB, metadata entries are limited to 1 MiB, and every entry is limited to a 256:1 decompression ratio. Bare JSONL and ZIP entries using another method fail with validation_failed on the file field." }
-    CreateJellystatImportRequest:
+    CreateStatisticsBackupImportRequest:
       type: object
       required: [media_server_id, source, file]
       additionalProperties: false
       properties:
         media_server_id: { type: string, format: uuid }
-        source: { type: string, const: jellystat }
-        file: { type: string, format: binary, x-max-bytes: 268435456, description: "A Jellystat JSONL backup whose first line is a table marker, limited to 256 MiB." }
+        source: { type: string, const: statistics_backup }
+        file: { type: string, format: binary, x-max-bytes: 268435456, description: "A JSONL backup of another statistics tool, whose first line is a table marker, limited to 256 MiB." }
     ImportJob:
       type: object
       required: [id, media_server_id, source, state, read, imported, skipped, duplicate, unresolved_library, last_error, requested_by, created_at, updated_at]

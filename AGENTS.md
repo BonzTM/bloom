@@ -14,7 +14,7 @@ never weakens it.
   statistics, media discovery and requests). The WHAT is
   [docs/requirements.md](docs/requirements.md); the HOW is the handbook.
 - Use this file for project-specific invariants, change routing, and the verification bar.
-- Use [README.md](README.md) for project shape, config keys, and how to run it.
+- Use [README.md](README.md) for the product overview, [docs/configuration.md](docs/configuration.md) for config keys, [docs/architecture.md](docs/architecture.md) for the project shape, and [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it.
 - Use [decisions/](decisions/) for every architectural choice and its rationale.
   ADRs are immutable once accepted; supersede, never edit.
 
@@ -26,7 +26,7 @@ never weakens it.
 - **Context discipline**: `ctx context.Context` is the first parameter for I/O and long-running work; never stored in a struct.
 - **Errors**: wrap with `%w`, inspect with `errors.Is`/`errors.As`, log once at the boundary that can act. Every JSON error is the `httputil.ErrorResponse` envelope; 5xx bodies are opaque.
 - **Logging**: `log/slog`; no global loggers in reusable packages. Audit events go to the dedicated `telemetry.AuditLogger` stream, never the access log.
-- **Config**: loaded and validated in `internal/config`, fail-fast at startup; every key carries the `BLOOM_` prefix and is documented in [README.md](README.md) and `.env.example`. `BLOOM_SECRET_KEY` is a `config.Secret` and never renders.
+- **Config**: loaded and validated in `internal/config`, fail-fast at startup; every key carries the `BLOOM_` prefix and is documented in [docs/configuration.md](docs/configuration.md) and `.env.example`. `BLOOM_SECRET_KEY` is a `config.Secret` and never renders.
 - **Persistence (ADR 0004)**: `database/sql` + `sqlc`, two engines at full parity. Every migration is TWO files with the same name under `internal/db/migrations/{sqlite,postgres}/`. Queries in `internal/db/queries/*.sql` are portable SQL using `sqlc.arg()`; business logic is never in SQL. Timestamps cross into storage through `core.NormalizeTime` (UTC, microseconds). The parity tests in `internal/db` must pass on SQLite (always) and PostgreSQL (`-tags=integration`). Rollouts expand then contract: add nullable or defaulted columns first, read through explicit column lists (never `w.*`) so an older binary ignores the new shape, and drop or rename a column only after every running binary knows the new shape.
 - **Pluggable boundaries**: every external system sits behind a 1-3 method interface defined in `internal/core` at the consumer; adapters are wired explicitly in `internal/runtime`. No `init()` registration.
 - **Auth (ADR 0006)**: server-side `scs` sessions, password and OIDC sign-in, and permission-based RBAC live in `internal/api/http/auth*.go` and `authorization*.go`. Every state-changing or account-scoped route is mounted behind `RequirePermission` or `RequireAnyPermission`. Never copy a JWT-in-cookie or global-API-key pattern.
@@ -45,11 +45,12 @@ Route the change; do not guess where code belongs.
 | HTTP handlers, middleware, routes, error codes | `internal/api/http/`, `api/openapi.yaml` | handbook `services/http-services.md`, `foundations/serialization.md` |
 | the embedded SPA handler, security headers for HTML | `internal/api/web/` | ADR 0002, handbook `services/web-apps.md` |
 | queries, schema, migrations, engine adapters | `internal/db/`, `sqlc.yaml` | ADR 0004, handbook `services/database.md`, `recipes/add-migration.md` |
-| config keys or startup defaults | `internal/config/`, `.env.example`, [README.md](README.md) | handbook `foundations/configuration.md` |
+| config keys or startup defaults | `internal/config/`, `.env.example`, [docs/configuration.md](docs/configuration.md) | handbook `foundations/configuration.md` |
 | logging, metrics, traces, health, audit stream | `internal/telemetry/` | handbook `operations/observability.md`, `operations/security.md` |
 | identity providers, sessions, API keys, permissions | `internal/api/http/auth.go`, `internal/core/` | ADR 0006, handbook `services/web-apps.md`, `operations/security.md` |
 | a media server, metadata, download, or notification integration | new adapter package + interface in `internal/core/` | [docs/requirements.md](docs/requirements.md) pluggable seams, `docs/research/media-server-apis.md` |
-| CI, build, release, containers | `.github/workflows/`, `Makefile`, `Dockerfile` | handbook `operations/ci-and-release.md`, `operations/deployment.md` |
+| user-facing behavior | the matching guide in [docs/](docs/README.md) | describe what a user can do; do not name products that inspired Bloom |
+| CI, build, release, containers | `.github/workflows/`, `Makefile`, `Dockerfile` | [docs/releasing.md](docs/releasing.md), handbook `operations/ci-and-release.md`, `operations/deployment.md` |
 | a new dependency or framework | the consuming package + `go.mod` | handbook `decisions/framework-selection.md` |
 | a non-obvious architectural decision | `decisions/NNNN-*.md` | handbook `decisions/architecture-decision-records.md` |
 

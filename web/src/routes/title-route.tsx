@@ -217,7 +217,7 @@ type TitleSummaryProps = Readonly<{
 }>;
 
 // The tagline, overview, key crew, and keywords beside the facts card. A
-// series names its creators first, the way Seerr does.
+// series names its creators first.
 function TitleSummary({ title, details }: TitleSummaryProps): ReactNode {
   const creators = details.series?.creators ?? [];
   return (

@@ -26,7 +26,7 @@ type MediaRowProps = Readonly<{
   footer?: ReactNode;
 }>;
 
-// One horizontal row of cards, the way Seerr lays out its home page. The
+// One horizontal row of cards, such as the ones on the home page. The
 // row is a region named by its heading. Its list scrolls sideways without
 // a visible scroll bar, by touch, trackpad, or keyboard focus, and the
 // arrow buttons page it one screen at a time. Card widths come from the

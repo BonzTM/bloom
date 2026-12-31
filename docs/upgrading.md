@@ -1,0 +1,49 @@
+# Upgrade
+
+Read the [changelog](../CHANGELOG.md) first. It lists new settings, migrations, and changed
+behavior.
+
+## Upgrade procedure
+
+1. [Back up](install.md#back-up) the database and `BLOOM_SECRET_KEY`.
+2. Get the new image.
+3. Apply the migrations. With `BLOOM_DB_MIGRATE_ON_STARTUP=true`, this happens at startup.
+   Otherwise, run the new image once with `-migrate`.
+4. Start the new version, and check that `/readyz` answers `ready`.
+
+For the quick start setup, steps 2 to 4 are:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+## Roll back
+
+To go back one version, start the older image. Schema changes add before they remove, so
+an older version can normally use the newer database. Read the exceptions below first.
+
+WARNING: Do not migrate the schema down unless you have a backup. Most down migrations
+delete the data that the migration added.
+
+To go back further, restore the backup that you made with that version.
+
+## Versions that need care
+
+The number is the migration that a version brings.
+
+| Migration | What to do |
+|---|---|
+| 00004 usernames | It stops without changes when two usernames become equal after normalization. Rename one in the old version and try again. |
+| 00006 roles | Existing accounts get no role. Give yours one with `bloom grant-role --username <name> --role owner`. |
+| 00025 history imports | A down migration deletes imported statistics backups and their watches. |
+| 00028 notifications | Upgrade every replica before the next release. That release drops support for older versions. |
+| 00034 requests | It turns on **Keep a separate copy** for profiles whose name or quality mentions 4K, UHD, 2160, or Ultra HD, when another profile accepts the same kind. Check your profiles. |
+| 00036 end of access | An older version does not apply end dates. |
+| 00037 invite limits | An older version ignores an invite's limits and length of access. See below. |
+| 00038 accounts | An account that came from an invite no longer matches users on other servers by name. Link it again where needed. |
+
+### Invites with limits or a length of access
+
+1. Upgrade every replica before you create such an invite.
+2. Before you roll back, revoke every such invite.
+3. Before you roll back, disable or delete people whose access ends soon.

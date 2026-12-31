@@ -410,7 +410,7 @@ func newSQLiteActivityParams(query core.ActivityQuery, beforeTime, beforeID stri
 	maximum := time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)
 	return sqliteActivityParams{
 		library: query.LibraryID, itemType: query.ItemType, client: query.Client, device: query.DeviceID,
-		playMethod: string(query.PlayMethod), source: string(query.Source), importSource: string(query.ImportSource),
+		playMethod: string(query.PlayMethod), source: string(query.Source), importSource: query.ImportSource.Stored(),
 		transcodeReason:  encodedReasonFilter(query.TranscodeReason),
 		startedAfterSet:  boolToInt64(query.StartedAfter != nil),
 		startedAfter:     formatSQLiteTime(activityTime(query.StartedAfter, minimum)),
@@ -676,7 +676,7 @@ func sqliteStoredWatch(
 		startedAt: startedAt, lastSeenAt: lastSeenAt, endedAt: endedAt,
 		activeSeconds: activeSeconds, lastPositionMS: positionMS, runtime: runtime,
 		source:       core.WatchSource(source),
-		importSource: core.ImportSource(importSource.String), importRecordID: importRecordID.String,
+		importSource: core.ImportSourceFromStored(importSource.String), importRecordID: importRecordID.String,
 		importOriginRecordID: importOriginRecordID.String,
 		createdAt:            createdAt, updatedAt: updatedAt,
 	}.domain(), nil

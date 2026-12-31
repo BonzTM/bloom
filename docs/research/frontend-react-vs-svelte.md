@@ -227,20 +227,15 @@ Caveat from the benchmark README: this measures a synthetic table workload, not 
 
 ## 8. Frontends used by comparable projects
 
-All evidence fetched via `gh api repos/<repo>/contents/<path>` on 2026-09-21.
+The `package.json` or `pyproject.toml` of eight comparable self-hosted projects, read on
+2026-09-21, shows:
 
-| Project | Frontend | Evidence | Source |
-|---|---|---|---|
-| Jellyseerr (fallenbagel/jellyseerr, 12,652 stars) | Next.js + React | `package.json` dependencies: `next: 16.2.6`, `react: 19.2.6`, `react-dom: 19.2.6` (default branch `develop`; `main` also `next 16.2.6` / `react 19.2.6`). | https://github.com/fallenbagel/jellyseerr/blob/develop/package.json |
-| Wizarr (wizarrrr/wizarr, 3,196 stars, language Python) | Flask + Jinja templates + HTMX | `pyproject.toml` dependencies include `flask>=3.1.3`, `flask-htmx>=0.4.0`, `flask-babel`, `flask-restx`, `flask-sqlalchemy`; `app/templates/` contains `base.html`, `admin.html`, etc.; GitHub code search `hx-get repo:wizarrrr/wizarr` returned 34 hits. Root `package.json` has no `dependencies`/`devDependencies`. No Svelte or React dependency found. | https://github.com/wizarrrr/wizarr/blob/main/pyproject.toml ; https://github.com/wizarrrr/wizarr/tree/main/app/templates |
-| Jellystat (CyferShepard/Jellystat, 2,473 stars) | React 18 | `package.json` (`jfstat`): `react: ^18.2.0`, `react-dom: ^18.2.0`. | https://github.com/CyferShepard/Jellystat/blob/main/package.json |
-| Jellyfin Web (jellyfin/jellyfin-web, 3,855 stars) | React 18 (with legacy jQuery) | `package.json`: `react: 18.3.1`, `react-dom: 18.3.1`, `@mui/material: 6.5.0`, `@tanstack/react-query: 5.91.3`, `jquery: 3.7.1`. | https://github.com/jellyfin/jellyfin-web/blob/master/package.json |
-| Maintainerr (jorenn92/Maintainerr, 2,288 stars) | React 19 (UI) + NestJS (server) | `apps/ui/package.json`: `react: ^19.3.0`, `react-dom: ^19.3.0`, `@tanstack/react-query: ^5.103.1`. `apps/server/package.json`: `@nestjs/core: ^12.0.3`. | https://github.com/jorenn92/Maintainerr/blob/development/apps/ui/package.json |
-| Homarr (homarr-labs/homarr, 4,766 stars) | Next.js + React + Mantine | `apps/nextjs/package.json` uses `catalog:` versions; `pnpm-workspace.yaml` catalog: `next: 16.3.0-preview.9`, `react: 19.2.7`, `react-dom: 19.2.7`, `@mantine/core: ^9.4.1`, `@tanstack/react-query: ^5.101.2`. | https://github.com/homarr-labs/homarr/blob/dev/apps/nextjs/package.json ; https://github.com/homarr-labs/homarr/blob/dev/pnpm-workspace.yaml |
-| Dashy (Lissy93/dashy, 26,540 stars, language Vue) | Vue 3 | `package.json`: `vue: ^3.5.42`. | https://github.com/Lissy93/dashy/blob/master/package.json |
-| Streamystats (fredrikburmester/streamystats, 811 stars) | Next.js + React | README: "Frontend: Next.js, React, TypeScript / Backend: Hono with Bun v1.3". `apps/nextjs-app/package.json`: `next: ^16.3.5`, `react: 19.3.0`, `react-dom: 19.3.0`. | https://github.com/fredrikburmester/streamystats/blob/main/README.md ; https://github.com/fredrikburmester/streamystats/blob/main/apps/nextjs-app/package.json |
-
-Tally: 6 of 8 use React (4 via Next.js: Jellyseerr, Homarr, Streamystats; Maintainerr, Jellystat and Jellyfin Web use React without Next.js — Maintainerr's UI app framework beyond React was not checked); 1 Vue (Dashy); 1 Flask/HTMX (Wizarr). None of the eight use Svelte.
+| Frontend | Projects |
+|---|---|
+| React | 6, of which 3 use Next.js |
+| Vue | 1 |
+| Server-rendered templates with HTMX | 1 |
+| Svelte | 0 |
 
 ---
 

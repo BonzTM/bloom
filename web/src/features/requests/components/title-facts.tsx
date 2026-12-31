@@ -29,7 +29,7 @@ type TitleFactsProps = Readonly<{
   ratings: TitleRatings | undefined;
 }>;
 
-// The side card of facts a Seerr title page shows: the scores, then one
+// The side card of facts on a title page: the scores, then one
 // row per fact TMDB knows, then where it streams and where to read more.
 export function TitleFacts({
   title,

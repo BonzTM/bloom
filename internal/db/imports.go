@@ -18,7 +18,7 @@ func crossSourceActivityID(source core.ImportSource, record core.ImportedWatch) 
 	switch source {
 	case core.ImportSourcePlaybackReporting:
 		return record.RecordID, record.RecordID != ""
-	case core.ImportSourceJellystat:
+	case core.ImportSourceStatisticsBackup:
 		return record.OriginRecordID, record.OriginRecordID != ""
 	case core.ImportSourceBloomExport, core.ImportSourceJellyfinUserData:
 		return "", false

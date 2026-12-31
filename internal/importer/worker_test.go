@@ -120,7 +120,7 @@ func (s *workerStore) CommitImportBatch(_ context.Context, batch core.ImportBatc
 
 func (s *workerStore) FinishImport(ctx context.Context, _, _ string, state core.ImportState, message string, _ time.Time) error {
 	s.finished, s.errorText = state, message
-	if s.job.Source == core.ImportSourceBloomExport || s.job.Source == core.ImportSourceJellystat {
+	if s.job.Source == core.ImportSourceBloomExport || s.job.Source == core.ImportSourceStatisticsBackup {
 		cursor, err := decodeFileCursor(s.job.Cursor)
 		if err == nil {
 			uploads := s.uploadStore()
@@ -171,15 +171,15 @@ func TestWorkerPersistsSafePluginMissingFailure(t *testing.T) {
 	}
 }
 
-func TestWorkerHandlesLeaseLossDuringJellystatLookup(t *testing.T) {
+func TestWorkerHandlesLeaseLossDuringStatisticsBackupLookup(t *testing.T) {
 	start := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
 	job := pendingWorkerJob(t)
-	job.Source = core.ImportSourceJellystat
+	job.Source = core.ImportSourceStatisticsBackup
 	store := workerStore{job: job}
 	worker := newTestWorker(t, &store, reportingStub{})
 	clock := testutil.NewFakeClock(start)
 	worker.deps.Clock, worker.sources.clock = clock, clock
-	stageJellystatWorkerFixture(t, worker, &store, start)
+	stageStatisticsBackupWorkerFixture(t, worker, &store, start)
 	store.readChunkHook = func(int64) { clock.Advance(worker.config.LeaseDuration) }
 
 	if err := worker.runOnce(t.Context()); err != nil {
@@ -190,13 +190,13 @@ func TestWorkerHandlesLeaseLossDuringJellystatLookup(t *testing.T) {
 	}
 }
 
-func TestWorkerStopsCleanlyWhenJellystatLookupIsCancelled(t *testing.T) {
+func TestWorkerStopsCleanlyWhenStatisticsBackupLookupIsCancelled(t *testing.T) {
 	start := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
 	job := pendingWorkerJob(t)
-	job.Source = core.ImportSourceJellystat
+	job.Source = core.ImportSourceStatisticsBackup
 	store := workerStore{job: job}
 	worker := newTestWorker(t, &store, reportingStub{})
-	stageJellystatWorkerFixture(t, worker, &store, start)
+	stageStatisticsBackupWorkerFixture(t, worker, &store, start)
 	ctx, cancel := context.WithCancel(t.Context())
 	store.readChunkHook = func(int64) { cancel() }
 
@@ -208,18 +208,18 @@ func TestWorkerStopsCleanlyWhenJellystatLookupIsCancelled(t *testing.T) {
 	}
 }
 
-func stageJellystatWorkerFixture(t *testing.T, worker *Worker, store *workerStore, now time.Time) {
+func stageStatisticsBackupWorkerFixture(t *testing.T, worker *Worker, store *workerStore, now time.Time) {
 	t.Helper()
 	id, err := worker.deps.Staging.stage(
-		t.Context(), strings.NewReader(jellystatMultiChunkLookupFixture()), staticClock{now},
+		t.Context(), strings.NewReader(statisticsBackupMultiChunkLookupFixture()), staticClock{now},
 	)
 	if err != nil {
-		t.Fatalf("stage Jellystat worker fixture: %v", err)
+		t.Fatalf("stage statistics backup worker fixture: %v", err)
 	}
 	store.uploadStore().linkUpload(id)
 	store.job.Cursor, err = encodeFileCursor(fileCursor{ID: id})
 	if err != nil {
-		t.Fatalf("encode Jellystat worker cursor: %v", err)
+		t.Fatalf("encode statistics backup worker cursor: %v", err)
 	}
 }
 
@@ -602,7 +602,7 @@ func newTestWorker(t *testing.T, store core.ImportStore, reporting PlaybackRepor
 func TestEveryImportSourceSkipsExcludedRecords(t *testing.T) {
 	for _, source := range []core.ImportSource{
 		core.ImportSourcePlaybackReporting, core.ImportSourceBloomExport,
-		core.ImportSourceJellystat, core.ImportSourceJellyfinUserData,
+		core.ImportSourceStatisticsBackup, core.ImportSourceJellyfinUserData,
 	} {
 		t.Run(string(source), func(t *testing.T) {
 			job := pendingWorkerJob(t)

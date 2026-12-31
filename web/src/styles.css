@@ -1989,7 +1989,7 @@ progress::-moz-progress-bar {
 }
 
 /* A whole number of cards fills the row between the gutters at every
-   width, the way Seerr sizes its sliders. */
+   width. */
 .media-row-list > li {
   flex: 0 0
     calc(
@@ -2000,8 +2000,7 @@ progress::-moz-progress-bar {
   scroll-snap-align: start;
 }
 
-/* Breakpoints keep a poster near 9rem and a tile near 14rem wide, about
-   the size of Seerr's cards. */
+/* Breakpoints keep a poster near 9rem and a tile near 14rem wide. */
 @container (min-width: 42rem) {
   .media-row-poster .media-row-list {
     --cards: 4;
@@ -2100,7 +2099,7 @@ progress::-moz-progress-bar {
   position: relative;
 }
 
-/* MOVIE or SERIES on the poster's top left, the way Seerr marks a kind. */
+/* MOVIE or SERIES on the poster's top left. */
 .title-card-kind {
   border-radius: var(--radius-pill);
   color: #ffffff;

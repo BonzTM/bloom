@@ -161,7 +161,7 @@ it("rejects an address that is not a title", async () => {
   ).toBeVisible();
 });
 
-it("shows a movie's rich detail the way Seerr does", async () => {
+it("shows a movie's rich detail", async () => {
   signInMockSession();
   renderApp("/requests/movies/438631");
   await screen.findByRole("heading", { name: "Dune (2021)", level: 1 });

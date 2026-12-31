@@ -13,8 +13,8 @@ import (
 	"github.com/BonzTM/bloom/internal/testutil"
 )
 
-func TestJellystatReaderMapsFixtureAndCountsEveryLine(t *testing.T) {
-	payload, err := os.Open("testdata/jellystat-backup.jsonl")
+func TestStatisticsBackupReaderMapsFixtureAndCountsEveryLine(t *testing.T) {
+	payload, err := os.Open("testdata/statistics-backup.jsonl")
 	if err != nil {
 		t.Fatalf("open fixture: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestJellystatReaderMapsFixtureAndCountsEveryLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode cursor: %v", err)
 	}
-	reader := &jellystatReader{staging: staging, storeTimeout: time.Second}
+	reader := &statisticsBackupReader{staging: staging, storeTimeout: time.Second}
 	records, _, skipped, err := reader.ReadImportBatch(t.Context(), core.ImportJob{Cursor: cursor})
 	if err != nil {
 		t.Fatalf("ReadImportBatch: %v", err)
@@ -40,8 +40,8 @@ func TestJellystatReaderMapsFixtureAndCountsEveryLine(t *testing.T) {
 	if len(records) != 4 || skipped != 17 {
 		t.Fatalf("fixture counters = records %d skipped %d, want 4/17", len(records), skipped)
 	}
-	assertJellystatMovie(t, records[0])
-	assertJellystatEpisode(t, records[1])
+	assertStatisticsBackupMovie(t, records[0])
+	assertStatisticsBackupEpisode(t, records[1])
 	if records[2].MediaUserID != "missing-user" || records[2].Username != "not-used" ||
 		records[2].ItemID != "missing-movie" || records[2].ItemName != "not-used" ||
 		records[2].PlayMethod != core.PlayMethodUnknown {
@@ -53,7 +53,7 @@ func TestJellystatReaderMapsFixtureAndCountsEveryLine(t *testing.T) {
 	}
 }
 
-func TestJellystatActivityKeepsNativeAndImportedRecordIDs(t *testing.T) {
+func TestStatisticsBackupActivityKeepsNativeAndImportedRecordIDs(t *testing.T) {
 	tests := []struct {
 		name, id, origin string
 		imported         bool
@@ -69,17 +69,17 @@ func TestJellystatActivityKeepsNativeAndImportedRecordIDs(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			row := validJellystatActivityRow()
+			row := validStatisticsBackupActivityRow()
 			row.ID, row.Imported = test.id, test.imported
-			record, err := mapJellystatActivity(row, newJellystatLookups())
+			record, err := mapStatisticsBackupActivity(row, newStatisticsBackupLookups())
 			if err != nil || record.RecordID != test.id || record.OriginRecordID != test.origin {
-				t.Fatalf("mapJellystatActivity = %+v, %v", record, err)
+				t.Fatalf("mapStatisticsBackupActivity = %+v, %v", record, err)
 			}
 		})
 	}
 }
 
-func TestValidateJellystatBackupRejectsWrongFirstLine(t *testing.T) {
+func TestValidateStatisticsBackupRejectsWrongFirstLine(t *testing.T) {
 	store := &workerStore{}
 	staging, err := NewStaging(store, 10*time.Minute)
 	if err != nil {
@@ -89,57 +89,57 @@ func TestValidateJellystatBackupRejectsWrongFirstLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stage invalid backup: %v", err)
 	}
-	if err := validateJellystatUpload(t.Context(), staging, id, time.Second); !errors.Is(err, core.ErrInvalidArgument) {
-		t.Fatalf("validateJellystatUpload = %v, want invalid argument", err)
+	if err := validateStatisticsBackupUpload(t.Context(), staging, id, time.Second); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatalf("validateStatisticsBackupUpload = %v, want invalid argument", err)
 	}
 }
 
-func TestJellystatReaderEnforcesLineAndLookupBounds(t *testing.T) {
+func TestStatisticsBackupReaderEnforcesLineAndLookupBounds(t *testing.T) {
 	line := bytes.Repeat([]byte{'x'}, maxJSONLLineBytes+1)
 	oversizedReader := bufio.NewReaderSize(bytes.NewReader(line), maxJSONLLineBytes+1)
-	if _, _, err := readJellystatLine(oversizedReader); err == nil {
-		t.Fatal("oversized Jellystat line was accepted")
+	if _, _, err := readStatisticsBackupLine(oversizedReader); err == nil {
+		t.Fatal("oversized statistics backup line was accepted")
 	}
 	prefix, suffix := []byte(`{"type":"table","table":"`), []byte(`"}`)
 	payload := append(bytes.Clone(prefix), bytes.Repeat([]byte{'x'}, maxJSONLLineBytes-len(prefix)-len(suffix))...)
 	payload = append(payload, suffix...)
 	boundary := append(bytes.Clone(payload), '\n')
 	boundaryReader := bufio.NewReaderSize(bytes.NewReader(boundary), maxJSONLLineBytes+1)
-	if got, _, err := readJellystatLine(boundaryReader); err != nil ||
+	if got, _, err := readStatisticsBackupLine(boundaryReader); err != nil ||
 		len(got) != len(boundary) {
-		t.Fatalf("boundary Jellystat line = %d bytes, %v", len(got), err)
+		t.Fatalf("boundary statistics backup line = %d bytes, %v", len(got), err)
 	}
-	if _, err := decodeJellystatLine(payload); err != nil {
-		t.Fatalf("decode boundary Jellystat payload: %v", err)
+	if _, err := decodeStatisticsBackupLine(payload); err != nil {
+		t.Fatalf("decode boundary statistics backup payload: %v", err)
 	}
-	entryBound := jellystatLookups{entries: maxJellystatLookupEntries}
+	entryBound := statisticsBackupLookups{entries: maxStatisticsBackupLookupEntries}
 	if err := entryBound.reserve("id"); !errors.Is(err, core.ErrInvalidArgument) {
 		t.Fatalf("entry bound = %v, want invalid argument", err)
 	}
-	byteBound := jellystatLookups{bytes: maxJellystatLookupBytes}
+	byteBound := statisticsBackupLookups{bytes: maxStatisticsBackupLookupBytes}
 	if err := byteBound.reserve("id"); !errors.Is(err, core.ErrInvalidArgument) {
 		t.Fatalf("byte bound = %v, want invalid argument", err)
 	}
 }
 
-func TestJellystatLookupPassRequiresPlaybackActivityTable(t *testing.T) {
+func TestStatisticsBackupLookupPassRequiresPlaybackActivityTable(t *testing.T) {
 	input := `{"type":"table","table":"jf_libraries"}` + "\n"
-	_, err := scanJellystatLookups(t.Context(), bufio.NewReader(strings.NewReader(input)), 2, nil)
+	_, err := scanStatisticsBackupLookups(t.Context(), bufio.NewReader(strings.NewReader(input)), 2, nil)
 	if !errors.Is(err, core.ErrInvalidArgument) {
-		t.Fatalf("scanJellystatLookups = %v, want invalid argument", err)
+		t.Fatalf("scanStatisticsBackupLookups = %v, want invalid argument", err)
 	}
 }
 
-func TestJellystatLookupPassEnforcesIndependentRowLimit(t *testing.T) {
+func TestStatisticsBackupLookupPassEnforcesIndependentRowLimit(t *testing.T) {
 	input := `{"type":"table","table":"jf_playback_activity"}` + "\n" +
 		`{"type":"row","table":"ignored","data":{}}` + "\n"
-	_, err := scanJellystatLookups(t.Context(), bufio.NewReader(strings.NewReader(input)), 1, nil)
+	_, err := scanStatisticsBackupLookups(t.Context(), bufio.NewReader(strings.NewReader(input)), 1, nil)
 	if !errors.Is(err, core.ErrInvalidArgument) {
-		t.Fatalf("scanJellystatLookups = %v, want invalid argument", err)
+		t.Fatalf("scanStatisticsBackupLookups = %v, want invalid argument", err)
 	}
 }
 
-func TestJellystatLookupPassRenewsLeaseAcrossOriginalExpiry(t *testing.T) {
+func TestStatisticsBackupLookupPassRenewsLeaseAcrossOriginalExpiry(t *testing.T) {
 	start := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 	clock := testutil.NewFakeClock(start)
 	store := &workerStore{}
@@ -147,15 +147,15 @@ func TestJellystatLookupPassRenewsLeaseAcrossOriginalExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStaging: %v", err)
 	}
-	payload := jellystatMultiChunkLookupFixture()
+	payload := statisticsBackupMultiChunkLookupFixture()
 	id, err := staging.stage(t.Context(), strings.NewReader(payload), staticClock{start})
 	if err != nil {
 		t.Fatalf("stage fixture: %v", err)
 	}
 	store.readChunkHook = func(int64) { clock.Advance(10 * time.Second) }
-	job := runningJellystatJob(start.Add(30 * time.Second))
+	job := runningStatisticsBackupJob(start.Add(30 * time.Second))
 	store.job = job
-	reader := jellystatReader{
+	reader := statisticsBackupReader{
 		staging: staging, store: store, clock: clock,
 		leaseDuration: 30 * time.Second, storeTimeout: time.Second,
 	}
@@ -168,20 +168,20 @@ func TestJellystatLookupPassRenewsLeaseAcrossOriginalExpiry(t *testing.T) {
 	}
 }
 
-func TestJellystatLookupDuplicates(t *testing.T) {
+func TestStatisticsBackupLookupDuplicates(t *testing.T) {
 	tests := []struct {
 		name        string
 		identical   []byte
 		conflicting []byte
-		collect     func([]byte, *jellystatLookups) error
+		collect     func([]byte, *statisticsBackupLookups) error
 	}{
-		{"user", []byte(`{"Id":"id","Name":"name"}`), []byte(`{"Name":"name","Id":"id"}`), collectJellystatUser},
-		{"item", []byte(`{"Id":"id","Name":"name","Type":"Movie"}`), []byte(`{"Id":"id","Name":"other","Type":"Movie"}`), collectJellystatItem},
-		{"episode", []byte(`{"EpisodeId":"id","Name":"name"}`), []byte(`{"EpisodeId":"id","Name":"other"}`), collectJellystatEpisode},
+		{"user", []byte(`{"Id":"id","Name":"name"}`), []byte(`{"Name":"name","Id":"id"}`), collectStatisticsBackupUser},
+		{"item", []byte(`{"Id":"id","Name":"name","Type":"Movie"}`), []byte(`{"Id":"id","Name":"other","Type":"Movie"}`), collectStatisticsBackupItem},
+		{"episode", []byte(`{"EpisodeId":"id","Name":"name"}`), []byte(`{"EpisodeId":"id","Name":"other"}`), collectStatisticsBackupEpisode},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			lookups := newJellystatLookups()
+			lookups := newStatisticsBackupLookups()
 			if err := test.collect(test.identical, &lookups); err != nil {
 				t.Fatalf("collect first row: %v", err)
 			}
@@ -195,59 +195,59 @@ func TestJellystatLookupDuplicates(t *testing.T) {
 	}
 }
 
-func TestJellystatActivityValidatesAndUsesFallbackNames(t *testing.T) {
-	row := validJellystatActivityRow()
-	record, err := mapJellystatActivity(row, newJellystatLookups())
+func TestStatisticsBackupActivityValidatesAndUsesFallbackNames(t *testing.T) {
+	row := validStatisticsBackupActivityRow()
+	record, err := mapStatisticsBackupActivity(row, newStatisticsBackupLookups())
 	if err != nil || record.Username != "activity user" || record.ItemName != "activity item" ||
 		record.SeriesName != "activity series" {
-		t.Fatalf("mapJellystatActivity = %+v, %v", record, err)
+		t.Fatalf("mapStatisticsBackupActivity = %+v, %v", record, err)
 	}
-	lookups := newJellystatLookups()
+	lookups := newStatisticsBackupLookups()
 	lookups.users[row.UserID] = "lookup user"
-	lookups.episodes[valueOrEmpty(row.EpisodeID)] = jellystatEpisode{
+	lookups.episodes[valueOrEmpty(row.EpisodeID)] = statisticsBackupEpisode{
 		Name: "lookup item", SeriesID: "lookup-series-id", SeriesName: "lookup series",
 	}
-	record, err = mapJellystatActivity(row, lookups)
+	record, err = mapStatisticsBackupActivity(row, lookups)
 	if err != nil || record.SeriesID != "lookup-series-id" {
-		t.Fatalf("mapJellystatActivity series id = %q, %v", record.SeriesID, err)
+		t.Fatalf("mapStatisticsBackupActivity series id = %q, %v", record.SeriesID, err)
 	}
 	invalid := "bad\nname"
-	for _, mutate := range []func(*jellystatActivityRow){
-		func(value *jellystatActivityRow) { value.UserName = &invalid },
-		func(value *jellystatActivityRow) { value.NowPlayingItemName = &invalid },
-		func(value *jellystatActivityRow) { value.SeriesName = &invalid },
+	for _, mutate := range []func(*statisticsBackupActivityRow){
+		func(value *statisticsBackupActivityRow) { value.UserName = &invalid },
+		func(value *statisticsBackupActivityRow) { value.NowPlayingItemName = &invalid },
+		func(value *statisticsBackupActivityRow) { value.SeriesName = &invalid },
 	} {
 		candidate := row
 		mutate(&candidate)
-		if _, err := mapJellystatActivity(candidate, lookups); !errors.Is(err, core.ErrInvalidArgument) {
-			t.Fatalf("mapJellystatActivity accepted invalid fallback: %v", err)
+		if _, err := mapStatisticsBackupActivity(candidate, lookups); !errors.Is(err, core.ErrInvalidArgument) {
+			t.Fatalf("mapStatisticsBackupActivity accepted invalid fallback: %v", err)
 		}
 	}
 }
 
-func TestJellystatActivityDropsOversizedEpisodeSeriesID(t *testing.T) {
-	row := validJellystatActivityRow()
-	lookups := newJellystatLookups()
-	lookups.episodes[valueOrEmpty(row.EpisodeID)] = jellystatEpisode{
+func TestStatisticsBackupActivityDropsOversizedEpisodeSeriesID(t *testing.T) {
+	row := validStatisticsBackupActivityRow()
+	lookups := newStatisticsBackupLookups()
+	lookups.episodes[valueOrEmpty(row.EpisodeID)] = statisticsBackupEpisode{
 		Name: "lookup item", SeriesID: strings.Repeat("s", core.MaxLibraryIDBytes+1),
 	}
-	record, err := mapJellystatActivity(row, lookups)
+	record, err := mapStatisticsBackupActivity(row, lookups)
 	if err != nil || record.SeriesID != "" || record.ItemID != valueOrEmpty(row.EpisodeID) {
-		t.Fatalf("mapJellystatActivity = %+v, %v", record, err)
+		t.Fatalf("mapStatisticsBackupActivity = %+v, %v", record, err)
 	}
 }
 
-func TestJellystatActivityFallsBackToRawIDs(t *testing.T) {
-	row := validJellystatActivityRow()
+func TestStatisticsBackupActivityFallsBackToRawIDs(t *testing.T) {
+	row := validStatisticsBackupActivityRow()
 	row.UserName, row.NowPlayingItemName, row.SeriesName = nil, nil, nil
-	record, err := mapJellystatActivity(row, newJellystatLookups())
+	record, err := mapStatisticsBackupActivity(row, newStatisticsBackupLookups())
 	if err != nil || record.Username != row.UserID || record.ItemName != valueOrEmpty(row.EpisodeID) ||
 		record.SeriesName != "" {
-		t.Fatalf("mapJellystatActivity = %+v, %v", record, err)
+		t.Fatalf("mapStatisticsBackupActivity = %+v, %v", record, err)
 	}
 }
 
-func TestJellystatActivityDurationAndTimestampBounds(t *testing.T) {
+func TestStatisticsBackupActivityDurationAndTimestampBounds(t *testing.T) {
 	ended := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name      string
@@ -268,12 +268,12 @@ func TestJellystatActivityDurationAndTimestampBounds(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			row := validJellystatActivityRow()
+			row := validStatisticsBackupActivityRow()
 			row.PlaybackDuration.Value = test.duration
 			row.ActivityDateInserted = test.ended
-			record, err := mapJellystatActivity(row, newJellystatLookups())
+			record, err := mapStatisticsBackupActivity(row, newStatisticsBackupLookups())
 			if errors.Is(err, core.ErrInvalidArgument) != test.wantError {
-				t.Fatalf("mapJellystatActivity error = %v, want error %t", err, test.wantError)
+				t.Fatalf("mapStatisticsBackupActivity error = %v, want error %t", err, test.wantError)
 			}
 			if !test.wantError && !record.StartedAt.Equal(test.wantStart) {
 				t.Fatalf("started at = %v, want %v", record.StartedAt, test.wantStart)
@@ -282,74 +282,74 @@ func TestJellystatActivityDurationAndTimestampBounds(t *testing.T) {
 	}
 }
 
-func TestJellystatActivityRejectsDurationBeyondResolvedRuntime(t *testing.T) {
+func TestStatisticsBackupActivityRejectsDurationBeyondResolvedRuntime(t *testing.T) {
 	runtime := 30 * time.Minute
-	lookups := newJellystatLookups()
-	lookups.episodes["episode-id"] = jellystatEpisode{Runtime: &runtime}
-	row := validJellystatActivityRow()
+	lookups := newStatisticsBackupLookups()
+	lookups.episodes["episode-id"] = statisticsBackupEpisode{Runtime: &runtime}
+	row := validStatisticsBackupActivityRow()
 	limit := 3*runtime + time.Hour
 	row.PlaybackDuration.Value = int64(limit / time.Second)
-	if _, err := mapJellystatActivity(row, lookups); err != nil {
-		t.Fatalf("mapJellystatActivity rejected runtime-relative boundary: %v", err)
+	if _, err := mapStatisticsBackupActivity(row, lookups); err != nil {
+		t.Fatalf("mapStatisticsBackupActivity rejected runtime-relative boundary: %v", err)
 	}
 	row.PlaybackDuration.Value = int64((limit + time.Second) / time.Second)
-	if _, err := mapJellystatActivity(row, lookups); !errors.Is(err, core.ErrInvalidArgument) {
-		t.Fatalf("mapJellystatActivity accepted duration beyond runtime allowance: %v", err)
+	if _, err := mapStatisticsBackupActivity(row, lookups); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatalf("mapStatisticsBackupActivity accepted duration beyond runtime allowance: %v", err)
 	}
 }
 
-func TestJellystatActivityIgnoresUnknownEnvelopeFields(t *testing.T) {
+func TestStatisticsBackupActivityIgnoresUnknownEnvelopeFields(t *testing.T) {
 	line := []byte(`{"type":"row","table":"jf_playback_activity","future_envelope":true,"data":{"Id":"id","UserId":"user","EpisodeId":"episode","PlaybackDuration":90,"ActivityDateInserted":"2026-09-27T12:01:30Z"}}`)
-	if record, ok := decodeJellystatActivity(line, newJellystatLookups()); !ok || record.RecordID != "id" {
+	if record, ok := decodeStatisticsBackupActivity(line, newStatisticsBackupLookups()); !ok || record.RecordID != "id" {
 		t.Fatalf("activity with additive envelope field = %+v, %t", record, ok)
 	}
 }
 
-func TestJellystatActivityIgnoresUnknownRowFields(t *testing.T) {
+func TestStatisticsBackupActivityIgnoresUnknownRowFields(t *testing.T) {
 	line := []byte(`{"type":"row","table":"jf_playback_activity","data":{"Id":"id","UserId":"user","EpisodeId":"episode","PlaybackDuration":90,"ActivityDateInserted":"2026-09-27T12:01:30Z","future_row":true}}`)
-	if record, ok := decodeJellystatActivity(line, newJellystatLookups()); !ok || record.RecordID != "id" {
+	if record, ok := decodeStatisticsBackupActivity(line, newStatisticsBackupLookups()); !ok || record.RecordID != "id" {
 		t.Fatalf("activity with additive row field = %+v, %t", record, ok)
 	}
 }
 
-func TestJellystatDecodeRejectsInvalidKnownFieldAndTrailingValue(t *testing.T) {
+func TestStatisticsBackupDecodeRejectsInvalidKnownFieldAndTrailingValue(t *testing.T) {
 	invalidKnown := []byte(`{"type":"row","table":"jf_playback_activity","data":{"PlaybackDuration":{}}}`)
-	if _, ok := decodeJellystatActivity(invalidKnown, newJellystatLookups()); ok {
+	if _, ok := decodeStatisticsBackupActivity(invalidKnown, newStatisticsBackupLookups()); ok {
 		t.Fatal("activity with invalid known field was accepted")
 	}
 	trailing := []byte(`{"type":"table","table":"jf_playback_activity"} {}`)
-	if _, err := decodeJellystatLine(trailing); !errors.Is(err, core.ErrInvalidArgument) {
-		t.Fatalf("decodeJellystatLine trailing value = %v, want invalid argument", err)
+	if _, err := decodeStatisticsBackupLine(trailing); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatalf("decodeStatisticsBackupLine trailing value = %v, want invalid argument", err)
 	}
 }
 
-func jellystatMultiChunkLookupFixture() string {
+func statisticsBackupMultiChunkLookupFixture() string {
 	marker := `{"type":"table","table":"jf_playback_activity"}` + "\n"
 	padding := strings.Repeat("x", 60<<10)
 	row := `{"type":"row","table":"ignored","data":{"padding":"` + padding + `"}}` + "\n"
 	return marker + strings.Repeat(row, 52)
 }
 
-func runningJellystatJob(expiresAt time.Time) core.ImportJob {
+func runningStatisticsBackupJob(expiresAt time.Time) core.ImportJob {
 	return core.ImportJob{
-		ID: "11111111-1111-4111-8111-111111111111", Source: core.ImportSourceJellystat,
+		ID: "11111111-1111-4111-8111-111111111111", Source: core.ImportSourceStatisticsBackup,
 		State: core.ImportRunning, LeaseToken: "lease-token",
 		LeaseExpiresAt: &expiresAt,
 	}
 }
 
-func validJellystatActivityRow() jellystatActivityRow {
+func validStatisticsBackupActivityRow() statisticsBackupActivityRow {
 	username, itemName, seriesName := "activity user", "activity item", "activity series"
 	episodeID := "episode-id"
-	return jellystatActivityRow{
+	return statisticsBackupActivityRow{
 		ID: "activity-id", UserID: "user-id", UserName: &username,
 		NowPlayingItemName: &itemName, SeriesName: &seriesName, EpisodeID: &episodeID,
-		PlaybackDuration:     jellystatInt64{Value: 90, Valid: true},
+		PlaybackDuration:     statisticsBackupInt64{Value: 90, Valid: true},
 		ActivityDateInserted: time.Date(2026, 9, 27, 12, 1, 30, 0, time.UTC),
 	}
 }
 
-func assertJellystatMovie(t *testing.T, record core.ImportedWatch) {
+func assertStatisticsBackupMovie(t *testing.T, record core.ImportedWatch) {
 	t.Helper()
 	wantEnd := time.Date(2026, 9, 25, 12, 1, 30, 0, time.UTC)
 	if record.RecordID != "activity-movie" || record.Username != "Alice" ||
@@ -361,7 +361,7 @@ func assertJellystatMovie(t *testing.T, record core.ImportedWatch) {
 	}
 }
 
-func assertJellystatEpisode(t *testing.T, record core.ImportedWatch) {
+func assertStatisticsBackupEpisode(t *testing.T, record core.ImportedWatch) {
 	t.Helper()
 	if record.ItemID != "episode-1" || record.ItemName != "Fixture Episode" ||
 		record.ItemType != "Episode" || record.SeriesID != "series-1" || record.SeriesName != "Fixture Series" ||

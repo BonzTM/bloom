@@ -64,7 +64,7 @@ it("writes a filter to an address it reads back", () => {
     mediaServerId: CABIN,
     mediaUserId: "a b&c",
     transcodeReason: "AudioCodecNotSupported",
-    importSource: "jellystat" as const,
+    importSource: "statistics_backup" as const,
   };
   const href = activityHref(filter);
   expect(readFilter(new URL(href, "http://x").searchParams)).toEqual(filter);

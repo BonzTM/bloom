@@ -33,8 +33,8 @@ import { accessDenial } from "../lib/api/errors.js";
 import { SetupChecklist } from "./home-setup.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
-// Signed out, the home page introduces Bloom. Signed in, it works like
-// Seerr's discover page: what is playing, what the library just added, rows
+// Signed out, the home page introduces Bloom. Signed in, it is a
+// discover page: what is playing, what the library just added, rows
 // of titles to request, and the account's own requests. The search box and
 // the sidebar are the way into everything else.
 export function HomeRoute(): ReactNode {
@@ -171,7 +171,7 @@ function RecentlyAddedPanel({
   return <RecentlyAddedRow query={query} access={access} />;
 }
 
-// The discovery rows in Seerr's order: what is trending, then movies and
+// The discovery rows in order: what is trending, then movies and
 // series, each with its popular, genre, upcoming, and studio or network
 // rows.
 function DiscoverRows({

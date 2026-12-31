@@ -1,7 +1,9 @@
-# Local stack. SQLite is the default and needs no other container:
+# Local development stack, built from this checkout. To run Bloom for real, use the
+# quick start in README.md. Sign in as admin with the bootstrap password below.
+# SQLite is the default and needs no other container:
 #   docker compose up --build bloom
-# PostgreSQL variant, the owner's own deployment shape:
-#   docker compose --profile postgres up --build
+# PostgreSQL variant (both variants use port 8080, so start only one):
+#   docker compose --profile postgres up --build bloom-postgres
 # Tear down: docker compose --profile postgres down -v
 
 services:
@@ -17,6 +19,8 @@ services:
       BLOOM_LOG_FORMAT: text
       # Dev-only placeholder; generate a real one: openssl rand -base64 48
       BLOOM_SECRET_KEY: "dev-only-secret-key-change-me-0123456789abcdef"
+      BLOOM_BOOTSTRAP_PASSWORD: "dev-only-bootstrap-password"
+      BLOOM_DB_MIGRATE_ON_STARTUP: "true"
       BLOOM_DB_DRIVER: sqlite
       BLOOM_DB_DSN: "file:/data/bloom.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
     ports:
@@ -39,6 +43,8 @@ services:
       BLOOM_LOG_LEVEL: debug
       BLOOM_LOG_FORMAT: text
       BLOOM_SECRET_KEY: "dev-only-secret-key-change-me-0123456789abcdef"
+      BLOOM_BOOTSTRAP_PASSWORD: "dev-only-bootstrap-password"
+      BLOOM_DB_MIGRATE_ON_STARTUP: "true"
       BLOOM_DB_DRIVER: postgres
       BLOOM_DB_DSN: "postgres://bloom:bloom@postgres:5432/bloom?sslmode=disable"
     ports:

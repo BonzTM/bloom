@@ -897,6 +897,7 @@ func DecodeWatchJSONL(line []byte) (core.ImportedWatch, error) {
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return core.ImportedWatch{}, errors.New("decode JSONL watch: trailing data")
 	}
+	wire.ImportSource = core.ImportSourceFromStored(string(wire.ImportSource))
 	if !validWatchWire(wire) || wire.ActiveSeconds > math.MaxInt64/int64(time.Second) ||
 		wire.PositionMS > math.MaxInt64/int64(time.Millisecond) {
 		return core.ImportedWatch{}, fmt.Errorf("validate JSONL watch: %w", core.ErrInvalidArgument)

@@ -2,8 +2,7 @@
 # Smoke test the running service's probe and version contract.
 # Usage: scripts/smoke.sh [base-url]   (default http://127.0.0.1:8080)
 #
-# Exits non-zero on the first failed check. This is the scripted counterpart of
-# the manual curl checks in README.md; CI does not run it (it needs a live
+# Exits non-zero on the first failed check. CI does not run it (it needs a live
 # process), but a deploy pipeline can.
 set -euo pipefail
 

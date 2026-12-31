@@ -1,6 +1,6 @@
 # Media-server API research for Bloom
 
-Date: 2026-09-21. Jellyfin figures come from the published stable OpenAPI document (`info.version` = `12.1.0`) and the `jellyfin/jellyfin` `master` branch (latest release `v12.1`, published 2026-09-15). Emby figures come from the Swagger 2.0 document shipped in `MediaBrowser/Emby.SDK`. Plex figures come from Plex support/developer pages and from the source of Tautulli, python-plexapi and Overseerr where Plex has no official document.
+Date: 2026-09-21. Jellyfin figures come from the published stable OpenAPI document (`info.version` = `12.1.0`) and the `jellyfin/jellyfin` `master` branch (latest release `v12.1`, published 2026-09-15). Emby figures come from the Swagger 2.0 document shipped in `MediaBrowser/Emby.SDK`. Plex figures come from Plex support/developer pages and from the source of open-source Plex clients, including python-plexapi, where Plex has no official document.
 
 Conventions: quotes are verbatim from the cited source. "Not confirmed" means the item could not be found in any primary source consulted.
 
@@ -31,9 +31,6 @@ Practical header for Bloom:
 ```
 Authorization: MediaBrowser Client="Bloom", Device="bloom-server", DeviceId="<stable-uuid>", Version="<semver>", Token="<token>"
 ```
-
-Jellyseerr builds the same string: `` `MediaBrowser Client="Seerr", Device="Seerr", DeviceId="${safeDeviceId}", Version="${version}"` `` and appends `Token` after login.
-Source: <https://github.com/Fallenbagel/jellyseerr/blob/develop/server/api/jellyfin.ts>
 
 ### 1.2 API keys vs user access tokens
 
@@ -136,9 +133,9 @@ Source: stable OpenAPI `components.schemas.UserConfiguration`.
 
 - `GET /Library/VirtualFolders` → `VirtualFolderInfo[]` with `Name, Locations, CollectionType, LibraryOptions, ItemId, PrimaryImageItemId, RefreshProgress, RefreshStatus`. `ItemId` is the value to place in `UserPolicy.EnabledFolders`. Requires elevation (`LibraryStructureController` policy `FirstTimeSetupOrElevated`).
 - `GET /Library/MediaFolders?isHidden=` → `BaseItemDtoQueryResult`; controller attribute `[Authorize(Policy = Policies.RequiresElevation)]`.
-- `GET /Users/{userId}/Views` is what Jellyseerr falls back to for per-user views (`/Users/${this.userId ?? 'Me'}/Views`).
+- `GET /Users/{userId}/Views` gives per-user views (seen in an existing client).
 
-Sources: stable OpenAPI; LibraryStructureController and LibraryController (links in §1.5); Jellyseerr `jellyfin.ts` (link in §1.1).
+Sources: stable OpenAPI; LibraryStructureController and LibraryController (links in §1.5).
 
 ---
 
@@ -234,16 +231,15 @@ Recommendation for Bloom: poll `/Sessions` (or use the websocket) as the baselin
 There is no server-side provider-id filter on `/Items` in 12.1.0. The stable OpenAPI contains zero occurrences of `anyProviderIdEquals`, and the only provider-related `/Items` parameters are `hasImdbId`, `hasTmdbId`, `hasTvdbId` ("Optional filter by items that have a TMDb id or not.") plus `fields=ProviderIds`. A GitHub code search for `AnyProviderIdEquals` in `jellyfin/jellyfin` returns 0 results. (Emby still has it; see §6.)
 Source: stable OpenAPI `/Items` parameters; <https://github.com/jellyfin/jellyfin/blob/master/Jellyfin.Api/Controllers/ItemsController.cs>
 
-Working pattern (Jellyseerr): enumerate each library with
+Working pattern, seen in an existing client: enumerate each library with
 `/Items?SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=Series,Movie,Others&Recursive=true&StartIndex=0&ParentId=${id}&collapseBoxSetItems=false` and `fields: 'ProviderIds,MediaSources,Width,Height,IsHD,DateCreated'`, then index `ProviderIds.Tmdb / Imdb / Tvdb` locally.
-Source: <https://github.com/Fallenbagel/jellyseerr/blob/develop/server/api/jellyfin.ts>
 
 Bloom coverage: ADR 0010's library catalog and migration `00024_library_catalog`
 address the library-coverage gap with a bounded, resumable `/Items` walk that
 retains every Jellyfin item type and archives missing rows only after a complete
 successful walk.
 
-`BaseItemDto.ProviderIds` is declared as `object` ("Gets or sets the provider ids.") — a string→string map. Key names (`Tmdb`, `Imdb`, `Tvdb`) come from the Jellyseerr type definition; they are not enumerated in the OpenAPI.
+`BaseItemDto.ProviderIds` is declared as `object` ("Gets or sets the provider ids.") — a string→string map. Key names (`Tmdb`, `Imdb`, `Tvdb`) come from the types of an existing client; they are not enumerated in the OpenAPI.
 
 Title search: `/Items?searchTerm=` ("Optional. Filter based on a search term.") and `GET /Search/Hints`. The controller comment says "Use search providers when searchTerm is provided." Search is a fallback, not a deterministic key match.
 Source: stable OpenAPI; ItemsController (link above).
@@ -260,9 +256,9 @@ Source: stable OpenAPI `/Shows/{seriesId}/Seasons`, `/Shows/{seriesId}/Episodes`
 
 - `isMissing` on `/Items`, `/Shows/{id}/Seasons`, `/Shows/{id}/Episodes`: "Optional filter by items that are missing episodes or not." Pass `isMissing=false` to exclude placeholder episodes created from metadata.
 - `LocationType` enum: `FileSystem, Remote, Virtual, Offline`. `Virtual` items are metadata-only placeholders; `/Items` accepts `locationTypes` and `excludeLocationTypes`.
-- `MediaSources` (request `fields=MediaSources`) is empty for items without a playable file (Jellyseerr requests it for exactly this purpose).
+- `MediaSources` (request `fields=MediaSources`) is empty for items without a playable file.
 
-Sources: stable OpenAPI `/Items` parameters, `LocationType`; Jellyseerr `jellyfin.ts` (link above).
+Sources: stable OpenAPI `/Items` parameters, `LocationType`.
 
 Caveats:
 
@@ -371,14 +367,14 @@ Caveat: these are reverse-engineered, XML-returning endpoints subject to change 
 
 - `GET /status/sessions` on the server returns "Video/Track elements with User, Player, Session, TranscodeSession, viewOffset" (<https://developer.plex.tv/pms/>).
 - The reference lists "getList Playback History" and "getGet Single History Item" under Status; the exact path (`/status/sessions/history/all`) was not confirmed from the fetched page text.
-- Tautulli approach (<https://github.com/Tautulli/Tautulli/blob/master/plexpy/web_socket.py>): connect to `ws://<host>:<port>/:/websockets/notifications` (or `wss://`) with `X-Plex-Token`; handle `playing`, `timeline`, `reachability` notification types; on `playing` it extracts `PlaySessionStateNotification` and hands it to `ActivityHandler.process()`, which then calls `pms_connect.get_current_activity()` (i.e. `/status/sessions`) to fetch full session detail and schedules per-`session_key` callbacks for start/stop/pause/resume/buffer (<https://github.com/Tautulli/Tautulli/blob/master/plexpy/activity_handler.py>). The websocket is not documented at <https://developer.plex.tv/pms/> ("Not present").
+- Existing monitoring tools use a websocket: connect to `ws://<host>:<port>/:/websockets/notifications` (or `wss://`) with `X-Plex-Token`; handle `playing`, `timeline`, `reachability` notification types; on `playing`, fetch the full session from `/status/sessions` and track start, stop, pause, resume, and buffer for each `session_key`. The websocket is not documented at <https://developer.plex.tv/pms/> ("Not present").
 
 ### 7.4 Library sections and provider ids
 
 - `GET /library/sections` → "Directory elements with key, type, title"; `GET /library/metadata/{id}/children` "should return a MediaContainer object with an array of Metadata Objects for their Seasons and Episodes respectively." Paging via `X-Plex-Container-Size` / `X-Plex-Container-Start`.
 - GUIDs: format "`{scheme}://{metadataType}/{ratingKey}`"; "Internally supported providers include: `imdb` - IMDb, `tmdb` - TheMovieDB, `tvdb` - TVDB"; metadata carries a "`Guid` Array (Optional)" with entries like "`imdb://tt0088763`".
   Source: <https://developer.plex.tv/pms/>
-- Overseerr requests `/library/sections/${id}/all?includeGuids=1` and parses `metadata.Guid[].id` against `imdb://`, `tmdb://`, `tvdb://` regexes, falling back to legacy agent `guid` strings (`com.plexapp.agents.*`, HAMA) — and skips items with "No Guid metadata for this title." (<https://github.com/sct/overseerr/blob/develop/server/api/plexapi.ts>, <https://github.com/sct/overseerr/blob/develop/server/lib/scanners/plex/index.ts>). Whether the server supports a `guid=` query filter was not confirmed at the developer reference.
+- An existing client requests `/library/sections/${id}/all?includeGuids=1` and parses `metadata.Guid[].id` against `imdb://`, `tmdb://`, `tvdb://` regexes, falling back to legacy agent `guid` strings (`com.plexapp.agents.*`, HAMA) — and skips items with "No Guid metadata for this title." Whether the server supports a `guid=` query filter was not confirmed at the developer reference.
 
 ### 7.5 Webhooks (Plex Pass)
 
@@ -410,7 +406,7 @@ Bloom's adapter contract should expose the following operations. Each row notes 
 | **Get seasons / episodes** | `/Shows/{id}/Seasons`, `/Shows/{id}/Episodes` | same | `/library/metadata/{id}/children` (twice) |
 | **Availability check** | `isMissing=false`, `LocationType != Virtual`, `MediaSources` non-empty | `IsMissing`, `LocationType` (same ancestry; field-level parity not verified) | presence of `Media`/`Part` on metadata (not verified here) |
 | **Active sessions snapshot** | `GET /Sessions` (`PositionTicks`, `IsPaused`, `PlayMethod`, `TranscodingInfo`) | `GET /Sessions` | `GET /status/sessions` (`viewOffset`, `Player`, `TranscodeSession`) |
-| **Session push stream** | websocket `SessionsStart` (path not confirmed here) | not researched | `/:/websockets/notifications` (undocumented; Tautulli) |
+| **Session push stream** | websocket `SessionsStart` (path not confirmed here) | not researched | `/:/websockets/notifications` (undocumented) |
 | **Playback event webhooks** | Webhook plugin (`PlaybackStart/Progress/Stop`, `PlayedToCompletion`) | not researched | Plex Pass webhooks (`media.play/pause/resume/stop/scrobble`); no progress |
 | **Historical per-user watch data** | `UserData` (`PlayCount`, `LastPlayedDate`); Activity Log types `VideoPlayback*`; Playback Reporting `PlaybackActivity` if installed | `UserData`; Activity Log | history endpoint listed in reference (path unconfirmed) |
 | **Audit / auth events** | `/System/ActivityLog/Entries` (`AuthenticationSucceeded`, `SessionStarted`, `UserCreated`, ...) or webhook `AuthenticationSuccess` | `/System/ActivityLog/Entries` | `device.new` webhook (owner only) |

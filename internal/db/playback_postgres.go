@@ -442,7 +442,7 @@ func newPostgresActivityParams(
 	maximum := time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)
 	return postgresActivityParams{
 		library: query.LibraryID, itemType: query.ItemType, client: query.Client, device: query.DeviceID,
-		playMethod: string(query.PlayMethod), source: string(query.Source), importSource: string(query.ImportSource),
+		playMethod: string(query.PlayMethod), source: string(query.Source), importSource: query.ImportSource.Stored(),
 		transcodeReason:  encodedReasonFilter(query.TranscodeReason),
 		startedAfterSet:  boolToInt32(query.StartedAfter != nil),
 		startedAfter:     activityTime(query.StartedAfter, minimum),
@@ -656,7 +656,7 @@ func postgresStoredWatch(
 		endedAt: timeFromNull(ended), activeSeconds: activeSeconds, lastPositionMS: positionMS,
 		runtime: runtime,
 		source:  core.WatchSource(source), createdAt: core.NormalizeTime(created), updatedAt: core.NormalizeTime(updated),
-		importSource: core.ImportSource(importSource.String), importRecordID: importRecordID.String,
+		importSource: core.ImportSourceFromStored(importSource.String), importRecordID: importRecordID.String,
 		importOriginRecordID: importOriginRecordID.String,
 	}.domain(), nil
 }

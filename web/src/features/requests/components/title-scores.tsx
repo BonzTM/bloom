@@ -10,7 +10,7 @@ type TitleScoresProps = Readonly<{
   ratings: TitleRatings | undefined;
 }>;
 
-// The scores a Seerr title page shows above its facts: TMDB's user score,
+// The scores above the facts of a title page: TMDB's user score,
 // then IMDb, Rotten Tomatoes, and Metacritic when a source knows them.
 export function TitleScores({ details, ratings }: TitleScoresProps): ReactNode {
   const scores = collectScores(details, ratings);

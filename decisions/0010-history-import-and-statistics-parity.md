@@ -1,4 +1,4 @@
-# 0010. Import playback history and close the remaining Jellystat gaps
+# 0010. Import playback history and close the remaining statistics gaps
 
 - **Status:** Accepted
 - **Date:** 2026-09-27
@@ -7,18 +7,17 @@
 
 Bloom records playback from the moment a media server is registered
 (ADR 0005). Everything that happened before that moment is invisible, and for
-an operator replacing Jellystat that is years of history. ADR 0005 item 6
+an operator who used another statistics tool that is years of history. ADR 0005 item 6
 already names the two sources for a backfill: the server's own records and the
 Playback Reporting plugin. Real use has now made the gap concrete, and the
-operator has asked for everything Jellystat can show, not only the history.
+operator has asked for everything a dedicated statistics tool can show, not only the history.
 
-Jellystat's feature inventory is in `docs/research/jellystat.md`. Against it,
-Bloom already has: live sessions and history, overall, per-library, per-user,
+Against the features of such a tool, Bloom already has: live sessions and history, overall, per-library, per-user,
 and own dashboards, play-method and stream analytics with a per-watch series,
 roles and viewer accounts, and notifications. It does not yet have:
 
-1. **History import** from the Playback Reporting plugin, from Jellystat
-   itself, or from Jellyfin's per-user play state.
+1. **History import** from the Playback Reporting plugin, from a
+   backup of another statistics tool, or from Jellyfin's per-user play state.
 2. **A library catalog**: item, season, and episode counts per library, item
    pages with their own history, "recently added", "most popular" (distinct
    viewers) next to "most viewed", genre breakdowns, and stale-media reports.
@@ -29,9 +28,9 @@ roles and viewer accounts, and notifications. It does not yet have:
 4. **Collection settings**: users and libraries to exclude from collection.
 5. **Backup and restore** of Bloom's own statistics.
 
-Jellystat's own import has documented defects (a one-shot procedure that
+An existing import of plugin history has documented defects (a one-shot procedure that
 inserts nothing on the second run, and rows skipped when the item is not in
-its catalog); see the research notes, gap 2.
+its catalog).
 
 ## Decision
 
@@ -47,13 +46,13 @@ its catalog); see the research notes, gap 2.
 
 2. **Every imported watch is idempotent by source record.** Imported rows go
    into the existing `watches` table with `source = import`, plus a new
-   `import_source` (`playback_reporting`, `jellystat`, `jellyfin_userdata`) and
-   `import_record_id` (the plugin `rowid`, the Jellystat activity `Id`, or the
+   `import_source` (one value for each source in item 4) and
+   `import_record_id` (the plugin `rowid`, the backup's activity `Id`, or the
    Jellyfin item id for user data), unique per media server and source. Running
    an import twice changes nothing. A nullable `import_origin_record_id` keeps
-   the upstream Playback Reporting `rowid` when Jellystat marks an activity as
+   the upstream Playback Reporting `rowid` when a backup marks an activity as
    imported; cross-source deduplication uses that origin instead of encoding a
-   marker into Jellystat's own activity ID. A record whose item is unknown to
+   marker into the backup's own activity ID. A record whose item is unknown to
    the media server is still imported with the names the source carries;
    nothing is skipped for lack of a catalog.
 
@@ -70,12 +69,12 @@ its catalog); see the research notes, gap 2.
      media-server call. Fields: date, user, item, item type and name, play
      method, client, device, duration. This is the richest history most
      Jellyfin operators have.
-   - **Jellystat**, from a backup file the administrator uploads (the JSONL
-     backup Jellystat writes, tables `jf_playback_activity` and, when present,
+   - **A statistics-tool backup** that the administrator uploads (a JSONL file,
+     tables `jf_playback_activity` and, when present,
      `jf_libraries`, `jf_library_items`, `jf_library_seasons`,
      `jf_library_episodes`, `jf_users`). Uploads are bounded in size, parsed as
      a stream, never executed, and discarded after the job completes. A direct
-     database connection to Jellystat is not offered: it would be a second
+     database connection to that tool is not offered: it would be a second
      credential to protect for a one-time job that the backup already serves.
    - **Jellyfin per-user play state** (`UserData.PlayCount`,
      `LastPlayedDate`, `PlaybackPositionTicks`) for every item in every library:
@@ -115,8 +114,8 @@ its catalog); see the research notes, gap 2.
    source, which is also how a move between SQLite and PostgreSQL works.
 
 9. **Slicing.** Slice one: import job model, worker, Imports page, Playback
-   Reporting source, Bloom export and re-import. Slice two: Jellystat backup
-   source. Slice three: library catalog sync with library overview, item pages,
+   Reporting source, Bloom export and re-import. Slice two: statistics-tool
+   backup source. Slice three: library catalog sync with library overview, item pages,
    recently added, popular, genres, stale media, image proxy. Slice four:
    activity view and timeline, exclusions. Jellyfin user-data import comes with
    the catalog (it walks the same items). Each slice ships thin and end to end
@@ -126,12 +125,12 @@ its catalog); see the research notes, gap 2.
 
 ### Good
 
-- History arrives without the defects Jellystat users report: re-running an
+- History arrives without the defects users of other tools report: re-running an
   import is safe, unknown items are kept, and progress survives a restart.
 - Collected and imported data live in one table with one `source` column, so
   every existing dashboard includes history at once, and accuracy questions
   stay answerable.
-- The catalog is the one new model; everything else in the Jellystat inventory
+- The catalog is the one new model; everything else in the feature list above
   becomes a query or a page over data Bloom already has.
 
 ### Bad
@@ -146,9 +145,9 @@ its catalog); see the research notes, gap 2.
 
 ### Alternatives considered
 
-- **Jellystat's approach** (stage plugin rows, copy with a procedure): rejected
-  for the one-shot and skipped-item defects noted in the research.
-- **Connecting to Jellystat's database directly**: rejected in favour of the
-  backup file; same data, no second credential, works after Jellystat is gone.
+- **A one-shot copy** (stage plugin rows, copy with a procedure): rejected
+  for the one-shot and skipped-item defects noted above.
+- **Connecting to the other tool's database directly**: rejected in favour of the
+  backup file; same data, no second credential, works after that tool is gone.
 - **No catalog, resolve names on demand**: rejected; counts, recently added,
   genres, and stale-media reports need the whole library, not one item.

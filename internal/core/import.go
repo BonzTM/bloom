@@ -31,7 +31,7 @@ const (
 	// BloomExportFormatVersion is the ZIP manifest version Bloom writes and accepts.
 	BloomExportFormatVersion = 1
 	// MaxImportPlaybackSeconds is the plausible bound for one playback activity
-	// across the Playback Reporting and Jellystat importers.
+	// across the Playback Reporting and statistics-backup importers.
 	MaxImportPlaybackSeconds = int64(604_800)
 	// ImportUploadChunkBytes is the fixed database chunk size.
 	ImportUploadChunkBytes = 1 << 20
@@ -51,14 +51,36 @@ const (
 	ImportSourceBloomExport ImportSource = "bloom_export"
 	// ImportSourceJellyfinUserData reads coarse per-user item play state.
 	ImportSourceJellyfinUserData ImportSource = "jellyfin_userdata"
-	// ImportSourceJellystat reads a database-staged Jellystat JSONL backup.
-	ImportSourceJellystat ImportSource = "jellystat"
+	// ImportSourceStatisticsBackup reads a database-staged statistics JSONL backup.
+	ImportSourceStatisticsBackup ImportSource = "statistics_backup"
 )
+
+// storedStatisticsBackup is the value that stored rows and the exports of earlier
+// versions hold for ImportSourceStatisticsBackup. Older binaries read only this
+// value, so changing it needs a migration after the last of them stopped.
+const storedStatisticsBackup = "jellystat"
+
+// Stored returns the value that the database holds for the source.
+func (s ImportSource) Stored() string {
+	if s == ImportSourceStatisticsBackup {
+		return storedStatisticsBackup
+	}
+	return string(s)
+}
+
+// ImportSourceFromStored returns the source for a value from the database or an
+// export. The caller validates the result.
+func ImportSourceFromStored(value string) ImportSource {
+	if value == storedStatisticsBackup {
+		return ImportSourceStatisticsBackup
+	}
+	return ImportSource(value)
+}
 
 // Valid reports whether the source is implemented by this slice.
 func (s ImportSource) Valid() bool {
 	return s == ImportSourcePlaybackReporting || s == ImportSourceBloomExport ||
-		s == ImportSourceJellyfinUserData || s == ImportSourceJellystat
+		s == ImportSourceJellyfinUserData || s == ImportSourceStatisticsBackup
 }
 
 // ImportState is the durable lifecycle state of one import job.

@@ -27,39 +27,39 @@ func TestPostgresImportLockKeysShareCrossSourceActivityKey(t *testing.T) {
 		MediaServerID: serverID, Source: core.ImportSourcePlaybackReporting,
 		Records: []core.ImportedWatch{{RecordID: "77", MediaUserID: "reporting-user", ItemID: "reporting-item"}},
 	}
-	jellystat := core.ImportBatch{
-		MediaServerID: serverID, Source: core.ImportSourceJellystat,
+	backup := core.ImportBatch{
+		MediaServerID: serverID, Source: core.ImportSourceStatisticsBackup,
 		Records: []core.ImportedWatch{{
-			RecordID: "jellystat-activity", OriginRecordID: "77",
-			MediaUserID: "jellystat-user", ItemID: "jellystat-item",
+			RecordID: "backup-activity", OriginRecordID: "77",
+			MediaUserID: "backup-user", ItemID: "backup-item",
 		}},
 	}
 	reportingKeys := postgresImportLockKeys(reporting)
-	jellystatKeys := postgresImportLockKeys(jellystat)
+	statisticsBackupKeys := postgresImportLockKeys(backup)
 	shared := 0
 	for _, key := range reportingKeys {
-		if slices.Contains(jellystatKeys, key) {
+		if slices.Contains(statisticsBackupKeys, key) {
 			shared++
 		}
 	}
-	if shared != 1 || !slices.IsSorted(reportingKeys) || !slices.IsSorted(jellystatKeys) {
-		t.Fatalf("lock keys = %v and %v, shared = %d", reportingKeys, jellystatKeys, shared)
+	if shared != 1 || !slices.IsSorted(reportingKeys) || !slices.IsSorted(statisticsBackupKeys) {
+		t.Fatalf("lock keys = %v and %v, shared = %d", reportingKeys, statisticsBackupKeys, shared)
 	}
 }
 
-func TestPostgresImportLockKeysIgnoreNativeJellystatPluginPrefix(t *testing.T) {
+func TestPostgresImportLockKeysIgnoreNativeStatisticsBackupPluginPrefix(t *testing.T) {
 	serverID := "11111111-1111-4111-8111-111111111111"
 	reporting := core.ImportBatch{
 		MediaServerID: serverID, Source: core.ImportSourcePlaybackReporting,
 		Records: []core.ImportedWatch{{RecordID: "99", MediaUserID: "reporting-user", ItemID: "reporting-item"}},
 	}
-	jellystat := core.ImportBatch{
-		MediaServerID: serverID, Source: core.ImportSourceJellystat,
-		Records: []core.ImportedWatch{{RecordID: "plugin:99", MediaUserID: "jellystat-user", ItemID: "jellystat-item"}},
+	backup := core.ImportBatch{
+		MediaServerID: serverID, Source: core.ImportSourceStatisticsBackup,
+		Records: []core.ImportedWatch{{RecordID: "plugin:99", MediaUserID: "backup-user", ItemID: "backup-item"}},
 	}
 	for _, key := range postgresImportLockKeys(reporting) {
-		if slices.Contains(postgresImportLockKeys(jellystat), key) {
-			t.Fatalf("native Jellystat record unexpectedly shares lock key %q", key)
+		if slices.Contains(postgresImportLockKeys(backup), key) {
+			t.Fatalf("native statistics backup record unexpectedly shares lock key %q", key)
 		}
 	}
 }

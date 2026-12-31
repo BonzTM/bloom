@@ -36,6 +36,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
         -X github.com/BonzTM/bloom/internal/buildinfo.Version=${VERSION} \
         -X github.com/BonzTM/bloom/internal/buildinfo.Commit=${COMMIT}" \
       -o /out/bloom ./cmd/bloom
+# The runtime image has no shell, so its empty data folder is made here.
+RUN mkdir /out/data
 
 # ---- runtime stage --------------------------------------------------------
 FROM gcr.io/distroless/static-debian13:nonroot
@@ -49,6 +51,9 @@ LABEL org.opencontainers.image.source="https://github.com/BonzTM/bloom" \
       org.opencontainers.image.created="${CREATED}"
 
 COPY --from=build /out/bloom /bloom
+
+# A new named volume takes over the owner of this folder, so nonroot can write to it.
+COPY --from=build --chown=nonroot:nonroot /out/data /data
 
 # SQLite default lives here; mount a volume. PostgreSQL users set BLOOM_DB_DRIVER=postgres.
 VOLUME ["/data"]

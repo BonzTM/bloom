@@ -1,0 +1,98 @@
+# Statistics and history
+
+Bloom records what every user watches from the moment you add a media server.
+
+- **Playback** shows live streams and recent history.
+- **Playback → Activity** lists every watch, with search, filters, and a CSV download.
+- **Statistics** shows totals, top titles, active people, play methods, transcode
+  reasons, busy hours, and streams at the same time.
+- **Libraries** shows what each library has, what is new, and what nobody plays.
+- **My statistics** shows a person their own numbers.
+
+A person needs a linked media user to see their own numbers. See
+[Accounts and sign-in](accounts.md).
+
+## How Bloom counts
+
+```mermaid
+flowchart LR
+    poll["Ask Jellyfin<br/>what is playing"] --> seen{"Session<br/>there?"}
+    seen -- "yes" --> record["Record time, position,<br/>and stream details"]
+    record --> poll
+    seen -- "missing 3 times" --> close["Close the watch"]
+    close -- "same title within<br/>5 minutes" --> record
+
+    classDef step fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
+    classDef choice fill:#7c3aed,stroke:#c4b5fd,color:#ffffff
+    classDef good fill:#14532d,stroke:#4ade80,color:#ffffff
+    class poll,record step
+    class seen choice
+    class close good
+```
+
+- Bloom asks every 5 seconds during playback and every 30 seconds otherwise.
+- One recorded watch is one play. Watch time leaves out pauses.
+- Bloom can miss a play that is shorter than the time between two checks.
+- A player that stalls but does not pause counts as watching.
+- Open watches survive a restart.
+- Reports can be up to 30 seconds old.
+
+Change the intervals under [Playback](configuration.md#playback-and-statistics).
+
+## Control a stream
+
+With `admin.settings`, open **Stream details** on a playing card to send a message or
+stop the stream. Some players accept no commands, and Bloom then says so.
+
+## Leave people or libraries out
+
+Open **Settings → Media servers → Exclusions**. Bloom stops recording the chosen users
+and libraries and hides their existing history. It deletes nothing, so the history
+returns when you remove the exclusion.
+
+While a library is excluded, Bloom does not record a new item until the next catalog sync
+finds it.
+
+## Delete history
+
+With `admin.settings`, select rows and delete them.
+
+WARNING: Deletion is permanent. A later import does not bring the rows back.
+
+A watch that is open or has just ended cannot be deleted yet.
+
+## Import history
+
+Open **Settings → Imports**. An import continues after a restart. You can run it again
+without creating duplicates. When an import and Bloom recorded the same play, Bloom's own
+record stays.
+
+| Source | What you need | What you get |
+|---|---|---|
+| Playback Reporting plugin | the plugin on that Jellyfin server | date, user, title, device, play method, and duration |
+| Statistics backup file | a `.jsonl` backup of another statistics tool that contains the table `jf_playback_activity`, up to 256 MiB | the same, with runtime and series details |
+| Bloom export | a `.zip` from another Bloom, up to 256 MiB | the complete watch record |
+| Jellyfin play state | the API only: source `jellyfin_userdata` | one entry for each user and title, without watch time |
+
+Imported watches have no pauses, position timeline, or count of streams at the same
+time. In a backup file, start times are estimates, because such a file stores when a play
+ended and how long it was.
+
+## Export history
+
+**Settings → Imports → Export** downloads all watches as one `.zip`. It needs
+`admin.settings` and `stats.read.all`. Import that file on another Bloom to move your
+history, also between SQLite and PostgreSQL.
+
+The CSV download on the Activity page keeps your filters and stops at 100,000 rows.
+
+## Library catalog
+
+Bloom reads all libraries at startup and once an hour. **Sync now** on the Libraries page
+starts a read at once. The catalog provides library pages, recently added titles, and
+the "in the library" state of requests.
+
+- Items that leave Jellyfin are archived, so that history keeps their names.
+- When Bloom cannot store an item, it skips that item and logs
+  `library catalog item skipped` with the reason. Correct the metadata in Jellyfin, and
+  the next sync stores it.

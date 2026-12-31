@@ -41,6 +41,18 @@ contracts) gets an entry here.
 
 ### Changed
 
+- **Breaking:** the API calls the history-import source for backups of another statistics
+  tool `statistics_backup`. A request with the earlier value gets `422`. Stored history
+  and exports from earlier versions keep working. An older Bloom skips these watches when
+  it imports a newer export. The import metrics use the new value as their `source` label.
+- The Imports page describes the backup file that it takes.
+- SQLite works with a new Docker named volume: `/data` in the image belongs to the
+  user that Bloom runs as.
+- The README is a short guide for operators. Details moved to one page for each topic in
+  `docs/`, and `docs/configuration.md` lists every setting.
+- `.env.example` shows the real session defaults, `720h` and `168h`. A copy of the
+  earlier file shortens sessions to 24 hours, or 30 minutes without use.
+- The development `docker-compose.yml` applies the migrations and creates `admin`.
 - `GET /api/v1/metadata/search` returns `request_state` and `availability` with
   every title, and `RequestStatus` gains `cancelled`.
 - Settings pages and the invites page open on their list. One button at the
@@ -349,7 +361,7 @@ contracts) gets an entry here.
   `metadata_providers` hold the `omdb` key. Bloom calls
   `www.omdbapi.com` only while a key is stored and a score is still missing,
   and caches scores for 6 hours.
-- A title page shows what Seerr's does: the certification, runtime, and
+- A title page shows the full facts: the certification, runtime, and
   genres under the title; Watch trailer and Request actions; the tagline,
   key crew, and keywords; a facts card with the TMDB score, status, US
   release dates, revenue, budget, language, country, studios, streaming
@@ -413,8 +425,8 @@ contracts) gets an entry here.
   and addressed rows. One release later, the contract step must make the column
   `NOT NULL`, drop the legacy partial index, and store the derived
   `notifications.manage.own` grants after older binaries are gone.
-- The Imports page offers a Jellystat backup as a source: choose the server,
-  upload the `.jsonl` Jellystat writes under Settings, Backup, and watch the
+- The Imports page offers a backup of another statistics tool as a source:
+  choose the server, upload the `.jsonl` file, and watch the
   job like any other import.
 - A type-agnostic Jellyfin library catalog now syncs on a durable leased
   schedule or by an authenticated on-demand route. New read routes expose
@@ -434,16 +446,16 @@ contracts) gets an entry here.
   last played, genre charts, and what nobody has played in 90 days, and an
   item page with artwork, facts, play summary, and who watched it. A
   "Sync now" button asks for a fresh walk of a server's libraries.
-- Jellystat `.jsonl` backup imports through the existing resumable import job
+- Statistics-tool `.jsonl` backup imports through the existing resumable import job
   pipeline, including bounded two-pass lookup resolution, movie and episode
   mapping, unknown-item retention, idempotent reruns, and Playback Reporting
   cross-source deduplication. SQLite and PostgreSQL migration
-  `00025_jellystat_import_source` adds the new provenance value.
+  00025 adds the new provenance value.
 - SQLite/PostgreSQL migration `00026_watch_import_origin` adds bounded upstream
   import provenance and its partial lookup index. It backfills the Playback
-  Reporting row ID encoded in existing Jellystat `plugin:` markers when the
+  Reporting row ID encoded in existing `plugin:` markers when the
   encoded ID is at most 128 bytes. Longer suffixes retain a null origin ID.
-  The migration cannot recover those rows' original Jellystat activity IDs,
+  The migration cannot recover those rows' original activity IDs,
   so their `import_record_id` values remain unchanged.
 - The requests page becomes Discover: rows of posters for what is trending
   this week, popular movies and series, upcoming movies, and series on the
@@ -719,10 +731,10 @@ contracts) gets an entry here.
 ### Changed
 
 - Database reads use explicit column projections so additive schema changes remain compatible with older binaries during rolling deployments (#93).
-- Jellystat imports now keep each activity's own ID in `import_record_id` and
+- Statistics-backup imports now keep each activity's own ID in `import_record_id` and
   store an imported Playback Reporting row ID separately in
   `import_origin_record_id`. Cross-source deduplication and concurrent
-  PostgreSQL import locking use the separate origin ID, so a native Jellystat
+  PostgreSQL import locking use the separate origin ID, so a native
   activity ID beginning with `plugin:` is no longer rewritten.
 - A watch's details page reads as a timeline (started, paused, resumed,
   seeked, delivery changes, last seen) instead of every polled sample; the

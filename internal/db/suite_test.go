@@ -133,8 +133,8 @@ func prepareEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("library catalog migration preserves version 23 data", func(t *testing.T) {
 		testLibraryCatalogMigrationUpgrade(t, pool, driver)
 	})
-	t.Run("Jellystat source migration preserves rows and foreign keys", func(t *testing.T) {
-		testJellystatSourceMigration(t, pool, driver)
+	t.Run("statistics backup source migration preserves rows and foreign keys", func(t *testing.T) {
+		testStatisticsBackupSourceMigration(t, pool, driver)
 	})
 	t.Run("import origin migration backfills and rolls down", func(t *testing.T) {
 		testImportOriginMigration(t, pool, driver)
@@ -577,40 +577,40 @@ func assertCatalogWidenedConstraints(t *testing.T, pool *sql.DB, accountID, serv
                 $3,$3,$3,1,1,'import',$3,$3,'jellyfin_userdata','item-2')`, mustID(t), serverID, now)
 }
 
-func testJellystatSourceMigration(t *testing.T, pool *sql.DB, driver config.Driver) {
+func testStatisticsBackupSourceMigration(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool, driver); err != nil {
-		t.Fatalf("prepare Jellystat source migration: %v", err)
+		t.Fatalf("prepare statistics backup source migration: %v", err)
 	}
 	if err := db.MigrateDownTo(ctx, pool, driver, 24); err != nil {
-		t.Fatalf("roll back Jellystat source migration: %v", err)
+		t.Fatalf("roll back statistics backup source migration: %v", err)
 	}
 	accountID, serverID, importID, watchID, uploadID := mustID(t), mustID(t), mustID(t), mustID(t), mustID(t)
 	now := migrationCreatedAt(driver)
-	seedJellystatMigrationRows(t, pool, accountID, serverID, importID, watchID, uploadID, now)
+	seedStatisticsBackupMigrationRows(t, pool, accountID, serverID, importID, watchID, uploadID, now)
 	if err := db.Migrate(ctx, pool, driver); err != nil {
-		t.Fatalf("apply Jellystat source migration: %v", err)
+		t.Fatalf("apply statistics backup source migration: %v", err)
 	}
-	assertJellystatMigrationRowsPreserved(t, pool, importID, watchID, uploadID)
+	assertStatisticsBackupMigrationRowsPreserved(t, pool, importID, watchID, uploadID)
 	execTestSQL(t, pool, "DELETE FROM media_servers WHERE id = $1", serverID)
 	assertMigrationRowsCascaded(t, pool, importID, watchID, uploadID)
 	if err := db.MigrateDownAll(ctx, pool, driver); err != nil {
-		t.Fatalf("clean Jellystat migration fixture: %v", err)
+		t.Fatalf("clean statistics backup migration fixture: %v", err)
 	}
 }
 
-func seedJellystatMigrationRows(
+func seedStatisticsBackupMigrationRows(
 	t *testing.T, pool *sql.DB, accountID, serverID, importID, watchID, uploadID string, now any,
 ) {
 	t.Helper()
 	execTestSQL(t, pool,
 		"INSERT INTO accounts (id, username, username_key, created_at) VALUES ($1, $2, $2, $3)",
-		accountID, "jellystat-migration-"+accountID, now)
+		accountID, "backup-migration-"+accountID, now)
 	execTestSQL(t, pool, `INSERT INTO media_servers
         (id, kind, name, name_key, base_url, credential_ciphertext, allow_insecure, created_at, updated_at)
-        VALUES ($1, 'jellyfin', $2, $2, 'https://jellystat-migration.example.test', $3, FALSE, $4, $4)`,
-		serverID, "Jellystat "+serverID, []byte("ciphertext"), now)
+        VALUES ($1, 'jellyfin', $2, $2, 'https://backup-migration.example.test', $3, FALSE, $4, $4)`,
+		serverID, "statistics backup "+serverID, []byte("ciphertext"), now)
 	execTestSQL(t, pool, `INSERT INTO imports
         (id, media_server_id, source, state, cursor, requested_by, created_at, updated_at)
 		VALUES ($1, $2, 'jellyfin_userdata', 'pending', '', $3, $4, $4)`, importID, serverID, accountID, now)
@@ -626,7 +626,7 @@ func seedJellystatMigrationRows(
 		watchID, serverID, now)
 }
 
-func assertJellystatMigrationRowsPreserved(t *testing.T, pool *sql.DB, ids ...string) {
+func assertStatisticsBackupMigrationRowsPreserved(t *testing.T, pool *sql.DB, ids ...string) {
 	t.Helper()
 	for index, table := range []string{"imports", "watches", "import_uploads"} {
 		var count int

@@ -113,11 +113,11 @@ SELECT EXISTS (
       AND import_record_id = sqlc.arg(import_record_id)
 );
 
--- name: FindJellystatImportDuplicate :one
+-- name: FindStatisticsBackupImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches
     WHERE media_server_id = sqlc.arg(media_server_id)
-      AND import_source = 'jellystat'
+      AND import_source = sqlc.arg(import_source)
       AND import_origin_record_id = sqlc.arg(import_origin_record_id)
 );
 

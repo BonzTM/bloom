@@ -17,7 +17,7 @@ export function sourceLabel(source: string): string {
 
 const IMPORT_SOURCE_LABELS: Readonly<Record<string, string>> = {
   playback_reporting: "Playback Reporting",
-  jellystat: "Jellystat backup",
+  statistics_backup: "Statistics backup",
   bloom_export: "Bloom export",
   jellyfin_userdata: "Media server watched marks",
 };
