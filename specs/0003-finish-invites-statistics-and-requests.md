@@ -1,4 +1,4 @@
-# 0003. Close the gaps of the apps for invites, statistics, and requests
+# 0003. Finish invites, statistics, and requests
 
 - Status: draft
 - Owner: BonzTM
@@ -9,39 +9,39 @@ drop it. The slice is done when each gap is closed or dropped by the owner.
 
 ## Problem
 
-The operator still runs three older apps beside Bloom: one for invites, one for statistics,
-and one for requests. A comparison on 2026-12-30 found what Bloom lacked. Eight changes have
-closed most of it since then. The gaps below are left at commit `b0d19a3`.
+Invites, statistics, and requests are the parts of Bloom that exist. A comparison with the usual
+apps for these jobs on 2026-12-30 found what Bloom lacked. Eight changes have closed most of it
+since then. The gaps below are left at commit `b0d19a3`.
 
-The operator's three installations were read on 2026-12-31 to see which features are in use.
+To see which of them matter, the operator's own use of such apps was read on 2026-12-31.
 
 ## Outcome
 
-The operator turns the three apps off, and nobody loses something that they use.
+For invites, statistics, and requests, Bloom does everything that the operator and their members
+use today. This spec only builds Bloom. It does not move, change, or stop another app.
 
 ## Gaps To Close
 
-| ID | Gap in Bloom today | In use now |
+| ID | Gap in Bloom today | Do people use it in such an app? |
 |---|---|---|
-| G-1 | Bloom does not choose the numbering type of a series, and Sonarr's lookup does not mark anime. So anime is added as an ordinary series. The person must also know which profile is for anime | Yes. The requests app sends anime to its own profile, with anime numbering |
+| G-1 | Bloom does not choose the numbering type of a series, and Sonarr's lookup does not mark anime. So anime is added as an ordinary series. The person must also know which profile is for anime | Yes. Anime goes to its own profile, with anime numbering |
 | G-2 | Bloom knows who asked for a title and who follows it, but has no address for a person. Each message goes to the fixed recipients of a channel, once for each person | Yes. People are named in Discord messages, and some get email |
 | G-3 | Nobody can report a problem with a title, such as wrong audio or missing subtitles | Yes, each year since 2022, with comments |
 | G-4 | Approval without waiting needs `requests.approve`, which also shows and decides the requests of everyone, and removes the quota | Yes |
 | G-5 | A person can follow a title, but no page lists what they follow. A movie and a series with the same TMDB number count as one | Yes, as a watchlist |
 | G-6 | After signup, the page tells a guest how to sign in and links the server. The operator cannot add help of their own | Yes, a few short pages |
-| G-7 | No report shows how a library grows. `docs/requirements.md` asks for it | Not in the older apps |
-| G-8 | Peak streams miss a watch that was paused for more than two days ([#197](https://github.com/BonzTM/bloom/issues/197)) | Not in the older apps |
+| G-7 | No report shows how a library grows. `docs/requirements.md` asks for it | Not known |
+| G-8 | Peak streams miss a watch that was paused for more than two days ([#197](https://github.com/BonzTM/bloom/issues/197)) | Not known |
 
 ## Gaps To Drop
 
 "Later" means that spec 0002 has a place for it. "Dropped" means that nobody plans it.
 
-| Gap | Proposal | In use, and reason |
+| Gap | Proposal | Use, and reason |
 |---|---|---|
-| IP address and place of each stream | dropped, decided by the owner on 2026-12-31 | Stored for almost every play. It is personal data, and no report in Bloom needs it. The history of it is lost when that app goes |
-| Requests, watchlists, and problem reports that the older app holds | not moved | The operator decides the waiting requests and closes the open reports before the switch. People follow their titles again. The database of the older app is kept as an archive |
+| IP address and place of each stream | dropped, decided by the owner on 2026-12-31 | It is personal data, and no report in Bloom needs it. Bloom does not record it, and an import leaves it out |
 | Scheduled backup | later, slice 3 | The operator's database has a daily backup outside Bloom |
-| API keys | later, slice 3 | The invites app has none |
+| API keys | later, slice 3 | None is in use |
 | Size and path of files, removing files from a request | later, slices 4 and 5 | They belong to the modules that own files and cleanup |
 | Requests on behalf of someone, changing the profile of a waiting request | later, Requests module | Use is not known. The operator can decline with a reason, and the person asks again |
 | Messages in the browser, more notification services | later, Platform | A few old browser subscriptions. No other service is on |
@@ -75,33 +75,10 @@ The operator turns the three apps off, and nobody loses something that they use.
 | AC-13 | all | an account without the permission for a new page or setting | it opens or changes it | the answer is `403`, and nothing changes. AC-7 has its own answer | API test for each new route |
 | AC-14 | all | an installation on each database. After the upgrade, the owner and a member get each new permission | the operator goes back one version, and then upgrades again | on the older version both can sign in, open their roles, and do what they could before. Nobody can do more. Every record of before is usable. After the second upgrade, the new permissions are there again | the older and the newer binary, on both databases |
 
-## Before An App Is Turned Off
-
-The three apps stay on until the operator has checked these on the real installation. Tests
-with stand-ins do not replace this.
-
-1. Guests and members can reach Bloom from outside, with the same protection as the app that
-   it replaces.
-2. Each end date and its action in the invites app is set in Bloom too. Each open invite is
-   revoked there, and made again in Bloom where it is still needed.
-3. An invite creates a real user with the chosen libraries. The user is then disabled and
-   deleted.
-4. The history of the statistics app is imported. The number of plays and the total watch time
-   are compared, and each difference is explained.
-5. No request waits and no problem report is open in the requests app.
-6. A movie, a season, and an anime series are requested by a member, and each one arrives with
-   a message.
-7. No other tool still reads the app.
-8. The app has a backup, and a test shows that it can be restored.
-
-Then the app is stopped, and starting it again is the way back. Users, end dates, requests, and
-plays that came to Bloom in between are not in the older app. The operator adds what matters by
-hand. Its data is deleted only after a separate decision of the owner.
-
 ## Non-Goals
 
 - New sources, engines, or switches. Spec 0002 has them.
-- Copying the look or the names of the older apps.
+- Moving data from another app, beyond the history import that Bloom has. Stopping another app.
 
 ## Must Not Change
 
@@ -119,8 +96,8 @@ hand. Its data is deleted only after a separate decision of the owner.
 | Who sets a Discord ID? | A person with `users.manage`. Bloom cannot check who owns an ID, and a wrong one disturbs a stranger. |
 | Does a personal choice silence the shared channel? | No. Today it does. The channel belongs to the operator, who chooses its events. |
 | Who handles problem reports? | People with a new permission. The owner role has it. |
-| May everyone see the reports of others, as in the older app? | No. A person who reports a problem that is already open is told so, without the name of the other person. |
-| What marks a title as anime? | The anime keyword of TMDB, as in the older app. The numbering type is a setting of the profile. |
+| May everyone see the reports of others? | No. A person who reports a problem that is already open is told so, without the name of the other person. |
+| What marks a title as anime? | The anime keyword of TMDB. The numbering type is a setting of the profile. |
 | Do the slices wait for the module system? | No. They change other parts, so both can go on. The one that merges second adapts. |
 
 ## Slices
