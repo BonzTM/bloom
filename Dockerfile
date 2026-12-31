@@ -46,6 +46,7 @@ ARG VERSION=dev
 ARG COMMIT=unknown
 ARG CREATED=
 LABEL org.opencontainers.image.source="https://github.com/BonzTM/bloom" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}" \
       org.opencontainers.image.created="${CREATED}"
