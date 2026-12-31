@@ -285,3 +285,17 @@ describe("near the end of the grid", () => {
     });
   });
 });
+
+it("labels partial series visibly on the poster and once in the link name", async () => {
+  signInMockSession();
+  renderApp("/series");
+  await titles("Series");
+  const link = screen.getByRole("link", {
+    name: /Series, Partially available$/,
+  });
+  expect(within(link).getByText("Partial")).toBeVisible();
+  expect(screen.getAllByText("Partial")).toHaveLength(1);
+  expect(
+    screen.getByRole("link", { name: /Series, Available$/ }),
+  ).toBeVisible();
+});

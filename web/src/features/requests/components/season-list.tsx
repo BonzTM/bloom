@@ -25,7 +25,12 @@ export function SeasonFacts({
     <>
       <span className="season-name">
         {season.name}
-        <span className="row-detail">{seasonEpisodes(season)}</span>
+        <span className="row-detail">
+          {seasonEpisodes(season)}
+          {season.availability === "partial" && season.requested !== "none"
+            ? " · Partial"
+            : null}
+        </span>
       </span>{" "}
       <span className={badge.className}>{badge.label}</span>
     </>

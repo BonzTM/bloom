@@ -15,14 +15,12 @@ import { titlePath } from "./title-grid.js";
 // person and never says who asked.
 export type TitleMark = Exclude<TitleAvailability, "none">;
 
-const MARKS: Readonly<
-  Record<TitleMark, Readonly<{ label: string; icon: IconName }>>
-> = {
+const MARKS = {
   available: { label: "Available", icon: "check" },
-  partial: { label: "Partly available", icon: "minus" },
+  partial: { label: "Partially available" },
   requested: { label: "Requested", icon: "clock" },
   processing: { label: "Processing", icon: "download" },
-};
+} as const satisfies Record<TitleMark, { label: string; icon?: IconName }>;
 
 export function markLabel(mark: TitleMark): string {
   return MARKS[mark].label;
@@ -53,7 +51,15 @@ export function CardArt({
       >
         {kindLabel(kind)}
       </span>
-      {mark === undefined ? null : (
+      {mark === "partial" ? (
+        <span
+          className="partial-banner"
+          aria-hidden="true"
+          title={MARKS.partial.label}
+        >
+          Partial
+        </span>
+      ) : mark === undefined ? null : (
         <span
           className={`title-card-mark title-card-mark-${mark}`}
           aria-hidden="true"
