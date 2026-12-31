@@ -27,6 +27,11 @@ fi
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 evidence="${EVIDENCE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/bloom-evidence.XXXXXX")}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/bloom-verify.XXXXXX")"
+# Without this check, an empty path would point below the root folder.
+if [ -z "$evidence" ] || [ ! -d "$work" ]; then
+  echo "verify-runtime: cannot create a temporary folder" >&2
+  exit 2
+fi
 owner_password="plum-orbit-lantern-42-quiet"
 viewer_password="plum-orbit-lantern-43-quiet"
 failed=0
@@ -39,7 +44,13 @@ die() { echo "verify-runtime: $*" >&2; exit 2; }
 
 stop_server() {
   [ -n "$server" ] || return 0
+  local try
   kill -TERM "$server" 2>/dev/null
+  for try in {1..200}; do
+    kill -0 "$server" 2>/dev/null || break
+    [ "$try" -lt 200 ] || kill -KILL "$server" 2>/dev/null
+    sleep 0.1
+  done
   wait "$server" 2>/dev/null
   local status=$?
   server=""
