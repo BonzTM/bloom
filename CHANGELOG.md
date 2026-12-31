@@ -41,6 +41,7 @@ contracts) gets an entry here.
 
 ### Changed
 
+- Bloom has a license: the GNU Affero General Public License v3.0 (`AGPL-3.0-only`).
 - **Breaking:** the API calls the history-import source for backups of another statistics
   tool `statistics_backup`. A request with the earlier value gets `422`. Stored history
   and exports from earlier versions keep working. An older Bloom skips these watches when

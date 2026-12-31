@@ -72,6 +72,8 @@ BLOOM_TEST_POSTGRES_DSN='postgres://bloom:bloom@localhost:5432/bloom?sslmode=dis
 
 Do not add tool names or generated-by lines to commits, comments, or pull requests.
 
+Your contribution is licensed under the [license of the project](LICENSE), AGPL-3.0-only.
+
 To change an accepted decision, add a new record in [decisions/](decisions/). Do not
 rewrite the old one.
 

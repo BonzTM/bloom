@@ -156,4 +156,10 @@ passed every check. Read the [changelog](CHANGELOG.md) before you upgrade.
 - **Code:** read [CONTRIBUTING.md](CONTRIBUTING.md) and the
   [architecture](docs/architecture.md).
 
+## License
+
+Bloom is free software under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`). You can use, change, and share it. If you let other people use a
+changed version, also over a network, you must offer them its source code.
+
 *A bloom is a group of jellyfish. It also means growth.*
