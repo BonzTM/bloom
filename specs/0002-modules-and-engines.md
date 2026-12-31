@@ -183,7 +183,7 @@ The owner decided these on 2026-12-31.
 
 | Question | Default that applies without an answer |
 |---|---|
-| When do the requirements change? `docs/requirements.md` excludes this scope today. | Before slice 2, in one change, with an ADR for the module model. |
+| When do the requirements change? | Together with this spec, with [ADR 0012](../decisions/0012-modules-in-one-binary.md) for the module model. |
 | Do books wait for the movie engine? | Yes. Books have no app to bridge to, so they need indexers, downloaders, and import first. |
 | Do bridges stay after a built-in engine exists? | Yes. Each one stays supported until its owner retires it in a separate decision. |
 | Is 95% over 200 searches the right bar? | Yes, as a first number. Review it with the movie trial. |

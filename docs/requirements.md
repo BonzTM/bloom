@@ -1,15 +1,20 @@
 # Requirements
 
-What Bloom must do, and what it leaves out. The owner set the scope on 2026-09-21. The
-[decisions](../decisions/) record how. The [changelog](../CHANGELOG.md) records what
-exists.
+What Bloom must do, and what it leaves out. The owner set the scope on 2026-09-21 and
+widened it on 2026-12-31. The [decisions](../decisions/) record how. The
+[changelog](../CHANGELOG.md) records what exists.
 
 ## Goal
 
 One self-hosted service gives a Jellyfin operator invites and user management, playback
-statistics, and media discovery and requests. It has one binary, one API, and one web app.
+statistics, and media discovery and requests. It also finds, gets, and organizes the media,
+in place of a separate app for each kind. It has one binary, one API, and one web app.
 
-Bloom manages and observes media servers through their APIs. It does not replace them.
+Bloom manages and observes media servers through their APIs. It does not replace them. It
+hands downloads to the download clients that the operator runs.
+
+Bloom is made of modules. [Spec 0002](../specs/0002-modules-and-engines.md) has the module
+map and the order of the work. Each module gets its own spec before its code.
 
 ## What it must do
 
@@ -40,8 +45,30 @@ Bloom manages and observes media servers through their APIs. It does not replace
 - Track a request until the title is available.
 - Tell people what happened to a request, through the services they use.
 
+### Getting and organizing media
+
+This part is planned. It arrives one module at a time.
+
+- Keep a list of wanted movies, series, music, books, audiobooks, comics, and games.
+- Search indexers, choose a release by the operator's quality rules, and explain the choice.
+- Hand the release to a download client, then import, rename, and organize the files.
+- Search for better versions until a title meets its rules.
+- Get subtitles, trailers, posters, and information files.
+- Bring live TV channels, a guide, and recordings together.
+- Remove unwatched or old titles by rule, with a preview, protection, and a delay.
+- Find damaged files, and convert files without losing the original.
+- Keep versions such as 4K, and kinds such as anime, in libraries with their own rules.
+- Work through an app that already runs, or do that app's work in Bloom. The operator
+  chooses for each library and can go back.
+- Show on one page why a title has not arrived.
+
 ## What it leaves out
 
+- Playing, reading, or streaming media.
+- A built-in download client. Bloom drives the clients that the operator runs.
+- Podcasts, dashboards for other apps, and phone or TV apps.
+- Plugins from outside in the first version.
+- A metadata service that Bloom hosts for its users.
 - Plex as a media server in the first version. The design must allow it later.
 - Anything that this page does not list. Add it here first.
 
@@ -49,6 +76,10 @@ Bloom manages and observes media servers through their APIs. It does not replace
 
 - **Everything external is replaceable.** Each service sits behind an interface with one to
   three methods in `internal/core`, and tests use a hand-written stand-in.
+- **Every area is a module.** Modules meet only through interfaces in `internal/core`
+  ([ADR 0012](../decisions/0012-modules-in-one-binary.md)).
+- **No media file is lost.** Bloom deletes one only by a rule that the operator turned on, or
+  after a confirmation. A failed import deletes nothing.
 - **SQLite by default, PostgreSQL with the same features.**
 - **One repository and one image.**
 - **One operator.** An installation can have several media servers.
@@ -58,8 +89,11 @@ Bloom manages and observes media servers through their APIs. It does not replace
 |---|---|---|
 | Media server | Jellyfin | Emby, Plex |
 | Sign-in | password, Jellyfin, OpenID Connect | trusted proxy, LDAP |
-| Metadata | TMDB, with scores from OMDb | TVDB, MusicBrainz, OpenLibrary |
-| Download manager | Radarr, Sonarr | Lidarr, Readarr, Whisparr |
+| Metadata | TMDB, with scores from OMDb | TVDB, MusicBrainz, OpenLibrary, and sources for audiobooks, comics, and games |
+| Download manager | Radarr, Sonarr | Lidarr, Whisparr, and the engines that are part of Bloom |
+| Indexers | none | Prowlarr, then the indexers themselves |
+| Download client | none | SABnzbd, NZBGet, qBittorrent, and others |
+| Subtitles | none | Bazarr, then the subtitle sites themselves |
 | Notifications | Discord, email, webhook | Telegram, Pushover, Gotify, ntfy, Slack, Pushbullet, web push |
 | Playback source | session polling | media-server websocket or webhooks |
 
