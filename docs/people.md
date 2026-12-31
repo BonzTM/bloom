@@ -37,7 +37,8 @@ sequenceDiagram
   does not store it.
 
 When Jellyfin fails in the middle of a signup, Bloom retries the cleanup. Signups that
-need your attention are listed under **Unfinished signups**.
+need your attention are listed under **Unfinished signups** for people with
+`admin.settings`.
 
 ## Manage people
 

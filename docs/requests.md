@@ -38,6 +38,7 @@ stateDiagram-v2
     approved --> declined: close
     processing --> available: in the library
     processing --> declined: close
+    approved --> failed: refused
     processing --> failed: error
     failed --> approved: retry
     available --> [*]
@@ -75,6 +76,7 @@ calendar.
 | You see | Do this |
 |---|---|
 | TMDB is unreachable | Allow the Bloom server to reach `api.themoviedb.org`. |
-| "Requests do not work yet" | Create a request profile. |
+| "Requests do not work yet" | Add the TMDB token. |
+| "No request profile exists yet." | Create a request profile. |
 | A request failed | Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
-| A download manager cannot be deleted | Delete the request profiles that use it first. |
+| A download manager cannot be deleted | Delete the request profiles that use it first. A profile that a request used stays until those requests are deleted. |

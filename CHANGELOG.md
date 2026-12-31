@@ -46,6 +46,7 @@ contracts) gets an entry here.
   and exports from earlier versions keep working. An older Bloom skips these watches when
   it imports a newer export. The import metrics use the new value as their `source` label.
 - The Imports page describes the backup file that it takes.
+- The Imports page loads when a job came from Jellyfin play state (`jellyfin_userdata`).
 - SQLite works with a new Docker named volume: `/data` in the image belongs to the
   user that Bloom runs as.
 - The README is a short guide for operators. Details moved to one page for each topic in

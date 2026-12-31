@@ -7,6 +7,7 @@ export const importSourceSchema = z.enum([
   "playback_reporting",
   "statistics_backup",
   "bloom_export",
+  "jellyfin_userdata",
 ]);
 
 export type ImportSource = z.output<typeof importSourceSchema>;

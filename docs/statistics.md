@@ -84,6 +84,10 @@ ended and how long it was.
 `admin.settings` and `stats.read.all`. Import that file on another Bloom to move your
 history, also between SQLite and PostgreSQL.
 
+With several media servers, export each one by itself, because an import puts every watch
+on the server that you choose. Open
+`/api/v1/exports/watches?media_server_id=<id>` while you are signed in.
+
 The CSV download on the Activity page keeps your filters and stops at 100,000 rows.
 
 ## Library catalog

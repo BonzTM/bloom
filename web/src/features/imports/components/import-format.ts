@@ -4,6 +4,7 @@ const SOURCE_LABELS: Readonly<Record<ImportSource, string>> = {
   playback_reporting: "Playback Reporting",
   statistics_backup: "Statistics backup",
   bloom_export: "Bloom export",
+  jellyfin_userdata: "Media server watched marks",
 };
 
 const STATE_LABELS: Readonly<Record<ImportState, string>> = {

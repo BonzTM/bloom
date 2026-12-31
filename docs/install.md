@@ -83,8 +83,8 @@ When no administrator can sign in, create another one:
 docker compose run --rm bloom create-admin --username recovery-admin
 ```
 
-Bloom asks for the password. Without a terminal, it reads
-`BLOOM_BOOTSTRAP_PASSWORD`. To give an existing account a role, run
+Bloom asks for the password, unless `BLOOM_BOOTSTRAP_PASSWORD` is set. Then it uses that
+value without asking, so remove an old one from `.env` first. To give an existing account a role, run
 `grant-role --username <name> --role owner` in the same way.
 
 ## Reach other services
@@ -107,6 +107,20 @@ Use HTTPS for media servers and download managers. Each form has a choice to all
 plain HTTP. It sends an administrator key over the network without encryption, so use
 it only on a network that you trust.
 
+### The address that people use
+
+Bloom may reach Jellyfin at an internal address. Set the address for people under
+**Settings → Media servers → Public address**. Titles in the library then link to
+Jellyfin, and invites and password resets show the address. Without it, only people with
+`admin.settings` see the link.
+
+### Remove a media server
+
+WARNING: This deletes the watch history, library catalog, and account links of that
+server. [Export the history](statistics.md#export-history) first.
+
+Bloom refuses to delete a server that ever had an invite.
+
 ## Back up
 
 Back up two things together:
@@ -115,9 +129,23 @@ Back up two things together:
 2. `BLOOM_SECRET_KEY`.
 
 The key encrypts every stored credential. Keep it the same across restarts, replicas,
-restores, and upgrades. There is no command to change it. If it is lost, delete and
-register again each media server, download manager, metadata key, and notification
-channel.
+restores, and upgrades. There is no command to change it.
+
+### If the key is lost
+
+Search every backup for the key first. Without it, Bloom cannot use any stored
+credential.
+
+WARNING: Do not delete a media server to register it again. That deletes its watch
+history. Bloom also refuses to delete a server that ever had an invite.
+
+When the key is gone for good, start again and keep the history:
+
+1. [Export the history](statistics.md#export-history), once for each media server.
+2. Start Bloom with a new database and a new key.
+3. Register each server again, and import the export for it.
+
+Accounts, invites, requests, and settings do not move.
 
 ## Watch the service
 

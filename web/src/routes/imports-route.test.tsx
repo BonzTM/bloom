@@ -219,6 +219,42 @@ it("offers the export as one download", async () => {
   );
 });
 
+it("lists a job that only the API can start", async () => {
+  server.use(
+    http.get(
+      "*/api/v1/imports",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            {
+              id: IMPORT_RUNNING_ID,
+              media_server_id: "9f0e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e6f",
+              source: "jellyfin_userdata",
+              state: "completed",
+              read: 3,
+              imported: 3,
+              skipped: 0,
+              duplicate: 0,
+              unresolved_library: 0,
+              last_error: "",
+              requested_by: "9f0e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e60",
+              created_at: "2026-09-25T12:00:00Z",
+              started_at: "2026-09-25T12:00:01Z",
+              finished_at: "2026-09-25T12:00:02Z",
+              updated_at: "2026-09-25T12:00:02Z",
+            },
+          ],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  const table = await openImports();
+  expect(
+    within(table).getByRole("row", { name: /^Media server watched marks / }),
+  ).toHaveTextContent("Completed");
+});
+
 it("offers a statistics backup as a source and asks for its file", async () => {
   const user = userEvent.setup();
   await openImports();
