@@ -7,8 +7,8 @@ widened it on 2026-12-31. The [decisions](../decisions/) record how. The
 ## Goal
 
 One self-hosted service gives a Jellyfin operator invites and user management, playback
-statistics, and media discovery and requests. It also finds, gets, and organizes the media,
-in place of a separate app for each kind. It has one binary, one API, and one web app.
+statistics, and media discovery and requests. It also finds, gets, and organizes the media
+of every kind. It has one binary, one API, and one web app.
 
 Bloom manages and observes media servers through their APIs. It does not replace them. It
 hands downloads to the download clients that the operator runs.
@@ -59,8 +59,7 @@ This part is planned. It arrives one module at a time.
 - Remove unwatched or old titles by rule, with a preview, protection, and a delay.
 - Find damaged files, and convert files without losing the original.
 - Keep versions such as 4K, and kinds such as anime, in libraries with their own rules.
-- Work through an app that already runs, or do that app's work in Bloom. Where both exist,
-  the operator chooses for each library and can go back.
+- Add media files that already exist, in place and with a preview.
 - Show on one page why a title has not arrived.
 
 ## What it leaves out
@@ -93,9 +92,9 @@ This part is planned. It arrives one module at a time.
 | Sign-in | password, Jellyfin, OpenID Connect | trusted proxy, LDAP |
 | Metadata | TMDB, with scores from OMDb | TVDB, MusicBrainz, OpenLibrary, and sources for audiobooks, comics, and games |
 | Download manager | Radarr, Sonarr | Lidarr, Whisparr, and the engines that are part of Bloom |
-| Indexers | none | Prowlarr, then the indexers themselves |
+| Indexers | none | Usenet and torrent indexers |
 | Download client | none | SABnzbd, NZBGet, qBittorrent, and others |
-| Subtitles | none | Bazarr, then the subtitle sites themselves |
+| Subtitles | none | subtitle sites |
 | Notifications | Discord, email, webhook | Telegram, Pushover, Gotify, ntfy, Slack, Pushbullet, web push |
 | Playback source | session polling | media-server websocket or webhooks |
 

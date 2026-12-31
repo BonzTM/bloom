@@ -25,10 +25,12 @@ only the library and player apps remain.
 
 ## Outcome
 
-The operator runs Bloom in place of the apps that find, choose, import, and organize media.
-Only the download clients and the media servers stay. Every other job in that stack has a
-place in the module map. The move goes one area and one library at a
-time, and each step has a way back. When a title does not arrive, one page says why.
+Bloom finds, chooses, imports, and organizes media by itself. Only the download clients and the
+media servers stay outside. Every other job in such a stack has a place in the module map. When
+a title does not arrive, one page says why.
+
+Bloom is built from scratch, and the operator starts to use it when it is ready. This is not a
+migration: no slice moves, changes, or stops another app.
 
 ## The Model
 
@@ -36,7 +38,7 @@ time, and each step has a way back. When a title does not arrive, one page says 
 |---|---|
 | **Platform** | what every module uses. Always on |
 | **Module** | one area with its own data, pages, and health, such as Movies or Subtitles |
-| **Engine** | what does the work inside a module. A **bridge** drives an app that already runs. A **built-in** engine does that app's work inside Bloom |
+| **Engine** | what does the work inside a module. A **built-in** engine is part of Bloom. A **bridge** drives an outside app |
 | **Library** | one collection inside a media module: a folder, a quality rule set, a numbering scheme, and an engine |
 
 **4K and anime are libraries, not modules.** An operator can add "Movies 4K", "Anime", or
@@ -47,8 +49,8 @@ Rules for every module:
 1. It owns its data, API routes, permissions, pages, workers, and health checks.
 2. It names the capabilities that it needs, such as "a source of releases". It never names
    another module's internals.
-3. The built-in engine is the goal. A bridge is the way there: it lets the operator move one
-   library at a time and compare the two. An area gets a bridge only where that helps.
+3. The built-in engine is the goal. A bridge is for work that stays outside Bloom, which means
+   the download clients. The bridges to Radarr and Sonarr that requests use today stay.
 4. A built-in engine can still need other modules, such as Downloaders.
 5. A new module starts off, and has a switch in Settings. The features that Bloom has today
    stay on and have no switch. One can get a switch later, in its own spec.
@@ -68,14 +70,14 @@ Today: **Yes** is in Bloom now, **Part** is incomplete, **No** is absent.
 | Media servers | Part: Jellyfin | Emby and Plex, as `docs/requirements.md` allows; audiobook, book, and music servers; tell a server to scan after an import |
 | Metadata | Part: TMDB, OMDb | TVDB numbering, music, books, audiobooks. Every source is replaceable |
 | Activity and health | Part: service health, request progress | one trail for each title, checks for each connection, alerts, metrics for each module |
-| Setup and migration | Part: history import, first-run checklist | import settings, libraries, and requests from the apps that a module replaces, with a preview and an undo. Settings can also come from files, so that they can live in Git |
+| Setup | Part: history import, first-run checklist | guided setup for each module. Media files that already exist can be added in place, with a preview. Settings can also come from files, so that they can live in Git |
 | Backup | No | scheduled backup and tested restore |
 | Compatible API | No | tools made for Radarr, Sonarr, and Lidarr can use Bloom. Soundspan could then request albums from Bloom as it does from Lidarr. Every call has the permissions of the account that owns the key |
 | Modules | No | a switch for each new module, engine choice, health. Outside plugins later |
 
 ### People and viewing
 
-| Module | Today | Target | App in use now |
+| Module | Today | Target | Comparable app |
 |---|---|---|---|
 | Invites and people | Yes | close the remaining gaps | Wizarr |
 | Statistics | Yes | close the remaining gaps | Jellystat |
@@ -86,7 +88,7 @@ Today: **Yes** is in Bloom now, **Part** is incomplete, **No** is absent.
 
 Each one keeps a wanted list, searches, upgrades, imports, renames, and organizes files.
 
-| Module | Today | Target | App in use now |
+| Module | Today | Target | Comparable app |
 |---|---|---|---|
 | Movies | Part: sends requests | full, with 4K, editions, and collections as libraries or versions. A library can have its own metadata source, for example for adult titles | Radarr |
 | Series | Part: sends requests | full, with anime, daily shows, specials, and season packs | Sonarr |
@@ -95,11 +97,11 @@ Each one keeps a wanted list, searches, upgrades, imports, renames, and organize
 | Audiobooks | No | authors, narrators, series | none to get them; Audiobookshelf plays |
 | Comics | No | series, volumes, issues | none |
 | Games | No | titles and platforms | none |
-| Live TV | No | channel lists, guide, recordings that go to a library | Dispatcharr, turned off now |
+| Live TV | No | channel lists, guide, recordings that go to a library | Dispatcharr |
 
 ### Getting and keeping
 
-| Module | Today | Target | App in use now |
+| Module | Today | Target | Comparable app |
 |---|---|---|---|
 | Indexers | No | one list of sites, limits, health, and search for all media. Instant release announcements, and help with bot checks | Prowlarr |
 | Downloaders | No | one queue for every client, with retry, block, unpacking, and cleanup of stalled or leftover files. Sharing one download on several trackers. More clients are added as bridges | SABnzbd, qBittorrent |
@@ -114,7 +116,7 @@ Each one keeps a wanted list, searches, upgrades, imports, renames, and organize
 
 These cover the module system. Module specs add their own. The owner approves AC-1 to AC-3
 now, for slice 2. The others set the direction. The spec that ships one can make it stricter,
-not weaker, and the owner approves it there.
+not weaker, and the owner approves it there. AC-12 and AC-13 are withdrawn.
 
 | ID | Slice | Given | When | Then | Proof |
 |---|---|---|---|---|---|
@@ -128,11 +130,9 @@ not weaker, and the owner approves it there.
 | AC-8 | 3 | every indexer fails for 30 minutes | 5 more minutes pass | the operator has one alert, not one for each title | running program |
 | AC-9 | 3 | an approved request that did not arrive | the operator opens the title | one page lists each step with its time, and names the step and the connection that failed | browser check |
 | AC-10 | first with API keys | keys of an account without a permission, of an account that may use only its own records, and of an approver, and a revoked key | each calls the native and every compatible API for its own record and for another person's | each key can do what its account can do on the web page, and nothing more. The revoked key gets nothing. A route of a module that is off is refused | the same table of keys and records on each API |
-| AC-11 | 4 | a cleanup rule and a title that it matches | the rule runs | only files that the preview listed are deleted, after the delay. A title that is protected, or watched during the delay, stays | file list and contents before and after |
-| AC-12 | 5 | a built-in engine in trial mode | it picks a release | it sends nothing to another app and changes no file. A report compares its choice with the bridge | calls at every test service, file names and contents before and after |
-| AC-13 | 5 | fewer than 200 compared searches, or less than 95% the same choices | the operator makes the built-in engine active | Bloom shows the numbers and asks for confirmation | API test |
-| AC-14 | 5 | two movie libraries on one bridge | the operator changes the engine of one | the other is unchanged. Open requests keep their state, target, and separate copy. An ordinary and a 4K copy of one title can both exist, and neither target gets a second one | running program |
-| AC-15 | 5 | an engine change with one download and one import running | Bloom stops at any step, then starts again, or the operator changes back | exactly one engine owns each job. No job is lost or runs twice, and existing files are intact | stop at each step, then compare jobs and file contents |
+| AC-11 | 5 | a cleanup rule and a title that it matches | the rule runs | only files that the preview listed are deleted, after the delay. A title that is protected, or watched during the delay, stays | file list and contents before and after |
+| AC-14 | 5 | an ordinary movie library and a 4K one | a person asks for the same title in both | each library gets its own copy by its own rules. Neither gets a second one, and a change in one does not touch the other | running program |
+| AC-15 | 5 | one download and one import running | Bloom stops at any step, then starts again | each job is finished once. No job is lost or runs twice, and existing files are intact | stop at each step, then compare jobs and file contents |
 | AC-16 | 5 | an import that replaces a file | it fails, stops halfway, or the disk is full | the earlier library file and the download both stay until the new file is complete and checked | the fault at each step, then file contents |
 
 A spec that adds a switch to a feature of today must also cover these cases:
@@ -174,7 +174,8 @@ The owner decided these on 2026-12-31.
 | Question | Decision |
 |---|---|
 | Does Bloom take over what Radarr, Sonarr, and Lidarr do? | Yes. It is the goal: search for releases, choose one, hand it to the download client, then import, rename, and organize the files. |
-| Which built-in engine comes first? | Movies. Radarr stays available for comparison. |
+| Is this a migration? | No. Bloom is built from scratch, and the owner starts to use it when it is ready. Nothing is moved from other apps, and none is stopped as part of this work. |
+| Which built-in engine comes first? | Movies. |
 | Where does Bloom's music work end? | Bloom takes the role that Lidarr has now: it gets and organizes albums. Soundspan can use Bloom as it uses Lidarr now. Its own Soulseek downloads are not in use and are not part of this. |
 | What stays out of Bloom? | Of the whole stack, only the download clients, for now: SABnzbd, NZBGet, and qBittorrent. Everything else has a place. Bloom may take over that work one day if it makes sense, but that is a long way off. |
 | Do the features of today get an on and off switch? | Not in slice 2. New modules get one. |
@@ -184,25 +185,23 @@ The owner decided these on 2026-12-31.
 | Question | Default that applies without an answer |
 |---|---|
 | When do the requirements change? | Together with this spec, with [ADR 0012](../decisions/0012-modules-in-one-binary.md) for the module model. |
-| Do books wait for the movie engine? | Yes. Books have no app to bridge to, so they need indexers, downloaders, and import first. |
-| Do bridges stay after a built-in engine exists? | Yes. Each one stays supported until its owner retires it in a separate decision. |
-| Is 95% over 200 searches the right bar? | Yes, as a first number. Review it with the movie trial. |
+| Do books wait for the movie engine? | Yes. They use the same search, download, and import. |
+| Does Bloom get bridges to other apps, such as Prowlarr or Bazarr? | No. It would be work that the built-in part replaces. Only download clients get new bridges. |
 
 ## Slices
 
-Each slice is useful if the work stops there. An app can be retired only after its module
-spec lists what the operator uses in it, and proves each item and a way back.
+Each slice is useful if the work stops there.
 
-| Slice | Result | Apps it can make unnecessary |
+| Slice | Result | Comparable apps |
 |---|---|---|
 | 1. Finish what exists | a separate spec lists the gaps in invites, statistics, and requests. The slice is done when each one is closed or dropped by the owner | Wizarr, Jellystat, Seerr |
 | 2. Module system | the features of today become modules inside. Nothing changes for the operator, except that a failed connection shows | none |
-| 3. Supply | indexers and downloaders, as bridges to the apps that run now. One queue, title trail, calendar, alerts, API keys, and backup | none |
-| 4. Rules | quality rules, upgrades, and cleanup. They drive the apps that run now, and the engines use the same rules later | Recyclarr, Upgradinatorr, Maintainerr |
-| 5. Movies | the first built-in engine: search, choose, hand to the download client, import, organize. Trial mode first. Setup import and the compatible API for movies | Radarr |
+| 3. Supply | search on indexers, and bridges to the download clients. One queue, title trail, calendar, alerts, API keys, and backup | Prowlarr |
+| 4. Quality rules | rule sets that rank the results of a search and explain the order | Recyclarr |
+| 5. Movies | the first built-in engine: search, choose, hand to the download client, import, organize, upgrade, and clean up. The compatible API for movies | Radarr, Upgradinatorr, Maintainerr |
 | 6. Series | the same for series, with anime and daily numbering | Sonarr |
-| 7. Books and audiobooks | the same for books, on the shared parts | none; fills a gap |
-| 8. Music, subtitles, and indexers | one spec for each. The order is open | Lidarr, Tidarr, Bazarr, Prowlarr |
+| 7. Books and audiobooks | the same for books, on the shared parts | none |
+| 8. Music and subtitles | one spec for each. The order is open | Lidarr, Tidarr, Bazarr |
 | 9. The rest | comics, games, live TV, file care, and extras. One spec for each, when the owner wants it | Dispatcharr |
 
 Platform targets that no slice names, such as two-factor sign-in, get

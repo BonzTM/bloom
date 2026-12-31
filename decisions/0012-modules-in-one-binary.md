@@ -27,8 +27,9 @@ We build Bloom from modules that are compiled into the one binary and wired by h
 2. **Modules meet only in `internal/core`.** A capability is an interface there, with one to
    three methods, as for every outside service today. A module never imports another module.
    A check in `make verify` refuses it.
-3. **An engine is an implementation of a capability.** A bridge to an app and a built-in
-   engine implement the same interface. Each library names the engine that it uses.
+3. **An engine is an implementation of a capability.** A built-in engine and a
+   bridge to an outside app implement the same interface. Each library names the engine that it
+   uses.
 4. **There is one database and one migration sequence.** Each table has one owner: a module, or
    the platform. A module changes only its own tables. It changes a table of the platform only
    through an operation that the platform offers, such as adding a message to the queue in the
@@ -47,7 +48,7 @@ made in small steps, and each one leaves Bloom ready for release.
 - **Good:** adding a module to the program is one entry in one list. The module still brings
   its interfaces, migrations, routes, pages, and tests.
 - **Good:** the rule against imports between modules is checked and not only written down.
-- **Good:** an engine can be replaced for one library, and compared with the one before it.
+- **Good:** an engine can be replaced without a change in the modules that use it.
 - **Bad:** each new module needs a release of Bloom. Nobody can add one from outside.
 - **Bad:** a crash or a memory leak in one module affects all of them. Limits on work and
   memory stay necessary in each module.
