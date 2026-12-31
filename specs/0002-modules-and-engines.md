@@ -17,8 +17,8 @@ schedules are spread over these apps. They fail where they connect:
   days.
 - A cleanup setting was off in the apps that import downloads. Blocked downloads dropped out
   of their queues, and 1.8 TB of files stayed behind in December 2026.
-- The daily upgrade search ran out of memory in 4 attempts on 3 days in December 2026, while
-  it called the series app.
+- The daily upgrade search ran out of memory in 15 attempts on 11 days in December 2026, while
+  it called the series app. On 4 of these days the second attempt failed too.
 
 Nothing finds new books or audiobooks. The app that did was retired in December 2026, and
 only the library and player apps remain.

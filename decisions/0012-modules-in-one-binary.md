@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-31
+- **Owner:** BonzTM
 
 ## Context
 
@@ -29,9 +30,10 @@ We build Bloom from modules that are compiled into the one binary and wired by h
 3. **An engine is an implementation of a capability.** A bridge to an app and a built-in
    engine implement the same interface. Each library names the engine that it uses.
 4. **There is one database and one migration sequence.** Each table has one owner: a module, or
-   the platform. A module changes only its own tables and those of the platform, such as the
-   queue of notifications. A query in `internal/db` can read tables of several modules, because
-   some rules need one transaction ([ADR 0011](0011-library-aware-requests.md)).
+   the platform. A module changes only its own tables. It changes a table of the platform only
+   through an operation that the platform offers, such as adding a message to the queue in the
+   same transaction. A query in `internal/db` can read tables of several modules, because some
+   rules need one transaction ([ADR 0011](0011-library-aware-requests.md)).
 5. **Each connection has its own health.** A failed outside service marks its connection, with
    the time. It never changes `/readyz`, which covers the program and its database. A worker
    treats such a failure as a result to record and retry, not as a reason to stop.
@@ -42,8 +44,9 @@ made in small steps, and each one leaves Bloom ready for release.
 
 ## Consequences
 
-- **Good:** a new area is one package and one line in the list. The rule against imports
-  between modules is checked and not only written down.
+- **Good:** adding a module to the program is one entry in one list. The module still brings
+  its interfaces, migrations, routes, pages, and tests.
+- **Good:** the rule against imports between modules is checked and not only written down.
 - **Good:** an engine can be replaced for one library, and compared with the one before it.
 - **Bad:** each new module needs a release of Bloom. Nobody can add one from outside.
 - **Bad:** a crash or a memory leak in one module affects all of them. Limits on work and
@@ -57,6 +60,11 @@ Rollback is an older image. The model itself needs no schema change. A table for
 connection health is added under the rules of
 [ADR 0004](0004-sqlite-default-postgres-parity.md), and an older version ignores it.
 
+## Proof
+
+The owner checks this decision with slice 2 of spec 0002: the import check refuses a module that
+imports another one, and AC-1 to AC-3 pass.
+
 ## Alternatives
 
 - **One service for each area.** Rejected: it brings back the separate settings, credentials,
@@ -66,7 +74,10 @@ connection health is added under the rules of
 - **Plugins as separate processes.** Rejected for now: a public plugin contract is a promise,
   and Bloom does not know its own module boundaries well enough yet. The interfaces of item 2
   keep this possible.
-- **One schema or database for each module.** Rejected: the rules that read tables of several
-  modules in one transaction would break.
+- **One schema for each module.** Rejected: SQLite has no schemas, so the two databases would
+  need different queries (ADR 0004).
+- **One database for each module.** Rejected: a transaction over several databases is not
+  safe against a crash in SQLite with the write-ahead log that ADR 0004 asks for, and
+  PostgreSQL has no simple form of it.
 - **More packages without a module list.** Rejected: that is the design of today, and it does
   not give switches, health, or a check on imports.

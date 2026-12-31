@@ -13,8 +13,9 @@ in place of a separate app for each kind. It has one binary, one API, and one we
 Bloom manages and observes media servers through their APIs. It does not replace them. It
 hands downloads to the download clients that the operator runs.
 
-Bloom is made of modules. [Spec 0002](../specs/0002-modules-and-engines.md) has the module
-map and the order of the work. Each module gets its own spec before its code.
+Bloom is made of modules. The module map in
+[spec 0002](../specs/0002-modules-and-engines.md) is part of these requirements, and that spec
+also has the order of the work. Each module gets its own spec before its code.
 
 ## What it must do
 
@@ -58,8 +59,8 @@ This part is planned. It arrives one module at a time.
 - Remove unwatched or old titles by rule, with a preview, protection, and a delay.
 - Find damaged files, and convert files without losing the original.
 - Keep versions such as 4K, and kinds such as anime, in libraries with their own rules.
-- Work through an app that already runs, or do that app's work in Bloom. The operator
-  chooses for each library and can go back.
+- Work through an app that already runs, or do that app's work in Bloom. Where both exist,
+  the operator chooses for each library and can go back.
 - Show on one page why a title has not arrived.
 
 ## What it leaves out
@@ -70,7 +71,8 @@ This part is planned. It arrives one module at a time.
 - Plugins from outside in the first version.
 - A metadata service that Bloom hosts for its users.
 - Plex as a media server in the first version. The design must allow it later.
-- Anything that this page does not list. Add it here first.
+- Anything that neither this page nor the module map in
+  [spec 0002](../specs/0002-modules-and-engines.md) lists. Add it there or here first.
 
 ## Rules for the design
 
