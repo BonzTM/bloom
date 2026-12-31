@@ -75,8 +75,8 @@ imports another one, and AC-1 to AC-3 pass.
 - **Plugins as separate processes.** Rejected for now: a public plugin contract is a promise,
   and Bloom does not know its own module boundaries well enough yet. The interfaces of item 2
   keep this possible.
-- **One schema for each module.** Rejected: SQLite has no schemas, so the two databases would
-  need different queries (ADR 0004).
+- **One schema for each module.** Rejected: one SQLite file has no namespaces as PostgreSQL has,
+  so the two databases would need different queries (ADR 0004).
 - **One database for each module.** Rejected: a transaction over several databases is not
   safe against a crash in SQLite with the write-ahead log that ADR 0004 asks for, and
   PostgreSQL has no simple form of it.

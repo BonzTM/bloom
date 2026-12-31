@@ -131,7 +131,7 @@ not weaker, and the owner approves it there. AC-12 and AC-13 are withdrawn.
 | AC-9 | 3 | an approved request that did not arrive | the operator opens the title | one page lists each step with its time, and names the step and the connection that failed | browser check |
 | AC-10 | first with API keys | keys of an account without a permission, of an account that may use only its own records, and of an approver, and a revoked key | each calls the native and every compatible API for its own record and for another person's | each key can do what its account can do on the web page, and nothing more. The revoked key gets nothing. A route of a module that is off is refused | the same table of keys and records on each API |
 | AC-11 | 5 | a cleanup rule and a title that it matches | the rule runs | only files that the preview listed are deleted, after the delay. A title that is protected, or watched during the delay, stays | file list and contents before and after |
-| AC-14 | 5 | an ordinary movie library and a 4K one | a person asks for the same title in both | each library gets its own copy by its own rules. Neither gets a second one, and a change in one does not touch the other | running program |
+| AC-14 | 5 | an ordinary movie library and a 4K one, both with the built-in engine | a person asks for a title in one, it arrives, and then they ask for it in the other. This is done in both orders | each library has exactly one copy, by its own rules. A copy in one library does not count for the other. A change in one does not touch the other. Request profiles that use Radarr or Sonarr keep the rule of ADR 0011 | running program, both orders |
 | AC-15 | 5 | one download and one import running | Bloom stops at any step, then starts again | each job is finished once. No job is lost or runs twice, and existing files are intact | stop at each step, then compare jobs and file contents |
 | AC-16 | 5 | an import that replaces a file | it fails, stops halfway, or the disk is full | the earlier library file and the download both stay until the new file is complete and checked | the fault at each step, then file contents |
 
@@ -176,6 +176,7 @@ The owner decided these on 2026-12-31.
 | Does Bloom take over what Radarr, Sonarr, and Lidarr do? | Yes. It is the goal: search for releases, choose one, hand it to the download client, then import, rename, and organize the files. |
 | Is this a migration? | No. Bloom is built from scratch, and the owner starts to use it when it is ready. Nothing is moved from other apps, and none is stopped as part of this work. |
 | Which built-in engine comes first? | Movies. |
+| Does Bloom get bridges to other apps, such as Prowlarr or Bazarr? | No. Bloom does that work itself. Only the download clients get new bridges. |
 | Where does Bloom's music work end? | Bloom takes the role that Lidarr has now: it gets and organizes albums. Soundspan can use Bloom as it uses Lidarr now. Its own Soulseek downloads are not in use and are not part of this. |
 | What stays out of Bloom? | Of the whole stack, only the download clients, for now: SABnzbd, NZBGet, and qBittorrent. Everything else has a place. Bloom may take over that work one day if it makes sense, but that is a long way off. |
 | Do the features of today get an on and off switch? | Not in slice 2. New modules get one. |
@@ -186,7 +187,6 @@ The owner decided these on 2026-12-31.
 |---|---|
 | When do the requirements change? | Together with this spec, with [ADR 0012](../decisions/0012-modules-in-one-binary.md) for the module model. |
 | Do books wait for the movie engine? | Yes. They use the same search, download, and import. |
-| Does Bloom get bridges to other apps, such as Prowlarr or Bazarr? | No. It would be work that the built-in part replaces. Only download clients get new bridges. |
 
 ## Slices
 

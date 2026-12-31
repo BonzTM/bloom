@@ -91,7 +91,7 @@ This part is planned. It arrives one module at a time.
 | Media server | Jellyfin | Emby, Plex |
 | Sign-in | password, Jellyfin, OpenID Connect | trusted proxy, LDAP |
 | Metadata | TMDB, with scores from OMDb | TVDB, MusicBrainz, OpenLibrary, and sources for audiobooks, comics, and games |
-| Download manager | Radarr, Sonarr | Lidarr, Whisparr, and the engines that are part of Bloom |
+| Download manager | Radarr, Sonarr | the engines that are part of Bloom |
 | Indexers | none | Usenet and torrent indexers |
 | Download client | none | SABnzbd, NZBGet, qBittorrent, and others |
 | Subtitles | none | subtitle sites |
