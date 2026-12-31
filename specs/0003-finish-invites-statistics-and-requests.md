@@ -42,7 +42,7 @@ use today. This spec only builds Bloom. It does not move, change, or stop anothe
 | IP address and place of each stream | dropped, decided by the owner on 2026-12-31 | It is personal data, and no report in Bloom needs it. Bloom does not record it, and an import leaves it out |
 | Scheduled backup | later, slice 3 | The operator's database has a daily backup outside Bloom |
 | API keys | later, slice 3 | None is in use |
-| Size and path of files, removing files from a request | later, slices 4 and 5 | They belong to the modules that own files and cleanup |
+| Size and path of files, removing files from a request | later, slice 5 | They belong to the modules that own files and cleanup |
 | Requests on behalf of someone, changing the profile of a waiting request | later, Requests module | Use is not known. The operator can decline with a reason, and the person asks again |
 | Messages in the browser, more notification services | later, Platform | A few old browser subscriptions. No other service is on |
 | Messages when a person joins, a playback ends, a title is added, or a new version exists, and a monthly summary | later, Platform | None is on |
