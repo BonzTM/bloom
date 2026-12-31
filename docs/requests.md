@@ -25,6 +25,13 @@ Turn on **Keep a separate copy** for a profile that collects a second version, s
 | Ordinary | needs no request, in any quality | is refused |
 | Separate copy | can still be requested | is refused only for the same profile |
 
+## Partial availability
+
+A **Partial** poster means the library has some of the series but cannot confirm
+that it has every aired episode. Open the series to see which seasons have gaps.
+The poster names a single incomplete season or counts them if several are partial.
+The season list shows episode counts even while a request is pending or processing.
+
 ## Life of a request
 
 ```mermaid

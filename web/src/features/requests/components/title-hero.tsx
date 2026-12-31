@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type {
   MetadataDetails,
   MetadataTitle,
+  MetadataSeason,
 } from "../api/metadata-schemas.js";
 import { browseTitlesPath } from "../api/browse-schemas.js";
 import type { MediaKind } from "../api/requests-schemas.js";
@@ -11,6 +12,7 @@ import { backdropUrl, Poster } from "./poster.js";
 
 type TitleHeroProps = Readonly<{
   title: MetadataTitle;
+  seasons: readonly MetadataSeason[] | undefined;
   details: MetadataDetails;
   // The title's actions: following it, its trailer, requesting it.
   actions: ReactNode;
@@ -20,6 +22,7 @@ type TitleHeroProps = Readonly<{
 // the title and year, its rating, runtime, and genres, and its actions.
 export function TitleHero({
   title,
+  seasons,
   details,
   actions,
 }: TitleHeroProps): ReactNode {
@@ -42,6 +45,7 @@ export function TitleHero({
             title={title.title}
             size="w500"
           />
+          <PartialSeasons seasons={seasons} />
         </div>
         <div className="title-heading">
           <p>
@@ -58,6 +62,25 @@ export function TitleHero({
         <div className="title-actions">{actions}</div>
       </div>
     </header>
+  );
+}
+
+function PartialSeasons({
+  seasons,
+}: Pick<TitleHeroProps, "seasons">): ReactNode {
+  const partial = seasons?.filter(
+    (season) => season.availability === "partial",
+  );
+  const first = partial?.[0];
+  if (partial === undefined || first === undefined) {
+    return null;
+  }
+  return (
+    <span className="partial-banner">
+      {partial.length === 1
+        ? `Season ${String(first.number)} partially available`
+        : `${String(partial.length)} seasons partially available`}
+    </span>
   );
 }
 

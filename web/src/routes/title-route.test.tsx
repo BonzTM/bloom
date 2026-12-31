@@ -82,7 +82,13 @@ it("lets a series request pick seasons and refuses none", async () => {
   const complete = within(seasons).getByLabelText(/Season 1/);
   expect(complete).toBeDisabled();
   expect(complete).toHaveAccessibleName(/8 of 8 episodes Available/);
-  expect(within(seasons).getByLabelText(/Season 2/)).toBeDisabled();
+  expect(screen.getByText("Season 2 partially available")).toBeVisible();
+  expect(screen.queryByText("Season 1 partially available")).toBeNull();
+  expect(
+    within(seasons).getByRole("checkbox", {
+      name: /Season 2.*3 of 8 episodes.*Partial.*Requested/,
+    }),
+  ).toBeDisabled();
   expect(within(seasons).getByLabelText(/Season 3/)).toHaveFocus();
 
   await user.click(within(seasons).getByLabelText(/Season 3/));
@@ -559,4 +565,38 @@ it.each([
   ["/requests/movies/949", "Heat (1995)", []],
 ])("gives %s one main action at most", async (path, heading, actions) => {
   expect(await primaryActions(path, heading)).toEqual(actions);
+});
+
+it("counts partial seasons and keeps processing visible beside the episode count", async () => {
+  signInMockSession();
+  const { queryClient } = renderApp("/requests/series/1396");
+  await screen.findByRole("group", { name: "Seasons" });
+  const key = ["requests", "title", mockSession.account.id, "series", "1396"];
+  act(() => {
+    queryClient.setQueryData<MetadataSeries>(key, (series) =>
+      series === undefined
+        ? undefined
+        : {
+            ...series,
+            seasons: series.seasons.map((season) =>
+              season.number === 3
+                ? {
+                    ...season,
+                    availability: "partial",
+                    episodes_available: 1,
+                    requested: "processing",
+                  }
+                : season,
+            ),
+          },
+    );
+  });
+  expect(
+    await screen.findByText("2 seasons partially available"),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", {
+      name: /Season 3.*1 of 10 episodes.*Partial.*Processing/,
+    }),
+  ).toBeVisible();
 });

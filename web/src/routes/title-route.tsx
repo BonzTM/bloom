@@ -160,6 +160,7 @@ function TitlePage({
     <article className="title-page">
       <TitleHero
         title={detail}
+        seasons={seasons}
         details={detail.details}
         actions={
           <>
