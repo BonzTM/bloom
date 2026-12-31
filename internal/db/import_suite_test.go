@@ -51,23 +51,26 @@ func runImportEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("Bloom export snapshot is preserved", func(t *testing.T) {
 		testBloomExportSnapshot(t, pool, driver, newImportFixture(t, pool, driver))
 	})
-	t.Run("Jellystat backup imports and reruns idempotently", func(t *testing.T) {
-		testDatabaseJellystatImport(t, pool, driver, newImportFixture(t, pool, driver))
+	t.Run("statistics backup imports and reruns idempotently", func(t *testing.T) {
+		testDatabaseStatisticsBackupImport(t, pool, driver, newImportFixture(t, pool, driver))
 	})
-	t.Run("Jellystat origin deduplicates Playback Reporting", func(t *testing.T) {
-		testJellystatOriginDeduplicatesReporting(t, newImportFixture(t, pool, driver))
+	t.Run("statistics backup keeps its stored value", func(t *testing.T) {
+		testStatisticsBackupStoredValue(t, pool, driver, newImportFixture(t, pool, driver))
 	})
-	t.Run("Playback Reporting deduplicates Jellystat origin", func(t *testing.T) {
-		testReportingDeduplicatesJellystatOrigin(t, newImportFixture(t, pool, driver))
+	t.Run("statistics backup origin deduplicates Playback Reporting", func(t *testing.T) {
+		testStatisticsBackupOriginDeduplicatesReporting(t, newImportFixture(t, pool, driver))
 	})
-	t.Run("Playback Reporting deduplicates legacy Jellystat marker", func(t *testing.T) {
-		testReportingDeduplicatesLegacyJellystatMarker(t, newImportFixture(t, pool, driver))
+	t.Run("Playback Reporting deduplicates statistics backup origin", func(t *testing.T) {
+		testReportingDeduplicatesStatisticsBackupOrigin(t, newImportFixture(t, pool, driver))
 	})
-	t.Run("Playback Reporting first does not deduplicate native Jellystat plugin prefix", func(t *testing.T) {
-		testReportingFirstNativeJellystatPluginPrefix(t, pool, newImportFixture(t, pool, driver))
+	t.Run("Playback Reporting deduplicates legacy statistics backup marker", func(t *testing.T) {
+		testReportingDeduplicatesLegacyStatisticsBackupMarker(t, newImportFixture(t, pool, driver))
 	})
-	t.Run("native Jellystat plugin prefix first does not deduplicate Playback Reporting", func(t *testing.T) {
-		testNativeJellystatPluginPrefixFirst(t, pool, newImportFixture(t, pool, driver))
+	t.Run("Playback Reporting first does not deduplicate native statistics backup plugin prefix", func(t *testing.T) {
+		testReportingFirstNativeStatisticsBackupPluginPrefix(t, pool, newImportFixture(t, pool, driver))
+	})
+	t.Run("native statistics backup plugin prefix first does not deduplicate Playback Reporting", func(t *testing.T) {
+		testNativeStatisticsBackupPluginPrefixFirst(t, pool, newImportFixture(t, pool, driver))
 	})
 	t.Run("cross-source duplicate preserves unrelated Jellyfin user data", func(t *testing.T) {
 		testCrossSourceDuplicatePreservesUserData(t, pool, newImportFixture(t, pool, driver))
@@ -101,81 +104,129 @@ func runImportEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	})
 }
 
-func testDatabaseJellystatImport(
+func testDatabaseStatisticsBackupImport(
 	t *testing.T, pool *sql.DB, driver config.Driver, fixture importFixture,
 ) {
 	t.Helper()
-	payload, err := os.ReadFile("../importer/testdata/jellystat-backup.jsonl")
+	payload, err := os.ReadFile("../importer/testdata/statistics-backup.jsonl")
 	if err != nil {
-		t.Fatalf("read Jellystat fixture: %v", err)
+		t.Fatalf("read statistics backup fixture: %v", err)
 	}
 	service, staging := newDatabaseImportDependencies(t, fixture, fixture.now)
-	first := createDatabaseJellystatJob(t, service, fixture, payload)
+	first := createDatabaseStatisticsBackupJob(t, service, fixture, payload)
 	runDatabaseImportWorker(t, fixture, staging)
-	assertJellystatJobCounters(t, fixture.store, first.ID, 4, 17, 0)
-	second := createDatabaseJellystatJob(t, service, fixture, payload)
+	assertStatisticsBackupJobCounters(t, fixture.store, first.ID, 4, 17, 0)
+	second := createDatabaseStatisticsBackupJob(t, service, fixture, payload)
 	runDatabaseImportWorker(t, fixture, staging)
-	assertJellystatJobCounters(t, fixture.store, second.ID, 0, 17, 4)
+	assertStatisticsBackupJobCounters(t, fixture.store, second.ID, 0, 17, 4)
 	watches, err := newPlaybackTestStore(t, pool, driver).ListWatches(t.Context(), core.PlaybackQuery{
 		Mode: core.PlaybackQueryHistory, MediaServerID: fixture.serverID, PageSize: 10,
 	})
 	if err != nil || len(watches) != 4 {
-		t.Fatalf("Jellystat watches = %d, %v", len(watches), err)
+		t.Fatalf("statistics backup watches = %d, %v", len(watches), err)
 	}
 	var seriesID sql.NullString
 	err = pool.QueryRowContext(t.Context(), `SELECT series_id FROM watches
         WHERE media_server_id = $1 AND import_record_id = 'activity-episode'`, fixture.serverID).
 		Scan(&seriesID)
 	if err != nil || !seriesID.Valid || seriesID.String != "series-1" {
-		t.Fatalf("Jellystat episode series id = %+v, %v", seriesID, err)
+		t.Fatalf("statistics backup episode series id = %+v, %v", seriesID, err)
 	}
 }
 
-func createDatabaseJellystatJob(
+// AC-4 and AC-5 of specs/0001: rows keep the value that an earlier binary reads
+// and writes, and Bloom shows the neutral name for them.
+func testStatisticsBackupStoredValue(
+	t *testing.T, pool *sql.DB, driver config.Driver, fixture importFixture,
+) {
+	t.Helper()
+	job := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
+	commitSingleImport(t, fixture, job, importedRecord("stored-value", "stored-item", fixture.now))
+	var jobSource, watchSource string
+	if err := pool.QueryRowContext(t.Context(), `SELECT i.source, w.import_source
+        FROM imports i JOIN watches w ON w.media_server_id = i.media_server_id
+        WHERE i.id = $1 AND w.import_record_id = 'stored-value'`, job.ID).Scan(&jobSource, &watchSource); err != nil {
+		t.Fatalf("read stored import source: %v", err)
+	}
+	if jobSource != "jellystat" || watchSource != "jellystat" {
+		t.Fatalf("stored sources = %q and %q, want the value of earlier versions", jobSource, watchSource)
+	}
+	read, err := fixture.store.GetImport(t.Context(), job.ID)
+	if err != nil || read.Source != core.ImportSourceStatisticsBackup {
+		t.Fatalf("job source = %q, %v", read.Source, err)
+	}
+	activity, ok := newPlaybackTestStore(t, pool, driver).(core.ActivityStore)
+	if !ok {
+		t.Fatal("playback store does not implement ActivityStore")
+	}
+	watches, err := activity.ListActivity(t.Context(), core.ActivityQuery{
+		MediaServerID: fixture.serverID, ImportSource: core.ImportSourceStatisticsBackup, Limit: 10,
+	})
+	if err != nil || len(watches) != 1 || watches[0].ImportSource != core.ImportSourceStatisticsBackup {
+		t.Fatalf("filtered activity = %+v, %v", watches, err)
+	}
+	reader, err := db.NewStatsReader(pool, driver)
+	if err != nil {
+		t.Fatalf("NewStatsReader: %v", err)
+	}
+	window, err := core.NewStatsWindow(30, fixture.serverID, "UTC", fixture.now.Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("NewStatsWindow: %v", err)
+	}
+	report, err := reader.ReadStats(t.Context(), core.StatsQuery{
+		Window: window, Report: core.StatsReportUser, UserServerID: fixture.serverID, MediaUserID: "media-user",
+	})
+	if err != nil || len(report.Watches) != 1 ||
+		report.Watches[0].ImportSource != core.ImportSourceStatisticsBackup {
+		t.Fatalf("recent watches = %+v, %v", report.Watches, err)
+	}
+}
+
+func createDatabaseStatisticsBackupJob(
 	t *testing.T, service *importer.Service, fixture importFixture, payload []byte,
 ) core.ImportJob {
 	t.Helper()
 	uploadID, err := service.StageBloomExport(t.Context(), bytes.NewReader(payload))
 	if err != nil {
-		t.Fatalf("stage Jellystat fixture: %v", err)
+		t.Fatalf("stage statistics backup fixture: %v", err)
 	}
-	job, err := service.CreateJellystat(t.Context(), fixture.serverID, fixture.ownerID, uploadID)
+	job, err := service.CreateStatisticsBackup(t.Context(), fixture.serverID, fixture.ownerID, uploadID)
 	if err != nil {
-		t.Fatalf("CreateJellystat: %v", err)
+		t.Fatalf("CreateStatisticsBackup: %v", err)
 	}
 	return job
 }
 
-func assertJellystatJobCounters(
+func assertStatisticsBackupJobCounters(
 	t *testing.T, store core.ImportStore, id string, imported, skipped, duplicate int64,
 ) {
 	t.Helper()
 	job, err := store.GetImport(t.Context(), id)
 	if err != nil || job.State != core.ImportCompleted || job.Read != 21 ||
 		job.Imported != imported || job.Skipped != skipped || job.Duplicate != duplicate {
-		t.Fatalf("Jellystat job = %+v, %v", job, err)
+		t.Fatalf("statistics backup job = %+v, %v", job, err)
 	}
 }
 
-func testJellystatOriginDeduplicatesReporting(t *testing.T, fixture importFixture) {
+func testStatisticsBackupOriginDeduplicatesReporting(t *testing.T, fixture importFixture) {
 	t.Helper()
 	reporting := createClaimedImport(t, fixture, core.ImportSourcePlaybackReporting, "0")
 	record := importedRecord("77", "cross-source", fixture.now)
 	commitAndFinishImport(t, fixture, reporting, record)
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	record.RecordID, record.OriginRecordID = "activity-77", "77"
-	result := commitSingleImport(t, fixture, jellystat, record)
+	result := commitSingleImport(t, fixture, backup, record)
 	if result.Imported != 0 || result.Duplicate != 1 {
-		t.Fatalf("Jellystat cross-source counters = %+v", result)
+		t.Fatalf("statistics backup cross-source counters = %+v", result)
 	}
 }
 
-func testReportingDeduplicatesJellystatOrigin(t *testing.T, fixture importFixture) {
+func testReportingDeduplicatesStatisticsBackupOrigin(t *testing.T, fixture importFixture) {
 	t.Helper()
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	record := importedRecord("activity-77", "cross-source", fixture.now)
 	record.OriginRecordID = "77"
-	commitAndFinishImport(t, fixture, jellystat, record)
+	commitAndFinishImport(t, fixture, backup, record)
 	reporting := createClaimedImport(t, fixture, core.ImportSourcePlaybackReporting, "0")
 	record.RecordID, record.OriginRecordID = "77", ""
 	result := commitSingleImport(t, fixture, reporting, record)
@@ -184,12 +235,12 @@ func testReportingDeduplicatesJellystatOrigin(t *testing.T, fixture importFixtur
 	}
 }
 
-func testReportingDeduplicatesLegacyJellystatMarker(t *testing.T, fixture importFixture) {
+func testReportingDeduplicatesLegacyStatisticsBackupMarker(t *testing.T, fixture importFixture) {
 	t.Helper()
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	record := importedRecord("plugin:88", "legacy-cross-source", fixture.now)
 	record.OriginRecordID = "88"
-	commitAndFinishImport(t, fixture, jellystat, record)
+	commitAndFinishImport(t, fixture, backup, record)
 	reporting := createClaimedImport(t, fixture, core.ImportSourcePlaybackReporting, "0")
 	record.RecordID = "88"
 	result := commitSingleImport(t, fixture, reporting, record)
@@ -198,7 +249,7 @@ func testReportingDeduplicatesLegacyJellystatMarker(t *testing.T, fixture import
 	}
 }
 
-func testReportingFirstNativeJellystatPluginPrefix(
+func testReportingFirstNativeStatisticsBackupPluginPrefix(
 	t *testing.T, pool *sql.DB, fixture importFixture,
 ) {
 	t.Helper()
@@ -209,24 +260,24 @@ func testReportingFirstNativeJellystatPluginPrefix(
 		t.Fatalf("Playback Reporting counters = %+v", result)
 	}
 	finishImportFixture(t, fixture, reporting)
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	record.RecordID = "plugin:99"
-	result = commitSingleImport(t, fixture, jellystat, record)
+	result = commitSingleImport(t, fixture, backup, record)
 	if result.Imported != 1 || result.Duplicate != 0 {
-		t.Fatalf("native Jellystat counters = %+v", result)
+		t.Fatalf("native statistics backup counters = %+v", result)
 	}
 	assertImportRecordCount(t, pool, fixture.serverID, "99", "plugin:99")
 }
 
-func testNativeJellystatPluginPrefixFirst(t *testing.T, pool *sql.DB, fixture importFixture) {
+func testNativeStatisticsBackupPluginPrefixFirst(t *testing.T, pool *sql.DB, fixture importFixture) {
 	t.Helper()
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	record := importedRecord("plugin:99", "native-prefix-reporting", fixture.now)
-	result := commitSingleImport(t, fixture, jellystat, record)
+	result := commitSingleImport(t, fixture, backup, record)
 	if result.Imported != 1 || result.Duplicate != 0 {
-		t.Fatalf("native Jellystat counters = %+v", result)
+		t.Fatalf("native statistics backup counters = %+v", result)
 	}
-	finishImportFixture(t, fixture, jellystat)
+	finishImportFixture(t, fixture, backup)
 	reporting := createClaimedImport(t, fixture, core.ImportSourcePlaybackReporting, "0")
 	record.RecordID = "99"
 	result = commitSingleImport(t, fixture, reporting, record)
@@ -272,11 +323,11 @@ func testCrossSourceDuplicatePreservesUserData(
 	commitSingleImport(t, fixture, userData, synthetic)
 	finishImportFixture(t, fixture, userData)
 
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	conflict := importedRecord("activity-77", synthetic.ItemID, fixture.now)
 	conflict.OriginRecordID = "77"
 	conflict.MediaUserID = synthetic.MediaUserID
-	result := commitSingleImport(t, fixture, jellystat, conflict)
+	result := commitSingleImport(t, fixture, backup, conflict)
 	if result.Imported != 0 || result.Duplicate != 1 {
 		t.Fatalf("cross-source duplicate counters = %+v", result)
 	}
@@ -877,7 +928,7 @@ func testBloomExportSnapshot(
 		ItemName: "Episode", ItemType: "Episode", SeriesID: "series-id", SeriesName: "Series",
 		LibraryID: "library", LibraryName: "Shows", SeasonNumber: &season, EpisodeNumber: &episode,
 		PlayMethod: core.PlayMethodDirectStream, State: core.WatchStopped,
-		Source: core.WatchSourceImport, ImportSource: core.ImportSourceJellystat,
+		Source: core.WatchSourceImport, ImportSource: core.ImportSourceStatisticsBackup,
 		ImportRecordID: "activity-77", ImportOriginRecordID: "77",
 		StartedAt: fixture.now, EndedAt: &ended,
 		Runtime: &runtime, ActiveTime: 90 * time.Second, LastPosition: 45 * time.Second,

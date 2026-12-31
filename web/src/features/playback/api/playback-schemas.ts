@@ -31,7 +31,7 @@ export type PlaybackSource = z.output<typeof playbackSourceSchema>;
 
 export const importSourceSchema = z.enum([
   "playback_reporting",
-  "jellystat",
+  "statistics_backup",
   "bloom_export",
   "jellyfin_userdata",
 ]);

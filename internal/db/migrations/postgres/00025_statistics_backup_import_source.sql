@@ -1,4 +1,4 @@
--- PostgreSQL migration 00025: add Jellystat as a history-import source.
+-- PostgreSQL migration 00025: add statistics backups as a history-import source.
 
 -- +goose Up
 -- +goose StatementBegin

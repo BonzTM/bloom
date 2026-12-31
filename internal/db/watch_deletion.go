@@ -130,7 +130,7 @@ func importWasDeleted(batch core.ImportBatch, record core.ImportedWatch, lookup 
 		func() (bool, error) { return lookup.record(batch.Source, record.RecordID) },
 	}
 	switch batch.Source {
-	case core.ImportSourceJellystat:
+	case core.ImportSourceStatisticsBackup:
 		if record.OriginRecordID != "" {
 			checks = append(checks, func() (bool, error) {
 				return lookup.record(core.ImportSourcePlaybackReporting, record.OriginRecordID)
@@ -138,7 +138,7 @@ func importWasDeleted(batch core.ImportBatch, record core.ImportedWatch, lookup 
 		}
 	case core.ImportSourcePlaybackReporting:
 		checks = append(checks, func() (bool, error) {
-			return lookup.origin(core.ImportSourceJellystat, record.RecordID)
+			return lookup.origin(core.ImportSourceStatisticsBackup, record.RecordID)
 		})
 	case core.ImportSourceBloomExport:
 		checks = append(checks, func() (bool, error) { return lookup.watch(record.RecordID) })

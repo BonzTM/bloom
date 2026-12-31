@@ -22,8 +22,8 @@ func runWatchDeletionEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 	t.Run("a deleted import does not return from any source", func(t *testing.T) {
 		testDeletedImportStaysDeleted(t, pool, driver, deletionFixture(t, pool, driver))
 	})
-	t.Run("a deleted Playback Reporting row blocks its Jellystat copy", func(t *testing.T) {
-		testDeletedOriginBlocksJellystat(t, pool, driver, deletionFixture(t, pool, driver))
+	t.Run("a deleted Playback Reporting row blocks its statistics backup copy", func(t *testing.T) {
+		testDeletedOriginBlocksStatisticsBackup(t, pool, driver, deletionFixture(t, pool, driver))
 	})
 	t.Run("a deleted collected watch blocks its export and user data", func(t *testing.T) {
 		testDeletedCollectedBlocksImports(t, pool, driver, deletionFixture(t, pool, driver))
@@ -175,20 +175,20 @@ func testDeletedImportStaysDeleted(t *testing.T, pool *sql.DB, driver config.Dri
 	}
 }
 
-func testDeletedOriginBlocksJellystat(t *testing.T, pool *sql.DB, driver config.Driver, fixture importFixture) {
+func testDeletedOriginBlocksStatisticsBackup(t *testing.T, pool *sql.DB, driver config.Driver, fixture importFixture) {
 	t.Helper()
 	reported := importedRecord("77", "origin-item", fixture.now)
 	importOnce(t, fixture, core.ImportSourcePlaybackReporting, reported)
 	deleteFixtureWatches(t, pool, driver, fixture.now, importedWatchID(t, pool, fixture.serverID, "77"))
 	copied := importedRecord("activity-77", "origin-item", fixture.now.Add(6*time.Hour))
 	copied.OriginRecordID = "77"
-	if importOnce(t, fixture, core.ImportSourceJellystat, copied) {
-		t.Fatal("the Jellystat copy of a deleted row came back")
+	if importOnce(t, fixture, core.ImportSourceStatisticsBackup, copied) {
+		t.Fatal("the statistics backup copy of a deleted row came back")
 	}
 	native := importedRecord("activity-78", "origin-item", fixture.now.Add(12*time.Hour))
 	native.OriginRecordID = "78"
-	if !importOnce(t, fixture, core.ImportSourceJellystat, native) {
-		t.Fatal("another Jellystat row was blocked")
+	if !importOnce(t, fixture, core.ImportSourceStatisticsBackup, native) {
+		t.Fatal("another statistics backup row was blocked")
 	}
 	deleteFixtureWatches(t, pool, driver, fixture.now, importedWatchID(t, pool, fixture.serverID, "activity-78"))
 	if importOnce(t, fixture, core.ImportSourcePlaybackReporting,

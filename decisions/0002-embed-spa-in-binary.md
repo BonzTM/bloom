@@ -15,8 +15,7 @@ the Go repo."
 Bloom's UI is a statistics dashboard with live "now playing" sessions and charts,
 a poster grid with search and request flows, and admin tables and forms. The
 owner also required the product be "api-first" and ship as "one image, one repo".
-Every comparable product (Jellyseerr, Jellystat, Maintainerr, Homarr,
-Streamystats, Jellyfin Web) ships a SPA; see
+Most comparable products ship a SPA; see
 [research/frontend-react-vs-svelte.md](../docs/research/frontend-react-vs-svelte.md)
 section 8.
 
@@ -55,7 +54,7 @@ satisfied in spirit: `web/` is a separate package with its own toolchain and
 
 ## Alternatives Considered
 
-- **Server-rendered `html/template` plus HTMX** (Wizarr's shape). Rejected: live
+- **Server-rendered `html/template` plus HTMX.** Rejected: live
   sessions, charts, and poster browsing would fight the model.
 - **Separate frontend container behind a reverse proxy.** Rejected by the owner:
   "One image, one repo since this is one project."

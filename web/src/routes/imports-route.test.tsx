@@ -219,18 +219,56 @@ it("offers the export as one download", async () => {
   );
 });
 
-it("offers a Jellystat backup as a source and asks for its file", async () => {
+it("lists a job that only the API can start", async () => {
+  server.use(
+    http.get(
+      "*/api/v1/imports",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            {
+              id: IMPORT_RUNNING_ID,
+              media_server_id: "9f0e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e6f",
+              source: "jellyfin_userdata",
+              state: "completed",
+              read: 3,
+              imported: 3,
+              skipped: 0,
+              duplicate: 0,
+              unresolved_library: 0,
+              last_error: "",
+              requested_by: "9f0e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e60",
+              created_at: "2026-09-25T12:00:00Z",
+              started_at: "2026-09-25T12:00:01Z",
+              finished_at: "2026-09-25T12:00:02Z",
+              updated_at: "2026-09-25T12:00:02Z",
+            },
+          ],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  const table = await openImports();
+  expect(
+    within(table).getByRole("row", { name: /^Media server watched marks / }),
+  ).toHaveTextContent("Completed");
+});
+
+it("offers a statistics backup as a source and asks for its file", async () => {
   const user = userEvent.setup();
   await openImports();
   await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(
-    within(form).getByLabelText("A Jellystat backup file for that server"),
+    within(form).getByLabelText("A statistics backup file for that server"),
   );
   expect(
     within(form).getByLabelText("Backup file"),
-  ).toHaveAccessibleDescription(/Jellystat writes under Settings, Backup/);
+  ).toHaveAccessibleDescription(
+    /backup of another statistics tool.*jf_playback_activity/,
+  );
   await user.click(within(form).getByRole("button", { name: "Start import" }));
   expect(
     within(form).getByLabelText("Backup file"),
@@ -264,14 +302,14 @@ it("explains a refused archive and points to a fresh export", async () => {
   );
 });
 
-it("gives a refused Jellystat backup its own advice", async () => {
+it("gives a refused statistics backup its own advice", async () => {
   const user = userEvent.setup();
   await openImports();
   await user.click(screen.getByRole("button", { name: "New import" }));
   const form = screen.getByRole("form", { name: "Start an import" });
   await user.selectOptions(within(form).getByLabelText("Server"), "Cabin");
   await user.click(
-    within(form).getByLabelText("A Jellystat backup file for that server"),
+    within(form).getByLabelText("A statistics backup file for that server"),
   );
   await user.upload(
     within(form).getByLabelText("Backup file"),
@@ -285,7 +323,7 @@ it("gives a refused Jellystat backup its own advice", async () => {
   );
   await user.click(within(form).getByRole("button", { name: "Start import" }));
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("A Jellystat import takes the .jsonl backup");
+  expect(alert).toHaveTextContent("A statistics backup is a .jsonl file");
   expect(alert).not.toHaveTextContent(".zip");
 });
 

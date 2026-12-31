@@ -1,0 +1,61 @@
+# Architecture
+
+Bloom is one Go binary. It serves the JSON API and the embedded web app, and runs its
+background workers in the same process.
+
+```mermaid
+flowchart TB
+    browser(["Browser"]) --> web["<b>internal/api/web</b><br/>embedded web app"]
+    browser --> http["<b>internal/api/http</b><br/>API, sessions, permissions"]
+    http --> services["<b>Services</b><br/>invite · mediauser · request<br/>stats · catalog · notify"]
+    workers["<b>Workers</b><br/>playback · catalog sync · imports<br/>fulfilment · notifications · end dates"] --> services
+    services --> core["<b>internal/core</b><br/>domain types and interfaces"]
+    db["<b>internal/db</b>"] -. "implements" .-> core
+    adapters["<b>Adapters</b><br/>jellyfin · radarr · sonarr · tmdb<br/>discord · email · webhook"] -. "implements" .-> core
+    db --- sql[("SQLite or<br/>PostgreSQL")]
+    adapters --- ext["Other services"]
+
+    classDef edge fill:#0e7490,stroke:#22d3ee,color:#ffffff
+    classDef service fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
+    classDef core fill:#7c3aed,stroke:#c4b5fd,color:#ffffff
+    classDef store fill:#14532d,stroke:#4ade80,color:#ffffff
+    class browser,web,http edge
+    class services,workers,db,adapters service
+    class core core
+    class sql,ext store
+```
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `cmd/bloom` | the entry point: configuration and signals only |
+| `internal/runtime` | wiring, startup order, shutdown, and the commands |
+| `internal/core` | domain types, rules, and the interfaces that others implement |
+| `internal/api/http`, `internal/api/web` | the API, and the handler for the web app |
+| `internal/db` | migrations, queries, and one adapter for each database |
+| `internal/config` | loading and checking of settings |
+| `internal/mediaserver`, `downloadmanager`, `metadata`, `notify`, `oidc` | connections to other services |
+| `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
+| `internal/request`, `fulfilment`, `ratings` | requests |
+| `internal/invite`, `mediauser`, `accountmedia` | people and invites |
+| `internal/telemetry` | logs, metrics, traces, health, and security events |
+| `api/openapi.yaml` | the API contract |
+| `web/` | the web app; see [its README](../web/README.md) |
+
+## Rules that shape the code
+
+- **Other services are replaceable.** Each one sits behind a small interface in
+  `internal/core`. `internal/runtime` connects the implementations by hand.
+- **Both databases are equal.** Every migration exists twice, and one test suite runs on
+  both ([ADR 0004](../decisions/0004-sqlite-default-postgres-parity.md)).
+- **Workers survive restarts and replicas.** They claim work in the database with a lease
+  that expires, and they save progress.
+- **Secrets are encrypted.** `BLOOM_SECRET_KEY` derives the key. The API accepts
+  credentials and never returns them
+  ([ADR 0006](../decisions/0006-auth-and-authorization-model.md)).
+- **Shutdown has one time limit.** Bloom finishes open requests, stops the workers, and
+  then closes connections and the database.
+
+The [decisions](../decisions/) give the reasons. [AGENTS.md](../AGENTS.md) lists the rules
+for changes.

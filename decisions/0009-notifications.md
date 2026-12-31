@@ -7,19 +7,18 @@
 
 Requests now emit lifecycle events on an in-process bus ([ADR 0008](0008-requests-and-metadata.md)
 item 7: created, approved, declined, dispatched, available, failed), and
-nothing consumes them yet. Seerr users expect to be told what happened to a
-request; the research in [docs/research/seerr.md](../docs/research/seerr.md)
-(Notifications) lists ten agents and twelve event types, and the ranked asks
-show what Seerr's model cannot do:
+nothing consumes them yet. People expect to be told what happened to a
+request. Existing request managers offer up to ten agents and twelve event types,
+and the ranked asks of their users show what that model cannot do:
 
-- One instance per agent (seerr#804): two Discord webhooks are impossible.
-- Only the requester is told (overseerr#789, seerr#375): nobody can subscribe
+- One instance per agent: two Discord webhooks are impossible.
+- Only the requester is told: nobody can subscribe
   to a title they did not request.
-- Templates exist for the webhook agent only (overseerr#405).
+- Templates exist for the webhook agent only.
 - Agent settings live in a JSON file next to the secrets they contain.
 
-Jellystat users ask for the same thing for playback (jellystat#6), and the
-requirements ([section C](../docs/requirements.md)) name webhook, Discord,
+Users of statistics tools ask for the same thing for playback, and the
+[requirements](../docs/requirements.md) name webhook, Discord,
 and email as the first agents, with Telegram, Pushover, Gotify, ntfy, Slack,
 Pushbullet, and web push later.
 

@@ -166,10 +166,10 @@ type Querier interface {
 	// The same upstream record. A record ID names one person's item in user data, so
 	// the person is part of the match there.
 	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
-	FindJellystatImportDuplicate(ctx context.Context, arg FindJellystatImportDuplicateParams) (bool, error)
 	FindMediaUserPasswordReset(ctx context.Context, arg FindMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
+	FindStatisticsBackupImportDuplicate(ctx context.Context, arg FindStatisticsBackupImportDuplicateParams) (bool, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error

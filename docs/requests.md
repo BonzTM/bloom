@@ -1,0 +1,82 @@
+# Requests
+
+## Set up
+
+1. Under **Settings → Request settings**, store the TMDB *API Read Access Token*. The
+   shorter v3 API key does not work.
+2. Under **Settings → Download managers**, add Radarr for movies and Sonarr for series.
+3. Under **Settings → Request settings**, create a request profile for each.
+
+An OMDb key is optional. It adds IMDb, Rotten Tomatoes, and Metacritic scores when Radarr
+and Jellyfin do not have them.
+
+`BLOOM_METADATA_REGION` sets the country for streaming services, age ratings, and release
+dates. The default is `US`.
+
+## Request profiles
+
+A profile connects a request to one download manager, with its quality profile, root
+folder, and tags. A person chooses a profile when they request a title.
+
+Turn on **Keep a separate copy** for a profile that collects a second version, such as 4K:
+
+| Profile | A title in the library | A second request |
+|---|---|---|
+| Ordinary | needs no request, in any quality | is refused |
+| Separate copy | can still be requested | is refused only for the same profile |
+
+## Life of a request
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> pending
+    pending --> approved: approve
+    pending --> declined: decline
+    pending --> cancelled: cancel
+    approved --> processing: sent
+    approved --> declined: close
+    processing --> available: in the library
+    processing --> declined: close
+    approved --> failed: refused
+    processing --> failed: error
+    failed --> approved: retry
+    available --> [*]
+    declined --> [*]
+    cancelled --> [*]
+```
+
+- Requests from people with `requests.approve` are approved at once.
+- People can cancel their own request while it is pending.
+- **Close** ends a request that will not arrive. The person is told and can ask again.
+- Closing or deleting a request removes nothing from Radarr, Sonarr, or the library.
+
+## When a title is available
+
+By default, a title is available when the media server has it. A season is available when
+every episode that has aired is there. To trust Radarr and Sonarr instead, set
+`BLOOM_REQUEST_AVAILABILITY_SOURCE=download_manager`.
+
+Bloom checks every 5 minutes while requests are open. A title that leaves the library can
+be requested again.
+
+## Quotas
+
+Set limits for movies and seasons for each role under **Users → Roles**, or for one
+person on their account page. Each limit covers a number of days that moves with the
+calendar.
+
+- With several roles, a request passes when one role allows it.
+- A limit on the account replaces the limits of its roles.
+- Declined, cancelled, and deleted requests do not count.
+- People with `requests.approve` have no limit.
+
+## When it does not work
+
+| You see | Do this |
+|---|---|
+| TMDB is unreachable | Allow the Bloom server to reach `api.themoviedb.org`. |
+| "Requests do not work yet" | Add the TMDB token. |
+| "No request profile exists yet." | Create a request profile. |
+| A request failed | Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
+| A download manager cannot be deleted | Delete the request profiles that use it first. A profile that a request used stays until those requests are deleted. |

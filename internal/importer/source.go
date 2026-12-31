@@ -71,8 +71,8 @@ func (f sourceFactory) reader(source core.ImportSource) (jobSource, error) {
 		}, nil
 	case core.ImportSourceJellyfinUserData:
 		return userDataSource{service: f.userData}, nil
-	case core.ImportSourceJellystat:
-		return &jellystatReader{
+	case core.ImportSourceStatisticsBackup:
+		return &statisticsBackupReader{
 			staging: f.staging, store: f.store, clock: f.clock,
 			leaseDuration: f.leaseDuration, storeTimeout: f.storeTimeout,
 		}, nil

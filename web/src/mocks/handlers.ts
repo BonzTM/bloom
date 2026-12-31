@@ -3826,7 +3826,7 @@ async function createImport(request: Request) {
   if (
     source !== "playback_reporting" &&
     source !== "bloom_export" &&
-    source !== "jellystat"
+    source !== "statistics_backup"
   ) {
     return envelope(422, "validation_failed", "invalid source");
   }

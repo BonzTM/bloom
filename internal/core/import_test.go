@@ -45,9 +45,9 @@ func TestImportJobValidationAndSafeErrors(t *testing.T) {
 	}
 }
 
-func TestJellystatImportSourceIsValid(t *testing.T) {
-	if !ImportSourceJellystat.Valid() {
-		t.Fatal("Jellystat import source was rejected")
+func TestStatisticsBackupImportSourceIsValid(t *testing.T) {
+	if !ImportSourceStatisticsBackup.Valid() {
+		t.Fatal("statistics backup import source was rejected")
 	}
 }
 

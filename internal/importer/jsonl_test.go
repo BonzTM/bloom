@@ -36,7 +36,7 @@ func TestWatchJSONLRoundTripUsesOriginalWatchID(t *testing.T) {
 			Width: 1920, Height: 1080, Framerate: 24, AudioChannels: 2,
 			IsVideoDirect: &direct, IsAudioDirect: &direct, TranscodeReasons: []string{"ContainerBitrateExceedsLimit"},
 		},
-		Runtime: &runtime, Source: core.WatchSourceImport, ImportSource: core.ImportSourceJellystat,
+		Runtime: &runtime, Source: core.WatchSourceImport, ImportSource: core.ImportSourceStatisticsBackup,
 		ImportRecordID: "activity-77", ImportOriginRecordID: "77",
 		ActiveTime: 90 * time.Second, StartedAt: started, EndedAt: &ended,
 	}
@@ -434,6 +434,20 @@ func zipFixture(t *testing.T, entries map[string]string) []byte {
 		t.Fatalf("close zip: %v", err)
 	}
 	return output.Bytes()
+}
+
+// AC-6 of specs/0001.
+func TestWatchJSONLReadsTheEarlierImportSourceName(t *testing.T) {
+	line := strings.Replace(validJSONLFixture(), `"source":"poll"`,
+		`"source":"import","import_source":"jellystat","import_record_id":"activity-1"`, 1)
+	record, err := DecodeWatchJSONL([]byte(line))
+	if err != nil || record.RecordID != "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("export of an earlier version = %+v, %v", record, err)
+	}
+	unknown := strings.Replace(line, `"jellystat"`, `"another_tool"`, 1)
+	if _, err := DecodeWatchJSONL([]byte(unknown)); err == nil {
+		t.Fatal("an unknown import source was accepted")
+	}
 }
 
 func validJSONLFixture() string {

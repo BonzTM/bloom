@@ -26,7 +26,7 @@ const ROW_ORDER = [
   "Networks",
 ];
 
-it("lays out the home rows in Seerr's order", async () => {
+it("lays out the home rows in order", async () => {
   // A finished setup: the checklist would come first otherwise.
   setMockTmdbKeyConfigured(true);
   signInMockSession();
@@ -85,7 +85,7 @@ it("marks each poster with its kind and what this account asked for", async () =
     name: "The Arrival (2021) Series",
   });
   expect(arrival).toHaveTextContent("Series");
-  // A declined request carries no mark, the way Seerr shows it.
+  // A declined request carries no mark.
   const popular = screen.getByRole("list", { name: "Popular movies" });
   expect(
     within(popular).getAllByRole("link", { name: "The Prestige (2006) Movie" })

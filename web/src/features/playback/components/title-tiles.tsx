@@ -18,8 +18,7 @@ type TitleTilesProps = Readonly<{
   metric: TitleMetric;
 }>;
 
-// A ranked row of artwork tiles, the way Jellystat shows most-watched and
-// most-popular titles. The figure carries the heading; each tile names the
+// A ranked row of artwork tiles for the most-watched and most-popular titles. The figure carries the heading; each tile names the
 // title and its figure for the chosen metric. A tile opens the title's library
 // page for an account that may read it.
 export function TitleTiles({

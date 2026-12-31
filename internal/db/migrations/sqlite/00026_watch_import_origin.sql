@@ -4,8 +4,8 @@
 -- +goose StatementBegin
 ALTER TABLE watches ADD COLUMN import_origin_record_id TEXT
     CHECK (import_origin_record_id IS NULL OR length(CAST(import_origin_record_id AS BLOB)) <= 128);
--- The old Jellystat importer replaced each imported activity ID with this
--- marker. Its original Jellystat activity ID cannot be recovered, so retain
+-- The old statistics-backup importer replaced each imported activity ID with this
+-- marker. Its original activity ID cannot be recovered, so retain
 -- import_record_id and copy only encoded Playback Reporting row IDs of 1..128
 -- bytes. Longer suffixes remain with NULL origin provenance.
 UPDATE watches

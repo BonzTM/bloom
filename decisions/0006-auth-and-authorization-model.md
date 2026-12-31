@@ -13,20 +13,20 @@ handbook's silent default is "bearer JWT validated against the issuer's JWKS
 `net/http.CrossOriginProtection`, and "Do not use JWTs in cookies as a session
 substitute" (`golang/services/web-apps.md`).
 
-What the products Bloom replaces do, from `docs/research/`:
+What comparable products do:
 
-- Seerr: Plex PIN OAuth, Jellyfin/Emby password and Quick Connect, local
+- A request manager: Plex PIN OAuth, Jellyfin/Emby password and Quick Connect, local
   email/password, and one admin-level `X-Api-Key`. "Only one media-server auth
   source at a time." OIDC is "not shipped" and is the top-voted issue
   (276 reactions, open since 2022). Forward-auth, LDAP, and per-user API keys
   are open asks. Authorization is a 30-value permission bitmask.
-- Wizarr: multi-admin with scrypt hashes, WebAuthn passkeys as second factor,
-  LDAP admin bind, and a proxy-SSO mode via `DISABLE_BUILTIN_AUTH` that "logs
+- An invite manager: multi-admin with scrypt hashes, WebAuthn passkeys as second factor,
+  LDAP admin bind, and a proxy-SSO mode that "logs
   anyone hitting `/login` in as admin". API keys are hashed and shown once.
-- Security history to design against: Seerr v3.1.0 fixed unauthenticated
+- Security history to design against: one product fixed unauthenticated
   registration through an inactive endpoint, a profile IDOR leaking tokens, and
-  unauthenticated push-subscription endpoints. Jellystat had three critical
-  SQL-injection advisories. Wizarr stored API keys and notification passwords
+  unauthenticated push-subscription endpoints. Another had three critical
+  SQL-injection advisories. A third stored API keys and notification passwords
   in plaintext columns.
 - Media-server credentials: Jellyfin API keys "are unrestricted" admin
   credentials with no user identity; Plex accounts live on plex.tv and Bloom
@@ -79,16 +79,17 @@ What the products Bloom replaces do, from `docs/research/`:
 
 ### Good
 
-- OIDC and forward-auth on day one address the single most requested Seerr
-  feature and Wizarr's Authentik provisioning ask without a special mode.
+- OIDC and forward-auth on day one address the single most requested
+  feature of request managers, and provisioning from an identity provider, without
+  a special mode.
 - Accounts with linked identities make multi-server support possible, which
-  Seerr's model ("one media-server auth source at a time") cannot express.
+  a model with "one media-server auth source at a time" cannot express.
 - String permissions extend when new pluggable modules arrive; a bitmask would
   have to be renumbered or widened.
 
 ### Bad
 
-- More moving parts than Seerr's single key and Wizarr's admin-only login.
+- More moving parts than a single key or an admin-only login.
   Mitigated by shipping local login enabled and everything else off.
 - The trusted-proxy provider is a foot-gun if misconfigured. Mitigated by the
   CIDR allowlist, off-by-default, and a startup warning when enabled.
@@ -104,24 +105,21 @@ What the products Bloom replaces do, from `docs/research/`:
 
 ## Alternatives Considered
 
-- **Bitmask permissions** (Seerr). Rejected: 30 values already, no namespace,
+- **Bitmask permissions.** Rejected: a comparable product has 30 already, no namespace,
   awkward for pluggable modules and for a documented API contract.
 - **JWT in a cookie.** Rejected by the handbook: "no revocation, growing claims,
   and a signature check is not a logout."
-- **Media-server identity as the account** (Seerr). Rejected: blocks
+- **Media-server identity as the account.** Rejected: blocks
   multi-server, local-only users, and OIDC.
-- **One global admin API key** (Seerr). Rejected: no attribution, no revocation
+- **One global admin API key.** Rejected: no attribution, no revocation
   granularity, and per-user keys are an open ask.
-- **Proxy SSO that grants admin to any request** (Wizarr's
-  `DISABLE_BUILTIN_AUTH`). Rejected as unsafe by construction.
+- **Proxy SSO that grants admin to any request.** Rejected as unsafe by construction.
 
 ## Links
 
 - **Supersedes:** None.
 - Related: ADR 0002 (same-origin cookie sessions), ADR 0004 (session store on
   both engines), ADR 0005 (who may read whose history).
-- Research: `docs/research/seerr.md` (Authentication methods, Permissions, Top
-  asks), `docs/research/wizarr.md` (section 6), `docs/research/jellystat.md`
-  (security advisories), `docs/research/media-server-apis.md` (sections 1, 7).
+- Research: `docs/research/media-server-apis.md` (sections 1, 7).
 - Handbook: `golang/services/web-apps.md`, `golang/operations/security.md`,
   `golang/checklists/spec-intake.md` (Identity & Access).

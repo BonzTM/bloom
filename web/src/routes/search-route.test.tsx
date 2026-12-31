@@ -15,7 +15,7 @@ import { server } from "../test/server.js";
 
 type User = ReturnType<typeof userEvent.setup>;
 
-// Searching starts from the top bar, the way Seerr does it; the search page
+// Searching starts from the top bar; the search page
 // shows the results with a form to refine the kind.
 async function search(user: User, query: string): Promise<void> {
   const box = await screen.findByRole("combobox", {

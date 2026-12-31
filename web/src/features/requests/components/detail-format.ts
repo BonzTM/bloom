@@ -34,7 +34,7 @@ export function formatMinutes(minutes: number): string {
   return minutes === 1 ? "1 minute" : `${String(minutes)} minutes`;
 }
 
-// TMDB's 0–10 average as Seerr shows it: a whole percentage.
+// TMDB's 0–10 average as a whole percentage.
 export function formatScore(voteAverage: number): string {
   return `${String(Math.round(voteAverage * 10))}%`;
 }

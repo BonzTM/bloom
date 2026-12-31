@@ -69,12 +69,12 @@ func testConcurrentPostgresCrossSourceDeduplication(
 ) {
 	t.Helper()
 	reporting := createClaimedImport(t, fixture, core.ImportSourcePlaybackReporting, "0")
-	jellystat := createClaimedImport(t, fixture, core.ImportSourceJellystat, `{"id":"upload","offset":0}`)
+	backup := createClaimedImport(t, fixture, core.ImportSourceStatisticsBackup, `{"id":"upload","offset":0}`)
 	reportingRecord := importedRecord("77", "reporting-item", fixture.now)
 	reportingRecord.MediaUserID = "reporting-user"
-	jellystatRecord := importedRecord("jellystat-activity", "jellystat-item", fixture.now)
-	jellystatRecord.OriginRecordID = "77"
-	jellystatRecord.MediaUserID = "jellystat-user"
+	statisticsBackupRecord := importedRecord("backup-activity", "backup-item", fixture.now)
+	statisticsBackupRecord.OriginRecordID = "77"
+	statisticsBackupRecord.MediaUserID = "backup-user"
 
 	start := make(chan struct{})
 	results := make(chan core.ImportBatchResult, 2)
@@ -84,7 +84,7 @@ func testConcurrentPostgresCrossSourceDeduplication(
 	for _, candidate := range []struct {
 		job    core.ImportJob
 		record core.ImportedWatch
-	}{{reporting, reportingRecord}, {jellystat, jellystatRecord}} {
+	}{{reporting, reportingRecord}, {backup, statisticsBackupRecord}} {
 		go func() {
 			ready.Done()
 			<-start

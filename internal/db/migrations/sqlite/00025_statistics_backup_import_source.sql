@@ -1,4 +1,4 @@
--- SQLite migration 00025: add Jellystat as a history-import source.
+-- SQLite migration 00025: add statistics backups as a history-import source.
 
 -- +goose Up
 -- +goose StatementBegin

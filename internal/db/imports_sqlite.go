@@ -285,7 +285,7 @@ func sqliteCrossSourceDuplicate(
 	var duplicate bool
 	var err error
 	switch batch.Source {
-	case core.ImportSourceJellystat:
+	case core.ImportSourceStatisticsBackup:
 		if record.OriginRecordID == "" {
 			return false, nil
 		}
@@ -294,8 +294,10 @@ func sqliteCrossSourceDuplicate(
 				MediaServerID: batch.MediaServerID, ImportRecordID: optionalStreamString(record.OriginRecordID),
 			})
 	case core.ImportSourcePlaybackReporting:
-		duplicate, err = q.FindJellystatImportDuplicate(ctx, sqlite.FindJellystatImportDuplicateParams{
-			MediaServerID: batch.MediaServerID, ImportOriginRecordID: optionalStreamString(record.RecordID),
+		duplicate, err = q.FindStatisticsBackupImportDuplicate(ctx, sqlite.FindStatisticsBackupImportDuplicateParams{
+			MediaServerID:        batch.MediaServerID,
+			ImportSource:         optionalStreamString(core.ImportSourceStatisticsBackup.Stored()),
+			ImportOriginRecordID: optionalStreamString(record.RecordID),
 		})
 	case core.ImportSourceBloomExport, core.ImportSourceJellyfinUserData:
 		return false, nil
@@ -325,7 +327,7 @@ func sqliteImportedWatchParams(
 		StreamWidth: stream.width, StreamHeight: stream.height,
 		StreamFramerateHundredths: stream.framerate, StreamAudioChannels: stream.audioChannels,
 		StreamIsVideoDirect: sqliteNullBool(stream.videoDirect), StreamIsAudioDirect: sqliteNullBool(stream.audioDirect),
-		StreamTranscodeReasons: stream.reasons, ImportSource: sql.NullString{String: string(batch.Source), Valid: true},
+		StreamTranscodeReasons: stream.reasons, ImportSource: sql.NullString{String: batch.Source.Stored(), Valid: true},
 		ImportRecordID:       sql.NullString{String: record.RecordID, Valid: true},
 		ImportOriginRecordID: optionalStreamString(record.OriginRecordID),
 	}, nil
@@ -350,7 +352,7 @@ func (s *sqliteImportStore) FinishImport(ctx context.Context, id, token string, 
 
 func sqliteCreateImportParams(job core.ImportJob) sqlite.CreateImportParams {
 	return sqlite.CreateImportParams{
-		ID: job.ID, MediaServerID: job.MediaServerID, Source: string(job.Source), State: string(job.State),
+		ID: job.ID, MediaServerID: job.MediaServerID, Source: job.Source.Stored(), State: string(job.State),
 		Cursor: job.Cursor, ReadCount: job.Read, ImportedCount: job.Imported,
 		SkippedCount: job.Skipped, DuplicateCount: job.Duplicate, UnresolvedLibraryCount: job.UnresolvedLibrary,
 		LastError:  job.LastError,
@@ -382,7 +384,7 @@ func sqliteImport(row sqlite.Import) (core.ImportJob, error) {
 		return core.ImportJob{}, err
 	}
 	job := core.ImportJob{
-		ID: row.ID, MediaServerID: row.MediaServerID, Source: core.ImportSource(row.Source), State: core.ImportState(row.State),
+		ID: row.ID, MediaServerID: row.MediaServerID, Source: core.ImportSourceFromStored(row.Source), State: core.ImportState(row.State),
 		Cursor: row.Cursor, Read: row.ReadCount, Imported: row.ImportedCount, Skipped: row.SkippedCount,
 		Duplicate: row.DuplicateCount, UnresolvedLibrary: row.UnresolvedLibraryCount,
 		LastError: row.LastError, LeaseToken: row.LeaseToken,

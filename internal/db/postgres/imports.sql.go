@@ -242,27 +242,6 @@ func (q *Queries) FindCollectedImportDuplicate(ctx context.Context, arg FindColl
 	return exists, err
 }
 
-const findJellystatImportDuplicate = `-- name: FindJellystatImportDuplicate :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = $1
-      AND import_source = 'jellystat'
-      AND import_origin_record_id = $2
-)
-`
-
-type FindJellystatImportDuplicateParams struct {
-	MediaServerID        string
-	ImportOriginRecordID sql.NullString
-}
-
-func (q *Queries) FindJellystatImportDuplicate(ctx context.Context, arg FindJellystatImportDuplicateParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, findJellystatImportDuplicate, arg.MediaServerID, arg.ImportOriginRecordID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const findPlaybackReportingImportDuplicate = `-- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches
@@ -279,6 +258,28 @@ type FindPlaybackReportingImportDuplicateParams struct {
 
 func (q *Queries) FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, findPlaybackReportingImportDuplicate, arg.MediaServerID, arg.ImportRecordID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const findStatisticsBackupImportDuplicate = `-- name: FindStatisticsBackupImportDuplicate :one
+SELECT EXISTS (
+    SELECT 1 FROM watches
+    WHERE media_server_id = $1
+      AND import_source = $2
+      AND import_origin_record_id = $3
+)
+`
+
+type FindStatisticsBackupImportDuplicateParams struct {
+	MediaServerID        string
+	ImportSource         sql.NullString
+	ImportOriginRecordID sql.NullString
+}
+
+func (q *Queries) FindStatisticsBackupImportDuplicate(ctx context.Context, arg FindStatisticsBackupImportDuplicateParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, findStatisticsBackupImportDuplicate, arg.MediaServerID, arg.ImportSource, arg.ImportOriginRecordID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

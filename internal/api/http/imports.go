@@ -179,10 +179,10 @@ func (s *Server) createUploadedImport(
 	switch core.ImportSource(fields.source) {
 	case core.ImportSourceBloomExport:
 		job, result = s.imports.CreateBloomExport(r.Context(), fields.serverID, accountID, fields.stagingID)
-	case core.ImportSourceJellystat:
-		job, result = s.imports.CreateJellystat(r.Context(), fields.serverID, accountID, fields.stagingID)
+	case core.ImportSourceStatisticsBackup:
+		job, result = s.imports.CreateStatisticsBackup(r.Context(), fields.serverID, accountID, fields.stagingID)
 	default:
-		return job, invalidImportField("source", "must be bloom_export or jellystat")
+		return job, invalidImportField("source", "must be bloom_export or statistics_backup")
 	}
 	return job, result
 }

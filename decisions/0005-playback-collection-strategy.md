@@ -8,22 +8,21 @@
 Bloom must record what every user is watching and has watched, with accurate
 watch time, across a pluggable set of media servers. The research in
 [docs/research/media-server-apis.md](../docs/research/media-server-apis.md) and
-[docs/research/jellystat.md](../docs/research/jellystat.md) establishes:
+a study of comparable statistics tools establish:
 
 - The only signal available on every server without a plugin is the active
   sessions snapshot: Jellyfin `GET /Sessions`, Emby `GET /Sessions`, Plex
   `GET /status/sessions`.
-- Jellyfin also offers a websocket `SessionsStart` push (Jellystat uses it for
-  Jellyfin 10.11 and later with REST fallback), the Webhook plugin
+- Jellyfin also offers a websocket `SessionsStart` push, the Webhook plugin
   (`PlaybackStart`, `PlaybackProgress`, `PlaybackStop` with `PlayedToCompletion`;
   progress cadence is client-driven and no retry semantics are documented), and
   the Playback Reporting plugin with its own SQLite store.
-- Jellystat identifies a watch by `UserId + DeviceId + NowPlayingItemId` rather
+- An existing statistics tool identifies a watch by `UserId + DeviceId + NowPlayingItemId` rather
   than the server's session id, accumulates wall-clock deltas on pause and stop,
   and merges a stop within a configurable window of a prior record at 80 percent
   or less progress. Its transcoding and stream snapshot is taken once at start,
   so mid-play method changes are lost.
-- Jellystat's most-reacted pain points are server load from one-second polling,
+- The most-reacted pain points of such tools are server load from one-second polling,
   duplicated or miscounted plays, and data lost while the collector is down
   with no working backfill.
 
@@ -49,7 +48,7 @@ or more **event sources** behind a small consumer-defined interface. Rules:
    watch immediately. Absent that, a watch closes after a bounded number of
    consecutive polls without its session. A later sighting of the same key
    within a configurable resume window reopens it instead of creating a
-   duplicate, which is Jellystat's merge rule made deterministic.
+   duplicate, which makes the merge rule of existing tools deterministic.
 5. **In-progress watches are persisted**, not held only in memory, so a restart
    resumes them and short outages lose at most one poll interval.
 6. **Historical backfill is a separate import**, from the server's `UserData`
@@ -65,7 +64,7 @@ or more **event sources** behind a small consumer-defined interface. Rules:
 - Works on a bare Jellyfin, Emby, or Plex with no plugin. Accuracy improves when
   push sources are enabled without changing the data model.
 - Deterministic watch lifecycle removes the duplicate and miscount class of
-  bugs users report against Jellystat.
+  bugs users report against comparable tools.
 - Persisted in-progress state makes restarts safe.
 
 ### Bad
@@ -92,15 +91,14 @@ or more **event sources** behind a small consumer-defined interface. Rules:
   signal, and has no documented retry.
 - **Playback Reporting plugin as the store.** Rejected: Jellyfin-only, and its
   admin-only raw-SQL endpoint is a poor integration surface.
-- **Server-side session id as the watch key.** Rejected: Jellystat's experience
-  shows clients churn session ids across pause and reconnect.
-- **One-second polling like early Jellystat.** Rejected: the load complaints are
-  the top-reacted issues against it.
+- **Server-side session id as the watch key.** Rejected: experience
+  elsewhere shows clients churn session ids across pause and reconnect.
+- **One-second polling.** Rejected: load complaints are the top-reacted issues
+  against tools that do it.
 
 ## Links
 
 - **Supersedes:** None.
 - Related: ADR 0004 (write batching on SQLite), ADR 0006 (auth, for who may read
   whose history).
-- Research: `docs/research/media-server-apis.md` sections 3 and 8;
-  `docs/research/jellystat.md` sections 3, 5, and 6.
+- Research: `docs/research/media-server-apis.md` sections 3 and 8.

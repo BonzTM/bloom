@@ -11,7 +11,7 @@ import {
 } from "./detail-format.js";
 
 describe("detail formatting", () => {
-  it("formats runtime, score, and money as Seerr shows them", () => {
+  it("formats runtime, score, and money", () => {
     expect(formatMinutes(119)).toBe("119 minutes");
     expect(formatMinutes(1)).toBe("1 minute");
     expect(formatMinutes(0)).toBe("");

@@ -13,10 +13,10 @@ The handbook's default primary store is PostgreSQL, and its persistence default 
 > (we will use postgres). Both should have complete parity and should be easy to
 > maintain long term.
 
-Prior art shows both failure modes. Wizarr is SQLite-only and its users ask for
-PostgreSQL. Jellystat is PostgreSQL-only, with "most reporting logic in PL/pgSQL
-functions and materialized views", and its most-reacted declined issue is a
-request for SQLite (`docs/research/jellystat.md`). Bloom must serve self-hosting users
+Prior art shows both failure modes. An SQLite-only invite manager has users who
+ask for PostgreSQL. A PostgreSQL-only statistics tool keeps its reporting logic in
+PL/pgSQL functions and materialized views, and its most-reacted declined issue is
+a request for SQLite. Bloom must serve self-hosting users
 who want one container and one volume, and operators who already run PostgreSQL.
 
 Tooling facts (verified 2026-09-21):
@@ -55,8 +55,7 @@ repository layer in `internal/db`, with these rules:
 4. **A consumer-defined `Store` interface set in `internal/core`** is the only
    thing the rest of the app sees. Both generated packages are adapted to it.
 5. **Timestamps are stored as UTC** in a representation both engines round-trip
-   without loss; Wizarr's "naive UTC-assumed datetimes" bug class
-   (`docs/research/wizarr.md`) is designed out.
+   without loss; the bug class of datetimes without a time zone is designed out.
 6. **Parity is proven, not asserted.** The repository test suite runs against
    both engines in CI on every push: SQLite in-process, PostgreSQL as a service
    container. The migration up/down/up test from the handbook's `add-migration`
@@ -71,7 +70,7 @@ repository layer in `internal/db`, with these rules:
 - Self-hosted default is a single file on a single volume; no second container.
 - Operators with PostgreSQL get it with no loss of features, satisfying the
   owner's own deployment.
-- No engine-specific reporting logic to port later, unlike Jellystat.
+- No engine-specific reporting logic to port later.
 
 ### Bad
 
@@ -95,10 +94,10 @@ repository layer in `internal/db`, with these rules:
 
 ## Alternatives Considered
 
-- **PostgreSQL only** (handbook default, Jellystat's choice). Rejected: fails the
-  owner's requirement and the strongest user ask against Jellystat.
-- **SQLite only** (Wizarr's choice). Rejected: fails the owner's own deployment
-  and Wizarr users' PostgreSQL asks.
+- **PostgreSQL only** (handbook default). Rejected: fails the owner's requirement and
+  the strongest user ask against comparable PostgreSQL-only tools.
+- **SQLite only.** Rejected: fails the owner's own deployment and the PostgreSQL
+  asks of users of comparable SQLite-only tools.
 - **A query builder or ORM to abstract the dialect** (GORM, Bun, ent). Rejected:
   the handbook forbids "ORMs as the day-one default"; dialect abstraction layers
   hide exactly the query plans the handbook wants visible, and they still leak on
@@ -113,7 +112,6 @@ repository layer in `internal/db`, with these rules:
 
 - **Supersedes:** None.
 - Related: ADR 0001.
-- Research: `docs/research/wizarr.md`, `docs/research/jellystat.md`.
 - Sources: https://docs.sqlc.dev/en/v1.31.1/reference/config.html ,
   https://github.com/pressly/goose , https://pkg.go.dev/modernc.org/sqlite
 - Handbook: `golang/decisions/framework-selection.md`,

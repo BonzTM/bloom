@@ -134,8 +134,8 @@ func invalidBloomExport() error {
 	}
 }
 
-// CreateJellystat validates a staged Jellystat backup and creates its job.
-func (s *Service) CreateJellystat(
+// CreateStatisticsBackup validates a staged statistics backup and creates its job.
+func (s *Service) CreateStatisticsBackup(
 	ctx context.Context, mediaServerID, requestedBy, stagingID string,
 ) (job core.ImportJob, result error) {
 	defer func() {
@@ -149,14 +149,14 @@ func (s *Service) CreateJellystat(
 	if !core.ValidID(stagingID) {
 		return job, core.ErrInvalidArgument
 	}
-	if err := validateJellystatUpload(ctx, s.staging, stagingID, 0); err != nil {
+	if err := validateStatisticsBackupUpload(ctx, s.staging, stagingID, 0); err != nil {
 		return job, err
 	}
 	cursor, err := encodeFileCursor(fileCursor{ID: stagingID})
 	if err != nil {
 		return job, err
 	}
-	job, err = s.newJob(mediaServerID, requestedBy, core.ImportSourceJellystat, cursor)
+	job, err = s.newJob(mediaServerID, requestedBy, core.ImportSourceStatisticsBackup, cursor)
 	if err != nil {
 		return core.ImportJob{}, err
 	}

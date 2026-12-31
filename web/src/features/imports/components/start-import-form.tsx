@@ -119,13 +119,13 @@ export function StartImportForm({
           <input
             type="radio"
             name="source"
-            value="jellystat"
-            checked={source === "jellystat"}
+            value="statistics_backup"
+            checked={source === "statistics_backup"}
             onChange={() => {
-              setSource("jellystat");
+              setSource("statistics_backup");
             }}
           />{" "}
-          A Jellystat backup file for that server
+          A statistics backup file for that server
         </label>
         <label className="choice">
           <input
@@ -144,14 +144,14 @@ export function StartImportForm({
       {isFileSource(source) ? (
         <div className="field">
           <label htmlFor={`${formId}-file`}>
-            {source === "jellystat" ? "Backup file" : "Export file"}
+            {source === "statistics_backup" ? "Backup file" : "Export file"}
           </label>
           <input
             id={`${formId}-file`}
             type="file"
             name="file"
             accept={
-              source === "jellystat"
+              source === "statistics_backup"
                 ? ".jsonl,application/x-ndjson"
                 : ".zip,application/zip"
             }
@@ -159,8 +159,8 @@ export function StartImportForm({
             aria-invalid={errors.file !== undefined}
           />
           <p id={`${formId}-file-hint`} className="field-hint">
-            {source === "jellystat"
-              ? "The .jsonl Jellystat writes under Settings, Backup, at most 256 MiB."
+            {source === "statistics_backup"
+              ? "The .jsonl backup of another statistics tool, with the table jf_playback_activity, at most 256 MiB."
               : "The .zip another Bloom exported, at most 256 MiB. Exports are compressed, so this holds millions of watches."}
           </p>
           <FieldError formId={formId} field="file" message={errors.file} />
@@ -213,7 +213,7 @@ export function readStartInput(
     return { errors };
   }
   if (
-    (source.data === "bloom_export" || source.data === "jellystat") &&
+    (source.data === "bloom_export" || source.data === "statistics_backup") &&
     file !== undefined
   ) {
     return {

@@ -50,8 +50,8 @@ npm with a committed lockfile, and the `npm run verify` gate copied from
   ESLint config, and Jest setup apply verbatim.
 - Largest pool of accessible component primitives, table, chart, and form
   libraries for a data-heavy admin UI.
-- Contributors from the Jellyseerr, Jellystat, and Maintainerr communities
-  already know the stack.
+- Contributors to comparable projects, most of which use React, already know
+  the stack.
 
 ### Bad
 

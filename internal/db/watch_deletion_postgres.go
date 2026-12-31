@@ -79,13 +79,13 @@ func postgresDeletedLookup(
 		},
 		record: func(source core.ImportSource, recordID string) (bool, error) {
 			return q.FindDeletedRecord(ctx, postgres.FindDeletedRecordParams{
-				MediaServerID: serverID, ImportSource: string(source), ImportRecordID: recordID,
+				MediaServerID: serverID, ImportSource: source.Stored(), ImportRecordID: recordID,
 				MediaUserID: record.MediaUserID,
 			})
 		},
 		origin: func(source core.ImportSource, originID string) (bool, error) {
 			return q.FindDeletedOrigin(ctx, postgres.FindDeletedOriginParams{
-				MediaServerID: serverID, ImportSource: string(source), ImportOriginRecordID: originID,
+				MediaServerID: serverID, ImportSource: source.Stored(), ImportOriginRecordID: originID,
 			})
 		},
 		watch: func(watchID string) (bool, error) {

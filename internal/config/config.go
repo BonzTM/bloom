@@ -6,7 +6,7 @@
 //
 // Every environment key carries the BLOOM_ prefix. There are no package-level
 // globals and no init(): everything is wired through Load and passed
-// explicitly. Every supported key is documented in .env.example and the README.
+// explicitly. Every supported key is documented in .env.example and docs/configuration.md.
 package config
 
 import (

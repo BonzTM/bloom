@@ -47,7 +47,7 @@ export class ImportsApi {
     form.set("media_server_id", mediaServerId);
     form.set("source", input.source);
     // The server checks the file by content (a compressed Bloom zip or a
-    // Jellystat JSON Lines backup), so the file goes with the type the
+    // statistics backup in JSON Lines), so the file goes with the type the
     // browser gave it, re-wrapped so the form owns a File of its own realm.
     form.set(
       "file",

@@ -5,19 +5,19 @@
 
 ## Context
 
-Bloom replaces Seerr for discovery and requests. The research in
-[docs/research/seerr.md](../docs/research/seerr.md) establishes what to keep
+Bloom covers media discovery and requests. A study of existing request managers
+establishes what to keep
 (TMDB-backed discovery and search, movie and season requests, quotas,
 approval, download progress, availability tracking, a published API) and what
-users ask for that Seerr's model cannot express:
+users ask for that their common model cannot express:
 
 - One media server at a time, one metadata source with a hard-coded API key,
   and exactly two download managers (Radarr, Sonarr) with a parallel "4K"
   flag on every entity (`status4k`, `is4k`, default 4K servers). Music
-  (seerr#96, 132 reactions), books, and anime instances all fail on that
+  (132 reactions), books, and anime instances all fail on that
   shape.
 - Availability is always derived by merging media-server scans with *arr
-  scans, which users want configurable (seerr#2235).
+  scans, which users want configurable.
 - Override rules cannot select an instance or decide approval; "advanced
   requests" is all-or-nothing.
 - Settings live in a JSON file and third-party keys live in source.
@@ -45,7 +45,7 @@ credentials at rest, and audit and metrics conventions ([ADR 0006](0006-auth-and
 2. **A request names a title and a request profile, not a "4K" flag.** A
    request profile is a named, operator-defined target: one download-manager
    instance plus its quality profile, root folder, and tags, and the media
-   kinds it accepts. Profiles replace Seerr's default/4K pairs and generalise
+   kinds it accepts. Profiles replace the usual default/4K pairs and generalise
    to Lidarr, Readarr, and anything else that implements the download-manager
    seam. A request records the profile it was routed to; an operator may
    change it before approval.
@@ -112,7 +112,7 @@ and notifications (they arrive with the notification module).
 
 - Operators must create at least one request profile before anyone can
   request; the UI has to make that a first-run step. Accepted: it replaces
-  the hidden default-server logic that confused Seerr users.
+  the hidden default-server logic that confuses users of other request managers.
 - A title snapshot can go stale when the provider renames a title. Accepted:
   lists stay fast and offline-safe, and the detail view re-reads the provider.
 - Polling the media server for availability adds load. Mitigated by a bounded
@@ -127,8 +127,8 @@ and notifications (they arrive with the notification module).
 
 ## Alternatives Considered
 
-- **Copy Seerr's `is4k` model.** Rejected: it is the root of every "more than
-  two targets" request in Seerr's tracker.
+- **An `is4k` flag on every entity.** Rejected: it is the root of every "more than
+  two targets" request against products that have it.
 - **Hard-code a TMDB application key.** Rejected: it violates the secrets
   rule in ADR 0006 and ties every installation to one quota.
 - **Derive availability from the download manager only.** Rejected as the

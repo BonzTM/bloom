@@ -314,7 +314,7 @@ func postgresCrossSourceDuplicate(
 	var duplicate bool
 	var err error
 	switch batch.Source {
-	case core.ImportSourceJellystat:
+	case core.ImportSourceStatisticsBackup:
 		if record.OriginRecordID == "" {
 			return false, nil
 		}
@@ -323,8 +323,10 @@ func postgresCrossSourceDuplicate(
 				MediaServerID: batch.MediaServerID, ImportRecordID: optionalStreamString(record.OriginRecordID),
 			})
 	case core.ImportSourcePlaybackReporting:
-		duplicate, err = q.FindJellystatImportDuplicate(ctx, postgres.FindJellystatImportDuplicateParams{
-			MediaServerID: batch.MediaServerID, ImportOriginRecordID: optionalStreamString(record.RecordID),
+		duplicate, err = q.FindStatisticsBackupImportDuplicate(ctx, postgres.FindStatisticsBackupImportDuplicateParams{
+			MediaServerID:        batch.MediaServerID,
+			ImportSource:         optionalStreamString(core.ImportSourceStatisticsBackup.Stored()),
+			ImportOriginRecordID: optionalStreamString(record.RecordID),
 		})
 	case core.ImportSourceBloomExport, core.ImportSourceJellyfinUserData:
 		return false, nil
@@ -355,7 +357,7 @@ func postgresImportedWatchParams(
 		StreamFramerateHundredths: postgresNullInt32(stream.framerate),
 		StreamAudioChannels:       postgresNullInt32(stream.audioChannels), StreamIsVideoDirect: stream.videoDirect,
 		StreamIsAudioDirect: stream.audioDirect, StreamTranscodeReasons: stream.reasons,
-		ImportSource:         sql.NullString{String: string(batch.Source), Valid: true},
+		ImportSource:         sql.NullString{String: batch.Source.Stored(), Valid: true},
 		ImportRecordID:       sql.NullString{String: record.RecordID, Valid: true},
 		ImportOriginRecordID: optionalStreamString(record.OriginRecordID),
 	}, nil
@@ -387,7 +389,7 @@ func (s *postgresImportStore) FinishImport(
 
 func postgresCreateImportParams(job core.ImportJob) postgres.CreateImportParams {
 	return postgres.CreateImportParams{
-		ID: job.ID, MediaServerID: job.MediaServerID, Source: string(job.Source), State: string(job.State),
+		ID: job.ID, MediaServerID: job.MediaServerID, Source: job.Source.Stored(), State: string(job.State),
 		Cursor: job.Cursor, ReadCount: job.Read, ImportedCount: job.Imported,
 		SkippedCount: job.Skipped, DuplicateCount: job.Duplicate, UnresolvedLibraryCount: job.UnresolvedLibrary,
 		LastError:  job.LastError,
@@ -399,7 +401,7 @@ func postgresCreateImportParams(job core.ImportJob) postgres.CreateImportParams 
 
 func postgresImport(row postgres.Import) (core.ImportJob, error) {
 	job := core.ImportJob{
-		ID: row.ID, MediaServerID: row.MediaServerID, Source: core.ImportSource(row.Source), State: core.ImportState(row.State),
+		ID: row.ID, MediaServerID: row.MediaServerID, Source: core.ImportSourceFromStored(row.Source), State: core.ImportState(row.State),
 		Cursor: row.Cursor, Read: row.ReadCount, Imported: row.ImportedCount, Skipped: row.SkippedCount,
 		Duplicate: row.DuplicateCount, UnresolvedLibrary: row.UnresolvedLibraryCount,
 		LastError: row.LastError, LeaseToken: row.LeaseToken,

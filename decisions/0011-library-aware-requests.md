@@ -8,7 +8,7 @@
 [ADR 0008](0008-requests-and-metadata.md) marks a request available, but a
 title's badge showed only the caller's own latest request. Titles already in
 the library looked requestable. A series request also completed when its first
-episode arrived. The library catalog ([ADR 0010](0010-history-import-and-jellystat-parity.md))
+episode arrived. The library catalog ([ADR 0010](0010-history-import-and-statistics-parity.md))
 now stores TMDB identifiers, so it can answer both questions.
 
 ## Decision

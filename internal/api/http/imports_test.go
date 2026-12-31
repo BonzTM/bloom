@@ -67,7 +67,7 @@ func (f *fakeImportManager) CreateBloomExport(_ context.Context, _, requested, s
 	return f.job, f.err
 }
 
-func (f *fakeImportManager) CreateJellystat(_ context.Context, _, requested, stagingID string) (core.ImportJob, error) {
+func (f *fakeImportManager) CreateStatisticsBackup(_ context.Context, _, requested, stagingID string) (core.ImportJob, error) {
 	f.requested = requested
 	if stagingID != f.stagingID {
 		return core.ImportJob{}, core.ErrInvalidArgument
@@ -152,9 +152,32 @@ func TestCreateBloomExportAcceptsZipPartWithoutUsingFilename(t *testing.T) {
 	}
 }
 
-func TestCreateJellystatImportMatchesMultipartContract(t *testing.T) {
+func TestCreateStatisticsBackupImportMatchesMultipartContract(t *testing.T) {
 	server, manager, _ := importHandlerServer(t)
-	manager.job.Source = core.ImportSourceJellystat
+	manager.job.Source = core.ImportSourceStatisticsBackup
+	body, contentType := bloomMultipartForSource(
+		t, `{"type":"table","table":"jf_libraries"}`+"\n", "statistics_backup", "backup.jsonl",
+	)
+	request := requestWithAccount(t, http.MethodPost, "/api/v1/imports", "", core.PermissionAdminSettings)
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	request.Header.Set("Content-Type", contentType)
+	recorder := httptest.NewRecorder()
+	server.handleCreateImport(recorder, request)
+	if recorder.Code != http.StatusCreated || manager.requested != testRequestAccountID {
+		t.Fatalf("statistics backup import = %d requested %q: %s", recorder.Code, manager.requested, recorder.Body.String())
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/ImportJob")
+	schema := loadOpenAPI(t).validator.Components.Schemas["CreateStatisticsBackupImportRequest"].Value
+	if err := schema.VisitJSON(map[string]any{
+		"media_server_id": importTestServerID, "source": "statistics_backup", "file": "backup",
+	}); err != nil {
+		t.Fatalf("statistics backup multipart contract: %v", err)
+	}
+}
+
+// AC-3 of specs/0001.
+func TestCreateImportRefusesTheEarlierSourceName(t *testing.T) {
+	server, manager, _ := importHandlerServer(t)
 	body, contentType := bloomMultipartForSource(
 		t, `{"type":"table","table":"jf_libraries"}`+"\n", "jellystat", "backup.jsonl",
 	)
@@ -163,31 +186,24 @@ func TestCreateJellystatImportMatchesMultipartContract(t *testing.T) {
 	request.Header.Set("Content-Type", contentType)
 	recorder := httptest.NewRecorder()
 	server.handleCreateImport(recorder, request)
-	if recorder.Code != http.StatusCreated || manager.requested != testRequestAccountID {
-		t.Fatalf("Jellystat import = %d requested %q: %s", recorder.Code, manager.requested, recorder.Body.String())
-	}
-	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/ImportJob")
-	schema := loadOpenAPI(t).validator.Components.Schemas["CreateJellystatImportRequest"].Value
-	if err := schema.VisitJSON(map[string]any{
-		"media_server_id": importTestServerID, "source": "jellystat", "file": "backup",
-	}); err != nil {
-		t.Fatalf("Jellystat multipart contract: %v", err)
+	if recorder.Code != http.StatusUnprocessableEntity || manager.requested != "" {
+		t.Fatalf("earlier source name = %d requested %q: %s", recorder.Code, manager.requested, recorder.Body.String())
 	}
 }
 
-func TestCreateJellystatRejectsInvalidBackupAsDocumented422(t *testing.T) {
+func TestCreateStatisticsBackupRejectsInvalidBackupAsDocumented422(t *testing.T) {
 	server, manager, _ := importHandlerServer(t)
 	manager.err = &core.InvalidArgumentError{
-		Field: "file", Code: "invalid", Message: "must be a Jellystat JSONL backup",
+		Field: "file", Code: "invalid", Message: "must be a statistics JSONL backup",
 	}
-	body, contentType := bloomMultipartForSource(t, `{"id":"watch"}`+"\n", "jellystat", "backup.jsonl")
+	body, contentType := bloomMultipartForSource(t, `{"id":"watch"}`+"\n", "statistics_backup", "backup.jsonl")
 	request := requestWithAccount(t, http.MethodPost, "/api/v1/imports", "", core.PermissionAdminSettings)
 	request.Body = io.NopCloser(bytes.NewReader(body))
 	request.Header.Set("Content-Type", contentType)
 	recorder := httptest.NewRecorder()
 	server.handleCreateImport(recorder, request)
 	if recorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("invalid Jellystat import = %d: %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("invalid statistics backup import = %d: %s", recorder.Code, recorder.Body.String())
 	}
 	operation := loadOpenAPI(t).validator.Paths.Find("/api/v1/imports").Post
 	if operation.Responses.Value("422") == nil {
@@ -517,7 +533,7 @@ func worstCaseWatch(index int, started time.Time) core.PlaybackWatch {
 		},
 		State: core.WatchStopped, StartedAt: started, LastSeenAt: ended, EndedAt: &ended,
 		ActiveTime: 45 * time.Minute, LastPosition: 45 * time.Minute, Runtime: &runtime,
-		Source: core.WatchSourceImport, ImportSource: core.ImportSourceJellystat,
+		Source: core.WatchSourceImport, ImportSource: core.ImportSourceStatisticsBackup,
 		ImportRecordID:       fmt.Sprintf("repeated-import-%012d", index),
 		ImportOriginRecordID: fmt.Sprintf("origin-%012d", index),
 	}

@@ -17,35 +17,35 @@ import (
 )
 
 const (
-	maxJellystatLookupEntries = 250_000
-	maxJellystatLookupBytes   = 64 << 20
-	// maxJellystatRows supports backups with up to one million table markers
+	maxStatisticsBackupLookupEntries = 250_000
+	maxStatisticsBackupLookupBytes   = 64 << 20
+	// maxStatisticsBackupRows supports backups with up to one million table markers
 	// and rows independently of the upload byte limit.
-	maxJellystatRows = 1_000_000
+	maxStatisticsBackupRows = 1_000_000
 )
 
-type jellystatLine struct {
+type statisticsBackupLine struct {
 	Type  string          `json:"type"`
 	Table string          `json:"table"`
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
-type jellystatItem struct {
+type statisticsBackupItem struct {
 	Name    string
 	Type    string
 	Runtime *time.Duration
 }
 
-type jellystatEpisode struct {
+type statisticsBackupEpisode struct {
 	Name, SeriesID, SeasonID, SeriesName, SeasonName string
 	SeasonNumber, EpisodeNumber                      *int32
 	Runtime                                          *time.Duration
 }
 
-type jellystatLookups struct {
+type statisticsBackupLookups struct {
 	users       map[string]string
-	items       map[string]jellystatItem
-	episodes    map[string]jellystatEpisode
+	items       map[string]statisticsBackupItem
+	episodes    map[string]statisticsBackupEpisode
 	userRows    map[string]string
 	itemRows    map[string]string
 	episodeRows map[string]string
@@ -53,7 +53,7 @@ type jellystatLookups struct {
 	bytes       int
 }
 
-type jellystatReader struct {
+type statisticsBackupReader struct {
 	staging       *Staging
 	store         core.ImportStore
 	clock         core.Clock
@@ -63,10 +63,10 @@ type jellystatReader struct {
 	offset        int64
 	stream        io.ReadCloser
 	buffered      *bufio.Reader
-	lookups       jellystatLookups
+	lookups       statisticsBackupLookups
 }
 
-func (r *jellystatReader) ReadImportBatch(
+func (r *statisticsBackupReader) ReadImportBatch(
 	ctx context.Context, job core.ImportJob,
 ) ([]core.ImportedWatch, string, int64, error) {
 	cursor, err := decodeFileCursor(job.Cursor)
@@ -78,9 +78,9 @@ func (r *jellystatReader) ReadImportBatch(
 			return nil, "", 0, openErr
 		}
 	} else if cursor.ID != r.uploadID || cursor.Offset != r.offset {
-		return nil, "", 0, fmt.Errorf("validate Jellystat cursor: %w", core.ErrInvalidArgument)
+		return nil, "", 0, fmt.Errorf("validate statistics backup cursor: %w", core.ErrInvalidArgument)
 	}
-	records, offset, skipped, err := readJellystatLines(ctx, r.buffered, r.offset, r.lookups)
+	records, offset, skipped, err := readStatisticsBackupLines(ctx, r.buffered, r.offset, r.lookups)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -89,15 +89,15 @@ func (r *jellystatReader) ReadImportBatch(
 	return records, next, skipped, err
 }
 
-func (r *jellystatReader) open(ctx context.Context, job core.ImportJob, cursor fileCursor) error {
+func (r *statisticsBackupReader) open(ctx context.Context, job core.ImportJob, cursor fileCursor) error {
 	upload, err := r.staging.openWithTimeout(ctx, cursor.ID, r.storeTimeout)
 	if err != nil {
-		return fmt.Errorf("open Jellystat upload: %w", err)
+		return fmt.Errorf("open statistics backup upload: %w", err)
 	}
 	if cursor.Offset > upload.Size() {
-		return fmt.Errorf("seek Jellystat upload: %w", core.ErrInvalidArgument)
+		return fmt.Errorf("seek statistics backup upload: %w", core.ErrInvalidArgument)
 	}
-	lookups, err := loadJellystatLookups(ctx, upload, r.lookupLeaseRenewer(job))
+	lookups, err := loadStatisticsBackupLookups(ctx, upload, r.lookupLeaseRenewer(job))
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func (r *jellystatReader) open(ctx context.Context, job core.ImportJob, cursor f
 	return nil
 }
 
-type jellystatLeaseRenewer struct {
+type statisticsBackupLeaseRenewer struct {
 	store                  core.ImportStore
 	clock                  core.Clock
 	jobID, token           string
@@ -115,18 +115,18 @@ type jellystatLeaseRenewer struct {
 	expiresAt              time.Time
 }
 
-func (r *jellystatReader) lookupLeaseRenewer(job core.ImportJob) func(context.Context) error {
+func (r *statisticsBackupReader) lookupLeaseRenewer(job core.ImportJob) func(context.Context) error {
 	if r.store == nil || r.clock == nil || r.leaseDuration <= 0 || job.LeaseExpiresAt == nil {
 		return nil
 	}
-	renewer := &jellystatLeaseRenewer{
+	renewer := &statisticsBackupLeaseRenewer{
 		store: r.store, clock: r.clock, jobID: job.ID, token: job.LeaseToken,
 		duration: r.leaseDuration, storeTimeout: r.storeTimeout, expiresAt: *job.LeaseExpiresAt,
 	}
 	return renewer.renew
 }
 
-func (r *jellystatLeaseRenewer) renew(ctx context.Context) error {
+func (r *statisticsBackupLeaseRenewer) renew(ctx context.Context) error {
 	now := core.NormalizeTime(r.clock.Now())
 	if now.Add(r.duration / 2).Before(r.expiresAt) {
 		return nil
@@ -135,13 +135,13 @@ func (r *jellystatLeaseRenewer) renew(ctx context.Context) error {
 	storeCtx, cancel := storeCallContext(ctx, r.storeTimeout)
 	defer cancel()
 	if err := r.store.RenewImportLease(storeCtx, r.jobID, lease, now); err != nil {
-		return fmt.Errorf("renew Jellystat lookup lease: %w", err)
+		return fmt.Errorf("renew statistics backup lookup lease: %w", err)
 	}
 	r.expiresAt = lease.ExpiresAt
 	return nil
 }
 
-func (r *jellystatReader) Close() error {
+func (r *statisticsBackupReader) Close() error {
 	if r.stream == nil {
 		return nil
 	}
@@ -150,95 +150,95 @@ func (r *jellystatReader) Close() error {
 	return err
 }
 
-func validateJellystatUpload(
+func validateStatisticsBackupUpload(
 	ctx context.Context, staging *Staging, id string, storeTimeout time.Duration,
 ) error {
 	upload, err := staging.openWithTimeout(ctx, id, storeTimeout)
 	if err != nil {
-		return fmt.Errorf("open Jellystat upload: %w", err)
+		return fmt.Errorf("open statistics backup upload: %w", err)
 	}
 	reader := bufio.NewReaderSize(io.NewSectionReader(upload, 0, upload.Size()), maxJSONLLineBytes+1)
-	line, _, err := readJellystatLine(reader)
+	line, _, err := readStatisticsBackupLine(reader)
 	if err != nil {
 		if errors.Is(err, core.ErrImportStore) || errors.Is(err, context.Canceled) ||
 			errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
-		return invalidJellystatBackup()
+		return invalidStatisticsBackup()
 	}
-	envelope, err := decodeJellystatLine(line)
+	envelope, err := decodeStatisticsBackupLine(line)
 	if err != nil || envelope.Type != "table" || envelope.Table == "" || len(envelope.Data) != 0 {
-		return invalidJellystatBackup()
+		return invalidStatisticsBackup()
 	}
 	return nil
 }
 
-func invalidJellystatBackup() error {
+func invalidStatisticsBackup() error {
 	return &core.InvalidArgumentError{
-		Field: "file", Code: "invalid", Message: "must be a Jellystat JSONL backup",
+		Field: "file", Code: "invalid", Message: "must be a statistics JSONL backup",
 	}
 }
 
-func loadJellystatLookups(
+func loadStatisticsBackupLookups(
 	ctx context.Context, upload *UploadReader, renew func(context.Context) error,
-) (jellystatLookups, error) {
+) (statisticsBackupLookups, error) {
 	reader := bufio.NewReaderSize(io.NewSectionReader(upload, 0, upload.Size()), maxJSONLLineBytes+1)
-	return scanJellystatLookups(ctx, reader, maxJellystatRows, renew)
+	return scanStatisticsBackupLookups(ctx, reader, maxStatisticsBackupRows, renew)
 }
 
-func scanJellystatLookups(
+func scanStatisticsBackupLookups(
 	ctx context.Context, reader *bufio.Reader, rowLimit int, renew func(context.Context) error,
-) (jellystatLookups, error) {
-	if rowLimit < 1 || rowLimit > maxJellystatRows {
-		return jellystatLookups{}, core.ErrInvalidArgument
+) (statisticsBackupLookups, error) {
+	if rowLimit < 1 || rowLimit > maxStatisticsBackupRows {
+		return statisticsBackupLookups{}, core.ErrInvalidArgument
 	}
-	lookups := newJellystatLookups()
+	lookups := newStatisticsBackupLookups()
 	sawPlaybackActivity := false
 	rows := 0
 	for range rowLimit + 1 {
 		if err := ctx.Err(); err != nil {
-			return jellystatLookups{}, err
+			return statisticsBackupLookups{}, err
 		}
-		line, complete, err := readJellystatLine(reader)
+		line, complete, err := readStatisticsBackupLine(reader)
 		if err != nil {
-			return jellystatLookups{}, err
+			return statisticsBackupLookups{}, err
 		}
 		if renew != nil {
 			if err := renew(ctx); err != nil {
-				return jellystatLookups{}, err
+				return statisticsBackupLookups{}, err
 			}
 		}
 		if len(line) > 0 {
 			if rows == rowLimit {
-				return jellystatLookups{}, fmt.Errorf("jellystat backup row limit exceeded: %w", core.ErrInvalidArgument)
+				return statisticsBackupLookups{}, fmt.Errorf("statistics backup row limit exceeded: %w", core.ErrInvalidArgument)
 			}
 			rows++
-			if err := collectJellystatLookupLine(line, &lookups, &sawPlaybackActivity); err != nil {
-				return jellystatLookups{}, err
+			if err := collectStatisticsBackupLookupLine(line, &lookups, &sawPlaybackActivity); err != nil {
+				return statisticsBackupLookups{}, err
 			}
 		}
 		if complete {
 			if !sawPlaybackActivity {
-				return jellystatLookups{}, invalidJellystatBackup()
+				return statisticsBackupLookups{}, invalidStatisticsBackup()
 			}
 			return lookups, nil
 		}
 	}
-	return jellystatLookups{}, fmt.Errorf("jellystat backup row limit exceeded: %w", core.ErrInvalidArgument)
+	return statisticsBackupLookups{}, fmt.Errorf("statistics backup row limit exceeded: %w", core.ErrInvalidArgument)
 }
 
-func newJellystatLookups() jellystatLookups {
-	return jellystatLookups{
-		users: make(map[string]string), items: make(map[string]jellystatItem),
-		episodes: make(map[string]jellystatEpisode), userRows: make(map[string]string),
+func newStatisticsBackupLookups() statisticsBackupLookups {
+	return statisticsBackupLookups{
+		users: make(map[string]string), items: make(map[string]statisticsBackupItem),
+		episodes: make(map[string]statisticsBackupEpisode), userRows: make(map[string]string),
 		itemRows: make(map[string]string), episodeRows: make(map[string]string),
 	}
 }
 
-func collectJellystatLookupLine(
-	line []byte, lookups *jellystatLookups, sawPlaybackActivity *bool,
+func collectStatisticsBackupLookupLine(
+	line []byte, lookups *statisticsBackupLookups, sawPlaybackActivity *bool,
 ) error {
-	envelope, ok := decodedJellystatLine(line)
+	envelope, ok := decodedStatisticsBackupLine(line)
 	if !ok {
 		return nil
 	}
@@ -253,18 +253,18 @@ func collectJellystatLookupLine(
 	}
 	switch envelope.Table {
 	case "jf_users":
-		return collectJellystatUser(envelope.Data, lookups)
+		return collectStatisticsBackupUser(envelope.Data, lookups)
 	case "jf_library_items":
-		return collectJellystatItem(envelope.Data, lookups)
+		return collectStatisticsBackupItem(envelope.Data, lookups)
 	case "jf_library_episodes":
-		return collectJellystatEpisode(envelope.Data, lookups)
+		return collectStatisticsBackupEpisode(envelope.Data, lookups)
 	}
 	return nil
 }
 
-func collectJellystatUser(data []byte, lookups *jellystatLookups) error {
-	var row jellystatUserRow
-	if !decodedJellystatData(data, &row) || !validImportLookup(row.ID, 256) ||
+func collectStatisticsBackupUser(data []byte, lookups *statisticsBackupLookups) error {
+	var row statisticsBackupUserRow
+	if !decodedStatisticsBackupData(data, &row) || !validImportLookup(row.ID, 256) ||
 		!validImportLookup(row.Name, 500) {
 		return nil
 	}
@@ -276,13 +276,13 @@ func collectJellystatUser(data []byte, lookups *jellystatLookups) error {
 	return nil
 }
 
-func collectJellystatItem(data []byte, lookups *jellystatLookups) error {
-	var row jellystatItemRow
-	if !decodedJellystatData(data, &row) || !validImportLookup(row.ID, 256) ||
+func collectStatisticsBackupItem(data []byte, lookups *statisticsBackupLookups) error {
+	var row statisticsBackupItemRow
+	if !decodedStatisticsBackupData(data, &row) || !validImportLookup(row.ID, 256) ||
 		!validImportLookup(row.Name, 500) || !validImportLookup(row.Type, 500) {
 		return nil
 	}
-	runtime, ok := jellystatRuntime(row.RunTimeTicks)
+	runtime, ok := statisticsBackupRuntime(row.RunTimeTicks)
 	if !ok {
 		return nil
 	}
@@ -290,16 +290,16 @@ func collectJellystatItem(data []byte, lookups *jellystatLookups) error {
 	if err != nil || !unique {
 		return err
 	}
-	lookups.items[row.ID] = jellystatItem{Name: row.Name, Type: row.Type, Runtime: runtime}
+	lookups.items[row.ID] = statisticsBackupItem{Name: row.Name, Type: row.Type, Runtime: runtime}
 	return nil
 }
 
-func collectJellystatEpisode(data []byte, lookups *jellystatLookups) error {
-	var row jellystatEpisodeRow
-	if !decodedJellystatData(data, &row) || !validJellystatEpisode(row) {
+func collectStatisticsBackupEpisode(data []byte, lookups *statisticsBackupLookups) error {
+	var row statisticsBackupEpisodeRow
+	if !decodedStatisticsBackupData(data, &row) || !validStatisticsBackupEpisode(row) {
 		return nil
 	}
-	runtime, ok := jellystatRuntime(row.RunTimeTicks)
+	runtime, ok := statisticsBackupRuntime(row.RunTimeTicks)
 	if !ok {
 		return nil
 	}
@@ -310,7 +310,7 @@ func collectJellystatEpisode(data []byte, lookups *jellystatLookups) error {
 	if err != nil || !unique {
 		return err
 	}
-	lookups.episodes[row.EpisodeID] = jellystatEpisode{
+	lookups.episodes[row.EpisodeID] = statisticsBackupEpisode{
 		Name: row.Name, SeriesID: row.SeriesID, SeasonID: row.SeasonID,
 		SeriesName: row.SeriesName, SeasonName: row.SeasonName,
 		SeasonNumber: row.ParentIndexNumber, EpisodeNumber: row.IndexNumber, Runtime: runtime,
@@ -318,7 +318,7 @@ func collectJellystatEpisode(data []byte, lookups *jellystatLookups) error {
 	return nil
 }
 
-func (l *jellystatLookups) reserveUnique(
+func (l *statisticsBackupLookups) reserveUnique(
 	rows map[string]string, id string, data []byte, values ...string,
 ) (bool, error) {
 	raw := string(data)
@@ -326,7 +326,7 @@ func (l *jellystatLookups) reserveUnique(
 		if existing == raw {
 			return false, nil
 		}
-		return false, fmt.Errorf("conflicting duplicate Jellystat lookup id: %w", core.ErrInvalidArgument)
+		return false, fmt.Errorf("conflicting duplicate statistics backup lookup id: %w", core.ErrInvalidArgument)
 	}
 	if err := l.reserve(append(values, raw)...); err != nil {
 		return false, err
@@ -335,24 +335,24 @@ func (l *jellystatLookups) reserveUnique(
 	return true, nil
 }
 
-func (l *jellystatLookups) reserve(values ...string) error {
-	if l.entries >= maxJellystatLookupEntries {
-		return fmt.Errorf("jellystat lookup entry limit exceeded: %w", core.ErrInvalidArgument)
+func (l *statisticsBackupLookups) reserve(values ...string) error {
+	if l.entries >= maxStatisticsBackupLookupEntries {
+		return fmt.Errorf("statistics backup lookup entry limit exceeded: %w", core.ErrInvalidArgument)
 	}
 	size := 0
 	for _, value := range values {
 		size += len(value)
 	}
-	if size > maxJellystatLookupBytes-l.bytes {
-		return fmt.Errorf("jellystat lookup byte limit exceeded: %w", core.ErrInvalidArgument)
+	if size > maxStatisticsBackupLookupBytes-l.bytes {
+		return fmt.Errorf("statistics backup lookup byte limit exceeded: %w", core.ErrInvalidArgument)
 	}
 	l.entries++
 	l.bytes += size
 	return nil
 }
 
-func readJellystatLines(
-	ctx context.Context, reader *bufio.Reader, offset int64, lookups jellystatLookups,
+func readStatisticsBackupLines(
+	ctx context.Context, reader *bufio.Reader, offset int64, lookups statisticsBackupLookups,
 ) ([]core.ImportedWatch, int64, int64, error) {
 	records := make([]core.ImportedWatch, 0, core.ImportBatchSize)
 	var skipped int64
@@ -360,12 +360,12 @@ func readJellystatLines(
 		if err := ctx.Err(); err != nil {
 			return nil, offset, skipped, err
 		}
-		line, complete, err := readJellystatLine(reader)
+		line, complete, err := readStatisticsBackupLine(reader)
 		offset += int64(len(line))
 		if err != nil {
 			return nil, offset, skipped, err
 		}
-		record, ok := decodeJellystatActivity(line, lookups)
+		record, ok := decodeStatisticsBackupActivity(line, lookups)
 		if ok {
 			records = append(records, record)
 		} else if len(line) > 0 {
@@ -378,7 +378,7 @@ func readJellystatLines(
 	return records, offset, skipped, nil
 }
 
-func readJellystatLine(reader *bufio.Reader) ([]byte, bool, error) {
+func readStatisticsBackupLine(reader *bufio.Reader) ([]byte, bool, error) {
 	line, err := reader.ReadSlice('\n')
 	payloadBytes := len(line)
 	if payloadBytes > 0 && line[payloadBytes-1] == '\n' {
@@ -391,47 +391,47 @@ func readJellystatLine(reader *bufio.Reader) ([]byte, bool, error) {
 		return line, true, nil
 	}
 	if err != nil {
-		return line, false, fmt.Errorf("read Jellystat upload: %w", err)
+		return line, false, fmt.Errorf("read statistics backup upload: %w", err)
 	}
 	return line, false, nil
 }
 
-func decodeJellystatActivity(line []byte, lookups jellystatLookups) (core.ImportedWatch, bool) {
-	envelope, err := decodeJellystatLine(line)
+func decodeStatisticsBackupActivity(line []byte, lookups statisticsBackupLookups) (core.ImportedWatch, bool) {
+	envelope, err := decodeStatisticsBackupLine(line)
 	if err != nil || envelope.Type != "row" || envelope.Table != "jf_playback_activity" {
 		return core.ImportedWatch{}, false
 	}
-	var row jellystatActivityRow
-	if decodeJellystatData(envelope.Data, &row) != nil {
+	var row statisticsBackupActivityRow
+	if decodeStatisticsBackupData(envelope.Data, &row) != nil {
 		return core.ImportedWatch{}, false
 	}
-	record, err := mapJellystatActivity(row, lookups)
+	record, err := mapStatisticsBackupActivity(row, lookups)
 	return record, err == nil
 }
 
-func mapJellystatActivity(row jellystatActivityRow, lookups jellystatLookups) (core.ImportedWatch, error) {
+func mapStatisticsBackupActivity(row statisticsBackupActivityRow, lookups statisticsBackupLookups) (core.ImportedWatch, error) {
 	if row.ID == "" || row.UserID == "" || row.PlaybackDuration.Value < 0 ||
 		!row.PlaybackDuration.Valid || row.ActivityDateInserted.IsZero() ||
-		row.PlaybackDuration.Value > core.MaxImportPlaybackSeconds || !validJellystatActivityNames(row) {
+		row.PlaybackDuration.Value > core.MaxImportPlaybackSeconds || !validStatisticsBackupActivityNames(row) {
 		return core.ImportedWatch{}, core.ErrInvalidArgument
 	}
 	duration := time.Duration(row.PlaybackDuration.Value) * time.Second
-	started, ended, ok := jellystatActivityTimes(row.ActivityDateInserted, duration)
+	started, ended, ok := statisticsBackupActivityTimes(row.ActivityDateInserted, duration)
 	if !ok {
 		return core.ImportedWatch{}, core.ErrInvalidArgument
 	}
 	record := core.ImportedWatch{
 		RecordID: row.ID, MediaUserID: row.UserID,
-		Username: jellystatUsername(row.UserID, valueOrEmpty(row.UserName), lookups),
+		Username: statisticsBackupUsername(row.UserID, valueOrEmpty(row.UserName), lookups),
 		DeviceID: valueOrEmpty(row.DeviceID), DeviceName: valueOrEmpty(row.DeviceName),
-		Client: valueOrEmpty(row.Client), PlayMethod: jellystatPlayMethod(valueOrEmpty(row.PlayMethod)),
+		Client: valueOrEmpty(row.Client), PlayMethod: statisticsBackupPlayMethod(valueOrEmpty(row.PlayMethod)),
 		Duration: duration, StartedAt: started, EndedAt: &ended,
 	}
-	mapJellystatItem(&record, row, lookups)
-	if !plausibleJellystatDuration(duration, record.Runtime) {
+	mapStatisticsBackupItem(&record, row, lookups)
+	if !plausibleStatisticsBackupDuration(duration, record.Runtime) {
 		return core.ImportedWatch{}, core.ErrInvalidArgument
 	}
-	// Jellystat allows longer activity ids than the origin column holds;
+	// A backup allows longer activity ids than the origin column holds;
 	// keep the activity and drop only its provenance, as migration 00026 does.
 	if row.Imported && len(row.ID) <= core.MaxImportOriginRecordIDBytes {
 		record.OriginRecordID = row.ID
@@ -442,7 +442,7 @@ func mapJellystatActivity(row jellystatActivityRow, lookups jellystatLookups) (c
 	return record, nil
 }
 
-func plausibleJellystatDuration(duration time.Duration, runtime *time.Duration) bool {
+func plausibleStatisticsBackupDuration(duration time.Duration, runtime *time.Duration) bool {
 	if runtime == nil || *runtime <= 0 {
 		return true
 	}
@@ -453,7 +453,7 @@ func plausibleJellystatDuration(duration time.Duration, runtime *time.Duration) 
 	return duration <= 3*(*runtime)+time.Hour
 }
 
-func validJellystatActivityNames(row jellystatActivityRow) bool {
+func validStatisticsBackupActivityNames(row statisticsBackupActivityRow) bool {
 	for _, value := range []*string{row.UserName, row.NowPlayingItemName, row.SeriesName} {
 		if value != nil && !validJSONLText(*value, 500, false) {
 			return false
@@ -462,7 +462,7 @@ func validJellystatActivityNames(row jellystatActivityRow) bool {
 	return true
 }
 
-func jellystatActivityTimes(value time.Time, duration time.Duration) (time.Time, time.Time, bool) {
+func statisticsBackupActivityTimes(value time.Time, duration time.Duration) (time.Time, time.Time, bool) {
 	ended := core.NormalizeTime(value)
 	started := core.NormalizeTime(ended.Add(-duration))
 	// Imported timestamps must remain in the four-digit RFC 3339 year range
@@ -474,10 +474,10 @@ func jellystatActivityTimes(value time.Time, duration time.Duration) (time.Time,
 	return started, ended, valid
 }
 
-func mapJellystatItem(record *core.ImportedWatch, row jellystatActivityRow, lookups jellystatLookups) {
+func mapStatisticsBackupItem(record *core.ImportedWatch, row statisticsBackupActivityRow, lookups statisticsBackupLookups) {
 	if episodeID := valueOrEmpty(row.EpisodeID); episodeID != "" {
 		record.ItemID, record.ItemName, record.ItemType = episodeID,
-			jellystatFallbackName(valueOrEmpty(row.NowPlayingItemName), episodeID), "Episode"
+			statisticsBackupFallbackName(valueOrEmpty(row.NowPlayingItemName), episodeID), "Episode"
 		record.SeriesName = valueOrEmpty(row.SeriesName)
 		if episode, ok := lookups.episodes[episodeID]; ok {
 			record.ItemName = episode.Name
@@ -495,27 +495,27 @@ func mapJellystatItem(record *core.ImportedWatch, row jellystatActivityRow, look
 	}
 	itemID := valueOrEmpty(row.NowPlayingItemID)
 	record.ItemID = itemID
-	record.ItemName = jellystatFallbackName(valueOrEmpty(row.NowPlayingItemName), itemID)
+	record.ItemName = statisticsBackupFallbackName(valueOrEmpty(row.NowPlayingItemName), itemID)
 	if item, ok := lookups.items[itemID]; ok {
 		record.ItemName, record.ItemType, record.Runtime = item.Name, item.Type, item.Runtime
 	}
 }
 
-func jellystatUsername(id, fallback string, lookups jellystatLookups) string {
+func statisticsBackupUsername(id, fallback string, lookups statisticsBackupLookups) string {
 	if name, ok := lookups.users[id]; ok {
 		return name
 	}
-	return jellystatFallbackName(fallback, id)
+	return statisticsBackupFallbackName(fallback, id)
 }
 
-func jellystatFallbackName(name, id string) string {
+func statisticsBackupFallbackName(name, id string) string {
 	if name != "" {
 		return name
 	}
 	return id
 }
 
-func jellystatPlayMethod(value string) core.PlayMethod {
+func statisticsBackupPlayMethod(value string) core.PlayMethod {
 	switch value {
 	case "DirectPlay":
 		return core.PlayMethodDirectPlay
@@ -528,7 +528,7 @@ func jellystatPlayMethod(value string) core.PlayMethod {
 	}
 }
 
-func jellystatRuntime(ticks jellystatInt64) (*time.Duration, bool) {
+func statisticsBackupRuntime(ticks statisticsBackupInt64) (*time.Duration, bool) {
 	if !ticks.Valid {
 		return nil, true
 	}
@@ -539,31 +539,31 @@ func jellystatRuntime(ticks jellystatInt64) (*time.Duration, bool) {
 	return &runtime, true
 }
 
-func decodeJellystatLine(line []byte) (jellystatLine, error) {
+func decodeStatisticsBackupLine(line []byte) (statisticsBackupLine, error) {
 	if !utf8.Valid(line) || len(bytes.TrimSpace(line)) == 0 {
-		return jellystatLine{}, core.ErrInvalidArgument
+		return statisticsBackupLine{}, core.ErrInvalidArgument
 	}
-	var value jellystatLine
+	var value statisticsBackupLine
 	if err := decodeSingleJSON(line, &value); err != nil || value.Type == "" || value.Table == "" {
-		return jellystatLine{}, core.ErrInvalidArgument
+		return statisticsBackupLine{}, core.ErrInvalidArgument
 	}
 	return value, nil
 }
 
-func decodeJellystatData(data []byte, destination any) error {
+func decodeStatisticsBackupData(data []byte, destination any) error {
 	if len(data) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return core.ErrInvalidArgument
 	}
 	return decodeSingleJSON(data, destination)
 }
 
-func decodedJellystatLine(line []byte) (jellystatLine, bool) {
-	envelope, err := decodeJellystatLine(line)
+func decodedStatisticsBackupLine(line []byte) (statisticsBackupLine, bool) {
+	envelope, err := decodeStatisticsBackupLine(line)
 	return envelope, err == nil
 }
 
-func decodedJellystatData(data []byte, destination any) bool {
-	return decodeJellystatData(data, destination) == nil
+func decodedStatisticsBackupData(data []byte, destination any) bool {
+	return decodeStatisticsBackupData(data, destination) == nil
 }
 
 func decodeSingleJSON(data []byte, destination any) error {
@@ -582,7 +582,7 @@ func validImportLookup(value string, maxBytes int) bool {
 	return value != "" && validJSONLText(value, maxBytes, true)
 }
 
-func validJellystatEpisode(row jellystatEpisodeRow) bool {
+func validStatisticsBackupEpisode(row statisticsBackupEpisodeRow) bool {
 	values := []struct {
 		value string
 		limit int
@@ -609,12 +609,12 @@ func valueOrEmpty(value *string) string {
 	return *value
 }
 
-type jellystatInt64 struct {
+type statisticsBackupInt64 struct {
 	Value int64
 	Valid bool
 }
 
-func (v *jellystatInt64) UnmarshalJSON(data []byte) error {
+func (v *statisticsBackupInt64) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if bytes.Equal(trimmed, []byte("null")) {
 		return nil
@@ -633,12 +633,12 @@ func (v *jellystatInt64) UnmarshalJSON(data []byte) error {
 func parseJSONInt64(data []byte) (int64, error) {
 	value, err := strconv.ParseInt(string(data), 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("parse Jellystat integer: %w", err)
+		return 0, fmt.Errorf("parse statistics backup integer: %w", err)
 	}
 	return value, nil
 }
 
-type jellystatUserRow struct {
+type statisticsBackupUserRow struct {
 	ID               string          `json:"Id"`
 	Name             string          `json:"Name"`
 	PrimaryImageTag  json.RawMessage `json:"PrimaryImageTag"`
@@ -647,7 +647,7 @@ type jellystatUserRow struct {
 	IsAdministrator  bool            `json:"IsAdministrator"`
 }
 
-type jellystatItemRow struct {
+type statisticsBackupItemRow struct {
 	ID, Name, ServerID, Type, ParentID string
 	PremiereDate, EndDate, Status      json.RawMessage
 	ImageTags, ImageTagsPrimary        json.RawMessage
@@ -655,25 +655,25 @@ type jellystatItemRow struct {
 	ImageTagsThumb, PrimaryImageTag    json.RawMessage
 	BackdropImageTags                  json.RawMessage
 	CommunityRating                    *float64
-	RunTimeTicks                       jellystatInt64
+	RunTimeTicks                       statisticsBackupInt64
 	ProductionYear                     *int32
 	IsFolder                           *bool
 	PrimaryImageHash, Genres           json.RawMessage
 	Archived                           bool
 }
 
-type jellystatEpisodeRow struct {
+type statisticsBackupEpisodeRow struct {
 	ID, EpisodeID, Name, ServerID, Type            string
 	SeriesID, SeasonID, SeasonName, SeriesName     string
 	PremiereDate, OfficialRating                   json.RawMessage
 	CommunityRating                                *float64
-	RunTimeTicks                                   jellystatInt64
+	RunTimeTicks                                   statisticsBackupInt64
 	ProductionYear, IndexNumber, ParentIndexNumber *int32
 	Archived                                       bool
 	PrimaryImageHash                               json.RawMessage
 }
 
-type jellystatActivityRow struct {
+type statisticsBackupActivityRow struct {
 	ID, UserID                 string
 	IsPaused                   json.RawMessage
 	UserName, Client           *string
@@ -683,7 +683,7 @@ type jellystatActivityRow struct {
 	NowPlayingItemName         *string
 	SeasonID, SeriesName       *string
 	EpisodeID                  *string
-	PlaybackDuration           jellystatInt64
+	PlaybackDuration           statisticsBackupInt64
 	ActivityDateInserted       time.Time
 	PlayMethod                 *string
 	MediaStreams               json.RawMessage

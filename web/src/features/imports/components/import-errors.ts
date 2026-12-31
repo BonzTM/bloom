@@ -19,8 +19,8 @@ const messages: Readonly<Record<number, string>> = {
 const fileSourceRefusals: Readonly<Partial<Record<ImportSource, string>>> = {
   bloom_export:
     "Check the server and the file. A Bloom import takes the .zip another Bloom exported; export an older or uncompressed archive again.",
-  jellystat:
-    "Check the server and the file. A Jellystat import takes the .jsonl backup Jellystat writes under Settings, Backup.",
+  statistics_backup:
+    "Check the server and the file. A statistics backup is a .jsonl file with one record on each line, and it contains the table jf_playback_activity.",
 };
 
 export function describeImportError(
