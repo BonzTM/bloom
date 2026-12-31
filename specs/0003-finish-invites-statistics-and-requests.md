@@ -1,11 +1,11 @@
 # 0003. Finish invites, statistics, and requests
 
-- Status: draft
+- Status: approved
 - Owner: BonzTM
-- Criteria approved by, on:
+- Criteria approved by, on: BonzTM, 2026-12-31, for AC-1 to AC-14 and both lists of gaps
 
-This is slice 1 of spec 0002. It lists each gap that is left, and proposes to close it or to
-drop it. The slice is done when each gap is closed or dropped by the owner.
+This is slice 1 of spec 0002. It lists each gap that is left, and says if it is closed, left for
+later, or dropped. The slice is done when G-1 to G-8 are closed.
 
 ## Problem
 
@@ -37,9 +37,9 @@ use today. This spec only builds Bloom. It does not move, change, or stop anothe
 
 "Later" means that spec 0002 has a place for it. "Dropped" means that nobody plans it.
 
-| Gap | Proposal | Use, and reason |
+| Gap | Decision | Use, and reason |
 |---|---|---|
-| IP address and place of each stream | dropped, decided by the owner on 2026-12-31 | It is personal data, and no report in Bloom needs it. Bloom does not record it, and an import leaves it out |
+| IP address and place of each stream | dropped | It is personal data, and no report in Bloom needs it. Bloom does not record it, and an import leaves it out |
 | Scheduled backup | later, slice 3 | The operator's database has a daily backup outside Bloom |
 | API keys | later, slice 3 | None is in use |
 | Size and path of files, removing files from a request | later, slice 5 | They belong to the modules that own files and cleanup |
@@ -89,14 +89,21 @@ use today. This spec only builds Bloom. It does not move, change, or stop anothe
 - Watch history and contact data stay visible only to their owner and to people with the
   permission for them.
 
+## Decisions
+
+The owner decided these on 2026-12-31.
+
+| Question | Decision |
+|---|---|
+| Who sets a Discord ID? | A person with `users.manage`. Bloom cannot check who owns an ID, and a wrong one disturbs a stranger. |
+| May everyone see the reports of others? | No. A person who reports a problem that is already open is told so, without the name of the other person. |
+
 ## Assumptions And Open Questions
 
 | Question | Default that applies without an answer |
 |---|---|
-| Who sets a Discord ID? | A person with `users.manage`. Bloom cannot check who owns an ID, and a wrong one disturbs a stranger. |
 | Does a personal choice silence the shared channel? | Not for requests. Today it does. For playback it still does, because that message says what a person watches. |
 | Who handles problem reports? | People with a new permission. The owner role has it. |
-| May everyone see the reports of others? | No. A person who reports a problem that is already open is told so, without the name of the other person. |
 | What marks a title as anime? | The anime keyword of TMDB. The numbering type is a setting of the profile. |
 | Do the slices wait for the module system? | No. They change other parts, so both can go on. The one that merges second adapts. |
 
