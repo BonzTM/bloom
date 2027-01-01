@@ -8,4 +8,23 @@ export const versionInfoSchema = z.object({
   commit: z.string().max(200),
 });
 
+// Wire contract for `GET /api/v1/connections`. `failure` is a code that a newer
+// server can extend.
+const connectionSchema = z.object({
+  kind: z.enum(["download_manager", "media_server"]),
+  id: z.uuid(),
+  name: z.string(),
+  status: z.enum(["unchecked", "ok", "failed"]),
+  checked_at: z.iso.datetime().optional(),
+  failed_since: z.iso.datetime().optional(),
+  failure: z.string().max(100).optional(),
+});
+
+export const connectionsSchema = z.object({
+  items: z.array(connectionSchema),
+});
+
+export type Connection = z.output<typeof connectionSchema>;
+export type Connections = z.output<typeof connectionsSchema>;
+
 export type VersionInfo = z.output<typeof versionInfoSchema>;

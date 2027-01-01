@@ -195,7 +195,8 @@ contracts) gets an entry here.
 ### Added
 
 - Bloom checks each download manager and media server about every 30 seconds, and keeps
-  since when one does not answer. `GET /api/v1/connections` lists them for accounts with
+  since when one does not answer. Its settings page shows the state, and the home page
+  lists what does not work. `GET /api/v1/connections` lists them for accounts with
   `admin.settings`. One slow answer does not count as a failure, and `/readyz` does not
   change. Migration `00047_connection_health` adds the table. An older version ignores it.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime

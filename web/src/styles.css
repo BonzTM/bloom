@@ -4302,6 +4302,32 @@ td > .row-actions button {
   white-space: nowrap;
 }
 
+/* A failure says more than the other states, and its text has to wrap. */
+.connection-failure {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-width: 10.5rem;
+}
+
+/* Three actions in a line would push the last one past the edge. */
+.media-servers-table .row-actions {
+  align-items: start;
+  flex-direction: column;
+}
+
+.failed-connections {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.failed-connections > ul {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .setup-steps {
   display: grid;
   gap: var(--space-4);

@@ -25,6 +25,8 @@ type MediaServersTableProps = Readonly<{
   removing: string | undefined;
   removeError: unknown;
   onRemove: (id: string) => void;
+  // Whether the server with this id answers.
+  status: (id: string) => ReactNode;
 }>;
 
 // The route owns the query and decides what a 401 or 403 means; this renders
@@ -37,6 +39,7 @@ export function MediaServersTable({
   removing,
   removeError,
   onRemove,
+  status,
 }: MediaServersTableProps): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading media servers…</AsyncStatus>;
@@ -66,6 +69,7 @@ export function MediaServersTable({
           servers={items}
           removing={removing}
           onRemove={onRemove}
+          status={status}
         />
       )}
       <Pager
@@ -83,6 +87,8 @@ type TableProps = Readonly<{
   servers: readonly MediaServer[];
   removing: string | undefined;
   onRemove: (id: string) => void;
+  // Whether the server with this id answers.
+  status: (id: string) => ReactNode;
 }>;
 
 function Table({
@@ -90,6 +96,7 @@ function Table({
   servers,
   removing,
   onRemove,
+  status,
 }: TableProps): ReactNode {
   // The settings open below the table: a row is too narrow for a form.
   const [openId, setOpenId] = useState<string | null>(null);
@@ -107,6 +114,7 @@ function Table({
           <thead>
             <tr>
               <th scope="col">Name</th>
+              <th scope="col">Connection</th>
               <th scope="col">Kind</th>
               <th scope="col">Address</th>
               <th scope="col">Capabilities</th>
@@ -126,6 +134,7 @@ function Table({
                 accountId={accountId}
                 removing={removing === server.id}
                 onRemove={onRemove}
+                status={status}
               />
             ))}
           </tbody>
@@ -152,6 +161,8 @@ type ServerRowProps = Readonly<{
   accountId: string;
   removing: boolean;
   onRemove: (id: string) => void;
+  // Whether the server with this id answers.
+  status: (id: string) => ReactNode;
 }>;
 
 function ServerRow({
@@ -161,10 +172,12 @@ function ServerRow({
   accountId,
   removing,
   onRemove,
+  status,
 }: ServerRowProps): ReactNode {
   return (
     <tr>
       <th scope="row">{server.name}</th>
+      <td>{status(server.id)}</td>
       <td>{KIND_LABELS[server.kind]}</td>
       <td>
         <code>{server.base_url}</code>
