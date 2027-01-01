@@ -1,5 +1,7 @@
 # CI gate. The single source of truth is the committed Makefile: this workflow
-# is a thin caller that runs the SAME `make verify` you run locally.
+# is a thin caller that runs the SAME targets you run locally. The jobs go, race and
+# web are the three parts of `make verify`, side by side. A new part of `verify` in the
+# Makefile needs a job here, and each job needs a line in the `needs` of verify below.
 # Contract and target details: the Go handbook, operations/ci-and-release.md.
 #
 # Destination: .github/workflows/ci.yml
@@ -24,28 +26,91 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  go:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: go.mod # single source of truth for the Go version
-          cache: true # build + module cache, keyed off go.sum
+          cache-name: go
+      - run: make verify-go-checks # generated code/tidy/fmt/lint/vet/test/vuln/build
+
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-name: race
+      - run: make race
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: web/.nvmrc # single source of truth for the Node version
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make web-ci # frontend dependencies from the lockfile
-      - run: make verify # both gates: Go (tidy/fmt/lint/vet/test/race/vuln/build) then web (format/lint/typecheck/test/audit/build)
-      - run: make verify-runtime # starts the built binary; the frontend build is from the step above
+      - run: make web-verify # format/lint/typecheck/test/audit/build
+
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-name: runtime
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc # single source of truth for the Node version
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make web-ci # frontend dependencies from the lockfile
+      - run: make web-build # the binary embeds it
+      - run: make verify-runtime # starts the built binary
       - run: make verify-workers # background work against stand-ins, on SQLite and a PostgreSQL container
+
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-name: upgrade
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc # single source of truth for the Node version
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make web-ci # frontend dependencies from the lockfile
+      - run: make web-build # the binary embeds it
       - run: make verify-upgrade # an installation of an older version, upgraded to this one
 
+  # The one required check for the jobs above. It always runs: GitHub counts a skipped
+  # required check as passed, so a failed part must turn this job red, not skip it.
+  verify:
+    if: always()
+    needs: [go, race, web, runtime, upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"${NEEDS}"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"${NEEDS}"
+
   # Second gate: prove the PostgreSQL path at parity with SQLite (ADR 0004).
-  # 'verify' above is the OFFLINE gate: it already runs the migration up/down/up
+  # The jobs above are the OFFLINE gate: they already run the migration up/down/up
   # and account-store suite against in-memory SQLite. This job spins up a real
   # Postgres service container and runs the //go:build integration tests, which
   # execute the SAME suite against it, so both supported engines are exercised
@@ -71,10 +136,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: go.mod
-          cache: true
+          cache-name: integration
       # The integration suite reads BLOOM_TEST_POSTGRES_DSN and skips when it is
       # unset (internal/db/postgres_integration_test.go); here it is always set,
       # so the PostgreSQL path is proven. The embedded goose migrations create

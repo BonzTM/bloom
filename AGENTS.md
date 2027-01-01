@@ -104,7 +104,8 @@ make verify
 ```
 
 `make verify` is the single ordered gate (tidy, format check, lint, `go vet`,
-tests, race tests, `govulncheck`, build). Run the narrowest meaningful tests first, then this gate.
+tests, `govulncheck`, build, race tests, then the frontend gate). CI runs its parts as
+parallel jobs, and the check `verify` passes only when all of them pass. Run the narrowest meaningful tests first, then this gate.
 The PostgreSQL half of the parity proof runs in CI's `integration` job; locally:
 
 ```bash
