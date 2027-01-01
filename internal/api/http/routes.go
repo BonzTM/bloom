@@ -255,6 +255,12 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetAccountRequestQuota},
 	{method: http.MethodPut, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetAccountRequestQuota},
 	{method: http.MethodDelete, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteAccountRequestQuota},
+	{method: http.MethodPost, path: "/api/v1/problem-reports", access: routePermission, permission: core.PermissionRequestsCreate, authRequired: true, handler: (*Server).handleCreateProblemReport},
+	{method: http.MethodGet, path: "/api/v1/problem-reports", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleListProblemReports},
+	{method: http.MethodGet, path: "/api/v1/problem-reports/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleGetProblemReport},
+	{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/comments", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleCommentProblemReport},
+	{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/resolve", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleResolveProblemReport},
+	{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/reopen", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleReopenProblemReport},
 }
 
 func (r apiRoute) usesSessionAccount() bool {
@@ -355,6 +361,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		}
 		if (route.path == "/api/v1/me/notification-preferences" || strings.HasPrefix(route.path, "/api/v1/titles/")) &&
 			s.notificationRouting == nil {
+			continue
+		}
+		if strings.HasPrefix(route.path, "/api/v1/problem-reports") && s.problemReports == nil {
 			continue
 		}
 		if contactRoute(route.path) && (s.contacts == nil || s.accountDiscord == nil) {

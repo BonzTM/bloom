@@ -163,6 +163,7 @@ func (h *authorityHarness) deps() Deps {
 		AccountAdmin: reader, MediaServerReader: servers, MediaServerManager: servers, AccountMediaUsers: links,
 		MediaSessions: guard, MediaIdentity: identity, MediaSignIn: authority, RoleManager: authority, AccountRoles: authority,
 		Contacts: newTestContacts(h), AccountDiscord: authority,
+		ProblemReports: newTestProblemReports(h),
 		AccountManager: authority, OwnAccounts: authority, OwnSessions: ownSessions, Sessions: newSessionManager(authConfig, store),
 		Audit: h.audit, AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"), Clock: h.clock, Auth: authConfig,
 	}

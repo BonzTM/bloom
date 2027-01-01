@@ -246,6 +246,7 @@ type Server struct {
 	notificationRouting    notificationRouting
 	contacts               accountContacts
 	accountDiscord         core.AccountDiscordManager
+	problemReports         problemReportService
 	contactLimiter         *loginLimiter
 	clock                  core.Clock
 	mediaIdentity          mediaIdentity
@@ -344,6 +345,8 @@ type Deps struct {
 	NotificationRouting notificationRouting
 	// AccountDiscord changes the Discord ID of an account for an operator.
 	AccountDiscord core.AccountDiscordManager
+	// ProblemReports supplies reports of problems with a title.
+	ProblemReports problemReportService
 	// Contacts supplies where Bloom can reach each person.
 	Contacts accountContacts
 	// Sessions holds server-side session state.
@@ -511,6 +514,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		notificationRouting:    deps.NotificationRouting,
 		contacts:               deps.Contacts,
 		accountDiscord:         deps.AccountDiscord,
+		problemReports:         deps.ProblemReports,
 		mediaOperationTimeout:  derivedAuthOperationTimeout(cfg.WriteTimeout),
 		clock:                  deps.Clock,
 		mediaIdentity:          deps.MediaIdentity,
@@ -776,7 +780,9 @@ func csrfAuditResource(path string) string {
 		return auditResourceRequestProfiles
 	case "/api/v1/requests", "/api/v1/requests/{id}", "/api/v1/requests/{id}/progress",
 		"/api/v1/requests/{id}/approve", "/api/v1/requests/{id}/decline",
-		"/api/v1/titles/{provider}/{provider_id}/subscription":
+		"/api/v1/titles/{provider}/{provider_id}/subscription",
+		"/api/v1/problem-reports", "/api/v1/problem-reports/{id}", "/api/v1/problem-reports/{id}/comments",
+		"/api/v1/problem-reports/{id}/resolve", "/api/v1/problem-reports/{id}/reopen":
 		return auditResourceRequests
 	case "/api/v1/roles/{id}/request-quota", "/api/v1/accounts/{id}/request-quota":
 		return auditResourceRequestQuotas

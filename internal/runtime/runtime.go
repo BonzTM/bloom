@@ -41,6 +41,7 @@ import (
 	"github.com/BonzTM/bloom/internal/playback"
 	"github.com/BonzTM/bloom/internal/ratings"
 	"github.com/BonzTM/bloom/internal/ratings/omdb"
+	"github.com/BonzTM/bloom/internal/report"
 	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/secrets"
 	statsapp "github.com/BonzTM/bloom/internal/stats"
@@ -187,6 +188,7 @@ type serviceWiring struct {
 	notifications       *notifyapp.Service
 	notificationRouting *notifyapp.RoutingService
 	contacts            *notifyapp.ContactService
+	problemReports      *report.Service
 	notificationWorker  *notifyapp.Worker
 	inviteReconciler    *inviteapp.Reconciler
 	invites             *inviteapp.Service
@@ -266,6 +268,10 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
+	problemReports, err := problemReportDependencies(pool, cfg, deps.Clock)
+	if err != nil {
+		return serviceWiring{}, err
+	}
 	// Radarr and Jellyfin answer for titles the operator holds; OMDb fills in.
 	owned := []core.OwnedRatingsSource{downloadManagers, mediaServers}
 	ratingsService, err := buildRatingsService(pool, cfg, metrics, deps.Clock, owned, logger)
@@ -294,7 +300,7 @@ func wireServiceDependencies(
 		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers,
 		metadata: metadataService, ratings: ratingsService, requests: requestService, downloadManagers: downloadManagers,
 		fulfilment: fulfilmentManager, notifications: notifications, notificationRouting: notificationRouting,
-		notificationWorker: notificationWorker, contacts: contacts,
+		notificationWorker: notificationWorker, contacts: contacts, problemReports: problemReports,
 		invites: invites, inviteReconciler: inviteReconciler,
 	}
 	return wirePlaybackAndIdentity(ctx, pool, cfg, logger, metrics, deps, ownership, wiring)
@@ -645,6 +651,7 @@ func assembleHTTPServer(
 		NotificationRouting:    wiring.notificationRouting,
 		Contacts:               wiring.contacts,
 		AccountDiscord:         wiring.authority,
+		ProblemReports:         wiring.problemReports,
 		Sessions:               wiring.sessions,
 		Audit:                  audit,
 		AuditCorrelationKey:    cfg.SecretKey.Bytes(),
@@ -786,6 +793,18 @@ func contactDependencies(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build contact service: %w", err)
+	}
+	return service, nil
+}
+
+func problemReportDependencies(pool *sql.DB, cfg config.Config, clock core.Clock) (*report.Service, error) {
+	store, err := db.NewProblemReportStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build problem report store: %w", err)
+	}
+	service, err := report.NewService(store, clock)
+	if err != nil {
+		return nil, fmt.Errorf("build problem report service: %w", err)
 	}
 	return service, nil
 }

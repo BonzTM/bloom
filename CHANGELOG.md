@@ -201,8 +201,6 @@ contracts) gets an entry here.
 
 ### Added
 
-- The new permission `reports.manage` is for people who handle reports of problems with a
-  title. The `owner` role gets it. Migration 00046 adds it and the tables for the reports.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
   starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
   as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain
@@ -212,6 +210,14 @@ contracts) gets an entry here.
   The account keeps its quota and cannot see or decide the requests of others. Migration
   00041 gives it to the built-in `owner` role only, in a way that the previous version
   ignores. `requests.approve` works as before.
+- The new permission `reports.manage` is for people who handle reports of problems with a
+  title. The `owner` role gets it. Migration 00046 adds it and the tables for the reports.
+- People can report a problem with a title in the library: video, audio, subtitles, or
+  something else, for the title, a season, or an episode. They and people with
+  `reports.manage` can comment. The latter resolve a report and can open it again.
+  Nobody else can read it. New routes under `/api/v1/problem-reports`, and the new codes
+  `problem_already_reported`, `problem_report_limit_exceeded`, and
+  `problem_report_comments_full`.
 - People enter, confirm, and remove their email address under **My notifications**, and can
   remove their Discord ID there. A person with `users.manage` sets a Discord ID on the page of
   an account.
