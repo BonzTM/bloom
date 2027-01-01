@@ -46,6 +46,32 @@ The short outage ends when its checks are done, after about a minute. It proves 
 - The metadata service has no address setting. Bloom reaches its stand-in through `HTTPS_PROXY` and `SSL_CERT_FILE`, and that proxy refuses each other address.
 - For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
 
+### Upgrade
+
+For a migration, or a change to what Bloom does when it starts, run this too:
+
+```bash
+EVIDENCE_DIR="$(mktemp -d)" make verify-upgrade      # both databases, about a minute and a half
+```
+
+An older version (`BASE_COMMIT`, or a binary in `BASE_BIN`) makes an installation through the API and its workers, with records in every table and a message that waits for its channel. The newer one migrates it and starts. The check compares every record of every older table, once after the migration and once after the start. `*-differences.txt` in the evidence lists each difference.
+
+On the upgraded installation it then checks:
+
+- the exact roles and permissions of every account, in the session from before and after a new sign-in, also with single sign-on
+- the exact status of every route of the older version, for an owner, a member, a visitor, and one person for each permission (`routes.tsv`), and every field that an owner got. Each route that reads must answer somebody. The people with one permission ask on PostgreSQL only, when both databases run
+- every page of the older router in a browser, line by line against the older version with its own frontend (`pages.txt`). A page that the older version cannot show is an error, because it proves nothing. It needs Chrome, or its path in `CHROME`
+- every worker, also with the signup, the upload and the end dates that the older version stored
+
+A second installation goes back one version at the same time, as `docs/upgrading.md` describes. The newer version leaves requests that wait, that were approved and not sent, that a manager accepted before Bloom was killed, and that are finished. Then the older version starts on the same database. Additions, changes of a known title and search commands are counted separately for each title, and the seasons and tags must be the requested ones.
+
+- A dispatch lease lasts ten minutes. The normal run moves its stored end while Bloom is stopped, so it proves what happens after the end. `scripts/verify-workers.sh --upgrade --real-lease` waits for the clock, takes about 12 minutes, and also proves that nothing is sent again before the end. Run it for a change to how requests are sent.
+- A difference on purpose needs an entry with its reason in `test/runtime/changes_test.go`. Tie it to the rows that may change. Never exclude a whole table. `Times` sets how often it must happen.
+- A migration that gives old records more than an empty value in a new column needs an exception with its reason in `switchedOn`, in the same file.
+- A page that loses a line on purpose needs an entry in `changedLines` in `test/runtime/pages_test.go`.
+- A permission that a migration gives on purpose needs an entry in `addedPermissions` in `test/runtime/access_test.go`.
+- A new table needs a record in `test/runtime/installation_test.go` when a later version becomes the older one. A table without a record proves nothing, and the check says so.
+
 ## 2. Drive the change itself
 
 The drivers cover sign-in, accounts, permissions, sessions, shutdown, the log and the workers. They do not know your change. Start an instance that stays up, and find the row of your change:

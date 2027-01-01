@@ -1,6 +1,6 @@
 # 0003. Finish invites, statistics, and requests
 
-- Status: approved
+- Status: shipped
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2026-12-31, for AC-1 to AC-14 and both lists of gaps
 

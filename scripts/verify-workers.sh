@@ -6,8 +6,17 @@
 # At the same time, a download manager stops, once by refusing connections and once by
 # never answering. The outage ends when its checks are done, after about a minute.
 #
-# Usage: scripts/verify-workers.sh [--sqlite | --postgres]   check only that database
+# Usage: scripts/verify-workers.sh [--outage | --upgrade [--real-lease]] [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
+#   --upgrade                 check the upgrade from an older version, not the workers
+#   --real-lease              after the step back, wait the ten minutes of a dispatch
+#                             lease, and do not move its stored end
+#   --sqlite, --postgres      check only that database
+#   BASE_BIN=<path>           the older version, with its own frontend (default: a
+#                             build of BASE_COMMIT)
+#   BASE_COMMIT=<commit>      the older version to build, and the routes and pages of BASE_BIN
+#                             (default: b0d19a3)
+#   CHROME=<path>             the browser for the pages (default: an installed Chrome)
 #   BLOOM_BIN=<path>          drive this binary instead of a fresh build
 #   EVIDENCE_DIR=<path>       keep the evidence here (default: a new temporary folder)
 #   REPEAT_SYNC=yes           only for a binary older than 57ac91a, whose library sync
@@ -21,16 +30,20 @@ set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engines=sqlite,postgres
+mode=workers
+options=()
+base_commit="${BASE_COMMIT:-b0d19a3b90bd842a11369248fe9d1caebf40e85c}"
 driver=""
-options=(-outage=1s)
 
 die() { echo "verify-workers: $*" >&2; exit 2; }
 
 for argument in "$@"; do
   case "$argument" in
+    --upgrade) mode=upgrade ;;
+    --real-lease) options+=(-real-lease) ;;
     --sqlite) engines=sqlite ;;
     --postgres) engines=postgres ;;
-    --outage) options=(-outage=2m -test.run=TestOutage) ;;
+    --outage) mode=outage ;;
     *) die "unknown argument: $argument" ;;
   esac
 done
@@ -51,20 +64,74 @@ interrupted() {
 }
 trap interrupted INT TERM HUP
 
+need_frontend() {
+  [ -f "$repo/internal/api/web/dist/index.html" ] || die "no frontend build; run: make web-ci web-build"
+}
+
 bin="${BLOOM_BIN:-}"
 if [ -n "$bin" ]; then
   bin="$(realpath -e -- "$bin")" || die "BLOOM_BIN does not exist"
 else
-  [ -f "$repo/internal/api/web/dist/index.html" ] || die "no frontend build; run: make web-ci web-build"
+  need_frontend
   bin="$work/bloom"
   (cd "$repo" && CGO_ENABLED=0 go build -o "$bin" ./cmd/bloom) || die "the build failed"
 fi
-(cd "$repo" && go test -c -tags=runtime -o "$work/driver" ./test/runtime) || die "the driver did not build"
+
+# The pages need a real browser. The last one is where Playwright keeps its own.
+find_browser() {
+  local candidate
+  for candidate in "${CHROME:-}" google-chrome chromium chromium-browser \
+    "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell; do
+    if [ -n "$candidate" ] && command -v "$candidate"; then return; fi
+  done
+}
+
+# Builds the older version with its own frontend. The packages of this checkout
+# serve when the lockfile is the same.
+build_base() {
+  # A shallow clone, as in CI, does not have the older commit.
+  git -C "$repo" cat-file -e "$base_commit^{commit}" 2>/dev/null ||
+    git -C "$repo" fetch -q --no-tags --depth=1 origin "$base_commit" || die "cannot get the commit $base_commit"
+  mkdir "$work/base" || die "cannot create a folder"
+  git -C "$repo" archive "$base_commit" | tar -x -C "$work/base" || die "cannot read $base_commit"
+  if [ -d "$repo/web/node_modules" ] && cmp -s "$repo/web/package-lock.json" "$work/base/web/package-lock.json"; then
+    ln -s "$repo/web/node_modules" "$work/base/web/node_modules"
+  else
+    (cd "$work/base/web" && npm ci --no-audit --no-fund) >"$evidence/base-frontend.log" 2>&1 || die "no packages for the older frontend"
+  fi
+  (cd "$work/base/web" && npm run build) >>"$evidence/base-frontend.log" 2>&1 || die "the older frontend did not build"
+  base="$work/bloom-base"
+  (cd "$work/base" && CGO_ENABLED=0 go build -o "$base" ./cmd/bloom) || die "the older version did not build"
+}
+
+# The checks share the stand-ins with the calls of Bloom, so find races where a C
+# compiler allows it. The SQLite library is too slow with it, as in `make race`.
+race=()
+if command -v "${CC:-gcc}" >/dev/null; then race=(-race "-gcflags=modernc.org/sqlite/lib=-race=false"); fi
+(cd "$repo" && go test -c -tags=runtime "${race[@]}" -o "$work/driver" ./test/runtime) || die "the driver did not build"
 
 address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')}"
 [ -n "$address" ] || die "no Docker bridge; set STANDIN_ADDRESS to a private address of this machine"
 
 if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
+case "$mode" in
+  workers) options+=(-outage=1s) ;;
+  outage) options+=(-outage=2m -test.run=TestOutage) ;;
+esac
+if [ "$mode" = upgrade ]; then
+  base="${BASE_BIN:-}"
+  if [ -n "$base" ]; then
+    base="$(realpath -e -- "$base")" || die "BASE_BIN does not exist"
+  else
+    build_base
+  fi
+  git -C "$repo" cat-file -e "$base_commit^{commit}" 2>/dev/null || die "no commit $base_commit for the routes and the pages of BASE_BIN"
+  git -C "$repo" show "$base_commit:internal/api/http/routes.go" >"$work/routes.txt" || die "no routes in $base_commit"
+  git -C "$repo" show "$base_commit:web/src/app/router.tsx" >"$work/router.txt" || die "no pages in $base_commit"
+  browser="$(find_browser)"
+  [ -n "$browser" ] || die "no Chrome for the pages; set CHROME"
+  options+=(-older "$base" -router "$work/router.txt" -routes "$work/routes.txt" -browser "$browser")
+fi
 
 : >"$evidence/results.tsv"
 # The checks mostly wait, so they all run at once. The driver has its own time limit.

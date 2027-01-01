@@ -28,9 +28,14 @@ import (
 )
 
 var (
-	binary   = flag.String("binary", "", "the Bloom binary to check")
-	address  = flag.String("address", "", "private address of this machine for the stand-ins")
-	evidence = flag.String("evidence", "", "folder for the evidence")
+	binary    = flag.String("binary", "", "the Bloom binary to check")
+	realLease = flag.Bool("real-lease", false, "wait the ten minutes of a dispatch lease after the step back")
+	router    = flag.String("router", "", "the file with the pages of the older version")
+	routes    = flag.String("routes", "", "the file with the route list of the older version")
+	browser   = flag.String("browser", "", "a Chrome binary, for the pages after an upgrade")
+	older     = flag.String("older", "", "an older Bloom binary: check the upgrade from it, not the workers")
+	address   = flag.String("address", "", "private address of this machine for the stand-ins")
+	evidence  = flag.String("evidence", "", "folder for the evidence")
 	// Binaries before 57ac91a need it. A current one must pass without it.
 	repeatSync = flag.Bool("repeat-sync", false, "ask for the library sync again when it fails")
 	outageTime = flag.Duration("outage", 0, "how long an outage lasts at least; it ends when every check is done")
@@ -43,8 +48,8 @@ var workers = []struct {
 	name string
 	run  func(context.Context, *testing.T, *site)
 }{
-	{"playback", checkPlayback},
 	{"catalog", checkCatalog},
+	{"playback", checkPlayback},
 	{"imports", checkImports},
 	{"access-expirer", checkAccessExpirer},
 	{"invite-reconciler", checkInviteReconciler},
@@ -55,7 +60,7 @@ var workers = []struct {
 
 // Settings with the shortest intervals that Bloom accepts.
 var settings = []string{
-	"BLOOM_PLAYBACK_POLL_ACTIVE=1s", "BLOOM_PLAYBACK_POLL_IDLE=5s",
+	"BLOOM_LOGIN_RATE_BURST=1000", "BLOOM_STATS_CACHE_TTL=0", "BLOOM_PLAYBACK_POLL_ACTIVE=1s", "BLOOM_PLAYBACK_POLL_IDLE=5s",
 	"BLOOM_IMPORT_WORKER_INTERVAL=1s", "BLOOM_LIBRARY_SYNC_INTERVAL=5m", "BLOOM_INVITE_RECONCILE_INTERVAL=1s",
 	"BLOOM_REQUEST_AVAILABILITY_INTERVAL=1m", "BLOOM_NOTIFY_WORKER_INTERVAL=1s",
 }
@@ -92,32 +97,45 @@ func TestMain(m *testing.M) {
 
 // expect adds checks that must run, and returns the limit of the whole run. An
 // interrupt and a closed terminal end every wait too, so the cleanup always runs.
-func expect(t *testing.T, checks int) context.Context {
+func expect(t *testing.T, checks int, limit time.Duration) context.Context {
 	t.Helper()
 	results.Lock()
 	results.expected += checks
 	results.Unlock()
 	ctx, cancel := signal.NotifyContext(t.Context(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	t.Cleanup(cancel)
-	ctx, cancel = context.WithTimeout(ctx, 6*time.Minute)
+	ctx, cancel = context.WithTimeout(ctx, limit)
 	t.Cleanup(cancel)
 	return ctx
 }
 
 func TestWorkers(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
 	t.Parallel()
-	ctx := expect(t, len(workers)*len(strings.Split(*engines, ",")))
+	ctx := expect(t, len(workers)*len(strings.Split(*engines, ",")), 6*time.Minute)
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
-			s := newSite(ctx, t, engine, engine)
-			for _, worker := range workers {
-				t.Run(worker.name, func(t *testing.T) {
-					t.Parallel()
-					t.Cleanup(func() { record(t, s.evidence) })
-					worker.run(ctx, t, s)
-				})
+			s := newSite(ctx, t, engine, engine, *binary)
+			s.runWorkers(ctx, t)
+		})
+	}
+}
+
+// runWorkers starts the library sync first and by itself. Bloom allows four calls
+// to a media server at a time, and a sync that finds all of them busy fails until
+// the next interval. The rest runs together, because most of it waits for a minute.
+func (s *site) runWorkers(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for _, worker := range workers {
+		t.Run(worker.name, func(t *testing.T) {
+			if worker.name != "catalog" {
+				t.Parallel()
 			}
+			t.Cleanup(func() { record(t, s.evidence) })
+			worker.run(ctx, t, s)
 		})
 	}
 }
@@ -131,7 +149,11 @@ func record(t *testing.T, folder string) {
 	results.Lock()
 	defer results.Unlock()
 	results.finished++
-	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, strings.TrimPrefix(strings.TrimPrefix(t.Name(), "TestWorkers/"), "Test"), folder)
+	name := t.Name()
+	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "Test"} {
+		name = strings.TrimPrefix(name, suite)
+	}
+	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, name, folder)
 	fmt.Print(line)
 	file, err := os.OpenFile(filepath.Join(*evidence, "results.tsv"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {
@@ -146,16 +168,19 @@ func record(t *testing.T, folder string) {
 // site is one installation with the outside services that it uses.
 type site struct {
 	evidence string
+	database *harness.Database
 	bloom    *harness.Bloom
 	api      *harness.Client
 	jellyfin *standin.Jellyfin
 	serverID string
+	// repeatSync allows a second library sync, which a binary before 57ac91a needs.
+	repeatSync bool
 	requestSite
 }
 
-// newSite starts everything and registers the media server. A failure here
+// newSite starts a binary with everything around it and registers the media server. A failure here
 // means that nothing was proven.
-func newSite(ctx context.Context, t *testing.T, engine, name string, more ...string) *site {
+func newSite(ctx context.Context, t *testing.T, engine, name, binary string, more ...string) *site {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -166,22 +191,22 @@ func newSite(ctx context.Context, t *testing.T, engine, name string, more ...str
 			t.Fatal(err)
 		}
 	}
-	s := &site{evidence: filepath.Join(*evidence, name)}
+	s := &site{evidence: filepath.Join(*evidence, name), repeatSync: *repeatSync || *older != ""}
 	must(os.MkdirAll(s.evidence, 0o700))
-	database, err := harness.NewDatabase(ctx, engine, t.TempDir())
-	t.Cleanup(func() { closeIt(t, database.Close) })
+	var err error
+	s.database, err = harness.NewDatabase(ctx, engine, t.TempDir())
+	t.Cleanup(func() { closeIt(t, s.database.Close) })
 	must(err)
 	s.jellyfin, err = standin.NewJellyfin(ctx, *address)
 	must(err)
 	t.Cleanup(func() { closeIt(t, s.jellyfin.Close); s.keepCalls(t, "jellyfin-calls", s.jellyfin.Server) })
 	proxy, err := s.startRequestServices(ctx, t)
 	must(err)
-	bloom, err := harness.NewBloom(ctx, database, s.evidence, slices.Concat(proxy, settings, more)...)
+	s.bloom, err = harness.NewBloom(ctx, s.database, s.evidence, slices.Concat(proxy, settings, more)...)
 	must(err)
-	t.Cleanup(func() { closeIt(t, bloom.Stop) })
-	s.bloom = bloom
-	must(bloom.Start(ctx, *binary))
-	s.api, err = bloom.SignIn(ctx, "admin", harness.OwnerPassword)
+	t.Cleanup(func() { closeIt(t, s.bloom.Stop) })
+	must(s.bloom.Start(ctx, binary))
+	s.api, err = s.bloom.SignIn(ctx, "admin", harness.OwnerPassword)
 	must(err)
 	var registered struct{ Server struct{ ID string } }
 	must(s.api.Expect(ctx, http.StatusCreated, "media-server", http.MethodPost, "/media-servers", standin.Object{
@@ -189,7 +214,7 @@ func newSite(ctx context.Context, t *testing.T, engine, name string, more ...str
 		"api_key": standin.JellyfinKey, "allow_insecure": true,
 	}, &registered))
 	s.serverID = registered.Server.ID
-	must(s.setUpRequests(ctx, bloom))
+	must(s.setUpRequests(ctx))
 	return s
 }
 

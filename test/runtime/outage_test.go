@@ -78,7 +78,7 @@ func TestOutage(t *testing.T) {
 	}
 	databases := strings.Split(*engines, ",")
 	// Five checks for each outage, and one restart.
-	ctx := expect(t, 5*len(ways)*len(databases)+1)
+	ctx := expect(t, 5*len(ways)*len(databases)+1, 6*time.Minute)
 	for _, engine := range databases {
 		for way, stop := range ways {
 			t.Run(engine+"-"+way, func(t *testing.T) {
@@ -133,7 +133,7 @@ func (s *outageSite) checkOutage(ctx context.Context, t *testing.T) {
 func newOutageSite(ctx context.Context, t *testing.T, engine, name string) *outageSite {
 	t.Helper()
 	// The download manager then answers for availability, so the one that stops holds that up too.
-	s := &outageSite{site: newSite(ctx, t, engine, name, "BLOOM_REQUEST_AVAILABILITY_SOURCE=download_manager",
+	s := &outageSite{site: newSite(ctx, t, engine, name, *binary, "BLOOM_REQUEST_AVAILABILITY_SOURCE=download_manager",
 		// The reads open the same invite and the same reset link again and again.
 		"BLOOM_LOGIN_RATE_BURST=1000"), recovered: make(chan struct{})}
 	var err error

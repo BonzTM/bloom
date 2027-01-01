@@ -36,6 +36,21 @@ type TMDB struct {
 
 // NewTMDB starts the service and its proxy. It knows every number as a title.
 func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
+	return newTMDB(ctx, func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {
+		return serve(ctx, host, handler, certificates...)
+	})
+}
+
+// starter starts one server. Only a test starts one on loopback.
+type starter func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error)
+
+func listenOn(host string) starter {
+	return func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {
+		return listen(ctx, host, handler, certificates...)
+	}
+}
+
+func newTMDB(ctx context.Context, start starter) (*TMDB, error) {
 	certificate, authority, err := selfSigned(tmdbHost)
 	if err != nil {
 		return nil, err
@@ -67,10 +82,10 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 	})
 	mux.HandleFunc("GET /3/", answerAnything)
 	t := &TMDB{Authority: authority}
-	if t.Server, err = serve(ctx, host, mux, certificate); err != nil {
+	if t.Server, err = start(ctx, mux, certificate); err != nil {
 		return nil, err
 	}
-	if t.Proxy, err = serve(ctx, host, http.HandlerFunc(t.connect)); err != nil {
+	if t.Proxy, err = start(ctx, http.HandlerFunc(t.connect)); err != nil {
 		return nil, errors.Join(err, t.Server.Close())
 	}
 	return t, nil
@@ -90,7 +105,7 @@ func answerAnything(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, Object{
 		"page": json.Number(page), "total_pages": 1, "total_results": 1, "id": json.Number(id), "name": "Name " + id,
-		"genres": []Object{{"id": 28, "name": "Genre"}}, "parts": []Object{},
+		"dates": Object{"minimum": "2020-01-01", "maximum": "2020-02-01"}, "genres": []Object{{"id": 28, "name": "Genre"}}, "parts": []Object{},
 		"results": []Object{{
 			"id": 1001, "media_type": "movie", "title": "Title 1001", "name": "Title 1001",
 			"release_date": "2020-01-01", "first_air_date": "2020-01-01",

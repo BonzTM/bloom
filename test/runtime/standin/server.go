@@ -60,6 +60,10 @@ func serve(ctx context.Context, host string, handler http.Handler, certificates 
 	if err := CheckAddress(host); err != nil {
 		return nil, err
 	}
+	return listen(ctx, host, handler, certificates...)
+}
+
+func listen(ctx context.Context, host string, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		return nil, fmt.Errorf("stand-in: %w", err)

@@ -81,14 +81,22 @@ func checkCatalog(ctx context.Context, t *testing.T, s *site) {
 	s.jellyfin.AddItem(films, "Movie", "First Film")
 	s.jellyfin.AddItem(films, "Movie", "Second Film")
 	s.jellyfin.AddItem(shows, "Series", "First Show")
+	s.syncLibraries(ctx, t, map[string][]string{films: {"First Film", "Second Film"}, shows: {"First Show"}})
+}
+
+// syncLibraries asks for one sync and waits for the items of each library.
+func (s *site) syncLibraries(ctx context.Context, t *testing.T, want map[string][]string) {
+	t.Helper()
 	sync := "/media-servers/" + s.serverID + "/catalog/sync"
 	s.do(ctx, t, http.StatusAccepted, "catalog-sync", http.MethodPost, sync, nil, nil)
 	repeated := 0
 	s.wait(ctx, t, shortPass, "the items of the libraries appear", func(ctx context.Context) error {
-		err := errors.Join(
-			s.libraryHas(ctx, "catalog-films", films, "First Film", "Second Film"), s.libraryHas(ctx, "catalog-shows", shows, "First Show"))
+		var err error
+		for library, names := range want {
+			err = errors.Join(err, s.libraryHas(ctx, "catalog-"+library, library, names...))
+		}
 		// Bloom accepts a new sync only when none waits or runs.
-		if err != nil && *repeatSync && s.api.Expect(ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
+		if err != nil && s.repeatSync && s.api.Expect(ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
 			repeated++
 		}
 		return err

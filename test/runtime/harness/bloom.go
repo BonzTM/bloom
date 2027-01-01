@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -26,35 +28,78 @@ type Bloom struct {
 	done     chan error
 }
 
+// Running tells whether Bloom was started and not ended.
+func (b *Bloom) Running() bool { return b.process != nil }
+
+// Kill ends the process at once, as a crash or a lost machine does.
+func (b *Bloom) Kill() error {
+	if b.process == nil {
+		return nil
+	}
+	process := b.process
+	b.process = nil
+	if err := process.Process.Kill(); err != nil {
+		return fmt.Errorf("kill bloom: %w", err)
+	}
+	if err := <-b.done; err == nil {
+		return errors.New("bloom ended by itself before the kill")
+	}
+	return nil
+}
+
 // NewBloom prepares an installation. Settings are
 // environment variables, and Bloom gets no others.
 func NewBloom(ctx context.Context, database *Database, evidence string, settings ...string) (*Bloom, error) {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	address, err := freeAddress(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("find a free port: %w", err)
-	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		return nil, fmt.Errorf("release the free port: %w", err)
+		return nil, err
 	}
 	return &Bloom{URL: "http://" + address, evidence: evidence, settings: append([]string{
-		"BLOOM_HTTP_ADDR=" + address, "BLOOM_PUBLIC_URL=http://" + address, "BLOOM_SESSION_COOKIE_SECURE=false",
+		"BLOOM_HTTP_ADDR=" + address, "BLOOM_PUBLIC_URL=http://" + address,
+		"BLOOM_OIDC_REDIRECT_URL=http://" + address + "/api/v1/auth/oidc/callback", "BLOOM_SESSION_COOKIE_SECURE=false",
 		"BLOOM_SECRET_KEY=runtime-check-only-0123456789abcdef", "BLOOM_BOOTSTRAP_PASSWORD=" + OwnerPassword,
 		"BLOOM_DB_DRIVER=" + database.Driver, "BLOOM_DB_DSN=" + database.DSN,
 	}, settings...)}, nil
 }
 
-// Start applies the migrations of a binary, runs it and waits until it is ready.
-func (b *Bloom) Start(ctx context.Context, binary string) error {
+// freeAddress returns an address that is free and stays free while Bloom is stopped:
+// the kernel never gives a port below its own range to somebody who asks for any.
+func freeAddress(ctx context.Context) (string, error) {
+	var last error
+	for range 20 {
+		address := fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000)) //nolint:gosec // A port is no secret.
+		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+		if err == nil {
+			err = listener.Close()
+		}
+		if err == nil {
+			return address, nil
+		}
+		last = err
+	}
+	return "", fmt.Errorf("find a free port: %w", last)
+}
+
+// Migrate applies the migrations of a binary, which is the first step of each start.
+func (b *Bloom) Migrate(ctx context.Context, binary string) error {
 	migrate := exec.CommandContext(ctx, binary, "-migrate")
-	if err := b.run(migrate, "migrate.log"); err != nil {
+	if err := b.run(migrate, "migrate.log", nil); err != nil {
 		return err
 	}
 	if err := migrate.Wait(); err != nil {
 		return fmt.Errorf("the migration failed, see migrate.log: %w", err)
 	}
+	return nil
+}
+
+// Start applies the migrations of a binary, runs it and waits until it is ready.
+// More settings count for this start only, before the ones of the installation.
+func (b *Bloom) Start(ctx context.Context, binary string, settings ...string) error {
+	if err := b.Migrate(ctx, binary); err != nil {
+		return err
+	}
 	process := exec.Command(binary) //nolint:noctx // Stop ends it, not a context.
-	if err := b.run(process, "server.log"); err != nil {
+	if err := b.run(process, "server.log", settings); err != nil {
 		return err
 	}
 	b.process, b.done = process, make(chan error, 1)
@@ -64,12 +109,13 @@ func (b *Bloom) Start(ctx context.Context, binary string) error {
 
 // run starts a command with nothing but the settings of this installation, so a
 // variable of the developer cannot name a real server.
-func (b *Bloom) run(command *exec.Cmd, log string) error {
+func (b *Bloom) run(command *exec.Cmd, log string, more []string) error {
 	file, err := os.OpenFile(filepath.Join(b.evidence, log), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", log, err)
 	}
-	command.Env, command.Stdout, command.Stderr = b.settings, file, file
+	// The last value of a variable counts.
+	command.Env, command.Stdout, command.Stderr = slices.Concat(b.settings, more), file, file
 	// Ctrl-C reaches only the harness, which then stops Bloom itself.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := errors.Join(command.Start(), file.Close()); err != nil {
