@@ -144,6 +144,9 @@ type RequestDispatchSnapshot struct {
 type RequestDispatchLease struct {
 	Token     string
 	ExpiresAt time.Time
+	// ReadUpdatedAt is the UpdatedAt of the request that the snapshot was made
+	// for. The claim fails when the request changed since. Zero skips that.
+	ReadUpdatedAt time.Time
 }
 
 // RequestSeason identifies one requested series season.

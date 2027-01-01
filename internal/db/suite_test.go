@@ -74,6 +74,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runMetadataProviderEngineTests(t, pool, driver)
 	runRequestEngineTests(t, pool, driver, store)
 	runTitleAvailabilityEngineTests(t, pool, driver, store)
+	runStaleDispatchEngineTests(t, pool, driver, store)
 	runNotificationEngineTests(t, pool, driver, store)
 	runFollowedTitleEngineTests(t, pool, driver, store)
 	t.Run("administrative account reads", func(t *testing.T) {

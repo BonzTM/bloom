@@ -410,6 +410,24 @@ func (s *requests) TransitionRequest(
 	ctx context.Context, id string, from, to core.RequestStatus, actorID, reason string, decidedAt time.Time,
 	events ...core.RequestEvent,
 ) (core.MediaRequest, error) {
+	return s.transitionRequest(ctx, id, from, to, actorID, reason, decidedAt, nil, events)
+}
+
+// FinishDispatchedRequest ends a processing request with the result of a check.
+// It returns core.ErrInvalidTransition when the request was closed, or was sent
+// again after the read of sent.
+func (s *requests) FinishDispatchedRequest(
+	ctx context.Context, sent core.MediaRequest, to core.RequestStatus, reason string, at time.Time,
+	events ...core.RequestEvent,
+) (core.MediaRequest, error) {
+	return s.transitionRequest(ctx, sent.ID, core.RequestProcessing, to, "", reason, at, &sent.UpdatedAt, events)
+}
+
+// transitionRequest takes a dispatch time only for a result that belongs to that dispatch.
+func (s *requests) transitionRequest(
+	ctx context.Context, id string, from, to core.RequestStatus, actorID, reason string, decidedAt time.Time,
+	dispatchedAt *time.Time, events []core.RequestEvent,
+) (core.MediaRequest, error) {
 	permission, err := core.TransitionPermission(from, to)
 	if err != nil {
 		return core.MediaRequest{}, err
@@ -419,7 +437,7 @@ func (s *requests) TransitionRequest(
 		return core.MediaRequest{}, core.ErrInvalidArgument
 	}
 	err = withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
-		if transitionErr := s.transition(ctx, tx, id, from, to, actorID, reason, decidedAt); transitionErr != nil {
+		if transitionErr := s.transition(ctx, tx, id, from, to, actorID, reason, decidedAt, dispatchedAt); transitionErr != nil {
 			return transitionErr
 		}
 		event, eventErr := s.requestTransitionEvent(ctx, tx, id, to, actorID, reason, decidedAt, events)
@@ -524,18 +542,22 @@ func (s *requests) claimRequestDispatch(
 	ctx context.Context, id string, snapshot core.RequestDispatchSnapshot,
 	lease core.RequestDispatchLease, tags string, at time.Time,
 ) (int64, error) {
+	var readUpdatedAt *time.Time
+	if !lease.ReadUpdatedAt.IsZero() {
+		readUpdatedAt = &lease.ReadUpdatedAt
+	}
 	if s.sqlite != nil {
 		rows, err := s.sqlite.ClaimRequestDispatch(ctx, sqlite.ClaimRequestDispatchParams{
 			DownloadManagerID: snapshot.DownloadManagerID, DispatchQualityProfile: snapshot.QualityProfile,
 			DispatchRootFolder: snapshot.RootFolder, DispatchTags: tags, DispatchAnime: boolToInt64(snapshot.Anime), DispatchLeaseToken: lease.Token,
-			DispatchLeaseExpiresAt: sqliteNullableTime(&lease.ExpiresAt), UpdatedAt: formatSQLiteTime(at), ID: id,
+			DispatchLeaseExpiresAt: sqliteNullableTime(&lease.ExpiresAt), ReadUpdatedAt: sqliteNullableTime(readUpdatedAt), UpdatedAt: formatSQLiteTime(at), ID: id,
 		})
 		return rows, wrapRequestClaimError(err)
 	}
 	rows, err := s.postgres.ClaimRequestDispatch(ctx, postgres.ClaimRequestDispatchParams{
 		DownloadManagerID: snapshot.DownloadManagerID, DispatchQualityProfile: snapshot.QualityProfile,
 		DispatchRootFolder: snapshot.RootFolder, DispatchTags: tags, DispatchAnime: snapshot.Anime, DispatchLeaseToken: lease.Token,
-		DispatchLeaseExpiresAt: postgresNullableTime(&lease.ExpiresAt), UpdatedAt: core.NormalizeTime(at), ID: id,
+		DispatchLeaseExpiresAt: postgresNullableTime(&lease.ExpiresAt), ReadUpdatedAt: postgresNullableTime(readUpdatedAt), UpdatedAt: core.NormalizeTime(at), ID: id,
 	})
 	return rows, wrapRequestClaimError(err)
 }
@@ -689,7 +711,7 @@ func availabilityStampError(err error) error {
 	return core.ErrInvalidTransition
 }
 
-func (s *requests) transition(ctx context.Context, tx *sql.Tx, id string, from, to core.RequestStatus, actorID, reason string, at time.Time) error {
+func (s *requests) transition(ctx context.Context, tx *sql.Tx, id string, from, to core.RequestStatus, actorID, reason string, at time.Time, dispatchedAt *time.Time) error {
 	var rows int64
 	var err error
 	if s.sqlite != nil {
@@ -698,6 +720,7 @@ func (s *requests) transition(ctx context.Context, tx *sql.Tx, id string, from, 
 		rows, err = q.TransitionRequest(ctx, sqlite.TransitionRequestParams{
 			ID: id, FromStatus: string(from), ToStatus: string(to), DecisionReason: reason,
 			DecidedByAccountID: nullableText(actorID), DecidedAt: sql.NullString{String: normalized, Valid: true}, UpdatedAt: normalized,
+			DispatchedAt: sqliteNullableTime(dispatchedAt),
 		})
 		if err == nil && rows == 1 {
 			err = q.TransitionRequestSeasons(ctx, sqlite.TransitionRequestSeasonsParams{RequestID: id, ToStatus: string(to)})
@@ -708,6 +731,7 @@ func (s *requests) transition(ctx context.Context, tx *sql.Tx, id string, from, 
 		rows, err = q.TransitionRequest(ctx, postgres.TransitionRequestParams{
 			ID: id, FromStatus: string(from), ToStatus: string(to), DecisionReason: reason,
 			DecidedByAccountID: nullableText(actorID), DecidedAt: sql.NullTime{Time: normalized, Valid: true}, UpdatedAt: normalized,
+			DispatchedAt: postgresNullableTime(dispatchedAt),
 		})
 		if err == nil && rows == 1 {
 			err = q.TransitionRequestSeasons(ctx, postgres.TransitionRequestSeasonsParams{RequestID: id, ToStatus: string(to)})

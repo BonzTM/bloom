@@ -127,6 +127,12 @@ contracts) gets an entry here.
   answer in time. Before, one check without an answer marked it as failed for good.
   The same holds when the certificate of the service is not valid: correct it, and the
   request goes on.
+- A request goes to one download manager only, also when Bloom stops while it sends the
+  request and its profile changes before the next try. Bloom repeats the try at the same
+  manager with the same options. After a failure that the page shows, or when that manager
+  was deleted, a new try uses the current profile.
+- A late answer about an earlier try no longer marks a request that was approved and sent
+  again as failed or available.
 - The scores of a title appear while a Radarr does not answer. Bloom waits 2 seconds for its
   scores, then asks the next source. Before, it waited until the page gave up.
 - Streams at the same time count a watch that was paused for more than two days and then

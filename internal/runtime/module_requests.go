@@ -72,7 +72,7 @@ func requestDependencies(
 	}
 	events := &requestapp.EventBus{}
 	fulfilmentManager, err := buildFulfilmentManager(
-		cfg, stores, managerService, metadataService, mediaServers, clock, events, audit, logger,
+		cfg, stores, managerReader, managerService, metadataService, mediaServers, clock, events, audit, logger,
 	)
 	if err != nil {
 		return requestParts{}, err
@@ -110,6 +110,10 @@ func buildRequestStores(pool *sql.DB, cfg config.Config) (requestStores, error) 
 	if !ok {
 		return requestStores{}, errors.New("build request stores: availability claimer is unavailable")
 	}
+	finisher, ok := writer.(fulfilment.RequestWriter)
+	if !ok {
+		return requestStores{}, errors.New("build request stores: dispatch finisher is unavailable")
+	}
 	states, ok := reader.(metadata.TitleStates)
 	if !ok {
 		return requestStores{}, errors.New("build request stores: title-state reader is unavailable")
@@ -120,14 +124,15 @@ func buildRequestStores(pool *sql.DB, cfg config.Config) (requestStores, error) 
 	}
 	return requestStores{
 		profileReader: profiles, profileWriter: profileWriter, requestReader: reader, requestWriter: writer,
-		dispatchWriter: dispatch, availabilityClaimer: claimer, metadataStates: states,
+		dispatchWriter: dispatch, dispatchFinisher: finisher, availabilityClaimer: claimer, metadataStates: states,
 		closer: closing, requesters: closing, allowances: closing,
 		quotaReader: quotaReader, quotaWriter: quotaWriter, quotaDeleter: quotaDeleter,
 	}, nil
 }
 
 func buildFulfilmentManager(
-	cfg config.Config, stores requestStores, managers *downloadmanager.Service, seriesMetadata fulfilment.SeriesMetadata,
+	cfg config.Config, stores requestStores, registrations fulfilment.ManagerRegistrations,
+	managers *downloadmanager.Service, seriesMetadata fulfilment.SeriesMetadata,
 	mediaServers fulfilment.MediaServerPresence, clock core.Clock, events core.RequestEventPublisher,
 	audit *telemetry.AuditLogger, logger *slog.Logger,
 ) (*fulfilment.Manager, error) {
@@ -148,9 +153,9 @@ func buildFulfilmentManager(
 	manager, err := fulfilment.New(fulfilment.Config{
 		BatchSize: 50, AvailabilityInterval: interval,
 	}, fulfilment.Dependencies{
-		Requests: stores.requestReader, Writer: stores.requestWriter, Dispatch: stores.dispatchWriter,
+		Requests: stores.requestReader, Writer: stores.dispatchFinisher, Dispatch: stores.dispatchWriter,
 		AvailabilityRequests: stores.availabilityClaimer, Profiles: stores.profileReader,
-		Download: managers, Available: availability, Clock: clock,
+		Download: managers, Managers: registrations, Available: availability, Clock: clock,
 		Events: events, Audit: audit, Logger: logger,
 	})
 	if err != nil {
@@ -176,6 +181,7 @@ type requestStores struct {
 	requesters          core.RequesterReader
 	allowances          core.RequestAllowanceReader
 	dispatchWriter      core.RequestDispatchWriter
+	dispatchFinisher    fulfilment.RequestWriter
 	availabilityClaimer core.RequestAvailabilityClaimer
 	quotaReader         core.RequestQuotaReader
 	quotaWriter         core.RequestQuotaWriter

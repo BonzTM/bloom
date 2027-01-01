@@ -51,6 +51,7 @@ UPDATE requests SET
     updated_at = ?8
 WHERE id = ?9 AND status = 'approved'
   AND (dispatch_lease_token = '' OR dispatch_lease_expires_at <= ?8)
+  AND updated_at = COALESCE(?10, updated_at)
 `
 
 type ClaimRequestDispatchParams struct {
@@ -63,6 +64,7 @@ type ClaimRequestDispatchParams struct {
 	DispatchLeaseExpiresAt sql.NullString
 	UpdatedAt              string
 	ID                     string
+	ReadUpdatedAt          sql.NullString
 }
 
 func (q *Queries) ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error) {
@@ -76,6 +78,7 @@ func (q *Queries) ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDisp
 		arg.DispatchLeaseExpiresAt,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.ReadUpdatedAt,
 	)
 	if err != nil {
 		return 0, err
@@ -1109,6 +1112,7 @@ UPDATE requests SET
     last_availability_check_at = CASE WHEN status = 'failed' THEN NULL ELSE last_availability_check_at END,
     updated_at = ?5
 WHERE id = ?6 AND status = ?7
+  AND updated_at = COALESCE(?8, updated_at)
 `
 
 type TransitionRequestParams struct {
@@ -1119,8 +1123,11 @@ type TransitionRequestParams struct {
 	UpdatedAt          string
 	ID                 string
 	FromStatus         string
+	DispatchedAt       sql.NullString
 }
 
+// A worker passes the time of the dispatch that it checked. A processing request keeps that time in
+// updated_at, so the result of an older dispatch changes nothing.
 func (q *Queries) TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, transitionRequest,
 		arg.ToStatus,
@@ -1130,6 +1137,7 @@ func (q *Queries) TransitionRequest(ctx context.Context, arg TransitionRequestPa
 		arg.UpdatedAt,
 		arg.ID,
 		arg.FromStatus,
+		arg.DispatchedAt,
 	)
 	if err != nil {
 		return 0, err
