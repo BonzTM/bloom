@@ -87,6 +87,9 @@ var laterRecords = []string{
 	`INSERT INTO calendar_titles (kind, provider, provider_id, title, attempted_at, read_at)
 		VALUES ('movie', 'tmdb', '999999', 'Zoë', '2026-03-04T05:06:07.000089Z', '2026-03-04T05:06:07.000089Z')`,
 	`INSERT INTO calendar_dates (kind, provider, provider_id, release_type, day) VALUES ('movie', 'tmdb', '999999', 'digital', '2026-03-04')`,
+	`INSERT INTO definition_sets (id, address, version, sha256, published_at, added_at) VALUES ('00000000-0000-4000-8000-0000000000ee', '', 'v1',
+		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')`,
+	`INSERT INTO definition_source (id, hosts, current_set_id, failures, failure) VALUES (1, 'files.test', '00000000-0000-4000-8000-0000000000ee', 2, 'the source cannot be reached')`,
 	`INSERT INTO library_title_records (media_server_id, library_id, walked_at) SELECT id, 'gone', '2026-03-04T05:06:07.000000Z' FROM media_servers LIMIT 1`,
 	`INSERT INTO library_title_stays (media_server_id, item_id, library_id, began_at, stock)
 		SELECT id, 'gone', 'gone', '2026-03-04T05:06:07.000000Z', FALSE FROM media_servers LIMIT 1`,
@@ -135,6 +138,10 @@ func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `INSERT INTO api_keys (id, account_id, name, key_hash, created_at)
 		SELECT '00000000-0000-4000-8000-0000000000dd', id, 'Nightly', $1, '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1 ON CONFLICT DO NOTHING`,
 		make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO definitions (set_id, site_id, format, content, problem)
+		VALUES ('00000000-0000-4000-8000-0000000000ee', 'broken', 11, $1, 'line 1: "x"') ON CONFLICT DO NOTHING`, []byte{}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := pool.ExecContext(ctx, `INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)

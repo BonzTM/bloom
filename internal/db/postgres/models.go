@@ -183,6 +183,40 @@ type ConnectionHealth struct {
 	Failure      string
 }
 
+type Definition struct {
+	SetID    string
+	SiteID   string
+	Name     string
+	SiteType string
+	Format   int32
+	Content  []byte
+	Problem  string
+}
+
+type DefinitionSet struct {
+	ID          string
+	Address     string
+	Version     string
+	Sha256      string
+	PublishedAt sql.NullTime
+	License     string
+	AddedAt     time.Time
+}
+
+type DefinitionSource struct {
+	ID             int32
+	Address        string
+	Hosts          string
+	LoadWanted     bool
+	CurrentSetID   sql.NullString
+	PreviousSetID  sql.NullString
+	Failures       int32
+	Failure        string
+	RetryAt        sql.NullTime
+	LeaseToken     string
+	LeaseExpiresAt sql.NullTime
+}
+
 type DeletedWatch struct {
 	WatchID              string
 	MediaServerID        string

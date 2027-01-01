@@ -59,6 +59,8 @@ type Querier interface {
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
+	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
+	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
 	// login_free_at when its process dies.
 	ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloadClientLoginParams) (int64, error)
@@ -124,6 +126,8 @@ type Querier interface {
 	CreateAccountIdentity(ctx context.Context, arg CreateAccountIdentityParams) error
 	CreateAccountMediaUserIfAbsent(ctx context.Context, arg CreateAccountMediaUserIfAbsentParams) (int64, error)
 	CreateCalendarDate(ctx context.Context, arg CreateCalendarDateParams) error
+	CreateDefinition(ctx context.Context, arg CreateDefinitionParams) error
+	CreateDefinitionSet(ctx context.Context, arg CreateDefinitionSetParams) error
 	CreateDownloadClient(ctx context.Context, arg CreateDownloadClientParams) error
 	// Download-manager registration queries shared by both engines.
 	CreateDownloadManager(ctx context.Context, arg CreateDownloadManagerParams) error
@@ -205,6 +209,7 @@ type Querier interface {
 	DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error
 	DeleteTitleSubscriptionKind(ctx context.Context, arg DeleteTitleSubscriptionKindParams) error
 	DeleteTombstonedNotificationChannel(ctx context.Context, arg DeleteTombstonedNotificationChannelParams) (int64, error)
+	DeleteUnusedDefinitionSets(ctx context.Context) error
 	DeleteWatch(ctx context.Context, id string) (int64, error)
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
@@ -264,6 +269,8 @@ type Querier interface {
 	GetCatalogItem(ctx context.Context, arg GetCatalogItemParams) (LibraryItem, error)
 	GetCatalogItemLibrary(ctx context.Context, arg GetCatalogItemLibraryParams) (string, error)
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
+	// The sets of definitions of spec 0007, and the source that they come from.
+	GetDefinitionSource(ctx context.Context) (GetDefinitionSourceRow, error)
 	GetDownloadClient(ctx context.Context, id string) (GetDownloadClientRow, error)
 	GetDownloadManager(ctx context.Context, id string) (GetDownloadManagerRow, error)
 	GetDownloadManagerByName(ctx context.Context, nameKey string) (GetDownloadManagerByNameRow, error)
@@ -560,6 +567,7 @@ type Querier interface {
 	RecordTrailStep(ctx context.Context, arg RecordTrailStepParams) error
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
+	ReleaseDefinitionSource(ctx context.Context, arg ReleaseDefinitionSourceParams) (int64, error)
 	// The end of a claim names it, so a late one never ends the claim of somebody else.
 	ReleaseDownloadClientLogin(ctx context.Context, arg ReleaseDownloadClientLoginParams) error
 	// The end of a claim names it, so a late one never ends the claim of somebody else.
@@ -679,6 +687,8 @@ type Querier interface {
 	UpsertPlaybackWatch(ctx context.Context, arg UpsertPlaybackWatchParams) error
 	UpsertRoleRequestQuota(ctx context.Context, arg UpsertRoleRequestQuotaParams) error
 	UpsertWatchPosition(ctx context.Context, arg UpsertWatchPositionParams) error
+	// It ends the lease, so a process without it changes nothing.
+	UseDefinitionSet(ctx context.Context, arg UseDefinitionSetParams) (int64, error)
 	UsernamesByAccountIDs(ctx context.Context, accountIdsJson json.RawMessage) ([]UsernamesByAccountIDsRow, error)
 }
 
