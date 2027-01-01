@@ -280,6 +280,14 @@ GET /auth/providers
 	needs: nothing
 	fields: .providers .providers[].display_name .providers[].id .providers[].media_server_id
 	visitor, nobody, member, approver, almost owner, owner | 200 | sees «server» | lists .providers 3
+GET /calendar
+	needs: requests.create or requests.read.own
+	the records of others need: requests.approve
+	fields: .failure .items .items[].day .items[].episode .items[].kind .items[].poster_path .items[].provider .items[].provider_id .items[].read_at .items[].release_type .items[].title .items[].year .left_out .read_at .skipped .truncated
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member | 200 | sees «calendar day», «own also followed title», «own asked title», «own followed title» | lists .items 3
+	approver, almost owner, owner | 200 | sees «calendar day», «higher asked title», «other asked title», «own also followed title», «own asked title», «own followed title», «third asked title» x5 | lists .items 10
 GET /connections
 	needs: admin.settings
 	fields: .items .items[].checked_at .items[].id .items[].kind .items[].name .items[].status
@@ -782,12 +790,12 @@ GET /metadata/keywords/{id}
 	member, approver, almost owner, owner | 200
 GET /metadata/movies/{id}
 	needs: requests.create or requests.read.own
-	fields: .availability .backdrop_path .claimed_profile_ids .details .details.budget .details.cast .details.certification .details.crew .details.genres .details.imdb_id .details.keywords .details.original_language .details.production_countries .details.recommendations .details.release_dates .details.revenue .details.runtime_minutes .details.similar .details.status .details.studios .details.tagline .details.trailer_youtube_key .details.vote_average .details.vote_count .details.watch_providers .details.watch_region .kind .overview .poster_path .provider .provider_id .request_state .subscribed .title .watch_links .year
+	fields: .availability .backdrop_path .claimed_profile_ids .details .details.budget .details.cast .details.certification .details.crew .details.genres .details.imdb_id .details.keywords .details.original_language .details.production_countries .details.recommendations .details.release_dates .details.release_dates[].date .details.release_dates[].type .details.revenue .details.runtime_minutes .details.similar .details.status .details.studios .details.tagline .details.trailer_youtube_key .details.vote_average .details.vote_count .details.watch_providers .details.watch_region .kind .overview .poster_path .provider .provider_id .request_state .subscribed .title .watch_links .year
 	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
-	own: member, approver, almost owner, owner | 200 | sees «own asked title», «profile» | lists .claimed_profile_ids 1, .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 0, .details.similar 0, .details.studios 0, .details.watch_providers 0, .watch_links 0
+	own: member, approver, almost owner, owner | 200 | sees «calendar day», «own asked title», «profile» | lists .claimed_profile_ids 1, .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 1, .details.similar 0, .details.studios 0, .details.watch_providers 0, .watch_links 0
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
 	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
-	other: member, approver, almost owner, owner | 200 | sees «other asked title», «profile» | lists .claimed_profile_ids 1, .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 0, .details.similar 0, .details.studios 0, .details.watch_providers 0, .watch_links 0
+	other: member, approver, almost owner, owner | 200 | sees «calendar day», «other asked title», «profile» | lists .claimed_profile_ids 1, .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 1, .details.similar 0, .details.studios 0, .details.watch_providers 0, .watch_links 0
 GET /metadata/movies/{id}/ratings
 	needs: requests.create or requests.read.own
 	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create

@@ -66,6 +66,7 @@ var Calls = map[string]Call{
 	"POST /auth/logout":                                                     {},
 	"POST /auth/media-servers/{id}/login":                                   {Body: mediaUser},
 	"POST /auth/oidc/start":                                                 {Body: "return_to=%2Frequests", Form: true},
+	"GET /calendar":                                                         {Query: "from={calendar day}&to={calendar day}"},
 	"POST /download-managers":                                               {Body: `{"kind":"radarr","name":"Another manager","base_url":"{radarr}","api_key":"{manager key}","allow_insecure":true}`},
 	"DELETE /download-managers/{id}":                                        {Path: "/download-managers/{spare manager}"},
 	"GET /exports/watches":                                                  {Query: "media_server_id={server}"},

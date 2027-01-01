@@ -1359,6 +1359,29 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/calendar:
+    get:
+      tags: [metadata]
+      operationId: getCalendar
+      summary: List the release dates of wanted titles in a range of days.
+      description: |
+        Requires `requests.create` or `requests.read.own`. Once a day Bloom reads the dates of
+        requested titles, followed titles, and series in the library that have not ended, from
+        the metadata provider and for the region of `BLOOM_METADATA_REGION`. This route answers
+        from that copy. Everybody sees the series in the library. A followed title is only for
+        the people who follow it, and a requested one for its requesters and for people with
+        `requests.approve`. Bloom keeps days of the last 62 days.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: from, in: query, required: true, description: "First day.", schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, description: "Last day, included. The range has at most 62 days.", schema: { type: string, format: date } }
+      responses:
+        "200": { description: "The dates that the caller may see, by day and then by title.", content: { application/json: { schema: { $ref: "#/components/schemas/CalendarResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/connections:
     get:
       tags: [connections]
@@ -5177,6 +5200,47 @@ components:
       properties:
         id: { type: integer, minimum: 1 }
         name: { type: string, minLength: 1, x-max-bytes: 100 }
+    CalendarEntry:
+      type: object
+      required: [day, release_type, kind, provider, provider_id, title, year, poster_path, episode, read_at]
+      additionalProperties: false
+      properties:
+        day: { type: string, format: date, description: "A day without a time. It is the same in every time zone." }
+        release_type:
+          type: string
+          enum: [premiere, theatrical_limited, theatrical, digital, physical, tv, episode]
+          description: "The kind of date. `episode` is for series, the others are for movies. A movie has the first date of each kind."
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider: { type: string, enum: [tmdb] }
+        provider_id: { type: string, minLength: 1, maxLength: 20 }
+        title: { type: string, minLength: 1, x-max-bytes: 500 }
+        year: { type: integer, minimum: 0, maximum: 9999 }
+        poster_path: { type: string, x-max-bytes: 500 }
+        episode:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [season_number, episode_number, name]
+              additionalProperties: false
+              properties:
+                season_number: { type: integer, minimum: 0, maximum: 999, description: "0 has the specials." }
+                episode_number: { type: integer, minimum: 0, maximum: 99999 }
+                name: { type: string, x-max-bytes: 500 }
+        read_at: { type: string, format: date-time, description: "When the metadata provider gave this date. A skipped title keeps its last dates." }
+    CalendarResponse:
+      type: object
+      required: [items, truncated, read_at, failure, left_out, skipped]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 5000, items: { $ref: "#/components/schemas/CalendarEntry" } }
+        truncated: { type: boolean, description: "True when the range has more than 5,000 dates. Ask for fewer days." }
+        read_at: { type: [string, "null"], format: date-time, description: "The age of the oldest dates that are read every day. Null before the first read." }
+        failure:
+          type: [string, "null"]
+          enum: [not_configured, unauthorized, unavailable, null]
+          description: "Why no dates can be read now: no credential, a refused one, or a provider that does not answer. The stored dates stay."
+        left_out: { type: integer, minimum: 0, description: "Titles of all people that are not read, because there are more than 1,000." }
+        skipped: { type: integer, minimum: 0, description: "Titles of all people whose last read failed." }
     RecentlyAddedTitle:
       type: object
       required: [media_server_id, item_id, kind, title, year, tmdb_id, added_at]

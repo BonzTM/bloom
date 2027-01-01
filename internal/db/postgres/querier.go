@@ -51,6 +51,8 @@ type Querier interface {
 	CheckpointImport(ctx context.Context, arg CheckpointImportParams) (int64, error)
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
+	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
+	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
 	ClaimImport(ctx context.Context, arg ClaimImportParams) (int64, error)
 	ClaimInviteProvisioningFailure(ctx context.Context, arg ClaimInviteProvisioningFailureParams) (ClaimInviteProvisioningFailureRow, error)
 	ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncParams) (int64, error)
@@ -90,6 +92,7 @@ type Querier interface {
 	CountRoleAdministrators(ctx context.Context, arg CountRoleAdministratorsParams) (int64, error)
 	CountRoleOIDCAssignments(ctx context.Context, roleID string) (int64, error)
 	CountRoleSignInDefaults(ctx context.Context, roleID string) (int64, error)
+	CountSkippedCalendarTitles(ctx context.Context) (int64, error)
 	// Followed titles. A subscription has one row in title_subscription_kinds for each kind that it
 	// follows. Without such a row its kind is not known, which reads as ''.
 	CountTitleSubscriptions(ctx context.Context, accountID string) (int64, error)
@@ -104,6 +107,7 @@ type Querier interface {
 	CreateAccount(ctx context.Context, arg CreateAccountParams) error
 	CreateAccountIdentity(ctx context.Context, arg CreateAccountIdentityParams) error
 	CreateAccountMediaUserIfAbsent(ctx context.Context, arg CreateAccountMediaUserIfAbsentParams) (int64, error)
+	CreateCalendarDate(ctx context.Context, arg CreateCalendarDateParams) error
 	// Download-manager registration queries shared by both engines.
 	CreateDownloadManager(ctx context.Context, arg CreateDownloadManagerParams) error
 	// History-import queries shared by SQLite and PostgreSQL.
@@ -139,6 +143,8 @@ type Querier interface {
 	DeleteAccountRequestQuota(ctx context.Context, accountID string) (int64, error)
 	DeleteAccountSessions(ctx context.Context, accountID sql.NullString) error
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
+	DeleteCalendarDates(ctx context.Context, arg DeleteCalendarDatesParams) error
+	DeleteCalendarTitle(ctx context.Context, arg DeleteCalendarTitleParams) error
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
 	DeleteEmailConfirmations(ctx context.Context, accountID string) error
@@ -178,6 +184,8 @@ type Querier interface {
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
 	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	EnsureLibrarySyncRows(ctx context.Context) error
+	// A failed try keeps everything from the last good one.
+	FailCalendarTitle(ctx context.Context, arg FailCalendarTitleParams) error
 	FailExhaustedNotificationMessages(ctx context.Context, updatedAt time.Time) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt time.Time) (int64, error)
 	FailInviteReservation(ctx context.Context, arg FailInviteReservationParams) (int64, error)
@@ -211,6 +219,10 @@ type Querier interface {
 	GetAccountRequestQuota(ctx context.Context, accountID string) (AccountRequestQuota, error)
 	GetAdminAccount(ctx context.Context, id string) (GetAdminAccountRow, error)
 	GetAuthorizationSnapshot(ctx context.Context, accountID string) ([]GetAuthorizationSnapshotRow, error)
+	// The age of the calendar: the oldest dates among the titles that are read every day. A skipped
+	// title and a series that has ended have their own age, and count only when there is nothing else.
+	GetCalendarAge(ctx context.Context) (sql.NullTime, error)
+	GetCalendarReader(ctx context.Context) (GetCalendarReaderRow, error)
 	GetCatalogItem(ctx context.Context, arg GetCatalogItemParams) (LibraryItem, error)
 	GetCatalogItemLibrary(ctx context.Context, arg GetCatalogItemLibraryParams) (string, error)
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
@@ -286,6 +298,10 @@ type Querier interface {
 	ListAdminAccounts(ctx context.Context, arg ListAdminAccountsParams) ([]ListAdminAccountsRow, error)
 	// The servers whose answer decides whether a role administrator can sign in.
 	ListAdministratorSignInServers(ctx context.Context, arg ListAdministratorSignInServersParams) ([]string, error)
+	// The dates that one account may see (OP-4): series in the library, what it follows, and what it
+	// requested. An approver sees what everybody requested.
+	ListCalendarEntries(ctx context.Context, arg ListCalendarEntriesParams) ([]ListCalendarEntriesRow, error)
+	ListCalendarTitleStates(ctx context.Context) ([]ListCalendarTitleStatesRow, error)
 	// Genres often sit on the series alone, so an episode's watches count toward
 	// its own genres and its series' genres, once per genre.
 	ListCatalogGenreRows(ctx context.Context, arg ListCatalogGenreRowsParams) ([]ListCatalogGenreRowsRow, error)
@@ -405,6 +421,14 @@ type Querier interface {
 	ListTitleProfileClaims(ctx context.Context, arg ListTitleProfileClaimsParams) ([]ListTitleProfileClaimsRow, error)
 	ListUnresolvedWatchItemIDs(ctx context.Context, arg ListUnresolvedWatchItemIDsParams) ([]string, error)
 	ListUserActivityWatches(ctx context.Context, arg ListUserActivityWatchesParams) ([]ListUserActivityWatchesRow, error)
+	// The release calendar. calendar_titles and calendar_dates are a copy of what the metadata
+	// provider says. Requests, followed titles, and the library decide which titles are in it, and
+	// who sees them. A request counts until it is declined, cancelled, or closed, which all store
+	// 'declined'. Migration 00048 has the views of the follows and of the library.
+	// Titles to read, in the order of spec 0006: requested, then followed, then library series, the
+	// newest first in each. total counts all of them, also those after the limit. A library series
+	// that has ended waits until ended_before, because it can come back.
+	ListWantedCalendarTitles(ctx context.Context, arg ListWantedCalendarTitlesParams) ([]ListWantedCalendarTitlesRow, error)
 	ListWatchPositions(ctx context.Context, watchID string) ([]WatchPosition, error)
 	LockAccountRequestQuota(ctx context.Context, accountID string) error
 	LockDueMediaUserExpiry(ctx context.Context, dueAt time.Time) (string, error)
@@ -475,11 +499,13 @@ type Querier interface {
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
+	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
 	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error
 	ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error
 	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)
 	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
+	RenewCalendarReader(ctx context.Context, arg RenewCalendarReaderParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
 	// A new token shuts out every write that still carries the old one.
 	RenewInviteReservation(ctx context.Context, arg RenewInviteReservationParams) (int64, error)
@@ -493,6 +519,7 @@ type Querier interface {
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
 	ResolveProblemReport(ctx context.Context, arg ResolveProblemReportParams) (int64, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
+	SaveCalendarTitle(ctx context.Context, arg SaveCalendarTitleParams) error
 	SaveFollowedTitleDetails(ctx context.Context, arg SaveFollowedTitleDetailsParams) error
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.
 	SelectClaimableImport(ctx context.Context, now sql.NullTime) (Import, error)

@@ -28,6 +28,7 @@ var Routes = map[string]Read{
 	"/auth/oidc/callback":             {Reason: "only an identity provider sends people here"},
 	"/auth/permissions":               {Path: "/auth/permissions"},
 	"/auth/providers":                 {Path: "/auth/providers"},
+	"/calendar":                       {Path: "/calendar?from=2027-01-01&to=2027-01-31"},
 	"/connections":                    {Path: "/connections"},
 	"/download-managers":              {Path: "/download-managers"},
 	"/download-managers/{id}/options": {Path: "/download-managers/{other}/options"},

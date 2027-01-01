@@ -86,6 +86,32 @@ every episode that has aired is there. To trust Radarr and Sonarr instead, set
 Bloom checks every 5 minutes while requests are open. A title that leaves the library can
 be requested again.
 
+## Release calendar
+
+The calendar is in the API for now: `GET /api/v1/calendar` with the days `from` and `to`, at
+most 62 days apart. The page follows.
+
+Once a day, Bloom reads the release dates from TMDB, for the country of
+`BLOOM_METADATA_REGION`. A new request or followed title has its dates within minutes.
+
+| Title | Who sees it |
+|---|---|
+| a series in the library that has not ended | everyone who can browse titles |
+| a followed title | the people who follow it |
+| a requested title, until it is declined, cancelled, closed, or deleted | the people who requested it, and people with `requests.approve` |
+
+- A movie has the first date of each kind: premiere, cinema, digital, disc, and TV. A series
+  has each episode with a known date, from the season on air on, and its specials.
+- A date is a day without a time, so it is the same in every time zone.
+- Bloom reads at most 1,000 titles: requested ones first, then followed ones, then series in the
+  library, and the newest first in each. The answer says how many are left out.
+- When TMDB cannot answer for a title, Bloom skips it until the next day, counts it, and keeps
+  its last dates. While TMDB is away, all last dates stay. The answer has their age.
+- A series in the library needs a TMDB number from the media server. An excluded library is not
+  in the calendar.
+- A followed title whose kind is not known counts for the movie and for the series with its
+  number, until the person chooses the kind under **Followed titles**.
+
 ## Quotas
 
 Set limits for movies and seasons for each role under **Users → Roles**, or for one

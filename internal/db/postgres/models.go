@@ -95,6 +95,52 @@ type AccountUsernameMigrationBackup struct {
 	OriginalUsername string
 }
 
+type CalendarDate struct {
+	Kind          string
+	Provider      string
+	ProviderID    string
+	ReleaseType   string
+	SeasonNumber  int32
+	EpisodeNumber int32
+	EpisodeName   string
+	Day           string
+}
+
+type CalendarFollow struct {
+	AccountID  string
+	Provider   string
+	ProviderID string
+	Kind       string
+	CreatedAt  time.Time
+}
+
+type CalendarLibrary struct {
+	TmdbID  sql.NullInt64
+	AddedAt time.Time
+}
+
+type CalendarReader struct {
+	ID             int32
+	LeaseToken     string
+	LeaseExpiresAt sql.NullTime
+	LeftOut        int64
+	Failure        string
+	RetryAt        sql.NullTime
+}
+
+type CalendarTitle struct {
+	Kind        string
+	Provider    string
+	ProviderID  string
+	Title       string
+	ReleaseYear int32
+	PosterPath  string
+	Ended       bool
+	Failed      bool
+	AttemptedAt time.Time
+	ReadAt      sql.NullTime
+}
+
 type ConnectionHealth struct {
 	Kind         string
 	ConnectionID string

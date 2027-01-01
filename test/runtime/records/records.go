@@ -111,8 +111,8 @@ func (b *Database) Read(ctx context.Context) (_ Snapshot, err error) {
 	return snapshot, nil
 }
 
-// Exec changes the database while Bloom is stopped. Only a check that cannot
-// wait for the clock needs it.
+// Exec changes the database while Bloom is stopped, or in a record that Bloom does
+// not write at that moment. Only a check that cannot wait for the clock needs it.
 func Exec(ctx context.Context, engine, dsn, statement string) (_ int64, err error) {
 	d, ok := dialects[engine]
 	if !ok {

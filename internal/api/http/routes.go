@@ -191,6 +191,9 @@ func (s *Server) routeAvailable(route apiRoute) bool {
 	if route.path == "/api/v1/library/recently-added" && s.recentlyAdded == nil {
 		return false
 	}
+	if route.path == "/api/v1/calendar" && s.calendar == nil {
+		return false
+	}
 	if route.path == "/api/v1/connections" && s.connections == nil {
 		return false
 	}

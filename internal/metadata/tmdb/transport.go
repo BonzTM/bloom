@@ -13,22 +13,25 @@ import (
 )
 
 type retryTransport struct {
-	next           http.RoundTripper
-	metrics        Metrics
-	clock          core.Clock
-	wait           func(context.Context, time.Duration) error
-	randomInt64N   func(int64) int64
-	limiter        *tokenBucket
+	next         http.RoundTripper
+	metrics      Metrics
+	clock        core.Clock
+	wait         func(context.Context, time.Duration) error
+	randomInt64N func(int64) int64
+	limiter      *tokenBucket
+	// paced also holds back the calls that carry withPace.
+	paced          *pacer
 	attemptTimeout time.Duration
 }
 
 func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	operation := operationFromPath(request.URL.Path)
 	for attempt := range maxAttempts {
-		if err := t.limiter.Wait(request.Context(), t.wait); err != nil {
+		if err := t.admit(request.Context()); err != nil {
 			return nil, err
 		}
 		response, err := t.roundTripAttempt(request)
+		t.settle(request.Context())
 		if !shouldRetry(response, err, attempt) {
 			if response != nil {
 				response.Body = http.MaxBytesReader(nil, response.Body, maxResponseBytes)
@@ -49,6 +52,54 @@ func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error
 		}
 	}
 	return nil, fmt.Errorf("tmdb retry loop exhausted: %w", core.ErrMetadataUnavailable)
+}
+
+type paceKey struct{}
+
+// withPace marks calls of background work, which leave most of the provider's limit
+// to people. It holds for each attempt, so a retry is not faster.
+func withPace(ctx context.Context) context.Context { return context.WithValue(ctx, paceKey{}, true) }
+
+func (t *retryTransport) admit(ctx context.Context) error {
+	if ctx.Value(paceKey{}) != nil {
+		if err := t.paced.wait(ctx, t.clock, t.wait); err != nil {
+			return err
+		}
+	}
+	return t.limiter.Wait(ctx, t.wait)
+}
+
+func (t *retryTransport) settle(ctx context.Context) {
+	if ctx.Value(paceKey{}) != nil {
+		t.paced.answered(t.clock)
+	}
+}
+
+// pacer leaves pacedGap between an answer and the next call. Counted from the start
+// of a call, the limit would not hold at the provider: after a call that took long to
+// connect, the next ones arrive closer together than they were sent.
+type pacer struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+func (p *pacer) wait(
+	ctx context.Context, clock core.Clock, wait func(context.Context, time.Duration) error,
+) error {
+	p.mu.Lock()
+	gap := pacedGap - clock.Now().Sub(p.last)
+	p.mu.Unlock()
+	if gap <= 0 {
+		return nil
+	}
+	// After a step of a clock without a monotonic part, the gap is all there is to wait.
+	return wait(ctx, min(gap, pacedGap))
+}
+
+func (p *pacer) answered(clock core.Clock) {
+	p.mu.Lock()
+	p.last = clock.Now()
+	p.mu.Unlock()
 }
 
 func (t *retryTransport) roundTripAttempt(request *http.Request) (*http.Response, error) {

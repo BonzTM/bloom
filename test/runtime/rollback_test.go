@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,6 +35,7 @@ var rollbackChecks = []struct {
 	{"back-accounts", checkOlderAccounts},
 	{"back-before-lease-end", checkBeforeLeaseEnd},
 	{"back-after-lease-end", checkAfterLeaseEnd},
+	{"back-calendar", checkCalendarBack},
 }
 
 // rollback is one installation that goes back to the older version.
@@ -42,6 +44,8 @@ type rollback struct {
 	everybody map[string]identity
 	requests  map[int]string // Request identifiers by TMDB number.
 	before    records.Snapshot
+	// backAt is when the older version started again.
+	backAt time.Time
 }
 
 func TestRollback(t *testing.T) {
@@ -84,6 +88,7 @@ func (s *site) leaveRequests(ctx context.Context, t *testing.T, state *rollback)
 		}
 		return state.requests[number]
 	}
+	s.tmdb.Release(movieFinished, map[int]string{digital: inDays(9)})
 	arrivals := s.jellyfin.AddLibrary("New arrivals", "movies")
 	s.jellyfin.AddMovie(arrivals, "Title 5004", movieFinished)
 	show := s.jellyfin.AddItem(arrivals, "Series", "Title 6004", object{"ProviderIds": object{"Tmdb": strconv.Itoa(showFinished)}})
@@ -95,6 +100,13 @@ func (s *site) leaveRequests(ctx context.Context, t *testing.T, state *rollback)
 		s.approve(ctx, t, id)
 		s.waitStatus(ctx, t, id, "available")
 	}
+	s.wait(ctx, t, minutePass, "the calendar has the finished movie", func(ctx context.Context) error {
+		lines, _, err := (&calendarSite{site: s}).calendar(ctx, "before-back", s.member)
+		if err == nil && !slices.Contains(lines, fmt.Sprint(inDays(9), " digital ", movieFinished)) {
+			err = fmt.Errorf("it has %q", lines)
+		}
+		return err
+	})
 	request(movieWaits)
 	request(showWaits)
 
@@ -117,6 +129,42 @@ func (s *site) leaveRequests(ctx context.Context, t *testing.T, state *rollback)
 	if err := s.bloom.Kill(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// checkCalendarBack: an older version has no calendar. It asks TMDB for no dates and
+// leaves the stored ones alone. After the second upgrade they show at once.
+func checkCalendarBack(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	calendar := &calendarSite{site: s}
+	if before, since := calendar.datesCalls(time.Time{}), calendar.datesCalls(state.backAt); len(before) == 0 || len(since) != 0 {
+		t.Errorf("asked TMDB for dates %d times, %d of them on the older version, want some and none", len(before), len(since))
+	}
+	after := s.stoppedAfter(ctx, t)
+	for _, name := range []string{"calendar_titles", "calendar_dates"} {
+		if len(state.before[name].Rows) == 0 {
+			t.Errorf("the table %s was empty before the step back, so nothing is proven", name)
+		}
+		for _, difference := range records.Compare(records.Snapshot{name: state.before[name]}, records.Snapshot{name: after[name]}) {
+			t.Errorf("the older version changed the calendar: %s", difference)
+		}
+	}
+	s.tmdb.SetAway(true) // What shows now was stored before the step back.
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	lines, _, err := calendar.calendar(ctx, "forward", s.member)
+	if want := fmt.Sprint(inDays(9), " digital ", movieFinished); err != nil || !slices.Contains(lines, want) {
+		t.Errorf("after the second upgrade the calendar has %q (%v), want %q", lines, err, want)
+	}
+	s.tmdb.SetAway(false)
+}
+
+func (s *site) stoppedAfter(ctx context.Context, t *testing.T) records.Snapshot {
+	t.Helper()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	return s.stoppedSnapshot(ctx, t)
 }
 
 // requestRow returns the stored record of a request.
@@ -213,6 +261,7 @@ func checkOlderAccounts(ctx context.Context, t *testing.T, s *site, state *rollb
 // sessions must be the same too.
 func checkOlderRecords(ctx context.Context, t *testing.T, s *site, state *rollback) {
 	t.Helper()
+	state.backAt = time.Now()
 	if err := s.bloom.Start(ctx, *older); err != nil {
 		t.Fatal(err)
 	}

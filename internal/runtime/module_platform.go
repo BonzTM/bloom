@@ -8,6 +8,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/accountmedia"
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
+	"github.com/BonzTM/bloom/internal/calendar"
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/connection"
 	"github.com/BonzTM/bloom/internal/core"
@@ -35,12 +36,14 @@ type platformParts struct {
 	notificationWorker  *notifyapp.Worker
 	followedTitles      *follow.Service
 	contacts            *notifyapp.ContactService
+	calendar            *calendar.Service
+	calendarWorker      *calendar.Worker
 	// connections checks what every module lists, and not only the platform.
 	connections *connection.Monitor
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
-// servers, metadata, and notifications. It is always on.
+// servers, metadata, notifications, and the calendar. It is always on.
 func platformModule(parts platformParts) module {
 	return module{
 		name:   "platform",
@@ -56,6 +59,7 @@ func platformModule(parts platformParts) module {
 		workers: []worker{
 			{name: "notifications", run: parts.notificationWorker.Run},
 			{name: "connections", run: parts.connections.Run},
+			{name: "calendar", run: parts.calendarWorker.Run},
 		},
 		connections: []core.ConnectionChecker{parts.mediaServers},
 		provides:    []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
@@ -84,6 +88,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.NotificationRouting = p.notificationRouting
 	deps.FollowedTitles = p.followedTitles
 	deps.Contacts = p.contacts
+	deps.Calendar = p.calendar
 	deps.AccountDiscord = p.authority
 	deps.Sessions = p.sessions
 	deps.MediaIdentity = p.mediaIdentity
@@ -165,6 +170,9 @@ func (p *platformParts) addNotificationsAndRatings(
 		return err
 	}
 	if p.contacts, err = contactDependencies(pool, cfg, p.notifications, clock); err != nil {
+		return err
+	}
+	if p.calendar, p.calendarWorker, err = calendarDependencies(pool, cfg, p.metadata, clock, logger); err != nil {
 		return err
 	}
 	// Radarr and Jellyfin answer for titles the operator holds; OMDb fills in.

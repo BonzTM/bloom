@@ -38,6 +38,7 @@ var (
 	evidence  = flag.String("evidence", "", "folder for the evidence")
 	// Binaries before 57ac91a need it. A current one must pass without it.
 	repeatSync = flag.Bool("repeat-sync", false, "ask for the library sync again when it fails")
+	manyTitles = flag.Bool("many-titles", false, "only the calendar, with 1,001 titles: takes about 5 minutes")
 	outageTime = flag.Duration("outage", 0, "how long an outage lasts at least; it ends when every check is done")
 	repository = flag.String("repo", ".", "checkout of Bloom, for its route table and the router of its web app")
 	backupSize = flag.Int64("backup-size", 64, "how large the database of the backup check is at least, in MB")
@@ -113,8 +114,8 @@ func expect(t *testing.T, checks int, limit time.Duration) context.Context {
 }
 
 func TestWorkers(t *testing.T) {
-	if *older != "" {
-		return // TestUpgrade is the one that runs.
+	if *older != "" || *manyTitles {
+		return // TestUpgrade or TestCalendar is the one that runs.
 	}
 	t.Parallel()
 	ctx := expect(t, len(workers)*len(strings.Split(*engines, ",")), 6*time.Minute)
@@ -149,7 +150,7 @@ func record(t *testing.T, folder string) {
 	defer results.Unlock()
 	results.finished++
 	name := t.Name()
-	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "Test"} {
+	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "TestCalendar/", "Test"} {
 		name = strings.TrimPrefix(name, suite)
 	}
 	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, name, folder)
@@ -172,6 +173,8 @@ type site struct {
 	api      *harness.Client
 	jellyfin *standin.Jellyfin
 	serverID string
+	// proxy has the settings with which Bloom reaches the stand-ins.
+	proxy []string
 	// repeatSync allows a second library sync, which a binary before 57ac91a needs.
 	repeatSync bool
 	requestSite
@@ -201,6 +204,7 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 	t.Cleanup(func() { closeIt(t, s.jellyfin.Close); s.keepCalls(t, "jellyfin-calls", s.jellyfin.Server) })
 	proxy, err := s.startRequestServices(ctx, t)
 	must(err)
+	s.proxy = proxy
 	s.bloom, err = harness.NewBloom(ctx, s.database, s.evidence, slices.Concat(proxy, settings, more)...)
 	must(err)
 	t.Cleanup(func() { closeIt(t, s.bloom.Stop) })
