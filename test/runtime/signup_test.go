@@ -21,6 +21,10 @@ const (
 	slowSignup = 15 * time.Second
 	// writeLimit is how long another write may take while a signup runs.
 	writeLimit = 2 * time.Second
+	// watchLimit is the way of a watch into the database: the poll before it ends its
+	// write, the next one comes after the interval of one second and its variation of
+	// a tenth, and then the watch is written.
+	watchLimit = 1100*time.Millisecond + 2*writeLimit
 	// settleLimit is the two minutes of a stored signup, and time for the worker.
 	settleLimit = 2*time.Minute + 20*time.Second
 )
@@ -166,8 +170,15 @@ func checkSlowSignup(ctx context.Context, t *testing.T, s *signupSite) {
 	s.waitFor(ctx, t, "/Users/New", "Slowpoke")
 	var group sync.WaitGroup
 	group.Go(func() {
+		began := time.Now()
 		s.jellyfin.Play(viewer, "slow-tv", film)
-		s.timed(ctx, t, "a watch and its poll", time.Second+writeLimit, watching(viewer))
+		if !s.timed(ctx, t, "a watch and its poll", watchLimit, watching(viewer)) {
+			for _, poll := range s.jellyfin.Calls(http.MethodGet, "/Sessions") {
+				if poll.At.After(began) {
+					t.Logf("poll after %s: %d", poll.At.Sub(began).Round(time.Millisecond), poll.Status)
+				}
+			}
+		}
 	})
 	group.Go(func() {
 		s.timed(ctx, t, "asking for a library sync", writeLimit, func(ctx context.Context) error {
@@ -224,7 +235,7 @@ func (s *signupSite) entriesFor(ctx context.Context, t *testing.T, username stri
 	return count
 }
 
-func (s *signupSite) timed(ctx context.Context, t *testing.T, what string, limit time.Duration, check func(context.Context) error) {
+func (s *signupSite) timed(ctx context.Context, t *testing.T, what string, limit time.Duration, check func(context.Context) error) bool {
 	t.Helper()
 	began := time.Now()
 	err := harness.Eventually(ctx, limit, check)
@@ -232,6 +243,7 @@ func (s *signupSite) timed(ctx context.Context, t *testing.T, what string, limit
 	if err != nil {
 		t.Errorf("%s: %v", what, err)
 	}
+	return err == nil
 }
 
 // checkLastUse: ten people take the last use at the same moment.
