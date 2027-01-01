@@ -40,6 +40,7 @@ flowchart TB
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
 | `internal/request`, `fulfilment`, `ratings` | requests |
 | `internal/invite`, `mediauser`, `accountmedia` | people and invites |
+| `internal/outbound` | which addresses a call may reach, and who gets a credential |
 | `internal/telemetry` | logs, metrics, traces, health, and security events |
 | `api/openapi.yaml` | the API contract |
 | `web/` | the web app; see [its README](../web/README.md) |
@@ -86,6 +87,10 @@ in the order in which the areas need each other.
 - **Secrets are encrypted.** `BLOOM_SECRET_KEY` derives the key. The API accepts
   credentials and never returns them
   ([ADR 0006](../decisions/0006-auth-and-authorization-model.md)).
+- **A call to an address that a person or a site names goes through `internal/outbound`.** It
+  checks every address of a name and connects to the one that it checked. It sends credentials to
+  the configured scheme, host, and port only, and keeps the address of a call out of errors and
+  traces. Media servers, Radarr, and Sonarr have their own, older check.
 - **Shutdown has one time limit.** Bloom finishes open requests, stops the workers, and
   then closes connections and the database.
 

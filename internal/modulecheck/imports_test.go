@@ -27,7 +27,7 @@ const (
 var (
 	// sharedPackages are open to every module. They follow the rule of a module
 	// themselves, so they can import only each other. Core imports nothing.
-	sharedPackages = []string{corePackage, "config", "secrets", "telemetry"}
+	sharedPackages = []string{corePackage, "config", "outbound", "secrets", "telemetry"}
 
 	// compositionLayers may import every package.
 	compositionLayers = []string{
