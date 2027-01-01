@@ -1,8 +1,8 @@
 # 0007. Sites without an API
 
-- Status: draft, not approved
+- Status: approved, not shipped
 - Owner: BonzTM
-- Criteria approved by, on: nobody yet
+- Criteria approved by, on: BonzTM, 2027-01-01
 
 Part of slice 3 in [spec 0002](0002-modules-and-engines.md). It extends the module of
 [spec 0004](0004-module-switches-and-indexers.md). Limits, waits, health, addresses, credentials,

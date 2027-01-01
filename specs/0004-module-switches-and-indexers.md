@@ -1,8 +1,8 @@
 # 0004. Module switches, and search across indexers
 
-- Status: draft, not approved
+- Status: approved, not shipped
 - Owner: BonzTM
-- Criteria approved by, on: nobody yet
+- Criteria approved by, on: BonzTM, 2027-01-01
 
 Slice 3 of [spec 0002](0002-modules-and-engines.md) has four specs: this one,
 [0005](0005-downloaders.md) for downloads, [0006](0006-trail-alerts-keys-and-backup.md) for the
@@ -99,9 +99,9 @@ results, and files.
 **Start and stop the workers of a module while Bloom runs.** ADR 0012 does not say how. Recommendation:
 no restart, and each process checks the switch before each outside call.
 
-## Open Questions
+## Decided By The Owner, 2027-01-01
 
-| Question | Default |
+| Question | Decision |
 |---|---|
 | May a switch cancel a search that a person waits for? | Yes, with its results kept. This is an exception to AC-5. Recorded work is never lost: see 0005 |
 | Who gets the new permissions of slice 3? | Only `owner`. Others need a custom role |

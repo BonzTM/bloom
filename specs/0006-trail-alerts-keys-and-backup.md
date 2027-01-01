@@ -1,8 +1,8 @@
 # 0006. Title trail, calendar, alerts, API keys, and backup
 
-- Status: draft, not approved
+- Status: approved, not shipped
 - Owner: BonzTM
-- Criteria approved by, on: nobody yet
+- Criteria approved by, on: BonzTM, 2027-01-01
 
 Part of slice 3 in [spec 0002](0002-modules-and-engines.md). These five areas belong to the platform
 and are always on. Each can be built and released without the others.
@@ -136,9 +136,9 @@ the backup.
 **A backup that does not depend on the database.** It has records and the version of the schema. Later
 migrations must keep old backups readable.
 
-## Open Questions
+## Decided By The Owner, 2027-01-01
 
-| Question | Default |
+| Question | Decision |
 |---|---|
 | May a key do everything that its account can? | Everything except OP-9. This is an exception to AC-10 |
 | Is a readable backup file acceptable? | Yes. With full encryption, a lost key would also lose the watch history |
