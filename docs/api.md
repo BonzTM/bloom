@@ -97,10 +97,29 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 Bloom does not search for releases yet. It stores the daily limits, and calls each site once
 after 15 minutes without another call.
 
-While the module is on, Bloom also downloads the public definitions of sites without an API from
-GitHub, about 1 MB, once. Nothing uses them yet. It calls `github.com` and `codeload.github.com`
-over HTTPS and says only that it is Bloom. Without a connection it tries again after 1, 5, 10, 20,
-and 40 minutes, and then each hour. The log says why.
+## Keep the definitions of sites without an API
+
+Many sites have no API. A definition says how Bloom reads the pages of one of them. Nothing uses the
+definitions yet.
+
+- While the module `indexers` is on, Bloom downloads the public set from GitHub, about 1 MB, once. It
+  calls `github.com` and `codeload.github.com` over HTTPS and says only that it is Bloom.
+- `GET /api/v1/indexers/definitions` shows the set in use with its version, date, license, and
+  count, and which definitions Bloom cannot read. After a failure it says why, and when Bloom tries
+  again: after 1, 5, 10, 20, and 40 minutes, and then each hour.
+- `PUT /api/v1/indexers/definitions/source` names another `.zip` archive, and the hosts that it may
+  redirect to. `null` is the public one. The set in use stays until the new one is there. The same
+  address again ends a wait.
+- `PUT /api/v1/indexers/definitions/set` uploads a `.zip` archive of at most 16 MB with `.yml` files.
+  Bloom never replaces an uploaded set by itself.
+
+```bash
+curl -sS -b bloom.cookies -X PUT -H 'Content-Type: application/zip' \
+  --data-binary @definitions.zip https://bloom.example.com/api/v1/indexers/definitions/set
+```
+
+Bloom does not use a proxy for these calls. An installation without direct access to the internet
+uploads a set.
 
 ## Add a download client
 

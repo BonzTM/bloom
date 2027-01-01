@@ -76,3 +76,43 @@ func (d postgresDefinitionQueries) use(ctx context.Context, token, setID string)
 func (d postgresDefinitionQueries) deleteUnused(ctx context.Context) error {
 	return d.q.DeleteUnusedDefinitionSets(ctx)
 }
+
+func (d postgresDefinitionQueries) state(
+	ctx context.Context, problems int,
+) (core.DefinitionSourceState, *core.DefinitionSetSummary, error) {
+	rows, err := d.q.GetDefinitionState(ctx, int64(problems))
+	if err == nil && len(rows) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return core.DefinitionSourceState{}, nil, err
+	}
+	first := rows[0]
+	source := storedDefinitionSource(
+		first.SourceAddress, first.Hosts, first.LoadWanted, first.CurrentSetID, int64(first.Failures), first.Failure, pointerTime(first.RetryAt),
+	)
+	if !first.CurrentSetID.Valid {
+		return source, nil, nil
+	}
+	summary := &core.DefinitionSetSummary{
+		Set: core.DefinitionSet{
+			ID: first.CurrentSetID.String, Address: first.Address.String, Version: first.Version.String, SHA256: first.Sha256.String,
+			License: first.License.String, Date: pointerTime(first.PublishedAt), AddedAt: core.NormalizeTime(first.AddedAt.Time),
+		},
+		Definitions: int(first.Definitions), Unreadable: int(first.Unreadable),
+	}
+	for _, row := range rows {
+		if row.SiteID.Valid {
+			summary.Problems = append(summary.Problems, core.DefinitionProblem{SiteID: row.SiteID.String, Problem: row.Problem.String})
+		}
+	}
+	return source, summary, nil
+}
+
+func (d postgresDefinitionQueries) setSource(ctx context.Context, address, hosts string) error {
+	return d.q.SetDefinitionSource(ctx, postgres.SetDefinitionSourceParams{Address: address, Hosts: hosts})
+}
+
+func (d postgresDefinitionQueries) useUploaded(ctx context.Context, setID string) error {
+	return d.q.UseUploadedDefinitionSet(ctx, sql.NullString{String: setID, Valid: true})
+}

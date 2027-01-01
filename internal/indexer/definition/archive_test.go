@@ -239,3 +239,23 @@ func TestSD1FilesAtTheTopOfAnArchive(t *testing.T) {
 		}
 	}
 }
+
+// Some tools leave the dates out, and the format then says 1980.
+func TestSetWithoutADate(t *testing.T) {
+	t.Parallel()
+	for name, modified := range map[string]time.Time{"no date": {}, "1980": time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		var archive bytes.Buffer
+		writer := zip.NewWriter(&archive)
+		entry, err := writer.CreateHeader(&zip.FileHeader{Name: "a.yml", Modified: modified})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = entry.Write([]byte(site(t, "a")))
+		if err = errors.Join(err, writer.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if set, err := ReadSet(t.Context(), archive.Bytes()); err != nil || !set.Date.IsZero() {
+			t.Errorf("%s: %v, %v", name, set.Date, err)
+		}
+	}
+}

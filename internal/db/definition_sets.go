@@ -25,6 +25,9 @@ type definitionQueries interface {
 	createDefinition(ctx context.Context, setID string, definition core.SiteDefinition) error
 	use(ctx context.Context, token, setID string) (int64, error)
 	deleteUnused(ctx context.Context) error
+	state(ctx context.Context, problems int) (core.DefinitionSourceState, *core.DefinitionSetSummary, error)
+	setSource(ctx context.Context, address, hosts string) error
+	useUploaded(ctx context.Context, setID string) error
 }
 
 // DefinitionSetStore keeps the sets of definitions and where they come from.
@@ -36,6 +39,7 @@ type DefinitionSetStore struct {
 var (
 	_ core.DefinitionSourceStore = (*DefinitionSetStore)(nil)
 	_ core.DefinitionSetWriter   = (*DefinitionSetStore)(nil)
+	_ core.DefinitionSettings    = (*DefinitionSetStore)(nil)
 )
 
 // NewDefinitionSetStore returns the persistence of the sets for one engine.
@@ -98,7 +102,26 @@ func (s *DefinitionSetStore) ReleaseDefinitionSource(
 
 // UseDefinitionSet implements core.DefinitionSetWriter.
 func (s *DefinitionSetStore) UseDefinitionSet(ctx context.Context, token string, set core.DefinitionSet) error {
-	if !core.ValidID(token) || !core.ValidID(set.ID) || len(set.Definitions) == 0 || set.AddedAt.IsZero() {
+	if !core.ValidID(token) {
+		return core.ErrInvalidArgument
+	}
+	return s.store(ctx, set, func(queries definitionQueries) error {
+		used, err := queries.use(ctx, token, set.ID)
+		if err == nil && used == 0 {
+			err = core.ErrDefinitionLeaseLost
+		}
+		return err
+	})
+}
+
+// UploadDefinitionSet implements core.DefinitionSettings.
+func (s *DefinitionSetStore) UploadDefinitionSet(ctx context.Context, set core.DefinitionSet) error {
+	return s.store(ctx, set, func(queries definitionQueries) error { return queries.useUploaded(ctx, set.ID) })
+}
+
+// store writes a set, uses it, and removes the ones that are too old, all or nothing.
+func (s *DefinitionSetStore) store(ctx context.Context, set core.DefinitionSet, use func(definitionQueries) error) error {
+	if !core.ValidID(set.ID) || len(set.Definitions) == 0 || set.AddedAt.IsZero() {
 		return core.ErrInvalidArgument
 	}
 	return s.write(ctx, func(queries definitionQueries) error {
@@ -110,18 +133,39 @@ func (s *DefinitionSetStore) UseDefinitionSet(ctx context.Context, token string,
 				return fmt.Errorf("create definition: %w", err)
 			}
 		}
-		used, err := queries.use(ctx, token, set.ID)
-		if err != nil {
+		if err := use(queries); err != nil {
 			return fmt.Errorf("use definition set: %w", err)
-		}
-		if used == 0 {
-			return core.ErrDefinitionLeaseLost
 		}
 		if err := queries.deleteUnused(ctx); err != nil {
 			return fmt.Errorf("delete unused definition sets: %w", err)
 		}
 		return nil
 	})
+}
+
+// SetDefinitionSource implements core.DefinitionSettings.
+func (s *DefinitionSetStore) SetDefinitionSource(ctx context.Context, address string, hosts []string) error {
+	if err := s.queries.setSource(ctx, address, strings.Join(hosts, " ")); err != nil {
+		return fmt.Errorf("set definition source: %w", err)
+	}
+	return nil
+}
+
+// DefinitionState implements core.DefinitionSettings.
+func (s *DefinitionSetStore) DefinitionState(
+	ctx context.Context, problems int,
+) (core.DefinitionSourceState, *core.DefinitionSetSummary, error) {
+	if problems < 1 {
+		return core.DefinitionSourceState{}, nil, core.ErrInvalidArgument
+	}
+	source, set, err := s.queries.state(ctx, problems)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.DefinitionSourceState{Wanted: true}, nil, nil
+	}
+	if err != nil {
+		return core.DefinitionSourceState{}, nil, fmt.Errorf("get definition state: %w", err)
+	}
+	return source, set, nil
 }
 
 func storedDefinitionSource(

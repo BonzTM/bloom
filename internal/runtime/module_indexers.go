@@ -20,7 +20,8 @@ import (
 type indexersParts struct {
 	gate        *moduleGate
 	sites       *indexer.Service
-	definitions *sets.Loader
+	loader      *sets.Loader
+	definitions *sets.Manager
 }
 
 // indexersModule keeps the sites that an operator adds, and searches them (spec 0004).
@@ -30,12 +31,14 @@ func indexersModule(parts indexersParts) module {
 		name: moduleIndexers, gate: parts.gate, routes: httpapi.IndexersRoutes(),
 		workers: []worker{
 			{name: "indexer sites", run: parts.sites.Run},
-			{name: "definition sets", run: parts.definitions.Run},
+			{name: "definition sets", run: parts.loader.Run},
 		},
 	}
 }
 
-func (p indexersParts) addHandlers(deps *httpapi.Deps) { deps.IndexerSites = p.sites }
+func (p indexersParts) addHandlers(deps *httpapi.Deps) {
+	deps.IndexerSites, deps.DefinitionSets = p.sites, p.definitions
+}
 
 func wireIndexers(
 	pool *sql.DB, cfg config.Config, switches core.ModuleSwitchStore, clock core.Clock, logger *slog.Logger,
@@ -56,26 +59,30 @@ func wireIndexers(
 	if err != nil {
 		return indexersParts{}, fmt.Errorf("build indexer service: %w", err)
 	}
-	definitions, err := buildDefinitionLoader(pool, cfg, gate, clock, logger)
+	loader, definitions, err := buildDefinitions(pool, cfg, gate, clock, logger)
 	if err != nil {
 		return indexersParts{}, err
 	}
-	return indexersParts{gate: gate, sites: sites, definitions: definitions}, nil
+	return indexersParts{gate: gate, sites: sites, loader: loader, definitions: definitions}, nil
 }
 
-// buildDefinitionLoader gets the definitions of sites without an API (spec 0007).
-func buildDefinitionLoader(
+// buildDefinitions keeps the definitions of sites without an API (spec 0007).
+func buildDefinitions(
 	pool *sql.DB, cfg config.Config, gate core.ModuleGate, clock core.Clock, logger *slog.Logger,
-) (*sets.Loader, error) {
+) (*sets.Loader, *sets.Manager, error) {
 	store, err := db.NewDefinitionSetStore(pool, cfg.Database.Driver)
 	if err != nil {
-		return nil, fmt.Errorf("build definition set store: %w", err)
+		return nil, nil, fmt.Errorf("build definition set store: %w", err)
 	}
 	loader, err := sets.NewLoader(sets.Dependencies{Source: store, Writer: store, Gate: gate, Clock: clock, Logger: logger})
 	if err != nil {
-		return nil, fmt.Errorf("build definition loader: %w", err)
+		return nil, nil, fmt.Errorf("build definition loader: %w", err)
 	}
-	return loader, nil
+	manager, err := sets.NewManager(store, gate, clock)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build definition manager: %w", err)
+	}
+	return loader, manager, nil
 }
 
 // switchedAt is when somebody last switched a module, or the zero time.

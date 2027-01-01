@@ -223,6 +223,7 @@ type Server struct {
 	alerts                 core.AlertReader
 	trails                 trailReader
 	downloadClients        downloadClients
+	definitionSets         definitionSets
 	downloadManagerReader  downloadManagerReader
 	downloadManagerManager downloadManagerManager
 	inviteReader           inviteReader
@@ -325,6 +326,8 @@ type Deps struct {
 	Trails trailReader
 	// DownloadClients keeps the clients of the downloaders module.
 	DownloadClients downloadClients
+	// DefinitionSets keeps the definitions of sites without an API.
+	DefinitionSets definitionSets
 	// DownloadManagerReader supplies registered Radarr and Sonarr reads.
 	DownloadManagerReader downloadManagerReader
 	// DownloadManagerManager supplies download-manager registration changes.
@@ -534,6 +537,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		alerts:                 deps.Alerts,
 		trails:                 deps.Trails,
 		downloadClients:        deps.DownloadClients,
+		definitionSets:         deps.DefinitionSets,
 		downloadManagerReader:  deps.DownloadManagerReader,
 		downloadManagerManager: deps.DownloadManagerManager,
 		inviteReader:           deps.InviteReader,
@@ -737,13 +741,24 @@ func (s *Server) routes() http.Handler {
 func (s *Server) requestBodyLimit(next http.Handler) http.Handler {
 	standard := httputil.MaxBytes(s.maxBodyBytes)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/imports" &&
-			strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if hasOwnBodyLimit(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		standard.ServeHTTP(w, r)
 	})
+}
+
+// hasOwnBodyLimit names the uploads of files, whose handlers limit them.
+func hasOwnBodyLimit(r *http.Request) bool {
+	switch r.Method + " " + r.URL.Path {
+	case "POST /api/v1/imports":
+		return strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data")
+	case "PUT /api/v1/indexers/definitions/set":
+		return true
+	default:
+		return false
+	}
 }
 
 // oneTimeCodeSegments come right before a secret in a path. The API routes among them

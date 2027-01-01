@@ -29,6 +29,8 @@ var changesWithAPIKey = []string{
 	"DELETE /download-managers/{id}",
 	"POST /imports",
 	"POST /imports/{id}/cancel",
+	"PUT /indexers/definitions/source",
+	"PUT /indexers/definitions/set",
 	"POST /indexers/sites",
 	"PUT /indexers/sites/{id}",
 	"DELETE /indexers/sites/{id}",

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -74,4 +75,45 @@ func (d sqliteDefinitionQueries) use(ctx context.Context, token, setID string) (
 
 func (d sqliteDefinitionQueries) deleteUnused(ctx context.Context) error {
 	return d.q.DeleteUnusedDefinitionSets(ctx)
+}
+
+func (d sqliteDefinitionQueries) state(
+	ctx context.Context, problems int,
+) (core.DefinitionSourceState, *core.DefinitionSetSummary, error) {
+	rows, err := d.q.GetDefinitionState(ctx, int64(problems))
+	if err == nil && len(rows) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return core.DefinitionSourceState{}, nil, err
+	}
+	first := rows[0]
+	retryAt, retryErr := sqliteOptionalTime(first.RetryAt)
+	source := storedDefinitionSource(first.SourceAddress, first.Hosts, first.LoadWanted != 0, first.CurrentSetID, first.Failures, first.Failure, retryAt)
+	if !first.CurrentSetID.Valid {
+		return source, nil, retryErr
+	}
+	published, publishedErr := sqliteOptionalTime(first.PublishedAt)
+	added, addedErr := parseSQLiteTime(first.AddedAt.String)
+	summary := &core.DefinitionSetSummary{
+		Set: core.DefinitionSet{
+			ID: first.CurrentSetID.String, Address: first.Address.String, Version: first.Version.String, SHA256: first.Sha256.String,
+			License: first.License.String, Date: published, AddedAt: added,
+		},
+		Definitions: int(first.Definitions), Unreadable: int(first.Unreadable),
+	}
+	for _, row := range rows {
+		if row.SiteID.Valid {
+			summary.Problems = append(summary.Problems, core.DefinitionProblem{SiteID: row.SiteID.String, Problem: row.Problem.String})
+		}
+	}
+	return source, summary, errors.Join(retryErr, publishedErr, addedErr)
+}
+
+func (d sqliteDefinitionQueries) setSource(ctx context.Context, address, hosts string) error {
+	return d.q.SetDefinitionSource(ctx, sqlite.SetDefinitionSourceParams{Address: address, Hosts: hosts})
+}
+
+func (d sqliteDefinitionQueries) useUploaded(ctx context.Context, setID string) error {
+	return d.q.UseUploadedDefinitionSet(ctx, sql.NullString{String: setID, Valid: true})
 }

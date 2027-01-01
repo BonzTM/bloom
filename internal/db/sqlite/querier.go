@@ -271,6 +271,9 @@ type Querier interface {
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
 	// The sets of definitions of spec 0007, and the source that they come from.
 	GetDefinitionSource(ctx context.Context) (GetDefinitionSourceRow, error)
+	// The source, the set in use, and the first files with a problem, one in each row, so that all
+	// of it is from one moment. Without a set or a problem there is one row with NULL.
+	GetDefinitionState(ctx context.Context, rowLimit int64) ([]GetDefinitionStateRow, error)
 	GetDownloadClient(ctx context.Context, id string) (GetDownloadClientRow, error)
 	GetDownloadManager(ctx context.Context, id string) (GetDownloadManagerRow, error)
 	GetDownloadManagerByName(ctx context.Context, nameKey string) (GetDownloadManagerByNameRow, error)
@@ -600,6 +603,8 @@ type Querier interface {
 	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error)
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
 	SetAccountProblemContacts(ctx context.Context, arg SetAccountProblemContactsParams) (int64, error)
+	// The next two are changes of an operator. They end the lease of a process that loads a set.
+	SetDefinitionSource(ctx context.Context, arg SetDefinitionSourceParams) error
 	SetInviteReservationUser(ctx context.Context, arg SetInviteReservationUserParams) (int64, error)
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
@@ -688,6 +693,7 @@ type Querier interface {
 	UpsertWatchPosition(ctx context.Context, arg UpsertWatchPositionParams) error
 	// It ends the lease, so a process without it changes nothing.
 	UseDefinitionSet(ctx context.Context, arg UseDefinitionSetParams) (int64, error)
+	UseUploadedDefinitionSet(ctx context.Context, setID sql.NullString) error
 	UsernamesByAccountIDs(ctx context.Context, accountIdsJson string) ([]UsernamesByAccountIDsRow, error)
 }
 

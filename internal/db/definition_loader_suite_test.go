@@ -47,6 +47,10 @@ func runDefinitionLoaderEngineTests(t *testing.T, pool *sql.DB, driver config.Dr
 		"SD-1 the other process was faster":               testDefinitionsLateProcess,
 		"SD-1 a failed source is tried again after waits": testDefinitionsFailures,
 		"SD-1 an address that Bloom never calls":          testDefinitionsRefusedAddress,
+		"SD-1 another source, and a source that is wrong": testDefinitionsAnotherSource,
+		"SD-1 an upload is used and never replaced":       testDefinitionsUpload,
+		"one upload at a time is in memory":               testDefinitionsTwoUploads,
+		"the page shows one moment":                       testDefinitionsOneMoment,
 		"SD-1 no call while the module is off":            testDefinitionsModuleOff,
 		"a restart in the middle is no failure":           testDefinitionsRestart,
 		"a set that the database refuses":                 testDefinitionsNotStored,
@@ -343,6 +347,185 @@ func testDefinitionsRefusedAddress(t *testing.T, s *loaderSuite) {
 	}
 	if len(s.dialed) != 0 {
 		t.Errorf("connections to %v, want none", s.dialed)
+	}
+}
+
+func (s *loaderSuite) manager(t *testing.T) *sets.Manager {
+	t.Helper()
+	manager, err := sets.NewManager(s.store, s, s.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
+func testDefinitionsAnotherSource(t *testing.T, s *loaderSuite) {
+	t.Helper()
+	loader, manager := s.loader(t), s.manager(t)
+	if err := loader.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := s.state(t).SetID
+	for name, test := range map[string]struct {
+		address, field string
+		hosts          []string
+	}{
+		"this computer": {"http://127.0.0.1/set.zip", "address", nil}, "cloud metadata": {"http://169.254.169.254/set.zip", "address", nil},
+		"a file": {"file:///etc/passwd", "address", nil}, "a password in it": {"https://me:secret@sets.test/set.zip", "address", nil},
+		"a key in it": {"https://sets.test/set.zip?key=secret", "address", nil}, "a whole address as a host": {"https://sets.test/set.zip", "allowed_hosts", []string{"https://files.test"}},
+		"hosts for the public one": {"", "allowed_hosts", []string{"files.test"}},
+	} {
+		_, err := manager.SetSource(t.Context(), test.address, test.hosts)
+		if wrong, ok := errors.AsType[*core.InvalidArgumentError](err); !ok || wrong.Field != test.field || strings.Contains(wrong.Message, "secret") {
+			t.Errorf("%s: %v, want a refusal of %s", name, err, test.field)
+		}
+	}
+	if state := s.state(t); state.Wanted || state.Address != "http://sets.test/set.zip" {
+		t.Errorf("a refused source changed the state: %+v", state)
+	}
+	// Another process loads from the old source when the operator names a new one.
+	late := s.claim(t)
+	state, err := manager.SetSource(t.Context(), "http://new.test/other.zip", []string{"files.test"})
+	if err != nil || state.IsDefault || state.Source.Address != "http://new.test/other.zip" || !state.Source.Wanted || state.Set == nil {
+		t.Errorf("the new source: %+v, %v", state, err)
+	}
+	if err = s.store.UseDefinitionSet(t.Context(), late, s.definitionSet(t, "late")); !errors.Is(err, core.ErrDefinitionLeaseLost) {
+		t.Errorf("the set of the old source is used: %v", err)
+	}
+	// It is away first, and the set in use stays until it works.
+	s.respond(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	if err = loader.RunOnce(t.Context()); err == nil || s.state(t).SetID != first || s.state(t).Failures != 1 {
+		t.Errorf("after a failure of the new source: %+v, %v", s.state(t), err)
+	}
+	// Saving it again ends the wait.
+	s.serve(goodSet(t))
+	if _, err = manager.SetSource(t.Context(), "http://new.test/other.zip", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = loader.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	state, err = manager.State(t.Context())
+	if err != nil || state.Set == nil || state.Set.Set.Address != "http://new.test/other.zip" || state.Source.Wanted || state.Source.SetID == first ||
+		state.Set.Definitions != 2 || state.Set.Unreadable != 1 || len(state.Set.Problems) != 1 || state.Set.Problems[0].SiteID != "broken" {
+		t.Errorf("after the new source worked: %+v, %v", state, err)
+	}
+	// The public source again, by its name or by its address.
+	for _, address := range []string{"", sets.DefaultAddress} {
+		if state, err := manager.SetSource(t.Context(), address, nil); err != nil || !state.IsDefault || state.Source.Address != sets.DefaultAddress || len(state.Source.Hosts) != 1 {
+			t.Errorf("the public source: %+v, %v", state, err)
+		}
+		s.wantTexts(t, map[string]string{"SELECT address FROM definition_source": ""})
+	}
+}
+
+func archiveOf(data []byte) func() ([]byte, error) {
+	return func() ([]byte, error) { return data, nil }
+}
+
+func testDefinitionsUpload(t *testing.T, s *loaderSuite) {
+	t.Helper()
+	manager := s.manager(t)
+	// Bloom has no connection, and the operator has no set yet.
+	s.exec(t, "DELETE FROM definition_source")
+	if _, err := manager.Upload(t.Context(), archiveOf([]byte("<html>"))); err == nil || err.Error() != "the file is not a whole .zip archive" {
+		t.Errorf("a web page: %v", err)
+	}
+	state, err := manager.Upload(t.Context(), archiveOf(goodSet(t)))
+	if err != nil || state.Set == nil || state.Set.Set.Address != "" || state.Set.Set.Version != setCommit || state.Set.Definitions != 2 || state.Source.Wanted {
+		t.Fatalf("the upload: %+v, %v", state, err)
+	}
+	for range 3 {
+		s.clock.Advance(time.Hour)
+		if err = s.loader(t).RunOnce(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+	if calls := s.takeCalls(); calls != 0 || s.state(t).SetID != state.Source.SetID {
+		t.Errorf("%d calls after an upload, want none", calls)
+	}
+	// The operator asks for the public source, sees that it cannot be reached, and uploads.
+	if _, err = manager.SetSource(t.Context(), "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := manager.Upload(t.Context(), archiveOf(goodSet(t))); err != nil || again.Source.SetID == state.Source.SetID || again.Source.Wanted {
+		t.Errorf("the second upload: %+v, %v", again, err)
+	}
+	s.wantTexts(t, map[string]string{"SELECT COUNT(*) FROM definition_sets": "2", "SELECT previous_set_id FROM definition_source": state.Source.SetID})
+}
+
+// Two people upload at once. The second archive is received only when the first is stored.
+func testDefinitionsTwoUploads(t *testing.T, s *loaderSuite) {
+	t.Helper()
+	manager, archive := s.manager(t), goodSet(t)
+	received, goOn, second := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var running sync.WaitGroup
+	running.Go(func() {
+		if _, err := manager.Upload(t.Context(), func() ([]byte, error) {
+			close(received)
+			<-goOn
+			return archive, nil
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	<-received
+	running.Go(func() {
+		if _, err := manager.Upload(t.Context(), func() ([]byte, error) {
+			close(second)
+			return archive, nil
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	// A third person gives up while they wait, and nothing of theirs arrives.
+	left, leave := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer leave()
+	if _, err := manager.Upload(left, func() ([]byte, error) {
+		t.Error("the third archive is received")
+		return archive, nil
+	}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("who gives up gets %v", err)
+	}
+	select {
+	case <-second:
+		t.Error("two archives are in memory")
+	default:
+	}
+	close(goOn)
+	running.Wait()
+}
+
+// An operator looks at the page while sets change. What they see belongs together.
+func testDefinitionsOneMoment(t *testing.T, s *loaderSuite) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for count := range 60 {
+			set := s.definitionSet(t, strconv.Itoa(count%5+2))
+			for number := range count % 5 {
+				set.Definitions = append(set.Definitions, core.SiteDefinition{SiteID: "more-" + strconv.Itoa(number), Format: 11, Problem: "x"})
+			}
+			if err := s.store.UploadDefinitionSet(t.Context(), set); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	defer func() { <-done }()
+	for looking := true; looking; {
+		select {
+		case <-done:
+			looking = false
+		default:
+		}
+		source, set, err := s.store.DefinitionState(t.Context(), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if set != nil && (source.SetID != set.Set.ID || set.Set.Version != strconv.Itoa(set.Definitions) || len(set.Problems) != set.Unreadable || set.Unreadable != set.Definitions-1) {
+			t.Fatalf("mixed: %+v, %+v", source, set)
+		}
 	}
 }
 

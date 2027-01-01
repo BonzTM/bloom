@@ -148,7 +148,7 @@ func (l *Loader) load(ctx context.Context, token string, state core.DefinitionSo
 	if err != nil {
 		return fmt.Errorf("read the set: %w", err)
 	}
-	set, err := l.stored(address, found)
+	set, err := newSet(address, found, l.now())
 	if err != nil {
 		return err
 	}
@@ -163,10 +163,7 @@ func (l *Loader) load(ctx context.Context, token string, state core.DefinitionSo
 }
 
 func (l *Loader) download(ctx context.Context, state core.DefinitionSourceState) (address string, archive []byte, err error) {
-	address, hosts := state.Address, state.Hosts
-	if address == "" {
-		address, hosts = DefaultAddress, []string{defaultHost}
-	}
+	address, hosts := placeOf(state)
 	client, err := outbound.New(outbound.Policy{
 		Address: address, Hosts: hosts, Redirects: maxRedirects, Timeout: downloadLimit, Admit: l.admit,
 		Resolver: l.deps.Resolver, Dialer: l.deps.Dialer,
@@ -189,14 +186,15 @@ func (l *Loader) admit(ctx context.Context) error {
 	return l.deps.Gate.Do(ctx, func(context.Context) error { return nil })
 }
 
-func (l *Loader) stored(address string, found *definition.Set) (core.DefinitionSet, error) {
+// newSet is what Bloom keeps of an archive.
+func newSet(address string, found *definition.Set, now time.Time) (core.DefinitionSet, error) {
 	id, err := core.NewID()
 	if err != nil {
 		return core.DefinitionSet{}, fmt.Errorf("create definition set: %w", err)
 	}
 	set := core.DefinitionSet{
 		ID: id, Address: address, Version: found.Version, SHA256: found.SHA256, License: found.License,
-		AddedAt: l.now(), Definitions: make([]core.SiteDefinition, 0, len(found.Files)),
+		AddedAt: now, Definitions: make([]core.SiteDefinition, 0, len(found.Files)),
 	}
 	if !found.Date.IsZero() {
 		set.Date = new(core.NormalizeTime(found.Date))

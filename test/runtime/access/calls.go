@@ -17,6 +17,8 @@ type Call struct {
 	Body  string
 	// Form sends the body as a form and not as JSON.
 	Form bool
+	// Archive sends the body as a .zip archive.
+	Archive bool
 	// Elsewhere asks a second time, as the last step of a sign-in at the identity provider.
 	Elsewhere bool
 	// Stronger asks a second time for something that not every caller with the
@@ -116,6 +118,8 @@ var Calls = map[string]Call{
 	"PUT /downloaders/clients/{id}":                                         {Body: `{"kind":"sabnzbd","name":"Another name","address":"{download clients}/sabnzbd","category":"bloom-tv","revision":1}`},
 	"DELETE /downloaders/clients/{id}":                                      {Path: "/downloaders/clients/{spare download client}"},
 	"POST /downloaders/clients/{id}/test":                                   {},
+	"PUT /indexers/definitions/source":                                      {Body: `{"address":"https://sets.invalid/set.zip","allowed_hosts":["files.invalid"]}`},
+	"PUT /indexers/definitions/set":                                         {Body: "{definitions}", Archive: true},
 	"POST /indexers/sites":                                                  {Body: `{"protocol":"newznab","name":"Another site","address":"{indexer}/newznab/api","api_key":"{indexer key}"}`},
 	"PUT /indexers/sites/{id}":                                              {Body: `{"protocol":"newznab","name":"Another name","address":"{indexer}/newznab/api","searches_per_day":5,"revision":1}`},
 	"DELETE /indexers/sites/{id}":                                           {Path: "/indexers/sites/{spare indexer site}"},
