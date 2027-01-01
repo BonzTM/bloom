@@ -201,6 +201,8 @@ contracts) gets an entry here.
 
 ### Added
 
+- The new permission `reports.manage` is for people who handle reports of problems with a
+  title. The `owner` role gets it. Migration 00046 adds it and the tables for the reports.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
   starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
   as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain

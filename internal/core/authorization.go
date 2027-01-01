@@ -35,6 +35,8 @@ const (
 	// PermissionRequestsAutoApprove approves the account's own requests at once.
 	// It needs PermissionRequestsCreate to be useful, and the quota still applies.
 	PermissionRequestsAutoApprove Permission = "requests.auto_approve"
+	// PermissionReportsManage allows reading and handling every problem report.
+	PermissionReportsManage Permission = "reports.manage"
 	// PermissionStatsReadOwn allows reading statistics owned by the account.
 	PermissionStatsReadOwn Permission = "stats.read.own"
 	// PermissionStatsReadAll allows reading all statistics.
@@ -83,6 +85,7 @@ var permissionCatalog = [...]PermissionDefinition{
 	{ID: PermissionRequestsCreate, Module: "requests", Description: "Browse titles and request them."},
 	{ID: PermissionRequestsApprove, Module: "requests", Description: "See everyone's requests and approve or decline them."},
 	{ID: PermissionRequestsAutoApprove, Module: "requests", Description: "Get their own requests approved at once. Their quota still applies."},
+	{ID: PermissionReportsManage, Module: "reports", Description: "See everyone's problem reports, answer them, and resolve them."},
 	{ID: PermissionStatsReadOwn, Module: "stats", Description: "See their own watch statistics."},
 	{ID: PermissionStatsReadAll, Module: "stats", Description: "See everyone's playback, history and statistics."},
 	{ID: PermissionAdminSettings, Module: "admin", Description: "Change servers, download managers, notifications and other settings."},

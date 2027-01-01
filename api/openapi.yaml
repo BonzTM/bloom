@@ -6534,6 +6534,7 @@ components:
         - requests.create
         - requests.approve
         - requests.auto_approve
+        - reports.manage
         - stats.read.own
         - stats.read.all
         - admin.settings
@@ -6549,7 +6550,7 @@ components:
           $ref: "#/components/schemas/Permission"
         module:
           type: string
-          enum: [users, requests, stats, admin, notifications, account]
+          enum: [users, requests, reports, stats, admin, notifications, account]
         description: { type: string, minLength: 1, description: What the permission lets a person do. }
     PermissionCatalogResponse:
       type: object
