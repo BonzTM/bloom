@@ -20,6 +20,7 @@ type Querier interface {
 	AddNotificationSubscription(ctx context.Context, arg AddNotificationSubscriptionParams) error
 	AddPlaybackNotificationRecipients(ctx context.Context, arg AddPlaybackNotificationRecipientsParams) error
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	AddTitleSubscriptionKind(ctx context.Context, arg AddTitleSubscriptionKindParams) error
 	AdvanceMediaUserSignInEpoch(ctx context.Context, arg AdvanceMediaUserSignInEpochParams) error
 	AdvanceServerSignInEpoch(ctx context.Context, id string) error
 	AdvanceSessionGeneration(ctx context.Context, arg AdvanceSessionGenerationParams) (int64, error)
@@ -79,6 +80,8 @@ type Querier interface {
 	CountRoleAdministrators(ctx context.Context, arg CountRoleAdministratorsParams) (int64, error)
 	CountRoleOIDCAssignments(ctx context.Context, roleID string) (int64, error)
 	CountRoleSignInDefaults(ctx context.Context, roleID string) (int64, error)
+	// Followed titles. A subscription has one row in title_subscription_kinds for each kind that it
+	// follows. Without such a row its kind is not known, which reads as ''.
 	CountTitleSubscriptions(ctx context.Context, accountID string) (int64, error)
 	// One when the account has a credential that can sign it in now, else zero.
 	CountUsableSignIns(ctx context.Context, arg CountUsableSignInsParams) (int64, error)
@@ -146,6 +149,7 @@ type Querier interface {
 	DeleteRoleRequestQuota(ctx context.Context, roleID string) (int64, error)
 	DeleteSuppressedMediaUserLinks(ctx context.Context, arg DeleteSuppressedMediaUserLinksParams) (int64, error)
 	DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error
+	DeleteTitleSubscriptionKind(ctx context.Context, arg DeleteTitleSubscriptionKindParams) error
 	DeleteTombstonedNotificationChannel(ctx context.Context, arg DeleteTombstonedNotificationChannelParams) (int64, error)
 	DeleteWatch(ctx context.Context, id string) (int64, error)
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
@@ -211,6 +215,7 @@ type Querier interface {
 	GetRoleIDByName(ctx context.Context, roleName string) (string, error)
 	GetRoleRequestQuota(ctx context.Context, roleID string) (RoleRequestQuota, error)
 	GetSignupHelp(ctx context.Context, id string) (GetSignupHelpRow, error)
+	GetTitleSubscriptionKinds(ctx context.Context, arg GetTitleSubscriptionKindsParams) ([]GetTitleSubscriptionKindsRow, error)
 	GetUnfannedNotificationEvent(ctx context.Context) (GetUnfannedNotificationEventRow, error)
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
@@ -279,6 +284,8 @@ type Querier interface {
 	// only, to ask the media server for its own score of the title.
 	ListCatalogTitleItemIDs(ctx context.Context, arg ListCatalogTitleItemIDsParams) ([]string, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
+	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
+	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
 	ListImports(ctx context.Context, arg ListImportsParams) ([]Import, error)
 	ListInviteLibraries(ctx context.Context, inviteID string) ([]string, error)
 	ListInviteProvisioningFailures(ctx context.Context, arg ListInviteProvisioningFailuresParams) ([]ListInviteProvisioningFailuresRow, error)
@@ -396,6 +403,7 @@ type Querier interface {
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
+	SaveFollowedTitleDetails(ctx context.Context, arg SaveFollowedTitleDetailsParams) error
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.
 	SelectClaimableImport(ctx context.Context, now sql.NullTime) (Import, error)
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)
@@ -448,7 +456,6 @@ type Querier interface {
 	// is then one seek on watches_server_user_started_idx.
 	StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error)
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
-	TitleSubscriptionExists(ctx context.Context, arg TitleSubscriptionExistsParams) (bool, error)
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)
 	TransitionRequestSeasons(ctx context.Context, arg TransitionRequestSeasonsParams) error
 	TrimWatchPositions(ctx context.Context, watchID string) error

@@ -25,6 +25,8 @@ sql:
       - internal/db/queries/download_managers.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_sqlite.sql
+      - internal/db/queries/followed_titles.sql
+      - internal/db/queries/followed_titles_sqlite.sql
       - internal/db/queries/oidc.sql
       - internal/db/queries/invites.sql
       - internal/db/queries/invites_sqlite.sql
@@ -74,6 +76,8 @@ sql:
       - internal/db/queries/download_managers.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_postgres.sql
+      - internal/db/queries/followed_titles.sql
+      - internal/db/queries/followed_titles_postgres.sql
       - internal/db/queries/oidc.sql
       - internal/db/queries/invites.sql
       - internal/db/queries/invites_postgres.sql

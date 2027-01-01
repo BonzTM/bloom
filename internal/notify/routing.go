@@ -65,26 +65,27 @@ func effectivePreferences(stored []core.NotificationPreference) []core.Notificat
 	return values
 }
 
-// SubscribeTitle idempotently follows one provider title.
+// SubscribeTitle idempotently follows one provider title. An empty kind means
+// that the client did not name one.
 func (s *RoutingService) SubscribeTitle(
-	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string,
+	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string, kind core.MediaKind,
 ) error {
 	return s.subscriptions.SubscribeTitle(ctx, core.TitleSubscription{
-		AccountID: accountID, Provider: provider, ProviderID: providerID,
+		AccountID: accountID, Provider: provider, ProviderID: providerID, Kind: kind,
 		CreatedAt: core.NormalizeTime(s.clock.Now()),
 	})
 }
 
 // UnsubscribeTitle idempotently removes one provider-title follow.
 func (s *RoutingService) UnsubscribeTitle(
-	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string,
+	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string, kind core.MediaKind,
 ) error {
-	return s.subscriptions.UnsubscribeTitle(ctx, accountID, provider, providerID)
+	return s.subscriptions.UnsubscribeTitle(ctx, accountID, provider, providerID, kind)
 }
 
 // TitleSubscribed reports whether one account follows a provider title.
 func (s *RoutingService) TitleSubscribed(
-	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string,
+	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string, kind core.MediaKind,
 ) (bool, error) {
-	return s.subscriptions.TitleSubscribed(ctx, accountID, provider, providerID)
+	return s.subscriptions.TitleSubscribed(ctx, accountID, provider, providerID, kind)
 }

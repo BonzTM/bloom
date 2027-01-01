@@ -36,15 +36,15 @@ func (notificationRoutingStub) UpdatePreferences(
 	return values, nil
 }
 
-func (s notificationRoutingStub) SubscribeTitle(context.Context, string, core.MetadataProviderKind, string) error {
+func (s notificationRoutingStub) SubscribeTitle(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) error {
 	return s.subscribeErr
 }
 
-func (notificationRoutingStub) UnsubscribeTitle(context.Context, string, core.MetadataProviderKind, string) error {
+func (notificationRoutingStub) UnsubscribeTitle(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) error {
 	return nil
 }
 
-func (notificationRoutingStub) TitleSubscribed(context.Context, string, core.MetadataProviderKind, string) (bool, error) {
+func (notificationRoutingStub) TitleSubscribed(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) (bool, error) {
 	return false, nil
 }
 

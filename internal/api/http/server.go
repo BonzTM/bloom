@@ -178,9 +178,9 @@ type notificationTester interface {
 type notificationRouting interface {
 	Preferences(context.Context, string) ([]core.NotificationPreference, error)
 	UpdatePreferences(context.Context, string, []core.NotificationPreference) ([]core.NotificationPreference, error)
-	SubscribeTitle(context.Context, string, core.MetadataProviderKind, string) error
-	UnsubscribeTitle(context.Context, string, core.MetadataProviderKind, string) error
-	TitleSubscribed(context.Context, string, core.MetadataProviderKind, string) (bool, error)
+	SubscribeTitle(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) error
+	UnsubscribeTitle(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) error
+	TitleSubscribed(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) (bool, error)
 }
 
 // Server owns the HTTP listener, mux, and middleware wiring. It holds the
@@ -245,6 +245,7 @@ type Server struct {
 	notificationManager    notificationManager
 	notificationTester     notificationTester
 	notificationRouting    notificationRouting
+	followedTitles         followedTitles
 	clock                  core.Clock
 	mediaIdentity          mediaIdentity
 	roleManager            core.RoleManager
@@ -343,6 +344,8 @@ type Deps struct {
 	NotificationTester notificationTester
 	// NotificationRouting supplies account preferences and title subscriptions.
 	NotificationRouting notificationRouting
+	// FollowedTitles lists the titles that an account follows. Optional.
+	FollowedTitles followedTitles
 	// Sessions holds server-side session state.
 	Sessions *scs.SessionManager
 	// Audit receives security events on the dedicated audit stream.
@@ -509,6 +512,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		notificationManager:    deps.NotificationManager,
 		notificationTester:     deps.NotificationTester,
 		notificationRouting:    deps.NotificationRouting,
+		followedTitles:         deps.FollowedTitles,
 		mediaOperationTimeout:  derivedAuthOperationTimeout(cfg.WriteTimeout),
 		clock:                  deps.Clock,
 		mediaIdentity:          deps.MediaIdentity,
@@ -741,7 +745,8 @@ func csrfAuditResource(routes []apiRoute, path string) string {
 		return auditResourceDownloadManagers
 	case "/api/v1/notification-channels", "/api/v1/notification-channels/{id}",
 		"/api/v1/notification-channels/{id}/test", "/api/v1/notification-channels/{id}/deliveries",
-		"/api/v1/me/notification-preferences":
+		"/api/v1/me/notification-preferences",
+		"/api/v1/me/followed-titles", "/api/v1/me/followed-titles/{provider}/{provider_id}":
 		return auditResourceNotifications
 	case "/api/v1/invites", "/api/v1/invites/{id}", "/api/v1/invites/servers",
 		"/api/v1/invites/servers/{media_server_id}/libraries",

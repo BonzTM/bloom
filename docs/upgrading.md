@@ -42,6 +42,7 @@ The number is the migration that a version brings.
 | 00037 invite limits | An older version ignores an invite's limits and length of access. See below. |
 | 00038 accounts | An account that came from an invite no longer matches users on other servers by name. Link it again where needed. |
 | 00041 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
+| 00043 followed titles | An older version follows a movie and a series with the same TMDB number as one. See below. |
 
 ### Automatic approval
 
@@ -60,3 +61,12 @@ single sign-on. Everybody who gets the role has the permission after the next up
 1. Upgrade every replica before you create such an invite.
 2. Before you roll back, revoke every such invite.
 3. Before you roll back, disable or delete people whose access ends soon.
+
+### Followed titles after a roll back
+
+Nothing is lost when you go back one version and upgrade again. In between, the older version
+works as it did before:
+
+- It sends messages for the movie and for the series of a followed number.
+- Stopping removes both.
+- A title that someone starts to follow has no kind. It counts for both.

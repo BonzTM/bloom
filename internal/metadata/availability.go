@@ -124,31 +124,18 @@ func (s *Service) loadSeasons(ctx context.Context, ids []string, seasons map[str
 	if len(ids) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, airedLoadBudget)
-	defer cancel()
 	var mu sync.Mutex
-	var loads sync.WaitGroup
-	slots := make(chan struct{}, airedLoadLimit)
-	for _, id := range ids {
-		loads.Go(func() {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			case <-ctx.Done():
-				return
-			}
-			series, err := s.Series(ctx, id, false)
-			if err != nil {
-				s.logger.DebugContext(ctx, "read aired episodes failed", "provider_id", id, "error", err)
-				return
-			}
-			s.rememberAired(id, series.Seasons)
-			mu.Lock()
-			seasons[id] = series.Seasons
-			mu.Unlock()
-		})
-	}
-	loads.Wait()
+	eachWithin(ctx, airedLoadBudget, airedLoadLimit, ids, func(ctx context.Context, id string) {
+		series, err := s.Series(ctx, id, false)
+		if err != nil {
+			s.logger.DebugContext(ctx, "read aired episodes failed", "provider_id", id, "error", err)
+			return
+		}
+		s.rememberAired(id, series.Seasons)
+		mu.Lock()
+		seasons[id] = series.Seasons
+		mu.Unlock()
+	})
 }
 
 func (s *Service) rememberAired(id string, seasons []core.MetadataSeason) {

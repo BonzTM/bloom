@@ -94,11 +94,11 @@ func testNotificationAccountIsolation(
 	if err := titles.SubscribeTitle(t.Context(), subscription); err != nil {
 		t.Fatalf("SubscribeTitle(first): %v", err)
 	}
-	if err := titles.UnsubscribeTitle(t.Context(), second.ID, subscription.Provider, subscription.ProviderID); err != nil {
+	if err := titles.UnsubscribeTitle(t.Context(), second.ID, subscription.Provider, subscription.ProviderID, ""); err != nil {
 		t.Fatalf("UnsubscribeTitle(second): %v", err)
 	}
-	firstSubscribed, firstErr := titles.TitleSubscribed(t.Context(), first.ID, subscription.Provider, subscription.ProviderID)
-	secondSubscribed, secondErr := titles.TitleSubscribed(t.Context(), second.ID, subscription.Provider, subscription.ProviderID)
+	firstSubscribed, firstErr := titles.TitleSubscribed(t.Context(), first.ID, subscription.Provider, subscription.ProviderID, "")
+	secondSubscribed, secondErr := titles.TitleSubscribed(t.Context(), second.ID, subscription.Provider, subscription.ProviderID, "")
 	if firstErr != nil || secondErr != nil || !firstSubscribed || secondSubscribed {
 		t.Fatalf("subscription isolation = %t/%t, %v/%v", firstSubscribed, secondSubscribed, firstErr, secondErr)
 	}

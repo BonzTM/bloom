@@ -484,6 +484,18 @@ type TitleAvailabilitySubscription struct {
 	CreatedAt  string
 }
 
+type TitleSubscriptionKind struct {
+	AccountID   string
+	Provider    string
+	ProviderID  string
+	Kind        string
+	CreatedAt   string
+	Title       string
+	ReleaseYear int64
+	PosterPath  string
+	DetailsAt   sql.NullString
+}
+
 type Watch struct {
 	ID                        string
 	MediaServerID             string

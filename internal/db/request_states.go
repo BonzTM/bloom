@@ -31,13 +31,15 @@ func (s *requests) MetadataRequestStates(
 	return s.postgresMetadataRequestStates(ctx, accountID, encoded)
 }
 
+// metadataTitleKeysJSON checks and encodes what identifies each title. Its name
+// does not matter here, so a title whose name could not be read has a state too.
 func metadataTitleKeysJSON(titles []core.MetadataTitle) ([]byte, error) {
 	if len(titles) > core.MaxTitleStates {
 		return nil, core.ErrInvalidArgument
 	}
 	keys := make([]string, 0, len(titles))
 	for _, title := range titles {
-		if core.ValidateMetadataTitle(title) != nil || title.Provider != core.MetadataProviderTMDB {
+		if !title.Kind.Valid() || title.Provider != core.MetadataProviderTMDB || core.ValidateProviderID(title.ProviderID) != nil {
 			return nil, core.ErrInvalidArgument
 		}
 		keys = append(keys, string(title.Kind)+":"+title.ProviderID)

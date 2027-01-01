@@ -32,11 +32,11 @@ func (r *routingPreferences) ReplaceNotificationPreferences(
 type routingTitles struct{}
 
 func (routingTitles) SubscribeTitle(context.Context, core.TitleSubscription) error { return nil }
-func (routingTitles) UnsubscribeTitle(context.Context, string, core.MetadataProviderKind, string) error {
+func (routingTitles) UnsubscribeTitle(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) error {
 	return nil
 }
 
-func (routingTitles) TitleSubscribed(context.Context, string, core.MetadataProviderKind, string) (bool, error) {
+func (routingTitles) TitleSubscribed(context.Context, string, core.MetadataProviderKind, string, core.MediaKind) (bool, error) {
 	return false, nil
 }
 
