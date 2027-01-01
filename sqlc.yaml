@@ -23,6 +23,7 @@ sql:
       - internal/db/queries/media_servers.sql
       - internal/db/queries/account_media_users.sql
       - internal/db/queries/account_contacts.sql
+      - internal/db/queries/account_contacts_sqlite.sql
       - internal/db/queries/notification_messages.sql
       - internal/db/queries/problem_reports.sql
       - internal/db/queries/problem_report_messages.sql
@@ -82,6 +83,7 @@ sql:
       - internal/db/queries/media_servers.sql
       - internal/db/queries/account_media_users.sql
       - internal/db/queries/account_contacts.sql
+      - internal/db/queries/account_contacts_postgres.sql
       - internal/db/queries/notification_messages.sql
       - internal/db/queries/problem_reports.sql
       - internal/db/queries/problem_report_messages.sql

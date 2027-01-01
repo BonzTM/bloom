@@ -105,10 +105,11 @@ func (s *accountContacts) ReplaceEmailConfirmation(
 		return fmt.Errorf("store email confirmation: %w", err)
 	}
 	return s.within(ctx, func(tx *accountContacts) error {
-		if err := tx.deleteExpired(ctx, value.CreatedAt); err != nil {
-			return fmt.Errorf("delete expired email confirmations: %w", err)
+		if err := tx.replaceConfirmation(ctx, value, codeHash); err != nil {
+			return fmt.Errorf("replace email confirmation: %w", err)
 		}
-		return wrapDB("replace email confirmation", tx.replaceConfirmation(ctx, value, codeHash))
+		// Last, so that it holds no confirmation of others while it waits for the account.
+		return wrapDB("delete expired email confirmations", tx.deleteExpired(ctx, value.CreatedAt))
 	})
 }
 

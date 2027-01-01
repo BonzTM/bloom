@@ -142,6 +142,8 @@ type Querier interface {
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
 	DeleteEmailConfirmations(ctx context.Context, accountID string) error
+	// The confirmations of every account. It waits for none of them, because the delete of an
+	// account can hold one. The next cleanup takes what it leaves.
 	DeleteExpiredEmailConfirmations(ctx context.Context, expiredAt time.Time) error
 	// The resets of every server. It waits for none of them, because the delete of another
 	// server can hold some. The next cleanup takes what it leaves.
