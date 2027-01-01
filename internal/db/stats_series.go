@@ -10,9 +10,11 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// statsConcurrencyLead reaches back for watches that began before a window and
-// may still have been playing when it opened.
-const statsConcurrencyLead = 48 * time.Hour
+// statsShortInterval splits the playing intervals that overlap a window by how
+// they are found. It drops none: an interval that began earlier and reached the
+// window is longer than this, and the query reads those from an index of their
+// own. That index starts at half a day, so its rounding cannot leave a gap.
+const statsShortInterval = 24 * time.Hour
 
 // statsConcurrencySlot is one slot in which streams started or ended. The
 // first may stand for everything before the window and is dated long before it.

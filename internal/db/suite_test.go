@@ -64,6 +64,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runImportEngineTests(t, pool, driver)
 	runWatchDeletionEngineTests(t, pool, driver)
 	runStatsEngineTests(t, pool, driver)
+	runPeakStreamsEngineTests(t, pool, driver)
 	runCatalogEngineTests(t, pool, driver)
 	runRecentlyAddedEngineTests(t, pool, driver)
 	runCatalogTitleEngineTests(t, pool, driver)
@@ -2196,7 +2197,7 @@ func testUsernameMigrationRoundTrip(t *testing.T, pool *sql.DB, driver config.Dr
 
 func assertCanonicalUsernameMigration(t *testing.T, pool *sql.DB, driver config.Driver, legacy map[string]string) {
 	t.Helper()
-	assertMigrationVersion(t, pool, 39)
+	assertMigrationVersion(t, pool, 40)
 	assertUsernameMigrationVersions(t, pool, 3)
 	for id, original := range legacy {
 		want, err := core.UsernameKey(original)
@@ -2317,7 +2318,7 @@ func testUsernameMigrationVersionFailure(t *testing.T, pool *sql.DB, driver conf
 	if err := db.Migrate(ctx, pool, driver); err != nil {
 		t.Fatalf("migration after removing version failure: %v", err)
 	}
-	assertMigrationVersion(t, pool, 39)
+	assertMigrationVersion(t, pool, 40)
 	if username, key := rawUsernameIdentity(t, pool, id); username != "élodie" || key != "élodie" {
 		t.Fatalf("committed identity = (%q, %q), want (élodie, élodie)", username, key)
 	}

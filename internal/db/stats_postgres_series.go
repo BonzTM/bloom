@@ -76,7 +76,7 @@ func (s *postgresStatsBackend) concurrencySlots(
 ) ([]statsConcurrencySlot, error) {
 	filter, slot := postgresStatsFilter(query), query.Window.SlotSeconds()
 	rows, err := s.q.StatsConcurrencySlots(ctx, postgres.StatsConcurrencySlotsParams{
-		LeadStart:   query.Window.Start.Add(-statsConcurrencyLead),
+		ShortStart:  query.Window.Start.Add(-statsShortInterval),
 		WindowStart: filter.start, WindowEnd: filter.end, SlotSeconds: slot,
 		MediaServerFilter: filter.server, LibraryFilter: filter.library,
 		UserServerFilter: filter.userServer, MediaUserFilter: filter.user, RowLimit: core.MaxStatsBucketRows + 1,

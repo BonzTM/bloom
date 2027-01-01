@@ -10,10 +10,27 @@ import (
 )
 
 const statsConcurrencySlots = `-- name: StatsConcurrencySlots :many
-WITH measured AS (
-    SELECT s.started_at AS began, COALESCE(s.ended_at, w.last_seen_at) AS finished
-    FROM watches w
-    JOIN watch_segments s ON s.watch_id = w.id
+WITH overlapping AS (
+    SELECT s.watch_id, s.started_at, s.ended_at
+    FROM watch_segments s
+    WHERE s.started_at >= CAST(?1 AS TEXT)
+      AND s.started_at < CAST(?2 AS TEXT)
+      AND s.ended_at > CAST(?3 AS TEXT)
+    UNION ALL
+    SELECT s.watch_id, s.started_at, s.ended_at
+    FROM watch_segments s
+    WHERE julianday(s.ended_at) - julianday(s.started_at) > 0.5
+      AND s.started_at < CAST(?1 AS TEXT)
+      AND s.ended_at > CAST(?3 AS TEXT)
+    UNION ALL
+    SELECT s.watch_id, s.started_at, s.ended_at
+    FROM watch_segments s
+    WHERE s.ended_at IS NULL
+      AND s.started_at < CAST(?2 AS TEXT)
+), measured AS (
+    SELECT o.started_at AS began, COALESCE(o.ended_at, w.last_seen_at) AS finished
+    FROM overlapping o
+    CROSS JOIN watches w ON w.id = o.watch_id
     WHERE NOT EXISTS (
         SELECT 1 FROM media_server_exclusions e
         WHERE e.media_server_id = w.media_server_id
@@ -24,15 +41,13 @@ WITH measured AS (
                   AND excluded_item.item_id = w.item_id
                   AND excluded_item.library_id = e.external_id))))
     )
-      AND w.started_at >= ?1
-      AND w.started_at < ?2
-      AND (CAST(?3 AS TEXT) = ''
-           OR w.media_server_id = CAST(?3 AS TEXT))
       AND (CAST(?4 AS TEXT) = ''
-           OR w.library_id = CAST(?4 AS TEXT))
+           OR w.media_server_id = CAST(?4 AS TEXT))
       AND (CAST(?5 AS TEXT) = ''
-           OR (w.media_server_id = CAST(?5 AS TEXT)
-               AND w.media_user_id = CAST(?6 AS TEXT)))
+           OR w.library_id = CAST(?5 AS TEXT))
+      AND (CAST(?6 AS TEXT) = ''
+           OR (w.media_server_id = CAST(?6 AS TEXT)
+               AND w.media_user_id = CAST(?7 AS TEXT)))
 ), changes AS (
     SELECT m.began AS moment, 1 AS delta FROM measured m
     UNION ALL
@@ -42,7 +57,7 @@ WITH measured AS (
            SUM(c.delta) OVER (ORDER BY c.moment, c.delta ROWS UNBOUNDED PRECEDING) AS level
     FROM changes c
 )
-SELECT CAST(CASE WHEN moment < CAST(?7 AS TEXT) OR (delta < 0 AND moment = CAST(?7 AS TEXT)) THEN -1
+SELECT CAST(CASE WHEN moment < CAST(?3 AS TEXT) OR (delta < 0 AND moment = CAST(?3 AS TEXT)) THEN -1
             WHEN delta < 0 AND substr(moment, -8) = '.000000Z'
                  AND CAST(strftime('%s', moment) AS INTEGER) % CAST(?8 AS INTEGER) = 0
             THEN CAST(strftime('%s', moment) AS INTEGER) / CAST(?8 AS INTEGER) - 1
@@ -57,13 +72,13 @@ LIMIT ?9
 `
 
 type StatsConcurrencySlotsParams struct {
-	LeadStart         string
+	ShortStart        string
 	WindowEnd         string
+	WindowStart       string
 	MediaServerFilter string
 	LibraryFilter     string
 	UserServerFilter  string
 	MediaUserFilter   string
-	WindowStart       string
 	SlotSeconds       int64
 	RowLimit          int64
 }
@@ -76,18 +91,23 @@ type StatsConcurrencySlotsRow struct {
 
 // A running sum over the starts and ends of playing intervals. A stream that ends
 // exactly where a slot opens never played in it, so its end belongs to the slot before.
-// lead_start reaches back for watches that began before the window.
+// overlapping holds every interval that played in the window, however long ago its
+// watch began or was paused. It has three parts, so that none of them reads more of
+// a large history than it returns. An interval that began before short_start and
+// played past window_start is longer than a day, and few are, so those have an index
+// of their own. An open interval has played until its watch was last seen.
+// CROSS JOIN keeps SQLite from starting with every watch.
 // Slot -1 gathers what happened before the window; net is how many more streams
 // started than ended, so the reader can carry a stream through quiet slots.
 func (q *Queries) StatsConcurrencySlots(ctx context.Context, arg StatsConcurrencySlotsParams) ([]StatsConcurrencySlotsRow, error) {
 	rows, err := q.db.QueryContext(ctx, statsConcurrencySlots,
-		arg.LeadStart,
+		arg.ShortStart,
 		arg.WindowEnd,
+		arg.WindowStart,
 		arg.MediaServerFilter,
 		arg.LibraryFilter,
 		arg.UserServerFilter,
 		arg.MediaUserFilter,
-		arg.WindowStart,
 		arg.SlotSeconds,
 		arg.RowLimit,
 	)
