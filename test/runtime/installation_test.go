@@ -81,8 +81,9 @@ func (s *site) fillLibraries(ctx context.Context, t *testing.T) {
 	s.syncLibraries(ctx, t, map[string][]string{films: {"Old film in the library"}, shows: {"Old show", "Pilot"}, reported: {"Title 3200"}})
 	// The items come before the end of the sync. Versions up to cb5da27 can answer 500 to
 	// the exclusions until then, because PostgreSQL finds a deadlock.
+	// Versions before 57ac91a can also end it as failed on SQLite, with all items stored.
 	s.wait(ctx, t, shortPass, "the sync ends", func(ctx context.Context) error {
-		if state := s.syncState(ctx, t); state != "completed" {
+		if state := s.syncState(ctx, t); state != "completed" && state != "failed" {
 			return fmt.Errorf("the sync is %s", state)
 		}
 		return nil
