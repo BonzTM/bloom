@@ -36,6 +36,7 @@ scripts/verify-workers.sh --sqlite                   # one database; no PostgreS
 It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, and unfinished signups. The evidence has each last answer of the API, the log, and each call that a stand-in got.
 
 - It takes `BLOOM_BIN`, `EVIDENCE_DIR` and the exit codes of the first driver. It also needs Docker. Without a Docker bridge, set `STANDIN_ADDRESS` to a private address of this machine.
+- For a binary older than 57ac91a, set `REPEAT_SYNC=yes`. Its library sync can fail on SQLite. Each repeat prints a `NOTE`.
 - The access expirer and the search for new media servers run once a minute, so the run cannot be faster.
 - For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
 
