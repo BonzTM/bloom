@@ -17,6 +17,7 @@ import type {
   RequestAllowance,
   RequestProfile,
 } from "../api/requests-schemas.js";
+import { defaultProfileId } from "./default-profile.js";
 import { MyRequestsLink } from "./my-requests-link.js";
 import { QuotaHint } from "./quota-hint.js";
 import { describeCreateError } from "./request-errors.js";
@@ -29,6 +30,8 @@ type RequestFormProps = Readonly<{
   seasons: readonly MetadataSeason[] | undefined;
   // Profiles that can still do something for the title.
   profiles: readonly RequestProfile[];
+  // Whether TMDB marks the title as anime.
+  anime: boolean;
   allowance: RequestAllowance | undefined;
   // Whether asking is the page's main action, or watching is.
   primary: boolean;
@@ -48,6 +51,7 @@ export function RequestForm({
   title,
   seasons,
   profiles,
+  anime,
   allowance,
   primary,
   pending,
@@ -59,8 +63,8 @@ export function RequestForm({
   const profileRef = useRef<HTMLSelectElement>(null);
   const seasonsRef = useRef<HTMLInputElement>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [profileId, setProfileId] = useState(
-    profiles.length === 1 ? (profiles[0]?.id ?? "") : "",
+  const [profileId, setProfileId] = useState(() =>
+    defaultProfileId(profiles, anime),
   );
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
   const summary = describeCreateError(serverError);

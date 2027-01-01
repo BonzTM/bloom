@@ -98,6 +98,7 @@ export function RequestPanel({
           title={title}
           seasons={seasons}
           profiles={usable}
+          anime={title.details.anime ?? false}
           allowance={allowance.data}
           primary={title.watch_links.length === 0}
           pending={create.isPending}

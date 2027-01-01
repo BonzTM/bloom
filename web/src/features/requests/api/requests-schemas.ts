@@ -52,6 +52,8 @@ export const requestProfileSchema = z.object({
   // The profile fills its own copy, so a copy in the library does not
   // satisfy it.
   separate_copy: z.boolean(),
+  // The profile is for anime: a new series gets anime numbering.
+  anime: z.boolean(),
   created_at: z.iso.datetime({ offset: true }),
   updated_at: z.iso.datetime({ offset: true }),
 });
@@ -83,6 +85,7 @@ export const requestProfileInputSchema = z.strictObject({
     .array(trimmedBoundedString(MAX_TAG_BYTES))
     .refine((tags) => new Set(tags).size === tags.length),
   separate_copy: z.boolean(),
+  anime: z.boolean(),
 });
 
 export type RequestProfileInput = z.output<typeof requestProfileInputSchema>;

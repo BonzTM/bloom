@@ -440,7 +440,8 @@ func (*requestHandlerStore) ListRequestProfiles(context.Context, string, int) ([
 	return nil, nil
 }
 
-func (*requestHandlerStore) CreateRequestProfile(context.Context, core.RequestProfile) error {
+func (s *requestHandlerStore) CreateRequestProfile(_ context.Context, profile core.RequestProfile) error {
+	s.profile = profile
 	return nil
 }
 

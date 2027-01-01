@@ -147,6 +147,7 @@ function ProfileRow({
         {profile.separate_copy ? (
           <span className="row-detail">Separate copy</span>
         ) : null}
+        {profile.anime ? <span className="row-detail">Anime</span> : null}
       </th>
       <td>{profile.kinds.map(kindLabel).join(", ")}</td>
       <td>

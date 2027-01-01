@@ -105,6 +105,7 @@ func (f *managerFixture) ClaimRequestDispatch(
 			request.DispatchQualityProfile = snapshot.QualityProfile
 			request.DispatchRootFolder = snapshot.RootFolder
 			request.DispatchTags = append([]string(nil), snapshot.Tags...)
+			request.DispatchAnime = snapshot.Anime
 			request.DispatchLeaseToken = lease.Token
 			request.DispatchLeaseExpiresAt = new(lease.ExpiresAt)
 			request.UpdatedAt = at
@@ -284,6 +285,21 @@ func TestCompletedQueueWithoutFileDoesNotMarkAvailable(t *testing.T) {
 	available, err := availability.Available(t.Context(), request)
 	if err != nil || available {
 		t.Fatalf("Available = %t, %v; want false", available, err)
+	}
+}
+
+// Spec 0003 AC-1: the numbering comes from the profile of the request.
+func TestDispatchSendsNumberingOfProfile(t *testing.T) {
+	for _, anime := range []bool{false, true} {
+		fixture := newManagerFixture(t)
+		fixture.itemID = "83"
+		fixture.profile.Anime = anime
+		if err := fixture.manager(t).dispatchBatch(t.Context()); err != nil {
+			t.Fatalf("dispatchBatch: %v", err)
+		}
+		if len(fixture.addOptions) != 1 || fixture.addOptions[0].Anime != anime {
+			t.Fatalf("anime %t: dispatch options = %+v", anime, fixture.addOptions)
+		}
 	}
 }
 

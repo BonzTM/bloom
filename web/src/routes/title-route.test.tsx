@@ -600,3 +600,52 @@ it("counts partial seasons and keeps processing visible beside the episode count
     }),
   ).toBeVisible();
 });
+
+// Spec 0003 AC-1: anime starts with the anime profile, and the person can
+// change it.
+it("starts a request for anime with the anime profile", async () => {
+  const user = userEvent.setup();
+  const series = mockRequestProfiles.find((p) => p.kinds.includes("series"));
+  const animeId = "9c1d2e3f-0000-4000-8000-0000000000ab";
+  server.use(
+    http.get(
+      "*/api/v1/request-profiles",
+      jsonApi(() =>
+        HttpResponse.json({
+          items: [
+            series,
+            { ...series, id: animeId, name: "Anime", anime: true },
+          ],
+          next_cursor: "",
+        }),
+      ),
+    ),
+  );
+  signInMockSession();
+  const path = "/requests/series/1396";
+  const name = "Request The Arrival";
+  const { queryClient, unmount } = renderApp(path);
+  const ordinary = await screen.findByRole("form", { name });
+  expect(within(ordinary).getByLabelText("Profile")).toHaveValue(series?.id);
+
+  const key = ["requests", "title", mockSession.account.id, "series", "1396"];
+  const found = queryClient.getQueryData<MetadataSeries>(key);
+  unmount();
+  server.use(
+    http.get(
+      "*/api/v1/metadata/series/1396",
+      jsonApi(() =>
+        HttpResponse.json({
+          ...found,
+          details: { ...found?.details, anime: true },
+        }),
+      ),
+    ),
+  );
+  renderApp(path);
+  const form = await screen.findByRole("form", { name });
+  const profile = within(form).getByLabelText("Profile");
+  expect(profile).toHaveValue(animeId);
+  await user.selectOptions(profile, "Series");
+  expect(profile).toHaveValue(series?.id);
+});

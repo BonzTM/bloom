@@ -93,8 +93,10 @@ type RequestProfile struct {
 	// SeparateCopy marks a profile that fills its own copy of a title, for
 	// example 4K, so a copy already in the library does not satisfy it.
 	SeparateCopy bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Anime marks a profile for anime, so a new series gets anime numbering.
+	Anime     bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // MediaRequest is a metadata snapshot and its approval state.
@@ -118,6 +120,7 @@ type MediaRequest struct {
 	DispatchQualityProfile  string
 	DispatchRootFolder      string
 	DispatchTags            []string
+	DispatchAnime           bool
 	DispatchLeaseToken      string
 	DispatchLeaseExpiresAt  *time.Time
 	LastAvailabilityCheckAt *time.Time
@@ -134,6 +137,7 @@ type RequestDispatchSnapshot struct {
 	QualityProfile    string
 	RootFolder        string
 	Tags              []string
+	Anime             bool
 }
 
 // RequestDispatchLease grants one worker temporary ownership of dispatch.
@@ -363,6 +367,9 @@ func ValidateRequestProfile(profile RequestProfile) error {
 		seen[kind] = struct{}{}
 	}
 	if len(seen) != len(profile.Kinds) || !profileFieldsValid(profile) || !requestTagsValid(profile.Tags) {
+		return ErrInvalidArgument
+	}
+	if _, series := seen[MediaKindSeries]; profile.Anime && !series {
 		return ErrInvalidArgument
 	}
 	return nil

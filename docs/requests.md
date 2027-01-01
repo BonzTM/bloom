@@ -25,6 +25,21 @@ Turn on **Keep a separate copy** for a profile that collects a second version, s
 | Ordinary | needs no request, in any quality | is refused |
 | Separate copy | can still be requested | is refused only for the same profile |
 
+### A profile for anime
+
+Sonarr numbers anime in its own way. Bloom tells it so when a series comes from a profile with
+**For anime**:
+
+1. Create a second Sonarr profile with the quality, folder, and tags for anime.
+2. Turn on **For anime**. The setting appears for Sonarr only.
+
+A request for a series that TMDB marks as anime then starts with this profile. Any other title
+starts with the ordinary one. People can still choose the other profile.
+
+- The setting applies when Bloom adds the series. A series that Sonarr already has keeps its
+  type, quality, and folder.
+- Sonarr recognizes daily shows itself. An ordinary profile does not change that.
+
 ## Partial availability
 
 A **Partial** poster means the library has some of the series but cannot confirm

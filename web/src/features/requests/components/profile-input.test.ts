@@ -44,8 +44,17 @@ describe("readProfileInput", () => {
         root_folder: "/data/movies",
         tags: ["bloom", "4k"],
         separate_copy: false,
+        anime: false,
       },
     });
+  });
+
+  it("takes the anime setting for Sonarr only", () => {
+    const sonarr: DownloadManager = { ...radarr, kind: "sonarr" };
+    const fields = form({ ...complete, anime: "on" });
+    expect(readProfileInput(fields, [sonarr]).input?.anime).toBe(true);
+    expect(readProfileInput(form(complete), [sonarr]).input?.anime).toBe(false);
+    expect(readProfileInput(fields, [radarr]).input?.anime).toBe(false);
   });
 
   it("allows no tags at all", () => {

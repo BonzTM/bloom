@@ -112,6 +112,18 @@ func TestMetadataSeriesReturnsExactSeriesFactsWireShape(t *testing.T) {
 	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/MetadataSeries")
 }
 
+func TestMetadataSeriesSaysWhetherTitleIsAnime(t *testing.T) {
+	reader := &metadataReaderStub{series: core.MetadataSeriesDetail{
+		MetadataTitle: detailTestTitle(core.MediaKindSeries, "1399", "Show"), Details: core.MetadataDetails{Anime: true},
+		RequestState: core.MetadataRequestNone, Availability: core.TitleNone,
+	}}
+	recorder := serveMetadataTitle(t, reader, "/api/v1/metadata/series/1399", "1399", (*Server).handleMetadataSeries)
+	if recorder.Code != http.StatusOK || !bytes.Contains(recorder.Body.Bytes(), []byte(`"anime":true`)) {
+		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/MetadataSeries")
+}
+
 func TestMetadataTitleDetailRejectsBadInputAndMapsFailures(t *testing.T) {
 	tests := []struct {
 		name   string

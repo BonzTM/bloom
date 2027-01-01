@@ -15,6 +15,7 @@ const profile = {
   root_folder: "/data/movies",
   tags: ["bloom"],
   separate_copy: false,
+  anime: false,
 };
 
 describe("requestProfileInputSchema", () => {

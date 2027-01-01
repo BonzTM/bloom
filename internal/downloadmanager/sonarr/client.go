@@ -126,6 +126,7 @@ func (c *Client) Add(
 		return c.reconcileSeries(ctx, existing, tags, title.Seasons)
 	}
 	configureNewSeries(&series, qualityID, options.RootFolder, tags, title.Seasons)
+	series.SeriesType = newSeriesType(series.SeriesType, options.Anime)
 	var added sonarrapi.SeriesResource
 	if err := c.http.PostJSON(ctx, "add", "/api/v3/series", series, &added); err != nil {
 		return "", err
@@ -428,6 +429,18 @@ func configureNewSeries(
 	}
 	monitor := sonarrapi.MonitorTypes("none")
 	series.AddOptions = &sonarrapi.AddSeriesOptions{Monitor: &monitor, SearchForMissingEpisodes: &search}
+}
+
+// newSeriesType picks the numbering of a new series. Sonarr's lookup marks the
+// daily shows it knows and never anime, so an ordinary profile keeps its answer.
+func newSeriesType(found *sonarrapi.SeriesTypes, anime bool) *sonarrapi.SeriesTypes {
+	if anime {
+		return new(sonarrapi.Anime)
+	}
+	if found == nil {
+		return new(sonarrapi.Standard)
+	}
+	return found
 }
 
 func containsSeason(values []int, target int) bool {
