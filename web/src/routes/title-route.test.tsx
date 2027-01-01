@@ -685,3 +685,35 @@ it("finds an anime profile past the first page of profiles", async () => {
   const form = await screen.findByRole("form", { name: "Request The Arrival" });
   expect(within(form).getByLabelText("Profile")).toHaveValue(animeId);
 });
+
+it("asks to retry when a later page of profiles fails", async () => {
+  const user = userEvent.setup();
+  const series = mockRequestProfiles.find((p) => p.kinds.includes("series"));
+  const second = { ...series, id: "9c1d2e3f-0000-4000-8000-0000000000ac" };
+  let broken = true;
+  server.use(
+    http.get("*/api/v1/request-profiles", ({ request }) => {
+      if (new URL(request.url).searchParams.get("cursor") !== "Series") {
+        return HttpResponse.json({ items: [series], next_cursor: "Series" });
+      }
+      return broken
+        ? envelope(500, "internal", "boom")
+        : HttpResponse.json({
+            items: [{ ...second, name: "Z Series" }],
+            next_cursor: "",
+          });
+    }),
+  );
+  signInMockSession();
+  renderApp("/requests/series/1396");
+  const retry = await screen.findByRole("button", { name: /retry/i });
+  expect(
+    screen.queryByRole("form", { name: "Request The Arrival" }),
+  ).not.toBeInTheDocument();
+  broken = false;
+  await user.click(retry);
+  const form = await screen.findByRole("form", { name: "Request The Arrival" });
+  expect(
+    within(form).getByRole("option", { name: "Z Series" }),
+  ).toBeInTheDocument();
+});

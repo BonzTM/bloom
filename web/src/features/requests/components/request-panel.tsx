@@ -71,7 +71,9 @@ export function RequestPanel({
   ) {
     return <AsyncStatus>Loading request profiles…</AsyncStatus>;
   }
-  if (profiles.status === "error" && profiles.data === undefined) {
+  // A list that is missing a page could start with the wrong profile. A failed
+  // refresh of a complete list keeps the form.
+  if (profiles.data === undefined || profiles.hasNextPage) {
     return <ProfilesFailed onRetry={profiles.refetch} />;
   }
   const all = profiles.data.pages.flatMap((page) => page.items);
