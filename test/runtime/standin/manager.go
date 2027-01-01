@@ -20,6 +20,8 @@ type Manager struct {
 	mu                sync.Mutex
 	titles            []Object
 	additions         []Object
+	refused           map[string]bool
+	held              map[string]chan struct{}
 }
 
 // NewManager starts a download manager without titles. Its kind is "radarr" or "sonarr".
@@ -32,7 +34,7 @@ func NewManager(ctx context.Context, host, kind string) (*Manager, error) {
 	fixed("system/status", Object{"appName": kind, "instanceName": kind, "version": "5.0.0"})
 	fixed("qualityprofile", []Object{{"id": 7, "name": "Any quality"}})
 	fixed("rootfolder", []Object{{"id": 1, "path": "/media"}})
-	fixed("tag", []Object{})
+	fixed("tag", []Object{{"id": 3, "label": "bloom"}})
 	fixed("queue", Object{"records": []Object{}})
 	mux.HandleFunc("GET /api/v3/movie/lookup/tmdb", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, lookup(r.URL.Query().Get("tmdbId")))
@@ -58,10 +60,11 @@ func NewManager(ctx context.Context, host, kind string) (*Manager, error) {
 }
 
 func newManager(kind string) *Manager {
+	m := &Manager{resource: "movie", idField: "tmdbId", refused: map[string]bool{}, held: map[string]chan struct{}{}}
 	if kind == "sonarr" {
-		return &Manager{resource: "series", idField: "tvdbId"}
+		m.resource, m.idField = "series", "tvdbId"
 	}
-	return &Manager{resource: "movie", idField: "tmdbId"}
+	return m
 }
 
 // lookup answers for a title with this TMDB number and seasons 1 and 2.
@@ -82,6 +85,24 @@ func (m *Manager) Added(tmdbID int) []Object {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return matching(m.additions, "tmdbId", text(tmdbID))
+}
+
+// Refuse makes the manager refuse a title for good.
+func (m *Manager) Refuse(tmdbID int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refused[text(tmdbID)] = true
+}
+
+// Hold makes the manager accept a title without an answer. The channel closes
+// when the manager has the title, and Bloom does not know it yet. Bloom gives up
+// after 5 seconds.
+func (m *Manager) Hold(tmdbID int) <-chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	accepted := make(chan struct{})
+	m.held[text(tmdbID)] = accepted
+	return accepted
 }
 
 // Updates returns the changes of titles that the manager already had.
@@ -129,17 +150,38 @@ func (m *Manager) add(w http.ResponseWriter, r *http.Request) {
 		refuse(w, missing)
 		return
 	}
+	failures, accepted := m.store(title)
+	if len(failures) > 0 {
+		refuse(w, failures)
+		return
+	}
+	if accepted != nil {
+		close(accepted)
+		<-r.Context().Done()
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	writeJSON(w, title)
+}
+
+// store keeps a complete title. It returns the reasons for a refusal, or the
+// channel of a title whose answer a test holds back.
+func (m *Manager) store(title Object) ([]Object, chan struct{}) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	number := text(title["tmdbId"])
 	m.additions = append(m.additions, title)
+	if m.refused[number] {
+		return []Object{failure("path", "The path is not writable")}, nil
+	}
 	if len(matching(m.titles, m.idField, text(title[m.idField]))) > 0 {
-		refuse(w, []Object{failure(m.idField, "This title has already been added")})
-		return
+		return []Object{failure(m.idField, "This title has already been added")}, nil
 	}
 	title["id"] = len(m.titles) + 1
 	m.titles = append(m.titles, title)
-	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, title)
+	accepted := m.held[number]
+	delete(m.held, number)
+	return nil, accepted
 }
 
 // missing follows the rules of MovieController in Radarr and SeriesController in

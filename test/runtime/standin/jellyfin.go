@@ -83,23 +83,23 @@ func (j *Jellyfin) AddLibrary(name, kind string) string {
 	return id
 }
 
-// AddItem adds a title to a library and returns its identifier.
-func (j *Jellyfin) AddItem(libraryID, kind, name string) string {
+// AddItem adds a title to a library, with more fields if it needs them, and
+// returns its identifier.
+func (j *Jellyfin) AddItem(libraryID, kind, name string, fields ...Object) string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	id := j.newID()
-	j.items = append(j.items, Object{
-		"Id": id, "ParentId": libraryID, "Type": kind, "Name": name, "RunTimeTicks": int64(time.Hour / 100),
-	})
+	item := Object{"Id": id, "ParentId": libraryID, "Type": kind, "Name": name, "RunTimeTicks": int64(time.Hour / 100)}
+	for _, more := range fields {
+		maps.Copy(item, more)
+	}
+	j.items = append(j.items, item)
 	return id
 }
 
 // AddMovie adds a movie that the media server matched with TMDB.
 func (j *Jellyfin) AddMovie(libraryID, name string, tmdbID int) {
-	id := j.AddItem(libraryID, "Movie", name)
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.find(j.items, id)["ProviderIds"] = Object{"Tmdb": text(tmdbID)}
+	j.AddItem(libraryID, "Movie", name, Object{"ProviderIds": Object{"Tmdb": text(tmdbID)}})
 }
 
 // AddUser adds a person and returns the identifier.
@@ -181,6 +181,13 @@ func (j *Jellyfin) AddHistory(userID, itemID, name string, started time.Time, se
 		len(j.history) + 1, started.UTC().Format(time.DateTime), userID, itemID, "Movie", name,
 		"DirectPlay", "Stand-in app", "Old device", seconds,
 	})
+}
+
+// ClearHistory empties the history plugin.
+func (j *Jellyfin) ClearHistory() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.history = nil
 }
 
 func (j *Jellyfin) listItems(w http.ResponseWriter, r *http.Request) {

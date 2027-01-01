@@ -26,6 +26,22 @@ type Bloom struct {
 	done     chan error
 }
 
+// Kill ends the process at once, as a crash or a lost machine does.
+func (b *Bloom) Kill() error {
+	if b.process == nil {
+		return nil
+	}
+	process := b.process
+	b.process = nil
+	if err := process.Process.Kill(); err != nil {
+		return fmt.Errorf("kill bloom: %w", err)
+	}
+	if err := <-b.done; err == nil {
+		return errors.New("bloom ended by itself before the kill")
+	}
+	return nil
+}
+
 // NewBloom prepares an installation. Settings are
 // environment variables, and Bloom gets no others.
 func NewBloom(ctx context.Context, database *Database, evidence string, settings ...string) (*Bloom, error) {
@@ -44,14 +60,22 @@ func NewBloom(ctx context.Context, database *Database, evidence string, settings
 	}, settings...)}, nil
 }
 
-// Start applies the migrations of a binary, runs it and waits until it is ready.
-func (b *Bloom) Start(ctx context.Context, binary string) error {
+// Migrate applies the migrations of a binary, which is the first step of each start.
+func (b *Bloom) Migrate(ctx context.Context, binary string) error {
 	migrate := exec.CommandContext(ctx, binary, "-migrate")
 	if err := b.run(migrate, "migrate.log"); err != nil {
 		return err
 	}
 	if err := migrate.Wait(); err != nil {
 		return fmt.Errorf("the migration failed, see migrate.log: %w", err)
+	}
+	return nil
+}
+
+// Start applies the migrations of a binary, runs it and waits until it is ready.
+func (b *Bloom) Start(ctx context.Context, binary string) error {
+	if err := b.Migrate(ctx, binary); err != nil {
+		return err
 	}
 	process := exec.Command(binary) //nolint:noctx // Stop ends it, not a context.
 	if err := b.run(process, "server.log"); err != nil {

@@ -10,10 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 const postgresImage = "postgres:16-alpine"
+
+// containers counts the ones of this process, which can need several at a time.
+var containers atomic.Int32
 
 // Database is an empty database that the harness made. It never takes the
 // address of an existing one, because the checks write accounts with known passwords.
@@ -44,7 +48,7 @@ func NewDatabase(ctx context.Context, engine, folder string) (*Database, error) 
 func (d *Database) startPostgres(ctx context.Context) error {
 	// An interrupt must not stop this command halfway: Close could then miss the container.
 	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, "run", "-d", "--rm", "--cidfile", d.idFile,
-		"--name", fmt.Sprintf("bloom-workers-%d", os.Getpid()),
+		"--name", fmt.Sprintf("bloom-workers-%d-%d", os.Getpid(), containers.Add(1)),
 		"-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=bloom", "-e", "POSTGRES_PASSWORD=bloom",
 		"-e", "POSTGRES_DB=bloom", postgresImage); err != nil {
 		return err

@@ -28,6 +28,7 @@ import (
 
 var (
 	binary   = flag.String("binary", "", "the Bloom binary to check")
+	older    = flag.String("older", "", "an older Bloom binary: check the upgrade from it, not the workers")
 	address  = flag.String("address", "", "private address of this machine for the stand-ins")
 	evidence = flag.String("evidence", "", "folder for the evidence")
 	// Binaries before 57ac91a need it. A current one must pass without it.
@@ -79,7 +80,11 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	code := m.Run()
-	expected := len(workers) * len(strings.Split(*engines, ","))
+	checks := len(workers)
+	if *older != "" {
+		checks = len(upgradeChecks)
+	}
+	expected := checks * len(strings.Split(*engines, ","))
 	fmt.Printf("%d of %d checks ran\n", results.finished, expected)
 	if results.broken || results.finished != expected {
 		code = 2
@@ -87,16 +92,26 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func TestWorkers(t *testing.T) {
-	// The limit, an interrupt and a closed terminal end every wait, so the cleanup always runs.
+// limited returns a context that the limit, an interrupt and a closed terminal
+// end. Every wait then ends, so the cleanup always runs.
+func limited(t *testing.T, limit time.Duration) context.Context {
+	t.Helper()
 	ctx, cancel := signal.NotifyContext(t.Context(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	t.Cleanup(cancel)
-	ctx, cancel = context.WithTimeout(ctx, 6*time.Minute)
+	ctx, cancel = context.WithTimeout(ctx, limit)
 	t.Cleanup(cancel)
+	return ctx
+}
+
+func TestWorkers(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
+	ctx := limited(t, 6*time.Minute)
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
-			s := newSite(ctx, t, engine)
+			s := newSite(ctx, t, engine, *binary)
 			for _, worker := range workers {
 				t.Run(worker.name, func(t *testing.T) {
 					t.Parallel()
@@ -117,7 +132,7 @@ func record(t *testing.T, folder string) {
 	results.Lock()
 	defer results.Unlock()
 	results.finished++
-	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, strings.TrimPrefix(t.Name(), "TestWorkers/"), folder)
+	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, strings.TrimPrefix(strings.TrimPrefix(t.Name(), "TestWorkers/"), "TestUpgrade/"), folder)
 	fmt.Print(line)
 	file, err := os.OpenFile(filepath.Join(*evidence, "results.tsv"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {
@@ -132,15 +147,17 @@ func record(t *testing.T, folder string) {
 // site is one installation with the outside services that it uses.
 type site struct {
 	evidence string
+	database *harness.Database
+	bloom    *harness.Bloom
 	api      *harness.Client
 	jellyfin *standin.Jellyfin
 	serverID string
 	requestSite
 }
 
-// newSite starts everything and registers the media server. A failure here
+// newSite starts a binary with everything around it and registers the media server. A failure here
 // means that nothing was proven.
-func newSite(ctx context.Context, t *testing.T, engine string) *site {
+func newSite(ctx context.Context, t *testing.T, engine, binary string) *site {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -153,19 +170,20 @@ func newSite(ctx context.Context, t *testing.T, engine string) *site {
 	}
 	s := &site{evidence: filepath.Join(*evidence, engine)}
 	must(os.MkdirAll(s.evidence, 0o700))
-	database, err := harness.NewDatabase(ctx, engine, t.TempDir())
-	t.Cleanup(func() { closeIt(t, database.Close) })
+	var err error
+	s.database, err = harness.NewDatabase(ctx, engine, t.TempDir())
+	t.Cleanup(func() { closeIt(t, s.database.Close) })
 	must(err)
 	s.jellyfin, err = standin.NewJellyfin(ctx, *address)
 	must(err)
 	t.Cleanup(func() { closeIt(t, s.jellyfin.Close); s.keepCalls(t, "jellyfin-calls", s.jellyfin.Server) })
 	proxy, err := s.startRequestServices(ctx, t)
 	must(err)
-	bloom, err := harness.NewBloom(ctx, database, s.evidence, append(proxy, settings...)...)
+	s.bloom, err = harness.NewBloom(ctx, s.database, s.evidence, append(proxy, settings...)...)
 	must(err)
-	t.Cleanup(func() { closeIt(t, bloom.Stop) })
-	must(bloom.Start(ctx, *binary))
-	s.api, err = bloom.SignIn(ctx, "admin", harness.OwnerPassword)
+	t.Cleanup(func() { closeIt(t, s.bloom.Stop) })
+	must(s.bloom.Start(ctx, binary))
+	s.api, err = s.bloom.SignIn(ctx, "admin", harness.OwnerPassword)
 	must(err)
 	var registered struct{ Server struct{ ID string } }
 	must(s.api.Expect(ctx, http.StatusCreated, "media-server", http.MethodPost, "/media-servers", standin.Object{
@@ -173,7 +191,7 @@ func newSite(ctx context.Context, t *testing.T, engine string) *site {
 		"api_key": standin.JellyfinKey, "allow_insecure": true,
 	}, &registered))
 	s.serverID = registered.Server.ID
-	must(s.setUpRequests(ctx, bloom))
+	must(s.setUpRequests(ctx))
 	return s
 }
 

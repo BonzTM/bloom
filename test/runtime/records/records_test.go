@@ -1,0 +1,102 @@
+package records_test
+
+import (
+	"database/sql"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/BonzTM/bloom/test/runtime/records"
+)
+
+const schema = `
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, secret BLOB, note TEXT);
+CREATE TABLE links (a INTEGER, b INTEGER, PRIMARY KEY (a, b));
+INSERT INTO people VALUES (1, 'Ann', x'00ff', NULL), (2, 'Bob', x'01', 'NULL');
+INSERT INTO links VALUES (1, 2);`
+
+// Each change is one that a bad migration can make.
+func TestCompareFindsEachKindOfLoss(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		change string
+		want   []string
+	}{
+		"nothing":         {"", nil},
+		"only additions":  {"ALTER TABLE people ADD COLUMN age INTEGER; CREATE TABLE more (id INTEGER PRIMARY KEY)", nil},
+		"a value":         {"UPDATE people SET name = 'Eve' WHERE id = 1", []string{"people.name: value changed [id=1]: 'Ann' -> 'Eve'"}},
+		"a byte":          {"UPDATE people SET secret = x'00fe' WHERE id = 1", []string{"people.secret: value changed [id=1]: X'00FF' -> X'00FE'"}},
+		"NULL for 'NULL'": {"UPDATE people SET note = NULL WHERE id = 2", []string{"people.note: value changed [id=2]: 'NULL' -> NULL"}},
+		"a row":           {"DELETE FROM people WHERE id = 2", []string{"people: row is gone [id=2]"}},
+		"a new row":       {"INSERT INTO links VALUES (2, 1)", []string{"links: row is new [a=2 b=1]"}},
+		"a column":        {"ALTER TABLE people DROP COLUMN note", []string{"people.note: column is gone"}},
+		"a table":         {"DROP TABLE links", []string{"links: table is gone"}},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dsn := "file:" + filepath.Join(t.TempDir(), "test.db")
+			run(t, dsn, schema)
+			before := read(t, dsn)
+			run(t, dsn, test.change)
+			found := records.Compare(before, read(t, dsn))
+			got := make([]string, 0, len(found))
+			for _, difference := range found {
+				got = append(got, difference.String())
+			}
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("differences = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestUnexpectedKeepsWhatNoReasonCovers(t *testing.T) {
+	t.Parallel()
+	change := func(table, column, after string) records.Difference {
+		return records.Difference{Table: table, Column: column, What: records.Changed, Before: records.Row{column: "1"}, After: records.Row{column: after}}
+	}
+	expected := []records.Expected{{
+		Table: "a", Columns: []string{"x"}, What: records.Changed, Reason: "a worker counts up",
+		Only: func(before, after records.Row) bool { return after["x"] > before["x"] },
+	}}
+	found := []records.Difference{
+		change("a", "x", "2"), change("a", "x", "0"), change("a", "y", "2"), change("b", "x", "2"),
+		{Table: "a", Column: "x", What: records.LostColumn},
+	}
+	if got := records.Unexpected(found, expected); len(got) != 4 || got[0].After["x"] != "0" {
+		t.Fatalf("unexpected = %v, want all but the first", got)
+	}
+}
+
+func TestReadRefusesATableWithoutAKey(t *testing.T) {
+	t.Parallel()
+	dsn := "file:" + filepath.Join(t.TempDir(), "test.db")
+	run(t, dsn, "CREATE TABLE loose (a INTEGER)")
+	if _, err := records.Read(t.Context(), "sqlite", dsn); err == nil {
+		t.Fatal("Read accepted a table whose rows it cannot compare")
+	}
+}
+
+func read(t *testing.T, dsn string) records.Snapshot {
+	t.Helper()
+	snapshot, err := records.Read(t.Context(), "sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
+}
+
+func run(t *testing.T, dsn, statements string) {
+	t.Helper()
+	pool, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(t.Context(), statements); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -62,7 +62,7 @@ func (s *site) closeLater(t *testing.T, name string, server *standin.Server) {
 }
 
 // setUpRequests does what an operator does before people can ask for titles.
-func (s *site) setUpRequests(ctx context.Context, bloom *harness.Bloom) error {
+func (s *site) setUpRequests(ctx context.Context) error {
 	steps := []error{s.api.Expect(ctx, http.StatusOK, "tmdb-key", http.MethodPut, "/metadata/providers/tmdb/key",
 		standin.Object{"api_key": standin.TMDBToken}, nil)}
 	s.profiles = map[string]string{}
@@ -76,7 +76,7 @@ func (s *site) setUpRequests(ctx context.Context, bloom *harness.Bloom) error {
 			"url": s.webhook.URL + "/message", "shared_secret": "stand-in-webhook-secret", "allow_insecure": true, "allow_private": true,
 		},
 	}, nil))
-	return errors.Join(append(steps, s.addMember(ctx, bloom))...)
+	return errors.Join(append(steps, s.addMember(ctx))...)
 }
 
 // addManager registers a manager and a profile. The profile names its choices by
@@ -90,13 +90,13 @@ func (s *site) addManager(ctx context.Context, kind string, manager *standin.Man
 		}, nil),
 		s.api.Expect(ctx, http.StatusCreated, app+"-profile", http.MethodPost, "/request-profiles", standin.Object{
 			"name": kind, "kinds": []string{kind}, "download_manager_kind": app, "download_manager_instance": app,
-			"quality_profile": "7", "root_folder": "/media", "tags": []string{},
+			"quality_profile": "7", "root_folder": "/media", "tags": []string{"3"},
 		}, &profile))
 	return profile.ID, err
 }
 
 // addMember adds an account that can ask for titles but not approve them.
-func (s *site) addMember(ctx context.Context, bloom *harness.Bloom) error {
+func (s *site) addMember(ctx context.Context) error {
 	var roles struct{ Items []struct{ ID, Name string } }
 	err := s.api.Expect(ctx, http.StatusOK, "roles", http.MethodGet, "/roles", nil, &roles)
 	for _, role := range roles.Items {
@@ -106,7 +106,7 @@ func (s *site) addMember(ctx context.Context, bloom *harness.Bloom) error {
 		}
 	}
 	if err == nil {
-		s.member, err = bloom.SignIn(ctx, "member", memberPassword)
+		s.member, err = s.bloom.SignIn(ctx, "member", memberPassword)
 	}
 	return err
 }

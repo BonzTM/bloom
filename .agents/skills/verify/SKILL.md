@@ -41,6 +41,19 @@ It starts the binary against the stand-ins in `test/runtime/standin/`, sets ever
 - The metadata service has no address setting. Bloom reaches its stand-in through `HTTPS_PROXY` and `SSL_CERT_FILE`, and that proxy refuses each other address.
 - For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
 
+### Upgrade
+
+For a migration, or a change to what Bloom does when it starts, run this too:
+
+```bash
+EVIDENCE_DIR="$(mktemp -d)" make verify-upgrade      # both databases, about 40 seconds
+```
+
+An older version (`BASE_COMMIT`, or a binary in `BASE_BIN`) makes an installation through the API and its workers, with records in every table. The newer one migrates it and starts. The check compares every record of every older table, once after the migration and once after the start. `*-differences.txt` in the evidence lists each difference.
+
+- A difference on purpose needs an entry with its reason in `migrationChanges` or `workerChanges` in `test/runtime/upgrade_test.go`. Tie it to the rows that may change. Never exclude a whole table.
+- A new table needs a record in `test/runtime/installation_test.go` when a later version becomes the older one. A table without a record proves nothing, and the check says so.
+
 ## 2. Drive the change itself
 
 The drivers cover sign-in, accounts, permissions, sessions, shutdown, the log and the workers. They do not know your change. Start an instance that stays up, and find the row of your change:
