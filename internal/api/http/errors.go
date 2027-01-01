@@ -6,6 +6,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -161,6 +162,8 @@ func accessErrorClass(err error) (status int, code string) {
 		return http.StatusUnsupportedMediaType, codeUnsupportedMediaType
 	case errors.Is(err, errMethodNotAllowed):
 		return http.StatusMethodNotAllowed, codeMethodNotAllowed
+	case errors.Is(err, context.DeadlineExceeded): // Last, so that an error that says more wins.
+		return http.StatusServiceUnavailable, codeUnavailable
 	default:
 		return http.StatusInternalServerError, codeInternal
 	}

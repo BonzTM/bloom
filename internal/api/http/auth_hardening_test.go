@@ -284,8 +284,8 @@ func TestLoginUsesOneDeadlineAcrossSequentialOperations(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		recorder := h.login(t, "alice", "password")
-		if recorder.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500", recorder.Code)
+		if recorder.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", recorder.Code)
 		}
 		want := []time.Duration{500 * time.Millisecond, 300 * time.Millisecond, 100 * time.Millisecond}
 		for index, duration := range want {
@@ -306,8 +306,8 @@ func TestLoginAuthorizationDeadlineRevokesInboundSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		recorder := h.request(t, http.MethodPost, "/api/v1/auth/login",
 			`{"username":"alice","password":"secret-password"}`, oldCookie)
-		if recorder.Code != http.StatusInternalServerError {
-			t.Fatalf("deadline status = %d, want 500", recorder.Code)
+		if recorder.Code != http.StatusServiceUnavailable {
+			t.Fatalf("deadline status = %d, want 503", recorder.Code)
 		}
 	})
 	h.authorization.beforeSnapshot = nil
@@ -378,8 +378,8 @@ func assertBoundedDependencyCall(
 	want time.Duration,
 ) {
 	t.Helper()
-	if rec.Result().StatusCode != http.StatusInternalServerError {
-		t.Fatalf("blocked dependency status = %d, want 500", rec.Result().StatusCode)
+	if rec.Result().StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("blocked dependency status = %d, want 503", rec.Result().StatusCode)
 	}
 	if remaining != want {
 		t.Errorf("dependency deadline remaining = %s, want %s", remaining, want)

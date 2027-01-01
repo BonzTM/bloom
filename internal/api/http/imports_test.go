@@ -907,7 +907,7 @@ func TestWatchExportTransferTimeoutBoundsDatabasePages(t *testing.T) {
 		status     int
 		wantAbort  bool
 	}{
-		{name: "first page", blockOn: 1, status: http.StatusInternalServerError},
+		{name: "first page", blockOn: 1, status: http.StatusServiceUnavailable},
 		{name: "later page", blockOn: 2, watchCount: exportBatchSize + 1, status: http.StatusOK, wantAbort: true},
 	}
 	for _, test := range tests {
