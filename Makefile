@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-runtime verify-workers verify-upgrade web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -112,7 +112,10 @@ web-verify: ## Run the frontend gate (format, lint, typecheck, tests, audit, bui
 web-build: ## Build the SPA into internal/api/web/dist for embedding.
 	cd web && npm run build
 
-verify-go: generate-check tidy-check fmt-check lint vet test race vuln build ## Backend gate only.
+# CI runs verify-go-checks, race and web-verify as separate jobs (.github/workflows/ci.yml).
+verify-go-checks: generate-check tidy-check fmt-check lint vet test vuln build ## Backend gate without the race tests.
+
+verify-go: verify-go-checks race ## Backend gate only.
 	@echo "verify-go: OK"
 
 verify: verify-go web-verify ## Full ordered safety gate for both halves (run before every push and in CI).

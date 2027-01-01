@@ -1,0 +1,55 @@
+# Installs Go and restores the modules and build results of one CI job.
+#
+# The cache of actions/setup-go has one key for every job and changes only with
+# go.sum. The first job that finished filled it, so the others never found their own
+# build results (race-instrumented packages, the lint and generator tools) in it.
+# Here each job has its own entry, renewed each week. Only main saves, because pull
+# requests can read the entries of main but not those of each other. The entries share
+# the 10 GB of the repository with the image layers, so they are not saved per commit.
+name: setup-go
+description: Install Go with a build cache for one CI job.
+
+inputs:
+  cache-name:
+    description: Name of the job. Jobs that build different things need different names.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod # single source of truth for the Go version
+        cache: false # the steps below do it
+    - id: key
+      shell: bash
+      env:
+        PREFIX: go-${{ inputs.cache-name }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+        MODULES: ${{ hashFiles('go.sum') }}
+      run: |
+        {
+          echo "prefix=${PREFIX}"
+          echo "modules=${PREFIX}${MODULES}-"
+          echo "key=${PREFIX}${MODULES}-$(date --utc +%G-%V)"
+          echo "paths<<END"
+          go env GOMODCACHE GOCACHE
+          echo "END"
+        } >> "${GITHUB_OUTPUT}"
+    # Restores, and saves at the end of a job that passed when the key is new.
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.paths }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: |
+          ${{ steps.key.outputs.modules }}
+          ${{ steps.key.outputs.prefix }}
+    - if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.paths }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: |
+          ${{ steps.key.outputs.modules }}
+          ${{ steps.key.outputs.prefix }}
