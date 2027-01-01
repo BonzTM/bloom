@@ -494,9 +494,12 @@ it("offers to follow a movie someone else requested", async () => {
   signInMockSession();
   renderApp("/requests/movies/949");
   await screen.findByRole("heading", { name: "Heat (1995)", level: 1 });
-  // Nothing says who asked.
+  // Nothing says who asked, and the header still shows it is already requested.
   expect(document.body).not.toHaveTextContent("alice");
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("button", { name: "Already requested" }),
+  ).toBeDisabled();
   await user.click(
     await screen.findByRole("button", { name: /^Notify me when available/ }),
   );

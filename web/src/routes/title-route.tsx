@@ -206,6 +206,13 @@ function TitlePage({
                 Seasons
                 <span className="visually-hidden"> of {detail.title}</span>
               </button>
+            ) : detail.availability === "requested" ||
+              detail.availability === "processing" ? (
+              <button type="button" disabled>
+                {detail.availability === "processing"
+                  ? "Processing"
+                  : "Already requested"}
+              </button>
             ) : null}
             {follow}
             <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
