@@ -30,6 +30,7 @@ var upgradeChecks = []struct {
 	{"stored-signup", checkStoredSignup},
 	{"connections", checkStoredConnections},
 	{"modules-off", checkModulesOff},
+	{"trail", checkOlderTrail},
 	{"routes", checkRoutes},
 }
 

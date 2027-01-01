@@ -21,6 +21,7 @@ import (
 	"github.com/BonzTM/bloom/internal/ratings"
 	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/telemetry"
+	"github.com/BonzTM/bloom/internal/trail"
 )
 
 // platformParts is what the platform builds. The areas use it.
@@ -47,6 +48,8 @@ type platformParts struct {
 	// alerts takes the causes that every module lists.
 	alerts     *alert.Worker
 	openAlerts core.AlertReader
+	// trails joins the recorded steps with what every module lists.
+	trails *trail.Service
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
@@ -90,6 +93,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.AccountMediaUsers = p.accountMediaUsers
 	deps.Connections = p.connections
 	deps.Alerts = p.openAlerts
+	deps.Trails = p.trails
 	deps.SessionController = p.mediaServers
 	deps.MetadataReader = p.metadata
 	deps.MetadataDiscovery = p.metadata
@@ -158,6 +162,10 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build module switch store: %w", err)
 	}
+	trails, err := trailDependency(pool, cfg)
+	if err != nil {
+		return platformParts{}, err
+	}
 	accountSessions, err := db.NewAccountSessionStore(pool, cfg.Database.Driver, deps.Clock)
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build account session store: %w", err)
@@ -172,6 +180,7 @@ func wireAccounts(
 		mediaIdentity: mediaIdentity, mediaSessions: mediaSessions,
 		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp, backups: backups,
 		connections: connections, switches: switches,
+		trails: trails,
 	}, nil
 }
 

@@ -130,6 +130,7 @@ var Routes = map[string]Read{
 	"/stats/titles":                                      {Path: "/stats/titles?kind=movie"},
 	"/stats/users":                                       {Path: "/stats/users"},
 	"/stats/users/{media_server_id}/{media_user_id}":     {Path: "/stats/users/{server}/{viewer}"},
+	"/titles/{kind}/{provider}/{provider_id}/trail":      {Path: "/titles/movie/tmdb/3000/trail"},
 	"/version": {Path: "/version"},
 }
 

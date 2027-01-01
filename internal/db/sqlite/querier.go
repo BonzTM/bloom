@@ -104,6 +104,7 @@ type Querier interface {
 	// Followed titles. A subscription has one row in title_subscription_kinds for each kind that it
 	// follows. Without such a row its kind is not known, which reads as ''.
 	CountTitleSubscriptions(ctx context.Context, accountID string) (int64, error)
+	CountTrailStepsAt(ctx context.Context, arg CountTrailStepsAtParams) (int64, error)
 	// One when the account has a credential that can sign it in now, else zero.
 	CountUsableSignIns(ctx context.Context, arg CountUsableSignInsParams) (int64, error)
 	// API keys (ADR 0017). internal/db/api_keys.go checks who may change them.
@@ -452,6 +453,7 @@ type Querier interface {
 	// own copy, one it delivered. A movie answers season 0.
 	ListTitleProfileClaims(ctx context.Context, arg ListTitleProfileClaimsParams) ([]ListTitleProfileClaimsRow, error)
 	ListToldAlertChannels(ctx context.Context, alertID string) ([]ListToldAlertChannelsRow, error)
+	ListTrailSteps(ctx context.Context, arg ListTrailStepsParams) ([]ListTrailStepsRow, error)
 	ListUnresolvedWatchItemIDs(ctx context.Context, arg ListUnresolvedWatchItemIDsParams) ([]string, error)
 	ListUserActivityWatches(ctx context.Context, arg ListUserActivityWatchesParams) ([]ListUserActivityWatchesRow, error)
 	// The release calendar. calendar_titles and calendar_dates are a copy of what the metadata
@@ -529,6 +531,8 @@ type Querier interface {
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
+	// The steps of requests, which the platform keeps. Both engines use these queries.
+	RecordTrailStep(ctx context.Context, arg RecordTrailStepParams) error
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
 	// The end of a claim names it, so a late one never ends the claim of somebody else.

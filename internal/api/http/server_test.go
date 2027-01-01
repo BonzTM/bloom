@@ -403,6 +403,7 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/metadata/series/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/metadata/movies/{id}/ratings", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/metadata/series/{id}/ratings", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/titles/{kind}/{provider}/{provider_id}/trail", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsReadOwn, core.PermissionRequestsApprove}, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/titles/{provider}/{provider_id}/subscription", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/titles/{provider}/{provider_id}/subscription", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/metadata/providers/tmdb/key", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},

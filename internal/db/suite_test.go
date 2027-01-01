@@ -83,6 +83,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runRequestEngineTests(t, pool, driver, store)
 	runTitleAvailabilityEngineTests(t, pool, driver, store)
 	runStaleDispatchEngineTests(t, pool, driver, store)
+	runTrailEngineTests(t, pool, driver, store)
 	runNotificationEngineTests(t, pool, driver, store)
 	runFollowedTitleEngineTests(t, pool, driver, store)
 	runAccountContactEngineTests(t, pool, driver, store)
@@ -2203,6 +2204,7 @@ func expectedForeignKeys() []string {
 		"title_subscription_kinds:account_id:title_availability_subscriptions:account_id:CASCADE",
 		"title_subscription_kinds:provider:title_availability_subscriptions:provider:CASCADE",
 		"title_subscription_kinds:provider_id:title_availability_subscriptions:provider_id:CASCADE",
+		"trail_steps:request_id:requests:id:CASCADE",
 		"watch_positions:watch_id:watches:id:CASCADE",
 		"watch_segments:watch_id:watches:id:CASCADE",
 		"watches:media_server_id:media_servers:id:CASCADE",
@@ -2259,7 +2261,7 @@ func testUsernameMigrationRoundTrip(t *testing.T, pool *sql.DB, driver config.Dr
 
 func assertCanonicalUsernameMigration(t *testing.T, pool *sql.DB, driver config.Driver, legacy map[string]string) {
 	t.Helper()
-	assertMigrationVersion(t, pool, 54)
+	assertMigrationVersion(t, pool, 55)
 	assertUsernameMigrationVersions(t, pool, 3)
 	for id, original := range legacy {
 		want, err := core.UsernameKey(original)
@@ -2380,7 +2382,7 @@ func testUsernameMigrationVersionFailure(t *testing.T, pool *sql.DB, driver conf
 	if err := db.Migrate(ctx, pool, driver); err != nil {
 		t.Fatalf("migration after removing version failure: %v", err)
 	}
-	assertMigrationVersion(t, pool, 54)
+	assertMigrationVersion(t, pool, 55)
 	if username, key := rawUsernameIdentity(t, pool, id); username != "élodie" || key != "élodie" {
 		t.Fatalf("committed identity = (%q, %q), want (élodie, élodie)", username, key)
 	}

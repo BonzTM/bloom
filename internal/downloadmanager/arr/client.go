@@ -249,6 +249,8 @@ func (c *Client) classify(
 		err := &core.DownloadManagerError{Kind: core.DownloadManagerUnavailable, Operation: operation, Retryable: true, RetryAfter: delay}
 		c.observe(operation, "unavailable", started)
 		return nil, true, err
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		return nil, false, c.observedFailure(operation, "malformed", core.DownloadManagerMalformed, false, started, core.ErrDownloadRefused)
 	default:
 		return nil, false, c.observedFailure(operation, "malformed", core.DownloadManagerMalformed, false, started, errors.New("unexpected HTTP status"))
 	}

@@ -38,6 +38,7 @@ flowchart TB
 | `internal/config` | loading and checking of settings |
 | `internal/mediaserver`, `downloadmanager`, `metadata`, `notify`, `oidc` | connections to other services |
 | `internal/connection` | whether each of these services answers, and since when not |
+| `internal/trail` | the steps of each request for a title, and who sees what of them |
 | `internal/calendar` | the release dates of wanted titles |
 | `internal/alert` | which failures last, and the messages about them |
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
@@ -52,8 +53,8 @@ flowchart TB
 ## Add a route, a worker, or a module
 
 `listModules` in `internal/runtime/modules.go` lists what Bloom consists of. Each entry
-gives its name, routes, permissions, workers, and connections, and the capabilities that it
-provides and needs. Bloom checks the list when it starts, and stops with a message when a name or a
+gives its name, routes, permissions, workers, connections, and items for the trail of a title, and
+the capabilities that it provides and needs. Bloom checks the list when it starts, and stops with a message when a name or a
 route appears twice, a permission has no owner, or nothing provides what a module needs.
 
 The platform, requests, people, statistics, and discovery each have a `module_<name>.go`

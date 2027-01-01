@@ -23,6 +23,8 @@ var (
 	ErrDownloadManagerInUse = errors.New("download manager is in use")
 	// ErrDownloadItemMissing reports that no manager item was recorded for a request.
 	ErrDownloadItemMissing = errors.New("download manager item is not recorded")
+	// ErrDownloadRefused reports that the manager read a request and rejected it.
+	ErrDownloadRefused = errors.New("download manager refused the request")
 )
 
 // DownloadManagerKind is a supported external manager family.

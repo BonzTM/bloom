@@ -23,6 +23,8 @@ type module struct {
 	connections []core.ConnectionChecker
 	// alerts are the causes that the module reports, for the alerts of the platform.
 	alerts []core.AlertSource
+	// trail has the items of the module in the trail of a title.
+	trail []core.TrailSource
 	// provides and needs name the capabilities that modules share through
 	// interfaces in internal/core.
 	provides, needs []capability
@@ -129,6 +131,14 @@ func moduleAlerts(modules []module) []core.AlertSource {
 			}
 			sources = append(sources, source)
 		}
+	}
+	return sources
+}
+
+func moduleTrails(modules []module) []core.TrailSource {
+	var sources []core.TrailSource
+	for _, module := range modules {
+		sources = append(sources, module.trail...)
 	}
 	return sources
 }

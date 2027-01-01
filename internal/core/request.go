@@ -166,6 +166,9 @@ type RequestListFilter struct {
 	RequesterID string
 	Status      *RequestStatus
 	Kind        *MediaKind
+	// Provider and ProviderID select one title. They go together with Kind.
+	Provider    MetadataProviderKind
+	ProviderID  string
 	OldestFirst bool
 	After       *RequestCursor
 	PageSize    int
@@ -274,6 +277,9 @@ type RequestEvent struct {
 	Status      RequestStatus
 	Reason      string
 	At          time.Time
+	// Failure and Connection are for the trail of the title only. No message shows them.
+	Failure    TrailFailure
+	Connection *Connection
 }
 
 // ValidateRequestEvent checks the durable lifecycle facts recorded with a request mutation.
@@ -281,6 +287,9 @@ func ValidateRequestEvent(event RequestEvent) error {
 	actorValid := event.ActorID == "" || event.ActorID == "system" || ValidID(event.ActorID)
 	if !event.Type.RequestLifecycle() || !ValidID(event.RequestID) || !ValidID(event.RequesterID) || !actorValid ||
 		!event.Kind.Valid() || !event.Status.Valid() || event.At.IsZero() {
+		return ErrInvalidArgument
+	}
+	if event.Failure != "" && !event.Failure.Valid() || event.Connection != nil && !event.Connection.Kind.Valid() {
 		return ErrInvalidArgument
 	}
 	if !boundedText(event.Title, MaxNotificationTemplateBytes) ||

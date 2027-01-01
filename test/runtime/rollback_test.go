@@ -22,6 +22,7 @@ import (
 const (
 	movieWaits, movieInterrupted, movieUnsent, movieFinished = 5001, 5002, 5003, 5004
 	showWaits, showInterrupted, showUnsent, showFinished     = 6001, 6002, 6003, 6004
+	movieDeclined                                            = 5005
 	// The older version left this one itself, before the upgrade.
 	movieInterruptedBefore = 3008
 )
@@ -38,7 +39,9 @@ var rollbackChecks = []struct {
 	{"back-before-lease-end", checkBeforeLeaseEnd},
 	{"back-after-lease-end", checkAfterLeaseEnd},
 	{"back-alerts", checkAlertsBack},
+	{"back-trail", checkTrailBack},
 	{"back-calendar", checkCalendarBack},
+	{"forward-trail", checkTrailForward},
 	{"again-keys", checkKeysAfterSecondUpgrade},
 	{"forward-modules", checkModulesAfterReturn},
 	{"alerts-up-again", checkAlertsUpAgain},
@@ -166,6 +169,7 @@ func (s *site) leaveRequests(ctx context.Context, t *testing.T, state *rollback)
 	})
 	request(movieWaits)
 	request(showWaits)
+	s.do(ctx, t, http.StatusOK, "new-declined", http.MethodPost, "/requests/"+request(movieDeclined)+"/decline", object{"reason": "Not now"}, nil)
 
 	// Each manager has its own queue. While it holds the answer for one title,
 	// Bloom sends it nothing else.

@@ -189,6 +189,8 @@ var parameterRecords = [][2]string{
 	{"/requests/{id}/progress", "{sent request}"},
 	{"/requests/{id}", "{request}"},
 	{"/roles/{id}", "{custom role}"},
+	{"/titles/{kind}", "movie"},
+	{"/titles/{provider_id}/trail", "{asked title}"},
 	{"/{media_server_id}", "{server}"},
 	{"/people/{media_user_id}", "{media user}"},
 	{"/{media_user_id}", "{viewer}"},

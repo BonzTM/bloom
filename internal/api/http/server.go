@@ -221,6 +221,7 @@ type Server struct {
 	modules                moduleSwitches
 	indexerSites           indexerSites
 	alerts                 core.AlertReader
+	trails                 trailReader
 	downloadManagerReader  downloadManagerReader
 	downloadManagerManager downloadManagerManager
 	inviteReader           inviteReader
@@ -319,6 +320,8 @@ type Deps struct {
 	IndexerSites indexerSites
 	// Alerts supplies what is broken for some time.
 	Alerts core.AlertReader
+	// Trails supplies the steps of the requests for a title.
+	Trails trailReader
 	// DownloadManagerReader supplies registered Radarr and Sonarr reads.
 	DownloadManagerReader downloadManagerReader
 	// DownloadManagerManager supplies download-manager registration changes.
@@ -526,6 +529,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		modules:                deps.Modules,
 		indexerSites:           deps.IndexerSites,
 		alerts:                 deps.Alerts,
+		trails:                 deps.Trails,
 		downloadManagerReader:  deps.DownloadManagerReader,
 		downloadManagerManager: deps.DownloadManagerManager,
 		inviteReader:           deps.InviteReader,

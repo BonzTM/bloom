@@ -307,6 +307,11 @@ contracts) gets an entry here.
   end sessions, or change how or whether anybody signs in. Make one under **My account**
   ([guide](docs/api.md#sign-in)).
   Migration 00049 gives the new permission `api_keys.manage.own` only to the `owner` role.
+- Bloom records each step of a request with its time, for as long as the request exists. A step
+  that failed has the reason and the connection. `GET /api/v1/titles/{kind}/{provider}/{provider_id}/trail`
+  returns the steps of all requests for a title. It needs `requests.read.own` or
+  `requests.approve`. Only approvers see the names of connections and people. Migration 00055
+  adds the record. Older requests show the times that Bloom still has. The page for it comes later.
 - Bloom knows when a title comes out. Once a day it reads the release dates of requested
   titles, followed titles, and series in the library that have not ended, from TMDB and for
   `BLOOM_METADATA_REGION`. It reads at most 1,000 titles, and makes at most 4 calls a second.

@@ -198,7 +198,7 @@ func (f *managerFixture) Resolve(_ context.Context, name string) (core.DownloadM
 }
 
 func (f *managerFixture) GetDownloadManager(context.Context, string) (core.DownloadManagerRecord, error) {
-	return core.DownloadManagerRecord{}, nil
+	return core.DownloadManagerRecord{Name: "Films"}, nil
 }
 
 func (f *managerFixture) Add(_ context.Context, managerID string, _ core.DownloadTitle, options core.DownloadOptions) (string, error) {
