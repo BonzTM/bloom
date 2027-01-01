@@ -146,11 +146,11 @@ type settingsResolver struct {
 	channel  *workerChannel
 	settings core.NotificationSettings
 	// silent says that the operator turned problem reports off.
-	silent bool
+	silent, noAlerts bool
 }
 
 func (r settingsResolver) Channel(context.Context, string) (core.NotificationRegistration, core.NotificationChannel, error) {
-	return core.NotificationRegistration{Settings: r.settings, ProblemReports: !r.silent}, r.channel, nil
+	return core.NotificationRegistration{Settings: r.settings, ProblemReports: !r.silent, HealthAlerts: !r.noAlerts}, r.channel, nil
 }
 
 const audienceReport = "00000000-0000-4000-8000-000000000014"

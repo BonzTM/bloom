@@ -59,6 +59,8 @@ tags:
     description: Sites that Bloom searches for releases. Keys are write-only.
   - name: modules
     description: Modules that an administrator can turn off.
+  - name: alerts
+    description: What has been broken for some time.
   - name: download-managers
     description: Registered Radarr and Sonarr connections. Credentials are write-only.
   - name: notifications
@@ -1567,6 +1569,22 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/alerts:
+    get:
+      tags: [alerts]
+      operationId: listAlerts
+      summary: List what has been broken for some time.
+      description: |
+        Requires `admin.settings`. An alert opens when a media server or a download manager
+        has failed for 10 minutes, and ends after 15 minutes without the failure. It also
+        ends when the service is deleted. The list is not paged.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "Open alerts, the newest first.", content: { application/json: { schema: { $ref: "#/components/schemas/AlertsResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/connections:
@@ -5119,6 +5137,7 @@ components:
         enabled: { type: boolean, description: Disabled updates skip probing and terminally fail pending deliveries without a live lease; live sends record their outcome and new claims exclude the channel. }
         subscriptions: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { $ref: "#/components/schemas/NotificationEventType" } }
         problem_reports: { type: boolean, description: "Whether the channel gets one message for each new problem report. Without it, a new channel gets none, and an existing one keeps its choice." }
+        health_alerts: { type: boolean, description: "Whether the channel gets one message when an alert opens and one when it ends. Without it, a new channel gets none, and an existing one keeps its choice." }
         subject_template: { type: string, x-max-bytes: 4096 }
         body_template: { type: string, x-max-bytes: 4096 }
         webhook: { $ref: "#/components/schemas/NotificationWebhookCreateRequest" }
@@ -5138,6 +5157,7 @@ components:
         enabled: { type: boolean, description: Disabled updates skip probing and terminally fail pending deliveries without a live lease; live sends record their outcome and new claims exclude the channel. }
         subscriptions: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { $ref: "#/components/schemas/NotificationEventType" } }
         problem_reports: { type: boolean, description: "Whether the channel gets one message for each new problem report. Without it, a new channel gets none, and an existing one keeps its choice." }
+        health_alerts: { type: boolean, description: "Whether the channel gets one message when an alert opens and one when it ends. Without it, a new channel gets none, and an existing one keeps its choice." }
         subject_template: { type: string, x-max-bytes: 4096 }
         body_template: { type: string, x-max-bytes: 4096 }
         webhook: { $ref: "#/components/schemas/NotificationWebhookUpdateRequest" }
@@ -5157,7 +5177,7 @@ components:
         password_set: { type: boolean }
     NotificationChannel:
       type: object
-      required: [id, kind, name, enabled, subscriptions, problem_reports, subject_template, body_template, allow_insecure, allow_private, credentials, consecutive_failures, created_at, updated_at]
+      required: [id, kind, name, enabled, subscriptions, problem_reports, health_alerts, subject_template, body_template, allow_insecure, allow_private, credentials, consecutive_failures, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -5166,6 +5186,7 @@ components:
         enabled: { type: boolean, description: Whether the worker may resolve and send through this channel. }
         subscriptions: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { $ref: "#/components/schemas/NotificationEventType" } }
         problem_reports: { type: boolean, description: Whether the channel gets one message for each new problem report. }
+        health_alerts: { type: boolean, description: Whether the channel gets one message when an alert opens and one when it ends. }
         subject_template: { type: string, x-max-bytes: 4096 }
         body_template: { type: string, x-max-bytes: 4096 }
         allow_insecure: { type: boolean }
@@ -5342,8 +5363,10 @@ components:
       additionalProperties: false
       properties:
         id: { type: string, format: uuid, description: Stable delivery identifier used as the webhook idempotency key and email Message-ID local part. }
-        event_type: { type: string, enum: [created, approved, declined, dispatched, available, failed, playback.session_started, problem.reported, problem.resolved] }
+        event_type: { type: string, enum: [created, approved, declined, dispatched, available, failed, playback.session_started, problem.reported, problem.resolved, alert.opened, alert.ended] }
         report_id: { type: string, format: uuid, description: Present only for a problem report. }
+        alert_id: { type: string, format: uuid, description: Present only for an alert. }
+        alert_name: { type: string, description: The name of the service in the message. Absent when the message does not name it. }
         request_id: { type: string, format: uuid }
         watch_id: { type: string, format: uuid }
         status: { type: string, enum: [pending, sent, failed] }
@@ -7483,6 +7506,26 @@ components:
         commit:
           type: string
           description: VCS revision the binary was built from, or `unknown`.
+    AlertsResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Alert" }
+    Alert:
+      type: object
+      required: [id, kind, name, reason, since, opened_at, quiet]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: The same as `alert_id` in a webhook message. }
+        kind: { type: string, description: "`service_fails` is a media server or a download manager. Later versions add kinds." }
+        name: { type: string, description: What the operator calls the service. }
+        reason: { type: string, description: "A code. For `service_fails`, it is the `failure` of the connection." }
+        since: { type: string, format: date-time, description: When the failure began. }
+        opened_at: { type: string, format: date-time }
+        quiet: { type: boolean, description: Whether the failure was away at the last look. The alert ends when that lasts 15 minutes. }
     ConnectionsResponse:
       type: object
       required: [items]

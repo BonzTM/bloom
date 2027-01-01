@@ -262,6 +262,12 @@ GET /activity
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
 	owner | 200 | sees «item», «library», «open watch», «server», «viewer», «watch» | lists .items 2
+GET /alerts
+	needs: admin.settings
+	fields: .items .items[].id .items[].kind .items[].name .items[].opened_at .items[].quiet .items[].reason .items[].since
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .items 1
 POST /auth/login
 	needs: nothing
 	with a key: 403 session_required
@@ -995,14 +1001,14 @@ PUT /modules/{name}
 	almost owner, owner | 200 | changes ~module_switches(name=indexers) change_number=2 changed_at=<now> is_on=0 | logs module.disable success changed
 GET /notification-channels
 	needs: admin.settings
-	fields: .items .items[].allow_insecure .items[].allow_private .items[].auth_mode .items[].body_template .items[].consecutive_failures .items[].created_at .items[].credentials .items[].credentials.password_set .items[].credentials.shared_secret_set .items[].credentials.url_set .items[].enabled .items[].from_address .items[].from_name .items[].id .items[].kind .items[].name .items[].problem_reports .items[].recipients .items[].smtp_host .items[].smtp_port .items[].subject_template .items[].subscriptions .items[].tls_mode .items[].updated_at .items[].username .next_cursor
+	fields: .items .items[].allow_insecure .items[].allow_private .items[].auth_mode .items[].body_template .items[].consecutive_failures .items[].created_at .items[].credentials .items[].credentials.password_set .items[].credentials.shared_secret_set .items[].credentials.url_set .items[].enabled .items[].from_address .items[].from_name .items[].health_alerts .items[].id .items[].kind .items[].name .items[].problem_reports .items[].recipients .items[].smtp_host .items[].smtp_port .items[].subject_template .items[].subscriptions .items[].tls_mode .items[].updated_at .items[].username .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «channel» | lists .items 2, .items[].recipients 1, .items[].subscriptions 2
 POST /notification-channels
 	needs: admin.settings
 	stronger needs: stats.read.all, else 403 permission_not_held
-	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
+	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .health_alerts .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 201 | lists .subscriptions 1 | changes +notification_channel_subscriptions(channel_id=<new notification_channels 1> event_type=created), +notification_channels(created_at=<now> enabled=1 id=<new notification_channels 1> key_id=ab21b19c523c711e kind=webhook name=Another channel name_key=another channel secret_ciphertext=<new bytes 1> settings_json={"AllowInsecure":true,"AllowPrivate":true,"SMTPPort":0,"TLSMode":"","AuthMode":"","Username":"","FromAddress":"","FromName":"","Recipients":null,"SubjectTemplate":"","BodyTemplate":""} updated_at=<now>), webhook POST /other | logs notification_channel.create success
@@ -1017,14 +1023,14 @@ DELETE /notification-channels/{id}
 	almost owner, owner | 204 | changes ~notification_channels(«channel») deleted_at=<now> enabled=0 | logs notification_channel.delete success
 GET /notification-channels/{id}
 	needs: admin.settings
-	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
+	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .health_alerts .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «channel» | lists .subscriptions 1
 PUT /notification-channels/{id}
 	needs: admin.settings
 	stronger needs: stats.read.all, else 403 permission_not_held
-	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
+	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .health_alerts .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «channel» | lists .subscriptions 1 | changes ~notification_channels(«channel») name=Another channel name_key=another channel secret_ciphertext=<new bytes 1>, webhook POST /other | logs notification_channel.update success

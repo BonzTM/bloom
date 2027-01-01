@@ -169,12 +169,14 @@ export const channelRequestSchema = z
 
 export type ChannelRequest = z.output<typeof channelRequestSchema>;
 
-// The delivery log also has the messages about problem reports, which are not
+// The delivery log also has the messages about problem reports and alerts, which are not
 // events that a channel or a person chooses in the list of events.
 export const deliveryEventTypeSchema = z.enum([
   ...notificationEventTypeSchema.options,
   "problem.reported",
   "problem.resolved",
+  "alert.opened",
+  "alert.ended",
 ]);
 
 export type DeliveryEventType = z.output<typeof deliveryEventTypeSchema>;

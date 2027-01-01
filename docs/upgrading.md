@@ -59,6 +59,7 @@ The number is the migration that a version brings.
 
 A module keeps its switch when you go back one version and upgrade again. In between, the older
 version does not know the module, so it makes no calls for it.
+| 00053 alerts | Alerts are off for every channel. An older version ignores them: it sends none, and a message that waits goes out after the next upgrade. A down migration deletes the open alerts and the choice of each channel, but not the messages. |
 
 ### Automatic approval
 

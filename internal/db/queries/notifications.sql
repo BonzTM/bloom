@@ -23,12 +23,12 @@ WHERE channel_id = sqlc.arg(channel_id) ORDER BY event_type;
 
 -- name: GetNotificationChannel :one
 SELECT id, kind, name, target, settings_json, secret_ciphertext, key_id, enabled,
-       degraded_at, consecutive_failures, created_at, updated_at, problem_reports
+       degraded_at, consecutive_failures, created_at, updated_at, problem_reports, health_alerts
 FROM notification_channels WHERE id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- name: ListNotificationChannels :many
 SELECT id, kind, name, target, settings_json, enabled, degraded_at,
-       consecutive_failures, created_at, updated_at, problem_reports
+       consecutive_failures, created_at, updated_at, problem_reports, health_alerts
 FROM notification_channels
 WHERE deleted_at IS NULL AND name_key > sqlc.arg(after_name_key)
 ORDER BY name_key, id LIMIT sqlc.arg(page_size);

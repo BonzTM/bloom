@@ -81,17 +81,19 @@ func (q *Queries) ListProblemReportChannels(ctx context.Context) ([]ListProblemR
 	return items, nil
 }
 
-const setNotificationChannelProblemReports = `-- name: SetNotificationChannelProblemReports :execrows
-UPDATE notification_channels SET problem_reports = $1 WHERE id = $2
+const setNotificationChannelMessages = `-- name: SetNotificationChannelMessages :execrows
+UPDATE notification_channels SET problem_reports = $1, health_alerts = $2
+WHERE id = $3
 `
 
-type SetNotificationChannelProblemReportsParams struct {
+type SetNotificationChannelMessagesParams struct {
 	ProblemReports bool
+	HealthAlerts   bool
 	ID             string
 }
 
-func (q *Queries) SetNotificationChannelProblemReports(ctx context.Context, arg SetNotificationChannelProblemReportsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setNotificationChannelProblemReports, arg.ProblemReports, arg.ID)
+func (q *Queries) SetNotificationChannelMessages(ctx context.Context, arg SetNotificationChannelMessagesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setNotificationChannelMessages, arg.ProblemReports, arg.HealthAlerts, arg.ID)
 	if err != nil {
 		return 0, err
 	}

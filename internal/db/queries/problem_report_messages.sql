@@ -15,5 +15,6 @@ JOIN accounts AS account ON account.id = report.reporter_id
 LEFT JOIN account_contacts AS contact ON contact.account_id = report.reporter_id
 WHERE report.id = sqlc.arg(report_id);
 
--- name: SetNotificationChannelProblemReports :execrows
-UPDATE notification_channels SET problem_reports = sqlc.arg(problem_reports) WHERE id = sqlc.arg(id);
+-- name: SetNotificationChannelMessages :execrows
+UPDATE notification_channels SET problem_reports = sqlc.arg(problem_reports), health_alerts = sqlc.arg(health_alerts)
+WHERE id = sqlc.arg(id);

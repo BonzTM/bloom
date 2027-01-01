@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/BonzTM/bloom/internal/accountmedia"
+	"github.com/BonzTM/bloom/internal/alert"
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
 	"github.com/BonzTM/bloom/internal/calendar"
 	"github.com/BonzTM/bloom/internal/config"
@@ -42,6 +43,9 @@ type platformParts struct {
 	connections *connection.Monitor
 	// switches keeps which modules are on, for every module that has a switch.
 	switches core.ModuleSwitchStore
+	// alerts takes the causes that every module lists.
+	alerts     *alert.Worker
+	openAlerts core.AlertReader
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
@@ -63,10 +67,13 @@ func platformModule(parts platformParts) module {
 			{name: "notifications", run: parts.notificationWorker.Run},
 			{name: "connections", run: parts.connections.Run},
 			{name: "calendar", run: parts.calendarWorker.Run},
+			{name: "alerts", run: parts.alerts.Run},
 		},
 		connections: []core.ConnectionChecker{parts.mediaServers},
-		provides:    []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
-		needs:       []capability{capabilityRequestStates, capabilityOwnedRatings},
+		// Also for the connections of the other modules.
+		alerts:   []core.AlertSource{parts.connections},
+		provides: []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
+		needs:    []capability{capabilityRequestStates, capabilityOwnedRatings},
 	}
 }
 
@@ -80,6 +87,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.MediaServerManager = p.mediaServers
 	deps.AccountMediaUsers = p.accountMediaUsers
 	deps.Connections = p.connections
+	deps.Alerts = p.openAlerts
 	deps.SessionController = p.mediaServers
 	deps.MetadataReader = p.metadata
 	deps.MetadataDiscovery = p.metadata
@@ -171,6 +179,9 @@ func (p *platformParts) addNotificationsAndRatings(
 		pool, cfg, p.accounts, events, clock, metrics, logger,
 	)
 	if err != nil {
+		return err
+	}
+	if p.alerts, p.openAlerts, err = alertDependencies(pool, cfg, clock, logger); err != nil {
 		return err
 	}
 	p.followedTitles, err = followedTitleDependency(pool, cfg, p.metadata, clock, logger)

@@ -17,6 +17,7 @@ DELETE /api/v1/accounts/{id}/request-quota access=permission permission=admin.se
 PUT /api/v1/accounts/{id}/roles/{role_id} access=permission permission=admin.roles also= any=[] authRequired
 DELETE /api/v1/accounts/{id}/roles/{role_id} access=permission permission=admin.roles also= any=[] authRequired
 GET /api/v1/activity access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/alerts access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/auth/login access=public permission= also= any=[] sessions authRequired sessionOnly
 POST /api/v1/auth/logout access=authenticated permission= also= any=[] authRequired sessionOnly
 GET /api/v1/auth/me access=authenticated permission= also= any=[] authRequired snapshot

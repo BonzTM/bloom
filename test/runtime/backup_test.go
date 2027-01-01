@@ -78,6 +78,10 @@ func TestBackup(t *testing.T) {
 // a line here, or the check says that it is empty. Workers can have filled some.
 var laterRecords = []string{
 	`INSERT INTO account_contacts (account_id, email, updated_at) SELECT id, 'reader@example.org', '2026-03-04T05:06:07.000089Z' FROM accounts LIMIT 1`,
+	// Bloom leaves an alert of a kind that it does not know alone.
+	`INSERT INTO alerts (id, kind, subject, name, reason, since, opened_at, quiet, counted_ms)
+		SELECT '00000000-0000-4000-8000-0000000000dd', 'of_a_later_version', 'gone', 'Films', 'unreachable', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', problem_reports, 1500 FROM notification_channels LIMIT 1`,
+	`INSERT INTO alert_channels (alert_id, channel_id, message_id) SELECT '00000000-0000-4000-8000-0000000000dd', id, id FROM notification_channels LIMIT 1`,
 	`INSERT INTO connection_health (kind, connection_id, checked_at) VALUES ('radarr', 'gone', '2026-03-04T05:06:07.100000Z')`,
 	`INSERT INTO calendar_reader (id, left_out) VALUES (1, 2)`,
 	`INSERT INTO calendar_titles (kind, provider, provider_id, title, attempted_at, read_at)

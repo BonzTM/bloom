@@ -21,6 +21,7 @@ var runningWorker = regexp.MustCompile(`bloom/internal/(\w+\.\(\*\w+\)\.[Rr]un)\
 // It is not parallel: the workers of another running Bloom would count too.
 func TestRunStartsEveryWorker(t *testing.T) {
 	want := []string{
+		"alert.(*Worker).Run",
 		"calendar.(*Worker).Run",
 		"catalog.(*Worker).Run",
 		"connection.(*Monitor).Run",

@@ -14,6 +14,7 @@ import (
 type Querier interface {
 	AccountSessionExists(ctx context.Context, arg AccountSessionExistsParams) (bool, error)
 	AcquireMediaUserLock(ctx context.Context, arg AcquireMediaUserLockParams) (int64, error)
+	AddAlertChannel(ctx context.Context, arg AddAlertChannelParams) error
 	AddAvailabilityNotificationRecipients(ctx context.Context, arg AddAvailabilityNotificationRecipientsParams) error
 	AddNotificationEventRecipient(ctx context.Context, arg AddNotificationEventRecipientParams) error
 	AddNotificationPreference(ctx context.Context, arg AddNotificationPreferenceParams) error
@@ -33,10 +34,15 @@ type Querier interface {
 	// together; a watch with only one of them fails playback validation.
 	BackfillWatchCatalogItem(ctx context.Context, arg BackfillWatchCatalogItemParams) (int64, error)
 	BackfillWatchLibrary(ctx context.Context, arg BackfillWatchLibraryParams) (int64, error)
+	// The first statement of each change, so that no process writes after it lost the watch.
+	BeatAlertWatch(ctx context.Context, holder string) (int64, error)
 	BlockAccountMediaMatch(ctx context.Context, arg BlockAccountMediaMatchParams) error
 	// Runs before other accounts lose their link to a media user, so that an equal
 	// username does not restore it later.
 	BlockOtherMediaMatches(ctx context.Context, arg BlockOtherMediaMatchesParams) error
+	// A message that is on its way keeps its lease and its own result. It was its last attempt.
+	CancelAlertMessages(ctx context.Context, arg CancelAlertMessagesParams) error
+	CancelAlertsOfChannel(ctx context.Context, arg CancelAlertsOfChannelParams) error
 	CancelImport(ctx context.Context, arg CancelImportParams) (int64, error)
 	// A cancelled request keeps the stored status 'declined'; cancelled_at tells the two apart.
 	CancelRequest(ctx context.Context, arg CancelRequestParams) (int64, error)
@@ -150,6 +156,7 @@ type Querier interface {
 	DeleteAccount(ctx context.Context, id string) (int64, error)
 	DeleteAccountRequestQuota(ctx context.Context, accountID string) (int64, error)
 	DeleteAccountSessions(ctx context.Context, accountID sql.NullString) error
+	DeleteAlert(ctx context.Context, id string) error
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
 	DeleteCalendarDates(ctx context.Context, arg DeleteCalendarDatesParams) error
 	DeleteCalendarTitle(ctx context.Context, arg DeleteCalendarTitleParams) error
@@ -202,6 +209,7 @@ type Querier interface {
 	EnsureLibrarySyncRows(ctx context.Context) error
 	// A failed try keeps everything from the last good one.
 	FailCalendarTitle(ctx context.Context, arg FailCalendarTitleParams) error
+	// It also gives up a message that follows one that never arrived.
 	FailExhaustedNotificationMessages(ctx context.Context, updatedAt time.Time) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt time.Time) (int64, error)
 	FailInviteReservation(ctx context.Context, arg FailInviteReservationParams) (int64, error)
@@ -222,9 +230,15 @@ type Querier interface {
 	FindStatisticsBackupImportDuplicate(ctx context.Context, arg FindStatisticsBackupImportDuplicateParams) (bool, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
+	// A channel that turns alerts off hears nothing more of the open ones, also after it
+	// turned them on again.
+	ForgetAlertsOfChannel(ctx context.Context, channelID string) error
 	ForgetConnection(ctx context.Context, arg ForgetConnectionParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
+	// A disabled channel loses the messages that wait. Without the first one of an alert, it
+	// must not get the one about the end.
+	ForgetUnsentAlertsOfChannel(ctx context.Context, arg ForgetUnsentAlertsOfChannelParams) error
 	GetAPIKeyByHash(ctx context.Context, keyHash []byte) (GetAPIKeyByHashRow, error)
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)
 	GetAccountByUsername(ctx context.Context, usernameKey string) (GetAccountByUsernameRow, error)
@@ -235,6 +249,7 @@ type Querier interface {
 	GetAccountMediaUserLink(ctx context.Context, arg GetAccountMediaUserLinkParams) (GetAccountMediaUserLinkRow, error)
 	GetAccountRequestQuota(ctx context.Context, accountID string) (AccountRequestQuota, error)
 	GetAdminAccount(ctx context.Context, id string) (GetAdminAccountRow, error)
+	GetAlertWatch(ctx context.Context) (GetAlertWatchRow, error)
 	GetAuthorizationSnapshot(ctx context.Context, accountID string) ([]GetAuthorizationSnapshotRow, error)
 	// The age of the calendar: the oldest dates among the titles that are read every day. A skipped
 	// title and a series that has ended have their own age, and count only when there is nothing else.
@@ -320,6 +335,7 @@ type Querier interface {
 	ListAdminAccounts(ctx context.Context, arg ListAdminAccountsParams) ([]ListAdminAccountsRow, error)
 	// The servers whose answer decides whether a role administrator can sign in.
 	ListAdministratorSignInServers(ctx context.Context, arg ListAdministratorSignInServersParams) ([]string, error)
+	ListAlerts(ctx context.Context) ([]Alert, error)
 	// The dates that one account may see (OP-4): series in the library, what it follows, and what it
 	// requested. An approver sees what everybody requested.
 	ListCalendarEntries(ctx context.Context, arg ListCalendarEntriesParams) ([]ListCalendarEntriesRow, error)
@@ -366,6 +382,7 @@ type Querier interface {
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
+	ListHealthAlertChannels(ctx context.Context) ([]ListHealthAlertChannelsRow, error)
 	ListImports(ctx context.Context, arg ListImportsParams) ([]Import, error)
 	ListIndexerSites(ctx context.Context, arg ListIndexerSitesParams) ([]ListIndexerSitesRow, error)
 	ListInviteLibraries(ctx context.Context, inviteID string) ([]string, error)
@@ -443,6 +460,7 @@ type Querier interface {
 	// Which profiles already have a claim on one title: an open request, or for a profile that keeps its
 	// own copy, one it delivered. A movie answers season 0.
 	ListTitleProfileClaims(ctx context.Context, arg ListTitleProfileClaimsParams) ([]ListTitleProfileClaimsRow, error)
+	ListToldAlertChannels(ctx context.Context, alertID string) ([]ListToldAlertChannelsRow, error)
 	ListUnresolvedWatchItemIDs(ctx context.Context, arg ListUnresolvedWatchItemIDsParams) ([]string, error)
 	ListUserActivityWatches(ctx context.Context, arg ListUserActivityWatchesParams) ([]ListUserActivityWatchesRow, error)
 	// The release calendar. calendar_titles and calendar_dates are a copy of what the metadata
@@ -483,6 +501,7 @@ type Querier interface {
 	// others in the catalog. What the first completed walk of a library finds is its
 	// starting stock.
 	OpenLibraryTitleStays(ctx context.Context, arg OpenLibraryTitleStaysParams) error
+	PassAlertWatch(ctx context.Context, arg PassAlertWatchParams) (int64, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
 	// Gives the attempt of the claim back: nobody asked the media server.
@@ -496,7 +515,8 @@ type Querier interface {
 	PreferSetBasedPlans(ctx context.Context) error
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	// It also removes what waits for a disabled channel. An older version disables a
-	// channel without ending the messages that it does not know.
+	// channel without ending the messages that it does not know. The first message of an open
+	// alert stays, because its result decides about the message at the end.
 	PruneNotificationMessages(ctx context.Context, arg PruneNotificationMessagesParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
 	// A rollup counts the watches of the item itself and, for a season or series,
@@ -549,6 +569,7 @@ type Querier interface {
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
 	ResolveProblemReport(ctx context.Context, arg ResolveProblemReportParams) (int64, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
+	SaveAlert(ctx context.Context, arg SaveAlertParams) error
 	SaveCalendarTitle(ctx context.Context, arg SaveCalendarTitleParams) error
 	SaveFollowedTitleDetails(ctx context.Context, arg SaveFollowedTitleDetailsParams) error
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.
@@ -562,7 +583,7 @@ type Querier interface {
 	SetInviteReservationUser(ctx context.Context, arg SetInviteReservationUserParams) (int64, error)
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
-	SetNotificationChannelProblemReports(ctx context.Context, arg SetNotificationChannelProblemReportsParams) (int64, error)
+	SetNotificationChannelMessages(ctx context.Context, arg SetNotificationChannelMessagesParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)

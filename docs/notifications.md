@@ -56,11 +56,34 @@ channel where **Problem reports** was turned off meanwhile.
 
 A channel for problem reports also needs at least one event from the list.
 
+### Alerts
+
+An alert says that something stays broken: a media server or a download manager that has
+failed for 10 minutes. Turn on `health_alerts` for a channel in the API to get two messages for
+each alert:
+
+- one when it opens, with the name of the service, the time, and the reason
+- one when it ends, after 15 minutes without the failure
+
+A service that fails and works in turns makes one alert, and not one for each failure. No
+message goes to a person's own contact. A message never has the address or the key of a
+service. When the name of a service looks like an address, the message leaves the name out.
+
+- Alerts are off for every channel at first.
+- A channel that is added or turned on while an alert is open gets no message about that alert.
+- A service that is deleted ends its alert without a message.
+- The time in which Bloom was stopped, or could not check the service, does not count.
+- The message about the end waits until the first one has arrived. When Bloom gives up the first
+  one, it sends no second one.
+- A message can arrive twice when the channel gave no clear answer. Both have the same delivery ID.
+
+`GET /api/v1/alerts` lists what is open, for accounts with `admin.settings`.
+
 ## Change the text
 
 Subject and body templates can use `Title`, `Kind`, `Status`, `Requester`, `Actor`,
 `Reason`, `RequestID`, `OccurredAt`, `MediaUser`, `Item`, `Client`, and `Device`. Write a
-field as `{{.Title}}`. Messages about problem reports have a fixed text.
+field as `{{.Title}}`. Messages about problem reports and alerts have a fixed text.
 
 ## Personal choices
 

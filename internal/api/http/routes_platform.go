@@ -61,6 +61,7 @@ var platformRoutes = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/calendar", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true, handler: (*Server).handleCalendar},
 	{method: http.MethodGet, path: "/api/v1/modules", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListModules},
 	{method: http.MethodPut, path: "/api/v1/modules/{name}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleSwitchModule},
+	{method: http.MethodGet, path: "/api/v1/alerts", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListAlerts},
 	{method: http.MethodGet, path: "/api/v1/connections", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListConnections},
 	{method: http.MethodPost, path: "/api/v1/notification-channels", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleCreateNotificationChannel},
 	{method: http.MethodGet, path: "/api/v1/notification-channels", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListNotificationChannels},

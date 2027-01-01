@@ -108,6 +108,11 @@ func countedChanges(before records.Snapshot) []records.Expected {
 			},
 		},
 		{
+			Table: "alert_watch", What: records.Changed, Reason: "the running version looks for alerts",
+			Columns: []string{"holder", "beats"},
+			Only:    func(before, after records.Row) bool { return number(after["beats"]) > number(before["beats"]) },
+		},
+		{
 			Table: "library_items", What: records.Changed, Reason: "the running watch goes on, and its title was watched longer",
 			Columns: []string{"watch_seconds", "updated_at"},
 			Only: func(old, after records.Row) bool {

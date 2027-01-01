@@ -33,6 +33,7 @@ sql:
       - internal/db/queries/calendar.sql
       - internal/db/queries/module_switches.sql
       - internal/db/queries/indexer_sites.sql
+      - internal/db/queries/alerts.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_sqlite.sql
       - internal/db/queries/followed_titles.sql
@@ -97,6 +98,7 @@ sql:
       - internal/db/queries/calendar.sql
       - internal/db/queries/module_switches.sql
       - internal/db/queries/indexer_sites.sql
+      - internal/db/queries/alerts.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_postgres.sql
       - internal/db/queries/followed_titles.sql

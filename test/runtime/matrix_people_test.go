@@ -154,6 +154,17 @@ var firstPasses = []string{
 	forgetChecks,
 }
 
+// openAlert is an alert of a kind that Bloom does not know, so it stays as it is. The
+// channel that got its first message wants alerts, as it must.
+var openAlert = []string{
+	"UPDATE notification_channels SET health_alerts = TRUE WHERE name = 'Stand-in'",
+	`INSERT INTO alerts (id, kind, subject, name, reason, since, opened_at, quiet, counted_ms)
+		SELECT '00000000-0000-4000-8000-0000000000dd', 'of_a_later_version', '', 'A service', 'unreachable', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', problem_reports, 0
+		FROM notification_channels WHERE name = 'Stand-in'`,
+	`INSERT INTO alert_channels (alert_id, channel_id, message_id)
+		SELECT '00000000-0000-4000-8000-0000000000dd', id, id FROM notification_channels WHERE name = 'Stand-in'`,
+}
+
 // startQuietly starts Bloom, waits for the first pass of each worker, and brings back
 // the records from before it.
 func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
@@ -171,6 +182,11 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	s.jellyfin.Stop("matrix-tv")
 	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, forgetChecks); err != nil {
 		t.Fatal(err)
+	}
+	for _, statement := range openAlert {
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
+			t.Fatal(err)
+		}
 	}
 	full := s.stoppedSnapshot(ctx, t)
 	if err := s.checkFilled(full); err != nil {

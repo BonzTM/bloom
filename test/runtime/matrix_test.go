@@ -281,10 +281,10 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 	return outcome
 }
 
-// newCheck is a new result for a connection. It stays: Bloom forgets one after two
+// newCheck is a new result for a connection, or a look at the alerts. It stays: Bloom forgets one after two
 // minutes, so the ones from the start would be gone when the calls take longer.
 func newCheck(d records.Difference) bool {
-	return d.Table == "connection_health" && d.What == records.Changed
+	return (d.Table == "connection_health" || d.Table == "alert_watch") && d.What == records.Changed
 }
 
 // peopleChanges compares who can sign in at the media servers with the start.
@@ -314,7 +314,7 @@ func (s *matrixSite) canSignIn() map[string]map[string]bool {
 // moves the end of the session, and workers note how each connection and channel answers.
 // Only the worker of the calendar writes its tables, once a minute.
 func unrelated(d records.Difference) bool {
-	return d.Table == "connection_health" || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
+	return d.Table == "connection_health" || d.Table == "alert_watch" || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
 		d.Table == "sessions" && d.What == records.Changed && (d.Column == "data" || d.Column == "expiry")
 }
 

@@ -95,6 +95,30 @@ type AccountUsernameMigrationBackup struct {
 	OriginalUsername string
 }
 
+type Alert struct {
+	ID        string
+	Kind      string
+	Subject   string
+	Name      string
+	Reason    string
+	Since     time.Time
+	OpenedAt  sql.NullTime
+	Quiet     bool
+	CountedMs int64
+}
+
+type AlertChannel struct {
+	AlertID   string
+	ChannelID string
+	MessageID string
+}
+
+type AlertWatch struct {
+	Singleton int64
+	Holder    string
+	Beats     int64
+}
+
 type ApiKey struct {
 	ID        string
 	AccountID string
@@ -451,6 +475,7 @@ type NotificationChannel struct {
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	ProblemReports      bool
+	HealthAlerts        bool
 }
 
 type NotificationChannelSubscription struct {
@@ -497,6 +522,7 @@ type NotificationMessage struct {
 	SentAt             sql.NullTime
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	FollowsMessageID   sql.NullString
 }
 
 type NotificationOutbox struct {

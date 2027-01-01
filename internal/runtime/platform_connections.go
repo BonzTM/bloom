@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/accountmedia"
+	"github.com/BonzTM/bloom/internal/alert"
 	"github.com/BonzTM/bloom/internal/buildinfo"
 	"github.com/BonzTM/bloom/internal/calendar"
 	"github.com/BonzTM/bloom/internal/config"
@@ -74,6 +75,20 @@ func connectionMonitor(
 		return nil, fmt.Errorf("build connection monitor: %w", err)
 	}
 	return monitor, nil
+}
+
+func alertDependencies(
+	pool *sql.DB, cfg config.Config, clock core.Clock, logger *slog.Logger,
+) (*alert.Worker, core.AlertReader, error) {
+	store, err := db.NewAlertStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build alert store: %w", err)
+	}
+	worker, err := alert.NewWorker(store, clock, logger)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build alert worker: %w", err)
+	}
+	return worker, store, nil
 }
 
 // authorityMediaServerWriter deletes servers under the account authority lock,

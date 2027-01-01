@@ -1,0 +1,95 @@
+package alert
+
+import (
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// decide compares the stored alerts with the report. An alert of a kind that no source
+// answered for stays as it is, also when only a later version knows the kind.
+func decide(stored []core.Alert, now report, step time.Duration, at time.Time) ([]core.AlertChange, error) {
+	type identity struct {
+		kind    core.AlertKind
+		subject string
+	}
+	existing := make(map[identity]core.Alert, len(stored))
+	for _, alert := range stored {
+		existing[identity{alert.Kind, alert.Subject}] = alert
+	}
+	var changes []core.AlertChange
+	for _, cause := range now.causes {
+		key := identity{cause.Kind, cause.Subject}
+		alert, found := existing[key]
+		delete(existing, key)
+		change, changed, err := next(alert, found, cause, step, at)
+		if err != nil {
+			return nil, err
+		}
+		// An open alert whose cause stays is the same at each look.
+		if changed && (change.Step != core.AlertKeep || change.Alert != alert) {
+			changes = append(changes, change)
+		}
+	}
+	for _, alert := range existing {
+		if now.known[alert.Kind] {
+			changes = append(changes, core.AlertChange{Alert: alert, Step: core.AlertDrop})
+		}
+	}
+	return changes, nil
+}
+
+// next is what one cause does to its alert. found is false when there is none.
+func next(
+	alert core.Alert, found bool, cause core.AlertCause, step time.Duration, at time.Time,
+) (change core.AlertChange, changed bool, err error) {
+	switch {
+	case cause.Presence == core.AlertUnknown, !found && cause.Presence == core.AlertAbsent:
+		return core.AlertChange{}, false, nil
+	case !found:
+		alert, err = begin(cause, at)
+		return present(alert, cause, 0, at), true, err
+	case cause.Presence == core.AlertPresent:
+		return present(alert, cause, step, at), true, nil
+	default:
+		return absent(alert, step), true, nil
+	}
+}
+
+func begin(cause core.AlertCause, at time.Time) (core.Alert, error) {
+	id, err := core.NewID()
+	since := cause.Since
+	if since.IsZero() {
+		since = at
+	}
+	return core.Alert{ID: id, Kind: cause.Kind, Subject: cause.Subject, Since: core.NormalizeTime(since)}, err
+}
+
+func present(alert core.Alert, cause core.AlertCause, step time.Duration, at time.Time) core.AlertChange {
+	alert.Name, alert.Reason, alert.Quiet = cause.Name, cause.Reason, false
+	if alert.OpenedAt != nil {
+		alert.Counted = 0
+		return core.AlertChange{Alert: alert}
+	}
+	alert.Counted += step
+	if alert.Counted < cause.After {
+		return core.AlertChange{Alert: alert}
+	}
+	alert.OpenedAt, alert.Counted = &at, 0
+	return core.AlertChange{Alert: alert, Step: core.AlertOpen}
+}
+
+// absent counts only from the first look without the cause.
+func absent(alert core.Alert, step time.Duration) core.AlertChange {
+	if alert.OpenedAt == nil {
+		return core.AlertChange{Alert: alert, Step: core.AlertDrop}
+	}
+	if alert.Quiet {
+		alert.Counted += step
+	}
+	alert.Quiet = true
+	if alert.Counted >= core.AlertQuietAfter {
+		return core.AlertChange{Alert: alert, Step: core.AlertEnd}
+	}
+	return core.AlertChange{Alert: alert}
+}
