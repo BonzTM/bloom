@@ -113,12 +113,11 @@ func (p *templateParser) next() (text, action string, found bool, err error) {
 		p.rest = ""
 		return text, "", false, nil
 	}
-	quoted := false
-	for at := range len(rest) {
+	for at := 0; at < len(rest); at++ {
 		switch {
-		case rest[at] == '"' && (at == 0 || rest[at-1] != '\\'):
-			quoted = !quoted
-		case !quoted && strings.HasPrefix(rest[at:], "}}"):
+		case rest[at] == '"':
+			at += quotedLength(rest[at:]) - 1
+		case strings.HasPrefix(rest[at:], "}}"):
 			p.rest = rest[at+2:]
 			return text, strings.TrimSpace(rest[:at]), true, nil
 		}
@@ -275,14 +274,27 @@ func (p *termParser) argument(level int) (Term, error) {
 // quoted reads a text. A backslash stays as it is, because these texts are mostly
 // expressions. It only keeps a quotation mark from ending the text.
 func (p *termParser) quoted() (Term, error) {
-	for at := 1; at < len(p.rest); at++ {
-		if p.rest[at] == '"' && p.rest[at-1] != '\\' {
-			text := strings.ReplaceAll(p.rest[1:at], `\"`, `"`)
-			p.rest = p.rest[at+1:]
-			return Term{Text: text}, nil
+	length := quotedLength(p.rest)
+	if length > len(p.rest) {
+		return Term{}, errors.New("a text has no end")
+	}
+	text := strings.ReplaceAll(p.rest[1:length-1], `\"`, `"`)
+	p.rest = p.rest[length:]
+	return Term{Text: text}, nil
+}
+
+// quotedLength is how long a text is, with its quotation marks. Without an end, it is
+// longer than the source. A backslash takes the next character with it.
+func quotedLength(source string) int {
+	for at := 1; at < len(source); at++ {
+		switch source[at] {
+		case '\\':
+			at++
+		case source[0]:
+			return at + 1
 		}
 	}
-	return Term{}, errors.New("a text has no end")
+	return len(source) + 1
 }
 
 func (p *termParser) word() string {
@@ -331,8 +343,9 @@ func (t Template) samples() ([]string, error) {
 	return samples, nil
 }
 
-// key is the same for conditions that ask the same.
-func (t Term) key() string { return fmt.Sprintf("%+v", t) }
+// key is the same for conditions that ask the same. It has each text in quotation marks,
+// so that a text cannot look like the next part.
+func (t Term) key() string { return fmt.Sprintf("%#v", t) }
 
 // isPlain reports whether the parts have only texts, values, and conditions.
 func isPlain(parts []Part) bool {

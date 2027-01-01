@@ -176,15 +176,12 @@ func (p *jsonParser) text() (string, error) {
 	text = strings.TrimSpace(text)
 	if text != "" && (text[0] == '"' || text[0] == '\'') {
 		quote := p.rest[0]
-		end := 1
-		for end < len(p.rest) && (p.rest[end] != quote || p.rest[end-1] == '\\') {
-			end++
-		}
-		if end == len(p.rest) {
+		length := quotedLength(p.rest)
+		if length > len(p.rest) {
 			return "", errors.New("a text has no end")
 		}
-		text = strings.ReplaceAll(p.rest[1:end], `\`+string(quote), string(quote))
-		rest, closed = strings.CutPrefix(strings.TrimLeft(p.rest[end+1:], " "), ")")
+		text = strings.ReplaceAll(p.rest[1:length-1], `\`+string(quote), string(quote))
+		rest, closed = strings.CutPrefix(strings.TrimLeft(p.rest[length:], " "), ")")
 	}
 	if !closed || text == "" {
 		return "", errors.New("contains has no text or no end")

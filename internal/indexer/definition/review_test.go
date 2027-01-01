@@ -156,3 +156,38 @@ func TestSD2TextWithAnotherMeaningIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// SD-6: two conditions are the same only when all of their texts are. The text here is
+// what a printed term has between its parts.
+func TestSD2ConditionsWithSimilarTextsAreTwo(t *testing.T) {
+	t.Parallel()
+	const between = ` Name: Function: Arguments:[]} {Text:`
+	first, second := `eq "a`+between+`a" "a`+between+`a"`, `eq "a" "a`+between+`a`+between+`a"`
+	if err := selectorError(`a{{ if `+first+` }}:has({{ end }}b{{ if `+second+` }}){{ end }}`, AnswerHTML); err == nil {
+		t.Error("the bracket without an end is accepted")
+	}
+	if err := selectorError(`a{{ if `+first+` }}:has({{ end }}b{{ if `+first+` }}){{ end }}`, AnswerHTML); err != nil {
+		t.Errorf("control: %v", err)
+	}
+}
+
+// SD-2: two backslashes are one backslash, and do not keep a text from ending.
+func TestSD2TextEndsAfterTwoBackslashes(t *testing.T) {
+	t.Parallel()
+	for source, want := range map[string]string{
+		`{{ re_replace .Keywords "\\" "-" }}`: `\\`, `{{ re_replace .Keywords "a\\\"b" "-" }}`: `a\\"b`, `{{ re_replace .Keywords "}}\"" "-" }}`: `}}"`,
+	} {
+		template, err := parseTemplate(source)
+		if err != nil || template.Parts[0].Value.Arguments[1].Text != want {
+			t.Errorf("%s: %+v, %v", source, template.Parts, err)
+		}
+	}
+	if _, err := parseTemplate(`{{ re_replace .Keywords "\\\" "-" }}`); err == nil {
+		t.Error("a text without an end is accepted")
+	}
+	for source, valid := range map[string]bool{`a:contains("x\\")`: true, `a:contains("x\\\")`: false} {
+		if err := selectorError(source, AnswerJSON); (err == nil) != valid {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+}
