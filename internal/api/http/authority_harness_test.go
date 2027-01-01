@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,7 +140,9 @@ func (h *authorityHarness) deps() Deps {
 	h.must(err)
 	identity, err := core.NewMediaIdentityProvider(authority, authority, h.media, h.clock)
 	h.must(err)
-	guard, err := core.NewMediaSessionGuard(authority, h.media, h.clock)
+	statuses, err := core.NewMediaStatusKeeper(h.media, authority, h.clock, slog.New(slog.DiscardHandler))
+	h.must(err)
+	guard, err := core.NewMediaSessionGuard(authority, statuses, h.clock)
 	h.must(err)
 	linkReader, matcher, err := db.NewAccountMediaUserStores(h.pool, driver)
 	h.must(err)
@@ -167,7 +170,7 @@ func (h *authorityHarness) deps() Deps {
 		MediaSessions: guard, MediaIdentity: identity, MediaSignIn: authority, SignupHelp: signupHelp, RoleManager: authority, AccountRoles: authority,
 		Contacts: newTestContacts(h), AccountDiscord: authority,
 		ProblemReports: newTestProblemReports(h),
-		AccountManager: authority, OwnAccounts: authority, OwnSessions: ownSessions, Sessions: newSessionManager(authConfig, store),
+		AccountManager: authority, OwnAccounts: authority, OwnSessions: ownSessions, APIKeys: authority, Sessions: newSessionManager(authConfig, store),
 		Audit: h.audit, AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"), Clock: h.clock, Auth: authConfig,
 	}
 }
@@ -205,6 +208,16 @@ func (h *authorityHarness) addAccount(username, role string) core.Account {
 // call sends one request and checks the response against the OpenAPI document.
 func (h *authorityHarness) call(method, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
 	h.t.Helper()
+	header := http.Header{}
+	if cookie != nil {
+		header.Set("Cookie", cookie.Name+"="+cookie.Value)
+	}
+	return h.callWith(method, path, body, header)
+}
+
+// callWith sends more headers, such as an API key.
+func (h *authorityHarness) callWith(method, path string, body any, header http.Header) *httptest.ResponseRecorder {
+	h.t.Helper()
 	var payload string
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -217,28 +230,29 @@ func (h *authorityHarness) call(method, path string, body any, cookie *http.Cook
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if cookie != nil {
-		request.AddCookie(cookie)
-	}
+	maps.Copy(request.Header, header)
 	recorder := httptest.NewRecorder()
 	h.handler.ServeHTTP(recorder, request)
-	h.assertDocumented(method, path, recorder)
+	h.assertDocumented(request, recorder)
 	return recorder
 }
 
-func (h *authorityHarness) assertDocumented(method, path string, recorder *httptest.ResponseRecorder) {
+func (h *authorityHarness) assertDocumented(request *http.Request, recorder *httptest.ResponseRecorder) {
 	h.t.Helper()
-	parsed, err := url.Parse(path)
-	h.must(err)
-	pattern := inventoryPattern(apiRouteInventory, parsed.Path)
-	if h.document.validator.Paths.Value(parsed.Path) != nil {
-		pattern = parsed.Path // a fixed path next to one with a placeholder
+	method, path := request.Method, request.URL.Path
+	pattern := inventoryPattern(apiRouteInventory, path)
+	if h.document.validator.Paths.Value(path) != nil {
+		pattern = path // a fixed path next to one with a placeholder
 	}
 	item := h.document.validator.Paths.Find(pattern)
 	if item == nil || item.GetOperation(method) == nil {
 		h.t.Fatalf("%s %s is not documented", method, pattern)
 	}
 	response := item.GetOperation(method).Responses.Status(recorder.Code)
+	if response == nil && limitOfAnAPIKey(request, recorder) {
+		assertJSONMatchesSchema(h.t, h.document, recorder.Body.Bytes(), errorSchema)
+		return
+	}
 	if response == nil {
 		h.t.Fatalf("%s %s answered an undocumented %d: %s", method, pattern, recorder.Code, recorder.Body)
 	}
@@ -254,6 +268,44 @@ func (h *authorityHarness) assertDocumented(method, path string, recorder *httpt
 		return
 	}
 	assertJSONMatchesSchema(h.t, h.document, recorder.Body.Bytes(), media.Schema.Ref)
+}
+
+// limitOfAnAPIKey: the contract describes the limits of a key once, for every operation.
+// So nobody else may get that answer where the operation does not name it.
+func limitOfAnAPIKey(request *http.Request, recorder *httptest.ResponseRecorder) bool {
+	var failure struct{ Code string }
+	seconds, err := strconv.Atoi(recorder.Header().Get("Retry-After"))
+	return recorder.Code == http.StatusTooManyRequests && len(presentedAPIKeys(request.Header)) > 0 &&
+		err == nil && seconds > 0 && json.Unmarshal(recorder.Body.Bytes(), &failure) == nil && failure.Code == codeRateLimited
+}
+
+func TestOnlyAKeyGetsTheUndocumentedLimit(t *testing.T) {
+	t.Parallel()
+	key, cookie := http.Header{"X-Api-Key": {"bloom_x"}}, http.Header{"Cookie": {"bloom_session=x"}}
+	for name, test := range map[string]struct {
+		header      http.Header
+		status      int
+		body, retry string
+		want        bool
+	}{
+		"a key":          {key, 429, `{"code":"rate_limited"}`, "60", true},
+		"a session":      {cookie, 429, `{"code":"rate_limited"}`, "60", false},
+		"nobody":         {nil, 429, `{"code":"rate_limited"}`, "60", false},
+		"another code":   {key, 429, `{"code":"unavailable"}`, "60", false},
+		"no time":        {key, 429, `{"code":"rate_limited"}`, "", false},
+		"another status": {key, 503, `{"code":"rate_limited"}`, "60", false},
+	} {
+		request, recorder := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), httptest.NewRecorder()
+		request.Header = test.header
+		if test.retry != "" {
+			recorder.Header().Set("Retry-After", test.retry)
+		}
+		recorder.Code = test.status
+		recorder.Body.WriteString(test.body)
+		if got := limitOfAnAPIKey(request, recorder); got != test.want {
+			t.Errorf("%s: %t, want %t", name, got, test.want)
+		}
+	}
 }
 
 func (h *authorityHarness) want(recorder *httptest.ResponseRecorder, status int, code string) *httptest.ResponseRecorder {

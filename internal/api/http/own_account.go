@@ -192,7 +192,7 @@ func (s *Server) continueSession(w http.ResponseWriter, r *http.Request, account
 
 func (s *Server) handleOwnSessions(w http.ResponseWriter, r *http.Request) {
 	account, _ := accountFrom(r.Context())
-	sessions, err := s.ownSessions.ListAccountSessions(r.Context(), account, s.sessions.Token(r.Context()))
+	sessions, err := s.ownSessions.ListAccountSessions(r.Context(), account, s.sessionToken(r.Context()))
 	if err != nil {
 		writeError(w, r, s.logger, err)
 		return
@@ -281,7 +281,7 @@ func (s *Server) handleLinkOwnMediaUser(w http.ResponseWriter, r *http.Request) 
 // sessionProof is what this request knows about its session.
 func (s *Server) sessionProof(ctx context.Context, account core.Account) core.SessionProof {
 	return core.SessionProof{
-		AccountID: account.ID, Generation: account.SessionGeneration, Token: s.sessions.Token(ctx),
+		AccountID: account.ID, Generation: account.SessionGeneration, Token: s.sessionToken(ctx),
 	}
 }
 

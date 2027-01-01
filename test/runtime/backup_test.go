@@ -113,6 +113,11 @@ func (s *site) fillLaterTables(ctx context.Context, t *testing.T) {
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO api_keys (id, account_id, name, key_hash, created_at)
+		SELECT '00000000-0000-4000-8000-0000000000dd', id, 'Nightly', $1, '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1 ON CONFLICT DO NOTHING`,
+		make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
 	_, err := pool.ExecContext(ctx, `INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)
 		SELECT id, 'reader@example.org', $1, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1 ON CONFLICT DO NOTHING`,
 		make([]byte, 32))

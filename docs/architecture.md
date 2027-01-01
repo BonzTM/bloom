@@ -101,6 +101,10 @@ in the order in which the areas need each other.
 - **Secrets are encrypted.** `BLOOM_SECRET_KEY` derives the key. The API accepts
   credentials and never returns them
   ([ADR 0006](../decisions/0006-auth-and-authorization-model.md)).
+- **One place decides who calls.** `caller.go` in `internal/api/http` turns a session or an API key
+  into an account. A handler cannot tell them apart. A route that changes how somebody signs in has
+  `sessionOnly`, and a test asks for that decision on each new route that changes something
+  ([ADR 0017](../decisions/0017-api-keys.md)).
 - **A call to an address that a person or a site names goes through `internal/outbound`.** It
   checks every address of a name and connects to the one that it checked. It sends credentials to
   the configured scheme, host, and port only, and keeps the address of a call out of errors and

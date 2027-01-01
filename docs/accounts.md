@@ -40,6 +40,7 @@ applies to the person's next request.
 | `admin.roles` | create roles and decide who has them |
 | `notifications.manage.own` | choose their notifications and follow titles; comes with `requests.read.own` |
 | `account.manage.own` | change their own password, sessions, and linked media users |
+| `api_keys.manage.own` | create and revoke [API keys](api.md#sign-in), which act as their own account |
 
 Two roles are built in and cannot change. `owner` has every permission. `member` can
 request titles, see its own requests and statistics, and manage its own account and

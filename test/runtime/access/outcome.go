@@ -28,6 +28,7 @@ type Result struct {
 	Found  []records.Difference
 	Calls  []string // What outside services got, with the content from the second line.
 	Logs   []string // The entries of the security log.
+	People []string // Who can or cannot sign in at a media server any more.
 }
 
 // Outcome describes a result without the parts that differ each time.
@@ -41,6 +42,10 @@ type Outcome struct {
 	// Unclear has the changed records that the matrix cannot tell from others, because
 	// not all records with their names changed.
 	Unclear []string
+	// SignIn has the changes to how or whether somebody signs in.
+	SignIn []string
+	// Answer has every value of the answer.
+	Answer string
 	// Detail has every value of the answer and of the changes. Two ways of signing
 	// in must give the same one.
 	Detail string
@@ -50,21 +55,24 @@ type Outcome struct {
 func Observe(names Names, known Known, start records.Snapshot, result Result) (Outcome, error) {
 	m := newMasker(names, known, result.Began)
 	m.nameNewRows(result.Found)
-	outcome := Outcome{Decision: strconv.Itoa(result.Status), Logs: result.Logs}
+	outcome := Outcome{Decision: strconv.Itoa(result.Status), Logs: result.Logs, SignIn: signInChanges(result)}
 	value, err := content(result.Body)
 	if err != nil {
 		return outcome, fmt.Errorf("read the answer: %w", err)
 	}
 	if failure, ok := value.(map[string]any); ok && result.Status >= 400 {
 		outcome.Decision += fmt.Sprint(" ", failure["code"])
-		delete(failure, "request_id")
+		if id, isText := failure["request_id"].(string); isText && id != "" {
+			failure["request_id"] = "(masked)"
+		}
 	}
 	fields, lists := map[string]bool{}, map[string]int{}
 	text, err := json.Marshal(m.walk("", value, fields, lists))
 	if err != nil {
 		return outcome, fmt.Errorf("write the answer: %w", err)
 	}
-	outcome.Sees = seen(string(text))
+	outcome.Answer = string(text)
+	outcome.Sees = seen(outcome.Answer)
 	if result.Status < 400 { // An error has the same fields for everybody.
 		outcome.Fields = slices.Sorted(maps.Keys(fields))
 		for _, list := range slices.Sorted(maps.Keys(lists)) {

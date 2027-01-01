@@ -159,17 +159,55 @@ func (o Outcome) misses(field string, all []string) bool {
 	})
 }
 
-// permitted has the calls in which two ways of signing in may differ, with the
-// reason. The key is the route, or "<person> <route>" for one person.
-var permitted = map[string]string{}
+// visitor has no key, so a visitor does the same twice.
+const visitor = "visitor"
 
-// SameWay compares a person's outcome with the one of another way of signing in.
-func SameWay(permitted map[string]string, person, route string, first, second Outcome) error {
-	if first.Detail == second.Detail || permitted[route] != "" || permitted[person+" "+route] != "" {
-		return nil
-	}
-	return fmt.Errorf("%s as %s differs by the way of signing in:\n%s\n--- and ---\n%s", route, person, first.Detail, second.Detail)
+// permittedDifference is one exact difference between a session and a key.
+type permittedDifference struct {
+	reason      string
+	bySession   string
+	byKey       string
+	occurrences int
 }
 
-// Permitted returns the listed differences between the ways of signing in.
-func Permitted() map[string]string { return maps.Clone(permitted) }
+// permitted has every route where the two may differ. All the rest must be equal.
+var permitted = map[string]permittedDifference{
+	"GET /me/sessions": {"a key has no current browser session", `"current":true`, `"current":false`, 1},
+}
+
+// What a key gets where only a session may make the change: this answer and this entry
+// in the security log, and nothing else.
+const (
+	keyRefusal    = `{"code":"session_required","message":"an API key cannot change how people sign in; sign in to Bloom for this","request_id":"(masked)"}`
+	keyRefusalLog = "auth.api_key denied session_required"
+)
+
+func (o Outcome) onlyRefusesKey() bool {
+	return o.Decision == "403 session_required" && o.Answer == keyRefusal && len(o.Changes) == 0 &&
+		slices.Equal(o.Logs, []string{keyRefusalLog})
+}
+
+// SameWay compares a person's outcome with a session and with a key. The rules of the
+// route tell where a key is refused. It is, exactly when the session gets further than
+// the permissions, and then it changes nothing.
+func (m Matrix) SameWay(person, route string, bySession, byKey Outcome) error {
+	refused := bySession.Decision == "401 unauthorized" || bySession.Decision == "403 forbidden"
+	if slices.Contains(m.Rules(route), withAKey) && !refused && person != visitor {
+		if byKey.onlyRefusesKey() {
+			return nil
+		}
+		return fmt.Errorf("%s as %s: a key gets %s, want only 403 session_required", route, person, byKey.Detail)
+	}
+	want := bySession.Detail
+	if may, listed := permitted[route]; listed && strings.Count(want, may.bySession) == may.occurrences {
+		want = strings.ReplaceAll(want, may.bySession, may.byKey)
+	}
+	if want == byKey.Detail {
+		return nil
+	}
+	only := ""
+	if may, listed := permitted[route]; listed {
+		only = ", and not only because " + may.reason
+	}
+	return fmt.Errorf("%s as %s differs by the way of signing in%s:\n%s\n--- and ---\n%s", route, person, only, bySession.Detail, byKey.Detail)
+}

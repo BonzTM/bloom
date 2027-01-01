@@ -49,11 +49,12 @@ type way struct {
 	value  func(ctx context.Context, s *matrixSite, person string) (string, error)
 }
 
-// ways are compared with each other. A second one only needs an entry here, and its
-// differences on purpose an entry in access.permitted.
+// ways are compared with each other. access.permitted has their differences on purpose.
 var ways = []way{{"session", "Cookie", func(ctx context.Context, s *matrixSite, person string) (string, error) {
 	client, err := s.bloom.SignIn(ctx, username(person), memberPassword)
 	return client.Cookie(), err
+}}, {"key", "X-Api-Key", func(_ context.Context, s *matrixSite, person string) (string, error) {
+	return s.own[person]["key itself"], nil
 }}}
 
 // matrixSite is an installation in which each person has one record of each kind.
@@ -73,6 +74,8 @@ type matrixSite struct {
 	expected access.Matrix
 	// spare is a media server that nothing depends on, so that one can be deleted.
 	spare *standin.Jellyfin
+	// enabled tells for each person of each media server whether they can sign in.
+	enabled map[string]map[string]bool
 	// removable has accounts without records, by owner: Bloom keeps the others.
 	removable map[string]string
 	heard     map[string]int // The number of known calls of each stand-in.
@@ -212,6 +215,7 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	s.shared["import"] = pending.ID
 	s.start = s.settled(ctx, t)
 	s.known = access.NewKnown(s.start)
+	s.enabled = s.canSignIn()
 	people, movies, series := s.jellyfin.Save(), s.radarr.Save(), s.sonarr.Save()
 	s.restore = func() { people(); movies(); series() }
 }
@@ -272,6 +276,11 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	})
 	s.fillInviting(ctx, t)
 	s.fillSpares(ctx, t)
+	// Everybody makes keys while they hold this role. giveRoles takes it back, and the
+	// keys stay.
+	var keys struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own"}}, &keys)
+	s.shared["keys role"] = keys.ID
 	s.do(ctx, t, http.StatusOK, "matrix-sign-in", http.MethodPut, "/media-servers/"+s.serverID+"/sign-in", object{"enabled": true, "match_usernames": false}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-omdb", http.MethodPut, "/metadata/providers/omdb/key", object{"api_key": s.shared["omdb key"]}, nil)
@@ -406,7 +415,7 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 	t.Helper()
 	name, media := username(person), "Media of "+person
 	var account, report, resolved struct{ ID string }
-	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/accounts", object{"username": name, "password": memberPassword, "role_ids": []string{memberRole}}, &account)
+	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/accounts", object{"username": name, "password": memberPassword, "role_ids": []string{memberRole, s.shared["keys role"]}}, &account)
 	mediaID := s.jellyfin.AddUser(media, false)
 	s.do(ctx, t, http.StatusOK, name+"-link", http.MethodPut, "/accounts/"+account.ID+"/media-users/"+s.serverID, object{"media_user_id": mediaID}, nil)
 	// One of several links must be the one that goes.
@@ -428,6 +437,10 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 	s.approve(ctx, t, sent)
 	s.waitStatus(ctx, t, sent, "processing")
 	var sessions struct{ Items []struct{ ID string } }
+	var key, keyToo struct {
+		Key    string
+		APIKey struct{ ID string } `json:"api_key"`
+	}
 	problem := func(title int) object {
 		return object{"kind": "movie", "provider_id": strconv.Itoa(title), "problem": "video", "text": "Text of " + person}
 	}
@@ -443,6 +456,8 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 		client.Expect(ctx, http.StatusNoContent, name+"-follow", http.MethodPut, "/me/followed-titles/tmdb/"+followed, object{"kinds": []string{"movie"}}, nil),
 		client.Expect(ctx, http.StatusNoContent, name+"-subscribe-too", http.MethodPost, "/titles/tmdb/"+alsoFollowed+"/subscription", nil, nil),
 		client.Expect(ctx, http.StatusNoContent, name+"-follow-too", http.MethodPut, "/me/followed-titles/tmdb/"+alsoFollowed, object{"kinds": []string{"movie"}}, nil),
+		client.Expect(ctx, http.StatusCreated, name+"-key", http.MethodPost, "/me/api-keys", object{"name": "Key of " + person}, &key),
+		client.Expect(ctx, http.StatusCreated, name+"-key-too", http.MethodPost, "/me/api-keys", object{"name": "Other key of " + person, "lifetime": "never"}, &keyToo),
 		client.Expect(ctx, http.StatusOK, name+"-sessions", http.MethodGet, "/me/sessions", nil, &sessions))
 	if err != nil || len(sessions.Items) != 1 {
 		t.Fatalf("%s: %d sessions, want one: %v", person, len(sessions.Items), err)
@@ -453,7 +468,7 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 		"account": account.ID, "username": name, "session record": storedToken(strings.TrimPrefix(client.Cookie(), "bloom_session=")), "media user": mediaID, "media name": media, "discord": discord, "email": address,
 		"request": asked, "sent request": sent, "closed request": closed, "asked title": strconv.Itoa(askedTitle + index), "removable account": removable,
 		"report": report.ID, "resolved report": resolved.ID, "session": sessions.Items[0].ID,
-		"followed title": followed, "also followed title": alsoFollowed, "unreported title": strconv.Itoa(freeTitle + index),
+		"followed title": followed, "key itself": key.Key, "calling key": key.APIKey.ID, "key": keyToo.APIKey.ID, "also followed title": alsoFollowed, "unreported title": strconv.Itoa(freeTitle + index),
 		"email code": s.enterAddress(ctx, t, s.mail, client, "new-"+address, false),
 	}
 }
@@ -524,6 +539,7 @@ func (s *matrixSite) giveRoles(ctx context.Context, t *testing.T) {
 		if role := roles[person+" role"]; role != "" && role != memberRole {
 			s.do(ctx, t, http.StatusNoContent, "give-"+person, http.MethodPut, held+role, nil, nil)
 		}
+		s.do(ctx, t, http.StatusNoContent, "take-keys-"+person, http.MethodDelete, held+s.shared["keys role"], nil, nil)
 		if person == "nobody" {
 			s.do(ctx, t, http.StatusNoContent, "take-"+person, http.MethodDelete, held+memberRole, nil, nil)
 		}

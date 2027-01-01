@@ -143,7 +143,7 @@ func accessErrorClass(err error) (status int, code string) {
 		return http.StatusUnauthorized, codeUnauthorized
 	case errors.Is(err, core.ErrForbidden):
 		return http.StatusForbidden, codeForbidden
-	case errors.Is(err, errRateLimited):
+	case errors.Is(err, errRateLimited), errors.Is(err, errAPIKeyRateLimited):
 		return http.StatusTooManyRequests, codeRateLimited
 	case errors.Is(err, errAuthenticationBusy), errors.Is(err, core.ErrMediaSignInChanged):
 		return http.StatusServiceUnavailable, codeUnavailable

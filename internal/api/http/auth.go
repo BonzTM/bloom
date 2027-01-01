@@ -20,6 +20,7 @@ const (
 var (
 	errAuthenticationRequired = errors.New("authentication required")
 	errRateLimited            = errors.New("too many login attempts")
+	errAPIKeyRateLimited      = errors.New("too many calls with this API key, or too many unknown keys")
 	errAuthenticationBusy     = errors.New("authentication capacity exhausted")
 	errMethodNotAllowed       = errors.New("method not allowed")
 )

@@ -53,6 +53,8 @@ const DESCRIPTIONS: Readonly<Record<KnownPermission, string>> = {
     "Choose their own notifications and follow titles.",
   "account.manage.own":
     "Manage their own account: password, sessions, and linked media users.",
+  "api_keys.manage.own":
+    "Create and revoke API keys that act as their own account.",
 };
 
 function incorrectPassword(): Response {

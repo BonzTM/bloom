@@ -240,8 +240,7 @@ func (s *Server) writeLoginInternalError(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) writeRateLimited(w http.ResponseWriter, r *http.Request, attempt loginAttempt, retry time.Duration) {
-	seconds := max(1, int((retry+time.Second-1)/time.Second))
-	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retry)))
 	s.countLogin(attempt, "rate_limited")
 	s.emitFailedLoginAudit(r, "rate_limited", attempt)
 	writeError(w, r, s.logger, errRateLimited)
@@ -356,10 +355,11 @@ func routeResource(r *http.Request) string {
 		return auditResourceAuthOIDCCallback
 	case "/api/v1/roles", "/api/v1/roles/{id}":
 		return auditResourceRoles
-	case "/api/v1/accounts", "/api/v1/accounts/{id}", "/api/v1/accounts/{id}/roles/{role_id}":
+	case "/api/v1/accounts", "/api/v1/accounts/{id}", "/api/v1/accounts/{id}/roles/{role_id}",
+		"/api/v1/accounts/{id}/api-keys", "/api/v1/accounts/{id}/api-keys/{key_id}":
 		return auditResourceAccounts
 	case "/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}",
-		"/api/v1/me/media-users/{media_server_id}":
+		"/api/v1/me/media-users/{media_server_id}", "/api/v1/me/api-keys", "/api/v1/me/api-keys/{id}":
 		return auditResourceOwnAccount
 	case "/api/v1/media-servers", "/api/v1/media-servers/{id}",
 		"/api/v1/media-servers/{id}/probe", "/api/v1/media-servers/{id}/libraries",

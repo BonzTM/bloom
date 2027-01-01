@@ -50,6 +50,8 @@ const (
 	// PermissionAccountManageOwn allows managing the account's own password,
 	// sessions, and linked media users.
 	PermissionAccountManageOwn Permission = "account.manage.own"
+	// PermissionAPIKeysManageOwn allows creating, seeing, and revoking the account's own API keys.
+	PermissionAPIKeysManageOwn Permission = "api_keys.manage.own"
 )
 
 // PermissionDefinition describes one entry in the public permission catalog.
@@ -92,6 +94,7 @@ var permissionCatalog = [...]PermissionDefinition{
 	{ID: PermissionAdminRoles, Module: "admin", Description: "Create roles and decide who holds them."},
 	{ID: PermissionNotificationsManageOwn, Module: "notifications", Description: "Choose their own notifications and follow titles."},
 	{ID: PermissionAccountManageOwn, Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
+	{ID: PermissionAPIKeysManageOwn, Module: "account", Description: "Create and revoke API keys that act as their own account."},
 }
 
 // PermissionCatalog returns a copy of the stable catalog in contract order.

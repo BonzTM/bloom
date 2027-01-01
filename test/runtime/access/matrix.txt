@@ -18,6 +18,8 @@
 #   empty. Each call to an outside service that is no GET is here too, and each mail.
 # - <now+7d> is a time that Bloom set, and <time> one from before the call. <new ...> is a value
 #   from this call, and the same number is the same value.
+# - with a key: everybody asks a second time with an API key. It gets the same, or only
+#   403 session_required where a rule says so.
 # - logs: a refusal names the permission that was missing.
 #
 # scripts/verify-workers.sh --access compares this file with the running version. For a new route,
@@ -31,6 +33,7 @@ GET /accounts
 	almost owner, owner | 200 | sees «almost owner role», «approver role», «deputy role», «held role», «higher account», «higher media name», «higher media user», «higher removable account», «higher username», «item», «member role», «other account», «other media name», «other media user», «other removable account», «other username», «own account», «own media name», «own media user», «own username», «owner role», «series», «server», «spare server», «third account» x5, «third media name» x5, «third media user» x5, «third username» x5, «viewer» | lists .items 12, .items[].media_users 16, .items[].roles 24, .items[].sign_in_methods 20
 POST /accounts
 	needs: users.manage
+	with a key: 403 session_required
 	stronger needs: stats.read.all, else 403 permission_not_held
 	fields: .created_at .disabled .id .is_self .media_users .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
 	visitor | 401 unauthorized | logs auth.session failure missing_session
@@ -43,6 +46,7 @@ POST /accounts
 	stronger: owner | 201 | sees «strong role» | lists .media_users 0, .roles 1, .sign_in_methods 1 | changes +account_roles(account_id=<new accounts 1> role_id=«strong role» source=manual), +accounts(created_at=<now> id=<new accounts 1> password_hash=<new password 1> username=another-person username_key=another-person) | logs account.create success changed, role.assign success changed
 DELETE /accounts/{id}
 	needs: users.manage
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own needs: nobody, else 409 own_account
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
@@ -68,6 +72,7 @@ GET /accounts/{id}
 	higher: almost owner, owner, deputy | 200 | sees «held role», «higher account», «higher media name», «higher media user», «higher username», «member role», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
 PATCH /accounts/{id}
 	needs: users.manage
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own needs: nobody, else 409 own_account
 	fields: .created_at .disabled .id .is_self .media_users .media_users[].active .media_users[].media_server_id .media_users[].media_server_name .media_users[].media_user_id .media_users[].sign_in_authorized .media_users[].source .media_users[].suppressed .media_users[].username .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
@@ -80,6 +85,32 @@ PATCH /accounts/{id}
 	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
 	higher: almost owner, deputy | 403 permission_not_held | logs account.disable failure permission_not_held
 	higher: owner | 200 | sees «held role», «higher account», «higher media name», «higher media user», «higher username», «member role», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2 | changes -sessions(«higher account» «higher current session»), -sessions(«higher account» «higher session record»), ~accounts(«higher account») disabled=1 session_generation=1 | logs account.disable success changed
+GET /accounts/{id}/api-keys
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	fields: .items .items[].created_at .items[].expired .items[].expires_at .items[].id .items[].name
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 200 | sees «own calling key», «own key» | lists .items 2
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 200 | sees «other calling key», «other key» | lists .items 2
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs api_key.list failure permission_not_held
+	higher: owner | 200 | sees «higher calling key», «higher key» | lists .items 2
+DELETE /accounts/{id}/api-keys/{key_id}
+	needs: users.manage
+	with a key: 403 session_required
+	higher needs: every permission, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 204 | changes -api_keys(«own account» «own key») | logs api_key.revoke success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes -api_keys(«other account» «other key») | logs api_key.revoke success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs api_key.revoke failure permission_not_held
+	higher: owner | 204 | changes -api_keys(«higher account» «higher key») | logs api_key.revoke success changed
 DELETE /accounts/{id}/discord
 	needs: users.manage
 	higher needs: every permission, else 403 permission_not_held
@@ -130,6 +161,7 @@ GET /accounts/{id}/media-users
 	higher: almost owner, owner, deputy | 200 | sees «higher account», «higher media name», «higher media user», «server», «spare server» | lists .items 2
 DELETE /accounts/{id}/media-users/{media_server_id}
 	needs: admin.settings
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	own: almost owner, owner | 204 | changes +account_media_match_blocks(account_id=«own account» media_server_id=«server»), ~account_media_users(«own account» «server») suppressed_at=<now> updated_at=<now> | logs account_media_user.delete success deleted
@@ -142,6 +174,7 @@ DELETE /accounts/{id}/media-users/{media_server_id}
 	higher: owner | 204 | changes +account_media_match_blocks(account_id=«higher account» media_server_id=«server»), ~account_media_users(«higher account» «server») suppressed_at=<now> updated_at=<now> | logs account_media_user.delete success deleted
 PUT /accounts/{id}/media-users/{media_server_id}
 	needs: admin.settings
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own needs: stats.read.all, else 403 permission_not_held
 	other needs: stats.read.all, else 403 permission_not_held
@@ -231,16 +264,18 @@ GET /activity
 	owner | 200 | sees «item», «library», «open watch», «server», «viewer», «watch» | lists .items 2
 POST /auth/login
 	needs: nothing
+	with a key: 403 session_required
 	fields: .account .account.id .account.username .permissions .roles
 	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
-	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 13, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
-	own: owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 15, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>) | logs auth.login success authenticated
 	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 POST /auth/logout
 	needs: a session
+	with a key: 403 session_required
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver, almost owner, owner | 204 | changes -sessions(«own account» «own current session») | logs auth.logout success logged_out
 GET /auth/me
@@ -250,32 +285,35 @@ GET /auth/me
 	nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1
 	member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2
 	approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3
-	almost owner | 200 | sees «own account», «own username» | lists .permissions 13, .roles 3
-	owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3
+	almost owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3
+	owner | 200 | sees «own account», «own username» | lists .permissions 15, .roles 3
 POST /auth/media-servers/{id}/login
 	needs: nothing
+	with a key: 403 session_required
 	fields: .account .account.id .account.username .permissions .roles
 	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
-	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 13, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
-	own: owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 15, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 GET /auth/oidc/callback
 	needs: nothing
+	with a key: 403 session_required
 	no sign-in needs: nobody, else 401 oidc_rejected
 	no sign-in: visitor, nobody, member, approver, almost owner, owner | 401 oidc_rejected | logs auth.login failure state_invalid
 	valid sign-in: visitor | 303 | changes +account_identities(account_id=<new accounts 1> created_at=<now> issuer=«identity provider» last_login_at=<now> mapped_roles=[] provider=oidc subject=person-1 username_claim=single-sign-on), +account_roles(account_id=<new accounts 1> role_id=«member role» source=oidc), +accounts(created_at=<now> id=<new accounts 1> username=single-sign-on username_key=single-sign-on), +sessions(account_id=<new accounts 1> data=<new bytes 1> expiry=<now+7d> token=<new code 1>) | logs role.assign success oidc_granted, auth.login success authenticated
 	valid sign-in: nobody, member, approver, almost owner, owner | 303 | changes +account_identities(account_id=<new accounts 1> created_at=<now> issuer=«identity provider» last_login_at=<now> mapped_roles=[] provider=oidc subject=person-1 username_claim=single-sign-on), +account_roles(account_id=<new accounts 1> role_id=«member role» source=oidc), +accounts(created_at=<now> id=<new accounts 1> username=single-sign-on username_key=single-sign-on), +sessions(account_id=<new accounts 1> data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs role.assign success oidc_granted, auth.login success authenticated
 POST /auth/oidc/start
 	needs: nothing
+	with a key: 403 session_required
 	visitor | 303 | changes +sessions(data=<new bytes 1> expiry=<now+7d> token=<new code 1>)
 	nobody, member, approver, almost owner, owner | 303 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session»)
 GET /auth/permissions
 	needs: nothing
 	fields: .permissions .permissions[].description .permissions[].id .permissions[].module
-	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 14
+	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 15
 GET /auth/providers
 	needs: nothing
 	fields: .providers .providers[].display_name .providers[].id .providers[].media_server_id
@@ -360,6 +398,7 @@ GET /invite/{code}
 	visitor, nobody, member, approver, almost owner, owner | 200
 POST /invite/{code}/accept
 	needs: nothing
+	with a key: 403 session_required
 	fields: .media_server_name .signup_help .username
 	visitor, nobody, member, approver, almost owner, owner | 201 | changes +invite_redemptions(id=<new invite_redemptions 1> invite_id=«invite» media_server_id=«server» media_user_id=<new id 1> redeemed_at=<now> username=Newcomer), ~invites(«invite») updated_at=<now> use_count=1, jellyfin POST /Users/<new id 1>/Policy, jellyfin POST /Users/New | logs invite.accept success accepted
 GET /invites
@@ -423,6 +462,28 @@ GET /me/account
 	approver | 200 | sees «approver role», «held role», «item», «member role», «own account», «own media name», «own media user», «own username», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
 	almost owner | 200 | sees «almost owner role», «held role», «member role», «own account», «own media name», «own media user», «own username», «series», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
 	owner | 200 | sees «held role», «member role», «own account», «own media name», «own media user», «own username», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+GET /me/api-keys
+	needs: api_keys.manage.own
+	fields: .items .items[].created_at .items[].expired .items[].expires_at .items[].id .items[].name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing api_keys.manage.own
+	almost owner, owner | 200 | sees «own calling key», «own key» | lists .items 2
+POST /me/api-keys
+	needs: api_keys.manage.own
+	with a key: 403 session_required
+	fields: .api_key .api_key.created_at .api_key.expired .api_key.expires_at .api_key.id .api_key.name .key
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing api_keys.manage.own
+	almost owner, owner | 201 | changes +api_keys(account_id=«own account» created_at=<now> expires_at=<now+30d> id=<new api_keys 1> key_hash=<new bytes 1> name=Another key) | logs api_key.create success changed
+DELETE /me/api-keys/{id}
+	needs: api_keys.manage.own
+	with a key: 403 session_required
+	other needs: nobody, else 404 not_found
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing api_keys.manage.own
+	own: almost owner, owner | 204 | changes -api_keys(«own account» «own key») | logs api_key.revoke success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing api_keys.manage.own
+	other: almost owner, owner | 404 not_found | logs api_key.revoke failure not_found
 GET /me/contact
 	needs: notifications.manage.own
 	fields: .discord_id .email .email_available .pending_email .pending_expires_at .problem_emails .problem_mentions
@@ -485,11 +546,13 @@ GET /me/media-users
 	owner | 200 | sees «own account», «own media name», «own media user», «server», «spare server» | lists .items 2
 DELETE /me/media-users/{media_server_id}
 	needs: account.manage.own
+	with a key: 403 session_required
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
 	member, approver, almost owner, owner | 204 | changes +account_media_match_blocks(account_id=«own account» media_server_id=«server»), ~account_media_users(«own account» «server») holder_removed_at=<now> suppressed_at=<now> updated_at=<now> | logs account_media_user.unlink success changed
 PUT /me/media-users/{media_server_id}
 	needs: account.manage.own
+	with a key: 403 session_required
 	other needs: nobody, else 409 already_exists
 	fields: .created_at .disabled .id .is_self .media_users .media_users[].active .media_users[].media_server_id .media_users[].media_server_name .media_users[].media_user_id .media_users[].sign_in_authorized .media_users[].source .media_users[].suppressed .media_users[].username .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
 	own: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
@@ -514,11 +577,13 @@ PUT /me/notification-preferences
 	member, approver, almost owner, owner | 200 | lists . 7 | changes +account_notification_preferences(account_id=«own account» event_type=approved), +account_notification_preferences(account_id=«own account» event_type=available), +account_notification_preferences(account_id=«own account» event_type=created), +account_notification_preferences(account_id=«own account» event_type=declined), +account_notification_preferences(account_id=«own account» event_type=dispatched), +account_notification_preferences(account_id=«own account» event_type=failed), +account_notification_preferences(account_id=«own account» event_type=playback.session_started) | logs notification_preferences.update success
 PUT /me/password
 	needs: account.manage.own
+	with a key: 403 session_required
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
 	member, approver, almost owner, owner | 204 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session»), -sessions(«own account» «own session record»), ~accounts(«own account») password_hash=<new password 1> session_generation=1 | logs account.password_change success changed
 DELETE /me/sessions
 	needs: account.manage.own
+	with a key: 403 session_required
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
 	member, approver, almost owner, owner | 204 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session»), -sessions(«own account» «own session record»), ~accounts(«own account») session_generation=1 | logs account.sessions_end success changed
@@ -530,6 +595,7 @@ GET /me/sessions
 	member, approver, almost owner, owner | 200 | sees «own session» | lists .items 2
 DELETE /me/sessions/{id}
 	needs: account.manage.own
+	with a key: 403 session_required
 	other needs: nobody, else 404 not_found
 	own: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
 	own: member, approver, almost owner, owner | 204 | changes -sessions(«own account» «own session record») | logs account.session_end success changed
@@ -537,7 +603,7 @@ DELETE /me/sessions/{id}
 	other: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
 	other: member, approver, almost owner, owner | 404 not_found | logs account.session_end failure not_found
 GET /me/signup-help
-	needs: users.read or users.invite or users.manage or requests.read.own or requests.create or requests.approve or requests.auto_approve or reports.manage or stats.read.own or stats.read.all or admin.settings or admin.roles or notifications.manage.own or account.manage.own
+	needs: users.read or users.invite or users.manage or requests.read.own or requests.create or requests.approve or requests.auto_approve or reports.manage or stats.read.own or stats.read.all or admin.settings or admin.roles or notifications.manage.own or account.manage.own or api_keys.manage.own
 	fields: .items .items[].media_server_id .items[].media_server_name .items[].text .items[].username
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody | 403 forbidden | logs auth.permission denied permission_missing users.read
@@ -556,6 +622,7 @@ POST /media-servers
 	almost owner, owner | 201 | sees «jellyfin» | changes +media_servers(allow_insecure=1 base_url=«jellyfin» created_at=<now> credential_ciphertext=<new bytes 1> id=<new media_servers 1> kind=jellyfin name=Another server name_key=another server updated_at=<now>) | logs media_server.create success created
 DELETE /media-servers/{id}
 	needs: admin.settings
+	with a key: 403 session_required
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner | 204 | changes -account_media_users(«higher account» «higher media name» «spare server»), -account_media_users(«item» «spare server» «third account» «third media name»), -account_media_users(«other account» «other media name» «spare server»), -account_media_users(«own account» «own media name» «series» «spare server»), -account_media_users(«spare server» «third account» «third media name» «viewer»), -account_media_users(«spare server» «third account» «third media name») x3, -imports(«import» «spare server»), -library_syncs(«spare server»), -media_servers(«spare server») | logs media_server.delete success deleted
@@ -666,20 +733,21 @@ GET /media-servers/{id}/sign-in
 	fields: .available_roles .available_roles[].administrative .available_roles[].id .available_roles[].name .default_role .default_role_id .enabled .match_usernames
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner | 200 | sees «almost owner role», «approver role», «custom role», «held role», «member role» | lists .available_roles 5
-	owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .available_roles 8
+	almost owner | 200 | sees «almost owner role», «approver role», «custom role», «held role», «keys role», «member role» | lists .available_roles 6
+	owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .available_roles 9
 PUT /media-servers/{id}/sign-in
 	needs: admin.settings
+	with a key: 403 session_required
 	stronger needs: stats.read.all, else 403 permission_not_held
 	fields: .available_roles .available_roles[].administrative .available_roles[].id .available_roles[].name .default_role .default_role_id .enabled .match_usernames
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner | 200 | sees «almost owner role», «approver role», «custom role», «held role», «member role» | lists .available_roles 5 | changes ~media_servers(«server») sign_in_enabled=0 updated_at=<now> | logs media_server.sign_in.set success disabled
-	owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .available_roles 8 | changes ~media_servers(«server») sign_in_enabled=0 updated_at=<now> | logs media_server.sign_in.set success disabled
+	almost owner | 200 | sees «almost owner role», «approver role», «custom role», «held role», «keys role», «member role» | lists .available_roles 6 | changes ~media_servers(«server») sign_in_enabled=0 updated_at=<now> | logs media_server.sign_in.set success disabled
+	owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .available_roles 9 | changes ~media_servers(«server») sign_in_enabled=0 updated_at=<now> | logs media_server.sign_in.set success disabled
 	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
 	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	stronger: almost owner | 403 permission_not_held | logs media_server.sign_in.set failure permission_not_held
-	stronger: owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .available_roles 8 | changes ~media_servers(«server») sign_in_default_role_id=«strong role» updated_at=<now> | logs media_server.sign_in.set success enabled
+	stronger: owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .available_roles 9 | changes ~media_servers(«server») sign_in_default_role_id=«strong role» updated_at=<now> | logs media_server.sign_in.set success enabled
 GET /media-servers/{id}/signup-help
 	needs: admin.settings
 	fields: .text
@@ -941,6 +1009,7 @@ GET /password-reset/{code}
 	visitor, nobody, member, approver, almost owner, owner | 200
 POST /password-reset/{code}
 	needs: nothing
+	with a key: 403 session_required
 	visitor, nobody, member, approver, almost owner, owner | 204 | changes -media_user_password_resets(«server» «viewer»), ~media_servers(«server») sign_in_epoch=1, jellyfin POST /Users/Password?userId=«viewer» | logs media_user.password_reset.redeem success applied
 GET /people/servers
 	needs: users.manage
@@ -962,6 +1031,7 @@ GET /people/servers/{media_server_id}/users
 	almost owner, owner | 200 | sees «halfway person», «higher account», «higher media name», «higher media user», «higher username», «other account», «other media name», «other media user», «other username», «own account», «own media name», «own media user», «own username», «third account» x5, «third media name» x5, «third media user» x5, «third username» x5, «viewer» | lists .items 10, .items[].library_access.library_ids 0
 DELETE /people/servers/{media_server_id}/users/{media_user_id}
 	needs: users.manage
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
 	own: almost owner, owner | 204 | changes -media_user_expiries(«own media name» «own media user» «server»), ~account_media_users(«own account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin DELETE /Users/«own media user» | logs media_user.delete success applied
@@ -974,6 +1044,7 @@ DELETE /people/servers/{media_server_id}/users/{media_user_id}
 	higher: owner | 204 | changes -media_user_expiries(«higher media name» «higher media user» «server»), ~account_media_users(«higher account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin DELETE /Users/«higher media user» | logs media_user.delete success applied
 PATCH /people/servers/{media_server_id}/users/{media_user_id}
 	needs: users.manage
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
 	own: almost owner, owner | 204 | changes ~account_media_users(«own account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin POST /Users/«own media user»/Policy | logs media_user.disable success applied
@@ -986,6 +1057,7 @@ PATCH /people/servers/{media_server_id}/users/{media_user_id}
 	higher: owner | 204 | changes ~account_media_users(«higher account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin POST /Users/«higher media user»/Policy | logs media_user.disable success applied
 DELETE /people/servers/{media_server_id}/users/{media_user_id}/expiry
 	needs: users.manage
+	with a key: 403 session_required
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
 	own: almost owner, owner | 204 | changes -media_user_expiries(«own media name» «own media user» «server») | logs media_user.expiry.clear success applied
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
@@ -996,6 +1068,7 @@ DELETE /people/servers/{media_server_id}/users/{media_user_id}/expiry
 	higher: almost owner, owner, deputy | 204 | changes -media_user_expiries(«higher media name» «higher media user» «server») | logs media_user.expiry.clear success applied
 PUT /people/servers/{media_server_id}/users/{media_user_id}/expiry
 	needs: users.manage
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
 	own: almost owner, owner | 204 | changes ~media_user_expiries(«own media name» «own media user» «server») expires_at=«next year» next_attempt_at=«next year» updated_at=<now> | logs media_user.expiry.set success applied
@@ -1008,6 +1081,7 @@ PUT /people/servers/{media_server_id}/users/{media_user_id}/expiry
 	higher: owner | 204 | changes ~media_user_expiries(«higher media name» «higher media user» «server») expires_at=«next year» next_attempt_at=«next year» updated_at=<now> | logs media_user.expiry.set success applied
 POST /people/servers/{media_server_id}/users/{media_user_id}/password-reset
 	needs: users.manage
+	with a key: 403 session_required
 	higher needs: every permission, else 403 permission_not_held
 	other needs: stats.read.all, else 403 permission_not_held
 	fields: .expires_at .reset_path
@@ -1241,7 +1315,7 @@ GET /roles
 	fields: .items .items[].built_in .items[].created_at .items[].description .items[].id .items[].name .items[].permissions .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
-	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .items 8, .items[].permissions 48
+	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .items 9, .items[].permissions 52
 POST /roles
 	needs: admin.roles
 	stronger needs: stats.read.all, else 403 permission_not_held

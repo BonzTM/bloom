@@ -273,8 +273,14 @@ contracts) gets an entry here.
   sign-on page fronts no longer reports a rejected API key; the probe
   recognises the HTML answer and says the address is not the instance.
 
+- Enabling an account that was enabled already no longer signs the person out everywhere.
+
 ### Added
 
+- API keys for scripts. A key acts as the account that made it. It goes into `X-Api-Key` or
+  `Authorization: Bearer`, ends after 30 or 90 days, a year, or never, and can be revoked. It cannot
+  end sessions, or change how or whether anybody signs in. For now, keys are made through the API ([guide](docs/api.md#sign-in)).
+  Migration 00049 gives the new permission `api_keys.manage.own` only to the `owner` role.
 - Bloom knows when a title comes out. Once a day it reads the release dates of requested
   titles, followed titles, and series in the library that have not ended, from TMDB and for
   `BLOOM_METADATA_REGION`. It reads at most 1,000 titles, and makes at most 4 calls a second.

@@ -25,6 +25,7 @@ const (
 	permissionsKey
 	authorizationSnapshotKey
 	passiveSessionKey
+	apiKeyCallKey
 )
 
 // requestIDFrom returns the request ID stored in ctx, or "" if absent.

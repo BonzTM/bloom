@@ -46,6 +46,9 @@ func (s *Server) handleUpdatePerson(w http.ResponseWriter, r *http.Request) {
 		s.auditPerson(r, "media_user.update", ref, telemetry.AuditFailure, "invalid_input")
 		return
 	}
+	if change.Disabled != nil && s.refusesAPIKey(w, r) {
+		return // Whether somebody can sign in is not for a script (ADR 0017).
+	}
 	account, _ := accountFrom(r.Context())
 	err := s.people.Update(r.Context(), account.ID, ref, change)
 	for _, action := range personChangeActions(change) {

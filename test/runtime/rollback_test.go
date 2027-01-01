@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,9 +34,11 @@ var rollbackChecks = []struct {
 	{"back-left-behind", checkLeftBehind},
 	{"back-records", checkOlderRecords},
 	{"back-accounts", checkOlderAccounts},
+	{"back-keys", checkOlderRefusesKeys},
 	{"back-before-lease-end", checkBeforeLeaseEnd},
 	{"back-after-lease-end", checkAfterLeaseEnd},
 	{"back-calendar", checkCalendarBack},
+	{"again-keys", checkKeysAfterSecondUpgrade},
 }
 
 // rollback is one installation that goes back to the older version.
@@ -43,6 +46,7 @@ type rollback struct {
 	people    []*signedIn
 	everybody map[string]identity
 	requests  map[int]string // Request identifiers by TMDB number.
+	key       string         // An API key of the newer version.
 	before    records.Snapshot
 	// backAt is when the older version started again.
 	backAt time.Time
@@ -64,6 +68,7 @@ func TestRollback(t *testing.T) {
 				t.Fatal(err)
 			}
 			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}}
+			state.key = s.leaveKey(ctx, t)
 			s.leaveRequests(ctx, t, state)
 			state.before = s.stoppedSnapshot(ctx, t)
 			for _, check := range rollbackChecks {
@@ -74,6 +79,47 @@ func TestRollback(t *testing.T) {
 			}
 		})
 	}
+}
+
+// leaveKey makes an API key on the newer version and uses it once.
+func (s *site) leaveKey(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	var created struct{ Key string }
+	s.do(ctx, t, http.StatusCreated, "api-key", http.MethodPost, "/me/api-keys", object{"name": "Script"}, &created)
+	s.keyAnswers(ctx, t, created.Key, http.StatusOK)
+	return created.Key
+}
+
+// keyAnswers calls with both headers that carry a key.
+func (s *site) keyAnswers(ctx context.Context, t *testing.T, key string, want int) {
+	t.Helper()
+	for header, value := range map[string]string{"X-Api-Key": key, "Authorization": "Bearer " + key} {
+		if status, body, err := s.bloom.Holder(header, value).Send(ctx, http.MethodGet, "/accounts", nil); err != nil || status != want {
+			t.Errorf("a key in %s gets %d %s (%v), want %d", header, status, body, err, want)
+		}
+	}
+}
+
+// checkOlderRefusesKeys (OP-18 in spec 0006): a version without API keys accepts none.
+func checkOlderRefusesKeys(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	s.keyAnswers(ctx, t, state.key, http.StatusUnauthorized)
+}
+
+// checkKeysAfterSecondUpgrade: the key is as it was, and works again.
+func checkKeysAfterSecondUpgrade(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	keys := records.Snapshot{"api_keys": state.before["api_keys"]}
+	if changed := records.Compare(keys, s.stoppedSnapshot(ctx, t)); len(keys["api_keys"].Rows) != 1 || len(changed) != 0 {
+		t.Errorf("%d keys were stored, and these changed: %v", len(keys["api_keys"].Rows), changed)
+	}
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	s.keyAnswers(ctx, t, state.key, http.StatusOK)
 }
 
 // leaveRequests makes the four kinds of request on the newer version, and kills it
@@ -132,11 +178,12 @@ func (s *site) leaveRequests(ctx context.Context, t *testing.T, state *rollback)
 }
 
 // checkCalendarBack: an older version has no calendar. It asks TMDB for no dates and
-// leaves the stored ones alone. After the second upgrade they show at once.
+// leaves the stored ones alone. One that has a calendar goes on with it, and loses no
+// date. After the second upgrade they show at once.
 func checkCalendarBack(ctx context.Context, t *testing.T, s *site, state *rollback) {
 	t.Helper()
 	calendar := &calendarSite{site: s}
-	if before, since := calendar.datesCalls(time.Time{}), calendar.datesCalls(state.backAt); len(before) == 0 || len(since) != 0 {
+	if before, since := calendar.datesCalls(time.Time{}), calendar.datesCalls(state.backAt); len(before) == 0 || len(since) != 0 && !olderHas(t, "/calendar") {
 		t.Errorf("asked TMDB for dates %d times, %d of them on the older version, want some and none", len(before), len(since))
 	}
 	after := s.stoppedAfter(ctx, t)
@@ -145,7 +192,9 @@ func checkCalendarBack(ctx context.Context, t *testing.T, s *site, state *rollba
 			t.Errorf("the table %s was empty before the step back, so nothing is proven", name)
 		}
 		for _, difference := range records.Compare(records.Snapshot{name: state.before[name]}, records.Snapshot{name: after[name]}) {
-			t.Errorf("the older version changed the calendar: %s", difference)
+			if difference.What == records.LostRow || !olderHas(t, "/calendar") {
+				t.Errorf("the older version changed the calendar: %s", difference)
+			}
 		}
 	}
 	s.tmdb.SetAway(true) // What shows now was stored before the step back.

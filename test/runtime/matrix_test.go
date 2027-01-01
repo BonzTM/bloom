@@ -209,8 +209,13 @@ func (s *matrixSite) askEachWay(ctx context.Context, t *testing.T, person, targe
 		}, method == http.MethodGet, target == "valid sign-in")
 		if index == 0 {
 			first = outcome
-		} else if err := access.SameWay(access.Permitted(), person, route, first, outcome); err != nil {
+		} else if err := s.expected.SameWay(person, route, first, outcome); err != nil {
 			t.Errorf("%s and %s: %v", ways[0].name, ways[index].name, err)
+		}
+		if ways[index].name == "key" && person != visitor {
+			if err := access.KeyLeavesSignInAlone(person, route, outcome); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 	return first
@@ -253,7 +258,7 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 		t.Fatal(err)
 	}
 	result.Logs = s.securityLog(t)
-	if twoSteps {
+	if twoSteps && result.Status < 400 { // A key is refused in the first step.
 		result.Logs = append(result.Logs, s.securityLog(t)...)
 	}
 	var after records.Snapshot
@@ -266,6 +271,7 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 	if err = s.records.Undo(ctx, s.start, slices.DeleteFunc(slices.Clone(changes), newCheck)); err != nil {
 		t.Fatal(err)
 	}
+	result.People = s.peopleChanges()
 	result.Found, result.Calls = slices.DeleteFunc(changes, unrelated), s.outsideCalls(s.heard)
 	outcome, err := access.Observe(names, s.known, s.start, result)
 	if err != nil {
@@ -279,6 +285,29 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 // minutes, so the ones from the start would be gone when the calls take longer.
 func newCheck(d records.Difference) bool {
 	return d.Table == "connection_health" && d.What == records.Changed
+}
+
+// peopleChanges compares who can sign in at the media servers with the start.
+func (s *matrixSite) peopleChanges() []string {
+	var changes []string
+	for name, now := range s.canSignIn() {
+		before := s.enabled[name]
+		for id, enabled := range now {
+			if was, known := before[id]; !known || was != enabled {
+				changes = append(changes, fmt.Sprintf("%s: a person exists: true, can sign in: %t", name, enabled))
+			}
+		}
+		for id := range before {
+			if _, still := now[id]; !still {
+				changes = append(changes, name+": a person is gone")
+			}
+		}
+	}
+	return changes
+}
+
+func (s *matrixSite) canSignIn() map[string]map[string]bool {
+	return map[string]map[string]bool{"jellyfin": s.jellyfin.Enabled(), "spare jellyfin": s.spare.Enabled()}
 }
 
 // unrelated changes say nothing about the call: each request of a signed-in person

@@ -24,7 +24,7 @@ const migrationTable = "goose_db_version"
 var backupTables = []string{
 	"account_contacts", "account_email_confirmations", "account_identities",
 	"account_media_match_blocks", "account_media_users", "account_notification_preferences",
-	"account_request_quotas", "account_roles", "account_username_migration_backup", "accounts",
+	"account_request_quotas", "account_roles", "account_username_migration_backup", "accounts", "api_keys",
 	"calendar_dates", "calendar_reader", "calendar_titles",
 	"connection_health", "deleted_watches", "download_managers", "import_uploads", "imports",
 	"invite_libraries", "invite_provisioning_failures", "invite_redemptions", "invites",

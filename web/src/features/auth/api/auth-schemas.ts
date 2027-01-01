@@ -36,6 +36,7 @@ export const knownPermissions = [
   "admin.roles",
   "notifications.manage.own",
   "account.manage.own",
+  "api_keys.manage.own",
 ] as const;
 
 export type KnownPermission = (typeof knownPermissions)[number];
