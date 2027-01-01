@@ -29,12 +29,14 @@ func newLanes(work func(context.Context, core.MediaRequest) error, report func(c
 
 // add queues a request and does not wait for the work. A request that is in the
 // queue already stays there once, so a queue is never longer than the number of
-// open requests at its manager.
+// open requests at its manager. It gets the newer data, because it can have been
+// sent again since.
 func (l *lanes) add(ctx context.Context, managerID string, request core.MediaRequest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	queue, running := l.queues[managerID]
-	if slices.ContainsFunc(queue, func(queued core.MediaRequest) bool { return queued.ID == request.ID }) {
+	if index := slices.IndexFunc(queue, func(queued core.MediaRequest) bool { return queued.ID == request.ID }); index >= 0 {
+		queue[index] = request
 		return
 	}
 	l.queues[managerID] = append(queue, request)

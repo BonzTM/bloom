@@ -151,6 +151,8 @@ LIMIT sqlc.arg(page_size);
 -- name: ListRequestSeasons :many
 SELECT season_number, status FROM request_seasons WHERE request_id = sqlc.arg(request_id) ORDER BY season_number;
 
+-- A worker passes the time of the dispatch that it checked. A processing request keeps that time in
+-- updated_at, so the result of an older dispatch changes nothing.
 -- name: TransitionRequest :execrows
 UPDATE requests SET
     status = sqlc.arg(to_status),
@@ -168,7 +170,8 @@ UPDATE requests SET
     dispatch_lease_expires_at = CASE WHEN status IN ('approved', 'failed') THEN NULL ELSE dispatch_lease_expires_at END,
     last_availability_check_at = CASE WHEN status = 'failed' THEN NULL ELSE last_availability_check_at END,
     updated_at = sqlc.arg(updated_at)
-WHERE id = sqlc.arg(id) AND status = sqlc.arg(from_status);
+WHERE id = sqlc.arg(id) AND status = sqlc.arg(from_status)
+  AND updated_at = COALESCE(sqlc.narg(dispatched_at), updated_at);
 
 -- name: TransitionRequestSeasons :exec
 UPDATE request_seasons SET status = sqlc.arg(to_status) WHERE request_id = sqlc.arg(request_id);
@@ -248,7 +251,8 @@ UPDATE requests SET
     dispatch_lease_expires_at = sqlc.arg(dispatch_lease_expires_at),
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND status = 'approved'
-  AND (dispatch_lease_token = '' OR dispatch_lease_expires_at <= sqlc.arg(updated_at));
+  AND (dispatch_lease_token = '' OR dispatch_lease_expires_at <= sqlc.arg(updated_at))
+  AND updated_at = COALESCE(sqlc.narg(read_updated_at), updated_at);
 
 -- name: FailRequestDispatch :execrows
 UPDATE requests SET

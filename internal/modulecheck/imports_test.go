@@ -44,7 +44,7 @@ var (
 		// A changed exclusion must empty the cache of the real statistics service.
 		"exclusion": {"stats"},
 		// The parity suite runs these against both real databases.
-		"db": {"accountmedia", "importer", "invite", "metadata", "playback", "userlock"},
+		"db": {"accountmedia", "fulfilment", "importer", "invite", "metadata", "playback", "userlock"},
 	}
 )
 

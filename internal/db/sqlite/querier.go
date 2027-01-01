@@ -451,6 +451,8 @@ type Querier interface {
 	// is then one seek on watches_server_user_started_idx.
 	StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error)
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
+	// A worker passes the time of the dispatch that it checked. A processing request keeps that time in
+	// updated_at, so the result of an older dispatch changes nothing.
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)
 	TransitionRequestSeasons(ctx context.Context, arg TransitionRequestSeasonsParams) error
 	TrimWatchPositions(ctx context.Context, watchID string) error

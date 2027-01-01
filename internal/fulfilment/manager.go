@@ -35,6 +35,11 @@ type Downloader interface {
 	Progress(ctx context.Context, managerID, managerItemID string, seasons []int) (core.DownloadProgress, error)
 }
 
+// ManagerRegistrations finds a registered download manager by its ID.
+type ManagerRegistrations interface {
+	GetDownloadManager(ctx context.Context, id string) (core.DownloadManagerRecord, error)
+}
+
 // Availability determines whether a processing request reached its configured authority.
 type Availability interface {
 	Available(ctx context.Context, request core.MediaRequest) (bool, error)
@@ -45,11 +50,12 @@ type Audit interface {
 	Emit(ctx context.Context, event telemetry.AuditEvent) error
 }
 
-// RequestWriter performs fulfilment-owned state transitions.
+// RequestWriter ends a request that was sent. It refuses with
+// core.ErrInvalidTransition when that dispatch is not the current one anymore.
 type RequestWriter interface {
-	TransitionRequest(
-		ctx context.Context, id string, from, to core.RequestStatus, actorID, reason string,
-		decidedAt time.Time, events ...core.RequestEvent,
+	FinishDispatchedRequest(
+		ctx context.Context, sent core.MediaRequest, to core.RequestStatus, reason string,
+		at time.Time, events ...core.RequestEvent,
 	) (core.MediaRequest, error)
 }
 
@@ -69,6 +75,7 @@ type Dependencies struct {
 	AvailabilityRequests core.RequestAvailabilityClaimer
 	Profiles             core.RequestProfileReader
 	Download             Downloader
+	Managers             ManagerRegistrations
 	Available            Availability
 	Clock                core.Clock
 	Events               core.RequestEventPublisher
@@ -100,7 +107,7 @@ func New(config Config, deps Dependencies) (*Manager, error) {
 	if config.RetryBase <= 0 {
 		config.RetryBase = time.Second
 	}
-	if deps.Requests == nil || deps.Writer == nil || deps.Dispatch == nil || deps.AvailabilityRequests == nil || deps.Profiles == nil || deps.Download == nil ||
+	if deps.Requests == nil || deps.Writer == nil || deps.Dispatch == nil || deps.AvailabilityRequests == nil || deps.Profiles == nil || deps.Download == nil || deps.Managers == nil ||
 		deps.Available == nil || deps.Clock == nil || deps.Events == nil || deps.Audit == nil || deps.Logger == nil {
 		return nil, errors.New("fulfilment manager: all dependencies are required")
 	}
@@ -183,11 +190,36 @@ func (m *Manager) queueDispatch(ctx context.Context, routes managerRoutes, reque
 	if m.leased(request) {
 		return nil
 	}
-	managerID, err := routes.find(ctx, request.ProfileID)
-	if managerID != "" {
-		m.dispatching.add(ctx, managerID, request)
+	kept, err := m.keepsSnapshot(ctx, request)
+	if err != nil {
+		return err
+	}
+	if !kept {
+		// Until the claim, this is the manager whose queue the request is in.
+		request.DownloadManagerID, err = routes.find(ctx, request.ProfileID)
+	}
+	if request.DownloadManagerID != "" {
+		m.dispatching.add(ctx, request.DownloadManagerID, request)
 	}
 	return err
+}
+
+// keepsSnapshot reports that an earlier dispatch stopped before it recorded its
+// result: the lease token is still there. Its manager can have the request, so
+// only that one may get it again, with the same options. An operator can delete
+// a manager that no profile names, and then the current profile applies.
+func (m *Manager) keepsSnapshot(ctx context.Context, request core.MediaRequest) (bool, error) {
+	if request.DispatchLeaseToken == "" {
+		return false, nil
+	}
+	_, err := m.deps.Managers.GetDownloadManager(ctx, request.DownloadManagerID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("find the earlier download manager of request %s: %w", request.ID, err)
+	}
+	return true, nil
 }
 
 // leased reports that another process sends the request, or did until it stopped.
@@ -229,7 +261,9 @@ func (m *Manager) route(ctx context.Context, profileID string) (core.RequestProf
 func (m *Manager) dispatch(ctx context.Context, request core.MediaRequest) error {
 	request, err := m.claimDispatch(ctx, request)
 	if errors.Is(err, core.ErrInvalidTransition) {
-		return nil // It was sent, closed, or claimed elsewhere while it waited in the queue.
+		// It was sent, closed, or claimed elsewhere while it waited in the queue,
+		// or it changed or belongs to another manager now. The next pass takes it up.
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("claim request dispatch %s: %w", request.ID, err)
@@ -252,25 +286,52 @@ func (m *Manager) dispatch(ctx context.Context, request core.MediaRequest) error
 	return nil
 }
 
-func (m *Manager) claimDispatch(ctx context.Context, request core.MediaRequest) (core.MediaRequest, error) {
-	profile, manager, err := m.route(ctx, request.ProfileID)
-	if err != nil {
-		return request, err
+func (m *Manager) claimDispatch(ctx context.Context, queued core.MediaRequest) (core.MediaRequest, error) {
+	request, err := m.deps.Requests.GetRequest(ctx, queued.ID)
+	if errors.Is(err, core.ErrNotFound) || err == nil && request.Status != core.RequestApproved {
+		return queued, core.ErrInvalidTransition
 	}
-	snapshot := core.RequestDispatchSnapshot{
-		DownloadManagerID: manager.ID, QualityProfile: profile.QualityProfile,
-		RootFolder: profile.RootFolder, Tags: append([]string(nil), profile.Tags...),
-		Anime: profile.Anime,
+	if err != nil {
+		return queued, err
+	}
+	snapshot, err := m.dispatchSnapshot(ctx, request)
+	if err != nil {
+		return queued, err
+	}
+	if snapshot.DownloadManagerID != queued.DownloadManagerID {
+		return queued, core.ErrInvalidTransition
 	}
 	now := core.NormalizeTime(m.deps.Clock.Now())
 	token, err := core.NewID()
 	if err != nil {
-		return request, fmt.Errorf("create dispatch lease token: %w", err)
+		return queued, fmt.Errorf("create dispatch lease token: %w", err)
 	}
-	lease := core.RequestDispatchLease{Token: token, ExpiresAt: now.Add(dispatchLeaseDuration)}
+	lease := core.RequestDispatchLease{Token: token, ExpiresAt: now.Add(dispatchLeaseDuration), ReadUpdatedAt: request.UpdatedAt}
 	return m.deps.Dispatch.ClaimRequestDispatch(
 		ctx, request.ID, snapshot, lease, now,
 	)
+}
+
+func (m *Manager) dispatchSnapshot(ctx context.Context, request core.MediaRequest) (core.RequestDispatchSnapshot, error) {
+	kept, err := m.keepsSnapshot(ctx, request)
+	if err != nil {
+		return core.RequestDispatchSnapshot{}, err
+	}
+	if kept {
+		return core.RequestDispatchSnapshot{
+			DownloadManagerID: request.DownloadManagerID, QualityProfile: request.DispatchQualityProfile,
+			RootFolder: request.DispatchRootFolder, Tags: request.DispatchTags, Anime: request.DispatchAnime,
+		}, nil
+	}
+	profile, manager, err := m.route(ctx, request.ProfileID)
+	if err != nil {
+		return core.RequestDispatchSnapshot{}, err
+	}
+	return core.RequestDispatchSnapshot{
+		DownloadManagerID: manager.ID, QualityProfile: profile.QualityProfile,
+		RootFolder: profile.RootFolder, Tags: append([]string(nil), profile.Tags...),
+		Anime: profile.Anime,
+	}, nil
 }
 
 func (m *Manager) addWithRetry(ctx context.Context, request core.MediaRequest) (string, error) {
@@ -326,7 +387,7 @@ func (m *Manager) check(ctx context.Context, request core.MediaRequest) error {
 		err = m.available(ctx, request)
 	}
 	if errors.Is(err, core.ErrInvalidTransition) {
-		return nil // Somebody closed it while it waited in the queue.
+		return nil // Somebody closed it, or it was sent again, after it was queued.
 	}
 	return err
 }
@@ -338,16 +399,14 @@ func (m *Manager) handleAvailabilityError(
 		return cause
 	}
 	return m.fail(
-		ctx, request, core.RequestProcessing, availabilityFailureReason(cause), "availability", cause,
+		ctx, request, availabilityFailureReason(cause), "availability", cause,
 	)
 }
 
 func (m *Manager) available(ctx context.Context, request core.MediaRequest) error {
 	at := core.NormalizeTime(m.deps.Clock.Now())
 	event := lifecycleEvent(request, core.RequestEventAvailable, core.RequestAvailable, "", at)
-	updated, err := m.deps.Writer.TransitionRequest(
-		ctx, request.ID, core.RequestProcessing, core.RequestAvailable, "", "", at, event,
-	)
+	updated, err := m.deps.Writer.FinishDispatchedRequest(ctx, request, core.RequestAvailable, "", at, event)
 	if err != nil {
 		return fmt.Errorf("mark request available: %w", err)
 	}
@@ -357,16 +416,14 @@ func (m *Manager) available(ctx context.Context, request core.MediaRequest) erro
 }
 
 func (m *Manager) fail(
-	ctx context.Context, request core.MediaRequest, from core.RequestStatus, reason, auditReason string, cause error,
+	ctx context.Context, request core.MediaRequest, reason, auditReason string, cause error,
 ) error {
 	if len(reason) > maxFailureReason {
 		reason = reason[:maxFailureReason]
 	}
 	at := core.NormalizeTime(m.deps.Clock.Now())
 	event := lifecycleEvent(request, core.RequestEventFailed, core.RequestFailed, reason, at)
-	updated, err := m.deps.Writer.TransitionRequest(
-		ctx, request.ID, from, core.RequestFailed, "", reason, at, event,
-	)
+	updated, err := m.deps.Writer.FinishDispatchedRequest(ctx, request, core.RequestFailed, reason, at, event)
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("mark request failed: %w", err))
 	}

@@ -71,13 +71,14 @@ func (f *managerFixture) ListRequestProfiles(context.Context, string, int) ([]co
 	return []core.RequestProfile{f.profile}, nil
 }
 
-func (f *managerFixture) TransitionRequest(
-	_ context.Context, id string, from, to core.RequestStatus, _, reason string, at time.Time, _ ...core.RequestEvent,
+func (f *managerFixture) FinishDispatchedRequest(
+	_ context.Context, sent core.MediaRequest, to core.RequestStatus, reason string, at time.Time, _ ...core.RequestEvent,
 ) (core.MediaRequest, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for index := range f.requests {
-		if f.requests[index].ID == id && f.requests[index].Status == from {
+		if f.requests[index].ID == sent.ID && f.requests[index].Status == core.RequestProcessing &&
+			f.requests[index].UpdatedAt.Equal(sent.UpdatedAt) {
 			f.requests[index].Status = to
 			f.requests[index].UpdatedAt = at
 			if to == core.RequestFailed {
@@ -117,7 +118,7 @@ func (f *managerFixture) ClaimRequestDispatch(
 		request := &f.requests[index]
 		leaseExpired := request.DispatchLeaseExpiresAt != nil && !request.DispatchLeaseExpiresAt.After(at)
 		if request.ID == id && request.Status == core.RequestApproved &&
-			(request.DispatchLeaseToken == "" || leaseExpired) {
+			(request.DispatchLeaseToken == "" || leaseExpired) && request.UpdatedAt.Equal(lease.ReadUpdatedAt) {
 			request.DownloadManagerID = snapshot.DownloadManagerID
 			request.DispatchQualityProfile = snapshot.QualityProfile
 			request.DispatchRootFolder = snapshot.RootFolder
@@ -194,6 +195,10 @@ func (f *managerFixture) Resolve(_ context.Context, name string) (core.DownloadM
 		return core.DownloadManager{}, core.ErrNotFound
 	}
 	return core.DownloadManager{ID: testManagerID, Name: name, Kind: core.DownloadManagerKindRadarr}, nil
+}
+
+func (f *managerFixture) GetDownloadManager(context.Context, string) (core.DownloadManagerRecord, error) {
+	return core.DownloadManagerRecord{}, nil
 }
 
 func (f *managerFixture) Add(_ context.Context, managerID string, _ core.DownloadTitle, options core.DownloadOptions) (string, error) {
@@ -507,7 +512,7 @@ func (f *managerFixture) manager(t *testing.T) *Manager {
 func (f *managerFixture) managerWithBatchSize(t *testing.T, batchSize int) *Manager {
 	t.Helper()
 	manager, err := New(Config{BatchSize: batchSize, AvailabilityInterval: time.Minute, RetryBase: time.Second}, Dependencies{
-		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Available: f,
+		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Managers: f, Available: f,
 		Clock:  testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)),
 		Events: f, Audit: f, Logger: slog.New(slog.DiscardHandler), Wait: f.wait,
 	})
