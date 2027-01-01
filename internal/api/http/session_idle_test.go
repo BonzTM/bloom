@@ -38,6 +38,7 @@ func TestReadWritesTheSessionOnlyWhenItsIdleExpiryMoved(t *testing.T) {
 		{"renewed a while ago", idle - 10*time.Second, true},
 		{"almost over", time.Second, true},
 		{"from before a shorter idle timeout", 50 * time.Minute, true},
+		{"from before a slightly shorter idle timeout", idle + 5*time.Second, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

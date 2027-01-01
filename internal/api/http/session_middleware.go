@@ -254,13 +254,14 @@ func (s *Server) renewIdleExpiry(ctx context.Context, now time.Time) {
 }
 
 // idleExpiryMoved compares the stored expiry with the one that a write would store
-// now. It is also true when the operator made the idle timeout shorter.
+// now. A later stored one, from before the operator made the idle timeout shorter,
+// is always replaced: a session may end a little early, and never late.
 func idleExpiryMoved(stored, deadline, now time.Time, idleTimeout time.Duration) bool {
 	expiry := now.Add(idleTimeout)
 	if deadline.Before(expiry) {
 		expiry = deadline
 	}
-	return expiry.Sub(stored).Abs() >= idleTimeout/idleRenewalShare
+	return stored.After(expiry) || expiry.Sub(stored) >= idleTimeout/idleRenewalShare
 }
 
 func (s *Server) writeSessionLoadFailure(w http.ResponseWriter, r *http.Request, inbound bool, err error) {
