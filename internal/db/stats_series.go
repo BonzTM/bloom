@@ -80,12 +80,10 @@ func dailyBuckets(window core.StatsWindow, rows []core.StatsBucketRow) []core.St
 	return buckets
 }
 
-// bucketDates names every bucket the window touches, in order, so a chart shows
-// the quiet ones too. StatsWindow.Bucket keeps the count under 370.
 func bucketDates(window core.StatsWindow) []string {
-	dates := make([]string, 0, 370)
-	last := window.BucketDate(window.End.Add(-time.Nanosecond))
-	for date := window.BucketDate(window.Start); !date.After(last); date = window.NextBucketDate(date) {
+	buckets := window.BucketDates()
+	dates := make([]string, 0, len(buckets))
+	for _, date := range buckets {
 		dates = append(dates, date.Format(time.DateOnly))
 	}
 	return dates

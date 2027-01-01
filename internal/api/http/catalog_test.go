@@ -67,6 +67,11 @@ func (f fakeCatalogReader) Stale(context.Context, core.CatalogStaleQuery) ([]cor
 	return []core.CatalogItemStats{f.item()}, nil
 }
 
+func (f fakeCatalogReader) Growth(_ context.Context, query core.LibraryGrowthQuery) (core.LibraryGrowth, error) {
+	return core.NewLibraryGrowth(query.Window, &f.now, 10,
+		[]core.LibraryTitleSlot{{At: f.now.Add(-24 * time.Hour), Arrived: 2, Added: 2}}), nil
+}
+
 func (f fakeCatalogReader) item() core.CatalogItemStats {
 	return core.CatalogItemStats{Item: core.LibraryItem{
 		MediaServerID: catalogTestServerID, ItemID: catalogTestItemID, LibraryID: catalogTestLibraryID,
@@ -96,6 +101,7 @@ func TestCatalogHandlersMatchOpenAPIContracts(t *testing.T) {
 		{"recent", http.MethodGet, "/api/v1/media-servers/x/libraries/y/recent", "#/components/schemas/CatalogItemsResponse", server.handleCatalogRecent},
 		{"genres", http.MethodGet, "/api/v1/media-servers/x/libraries/y/genres", "#/components/schemas/CatalogGenresResponse", server.handleCatalogGenres},
 		{"stale", http.MethodGet, "/api/v1/media-servers/x/libraries/y/stale?days=45", "#/components/schemas/CatalogItemsResponse", server.handleCatalogStale},
+		{"growth", http.MethodGet, "/api/v1/media-servers/x/libraries/y/growth?days=2&tz=UTC", "#/components/schemas/CatalogGrowthResponse", server.handleCatalogGrowth},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -129,6 +135,7 @@ func TestCatalogOpenAPIDocumentsEveryRoute(t *testing.T) {
 		"/api/v1/media-servers/{id}/libraries/{library_id}/recent",
 		"/api/v1/media-servers/{id}/libraries/{library_id}/genres",
 		"/api/v1/media-servers/{id}/libraries/{library_id}/stale",
+		"/api/v1/media-servers/{id}/libraries/{library_id}/growth",
 	}
 	for _, path := range paths {
 		if document.validator.Paths.Find(path) == nil {

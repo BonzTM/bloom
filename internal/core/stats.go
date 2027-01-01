@@ -128,10 +128,7 @@ type StatsQuery struct {
 
 // Validate enforces report-specific parameters.
 func (q StatsQuery) Validate() error {
-	if !q.Window.validSpan() || q.Window.Location == nil ||
-		q.Window.Zone == "" || q.Window.Zone == "Local" || len(q.Window.Zone) > MaxStatsZoneBytes ||
-		q.Window.Location.String() != q.Window.Zone ||
-		(q.Window.MediaServerID != "" && !ValidID(q.Window.MediaServerID)) ||
+	if !q.Window.valid() ||
 		(q.LibraryID != "" && (!ValidStatsLibraryID(q.LibraryID) || q.Window.MediaServerID == "")) {
 		return ErrInvalidArgument
 	}

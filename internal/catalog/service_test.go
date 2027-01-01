@@ -91,6 +91,28 @@ func TestServiceFiltersExcludedLibraries(t *testing.T) {
 	}
 }
 
+func TestServiceGrowthHidesExcludedLibraries(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
+	service, err := NewService(&fakeCatalogStore{}, catalogServerStub{}, nil, testutil.NewFakeClock(now), time.Minute,
+		catalogServiceExclusions{value: core.MediaServerExclusions{
+			MediaServerID: catalogWorkerServerID, LibraryIDs: []string{"excluded"},
+		}})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	window, err := core.NewStatsWindow(3, catalogWorkerServerID, "UTC", now)
+	if err != nil {
+		t.Fatalf("NewStatsWindow: %v", err)
+	}
+	for library, want := range map[string]int{"included": 3, "excluded": 0} {
+		growth, growthErr := service.Growth(t.Context(), core.LibraryGrowthQuery{Window: window.WholeDays(), LibraryID: library})
+		if growthErr != nil || len(growth.Buckets) != want || growth.Window.Days != 3 {
+			t.Errorf("%s growth = %d buckets, %v; want %d", library, len(growth.Buckets), growthErr, want)
+		}
+	}
+}
+
 func TestServiceChildrenFollowTheParent(t *testing.T) {
 	t.Parallel()
 	store := &fakeCatalogStore{}

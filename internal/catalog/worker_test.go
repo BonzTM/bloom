@@ -41,6 +41,8 @@ type fakeCatalogStore struct {
 	detailErr    error
 	childQueries []core.CatalogChildQuery
 	finishBudget time.Duration
+	walked       []string
+	walkErr      error
 }
 
 func (f *fakeCatalogStore) ClaimLibrarySync(
@@ -348,6 +350,15 @@ func (f *fakeCatalogStore) ListRecentCatalogItems(context.Context, string, strin
 func (f *fakeCatalogStore) ListCatalogGenres(context.Context, string, string, core.CatalogWindow) ([]core.CatalogGenreSummary, error) {
 	f.genreCalls++
 	return f.genres, nil
+}
+
+func (f *fakeCatalogStore) RecordLibraryWalk(_ context.Context, _ core.LibrarySync, libraryID string) error {
+	f.walked = append(f.walked, libraryID)
+	return f.walkErr
+}
+
+func (f *fakeCatalogStore) ReadLibraryGrowth(_ context.Context, query core.LibraryGrowthQuery) (core.LibraryGrowth, error) {
+	return core.NewLibraryGrowth(query.Window, nil, 0, nil), nil
 }
 
 func (f *fakeCatalogStore) ListStaleCatalogItems(context.Context, core.CatalogStaleQuery) ([]core.CatalogItemStats, error) {
@@ -687,6 +698,60 @@ func TestWorkerResumesPastNewlyExcludedCursorLibrary(t *testing.T) {
 		t.Fatalf("excluded cursor resume = finished %t, walked %v, cursors %v",
 			store.finished, source.walked, store.cursors)
 	}
+}
+
+// The growth of a library starts with the first walk that read all of it, also when
+// it is empty. A library that is left out, or left out halfway, was not read.
+func TestWorkerRecordsLibrariesThatItReadToTheEnd(t *testing.T) {
+	t.Parallel()
+	excluded := core.MediaServerExclusions{MediaServerID: catalogWorkerServerID, LibraryIDs: []string{"excluded"}}
+	for name, test := range map[string]struct {
+		source     Source
+		exclusions core.ExclusionReader
+		want       []string
+	}{
+		"empty library, and one left out": {&excludingCatalogSource{}, catalogExclusions{value: excluded}, []string{"included"}},
+		"two pages":                       {&twoPageCatalogSource{}, nil, []string{"library"}},
+		"left out between two pages":      {&twoPageCatalogSource{}, &changingCatalogExclusions{excludeAfter: 2}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
+			store := catalogWorkerStore(now)
+			if err := walkRecordWorker(t, store, test.source, test.exclusions, now).runOnce(t.Context()); err != nil {
+				t.Fatalf("runOnce: %v", err)
+			}
+			if !store.finished || !slices.Equal(store.walked, test.want) {
+				t.Errorf("finished %t, libraries read = %v, want %v", store.finished, store.walked, test.want)
+			}
+		})
+	}
+}
+
+// When the store cannot note the walk, the cursor must not leave the library.
+func TestWorkerStopsWhenALibraryWalkIsNotRecorded(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
+	store := catalogWorkerStore(now)
+	store.walkErr = core.ErrLibrarySyncLeaseLost
+	err := walkRecordWorker(t, store, fakeCatalogSource{}, nil, now).runOnce(t.Context())
+	if !errors.Is(err, core.ErrLibrarySyncLeaseLost) || store.finished || len(store.cursors) != 0 {
+		t.Fatalf("walk = %v, finished %t, cursors %v", err, store.finished, store.cursors)
+	}
+}
+
+func walkRecordWorker(
+	t *testing.T, store *fakeCatalogStore, source Source, exclusions core.ExclusionReader, now time.Time,
+) *Worker {
+	t.Helper()
+	worker, err := NewWorker(WorkerConfig{Interval: time.Hour}, WorkerDependencies{
+		Store: store, Source: source, Clock: testutil.NewFakeClock(now), Metrics: &fakeCatalogMetrics{},
+		Logger: slog.New(slog.DiscardHandler), Exclusions: exclusions,
+	})
+	if err != nil {
+		t.Fatalf("NewWorker: %v", err)
+	}
+	return worker
 }
 
 func TestWorkerFailureDoesNotArchive(t *testing.T) {

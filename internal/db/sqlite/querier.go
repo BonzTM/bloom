@@ -57,6 +57,9 @@ type Querier interface {
 	ClaimNotificationOutbox(ctx context.Context, arg ClaimNotificationOutboxParams) (NotificationOutbox, error)
 	ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error)
 	ClearMediaUserExpiry(ctx context.Context, arg ClearMediaUserExpiryParams) (int64, error)
+	// A title that is archived, or in another library, has left. The record of an
+	// excluded library stays as it is until a walk reads the library again.
+	CloseLibraryTitleStays(ctx context.Context, arg CloseLibraryTitleStaysParams) error
 	// An approver gives up on a request that will not arrive. Clearing the lease makes a dispatch still
 	// under way fail to record itself, and the status guard makes the availability check lose or win whole.
 	CloseOpenRequest(ctx context.Context, arg CloseOpenRequestParams) (int64, error)
@@ -69,6 +72,7 @@ type Querier interface {
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
+	CountLibraryTitlesAt(ctx context.Context, arg CountLibraryTitlesAtParams) (int64, error)
 	CountManualAccountRoles(ctx context.Context, accountID string) (int64, error)
 	CountRequestProfilesForDownloadManager(ctx context.Context, arg CountRequestProfilesForDownloadManagerParams) (int64, error)
 	CountRequestedMoviesSince(ctx context.Context, arg CountRequestedMoviesSinceParams) (int64, error)
@@ -190,6 +194,7 @@ type Querier interface {
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
 	GetDownloadManager(ctx context.Context, id string) (GetDownloadManagerRow, error)
 	GetDownloadManagerByName(ctx context.Context, nameKey string) (GetDownloadManagerByNameRow, error)
+	GetFirstLibraryTitle(ctx context.Context, arg GetFirstLibraryTitleParams) (string, error)
 	GetImport(ctx context.Context, id string) (Import, error)
 	GetImportUploadChunk(ctx context.Context, arg GetImportUploadChunkParams) ([]byte, error)
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
@@ -197,6 +202,7 @@ type Querier interface {
 	GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error)
 	GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error)
 	GetLibrarySync(ctx context.Context, mediaServerID string) (LibrarySync, error)
+	GetLibraryTitleRecord(ctx context.Context, arg GetLibraryTitleRecordParams) (sql.NullString, error)
 	GetMediaServer(ctx context.Context, id string) (GetMediaServerRow, error)
 	// Media-server sign-in queries are shared by SQLite and PostgreSQL.
 	GetMediaServerSignIn(ctx context.Context, id string) (GetMediaServerSignInRow, error)
@@ -287,6 +293,11 @@ type Querier interface {
 	ListInviteLibraries(ctx context.Context, inviteID string) ([]string, error)
 	ListInviteProvisioningFailures(ctx context.Context, arg ListInviteProvisioningFailuresParams) ([]ListInviteProvisioningFailuresRow, error)
 	ListInvites(ctx context.Context, arg ListInvitesParams) ([]ListInvitesRow, error)
+	// The growth of one library, for SQLite: only the slot expression differs by engine.
+	// Each row counts the titles that came to and left the library in one slot. The
+	// starting stock came without being an addition. What left until recorded_from
+	// departed, but is no removal: the first completed walk finds only the state of then.
+	ListLibraryTitleSlots(ctx context.Context, arg ListLibraryTitleSlotsParams) ([]ListLibraryTitleSlotsRow, error)
 	ListMediaServerAccountLinks(ctx context.Context, arg ListMediaServerAccountLinksParams) ([]ListMediaServerAccountLinksRow, error)
 	// Per-media-server exclusion settings shared by SQLite and PostgreSQL.
 	ListMediaServerExclusions(ctx context.Context, mediaServerID string) ([]MediaServerExclusion, error)
@@ -365,6 +376,10 @@ type Querier interface {
 	MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error)
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
+	// Only a library that this walk read gets titles: a walk that failed can have left
+	// others in the catalog. What the first completed walk of a library finds is its
+	// starting stock.
+	OpenLibraryTitleStays(ctx context.Context, arg OpenLibraryTitleStaysParams) error
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
 	// SQLite always seeks the item by its key here, so it has nothing to set.
@@ -382,6 +397,13 @@ type Querier interface {
 	// totals differ is written: each write touches every catalog index.
 	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
+	// An older version notes no library that it read, and can leave a walk that this one
+	// completes. What such a walk stored in a library shows that it read it, unless the
+	// library was left out halfway.
+	RecordLibrariesSeen(ctx context.Context, mediaServerID string) error
+	// How the titles of each library change. A title is a movie or a series.
+	// A walk read the whole library. Only the holder of the lease can say so.
+	RecordLibraryWalk(ctx context.Context, arg RecordLibraryWalkParams) (int64, error)
 	RecordNotificationChannelSuccess(ctx context.Context, arg RecordNotificationChannelSuccessParams) (int64, error)
 	RecordNotificationChannelTerminalFailure(ctx context.Context, arg RecordNotificationChannelTerminalFailureParams) (int64, error)
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
@@ -409,6 +431,8 @@ type Querier interface {
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
+	// The record of a library starts when a walk that read it completes.
+	StartLibraryTitleRecords(ctx context.Context, arg StartLibraryTitleRecordsParams) error
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
 	// A running sum over the starts and ends of playing intervals. A stream that ends
 	// exactly where a slot opens never played in it, so its end belongs to the slot before.

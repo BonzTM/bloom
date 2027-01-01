@@ -554,6 +554,8 @@ type LibraryCatalogStore interface {
 	CommitLibrarySyncPage(context.Context, LibrarySync, []LibraryItem, string, time.Time) (LibrarySync, error)
 	ListLibrarySyncMissingIDs(context.Context, LibrarySync, string, int) ([]string, error)
 	CommitLibrarySyncArchives(context.Context, LibrarySync, []string, string, time.Time) (LibrarySync, error)
+	// RecordLibraryWalk notes that the running sync has read one whole library.
+	RecordLibraryWalk(ctx context.Context, sync LibrarySync, libraryID string) error
 	FinishLibrarySync(context.Context, LibrarySync, time.Time) (LibrarySync, error)
 	FailLibrarySync(context.Context, LibrarySync, string, time.Time) error
 	ListCatalogLibraries(context.Context, string, CatalogWindow) ([]CatalogLibrarySummary, error)
@@ -564,6 +566,7 @@ type LibraryCatalogStore interface {
 	ListRecentCatalogItems(context.Context, string, string, int) ([]CatalogItemStats, error)
 	ListCatalogGenres(context.Context, string, string, CatalogWindow) ([]CatalogGenreSummary, error)
 	ListStaleCatalogItems(context.Context, CatalogStaleQuery) ([]CatalogItemStats, error)
+	ReadLibraryGrowth(context.Context, LibraryGrowthQuery) (LibraryGrowth, error)
 	ListCatalogImportItems(context.Context, string, string, int) ([]CatalogImportItem, error)
 }
 
