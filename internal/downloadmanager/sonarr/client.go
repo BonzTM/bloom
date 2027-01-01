@@ -432,15 +432,15 @@ func configureNewSeries(
 }
 
 // newSeriesType picks the numbering of a new series. Sonarr's lookup marks the
-// daily shows it knows and never anime, so an ordinary profile keeps its answer.
+// daily shows it knows, so an ordinary profile keeps that answer and no other.
 func newSeriesType(found *sonarrapi.SeriesTypes, anime bool) *sonarrapi.SeriesTypes {
 	if anime {
 		return new(sonarrapi.Anime)
 	}
-	if found == nil {
-		return new(sonarrapi.Standard)
+	if found != nil && *found == sonarrapi.Daily {
+		return new(sonarrapi.Daily)
 	}
-	return found
+	return new(sonarrapi.Standard)
 }
 
 func containsSeason(values []int, target int) bool {

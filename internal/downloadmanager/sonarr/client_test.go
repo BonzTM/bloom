@@ -415,11 +415,13 @@ func TestAddChoosesNumberingOfNewSeries(t *testing.T) {
 		anime  bool
 		want   string
 	}{
-		"anime profile":                   {lookup: "standard", anime: true, want: "anime"},
-		"anime profile over a daily show": {lookup: "daily", anime: true, want: "anime"},
-		"ordinary profile":                {lookup: "standard", want: "standard"},
-		"ordinary profile, daily show":    {lookup: "daily", want: "daily"},
-		"lookup without a type":           {want: "standard"},
+		"anime profile":                       {lookup: "standard", anime: true, want: "anime"},
+		"anime profile over a daily show":     {lookup: "daily", anime: true, want: "anime"},
+		"ordinary profile":                    {lookup: "standard", want: "standard"},
+		"ordinary profile, daily show":        {lookup: "daily", want: "daily"},
+		"lookup without a type":               {want: "standard"},
+		"ordinary profile, lookup says anime": {lookup: "anime", want: "standard"},
+		"ordinary profile, unknown type":      {lookup: "unexpected", want: "standard"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			options := seriesOptions()

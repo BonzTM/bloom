@@ -33,6 +33,9 @@ func runRequestEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, acc
 	t.Run("profile round trip", func(t *testing.T) {
 		testRequestProfileRoundTrip(t, profileReader, profileWriter, profile)
 	})
+	t.Run("AC-14 older version turns an anime profile into one for movies", func(t *testing.T) {
+		testAnimeProfileAfterOlderEdit(t, pool, profileReader, profileWriter, now)
+	})
 	t.Run("metadata request states", func(t *testing.T) {
 		testMetadataRequestStates(t, accounts, profileWriter, requestReader, requestWriter, account.ID, profile.ID, now)
 	})
@@ -495,6 +498,37 @@ func testRequestProfileRoundTrip(t *testing.T, reader core.RequestProfileReader,
 	}
 	if deleteErr := writer.DeleteRequestProfile(t.Context(), created.ID); deleteErr != nil {
 		t.Fatalf("delete anime profile: %v", deleteErr)
+	}
+}
+
+// An older binary changes the kinds of a profile and leaves the anime setting
+// that it does not know. The profile must stay valid, so that it can be edited.
+func testAnimeProfileAfterOlderEdit(
+	t *testing.T, pool *sql.DB, reader core.RequestProfileReader, writer core.RequestProfileWriter, now time.Time,
+) {
+	t.Helper()
+	profile := core.RequestProfile{
+		ID: mustID(t), Name: "Edited by an older version", Kinds: []core.MediaKind{core.MediaKindSeries}, Anime: true,
+		DownloadManagerKind: "sonarr", DownloadManagerInstance: "main", QualityProfile: "Any",
+		RootFolder: "/anime", Tags: []string{}, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := writer.CreateRequestProfile(t.Context(), profile); err != nil {
+		t.Fatalf("create anime profile: %v", err)
+	}
+	if _, err := pool.ExecContext(
+		t.Context(), "UPDATE request_profiles SET accepts_movies = TRUE, accepts_series = FALSE WHERE name = 'Edited by an older version'",
+	); err != nil {
+		t.Fatalf("edit as the older version does: %v", err)
+	}
+	got, err := reader.GetRequestProfile(t.Context(), profile.ID)
+	if err != nil || got.Anime {
+		t.Fatalf("profile = %+v, %v; want one for movies without anime", got, err)
+	}
+	if err := writer.UpdateRequestProfile(t.Context(), got); err != nil {
+		t.Fatalf("update the profile again: %v", err)
+	}
+	if err := writer.DeleteRequestProfile(t.Context(), profile.ID); err != nil {
+		t.Fatalf("delete profile: %v", err)
 	}
 }
 

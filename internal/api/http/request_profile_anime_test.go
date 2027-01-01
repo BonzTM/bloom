@@ -20,8 +20,8 @@ func TestRequestProfileKeepsAnimeSetting(t *testing.T) {
 	}{
 		"on":            {kinds: `["series"]`, anime: `,"anime":true`, status: http.StatusCreated, stored: true, wire: `"anime":true`},
 		"left out":      {kinds: `["series"]`, status: http.StatusCreated, wire: `"anime":false`},
-		"for movies":    {kinds: `["movie"]`, anime: `,"anime":true`, status: http.StatusUnprocessableEntity},
-		"not a boolean": {kinds: `["series"]`, anime: `,"anime":"yes"`, status: http.StatusUnprocessableEntity},
+		"for movies":    {kinds: `["movie"]`, anime: `,"anime":true`, status: http.StatusUnprocessableEntity, wire: `"code":"validation_failed"`},
+		"not a boolean": {kinds: `["series"]`, anime: `,"anime":"yes"`, status: http.StatusUnprocessableEntity, wire: `"code":"validation_failed"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := &requestHandlerStore{}

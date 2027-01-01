@@ -33,8 +33,9 @@ Sonarr numbers anime in its own way. Bloom tells it so when a series comes from 
 1. Create a second Sonarr profile with the quality, folder, and tags for anime.
 2. Turn on **For anime**. The setting appears for Sonarr only.
 
-A request for a series that TMDB marks as anime then starts with this profile. Any other title
-starts with the ordinary one. People can still choose the other profile.
+A request for a series that TMDB marks as anime then starts with this profile. Any other series
+starts with your ordinary profile. With several ordinary profiles, the person chooses one.
+People can always change the profile before they send the request.
 
 - The setting applies when Bloom adds the series. A series that Sonarr already has keeps its
   type, quality, and folder.

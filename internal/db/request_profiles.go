@@ -256,6 +256,8 @@ func postgresProfileParams(p core.RequestProfile, movies, series bool) postgresP
 	}}
 }
 
+// An older binary can take series away from a profile and leave its anime
+// setting, so a stored setting counts only while the profile accepts series.
 func sqliteProfile(row sqlite.RequestProfile) (core.RequestProfile, error) {
 	created, err := parseSQLiteTime(row.CreatedAt)
 	if err != nil {
@@ -268,7 +270,7 @@ func sqliteProfile(row sqlite.RequestProfile) (core.RequestProfile, error) {
 	return core.RequestProfile{
 		ID: row.ID, Name: row.Name, Kinds: acceptedKindList(row.AcceptsMovies != 0, row.AcceptsSeries != 0),
 		DownloadManagerKind: row.DownloadManagerKind, DownloadManagerInstance: row.DownloadManagerInstance,
-		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, SeparateCopy: row.SeparateCopy != 0, Anime: row.Anime != 0, CreatedAt: created, UpdatedAt: updated,
+		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, SeparateCopy: row.SeparateCopy != 0, Anime: row.Anime != 0 && row.AcceptsSeries != 0, CreatedAt: created, UpdatedAt: updated,
 	}, nil
 }
 
@@ -276,7 +278,7 @@ func postgresProfile(row postgres.RequestProfile) core.RequestProfile {
 	return core.RequestProfile{
 		ID: row.ID, Name: row.Name, Kinds: acceptedKindList(row.AcceptsMovies, row.AcceptsSeries),
 		DownloadManagerKind: row.DownloadManagerKind, DownloadManagerInstance: row.DownloadManagerInstance,
-		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, SeparateCopy: row.SeparateCopy, Anime: row.Anime, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
+		QualityProfile: row.QualityProfile, RootFolder: row.RootFolder, SeparateCopy: row.SeparateCopy, Anime: row.Anime && row.AcceptsSeries, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 	}
 }
 

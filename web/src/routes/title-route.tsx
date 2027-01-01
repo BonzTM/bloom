@@ -37,7 +37,7 @@ import {
 import {
   useCreateRequest,
   useMovie,
-  useRequestProfiles,
+  useAllRequestProfiles,
   useSeries,
   useTitleRatings,
 } from "../features/requests/hooks/requests-queries.js";
@@ -103,7 +103,7 @@ function TitlePage({
     providerId,
     title.status === "success",
   );
-  const profiles = useRequestProfiles(accountId);
+  const profiles = useAllRequestProfiles(accountId);
   const create = useCreateRequest(accountId);
   const requestRef = useRef<HTMLDivElement>(null);
   usePageTitle(pageTitle(title.data?.title ?? kindLabel(kind)));

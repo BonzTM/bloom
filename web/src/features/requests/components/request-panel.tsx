@@ -65,7 +65,10 @@ export function RequestPanel({
   if (created !== null) {
     return <Requested request={created} />;
   }
-  if (profiles.status === "pending") {
+  if (
+    profiles.status === "pending" ||
+    (profiles.hasNextPage && !profiles.isError)
+  ) {
     return <AsyncStatus>Loading request profiles…</AsyncStatus>;
   }
   if (profiles.status === "error" && profiles.data === undefined) {

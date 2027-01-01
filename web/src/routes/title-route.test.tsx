@@ -649,3 +649,39 @@ it("starts a request for anime with the anime profile", async () => {
   await user.selectOptions(profile, "Series");
   expect(profile).toHaveValue(series?.id);
 });
+
+it("finds an anime profile past the first page of profiles", async () => {
+  const series = mockRequestProfiles.find((p) => p.kinds.includes("series"));
+  const animeId = "9c1d2e3f-0000-4000-8000-0000000000ab";
+  signInMockSession();
+  const path = "/requests/series/1396";
+  const { queryClient, unmount } = renderApp(path);
+  await screen.findByRole("form", { name: "Request The Arrival" });
+  const key = ["requests", "title", mockSession.account.id, "series", "1396"];
+  const found = queryClient.getQueryData<MetadataSeries>(key);
+  unmount();
+  server.use(
+    http.get(
+      "*/api/v1/metadata/series/1396",
+      jsonApi(() =>
+        HttpResponse.json({
+          ...found,
+          details: { ...found?.details, anime: true },
+        }),
+      ),
+    ),
+    http.get("*/api/v1/request-profiles", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("cursor") === "Series"
+          ? {
+              items: [{ ...series, id: animeId, name: "Z Anime", anime: true }],
+              next_cursor: "",
+            }
+          : { items: [series], next_cursor: "Series" },
+      ),
+    ),
+  );
+  renderApp(path);
+  const form = await screen.findByRole("form", { name: "Request The Arrival" });
+  expect(within(form).getByLabelText("Profile")).toHaveValue(animeId);
+});
