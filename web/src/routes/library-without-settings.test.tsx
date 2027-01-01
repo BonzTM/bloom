@@ -64,6 +64,17 @@ it("lists the libraries without admin.settings, and offers no sync", async () =>
   expect(screen.queryByRole("button", { name: /Sync now/ })).toBeNull();
 });
 
+// The report of libraries holds the 50 most played ones, so a server can be
+// missing there. The report of people still names it.
+it("lists the libraries of a server whose libraries are not in the report", async () => {
+  serveNoWatchedLibrary();
+  renderApp("/admin/libraries");
+  const cabin = await screen.findByRole("list", { name: "Libraries on Cabin" });
+  expect(
+    within(cabin).getByRole("link", { name: "Library lib-movi" }),
+  ).toHaveAttribute("href", `/admin/libraries/${CABIN}/lib-movies`);
+});
+
 it("says why no library is listed when nobody has watched anything", async () => {
   serveNoWatchedLibrary();
   renderApp("/admin/libraries");
