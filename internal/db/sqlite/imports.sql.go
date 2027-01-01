@@ -241,6 +241,96 @@ func (q *Queries) FindCollectedImportDuplicate(ctx context.Context, arg FindColl
 	return exists, err
 }
 
+const findKnownImport = `-- name: FindKnownImport :one
+SELECT EXISTS (
+    SELECT 1 FROM watches AS same
+    WHERE same.id IN (?1, ?2, ?3)
+      AND same.media_server_id || '' = ?4
+      AND same.media_user_id || '' = ?5 AND same.item_id = ?6
+    UNION ALL
+    SELECT 1 FROM watches AS exported
+    WHERE exported.media_server_id = ?4
+      AND exported.import_source = 'bloom_export' AND exported.import_source <> 'jellyfin_userdata'
+      AND exported.import_record_id IN (?1, ?2, ?3)
+      AND exported.media_user_id = ?5 AND exported.item_id = ?6
+    UNION ALL
+    SELECT 1 FROM watches AS reported
+    WHERE reported.media_server_id = ?4
+      AND reported.import_source = 'playback_reporting' AND reported.import_source <> 'jellyfin_userdata'
+      AND reported.import_record_id = ?7
+      AND reported.media_user_id = ?5 AND reported.item_id = ?6
+    UNION ALL
+    SELECT 1 FROM watches AS backup
+    WHERE backup.media_server_id = ?4
+      AND backup.import_source = 'jellystat' AND backup.import_source <> 'jellyfin_userdata'
+      AND backup.import_record_id = ?8
+      AND backup.media_user_id = ?5 AND backup.item_id = ?6
+    UNION ALL
+    SELECT 1 FROM watches AS origin
+    WHERE origin.media_server_id = ?4
+      AND origin.import_origin_record_id IN (
+          ?7, ?9, ?10,
+          ?11, ?12)
+      AND origin.media_user_id = ?5 AND origin.item_id = ?6
+    UNION ALL
+    SELECT 1 FROM watches AS play
+    WHERE play.media_server_id = ?4
+      AND play.media_user_id = ?5 AND play.started_at = ?13
+      AND play.item_id = ?6
+      AND (
+        (CAST(?14 AS TEXT) = 'unidentified' AND play.import_source = 'bloom_export'
+         AND (play.import_origin_record_id IS NULL OR play.import_origin_record_id LIKE 'bloom_export:%'))
+        OR (CAST(?14 AS TEXT) = 'identified' AND (
+            play.import_source IN ('playback_reporting', 'jellystat')
+            OR (play.import_source = 'bloom_export' AND play.import_origin_record_id NOT LIKE 'bloom_export:%')))
+      )
+)
+`
+
+type FindKnownImportParams struct {
+	WatchID          string
+	PriorWatchID     string
+	RootWatchID      string
+	MediaServerID    string
+	MediaUserID      string
+	ItemID           string
+	ReportingID      sql.NullString
+	BackupID         sql.NullString
+	BackupOrigin     sql.NullString
+	WatchOrigin      sql.NullString
+	PriorWatchOrigin sql.NullString
+	RootWatchOrigin  sql.NullString
+	StartedAt        string
+	Plays            string
+}
+
+// The same play under any ID that it can have here. The person and the item are part
+// of each match, because another media server can use the same record IDs. The start
+// time decides only when one side has no source record. Each part has its own index.
+// SQLite needs help for two of them: the || ” keeps it from reading every watch of
+// the person, and the index of the record IDs needs its condition repeated.
+func (q *Queries) FindKnownImport(ctx context.Context, arg FindKnownImportParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, findKnownImport,
+		arg.WatchID,
+		arg.PriorWatchID,
+		arg.RootWatchID,
+		arg.MediaServerID,
+		arg.MediaUserID,
+		arg.ItemID,
+		arg.ReportingID,
+		arg.BackupID,
+		arg.BackupOrigin,
+		arg.WatchOrigin,
+		arg.PriorWatchOrigin,
+		arg.RootWatchOrigin,
+		arg.StartedAt,
+		arg.Plays,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const findPlaybackReportingImportDuplicate = `-- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches

@@ -144,6 +144,8 @@ type Querier interface {
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt string) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
+	// The second part finds the played marks that a Bloom export brought. Two parts let
+	// each one use its index.
 	DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error
 	DeleteLibraryEpisodeFile(ctx context.Context, arg DeleteLibraryEpisodeFileParams) error
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
@@ -190,6 +192,12 @@ type Querier interface {
 	// The same upstream record. A record ID names one person's item in user data, so
 	// the person is part of the match there.
 	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
+	// The same play under any ID that it can have here. The person and the item are part
+	// of each match, because another media server can use the same record IDs. The start
+	// time decides only when one side has no source record. Each part has its own index.
+	// SQLite needs help for two of them: the || '' keeps it from reading every watch of
+	// the person, and the index of the record IDs needs its condition repeated.
+	FindKnownImport(ctx context.Context, arg FindKnownImportParams) (bool, error)
 	FindMediaUserPasswordReset(ctx context.Context, arg FindMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)

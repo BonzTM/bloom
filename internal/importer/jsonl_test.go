@@ -82,6 +82,22 @@ func TestWatchJSONLRejectsSchemaDriftAndControlCharacters(t *testing.T) {
 	}
 }
 
+// A played mark gets its library from the catalog, which has no name for it.
+func TestWatchJSONLLibraryWithoutName(t *testing.T) {
+	const pair = `"library_id":"","library_name":""`
+	base := validJSONLFixture()
+	if !strings.Contains(base, pair) {
+		t.Fatal("the fixture has no empty library")
+	}
+	record, err := DecodeWatchJSONL([]byte(strings.Replace(base, pair, `"library_id":"library-1","library_name":""`, 1)))
+	if err != nil || record.LibraryID != "library-1" {
+		t.Fatalf("record = %+v, %v", record, err)
+	}
+	if _, err := DecodeWatchJSONL([]byte(strings.Replace(base, pair, `"library_id":"","library_name":"Films"`, 1))); err == nil {
+		t.Error("a library name without an identifier was accepted")
+	}
+}
+
 func TestReadJSONLLinesCountsBlankLinesWithoutEndingBatch(t *testing.T) {
 	input := validJSONLFixture() + "\n\n" + validJSONLFixture() + "\n"
 	reader := bufio.NewReaderSize(strings.NewReader(input), maxJSONLLineBytes+1)

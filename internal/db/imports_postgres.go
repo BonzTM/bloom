@@ -311,8 +311,10 @@ func postgresImportDuplicate(
 func postgresCrossSourceDuplicate(
 	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch,
 ) (bool, error) {
-	var duplicate bool
-	var err error
+	duplicate, err := postgresKnownImport(ctx, q, batch, record)
+	if duplicate || err != nil {
+		return duplicate, importStoreError("find known import", err)
+	}
 	switch batch.Source {
 	case core.ImportSourceStatisticsBackup:
 		if record.OriginRecordID == "" {
@@ -332,6 +334,33 @@ func postgresCrossSourceDuplicate(
 		return false, nil
 	}
 	return duplicate, importStoreError("find cross-source import duplicate", err)
+}
+
+// postgresKnownImport reports whether the play is stored already, also when a Bloom
+// export brought it or brings it now.
+func postgresKnownImport(
+	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch,
+) (bool, error) {
+	if batch.Source == core.ImportSourceJellyfinUserData {
+		return false, nil
+	}
+	identity := importIdentityOf(batch.Source, record)
+	if identity.playedMark {
+		// A played mark only repeats what any other watch of the item says.
+		return q.FindAnyWatchForUserItem(ctx, postgres.FindAnyWatchForUserItemParams{
+			MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
+		})
+	}
+	return q.FindKnownImport(ctx, postgres.FindKnownImportParams{
+		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
+		WatchID: identity.watchID, PriorWatchID: identity.priorWatchID, RootWatchID: identity.rootWatchID,
+		ReportingID: optionalStreamString(identity.reportingID), BackupID: optionalStreamString(identity.backupID),
+		BackupOrigin:     optionalStreamString(prefixedOrigin(backupOriginPrefix, identity.backupID)),
+		WatchOrigin:      optionalStreamString(prefixedOrigin(watchOriginPrefix, identity.watchID)),
+		PriorWatchOrigin: optionalStreamString(prefixedOrigin(watchOriginPrefix, identity.priorWatchID)),
+		RootWatchOrigin:  optionalStreamString(prefixedOrigin(watchOriginPrefix, identity.rootWatchID)),
+		StartedAt:        core.NormalizeTime(record.StartedAt), Plays: string(identity.plays),
+	})
 }
 
 func postgresImportedWatchParams(
@@ -359,7 +388,7 @@ func postgresImportedWatchParams(
 		StreamIsAudioDirect: stream.audioDirect, StreamTranscodeReasons: stream.reasons,
 		ImportSource:         sql.NullString{String: batch.Source.Stored(), Valid: true},
 		ImportRecordID:       sql.NullString{String: record.RecordID, Valid: true},
-		ImportOriginRecordID: optionalStreamString(record.OriginRecordID),
+		ImportOriginRecordID: optionalStreamString(importOrigin(batch.Source, record)),
 	}, nil
 }
 

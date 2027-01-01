@@ -84,6 +84,17 @@ ended and how long it was.
 `admin.settings` and `stats.read.all`. Import that file on another Bloom to move your
 history, also between SQLite and PostgreSQL.
 
+Bloom recognizes each watch of the file by the record that it first came from. So an
+export adds nothing to the Bloom that it came from, and you can import the original
+source before or after it. A Bloom that took an export with an earlier version did not
+keep these records. There, Bloom compares the person, the title, and the exact start
+time.
+
+Earlier versions could add plays twice when you imported an export. Bloom does not delete
+them. To find them, download the CSV on the Activity page and sort it by `person_id`,
+`title`, and `started_at`. Two rows with the same three values, of which one has
+`bloom_export` in `import_source`, are one play.
+
 With several media servers, export each one by itself, because an import puts every watch
 on the server that you choose. Open
 `/api/v1/exports/watches?media_server_id=<id>` while you are signed in.

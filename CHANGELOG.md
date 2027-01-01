@@ -133,6 +133,14 @@ contracts) gets an entry here.
 - Deleting a media server that ever had an invite answers `409` with the new code
   `media_server_has_invites`, and the page says why the server stays. Before, it answered
   `500` without a reason. The audit event names the reason too.
+- An import of Bloom's own export no longer counts plays twice. Bloom added every watch
+  again that it had once imported, from any source. Now it recognizes each watch by the
+  record that it first came from, also when the original source is imported before or after
+  the export, and when the export went through another Bloom. Plays that an earlier version
+  added twice stay; see [Export history](docs/statistics.md#export-history) to find them.
+- Bloom reads an export that has Jellyfin play state (`jellyfin_userdata`) with a library.
+  Before, one such entry made the whole import fail with "source data is invalid". An older
+  Bloom still refuses such a file.
 - A download manager that accepts calls and never answers no longer holds up the requests
   of another one. Bloom sent and checked requests one after the other, so each open request
   at the manager that hung delayed all others by 10 seconds or more. Now each manager gets

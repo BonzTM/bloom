@@ -76,10 +76,21 @@ func (q *Queries) CreateWatchSegment(ctx context.Context, arg CreateWatchSegment
 
 const deleteJellyfinUserDataDuplicate = `-- name: DeleteJellyfinUserDataDuplicate :exec
 DELETE FROM watches
-WHERE media_server_id = ?1
-  AND media_user_id = ?2
-  AND item_id = ?3
-  AND source = 'import' AND import_source = 'jellyfin_userdata'
+WHERE id IN (
+    SELECT marked.id FROM watches AS marked
+    WHERE marked.media_server_id = ?1
+      AND marked.media_user_id = ?2
+      AND marked.item_id = ?3
+      AND marked.source = 'import' AND marked.import_source = 'jellyfin_userdata'
+      AND marked.import_record_id IS NOT NULL
+    UNION ALL
+    SELECT moved.id FROM watches AS moved
+    WHERE moved.media_server_id = ?1
+      AND moved.import_origin_record_id = 'jellyfin_userdata:' || ?3
+      AND moved.media_user_id = ?2
+      AND moved.item_id = ?3
+      AND moved.import_source = 'bloom_export'
+)
 `
 
 type DeleteJellyfinUserDataDuplicateParams struct {
@@ -88,6 +99,8 @@ type DeleteJellyfinUserDataDuplicateParams struct {
 	ItemID        string
 }
 
+// The second part finds the played marks that a Bloom export brought. Two parts let
+// each one use its index.
 func (q *Queries) DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error {
 	_, err := q.db.ExecContext(ctx, deleteJellyfinUserDataDuplicate, arg.MediaServerID, arg.MediaUserID, arg.ItemID)
 	return err

@@ -70,11 +70,24 @@ WHERE media_server_id = sqlc.arg(media_server_id)
   AND started_at <= sqlc.arg(start_before);
 
 -- name: DeleteJellyfinUserDataDuplicate :exec
+-- The second part finds the played marks that a Bloom export brought. Two parts let
+-- each one use its index.
 DELETE FROM watches
-WHERE media_server_id = sqlc.arg(media_server_id)
-  AND media_user_id = sqlc.arg(media_user_id)
-  AND item_id = sqlc.arg(item_id)
-  AND source = 'import' AND import_source = 'jellyfin_userdata';
+WHERE id IN (
+    SELECT marked.id FROM watches AS marked
+    WHERE marked.media_server_id = sqlc.arg(media_server_id)
+      AND marked.media_user_id = sqlc.arg(media_user_id)
+      AND marked.item_id = sqlc.arg(item_id)
+      AND marked.source = 'import' AND marked.import_source = 'jellyfin_userdata'
+      AND marked.import_record_id IS NOT NULL
+    UNION ALL
+    SELECT moved.id FROM watches AS moved
+    WHERE moved.media_server_id = sqlc.arg(media_server_id)
+      AND moved.import_origin_record_id = 'jellyfin_userdata:' || sqlc.arg(item_id)
+      AND moved.media_user_id = sqlc.arg(media_user_id)
+      AND moved.item_id = sqlc.arg(item_id)
+      AND moved.import_source = 'bloom_export'
+);
 
 -- name: ListOpenPlaybackWatches :many
 SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.device_name,

@@ -130,7 +130,7 @@ type importJob struct {
 }
 
 // checkImports: the history plugin has three good rows and a broken one. A
-// second import of the same rows adds nothing.
+// second import of the same rows adds nothing, and the export of Bloom itself neither.
 func checkImports(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	person := s.jellyfin.AddUser("Historian", false)
@@ -146,6 +146,31 @@ func checkImports(ctx context.Context, t *testing.T, s *site) {
 	if err != nil || len(found) != 3 || slices.ContainsFunc(found, func(w watch) bool { return w.ImportSource != "playback_reporting" }) {
 		t.Fatalf("imported watches are %+v (%v), want three from the plugin", found, err)
 	}
+	s.importOwnExport(ctx, t)
+	if again, err := s.watches(ctx, "history", "import-own-history", person); err != nil || len(again) != len(found) {
+		t.Fatalf("after the import of its own export, the watches are %+v (%v), want %+v", again, err, found)
+	}
+}
+
+// importOwnExport imports every watch of this site into itself. Other checks add
+// watches at the same time, so the number of them is open.
+func (s *site) importOwnExport(ctx context.Context, t *testing.T) {
+	t.Helper()
+	fields := map[string]string{"media_server_id": s.serverID, "source": "bloom_export"}
+	if err := s.api.Upload(ctx, "import-own-upload", "/imports", fields, s.exportWatches(ctx, t)); err != nil {
+		t.Fatal(err)
+	}
+	s.wait(ctx, t, shortPass, "the own export is read", func(ctx context.Context) error {
+		var page struct{ Items []importJob }
+		err := s.api.Expect(ctx, http.StatusOK, "import-own", http.MethodGet, "/imports?media_server_id="+s.serverID, nil, &page)
+		if err != nil || len(page.Items) == 0 {
+			return errors.Join(err, errors.New("no import is listed"))
+		}
+		if job := page.Items[0]; job.State != "completed" || job.Read < 3 || job.Imported != 0 || job.Duplicate != job.Read {
+			return fmt.Errorf("the import is %+v, want at least 3 read and all of them known", job)
+		}
+		return nil
+	})
 }
 
 func (s *site) runImport(ctx context.Context, t *testing.T, name string, want importJob) {

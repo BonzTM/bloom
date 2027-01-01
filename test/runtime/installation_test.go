@@ -121,8 +121,8 @@ func (s *site) fillAccounts(ctx context.Context, t *testing.T) {
 }
 
 // fillHistory leaves a watch that ended, an import, a watch that still runs, and
-// the trace of a deleted one. It exports the first one for a later upload: an
-// export of the imported ones would add them a second time.
+// the trace of a deleted one. It exports them for a later upload, which must add
+// none of them a second time, and not bring back the deleted one.
 func (s *site) fillHistory(ctx context.Context, t *testing.T) {
 	t.Helper()
 	person, films := s.jellyfin.AddUser("Old viewer", false), s.jellyfin.AddLibrary("Old watched films", "movies")
@@ -130,11 +130,11 @@ func (s *site) fillHistory(ctx context.Context, t *testing.T) {
 	s.waitWatches(ctx, t, "now", person, 1)
 	s.jellyfin.Stop("old-tv")
 	s.waitWatches(ctx, t, "history", person, 1)
-	s.export = s.exportWatches(ctx, t)
 	for day, name := range []string{"Old import A", "Old import B"} {
 		s.jellyfin.AddHistory(person, s.jellyfin.AddItem(films, "Movie", name), name, time.Now().AddDate(0, 0, day-30), 3600)
 	}
 	s.runImport(ctx, t, "old-import", importJob{State: "completed", Read: 2, Imported: 2})
+	s.export = s.exportWatches(ctx, t)
 	s.jellyfin.ClearHistory() // The worker check counts its own rows.
 	s.jellyfin.Play(person, "old-tablet", s.jellyfin.AddItem(films, "Movie", "Old running film"))
 	s.waitWatches(ctx, t, "now", person, 1)

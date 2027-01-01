@@ -63,6 +63,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runPlaybackEngineTests(t, pool, driver)
 	runActivityEngineTests(t, pool, driver)
 	runImportEngineTests(t, pool, driver)
+	runBloomExportEngineTests(t, pool, driver)
 	runWatchDeletionEngineTests(t, pool, driver)
 	runStatsEngineTests(t, pool, driver)
 	runPeakStreamsEngineTests(t, pool, driver)
