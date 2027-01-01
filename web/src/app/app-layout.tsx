@@ -53,15 +53,39 @@ export function AppLayout(): ReactNode {
   useBarHeight(bar);
   useCloseOnNavigate(location.pathname, setOpen);
   useDrawerFocus(open, setOpen, sidebar, toggle);
+  const closeDrawer = (): void => {
+    setOpen(false);
+    toggle.current?.focus();
+  };
   return (
     <div className={open ? "shell nav-open" : "shell"}>
       {/* A new page starts at the top; going back returns to the position. */}
       <ScrollRestoration />
+      {open ? (
+        <button
+          type="button"
+          className="nav-backdrop"
+          aria-label="Dismiss navigation"
+          tabIndex={-1}
+          onClick={closeDrawer}
+        />
+      ) : null}
       <aside className="sidebar" id={navId} ref={sidebar}>
-        <Link to="/" className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Bloom
-        </Link>
+        <div className="sidebar-header">
+          <Link to="/" className="brand">
+            <span className="brand-mark" aria-hidden="true" />
+            Bloom
+          </Link>
+          <button
+            type="button"
+            className="btn-ghost nav-close"
+            aria-label="Close navigation"
+            hidden={!open}
+            onClick={closeDrawer}
+          >
+            <NavIcon name="close" />
+          </button>
+        </div>
         <Sidebar
           pathname={normalizePath(location.pathname)}
           onNavigate={() => {
