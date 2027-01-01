@@ -21,6 +21,7 @@ var statisticsRoutes = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/{library_id}/recent", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handleCatalogRecent},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/{library_id}/genres", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handleCatalogGenres},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/{library_id}/stale", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handleCatalogStale},
+	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/{library_id}/growth", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handleCatalogGrowth},
 	{method: http.MethodGet, path: "/api/v1/playback/now", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackNow},
 	{method: http.MethodGet, path: "/api/v1/playback/history", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackHistory},
 	{method: http.MethodGet, path: "/api/v1/playback/watches/{id}", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true, handler: (*Server).handlePlaybackWatch},

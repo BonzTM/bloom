@@ -209,6 +209,9 @@ func (s *sqliteCatalogStore) FinishLibrarySync(
 	if _, err = q.DeleteArchivedLibraryItemGenres(ctx, sync.MediaServerID); err != nil {
 		return updated, catalogStoreError("delete archived catalog genres", err)
 	}
+	if err = (sqliteLibraryTitles{q}).record(ctx, sync.MediaServerID, now); err != nil {
+		return updated, err
+	}
 	rows, err := q.CompleteLibrarySync(ctx, sqlite.CompleteLibrarySyncParams{
 		Now: sqliteNullableTime(&now), MediaServerID: sync.MediaServerID, Token: sync.LeaseToken,
 	})

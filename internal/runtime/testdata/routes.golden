@@ -66,6 +66,7 @@ GET /api/v1/media-servers/{id}/items/{item_id}/image access=permission permissio
 GET /api/v1/media-servers/{id}/libraries access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id}/libraries/catalog access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/media-servers/{id}/libraries/{library_id}/genres access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/libraries/{library_id}/growth access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/media-servers/{id}/libraries/{library_id}/items access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/media-servers/{id}/libraries/{library_id}/recent access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/media-servers/{id}/libraries/{library_id}/stale access=permission permission=stats.read.all also= any=[] authRequired

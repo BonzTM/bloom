@@ -45,6 +45,8 @@ sql:
       - internal/db/queries/catalog_recently_added.sql
       - internal/db/queries/catalog_title_items.sql
       - internal/db/queries/library_episode_files.sql
+      - internal/db/queries/library_growth.sql
+      - internal/db/queries/library_growth_sqlite.sql
       - internal/db/queries/stats.sql
       - internal/db/queries/stats_sqlite.sql
       - internal/db/queries/requests.sql
@@ -94,6 +96,8 @@ sql:
       - internal/db/queries/catalog_recently_added.sql
       - internal/db/queries/catalog_title_items.sql
       - internal/db/queries/library_episode_files.sql
+      - internal/db/queries/library_growth.sql
+      - internal/db/queries/library_growth_postgres.sql
       - internal/db/queries/stats.sql
       - internal/db/queries/stats_postgres.sql
       - internal/db/queries/requests.sql

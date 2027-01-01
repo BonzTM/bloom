@@ -165,6 +165,16 @@ func (s *Service) Stale(
 	return s.store.ListStaleCatalogItems(ctx, query)
 }
 
+// Growth returns how the number of titles in one library changed. A library that
+// is left out has no buckets.
+func (s *Service) Growth(ctx context.Context, query core.LibraryGrowthQuery) (core.LibraryGrowth, error) {
+	excluded, err := s.libraryExcluded(ctx, query.Window.MediaServerID, query.LibraryID)
+	if err != nil || excluded {
+		return core.LibraryGrowth{Window: query.Window}, err
+	}
+	return s.store.ReadLibraryGrowth(ctx, query)
+}
+
 // Invalidate clears catalog aggregate caches after visibility settings change.
 func (s *Service) Invalidate(serverID string) { s.cache.clear(serverID) }
 

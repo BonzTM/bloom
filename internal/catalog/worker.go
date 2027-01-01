@@ -215,6 +215,11 @@ func (w *Worker) walkLibrary(
 		if err != nil || excluded {
 			return nextIndex, err
 		}
+		if next >= page.Total {
+			if err := w.recordWalk(ctx, *sync, library.ID); err != nil {
+				return libraryIndex, err
+			}
+		}
 		if err := w.commitChunks(ctx, sync, libraries, libraryIndex, start, page); err != nil {
 			return libraryIndex, err
 		}
@@ -224,6 +229,14 @@ func (w *Worker) walkLibrary(
 		start = next
 	}
 	return libraryIndex, errors.New("library page bound exceeded")
+}
+
+// recordWalk notes a library that is read to its end, before the cursor leaves it.
+// An empty library stores no item, so nothing else says that it was read.
+func (w *Worker) recordWalk(ctx context.Context, sync core.LibrarySync, libraryID string) error {
+	storeCtx, cancel := context.WithTimeout(ctx, w.config.StoreTimeout)
+	defer cancel()
+	return w.deps.Store.RecordLibraryWalk(storeCtx, sync, libraryID)
 }
 
 func (w *Worker) stopExcludedLibrary(

@@ -194,6 +194,12 @@ contracts) gets an entry here.
 
 ### Added
 
+- Bloom records when each movie and series comes to a library and leaves it.
+  `GET /api/v1/media-servers/{id}/libraries/{library_id}/growth` returns the number of titles at
+  the end of each day, and how many came and left, to accounts with `stats.read.all`. A change
+  counts on the day of the catalog sync that finds it. Migration 00044 adds the record. Totals
+  start with the first catalog sync that completes after the upgrade. Earlier days have additions
+  only.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
   starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
   as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain

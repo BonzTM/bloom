@@ -137,6 +137,7 @@ type catalogReader interface {
 	Recent(context.Context, string, string, int) ([]core.CatalogItemStats, error)
 	Genres(context.Context, string, string, core.CatalogWindow) ([]core.CatalogGenreSummary, error)
 	Stale(context.Context, core.CatalogStaleQuery) ([]core.CatalogItemStats, error)
+	Growth(context.Context, core.LibraryGrowthQuery) (core.LibraryGrowth, error)
 }
 
 type metadataReader interface {

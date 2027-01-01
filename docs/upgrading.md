@@ -42,6 +42,7 @@ The number is the migration that a version brings.
 | 00037 invite limits | An older version ignores an invite's limits and length of access. See below. |
 | 00038 accounts | An account that came from an invite no longer matches users on other servers by name. Link it again where needed. |
 | 00041 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
+| 00044 library growth | An older version does not record titles that leave a library. See below. |
 
 ### Automatic approval
 
@@ -60,3 +61,11 @@ single sign-on. Everybody who gets the role has the permission after the next up
 1. Upgrade every replica before you create such an invite.
 2. Before you roll back, revoke every such invite.
 3. Before you roll back, disable or delete people whose access ends soon.
+
+### Growth of a library after a rollback
+
+An older version keeps the record as it is and adds nothing to it. After the next upgrade, the
+first catalog sync that completes compares the record with the catalog. It counts the titles
+that came, left, or moved in the meantime on its own day, not on the day when it happened. The
+days that Bloom showed before stay. A title that left and came back, or came and left, while
+the older version ran stays invisible.
