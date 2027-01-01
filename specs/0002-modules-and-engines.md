@@ -205,7 +205,7 @@ Each slice is useful if the work stops there.
 |---|---|---|
 | 1. Finish what exists | a separate spec lists the gaps in invites, statistics, and requests. The slice is done when each one is closed or dropped by the owner | Wizarr, Jellystat, Seerr |
 | 2. Module system | the features of today become modules inside. Nothing changes for the operator, except that a failed connection shows | none |
-| 3. Supply | search on indexers, and bridges to the download clients. One queue, title trail, calendar, alerts, API keys, and backup | Prowlarr |
+| 3. Supply | search on indexers, and bridges to the download clients. One queue, title trail, calendar, alerts, API keys, and backup. Specs [0004](0004-module-switches-and-indexers.md), [0005](0005-downloaders.md), [0006](0006-trail-alerts-keys-and-backup.md), and [0007](0007-sites-without-an-api.md) | Prowlarr |
 | 4. Quality rules | rule sets that rank the results of a search and explain the order | Recyclarr |
 | 5. Movies | the first built-in engine: search, choose, hand to the download client, import, organize, upgrade, and clean up. The compatible API for movies | Radarr, Upgradinatorr, Maintainerr |
 | 6. Series | the same for series, with anime and daily numbering | Sonarr |
