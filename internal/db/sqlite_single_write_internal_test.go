@@ -1,13 +1,15 @@
 package db
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"os"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -516,24 +518,35 @@ func TestLongDeleteStopsAtItsDeadline(t *testing.T) {
 	}
 }
 
-// The plain pool can report a stored write with RETURNING as failed.
+// Queries on a plain pool can report a stored write with RETURNING as failed. So only
+// those of a transaction, which a variable tx or conn holds, come straight from sqlite.New.
 func TestEachPoolOfQueriesIsASqlitePool(t *testing.T) {
 	sources, err := filepath.Glob("*.go")
-	if err != nil || len(sources) == 0 {
-		t.Fatalf("find the sources: %d, %v", len(sources), err)
+	if err != nil {
+		t.Fatalf("find the sources: %v", err)
 	}
 	found := 0
 	for _, source := range sources {
-		text, err := os.ReadFile(source)
+		if strings.HasSuffix(source, "_test.go") || source == "sqlite_pool.go" {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), source, nil, 0)
 		if err != nil {
 			t.Fatalf("read a source: %v", err)
 		}
-		if !strings.HasSuffix(source, "_test.go") && bytes.Contains(text, []byte("sqlite.New(pool)")) {
-			t.Errorf("%s uses sqlite.New(pool), want sqliteQueries(pool)", source)
-		}
-		found += bytes.Count(text, []byte("sqliteQueries(pool)"))
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || types.ExprString(call.Fun) != "sqlite.New" {
+				return true
+			}
+			found++
+			if argument := types.ExprString(call.Args[0]); argument != "tx" && argument != "conn" {
+				t.Errorf("%s calls sqlite.New(%s), want sqliteQueries for a pool", source, argument)
+			}
+			return true
+		})
 	}
 	if found == 0 {
-		t.Error("no source uses sqliteQueries(pool), so this proves nothing")
+		t.Error("no source calls sqlite.New, so this proves nothing")
 	}
 }
