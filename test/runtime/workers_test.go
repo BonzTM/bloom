@@ -81,8 +81,8 @@ func TestMain(m *testing.M) {
 }
 
 func TestWorkers(t *testing.T) {
-	// The limit and an interrupt end every wait, so the cleanup always runs.
-	ctx, cancel := signal.NotifyContext(t.Context(), syscall.SIGINT, syscall.SIGTERM)
+	// The limit, an interrupt and a closed terminal end every wait, so the cleanup always runs.
+	ctx, cancel := signal.NotifyContext(t.Context(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	t.Cleanup(cancel)
 	ctx, cancel = context.WithTimeout(ctx, 6*time.Minute)
 	t.Cleanup(cancel)

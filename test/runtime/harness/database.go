@@ -19,7 +19,9 @@ const postgresImage = "postgres:16-alpine"
 // address of an existing one, because the checks write accounts with known passwords.
 type Database struct {
 	Driver, DSN string
-	container   string
+	// idFile gets the ID of the container when Docker has made it. Close removes
+	// only that one: a name could belong to someone else.
+	idFile string
 }
 
 // NewDatabase makes a database for "sqlite" or "postgres". Call Close also after an error.
@@ -32,7 +34,7 @@ func NewDatabase(ctx context.Context, engine, folder string) (*Database, error) 
 			DSN:    "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
 		}, nil
 	case "postgres":
-		database := &Database{Driver: engine, container: fmt.Sprintf("bloom-workers-%d", os.Getpid())}
+		database := &Database{Driver: engine, idFile: filepath.Join(folder, "container-id")}
 		return database, database.startPostgres(ctx)
 	default:
 		return &Database{}, fmt.Errorf("unknown database %q", engine)
@@ -41,21 +43,26 @@ func NewDatabase(ctx context.Context, engine, folder string) (*Database, error) 
 
 func (d *Database) startPostgres(ctx context.Context) error {
 	// An interrupt must not stop this command halfway: Close could then miss the container.
-	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, "run", "-d", "--rm", "--name", d.container,
+	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, "run", "-d", "--rm", "--cidfile", d.idFile,
+		"--name", fmt.Sprintf("bloom-workers-%d", os.Getpid()),
 		"-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=bloom", "-e", "POSTGRES_PASSWORD=bloom",
 		"-e", "POSTGRES_DB=bloom", postgresImage); err != nil {
 		return err
 	}
+	container, err := d.container()
+	if err != nil {
+		return err
+	}
 	// -h 127.0.0.1 skips the server that only runs the init scripts.
-	err := Eventually(ctx, time.Minute, func() error {
-		_, readyErr := docker(ctx, 10*time.Second, "exec", d.container,
+	err = Eventually(ctx, time.Minute, func() error {
+		_, readyErr := docker(ctx, 10*time.Second, "exec", container,
 			"pg_isready", "-q", "-h", "127.0.0.1", "-U", "bloom", "-d", "bloom")
 		return readyErr
 	})
 	if err != nil {
 		return fmt.Errorf("PostgreSQL was not ready: %w", err)
 	}
-	address, err := docker(ctx, 10*time.Second, "port", d.container, "5432/tcp")
+	address, err := docker(ctx, 10*time.Second, "port", container, "5432/tcp")
 	if err != nil {
 		return err
 	}
@@ -63,12 +70,28 @@ func (d *Database) startPostgres(ctx context.Context) error {
 	return nil
 }
 
+// container returns the ID of the container that this run made, or nothing.
+func (d *Database) container() (string, error) {
+	if d.idFile == "" {
+		return "", nil
+	}
+	id, err := os.ReadFile(d.idFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the container ID: %w", err)
+	}
+	return strings.TrimSpace(string(id)), nil
+}
+
 // Close removes the container. The caller removes the folder of a SQLite database.
 func (d *Database) Close() error {
-	if d.container == "" {
-		return nil
+	container, err := d.container()
+	if err != nil || container == "" {
+		return err
 	}
-	_, err := docker(context.Background(), time.Minute, "rm", "-f", d.container)
+	_, err = docker(context.Background(), time.Minute, "rm", "-f", container)
 	return err
 }
 
