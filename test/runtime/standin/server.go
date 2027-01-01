@@ -6,6 +6,7 @@ package standin
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,7 +53,8 @@ func CheckAddress(host string) error {
 	return nil
 }
 
-func serve(ctx context.Context, host string, handler http.Handler) (*Server, error) {
+// serve starts a stand-in on a free port. Only one with a certificate speaks HTTPS.
+func serve(ctx context.Context, host string, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {
 	if err := CheckAddress(host); err != nil {
 		return nil, err
 	}
@@ -62,8 +64,14 @@ func serve(ctx context.Context, host string, handler http.Handler) (*Server, err
 	}
 	s := &Server{URL: "http://" + listener.Addr().String()}
 	s.http = &http.Server{Handler: s.record(handler), ReadHeaderTimeout: 5 * time.Second}
+	start := s.http.Serve
+	if len(certificates) > 0 {
+		s.URL = "https://" + listener.Addr().String()
+		s.http.TLSConfig = &tls.Config{Certificates: certificates, MinVersion: tls.VersionTLS12}
+		start = func(listener net.Listener) error { return s.http.ServeTLS(listener, "", "") }
+	}
 	go func() {
-		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		if err := start(listener); !errors.Is(err, http.ErrServerClosed) {
 			panic(err) // The listener is ours, so nothing else can end it.
 		}
 	}()
@@ -114,6 +122,9 @@ type statusWriter struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets the proxy take over the connection.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusWriter) WriteHeader(status int) {
 	w.status = status
