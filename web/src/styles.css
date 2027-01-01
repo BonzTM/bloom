@@ -2810,6 +2810,26 @@ form[role="search"]:not(.global-search) {
   margin-bottom: 0;
 }
 
+.followed-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.followed-choice {
+  display: block;
+}
+
+.followed-choice > h3 {
+  margin: 0 0 var(--space-1);
+}
+
+.followed-choice .request-list {
+  margin-top: var(--space-3);
+}
+
 .quota-form {
   display: grid;
   gap: var(--space-2);

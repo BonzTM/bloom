@@ -2,6 +2,13 @@ import {
   PROBE_TIMEOUT_MS,
   type ApiClient,
 } from "../../../lib/api/http-client.js";
+import type { MediaKind } from "../../requests/api/requests-schemas.js";
+import {
+  followedCursorSchema,
+  followedKindsSchema,
+  followedTitlesPageSchema,
+  type FollowedTitlesPage,
+} from "./followed-schemas.js";
 import {
   channelIdSchema,
   channelRequestSchema,
@@ -23,6 +30,7 @@ import {
 const CHANNELS_PATH = "api/v1/notification-channels";
 const PREFERENCES_PATH = "api/v1/me/notification-preferences";
 const TITLES_PATH = "api/v1/titles";
+const FOLLOWED_PATH = "api/v1/me/followed-titles";
 
 export class NotificationsApi {
   readonly #client: ApiClient;
@@ -52,16 +60,37 @@ export class NotificationsApi {
     );
   }
 
-  subscribe(providerId: string): Promise<void> {
-    return this.#client.requestEmpty(subscriptionPath(providerId), {
+  // A movie and a series can share a number, so a follow names its kind.
+  subscribe(providerId: string, kind: MediaKind): Promise<void> {
+    return this.#client.requestEmpty(subscriptionPath(providerId, kind), {
       method: "POST",
     });
   }
 
-  unsubscribe(providerId: string): Promise<void> {
-    return this.#client.requestEmpty(subscriptionPath(providerId), {
+  // Without a kind, this removes whatever the number means.
+  unsubscribe(providerId: string, kind: MediaKind | undefined): Promise<void> {
+    return this.#client.requestEmpty(subscriptionPath(providerId, kind), {
       method: "DELETE",
     });
+  }
+
+  followed(
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<FollowedTitlesPage> {
+    return this.#client.requestJson(
+      paged(FOLLOWED_PATH, cursor, followedCursorSchema),
+      followedTitlesPageSchema,
+      { signal },
+    );
+  }
+
+  // Says which titles a followed number means.
+  chooseKinds(providerId: string, kinds: readonly MediaKind[]): Promise<void> {
+    return this.#client.requestEmpty(
+      `${FOLLOWED_PATH}/tmdb/${titleSegment(providerId)}`,
+      { method: "PUT", body: { kinds: followedKindsSchema.parse(kinds) } },
+    );
   }
 
   list(cursor: string | undefined, signal: AbortSignal): Promise<ChannelsPage> {
@@ -138,6 +167,16 @@ function segment(id: string): string {
   return encodeURIComponent(channelIdSchema.parse(id));
 }
 
-function subscriptionPath(providerId: string): string {
-  return `${TITLES_PATH}/tmdb/${encodeURIComponent(titleProviderIdSchema.parse(providerId))}/subscription`;
+function titleSegment(providerId: string): string {
+  return encodeURIComponent(titleProviderIdSchema.parse(providerId));
+}
+
+function subscriptionPath(
+  providerId: string,
+  kind: MediaKind | undefined,
+): string {
+  const path = `${TITLES_PATH}/tmdb/${titleSegment(providerId)}/subscription`;
+  return kind === undefined
+    ? path
+    : `${path}?${new URLSearchParams({ kind }).toString()}`;
 }

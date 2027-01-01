@@ -223,12 +223,12 @@ contracts) gets an entry here.
   change it with `admin.settings`. The answer to an accepted invite gains an optional
   `signup_help`, and `GET /api/v1/me/signup-help` returns the texts of the servers
   that the caller is linked to. Migration 00042 adds the column.
-- `GET /api/v1/me/followed-titles` lists the titles that the signed-in account follows, with the
-  state of each one. `PUT /api/v1/me/followed-titles/{provider}/{provider_id}` says whether an entry
-  without a kind means the movie, the series, or both.
+- **Requests > Followed titles** lists the titles that a person follows, with the state of each one,
+  a way to stop, and a link to ask for it with `requests.create`. The API has
+  `GET /api/v1/me/followed-titles` and `PUT /api/v1/me/followed-titles/{provider}/{provider_id}`.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
-  before count for both until the person chooses.
+  before count for both until the person chooses in the list.
 - A library page lists its titles by default, with an item type, a name search,
   and a view of removed items, all kept in the page address. "Not played in"
   covers 30, 90, 180, or 365 days. A series page lists its seasons and a season

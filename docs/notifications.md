@@ -48,8 +48,13 @@ People open **My notifications** to turn events on or off. Everything is on at f
 title page, they can follow a title to hear when it becomes available, also without a
 request. A person can follow 500 titles.
 
-A movie and a series can have the same TMDB number. Bloom can follow them separately. An entry
-without a kind, such as each one from before migration 00043, counts for both.
+**Requests > Followed titles** lists them, with the state of each one. People can stop
+following there. People with `requests.create` can also open the title to ask for it.
+Following gives no right to request.
+
+A movie and a series can have the same TMDB number. Bloom follows them separately. An entry
+from before migration 00043 does not say which one it means. It counts for both, and the list
+asks. Stopping one of them on its title page keeps the other.
 
 ## Delivery
 

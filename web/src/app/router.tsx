@@ -41,6 +41,9 @@ const LazyExclusionsRoute = lazy(() => import("../routes/exclusions-route.js"));
 const LazyMyRequestsRoute = lazy(
   () => import("../routes/my-requests-route.js"),
 );
+const LazyFollowedTitlesRoute = lazy(
+  () => import("../routes/followed-titles-route.js"),
+);
 const LazyRequestsAdminRoute = lazy(
   () => import("../routes/requests-admin-route.js"),
 );
@@ -192,6 +195,16 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.requestsReadOwn]}>
             <LazyPage loading="Loading your requests…">
               <LazyMyRequestsRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "followed-titles",
+        element: (
+          <RequirePermission anyOf={[permissions.notificationsManageOwn]}>
+            <LazyPage loading="Loading followed titles…">
+              <LazyFollowedTitlesRoute />
             </LazyPage>
           </RequirePermission>
         ),

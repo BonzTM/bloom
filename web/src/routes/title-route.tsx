@@ -152,6 +152,7 @@ function TitlePage({
       <NotifyMe
         accountId={accountId}
         providerId={providerId}
+        kind={kind}
         title={titleWithYear(detail)}
         subscribed={detail.subscribed}
       />

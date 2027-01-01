@@ -2137,7 +2137,7 @@ function titleDetail(
     title.availability === "available" || title.availability === "partial"
       ? [MOCK_PUBLIC_LINK]
       : [];
-  const subscribed = subscriptions.has(title.provider_id);
+  const subscribed = followsTitle(kind, title.provider_id);
   return HttpResponse.json(
     kind === "series"
       ? {
@@ -2163,12 +2163,80 @@ function titleDetail(
 
 // The account's title subscriptions and event preferences, reset with the
 // session. Preferences default to everything on.
-let subscriptions = new Set<string>();
+// A subscription is a number with the kinds that it means; no kind means that
+// nobody said, and it counts for both.
+let subscriptions = new Map<string, readonly string[]>();
 let preferences: NotificationPreference[] | undefined;
 
 export function resetMockNotificationPreferences(): void {
-  subscriptions = new Set();
+  subscriptions = new Map();
   preferences = undefined;
+}
+
+function followsTitle(kind: string, providerId: string): boolean {
+  const kinds = subscriptions.get(providerId);
+  return kinds !== undefined && (kinds.length === 0 || kinds.includes(kind));
+}
+
+// Without a kind, it follows as a version from before kinds did.
+export function followTitle(providerId: string, kind: string | null): void {
+  const kinds = subscriptions.get(providerId);
+  if (kind === null || kinds?.length === 0) {
+    subscriptions.set(providerId, kinds?.length ? ["movie", "series"] : []);
+    return;
+  }
+  subscriptions.set(providerId, [...new Set([...(kinds ?? []), kind])].sort());
+}
+
+function unfollowTitle(providerId: string, kind: string | null): void {
+  const kinds = subscriptions.get(providerId) ?? [];
+  const known = kinds.length === 0 ? ["movie", "series"] : kinds;
+  const left = known.filter((known) => kind !== null && known !== kind);
+  if (left.length === 0 || !subscriptions.has(providerId)) {
+    subscriptions.delete(providerId);
+    return;
+  }
+  subscriptions.set(providerId, left);
+}
+
+// A series with the number of the movie Heat; only the followed list knows it.
+const mockSameNumber: MetadataTitle = {
+  kind: "series",
+  provider: "tmdb",
+  provider_id: "949",
+  title: "Heatwave",
+  year: 2004,
+  overview: "",
+  poster_path: "",
+  backdrop_path: "",
+};
+
+function followedTitles() {
+  const named = (kind: string, id: string) =>
+    [...mockCatalogue, mockHeldMovie, mockSameNumber]
+      .filter((title) => title.kind === kind && title.provider_id === id)
+      .map((title) => ({
+        ...title,
+        overview: "",
+        backdrop_path: "",
+        request_state: "none",
+        availability:
+          title === mockHeldMovie
+            ? "available"
+            : openRequestState(title.kind, title.provider_id),
+      }));
+  return [...subscriptions].flatMap(([provider_id, kinds]) =>
+    (kinds.length === 0 ? [null] : kinds).map((kind) => ({
+      provider: "tmdb",
+      provider_id,
+      kind,
+      followed_at: "2026-12-31T12:00:00Z",
+      titles:
+        kind === null
+          ? [...named("movie", provider_id), ...named("series", provider_id)]
+          : named(kind, provider_id),
+    })),
+  );
 }
 
 function currentPreferences(): NotificationPreference[] {
@@ -2558,7 +2626,7 @@ const requestHandlers = [
   ),
   http.post(
     "*/api/v1/titles/tmdb/:id/subscription",
-    jsonApi(({ params }) => {
+    jsonApi(({ params, request }) => {
       const denied = permissionDenial("notifications.manage.own");
       if (denied !== undefined) {
         return denied;
@@ -2573,13 +2641,16 @@ const requestHandlers = [
           "at most 500 titles",
         );
       }
-      subscriptions.add(String(params.id));
+      followTitle(
+        String(params.id),
+        new URL(request.url).searchParams.get("kind"),
+      );
       return new HttpResponse(null, { status: 204 });
     }),
   ),
   http.delete(
     "*/api/v1/titles/tmdb/:id/subscription",
-    jsonApi(({ params }) => {
+    jsonApi(({ params, request }) => {
       const denied = permissionDenial("notifications.manage.own");
       if (denied !== undefined) {
         return denied;
@@ -2587,7 +2658,36 @@ const requestHandlers = [
       if (!/^[1-9][0-9]{0,19}$/.test(String(params.id))) {
         return envelope(422, "validation_failed", "invalid provider id");
       }
-      subscriptions.delete(String(params.id));
+      unfollowTitle(
+        String(params.id),
+        new URL(request.url).searchParams.get("kind"),
+      );
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ),
+  http.get(
+    "*/api/v1/me/followed-titles",
+    jsonApi(
+      () =>
+        permissionDenial("notifications.manage.own") ??
+        HttpResponse.json({ items: followedTitles(), next_cursor: "" }),
+    ),
+  ),
+  http.put(
+    "*/api/v1/me/followed-titles/tmdb/:id",
+    jsonApi(async ({ params, request }) => {
+      const denied = permissionDenial("notifications.manage.own");
+      if (denied !== undefined) {
+        return denied;
+      }
+      const id = String(params.id);
+      if (!subscriptions.has(id)) {
+        return envelope(404, "not_found", "resource not found");
+      }
+      const body = z
+        .object({ kinds: z.array(z.enum(["movie", "series"])).min(1) })
+        .parse(await request.json());
+      subscriptions.set(id, [...body.kinds].sort());
       return new HttpResponse(null, { status: 204 });
     }),
   ),
