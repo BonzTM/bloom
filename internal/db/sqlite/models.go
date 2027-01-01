@@ -404,6 +404,7 @@ type Request struct {
 	DispatchLeaseToken      string
 	LastAvailabilityCheckAt sql.NullString
 	CancelledAt             sql.NullString
+	DispatchAnime           int64
 }
 
 type RequestProfile struct {
@@ -418,6 +419,7 @@ type RequestProfile struct {
 	CreatedAt               string
 	UpdatedAt               string
 	SeparateCopy            int64
+	Anime                   int64
 }
 
 type RequestProfileTag struct {

@@ -139,10 +139,22 @@ export function RequestProfileForm({
           tagsRef={fieldRefs.tags}
         />
       )}
-      <SeparateCopyField
+      <FlagField
         formId={formId}
+        name="separate_copy"
+        label="Keep a separate copy"
+        hint="For a second quality such as 4K. People can use this profile even when the library already has the title."
         defaultChecked={profile?.separate_copy ?? false}
       />
+      {managers.find((m) => m.id === managerId)?.kind === "sonarr" ? (
+        <FlagField
+          formId={formId}
+          name="anime"
+          label="For anime"
+          hint="Anime starts with this profile, and a new series gets anime numbering in Sonarr."
+          defaultChecked={profile?.anime ?? false}
+        />
+      ) : null}
       <div className="form-actions">
         <button type="submit" className="btn-primary" disabled={pending}>
           {pending ? "Saving…" : editing ? "Save profile" : "Create profile"}
@@ -188,29 +200,37 @@ function NameField({
   );
 }
 
-// Bloom cannot see the quality of a copy, so the operator says which profiles
-// are for a second one.
-function SeparateCopyField({
+// What a profile is for. Bloom cannot see the quality or the numbering of a
+// copy, so the operator says it.
+function FlagField({
   formId,
+  name,
+  label,
+  hint,
   defaultChecked,
-}: Readonly<{ formId: string; defaultChecked: boolean }>): ReactNode {
-  const id = `${formId}-separate_copy`;
+}: Readonly<{
+  formId: string;
+  name: "separate_copy" | "anime";
+  label: string;
+  hint: string;
+  defaultChecked: boolean;
+}>): ReactNode {
+  const id = `${formId}-${name}`;
   const hintId = `${id}-hint`;
   return (
     <div className="checkbox-field">
       <label htmlFor={id}>
         <input
           id={id}
-          name="separate_copy"
+          name={name}
           type="checkbox"
           defaultChecked={defaultChecked}
           aria-describedby={hintId}
         />{" "}
-        Keep a separate copy
+        {label}
       </label>
       <p id={hintId} className="field-hint">
-        For a second quality such as 4K. People can use this profile even when
-        the library already has the title.
+        {hint}
       </p>
     </div>
   );

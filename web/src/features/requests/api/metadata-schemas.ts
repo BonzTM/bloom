@@ -257,6 +257,8 @@ export const metadataDetailsSchema = z.object({
     .regex(/^[A-Z]{2}$/)
     .optional(),
   collection: metadataCollectionRefSchema.optional(),
+  // TMDB marks the title as anime.
+  anime: z.boolean().optional(),
 });
 
 export type MetadataDetails = z.output<typeof metadataDetailsSchema>;

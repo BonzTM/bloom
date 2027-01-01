@@ -527,14 +527,14 @@ func (s *requests) claimRequestDispatch(
 	if s.sqlite != nil {
 		rows, err := s.sqlite.ClaimRequestDispatch(ctx, sqlite.ClaimRequestDispatchParams{
 			DownloadManagerID: snapshot.DownloadManagerID, DispatchQualityProfile: snapshot.QualityProfile,
-			DispatchRootFolder: snapshot.RootFolder, DispatchTags: tags, DispatchLeaseToken: lease.Token,
+			DispatchRootFolder: snapshot.RootFolder, DispatchTags: tags, DispatchAnime: boolToInt64(snapshot.Anime), DispatchLeaseToken: lease.Token,
 			DispatchLeaseExpiresAt: sqliteNullableTime(&lease.ExpiresAt), UpdatedAt: formatSQLiteTime(at), ID: id,
 		})
 		return rows, wrapRequestClaimError(err)
 	}
 	rows, err := s.postgres.ClaimRequestDispatch(ctx, postgres.ClaimRequestDispatchParams{
 		DownloadManagerID: snapshot.DownloadManagerID, DispatchQualityProfile: snapshot.QualityProfile,
-		DispatchRootFolder: snapshot.RootFolder, DispatchTags: tags, DispatchLeaseToken: lease.Token,
+		DispatchRootFolder: snapshot.RootFolder, DispatchTags: tags, DispatchAnime: snapshot.Anime, DispatchLeaseToken: lease.Token,
 		DispatchLeaseExpiresAt: postgresNullableTime(&lease.ExpiresAt), UpdatedAt: core.NormalizeTime(at), ID: id,
 	})
 	return rows, wrapRequestClaimError(err)
@@ -791,6 +791,7 @@ func sqliteRequest(row sqlite.Request) (core.MediaRequest, error) {
 		Status: readRequestStatus(row.Status, cancelled), CancelledAt: cancelled, DecisionReason: row.DecisionReason, FailureReason: row.FailureReason,
 		DownloadManagerID: row.DownloadManagerID, DownloadManagerItemID: row.DownloadManagerItemID,
 		DispatchQualityProfile: row.DispatchQualityProfile, DispatchRootFolder: row.DispatchRootFolder, DispatchTags: tags,
+		DispatchAnime:      row.DispatchAnime != 0,
 		DispatchLeaseToken: row.DispatchLeaseToken, DispatchLeaseExpiresAt: leaseExpiry,
 		LastAvailabilityCheckAt: lastCheck, DecidedBy: row.DecidedByAccountID.String, DecidedAt: decided,
 		CreatedAt: created, UpdatedAt: updated,
@@ -828,6 +829,7 @@ func postgresRequest(row postgres.Request) (core.MediaRequest, error) {
 		Status: readRequestStatus(row.Status, cancelled), CancelledAt: cancelled, DecisionReason: row.DecisionReason, FailureReason: row.FailureReason,
 		DownloadManagerID: row.DownloadManagerID, DownloadManagerItemID: row.DownloadManagerItemID,
 		DispatchQualityProfile: row.DispatchQualityProfile, DispatchRootFolder: row.DispatchRootFolder, DispatchTags: tags,
+		DispatchAnime:      row.DispatchAnime,
 		DispatchLeaseToken: row.DispatchLeaseToken, DispatchLeaseExpiresAt: leaseExpiry,
 		LastAvailabilityCheckAt: lastCheck, DecidedBy: row.DecidedByAccountID.String, DecidedAt: decided,
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),

@@ -30,6 +30,16 @@ var releaseTypes = map[int]core.MetadataReleaseType{
 	4: core.MetadataReleaseDigital, 5: core.MetadataReleasePhysical, 6: core.MetadataReleaseTV,
 }
 
+// animeKeywordID is the keyword TMDB puts on anime.
+const animeKeywordID = 210024
+
+// marksAnime looks through every keyword, not only the ones a page shows.
+func marksAnime(keywords rawKeywords) bool {
+	return slices.ContainsFunc(slices.Concat(keywords.Keywords, keywords.Results), func(keyword rawNamed) bool {
+		return keyword.ID == animeKeywordID
+	})
+}
+
 // mapDetails bounds and validates every appended field. It returns the
 // number of items it dropped as malformed.
 func mapDetails(raw rawDetail, kind core.MediaKind, region string) (core.MetadataDetails, int) {
@@ -44,6 +54,7 @@ func mapDetails(raw rawDetail, kind core.MediaKind, region string) (core.Metadat
 	details.KeywordRefs, _ = mapBounded(
 		slices.Concat(raw.Keywords.Keywords, raw.Keywords.Results), core.MaxMetadataKeywords, namedRef(core.MaxMetadataShortTextBytes),
 	)
+	details.Anime = marksAnime(raw.Keywords)
 	details.WatchRegion = region
 	details.Countries, count = mapBounded(raw.Countries, core.MaxMetadataCountries, mapCountry)
 	dropped += count

@@ -187,6 +187,11 @@ contracts) gets an entry here.
 
 ### Added
 
+- A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
+  starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
+  as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain
+  `anime`, and title details gain `anime`. Migration 00039 adds the setting, off for every
+  existing profile.
 - A library page lists its titles by default, with an item type, a name search,
   and a view of removed items, all kept in the page address. "Not played in"
   covers 30, 90, 180, or 365 days. A series page lists its seasons and a season

@@ -65,10 +65,15 @@ export function RequestPanel({
   if (created !== null) {
     return <Requested request={created} />;
   }
-  if (profiles.status === "pending") {
+  if (
+    profiles.status === "pending" ||
+    (profiles.hasNextPage && !profiles.isError)
+  ) {
     return <AsyncStatus>Loading request profiles…</AsyncStatus>;
   }
-  if (profiles.status === "error" && profiles.data === undefined) {
+  // A list that is missing a page could start with the wrong profile. A failed
+  // refresh of a complete list keeps the form.
+  if (profiles.data === undefined || profiles.hasNextPage) {
     return <ProfilesFailed onRetry={profiles.refetch} />;
   }
   const all = profiles.data.pages.flatMap((page) => page.items);
@@ -98,6 +103,7 @@ export function RequestPanel({
           title={title}
           seasons={seasons}
           profiles={usable}
+          anime={title.details.anime ?? false}
           allowance={allowance.data}
           primary={title.watch_links.length === 0}
           pending={create.isPending}

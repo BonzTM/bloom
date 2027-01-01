@@ -99,6 +99,7 @@ export function readProfileInput(
       root_folder: parsed.data.root_folder,
       tags: parsed.data.tags,
       separate_copy: data.get("separate_copy") !== null,
+      anime: manager.kind === "sonarr" && data.get("anime") !== null,
     }),
   };
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +23,8 @@ func TestAddAdoptsExistingSeriesWithoutReplacingOperatorFields(t *testing.T) {
 	title.Seasons = []int{2}
 	options := seriesOptions()
 	options.Tags = []string{"2", "4"}
+	// Spec 0003 AC-2: the numbering of a series that Sonarr already has stays.
+	options.Anime = true
 	id, err := newTestClient(t, server).Add(t.Context(), title, options)
 	recorder.assertCalls(id, err)
 	assertAdoptedSeries(t, recorder.updated)
@@ -67,7 +70,7 @@ func (h *seriesAdoptionRecorder) serveSeries(w http.ResponseWriter) {
 	writeTestJSON(h.t, w, []map[string]any{{
 		"id": 19, "tmdbId": 200, "tvdbId": 300, "monitored": false,
 		"qualityProfileId": 7, "rootFolderPath": "/operator/series", "path": "/operator/series/show",
-		"tags": []int{3, 2}, "addOptions": map[string]any{"monitor": "all"},
+		"seriesType": "standard", "tags": []int{3, 2}, "addOptions": map[string]any{"monitor": "all"},
 		"language":     map[string]any{"id": 1, "name": "English"},
 		"folders":      []map[string]any{{"path": "/operator/series/show"}},
 		"translations": []map[string]any{{"title": "Show"}},
@@ -151,6 +154,7 @@ func assertAdoptedSeries(t *testing.T, updated map[string]json.RawMessage) {
 	assertRawValue(t, updated, "qualityProfileId", `7`)
 	assertRawValue(t, updated, "rootFolderPath", `"/operator/series"`)
 	assertRawValue(t, updated, "path", `"/operator/series/show"`)
+	assertRawValue(t, updated, "seriesType", `"standard"`)
 	assertRawValue(t, updated, "monitored", `true`)
 	assertRawValue(t, updated, "tags", `[3,2,4]`)
 	assertRawValue(t, updated, "language", `{"id":1,"name":"English"}`)
@@ -402,6 +406,65 @@ func TestAddMissCreatesSeriesOnce(t *testing.T) {
 	if err != nil || id != "20" || posts.Load() != 1 {
 		t.Fatalf("Add = %q, %v; posts %d", id, err, posts.Load())
 	}
+}
+
+// Spec 0003 AC-1. Sonarr's lookup marks daily shows and never anime.
+func TestAddChoosesNumberingOfNewSeries(t *testing.T) {
+	for name, test := range map[string]struct {
+		lookup string
+		anime  bool
+		want   string
+	}{
+		"anime profile":                       {lookup: "standard", anime: true, want: "anime"},
+		"anime profile over a daily show":     {lookup: "daily", anime: true, want: "anime"},
+		"ordinary profile":                    {lookup: "standard", want: "standard"},
+		"ordinary profile, daily show":        {lookup: "daily", want: "daily"},
+		"lookup without a type":               {want: "standard"},
+		"ordinary profile, lookup says anime": {lookup: "anime", want: "standard"},
+		"ordinary profile, unknown type":      {lookup: "unexpected", want: "standard"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := seriesOptions()
+			options.Anime = test.anime
+			posted := postedSeries(t, test.lookup, options)
+			assertRawValue(t, posted, "seriesType", strconv.Quote(test.want))
+			assertRawValue(t, posted, "qualityProfileId", `1`)
+			assertRawValue(t, posted, "rootFolderPath", `"/series"`)
+			assertRawValue(t, posted, "tags", `[2]`)
+		})
+	}
+}
+
+// postedSeries returns the one series that Add creates for a lookup result.
+func postedSeries(t *testing.T, seriesType string, options core.DownloadOptions) map[string]json.RawMessage {
+	t.Helper()
+	found := map[string]any{"tmdbId": 200, "tvdbId": 300, "seasons": []map[string]any{{"seasonNumber": 1}}}
+	if seriesType != "" {
+		found["seriesType"] = seriesType
+	}
+	var posts atomic.Int32
+	var posted map[string]json.RawMessage
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v3/series/lookup":
+			writeTestJSON(t, w, []map[string]any{found})
+		case r.URL.Path == "/api/v3/series" && r.Method == http.MethodGet:
+			writeTestJSON(t, w, []any{})
+		case r.URL.Path == "/api/v3/series" && r.Method == http.MethodPost:
+			posts.Add(1)
+			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+				t.Errorf("decode series: %v", err)
+			}
+			writeTestJSON(t, w, map[string]any{"id": 20, "tvdbId": 300})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	if _, err := newTestClient(t, server).Add(t.Context(), seriesTitle(), options); err != nil || posts.Load() != 1 {
+		t.Fatalf("Add error = %v; posts %d", err, posts.Load())
+	}
+	return posted
 }
 
 func TestAddRejectsNullFindListWithoutWrite(t *testing.T) {

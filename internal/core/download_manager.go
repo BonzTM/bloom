@@ -103,6 +103,8 @@ type DownloadOptions struct {
 	QualityProfile string
 	RootFolder     string
 	Tags           []string
+	// Anime asks for anime numbering when the title is new to the manager.
+	Anime bool
 }
 
 // DownloadProgress is a bounded live queue snapshot.

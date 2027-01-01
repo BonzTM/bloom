@@ -274,3 +274,30 @@ func TestSeriesCountsAiredEpisodes(t *testing.T) {
 		})
 	}
 }
+
+// Spec 0003 AC-1: TMDB marks anime with one keyword, which the bound on
+// keyword chips must not hide.
+func TestMapDetailsReadsAnimeKeyword(t *testing.T) {
+	t.Parallel()
+	many := make([]rawNamed, 0, core.MaxMetadataKeywords+1)
+	for index := range core.MaxMetadataKeywords {
+		many = append(many, rawNamed{ID: index + 1, Name: fmt.Sprintf("keyword %d", index)})
+	}
+	for name, test := range map[string]struct {
+		keywords []rawNamed
+		want     bool
+	}{
+		"none":             {},
+		"anime":            {keywords: []rawNamed{{ID: 210024, Name: "anime"}}, want: true},
+		"only the word":    {keywords: []rawNamed{{ID: 7, Name: "anime"}}},
+		"past the maximum": {keywords: append(many, rawNamed{ID: 210024, Name: "anime"}), want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			details, _ := mapDetails(rawDetail{Keywords: rawKeywords{Results: test.keywords}}, core.MediaKindSeries, "US")
+			if details.Anime != test.want {
+				t.Fatalf("anime = %t, want %t", details.Anime, test.want)
+			}
+		})
+	}
+}

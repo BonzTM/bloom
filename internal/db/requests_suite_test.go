@@ -33,6 +33,9 @@ func runRequestEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, acc
 	t.Run("profile round trip", func(t *testing.T) {
 		testRequestProfileRoundTrip(t, profileReader, profileWriter, profile)
 	})
+	t.Run("AC-14 older version turns an anime profile into one for movies", func(t *testing.T) {
+		testAnimeProfileAfterOlderEdit(t, pool, profileReader, profileWriter, now)
+	})
 	t.Run("metadata request states", func(t *testing.T) {
 		testMetadataRequestStates(t, accounts, profileWriter, requestReader, requestWriter, account.ID, profile.ID, now)
 	})
@@ -183,11 +186,11 @@ func testFulfilmentTransitions(
 	}
 	snapshot := core.RequestDispatchSnapshot{
 		DownloadManagerID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-		QualityProfile:    "1", RootFolder: "/movies", Tags: []string{"requests"},
+		QualityProfile:    "1", RootFolder: "/movies", Tags: []string{"requests"}, Anime: true,
 	}
 	lease := requestDispatchLease("aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", now)
 	claimed, claimErr := dispatch.ClaimRequestDispatch(t.Context(), available.ID, snapshot, lease, now)
-	if claimErr != nil || claimed.DownloadManagerID != snapshot.DownloadManagerID || !slices.Equal(claimed.DispatchTags, snapshot.Tags) {
+	if claimErr != nil || claimed.DownloadManagerID != snapshot.DownloadManagerID || !slices.Equal(claimed.DispatchTags, snapshot.Tags) || !claimed.DispatchAnime {
 		t.Fatalf("claim dispatch = %+v, %v", claimed, claimErr)
 	}
 	processing, dispatchErr := dispatch.RecordRequestDispatch(t.Context(), available.ID, lease.Token, "77", now.Add(time.Second))
@@ -211,7 +214,7 @@ func testFulfilmentTransitions(
 		t.Fatalf("claim failure fixture: %v", err)
 	}
 	failed, failureErr := dispatch.FailRequestDispatch(t.Context(), failed.ID, failureLease.Token, "dispatch failed", now.Add(time.Second))
-	if failureErr != nil || failed.FailureReason != "dispatch failed" {
+	if failureErr != nil || failed.FailureReason != "dispatch failed" || failed.DispatchAnime {
 		t.Fatalf("failed = %+v, %v", failed, failureErr)
 	}
 	reapproved, reapproveErr := writer.TransitionRequest(t.Context(), failed.ID, core.RequestFailed, core.RequestApproved, accountID, "retry", now.Add(2*time.Second))
@@ -328,7 +331,7 @@ func testSeriesFulfilmentTransitions(
 	}
 	snapshot := core.RequestDispatchSnapshot{
 		DownloadManagerID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-		QualityProfile:    "2", RootFolder: "/series", Tags: []string{"series"},
+		QualityProfile:    "2", RootFolder: "/series", Tags: []string{"series"}, Anime: true,
 	}
 	lease := requestDispatchLease("bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb", now)
 	if _, err := dispatch.ClaimRequestDispatch(t.Context(), series.ID, snapshot, lease, now); err != nil {
@@ -343,6 +346,11 @@ func testSeriesFulfilmentTransitions(
 	prepareProcessingSeries(t, writer, dispatch, failed, accountID, snapshot, now)
 	failed, err = writer.TransitionRequest(t.Context(), failed.ID, core.RequestProcessing, core.RequestFailed, "", "availability failed", now.Add(2*time.Second))
 	assertSeasonStatuses(t, failed, core.SeasonFailed, err)
+	again, err := writer.TransitionRequest(t.Context(), failed.ID, core.RequestFailed, core.RequestApproved, accountID, "", now.Add(3*time.Second))
+	assertSeasonStatuses(t, again, core.SeasonApproved, err)
+	if again.DispatchAnime {
+		t.Fatal("a request approved again keeps the earlier numbering")
+	}
 	if failed.FailureReason != "availability failed" {
 		t.Fatalf("failure reason = %q", failed.FailureReason)
 	}
@@ -468,13 +476,59 @@ func testRequestProfileRoundTrip(t *testing.T, reader core.RequestProfileReader,
 	if err != nil || got.Name != profile.Name || !slices.Equal(got.Tags, profile.Tags) || !slices.Equal(got.Kinds, profile.Kinds) {
 		t.Fatalf("GetRequestProfile = %+v, %v", got, err)
 	}
-	got.Name, got.Tags = "Updated requests", []string{"updated"}
+	if got.Anime {
+		t.Fatal("a profile without the anime setting reads as anime")
+	}
+	got.Name, got.Tags, got.Anime = "Updated requests", []string{"updated"}, true
 	if updateErr := writer.UpdateRequestProfile(t.Context(), got); updateErr != nil {
 		t.Fatalf("UpdateRequestProfile: %v", updateErr)
 	}
 	listed, err := reader.ListRequestProfiles(t.Context(), "", 10)
-	if err != nil || len(listed) != 1 || listed[0].Name != got.Name {
+	if err != nil || len(listed) != 1 || listed[0].Name != got.Name || !listed[0].Anime {
 		t.Fatalf("ListRequestProfiles = %+v, %v", listed, err)
+	}
+	created := profile
+	created.ID, created.Name, created.Anime = mustID(t), "Anime requests", true
+	if createErr := writer.CreateRequestProfile(t.Context(), created); createErr != nil {
+		t.Fatalf("create anime profile: %v", createErr)
+	}
+	stored, err := reader.GetRequestProfile(t.Context(), created.ID)
+	if err != nil || !stored.Anime {
+		t.Fatalf("anime profile = %+v, %v", stored, err)
+	}
+	if deleteErr := writer.DeleteRequestProfile(t.Context(), created.ID); deleteErr != nil {
+		t.Fatalf("delete anime profile: %v", deleteErr)
+	}
+}
+
+// An older binary changes the kinds of a profile and leaves the anime setting
+// that it does not know. The profile must stay valid, so that it can be edited.
+func testAnimeProfileAfterOlderEdit(
+	t *testing.T, pool *sql.DB, reader core.RequestProfileReader, writer core.RequestProfileWriter, now time.Time,
+) {
+	t.Helper()
+	profile := core.RequestProfile{
+		ID: mustID(t), Name: "Edited by an older version", Kinds: []core.MediaKind{core.MediaKindSeries}, Anime: true,
+		DownloadManagerKind: "sonarr", DownloadManagerInstance: "main", QualityProfile: "Any",
+		RootFolder: "/anime", Tags: []string{}, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := writer.CreateRequestProfile(t.Context(), profile); err != nil {
+		t.Fatalf("create anime profile: %v", err)
+	}
+	if _, err := pool.ExecContext(
+		t.Context(), "UPDATE request_profiles SET accepts_movies = TRUE, accepts_series = FALSE WHERE name = 'Edited by an older version'",
+	); err != nil {
+		t.Fatalf("edit as the older version does: %v", err)
+	}
+	got, err := reader.GetRequestProfile(t.Context(), profile.ID)
+	if err != nil || got.Anime {
+		t.Fatalf("profile = %+v, %v; want one for movies without anime", got, err)
+	}
+	if err := writer.UpdateRequestProfile(t.Context(), got); err != nil {
+		t.Fatalf("update the profile again: %v", err)
+	}
+	if err := writer.DeleteRequestProfile(t.Context(), profile.ID); err != nil {
+		t.Fatalf("delete profile: %v", err)
 	}
 }
 

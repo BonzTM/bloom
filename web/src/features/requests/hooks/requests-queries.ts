@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type {
   DownloadManagersPage,
   RegisterDownloadManagerRequest,
@@ -80,6 +80,19 @@ export function useRequestProfiles(accountId: string, enabled = true) {
     enabled,
     meta: { sessionScoped: true },
   });
+}
+
+// Every profile, for a page that picks one. Until the last page is there, the
+// right profile can still be missing.
+export function useAllRequestProfiles(accountId: string) {
+  const profiles = useRequestProfiles(accountId);
+  const { fetchNextPage, hasNextPage, isFetching, isError } = profiles;
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError) {
+      void fetchNextPage();
+    }
+  }, [fetchNextPage, hasNextPage, isFetching, isError]);
+  return profiles;
 }
 
 export function useSaveProfile(accountId: string) {

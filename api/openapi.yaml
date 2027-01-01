@@ -4764,6 +4764,7 @@ components:
         genre_refs: { type: array, maxItems: 10, description: "The genres with the identifiers browse filters accept.", items: { $ref: "#/components/schemas/MetadataNamed" } }
         keyword_refs: { type: array, maxItems: 40, description: "The keywords with the identifiers browse filters accept.", items: { $ref: "#/components/schemas/MetadataNamed" } }
         watch_region: { type: string, pattern: "^[A-Z]{2}$", description: "The country watch_providers describes. The data comes from JustWatch." }
+        anime: { type: boolean, description: "TMDB marks the title as anime. Left out when it does not." }
         collection: { $ref: "#/components/schemas/MetadataCollectionRef" }
     MetadataCredit:
       type: object
@@ -4911,9 +4912,13 @@ components:
           type: boolean
           default: false
           description: The profile fills its own copy (for example 4K), so a copy already in the library does not satisfy it.
+        anime:
+          type: boolean
+          default: false
+          description: The profile is for anime. A series that is new to Sonarr gets anime numbering. Only a profile that accepts series can have it.
     RequestProfile:
       type: object
-      required: [id, name, kinds, download_manager_kind, download_manager_instance, quality_profile, root_folder, tags, separate_copy, created_at, updated_at]
+      required: [id, name, kinds, download_manager_kind, download_manager_instance, quality_profile, root_folder, tags, separate_copy, anime, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -4936,6 +4941,9 @@ components:
         separate_copy:
           type: boolean
           description: The profile fills its own copy (for example 4K), so a copy already in the library does not satisfy it.
+        anime:
+          type: boolean
+          description: The profile is for anime. A series that is new to Sonarr gets anime numbering. Only a profile that accepts series can have it.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     RequestProfilesResponse:

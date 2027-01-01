@@ -34,6 +34,7 @@ type metadataDetailsResponse struct {
 	GenreRefs        []metadataNamedResponse         `json:"genre_refs,omitempty"`
 	KeywordRefs      []metadataNamedResponse         `json:"keyword_refs,omitempty"`
 	WatchRegion      string                          `json:"watch_region,omitempty"`
+	Anime            bool                            `json:"anime,omitempty"`
 	Collection       *metadataCollectionRefResponse  `json:"collection,omitempty"`
 }
 
@@ -101,6 +102,7 @@ func metadataDetailsDTO(details core.MetadataDetails, kind core.MediaKind) metad
 		GenreRefs:       mapDTOs(details.GenreRefs, metadataNamedDTO),
 		KeywordRefs:     mapDTOs(details.KeywordRefs, metadataNamedDTO),
 		WatchRegion:     details.WatchRegion,
+		Anime:           details.Anime,
 	}
 	if kind == core.MediaKindSeries {
 		facts := metadataSeriesFactsDTO(details.Series)

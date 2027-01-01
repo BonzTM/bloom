@@ -185,6 +185,7 @@ func (m *Manager) claimDispatch(ctx context.Context, request core.MediaRequest) 
 	snapshot := core.RequestDispatchSnapshot{
 		DownloadManagerID: manager.ID, QualityProfile: profile.QualityProfile,
 		RootFolder: profile.RootFolder, Tags: append([]string(nil), profile.Tags...),
+		Anime: profile.Anime,
 	}
 	now := core.NormalizeTime(m.deps.Clock.Now())
 	token, err := core.NewID()
@@ -206,6 +207,7 @@ func (m *Manager) addWithRetry(ctx context.Context, request core.MediaRequest) (
 		QualityProfile: request.DispatchQualityProfile,
 		RootFolder:     request.DispatchRootFolder,
 		Tags:           append([]string(nil), request.DispatchTags...),
+		Anime:          request.DispatchAnime,
 	}
 	var last error
 	for attempt := range maxDispatchAttempts {

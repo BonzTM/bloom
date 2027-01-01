@@ -19,12 +19,12 @@ DELETE FROM metadata_providers WHERE kind = sqlc.arg(kind);
 -- name: CreateRequestProfile :exec
 INSERT INTO request_profiles (
     id, name, accepts_movies, accepts_series, download_manager_kind,
-    download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
+    download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy, anime
 ) VALUES (
     sqlc.arg(id), sqlc.arg(name), sqlc.arg(accepts_movies), sqlc.arg(accepts_series),
     sqlc.arg(download_manager_kind), sqlc.arg(download_manager_instance),
     sqlc.arg(quality_profile), sqlc.arg(root_folder), sqlc.arg(created_at), sqlc.arg(updated_at),
-    sqlc.arg(separate_copy)
+    sqlc.arg(separate_copy), sqlc.arg(anime)
 );
 
 -- name: UpdateRequestProfile :execrows
@@ -33,6 +33,7 @@ UPDATE request_profiles SET
     accepts_series = sqlc.arg(accepts_series), download_manager_kind = sqlc.arg(download_manager_kind),
     download_manager_instance = sqlc.arg(download_manager_instance), quality_profile = sqlc.arg(quality_profile),
     root_folder = sqlc.arg(root_folder), separate_copy = sqlc.arg(separate_copy),
+    anime = sqlc.arg(anime),
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
 
@@ -48,12 +49,12 @@ VALUES (sqlc.arg(profile_id), sqlc.arg(position), sqlc.arg(tag));
 
 -- name: GetRequestProfile :one
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy, anime
 FROM request_profiles WHERE id = sqlc.arg(id);
 
 -- name: ListRequestProfiles :many
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy, anime
 FROM request_profiles
 WHERE name > sqlc.arg(after_name)
 ORDER BY name, id
@@ -106,7 +107,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at, dispatch_anime
 FROM requests WHERE id = sqlc.arg(id);
 
 -- name: ListRequests :many
@@ -114,7 +115,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at, dispatch_anime
 FROM requests
 WHERE (CAST(sqlc.arg(has_requester) AS INTEGER) = 0 OR requester_account_id = sqlc.arg(requester_id))
   AND (CAST(sqlc.arg(has_status) AS INTEGER) = 0
@@ -133,7 +134,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at, dispatch_anime
 FROM requests
 WHERE (CAST(sqlc.arg(has_requester) AS INTEGER) = 0 OR requester_account_id = sqlc.arg(requester_id))
   AND (CAST(sqlc.arg(has_status) AS INTEGER) = 0
@@ -162,6 +163,7 @@ UPDATE requests SET
     dispatch_quality_profile = CASE WHEN status = 'failed' THEN '' ELSE dispatch_quality_profile END,
     dispatch_root_folder = CASE WHEN status = 'failed' THEN '' ELSE dispatch_root_folder END,
     dispatch_tags = CASE WHEN status = 'failed' THEN '[]' ELSE dispatch_tags END,
+    dispatch_anime = CASE WHEN status = 'failed' THEN FALSE ELSE dispatch_anime END,
     dispatch_lease_token = CASE WHEN status IN ('approved', 'failed') THEN '' ELSE dispatch_lease_token END,
     dispatch_lease_expires_at = CASE WHEN status IN ('approved', 'failed') THEN NULL ELSE dispatch_lease_expires_at END,
     last_availability_check_at = CASE WHEN status = 'failed' THEN NULL ELSE last_availability_check_at END,
@@ -241,6 +243,7 @@ UPDATE requests SET
     dispatch_quality_profile = sqlc.arg(dispatch_quality_profile),
     dispatch_root_folder = sqlc.arg(dispatch_root_folder),
     dispatch_tags = sqlc.arg(dispatch_tags),
+    dispatch_anime = sqlc.arg(dispatch_anime),
     dispatch_lease_token = sqlc.arg(dispatch_lease_token),
     dispatch_lease_expires_at = sqlc.arg(dispatch_lease_expires_at),
     updated_at = sqlc.arg(updated_at)
@@ -251,7 +254,7 @@ WHERE id = sqlc.arg(id) AND status = 'approved'
 UPDATE requests SET
     status = 'failed', failure_reason = sqlc.arg(failure_reason),
     download_manager_id = '', download_manager_item_id = '',
-    dispatch_quality_profile = '', dispatch_root_folder = '', dispatch_tags = '[]',
+    dispatch_quality_profile = '', dispatch_root_folder = '', dispatch_tags = '[]', dispatch_anime = FALSE,
     dispatch_lease_token = '', dispatch_lease_expires_at = NULL,
     last_availability_check_at = NULL, updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND status = 'approved'

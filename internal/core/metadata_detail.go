@@ -134,6 +134,8 @@ type MetadataDetails struct {
 	// GenreRefs and KeywordRefs carry the identifiers a browse filter needs.
 	GenreRefs   []MetadataNamed
 	KeywordRefs []MetadataNamed
+	// Anime reports that the provider marks the title as anime.
+	Anime bool
 	// WatchRegion is the country WatchProviders describes.
 	WatchRegion string
 	// Collection is the collection a movie belongs to, or nil.

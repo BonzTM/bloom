@@ -46,11 +46,12 @@ UPDATE requests SET
     dispatch_quality_profile = $2,
     dispatch_root_folder = $3,
     dispatch_tags = $4,
-    dispatch_lease_token = $5,
-    dispatch_lease_expires_at = $6,
-    updated_at = $7
-WHERE id = $8 AND status = 'approved'
-  AND (dispatch_lease_token = '' OR dispatch_lease_expires_at <= $7)
+    dispatch_anime = $5,
+    dispatch_lease_token = $6,
+    dispatch_lease_expires_at = $7,
+    updated_at = $8
+WHERE id = $9 AND status = 'approved'
+  AND (dispatch_lease_token = '' OR dispatch_lease_expires_at <= $8)
 `
 
 type ClaimRequestDispatchParams struct {
@@ -58,6 +59,7 @@ type ClaimRequestDispatchParams struct {
 	DispatchQualityProfile string
 	DispatchRootFolder     string
 	DispatchTags           string
+	DispatchAnime          bool
 	DispatchLeaseToken     string
 	DispatchLeaseExpiresAt sql.NullTime
 	UpdatedAt              time.Time
@@ -70,6 +72,7 @@ func (q *Queries) ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDisp
 		arg.DispatchQualityProfile,
 		arg.DispatchRootFolder,
 		arg.DispatchTags,
+		arg.DispatchAnime,
 		arg.DispatchLeaseToken,
 		arg.DispatchLeaseExpiresAt,
 		arg.UpdatedAt,
@@ -266,12 +269,12 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) er
 const createRequestProfile = `-- name: CreateRequestProfile :exec
 INSERT INTO request_profiles (
     id, name, accepts_movies, accepts_series, download_manager_kind,
-    download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
+    download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy, anime
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6,
     $7, $8, $9, $10,
-    $11
+    $11, $12
 )
 `
 
@@ -287,6 +290,7 @@ type CreateRequestProfileParams struct {
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 	SeparateCopy            bool
+	Anime                   bool
 }
 
 func (q *Queries) CreateRequestProfile(ctx context.Context, arg CreateRequestProfileParams) error {
@@ -302,6 +306,7 @@ func (q *Queries) CreateRequestProfile(ctx context.Context, arg CreateRequestPro
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.SeparateCopy,
+		arg.Anime,
 	)
 	return err
 }
@@ -412,7 +417,7 @@ const failRequestDispatch = `-- name: FailRequestDispatch :execrows
 UPDATE requests SET
     status = 'failed', failure_reason = $1,
     download_manager_id = '', download_manager_item_id = '',
-    dispatch_quality_profile = '', dispatch_root_folder = '', dispatch_tags = '[]',
+    dispatch_quality_profile = '', dispatch_root_folder = '', dispatch_tags = '[]', dispatch_anime = FALSE,
     dispatch_lease_token = '', dispatch_lease_expires_at = NULL,
     last_availability_check_at = NULL, updated_at = $2
 WHERE id = $3 AND status = 'approved'
@@ -484,7 +489,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at, dispatch_anime
 FROM requests WHERE id = $1
 `
 
@@ -517,13 +522,14 @@ func (q *Queries) GetRequest(ctx context.Context, id string) (Request, error) {
 		&i.DispatchLeaseToken,
 		&i.LastAvailabilityCheckAt,
 		&i.CancelledAt,
+		&i.DispatchAnime,
 	)
 	return i, err
 }
 
 const getRequestProfile = `-- name: GetRequestProfile :one
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy, anime
 FROM request_profiles WHERE id = $1
 `
 
@@ -542,6 +548,7 @@ func (q *Queries) GetRequestProfile(ctx context.Context, id string) (RequestProf
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.SeparateCopy,
+		&i.Anime,
 	)
 	return i, err
 }
@@ -640,7 +647,7 @@ func (q *Queries) ListRequestProfileTags(ctx context.Context, profileID string) 
 
 const listRequestProfiles = `-- name: ListRequestProfiles :many
 SELECT id, name, accepts_movies, accepts_series, download_manager_kind,
-       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy
+       download_manager_instance, quality_profile, root_folder, created_at, updated_at, separate_copy, anime
 FROM request_profiles
 WHERE name > $1
 ORDER BY name, id
@@ -673,6 +680,7 @@ func (q *Queries) ListRequestProfiles(ctx context.Context, arg ListRequestProfil
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SeparateCopy,
+			&i.Anime,
 		); err != nil {
 			return nil, err
 		}
@@ -760,7 +768,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at, dispatch_anime
 FROM requests
 WHERE (CAST($1 AS INTEGER) = 0 OR requester_account_id = $2)
   AND (CAST($3 AS INTEGER) = 0
@@ -836,6 +844,7 @@ func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]R
 			&i.DispatchLeaseToken,
 			&i.LastAvailabilityCheckAt,
 			&i.CancelledAt,
+			&i.DispatchAnime,
 		); err != nil {
 			return nil, err
 		}
@@ -855,7 +864,7 @@ SELECT id, kind, provider, provider_id, title, release_year, poster_path,
        requester_account_id, profile_id, status, decision_reason, decided_by_account_id,
        decided_at, created_at, updated_at, download_manager_item_id, failure_reason,
        download_manager_id, dispatch_quality_profile, dispatch_root_folder, dispatch_tags,
-       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at
+       dispatch_lease_expires_at, dispatch_lease_token, last_availability_check_at, cancelled_at, dispatch_anime
 FROM requests
 WHERE (CAST($1 AS INTEGER) = 0 OR requester_account_id = $2)
   AND (CAST($3 AS INTEGER) = 0
@@ -931,6 +940,7 @@ func (q *Queries) ListRequestsOldest(ctx context.Context, arg ListRequestsOldest
 			&i.DispatchLeaseToken,
 			&i.LastAvailabilityCheckAt,
 			&i.CancelledAt,
+			&i.DispatchAnime,
 		); err != nil {
 			return nil, err
 		}
@@ -1094,6 +1104,7 @@ UPDATE requests SET
     dispatch_quality_profile = CASE WHEN status = 'failed' THEN '' ELSE dispatch_quality_profile END,
     dispatch_root_folder = CASE WHEN status = 'failed' THEN '' ELSE dispatch_root_folder END,
     dispatch_tags = CASE WHEN status = 'failed' THEN '[]' ELSE dispatch_tags END,
+    dispatch_anime = CASE WHEN status = 'failed' THEN FALSE ELSE dispatch_anime END,
     dispatch_lease_token = CASE WHEN status IN ('approved', 'failed') THEN '' ELSE dispatch_lease_token END,
     dispatch_lease_expires_at = CASE WHEN status IN ('approved', 'failed') THEN NULL ELSE dispatch_lease_expires_at END,
     last_availability_check_at = CASE WHEN status = 'failed' THEN NULL ELSE last_availability_check_at END,
@@ -1147,8 +1158,9 @@ UPDATE request_profiles SET
     accepts_series = $3, download_manager_kind = $4,
     download_manager_instance = $5, quality_profile = $6,
     root_folder = $7, separate_copy = $8,
-    updated_at = $9
-WHERE id = $10
+    anime = $9,
+    updated_at = $10
+WHERE id = $11
 `
 
 type UpdateRequestProfileParams struct {
@@ -1160,6 +1172,7 @@ type UpdateRequestProfileParams struct {
 	QualityProfile          string
 	RootFolder              string
 	SeparateCopy            bool
+	Anime                   bool
 	UpdatedAt               time.Time
 	ID                      string
 }
@@ -1174,6 +1187,7 @@ func (q *Queries) UpdateRequestProfile(ctx context.Context, arg UpdateRequestPro
 		arg.QualityProfile,
 		arg.RootFolder,
 		arg.SeparateCopy,
+		arg.Anime,
 		arg.UpdatedAt,
 		arg.ID,
 	)
