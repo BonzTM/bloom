@@ -24,6 +24,11 @@ func ParseDate(text string, now time.Time) (time.Time, bool) {
 	if date, err := time.Parse(dateForm, text); err == nil {
 		return date.UTC(), true
 	}
+	return fuzzyTime(text, now)
+}
+
+// fuzzyTime is the filter fuzzytime: words, usual forms, and whatever timeago reads.
+func fuzzyTime(text string, now time.Time) (time.Time, bool) {
 	if date, ok := parseFuzzy(text, now); ok {
 		return date, true
 	}

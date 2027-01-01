@@ -123,7 +123,7 @@ func TestSD3FuzzyTime(t *testing.T) {
 	for value, want := range map[string]string{
 		"Today 10:20": "2027-01-01T10:20:00Z", "Today at 00:48": "2027-01-01T00:48:00Z", "Yesterday": "2026-12-31T12:30:00Z", "Today": "2027-01-01T12:30:00Z", "yesterday +03:00": "2026-12-31T12:30:00Z", "Today 15:29": "2027-01-01T12:30:00Z",
 		"Yesterday 6:00 AM": "2026-12-31T06:00:00Z", "Yesterday6:00 PM": "2026-12-31T18:00:00Z", "Today, 06:46:17": "2027-01-01T06:46:17Z", "Tomorrow at 01:00": "2027-01-02T01:00:00Z",
-		"12:25am": "2027-01-01T00:25:00Z", "23:00 +03:00": "2026-12-31T20:00:00Z", "now": "2027-01-01T12:30:00Z",
+		"12:25am": "2027-01-01T00:25:00Z", "4 years ago": "2023-01-01T12:30:00Z", "just now": "2027-01-01T12:30:00Z", "23:00 +03:00": "2026-12-31T20:00:00Z", "now": "2027-01-01T12:30:00Z",
 		// The day is the one of the zone: there, it is already past 20:00 or still the day before.
 		"Today 20:30 +08:00": "2027-01-01T12:30:00Z", "Today 00:10 +13:00": "2027-01-01T11:10:00Z", "Yesterday 23:00 -1300": "2026-12-31T12:00:00Z",
 		// A weekday is the last one: today is Friday, 12:30.

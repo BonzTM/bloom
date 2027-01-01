@@ -54,7 +54,7 @@ func (r Run) apply(ctx context.Context, filter Filter, value string, arguments [
 	case "timeago":
 		return dateOr(value)(parseAgo(value, r.Now))
 	case "fuzzytime":
-		return dateOr(value)(parseFuzzy(value, r.Now))
+		return dateOr(value)(fuzzyTime(value, r.Now))
 	case "urldecode", "urlencode":
 		return r.changeURL(filter.Name, value)
 	case "base64decode":
