@@ -24,7 +24,7 @@ variable with its default.
 | Variable | Default | Purpose |
 |---|---|---|
 | `BLOOM_DB_DRIVER` | `sqlite` | `sqlite` or `postgres`. |
-| `BLOOM_DB_DSN` | `bloom.db` in the working folder | Database address. **Secret.** Required for PostgreSQL. The container image uses `/data/bloom.db`. SQLite needs foreign keys: Bloom adds that option when it is missing and does not start when it is off. |
+| `BLOOM_DB_DSN` | `bloom.db` in the working folder | Database address. **Secret.** Required for PostgreSQL. The container image uses `/data/bloom.db`. SQLite needs foreign keys: Bloom adds that option when it is missing and does not start when it is off. `busy_timeout` is how long a write waits for its turn, in milliseconds. |
 | `BLOOM_DB_MAX_OPEN_CONNS` | `25` | Pool cap on open connections. |
 | `BLOOM_DB_MAX_IDLE_CONNS` | `25` | Pool idle floor; must be `<=` max open. |
 | `BLOOM_DB_CONN_MAX_LIFETIME` | `30m` | Bound on connection age. |

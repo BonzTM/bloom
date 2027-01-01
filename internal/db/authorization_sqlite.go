@@ -30,7 +30,7 @@ func newSQLiteAuthorization(pool *sql.DB) *sqliteAuthorization {
 func (s *sqliteAuthorization) Permissions(ctx context.Context, accountID string) ([]core.Permission, error) {
 	values, err := s.q.ListAccountPermissions(ctx, accountID)
 	if err != nil {
-		return nil, fmt.Errorf("list account permissions: %w", err)
+		return nil, fmt.Errorf("list account permissions: %w", busyError(err))
 	}
 	return permissionsFromStrings(values)
 }
@@ -38,7 +38,7 @@ func (s *sqliteAuthorization) Permissions(ctx context.Context, accountID string)
 func (s *sqliteAuthorization) Snapshot(ctx context.Context, accountID string) (core.AuthorizationSnapshot, error) {
 	rows, err := s.q.GetAuthorizationSnapshot(ctx, accountID)
 	if err != nil {
-		return core.AuthorizationSnapshot{}, fmt.Errorf("get authorization snapshot: %w", err)
+		return core.AuthorizationSnapshot{}, fmt.Errorf("get authorization snapshot: %w", busyError(err))
 	}
 	values := make([]authorizationRow, 0, len(rows))
 	for _, row := range rows {
@@ -55,7 +55,7 @@ func (s *sqliteAuthorization) ListRoles(ctx context.Context, afterName string, p
 		AfterName: afterName, PageSize: int64(pageSize),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list roles: %w", err)
+		return nil, fmt.Errorf("list roles: %w", busyError(err))
 	}
 	roles := make([]core.Role, 0, 2)
 	for _, row := range rows {
@@ -152,6 +152,11 @@ func createSQLiteAccountWithRole(
 	return nil
 }
 
+// withSQLiteWriteTransaction runs work in a transaction that has the write lock from
+// its start. It sends the three texts that the write queue accepts, and not BeginTx:
+// that would follow a _txlock of the operator instead of IMMEDIATE, and it rolls back
+// by itself after a cancellation, so that later statements of work on the same
+// connection would run outside the transaction.
 func withSQLiteWriteTransaction(
 	ctx context.Context, pool *sql.DB, work func(*sql.Conn) error,
 ) (retErr error) {
@@ -160,7 +165,7 @@ func withSQLiteWriteTransaction(
 	}
 	conn, err := pool.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("acquire SQLite write connection: %w", err)
+		return fmt.Errorf("acquire SQLite write connection: %w", busyError(err))
 	}
 	defer func() { retErr = errors.Join(retErr, conn.Close()) }()
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {

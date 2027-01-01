@@ -73,7 +73,7 @@ func (s *oidcFlowStore) ClaimOIDCFlow(ctx context.Context, token string) (bool, 
 	storedToken := base64.RawURLEncoding.EncodeToString(digest[:])
 	result, err := s.pool.ExecContext(ctx, "DELETE FROM sessions WHERE token = $1", storedToken)
 	if err != nil {
-		return false, fmt.Errorf("claim OIDC flow: %w", errors.Join(core.ErrSessionStore, err))
+		return false, fmt.Errorf("claim OIDC flow: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 	}
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -142,7 +142,7 @@ func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool,
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("find session: %w", errors.Join(core.ErrSessionStore, err))
+		return nil, false, fmt.Errorf("find session: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 	}
 	if !accountID.Valid {
 		if err = s.adoptSession(ctx, token, data); err != nil {
@@ -163,7 +163,7 @@ func (s *sessionStore) CommitCtx(ctx context.Context, token string, data []byte,
 	}
 	if _, err := s.pool.ExecContext(ctx, query, token, data, s.expiryValue(expiry),
 		owner.accountID, owner.mediaServerID, owner.mediaUserID); err != nil {
-		return fmt.Errorf("commit session: %w", errors.Join(core.ErrSessionStore, err))
+		return fmt.Errorf("commit session: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 	}
 	s.maybeCleanup(ctx)
 	return nil
@@ -210,7 +210,7 @@ func (s *sessionStore) adoptSession(ctx context.Context, token string, data []by
 	_, err := s.pool.ExecContext(ctx,
 		"UPDATE sessions SET account_id = $2 WHERE token = $1 AND account_id IS NULL", token, owner.accountID)
 	if err != nil {
-		return fmt.Errorf("record session account: %w", errors.Join(core.ErrSessionStore, err))
+		return fmt.Errorf("record session account: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 	}
 	return nil
 }
@@ -219,7 +219,7 @@ func (s *sessionStore) DeleteCtx(ctx context.Context, token string) error {
 	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
 	defer cancel()
 	if _, err := s.pool.ExecContext(ctx, "DELETE FROM sessions WHERE token = $1", token); err != nil {
-		return fmt.Errorf("delete session: %w", errors.Join(core.ErrSessionStore, err))
+		return fmt.Errorf("delete session: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 	}
 	return nil
 }

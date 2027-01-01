@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db/sqlite"
@@ -28,8 +27,8 @@ func (s *sqliteOIDCStore) SignInOIDC(ctx context.Context, signIn core.OIDCSignIn
 	}
 	for collision := range maxOIDCUsernameTrials {
 		var result core.OIDCSignInResult
-		err := withSQLiteOIDCTransaction(ctx, s.pool, func(q *sqlite.Queries) error {
-			resolved, txErr := s.signInTx(ctx, q, signIn, collision)
+		err := withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+			resolved, txErr := s.signInTx(ctx, sqlite.New(conn), signIn, collision)
 			result = resolved
 			return txErr
 		})
@@ -38,35 +37,6 @@ func (s *sqliteOIDCStore) SignInOIDC(ctx context.Context, signIn core.OIDCSignIn
 		}
 	}
 	return core.OIDCSignInResult{}, fmt.Errorf("derive unique OIDC username: %w", core.ErrAlreadyExists)
-}
-
-func withSQLiteOIDCTransaction(
-	ctx context.Context, pool *sql.DB, work func(*sqlite.Queries) error,
-) (retErr error) {
-	conn, err := pool.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire SQLite OIDC connection: %w", err)
-	}
-	defer func() { retErr = errors.Join(retErr, conn.Close()) }()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return fmt.Errorf("begin SQLite OIDC transaction: %w", err)
-	}
-	if err := work(sqlite.New(conn)); err != nil {
-		return errors.Join(err, rollbackSQLiteOIDC(ctx, conn))
-	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return errors.Join(fmt.Errorf("commit SQLite OIDC transaction: %w", err), rollbackSQLiteOIDC(ctx, conn))
-	}
-	return nil
-}
-
-func rollbackSQLiteOIDC(ctx context.Context, conn *sql.Conn) error {
-	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if _, err := conn.ExecContext(rollbackCtx, "ROLLBACK"); err != nil {
-		return fmt.Errorf("roll back SQLite OIDC transaction: %w", err)
-	}
-	return nil
 }
 
 func (s *sqliteOIDCStore) signInTx(

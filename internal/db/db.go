@@ -17,13 +17,12 @@ import (
 	"strings"
 	"time"
 
-	// Blank imports register the two supported database/sql drivers. Both are
-	// pure Go, so the binary stays a static CGO_ENABLED=0 build (ADR 0004
-	// item 7). They are registered here, in the package that owns storage,
-	// rather than in main, because the engine choice is a config value resolved
-	// by Open and the parity tests need both drivers linked.
+	// The blank import registers the PostgreSQL driver. The one of SQLite comes
+	// with the write queue. Both are pure Go, so the binary stays a static
+	// CGO_ENABLED=0 build (ADR 0004 item 7). They are linked here, in the
+	// package that owns storage, rather than in main, because the engine choice
+	// is a config value resolved by Open and the parity tests need both.
 	_ "github.com/jackc/pgx/v5/stdlib" // registers "pgx"
-	_ "modernc.org/sqlite"             // registers "sqlite"
 
 	"github.com/BonzTM/bloom/internal/config"
 )
@@ -56,7 +55,8 @@ func driverName(d config.Driver) (string, error) {
 // DSN. It also makes SQLite transactions that are not read-only take the write
 // lock when they begin, unless the DSN sets _txlock. Open verifies connectivity
 // with PingContext so an unreachable store fails fast, and it verifies that
-// SQLite foreign-key enforcement is enabled.
+// SQLite foreign-key enforcement is enabled. The writes of one SQLite pool take
+// turns in the order of arrival.
 func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (*sql.DB, error) {
 	if logger == nil {
 		return nil, ErrDatabaseLoggerRequired
@@ -74,7 +74,7 @@ func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (
 		}
 		dsn = sqliteDSNWithWriteLock(dsn)
 	}
-	pool, err := sql.Open(name, dsn)
+	pool, err := openPool(name, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open %s database: %w", cfg.Driver, err)
 	}
@@ -84,6 +84,19 @@ func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (
 		return nil, err
 	}
 	return pool, nil
+}
+
+// openPool is the only place that opens a pool, so no write to SQLite can go
+// around the write queue.
+func openPool(driverName, dsn string) (*sql.DB, error) {
+	if driverName != "sqlite" {
+		return sql.Open(driverName, dsn)
+	}
+	connector, err := newQueuedConnector(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(connector), nil
 }
 
 func sqliteDSNWithForeignKeys(dsn string) (string, bool) {

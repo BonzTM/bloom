@@ -129,7 +129,7 @@ func (s *accountSessionStore) EndAccountSession(ctx context.Context, account cor
 		defer cancel()
 		_, err = s.pool.ExecContext(deleteCtx, "DELETE FROM sessions WHERE token = $1 AND account_id = $2", item.token, account.ID)
 		if err != nil {
-			return fmt.Errorf("end session: %w", errors.Join(core.ErrSessionStore, err))
+			return fmt.Errorf("end session: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 		}
 		return nil
 	}
@@ -144,7 +144,7 @@ func (s *accountSessionStore) load(ctx context.Context, account core.Account) (_
 		"SELECT token, data FROM sessions WHERE account_id = $1 AND expiry > $2 ORDER BY expiry DESC, token LIMIT $3",
 		account.ID, now, core.MaxAccountSessions)
 	if err != nil {
-		return nil, fmt.Errorf("list sessions: %w", errors.Join(core.ErrSessionStore, err))
+		return nil, fmt.Errorf("list sessions: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))
 	}
 	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 	sessions := make([]storedSession, 0, 4)
