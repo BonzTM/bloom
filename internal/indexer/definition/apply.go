@@ -108,14 +108,22 @@ func (r Run) applyExpression(ctx context.Context, filter Filter, value string, a
 func (r Run) replaceMatches(ctx context.Context, expression *regexp2.Regexp, value, replacement string) (string, error) {
 	characters := []rune(value)
 	var result strings.Builder
+	write := func(text string) error {
+		if err := r.Budget.spend(ctx, len(text)); err != nil {
+			return err
+		}
+		result.WriteString(text)
+		return nil
+	}
 	copied := 0
 	match, err := expression.FindRunesMatch(characters)
 	for ; match != nil && err == nil; match, err = expression.FindNextMatch(match) {
-		text := string(characters[copied:match.RuneIndex]) + expand(replacement, match)
-		if spent := r.Budget.spend(ctx, len(text)); spent != nil {
+		if spent := write(string(characters[copied:match.RuneIndex])); spent != nil {
 			return "", spent
 		}
-		result.WriteString(text)
+		if spent := expand(replacement, match, write); spent != nil {
+			return "", spent
+		}
 		copied = match.RuneIndex + match.RuneLength
 	}
 	if err != nil {
@@ -124,18 +132,19 @@ func (r Run) replaceMatches(ctx context.Context, expression *regexp2.Regexp, val
 	return result.String() + string(characters[copied:]), nil
 }
 
-// expand puts the groups of a match into a replacement: $1, ${1}, ${name}, and $$ for
-// a dollar sign. What names no group stays as it is.
-func expand(replacement string, match *regexp2.Match) string {
-	var result strings.Builder
+// expand writes a replacement with the groups of a match in it: $1, ${1}, ${name}, and
+// $$ for a dollar sign. What names no group stays as it is. It writes each piece by
+// itself, because a replacement can name a large group many times.
+func expand(replacement string, match *regexp2.Match, write func(string) error) error {
 	for {
 		before, after, found := strings.Cut(replacement, "$")
-		result.WriteString(before)
-		if !found {
-			return result.String()
+		if err := write(before); err != nil || !found {
+			return err
 		}
 		text, length := groupText(after, match)
-		result.WriteString(text)
+		if err := write(text); err != nil {
+			return err
+		}
 		replacement = after[length:]
 	}
 }

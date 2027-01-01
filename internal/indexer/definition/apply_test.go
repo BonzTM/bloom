@@ -242,3 +242,17 @@ func TestSD6WorkStopsAtItsBudget(t *testing.T) {
 		}
 	}
 }
+
+// SD-6: one replacement can name a large group many times. The work stops before the
+// text is in memory: 256 KB, 2048 times, would be 512 MB.
+func TestSD6RepeatedGroupStopsInBetween(t *testing.T) {
+	run := testRun()
+	steps := filters(t, []string{"re_replace", "(?s)(.+)", strings.Repeat("$1", 2048)})
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := run.Apply(t.Context(), strings.Repeat("a", 256<<10), steps)
+	runtime.ReadMemStats(&after)
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; !errors.Is(err, ErrTooMuchOutput) || used > 16 {
+		t.Errorf("%d MB, %v", used, err)
+	}
+}

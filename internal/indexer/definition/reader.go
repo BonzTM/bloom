@@ -46,7 +46,7 @@ func readTree(data []byte) (*yaml.Node, *Error) {
 	if problem := checkBytes(data); problem != nil {
 		return nil, problem
 	}
-	decoder := yaml.NewDecoder(bytes.NewReader(withoutEscapedSlashes(data)))
+	decoder := yaml.NewDecoder(bytes.NewReader(markEscapedSlashes(data)))
 	var document, next yaml.Node
 	if err := decoder.Decode(&document); err != nil {
 		return nil, notYAML(err)
@@ -54,7 +54,12 @@ func readTree(data []byte) (*yaml.Node, *Error) {
 	if err := decoder.Decode(&next); !errors.Is(err, io.EOF) {
 		return nil, &Error{Text: "the file has more than one document"}
 	}
-	return document.Content[0], checkTree(document.Content[0], 1)
+	root := document.Content[0]
+	if problem := checkTree(root, 1); problem != nil {
+		return nil, problem
+	}
+	restoreSlashes(root)
+	return root, nil
 }
 
 // directive is a line that starts with "%". YAML knows more line ends than \n.
@@ -66,6 +71,9 @@ var directive = regexp.MustCompile("(?:^|[\n\r\u0085\u2028\u2029])\ufeff?%")
 func checkBytes(data []byte) *Error {
 	if !utf8.Valid(data) {
 		return &Error{Line: 1, Place: "file", Text: "the file is not in UTF-8"}
+	}
+	if before, _, found := bytes.Cut(data, []byte(slashMark)); found {
+		return &Error{Line: 1 + bytes.Count(before, []byte("\n")), Place: "file", Text: "the file has a character that is not for texts"}
 	}
 	if found := directive.FindIndex(data); found != nil {
 		return &Error{Line: 1 + bytes.Count(data[:found[1]], []byte("\n")), Place: "file", Text: "the file has a directive, which is not allowed"}
@@ -86,29 +94,36 @@ func notYAML(err error) *Error {
 	return problem
 }
 
-// withoutEscapedSlashes writes "\/" in a text with double quotation marks as "/". YAML
-// 1.2 allows both, and the library only the second. Other texts can mean the
-// backslash, so a line with another kind of them stays, and the library decides.
-func withoutEscapedSlashes(data []byte) []byte {
-	lines := bytes.Split(data, []byte("\n"))
-	for index, line := range lines {
-		if quotedSlash.Match(line) {
-			lines[index] = escapedPair.ReplaceAllFunc(line, func(pair []byte) []byte {
-				if pair[1] == '/' {
-					return pair[1:]
-				}
-				return pair
-			})
-		}
-	}
-	return bytes.Join(lines, []byte("\n"))
-}
+// slashMark stands for "\/" while the library reads a file. YAML 1.2 allows "\/" in a text
+// with double quotation marks, and the library refuses it. Unicode promises that this
+// character is never in a text, and checkBytes refuses a file that has it.
+const slashMark = "\ufdef"
 
 // escapedPair is a backslash with the character that it belongs to.
 var escapedPair = regexp.MustCompile(`\\.`)
 
-// quotedSlash is a line that ends in one text with double quotation marks, with "\/" in it.
-var quotedSlash = regexp.MustCompile(`^[^"'#]*"(?:[^"\\]|\\.)*\\/(?:[^"\\]|\\.)*"\s*$`)
+func markEscapedSlashes(data []byte) []byte {
+	return escapedPair.ReplaceAllFunc(data, func(pair []byte) []byte {
+		if pair[1] == '/' {
+			return []byte(slashMark)
+		}
+		return pair
+	})
+}
+
+// restoreSlashes gives each text its slashes back. Only the library knows which kind of
+// text it is, and only double quotation marks give the backslash a meaning. The tree has
+// passed checkTree, so its depth is limited.
+func restoreSlashes(node *yaml.Node) {
+	slash := `\/`
+	if node.Style&yaml.DoubleQuotedStyle != 0 {
+		slash = "/"
+	}
+	node.Value = strings.ReplaceAll(node.Value, slashMark, slash)
+	for _, child := range node.Content {
+		restoreSlashes(child)
+	}
+}
 
 // checkTree goes at most one level deeper than allowed, whatever is in the file. It
 // refuses all that would change or lose a value without a word.

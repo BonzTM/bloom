@@ -183,16 +183,37 @@ func TestSD2OnePathWithoutAList(t *testing.T) {
 	}
 }
 
-// SD-2: YAML 1.2 allows "\\/" in a text with double quotation marks.
+// SD-2: YAML 1.2 allows "\\/" in a text with double quotation marks, and only there. In
+// every other kind of text the backslash is a part of the value.
 func TestSD2EscapedSlash(t *testing.T) {
 	t.Parallel()
 	pages := fixture(t, "pages")
 	for after, want := range map[string]string{
-		`description: "a\/b \" \\\/"`: `a/b " \/`, `description: "a\\/b\/c"`: `a\/b/c`, `description: 'a\/b'`: `a\/b`, `description: a\/b`: `a\/b`, `description: "a\/b" # "x"`: "",
+		`description: "a\/b \" \\\/"`:           `a/b " \/`,
+		`description: "a\\/b\/c"`:               `a\/b/c`,
+		`description: "a\/b" # "x"`:             `a/b`,
+		"description: \"a\\/b\n    c\\/d\"":     `a/b c/d`,
+		`description: 'a\/b'`:                   `a\/b`,
+		`description: 'a "b\/c"'`:               `a "b\/c"`,
+		`description: a\/b`:                     `a\/b`,
+		`description: prefix "a\/b"`:            `prefix "a\/b"`,
+		`description: prefix "a\\/b\\\/c"`:      `prefix "a\\/b\\\/c"`,
+		"description: |-\n    \"a\\/b\"":        `"a\/b"`,
+		"description: >-\n    x\n    \"a\\/b\"": `x "a\/b"`,
 	} {
 		d, err := Read([]byte(change(t, pages, `description: "A site with web pages"`, after)))
-		if (err == nil) != (want != "") || err == nil && d.Description != want {
+		if err != nil || d.Description != want {
 			t.Errorf("%s: %+v, %v", after, d, err)
 		}
+	}
+}
+
+// SD-2: the character that stands for an escaped slash while Bloom reads a file is not
+// for files.
+func TestSD2MarkOfASlashIsRefused(t *testing.T) {
+	t.Parallel()
+	source := change(t, fixture(t, "pages"), "A site with web pages", "A site\ufdef")
+	if d, err := Read([]byte(source)); err == nil {
+		t.Errorf("accepted: %q", d.Description)
 	}
 }
