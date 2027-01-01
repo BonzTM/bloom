@@ -86,7 +86,7 @@ func (s slowSource) CatalogItems(ctx context.Context, id, library string, start,
 	return s.world.source.CatalogItems(ctx, id, library, start, limit)
 }
 
-func (s slowSource) CatalogItemIDs(ctx context.Context, id string, ids []string) ([]string, error) {
+func (s slowSource) CatalogItemIDs(ctx context.Context, id string, ids []string) (core.Listing[string], error) {
 	s.world.step("item ids", core.MaxBackgroundMediaCall)
 	return s.world.source.CatalogItemIDs(ctx, id, ids)
 }

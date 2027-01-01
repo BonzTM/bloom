@@ -75,7 +75,8 @@ func TestCatalogRevalidationSurvivesEqualNamePageChanges(t *testing.T) {
 	if _, err := client.CatalogItems(t.Context(), "library", 1, core.CatalogPageSize); err != nil {
 		t.Fatalf("second CatalogItems: %v", err)
 	}
-	found, err := client.CatalogItemIDs(t.Context(), []string{firstID})
+	listing, err := client.CatalogItemIDs(t.Context(), []string{firstID})
+	found := listing.Present()
 	if err != nil || len(found) != 1 || found[0] != firstID {
 		t.Fatalf("CatalogItemIDs = %v, %v", found, err)
 	}

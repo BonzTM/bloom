@@ -2,6 +2,7 @@
 package jellyfin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -25,7 +25,10 @@ import (
 )
 
 const (
-	maxResponseBytes            = 1 << 20
+	// maxResponseBytes leaves room for a list in which one text is far too long.
+	maxResponseBytes = 8 << 20
+	// maxResponseValues bounds what an answer of this size can unpack to.
+	maxResponseValues           = 1 << 18
 	maxSessionMediaStreams      = 256
 	defaultTimeout              = 10 * time.Second
 	sessionsActiveWithinSeconds = 60
@@ -48,6 +51,8 @@ type Config struct {
 	CallTimeout   time.Duration
 	HTTPClient    *http.Client
 	Observer      Observer
+	// SkipLog reports the records that Bloom cannot use. Without one, nothing does.
+	SkipLog *SkipLog
 }
 
 // Client is a reusable, concurrency-safe Jellyfin API client.
@@ -59,6 +64,7 @@ type Client struct {
 	signInAuthorization string
 	httpClient          *http.Client
 	observer            Observer
+	skipLog             *SkipLog
 	callTimeout         time.Duration
 	sleep               func(context.Context, time.Duration) error
 	randomInt64N        func(int64) int64
@@ -97,7 +103,7 @@ func New(cfg Config) (*Client, error) {
 	return &Client{
 		baseURL: baseURL, authorization: authorizationHeader(cfg),
 		signInAuthorization: signInAuthorizationHeader(cfg), httpClient: httpClient,
-		observer: cfg.Observer, callTimeout: cfg.CallTimeout,
+		observer: cfg.Observer, skipLog: cfg.SkipLog, callTimeout: cfg.CallTimeout,
 		sleep: sleepContext, randomInt64N: rand.Int64N, now: time.Now,
 	}, nil
 }
@@ -270,7 +276,7 @@ func (c *Client) ListUsers(ctx context.Context) ([]core.MediaUser, error) {
 		return nil, err
 	}
 	c.observe("list_users", "success", started)
-	return users, nil
+	return users.Present(), nil
 }
 
 func (c *Client) findUser(ctx context.Context, value string, byName bool) (core.MediaUser, bool, error) {
@@ -281,7 +287,7 @@ func (c *Client) findUser(ctx context.Context, value string, byName bool) (core.
 	var match core.MediaUser
 	found := false
 	ambiguous := false
-	for _, user := range users {
+	for _, user := range users.Present() {
 		matches := user.ID == value
 		if byName {
 			matches = user.Name == value
@@ -301,42 +307,51 @@ func (c *Client) findUser(ctx context.Context, value string, byName bool) (core.
 		c.observe("list_users", "malformed", started)
 		return core.MediaUser{}, false, core.ErrMediaUserAmbiguous
 	}
+	if !users.Complete() && (byName || !found) {
+		// A skipped user can be the wanted one, or a second one with the same name.
+		c.observe("list_users", "malformed", started)
+		return core.MediaUser{}, false, mediaError("list_users", core.MediaServerMalformed, errInvalidUser)
+	}
 	c.observe("list_users", "success", started)
 	return match, found, nil
 }
 
-func (c *Client) fetchUsers(ctx context.Context) ([]core.MediaUser, time.Time, error) {
-	var dto []jellyfinapi.UserDto
+func (c *Client) fetchUsers(ctx context.Context) (core.Listing[core.MediaUser], time.Time, error) {
+	var users core.Listing[core.MediaUser]
+	var dto records[jellyfinapi.UserDto]
 	started, err := c.getJSON(ctx, "list_users", "/Users", &dto)
 	if err != nil {
-		return nil, time.Time{}, err
+		return users, time.Time{}, err
 	}
-	users, err := mapUsers(dto)
+	users, err = c.mapUsers(dto)
 	if err != nil {
 		c.observe("list_users", "malformed", started)
-		return nil, time.Time{}, err
+		return users, time.Time{}, err
 	}
 	return users, started, nil
 }
 
 // ListSessions returns active Jellyfin sessions that have a now-playing item.
 // It skips and counts a session Bloom cannot use, so one bad session does not
-// hide every other user's playback.
-func (c *Client) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) {
-	var dto []jellyfinapi.SessionInfoDto
+// hide every other user's playback. The caller must not end the watch of a skipped one.
+func (c *Client) ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error) {
+	var none core.Listing[core.PlaybackSession]
+	var dto records[jellyfinapi.SessionInfoDto]
 	path := "/Sessions?activeWithinSeconds=" + strconv.Itoa(sessionsActiveWithinSeconds)
 	started, err := c.getJSON(ctx, "list_sessions", path, &dto)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	sessions, skipped, err := mapSessions(dto)
+	sessions, skipped, err := mapSessions(dto.Usable)
 	if err != nil {
 		c.observe("list_sessions", "malformed", started)
-		return nil, err
+		return none, err
 	}
-	c.observeSkippedSessions(skipped)
+	for range dto.Broken {
+		skipped = append(skipped, skippedSession{reason: skipInvalidIdentity})
+	}
 	c.observe("list_sessions", "success", started)
-	return sessions, nil
+	return core.NewListing(sessions, c.reportSkippedSessions(skipped)), nil
 }
 
 // ResolveLibrary returns the collection-folder ancestor for one item.
@@ -362,7 +377,7 @@ func (c *Client) ResolveLibrary(ctx context.Context, itemID string) (core.Librar
 		if ancestor.Type == nil || string(*ancestor.Type) != string(jellyfinapi.BaseItemKindCollectionFolder) {
 			continue
 		}
-		library := core.Library{ID: uuidString(ancestor.Id), Name: stringValue(ancestor.Name)}
+		library := core.Library{ID: uuidString(ancestor.Id), Name: core.DisplayText(stringValue(ancestor.Name))}
 		if !library.Valid() {
 			c.observe("resolve_library", "malformed", started)
 			return core.Library{}, false, mediaError("resolve_library", core.MediaServerMalformed,
@@ -403,40 +418,64 @@ func mapLibraries(folders []jellyfinapi.VirtualFolderInfo) ([]core.Library, erro
 		if folder.CollectionType != nil {
 			libraryType = string(*folder.CollectionType)
 		}
-		libraries = append(libraries, core.Library{ID: *folder.ItemId, Name: *folder.Name, Type: libraryType})
+		libraries = append(libraries, core.Library{ID: *folder.ItemId, Name: core.DisplayText(*folder.Name), Type: libraryType})
 	}
 	return libraries, nil
 }
 
-func mapUsers(values []jellyfinapi.UserDto) ([]core.MediaUser, error) {
-	if len(values) > core.MaxMediaServerUsers {
-		return nil, mediaError("list_users", core.MediaServerMalformed, errors.New("user count exceeds limit"))
+var errInvalidUser = errors.New("invalid user identity")
+
+// mapUsers skips a user with an identifier that Bloom cannot use. The name is one too:
+// Bloom signs people in and links them by it. It fails when it can use nobody.
+func (c *Client) mapUsers(values records[jellyfinapi.UserDto]) (core.Listing[core.MediaUser], error) {
+	invalid := func(err error) (core.Listing[core.MediaUser], error) {
+		return core.Listing[core.MediaUser]{}, mediaError("list_users", core.MediaServerMalformed, err)
 	}
-	users := make([]core.MediaUser, 0, len(values))
-	for _, value := range values {
-		user := core.MediaUser{ID: uuidString(value.Id), Name: stringValue(value.Name)}
-		if !core.ValidAccountMediaUserID(user.ID) || !core.ValidMediaUsername(user.Name) {
-			return nil, mediaError("list_users", core.MediaServerMalformed, errors.New("invalid user identity"))
+	if len(values.Usable)+values.Broken > core.MaxMediaServerUsers {
+		return invalid(errors.New("user count exceeds limit"))
+	}
+	users, unusable := make([]core.MediaUser, 0, len(values.Usable)), make([]core.MediaUser, values.Broken)
+	for _, value := range values.Usable {
+		user := core.MediaUser{ID: uuidString(value.Id), Name: usableName(value)}
+		if user.ID == "" || stringValue(value.Name) == "" {
+			return invalid(errInvalidUser)
+		}
+		if user.Name == "" {
+			unusable = append(unusable, user)
+			continue
 		}
 		users = append(users, user)
 	}
-	return users, nil
+	if len(users) == 0 && len(unusable) > 0 {
+		return invalid(errInvalidUser)
+	}
+	for _, user := range unusable {
+		c.logSkipped("user", skipInvalidIdentity, user.ID, "")
+	}
+	return core.NewListing(users, unusable), nil
+}
+
+func usableName(value jellyfinapi.UserDto) string {
+	if name := readableID(value.Name); core.ValidMediaUsername(name) {
+		return name
+	}
+	return ""
 }
 
 // mapSessions also returns the reason for each session it skipped.
-func mapSessions(values []jellyfinapi.SessionInfoDto) ([]core.PlaybackSession, []string, error) {
+func mapSessions(values []jellyfinapi.SessionInfoDto) ([]core.PlaybackSession, []skippedSession, error) {
 	if len(values) > core.MaxPlaybackSessions {
 		return nil, nil, detailedMediaError("list_sessions", core.MediaServerMalformed, "session count exceeds limit", nil)
 	}
 	sessions := make([]core.PlaybackSession, 0, len(values))
-	var skipped []string
+	var skipped []skippedSession
 	for _, value := range values {
 		if value.NowPlayingItem == nil {
 			continue
 		}
 		session, err := mapSession(value)
 		if err != nil {
-			skipped = append(skipped, sessionSkipReason(err))
+			skipped = append(skipped, skippedSession{sessionSkipReason(err), knownSession(value)})
 			continue
 		}
 		sessions = append(sessions, session)
@@ -449,6 +488,7 @@ const (
 	skipMissingIdentity = "missing_identity"
 	skipInvalidTime     = "invalid_time"
 	skipInvalidStream   = "invalid_stream"
+	skipInvalidIdentity = "invalid_identity"
 )
 
 type sessionSkipError struct{ reason string }
@@ -462,13 +502,29 @@ func sessionSkipReason(err error) string {
 	return "invalid"
 }
 
-func (c *Client) observeSkippedSessions(reasons []string) {
-	if c.observer == nil {
-		return
+// skippedSession has what is readable of a session, so that its watch can be found.
+type skippedSession struct {
+	reason string
+	known  core.PlaybackSession
+}
+
+func knownSession(value jellyfinapi.SessionInfoDto) core.PlaybackSession {
+	return core.PlaybackSession{
+		ServerSessionID: readableID(value.Id), DeviceID: readableID(value.DeviceId),
+		MediaUserID: uuidString(value.UserId), ItemID: uuidString(value.NowPlayingItem.Id),
 	}
-	for _, reason := range reasons {
-		c.observer.IncPlaybackSessionSkipped(string(core.MediaServerKindJellyfin), reason)
+}
+
+func (c *Client) reportSkippedSessions(skipped []skippedSession) []core.PlaybackSession {
+	known := make([]core.PlaybackSession, 0, len(skipped))
+	for _, session := range skipped {
+		known = append(known, session.known)
+		c.logSkipped("session", session.reason, session.known.MediaUserID, session.known.ItemID)
+		if c.observer != nil {
+			c.observer.IncPlaybackSessionSkipped(string(core.MediaServerKindJellyfin), session.reason)
+		}
 	}
+	return known
 }
 
 func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) {
@@ -477,6 +533,9 @@ func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) 
 		item.Id == nil || item.Name == nil || *item.Name == "" || item.Type == nil ||
 		value.PlayState == nil || value.LastActivityDate == nil {
 		return core.PlaybackSession{}, &sessionSkipError{reason: skipMissingIdentity}
+	}
+	if readableID(value.DeviceId) == "" || readableID(value.Id) != stringValue(value.Id) {
+		return core.PlaybackSession{}, &sessionSkipError{reason: skipInvalidIdentity}
 	}
 	position, err := positionFromTicks(value.PlayState.PositionTicks)
 	if err != nil {
@@ -490,7 +549,7 @@ func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) 
 	if err != nil {
 		return core.PlaybackSession{}, &sessionSkipError{reason: skipInvalidStream}
 	}
-	return core.PlaybackSession{
+	session := core.PlaybackSession{
 		ServerSessionID: stringValue(value.Id), MediaUserID: value.UserId.String(),
 		Username: stringValue(value.UserName), DeviceID: *value.DeviceId,
 		DeviceName: stringValue(value.DeviceName), Client: stringValue(value.Client),
@@ -500,7 +559,11 @@ func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) 
 		Paused: boolValue(value.PlayState.IsPaused), PlayMethod: mapPlayMethod(value.PlayState.PlayMethod),
 		Stream:         stream,
 		LastActivityAt: core.NormalizeTime(*value.LastActivityDate),
-	}, nil
+	}.WithDisplayText()
+	if session.ItemName == "" {
+		return core.PlaybackSession{}, &sessionSkipError{reason: skipMissingIdentity}
+	}
+	return session, nil
 }
 
 func mapStreamDetails(value jellyfinapi.SessionInfoDto) (*core.StreamDetails, error) {
@@ -724,10 +787,11 @@ func (c *Client) getJSON(ctx context.Context, operation, path string, target any
 	if err != nil {
 		return time.Time{}, err
 	}
-	if !utf8.Valid(body) {
+	if bytes.Count(body, []byte(",")) > maxResponseValues {
 		c.observe(operation, "malformed", started)
-		return time.Time{}, detailedMediaError(operation, core.MediaServerMalformed, "response is not valid UTF-8", nil)
+		return time.Time{}, detailedMediaError(operation, core.MediaServerMalformed, "response has too many values", nil)
 	}
+	// Invalid UTF-8 becomes U+FFFD here.
 	if err := json.Unmarshal(body, target); err != nil {
 		c.observe(operation, "malformed", started)
 		return time.Time{}, detailedMediaError(operation, core.MediaServerMalformed, "response is not the expected JSON", err)

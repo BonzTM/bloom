@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -100,6 +102,10 @@ func decodePlaybackReporting(body []byte) (core.PlaybackReportingPage, error) {
 	return page, nil
 }
 
+// reportingFirstText is the first column that only describes the play. The ones before
+// it identify it.
+const reportingFirstText = 4
+
 var errSkippedPlaybackRow = errors.New("skip malformed playback reporting row")
 
 func playbackReportingRowID(row []any, previous int64) (int64, error) {
@@ -126,6 +132,11 @@ func playbackReportingRow(row []any, rowID int64) (core.ImportedWatch, error) {
 	for _, index := range []int{2, 3, 4, 5, 6, 7, 8} {
 		value, ok := row[index].(string)
 		if !ok {
+			return core.ImportedWatch{}, errSkippedPlaybackRow
+		}
+		if index >= reportingFirstText {
+			value = core.DisplayText(value)
+		} else if strings.ContainsRune(value, utf8.RuneError) {
 			return core.ImportedWatch{}, errSkippedPlaybackRow
 		}
 		values = append(values, value)

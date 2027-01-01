@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +22,7 @@ type watch struct {
 	Username     string
 	ItemName     string `json:"item_name"`
 	LibraryID    string `json:"library_id"`
+	DeviceName   string `json:"device_name"`
 	Source       string
 	ImportSource string     `json:"import_source"`
 	EndedAt      *time.Time `json:"ended_at"`
@@ -44,13 +48,20 @@ func (s *site) watches(ctx context.Context, list, name, userID string) ([]watch,
 }
 
 // checkPlayback: a session of the media server becomes one watch, and the watch
-// ends with the session. An app that plays nothing makes none.
+// ends with the session. An app that plays nothing makes none. At the same time, three
+// apps have a fault in their name: Bloom repairs it and keeps the watch. The user of a
+// fourth has a broken identifier: only that session is skipped, and the log says so once.
 func checkPlayback(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	viewer, idle := s.jellyfin.AddUser("Viewer", false), s.jellyfin.AddUser("Idle", false)
 	library := s.jellyfin.AddLibrary("Evening films", "movies")
 	item := s.jellyfin.AddItem(library, "Movie", "The Watched Film")
 	s.jellyfin.Connect(idle, "idle-phone")
+	repaired := s.jellyfin.AddUser("Repaired", false)
+	for device, name := range map[string]string{"zero-tv": "Kitchen\x00 TV", "tab-tv": "Living\tRoom\n", "long-tv": strings.Repeat("x", 1<<20)} {
+		s.jellyfin.Play(repaired, device, item, standin.Object{"DeviceName": name})
+	}
+	s.jellyfin.Play(repaired, "broken-tv", item, standin.Object{"UserId": "broken"})
 	s.jellyfin.Play(viewer, "viewer-tv", item)
 	one := func(list string, ended bool) func(context.Context) error {
 		return func(ctx context.Context) error {
@@ -69,8 +80,30 @@ func checkPlayback(ctx context.Context, t *testing.T, s *site) {
 	if found, err := s.watches(ctx, "now", "playback-idle", idle); err != nil || len(found) != 0 {
 		t.Fatalf("watches of the idle person are %+v (%v), want none", found, err)
 	}
+	s.checkRepairedNames(ctx, t, repaired)
+	for _, device := range []string{"zero-tv", "tab-tv", "long-tv", "broken-tv"} {
+		s.jellyfin.Stop(device)
+	}
 	s.jellyfin.Stop("viewer-tv")
 	s.wait(ctx, t, shortPass, "the watch ends with the session", one("history", true))
+}
+
+func (s *site) checkRepairedNames(ctx context.Context, t *testing.T, userID string) {
+	t.Helper()
+	found, err := s.watches(ctx, "now", "playback-repaired", userID)
+	names := make([]string, 0, len(found))
+	for _, watch := range found {
+		names = append(names, watch.DeviceName)
+	}
+	slices.Sort(names)
+	if want := []string{"Kitchen TV", "Living Room", strings.Repeat("x", 500)}; err != nil || !slices.Equal(names, want) {
+		t.Errorf("devices of the apps with a fault are %.60q (%v), want %.60q", names, err, want)
+	}
+	log, err := os.ReadFile(filepath.Join(s.evidence, "server.log"))
+	// Other checks have skipped records of their own.
+	if count := strings.Count(string(log), `"record":"session"`); err != nil || count != 1 {
+		t.Errorf("the log names a skipped record %d times (%v), want once for all polls", count, err)
+	}
 }
 
 // checkCatalog: each library has its own items after one sync, and no others. On

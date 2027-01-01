@@ -39,9 +39,9 @@ func (s *busyCatalogSource) CatalogItems(ctx context.Context, id, library string
 	return s.revalidationCatalogSource.CatalogItems(ctx, id, library, start, limit)
 }
 
-func (s *busyCatalogSource) CatalogItemIDs(ctx context.Context, id string, ids []string) ([]string, error) {
+func (s *busyCatalogSource) CatalogItemIDs(ctx context.Context, id string, ids []string) (core.Listing[string], error) {
 	if err := s.answer("ids"); err != nil {
-		return nil, err
+		return core.Listing[string]{}, err
 	}
 	return s.revalidationCatalogSource.CatalogItemIDs(ctx, id, ids)
 }

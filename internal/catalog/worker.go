@@ -30,7 +30,7 @@ const (
 type Source interface {
 	Libraries(context.Context, string) ([]core.Library, error)
 	CatalogItems(context.Context, string, string, int, int) (core.LibraryCatalogPage, error)
-	CatalogItemIDs(context.Context, string, []string) ([]string, error)
+	CatalogItemIDs(context.Context, string, []string) (core.Listing[string], error)
 }
 
 // Metrics observes finite catalog sync outcomes.
@@ -420,7 +420,7 @@ func (w *Worker) revalidateMissing(ctx context.Context, sync core.LibrarySync) (
 		if err != nil || len(ids) == 0 {
 			return sync, err
 		}
-		var present []string
+		var present core.Listing[string]
 		err = w.whileBusy(ctx, &sync, func(ctx context.Context) (callErr error) {
 			present, callErr = w.deps.Source.CatalogItemIDs(ctx, sync.MediaServerID, ids)
 			return callErr
@@ -459,7 +459,13 @@ func (w *Worker) checkpointRevalidation(
 	return w.deps.Store.CommitLibrarySyncArchives(storeCtx, sync, ids, cursor, now)
 }
 
-func absentCatalogIDs(requested, present []string) []string {
+// absentCatalogIDs returns the items that are proven gone. An incomplete answer proves
+// nothing, and the next sync asks again.
+func absentCatalogIDs(requested []string, listing core.Listing[string]) []string {
+	if !listing.Complete() {
+		return nil
+	}
+	present := listing.Present()
 	found := make(map[string]struct{}, len(present))
 	for _, id := range present {
 		found[id] = struct{}{}

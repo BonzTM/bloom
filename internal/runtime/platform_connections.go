@@ -30,6 +30,7 @@ func mediaServerDependencies(
 	pool *sql.DB,
 	cfg config.Config,
 	metrics *telemetry.PromMetrics,
+	logger *slog.Logger,
 	clock core.Clock,
 	authority db.AuthorityStore,
 ) (*mediaserver.Service, error) {
@@ -46,6 +47,7 @@ func mediaServerDependencies(
 		return nil, fmt.Errorf("derive Jellyfin device id: %w", err)
 	}
 	registry := mediaserver.NewRegistry(buildinfo.Version, deviceID, metrics)
+	registry.LogSkipped(logger)
 	service, err := mediaserver.NewService(reader, authorityMediaServerWriter{MediaServerWriter: writer, authority: authority}, cipher, registry, clock)
 	if err != nil {
 		return nil, fmt.Errorf("build media server service: %w", err)

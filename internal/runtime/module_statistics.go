@@ -300,7 +300,7 @@ type mediaPlaybackSource struct {
 	serverID string
 }
 
-func (s mediaPlaybackSource) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) {
+func (s mediaPlaybackSource) ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error) {
 	return s.service.ListSessions(ctx, s.serverID)
 }
 

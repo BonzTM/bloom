@@ -61,11 +61,11 @@ func (o *managerObserver) IncPlaybackRefreshFailure() {
 	o.refreshFailures.Add(1)
 }
 
-func (s *managerBlockingSource) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) {
+func (s *managerBlockingSource) ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error) {
 	s.entered <- struct{}{}
 	<-ctx.Done()
 	s.once.Do(func() { close(s.exited) })
-	return nil, ctx.Err()
+	return core.Listing[core.PlaybackSession]{}, ctx.Err()
 }
 
 func TestManagerRefreshAddsAndRemovesCollectors(t *testing.T) {

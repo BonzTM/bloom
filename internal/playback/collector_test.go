@@ -217,18 +217,18 @@ func (s *resolvingSource) ResolveLibrary(
 	return library, found, err
 }
 
-func (s *sequenceSource) ListSessions(context.Context) ([]core.PlaybackSession, error) {
+func (s *sequenceSource) ListSessions(context.Context) (core.Listing[core.PlaybackSession], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index := s.calls
 	s.calls++
 	if index < len(s.errors) && s.errors[index] != nil {
-		return nil, s.errors[index]
+		return core.Listing[core.PlaybackSession]{}, s.errors[index]
 	}
 	if index >= len(s.responses) {
-		return nil, nil
+		return core.Listing[core.PlaybackSession]{}, nil
 	}
-	return append([]core.PlaybackSession(nil), s.responses[index]...), nil
+	return core.NewListing(append([]core.PlaybackSession(nil), s.responses[index]...), nil), nil
 }
 
 func testCollector(
@@ -354,7 +354,7 @@ type blockingSource struct {
 	release         chan struct{}
 }
 
-func (s *blockingSource) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) {
+func (s *blockingSource) ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error) {
 	active := s.active.Add(1)
 	defer s.active.Add(-1)
 	for {
@@ -366,9 +366,9 @@ func (s *blockingSource) ListSessions(ctx context.Context) ([]core.PlaybackSessi
 	s.entered <- struct{}{}
 	select {
 	case <-s.release:
-		return nil, nil
+		return core.Listing[core.PlaybackSession]{}, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return core.Listing[core.PlaybackSession]{}, ctx.Err()
 	}
 }
 

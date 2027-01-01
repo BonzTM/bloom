@@ -543,7 +543,7 @@ const (
 // LibraryCatalogSyncer is the optional adapter capability used by full sync and user data import.
 type LibraryCatalogSyncer interface {
 	CatalogItems(context.Context, string, int, int) (LibraryCatalogPage, error)
-	CatalogItemIDs(context.Context, []string) ([]string, error)
+	CatalogItemIDs(context.Context, []string) (Listing[string], error)
 	CatalogUserData(context.Context, string, []string) ([]LibraryUserData, error)
 }
 

@@ -22,6 +22,9 @@ const (
 	MaxRestoredPlaybackWatches = 100 * MaxPlaybackSessions
 	// MaxPlaybackLibraryBackfillItems bounds one library-resolution batch.
 	MaxPlaybackLibraryBackfillItems = 25
+	// MaxPlaybackDeviceIDBytes bounds the identifier that a player app makes for
+	// itself. A browser puts its whole user agent into it.
+	MaxPlaybackDeviceIDBytes = 1024
 	// MaxStreamTextBytes bounds each upstream stream text value.
 	MaxStreamTextBytes = 64
 	// MaxStreamTranscodeReasons bounds one upstream reason list.
@@ -137,6 +140,14 @@ type PlaybackSession struct {
 	LastActivityAt  time.Time
 }
 
+// WithDisplayText returns the session with every text that only describes it repaired.
+func (s PlaybackSession) WithDisplayText() PlaybackSession {
+	for _, text := range []*string{&s.Username, &s.DeviceName, &s.Client, &s.ItemName, &s.ItemType, &s.SeriesName} {
+		*text = DisplayText(*text)
+	}
+	return s
+}
+
 // WatchState is the persisted lifecycle state of a watch.
 type WatchState string
 
@@ -173,6 +184,14 @@ type PlaybackKey struct {
 	DeviceID        string
 	ItemID          string
 	ServerSessionID string
+}
+
+// maybe reports whether a session with only some readable identifiers can be the one of
+// this key.
+func (k PlaybackKey) maybe(session PlaybackSession) bool {
+	fits := func(stored, readable string) bool { return stored == "" || readable == "" || stored == readable }
+	return fits(k.MediaUserID, session.MediaUserID) && fits(k.DeviceID, session.DeviceID) &&
+		fits(k.ItemID, session.ItemID) && fits(k.ServerSessionID, session.ServerSessionID)
 }
 
 // PlaybackWatch is Bloom's persisted playback entity.
@@ -431,11 +450,24 @@ func (t *PlaybackTracker) Observe(
 	sessions []PlaybackSession,
 	newID func() (string, error),
 ) ([]PlaybackMutation, error) {
-	if newID == nil || !source.Valid() || len(sessions) > MaxPlaybackSessions {
+	return t.ObserveListing(now, source, NewListing(sessions, nil), newID)
+}
+
+// ObserveListing applies a snapshot in which some sessions can be unusable. Nobody knows
+// whether an open watch that can belong to one of those goes on, so it stays as it is, as
+// it does while the media server cannot be read. That ends with the resume window: a
+// later return counts as a new watch anyway. The watch then ends at its last sighting.
+func (t *PlaybackTracker) ObserveListing(
+	now time.Time,
+	source WatchSource,
+	listing Listing[PlaybackSession],
+	newID func() (string, error),
+) ([]PlaybackMutation, error) {
+	if newID == nil || !source.Valid() || len(listing.Present()) > MaxPlaybackSessions {
 		return nil, ErrInvalidArgument
 	}
 	staged := t.clone()
-	mutations, err := staged.applyObservation(NormalizeTime(now), source, sessions, newID)
+	mutations, err := staged.applyObservation(NormalizeTime(now), source, listing, newID)
 	if err != nil {
 		return nil, err
 	}
@@ -446,10 +478,11 @@ func (t *PlaybackTracker) Observe(
 func (t *PlaybackTracker) applyObservation(
 	now time.Time,
 	source WatchSource,
-	sessions []PlaybackSession,
+	listing Listing[PlaybackSession],
 	newID func() (string, error),
 ) ([]PlaybackMutation, error) {
 	t.expireRecent(now)
+	sessions := listing.Present()
 	seen := make(map[PlaybackKey]bool, len(sessions))
 	mutations := make([]PlaybackMutation, 0, len(sessions)+len(t.open))
 	for _, session := range sessions {
@@ -467,7 +500,7 @@ func (t *PlaybackTracker) applyObservation(
 		}
 		mutations = append(mutations, mutation)
 	}
-	return append(mutations, t.observeMissing(seen)...), nil
+	return append(mutations, t.observeMissing(now, seen, listing.Unusable())...), nil
 }
 
 func (t *PlaybackTracker) clone() *PlaybackTracker {
@@ -741,10 +774,18 @@ func boolPointersEqual(left, right *bool) bool {
 	return *left == *right
 }
 
-func (t *PlaybackTracker) observeMissing(seen map[PlaybackKey]bool) []PlaybackMutation {
+func (t *PlaybackTracker) observeMissing(
+	now time.Time, seen map[PlaybackKey]bool, unusable []PlaybackSession,
+) []PlaybackMutation {
 	mutations := make([]PlaybackMutation, 0)
 	for key, tracked := range t.open {
 		if seen[key] {
+			continue
+		}
+		if slices.ContainsFunc(unusable, key.maybe) {
+			if now.Sub(tracked.watch.LastSeenAt) > t.config.ResumeWindow {
+				mutations = append(mutations, t.closeWatch(key, tracked, "timeout"))
+			}
 			continue
 		}
 		tracked.missed++
