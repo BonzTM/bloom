@@ -46,7 +46,8 @@ The number is the migration that a version brings.
 ### Automatic approval
 
 WARNING: After you roll back, do not give a custom role that had this permission to anybody
-who must not have it. They get the permission with the next upgrade.
+who must not have it, and do not choose it as the role for new accounts or for a group of
+single sign-on. Everybody who gets the role has the permission after the next upgrade.
 
 - Nobody can manage an account that has more permissions than they have. So a person with
   a custom role cannot manage an owner, or give this permission, until an owner adds

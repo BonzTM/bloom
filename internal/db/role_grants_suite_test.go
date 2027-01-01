@@ -76,7 +76,7 @@ func testAutoApproveMigration(t *testing.T, f authorityFixture) {
 	}
 	custom := mustID(t)
 	execTestSQL(t, f.pool, `INSERT INTO roles (id, name, description, built_in, created_at)
-        SELECT $1, 'custom', '', built_in, created_at FROM roles WHERE id = $2`, custom, memberRoleID)
+        SELECT $1, 'custom', '', FALSE, created_at FROM roles WHERE id = $2`, custom, memberRoleID)
 	execTestSQL(t, f.pool, "INSERT INTO role_permissions (role_id, permission) VALUES ($1, 'requests.approve')", custom)
 	if err := db.Migrate(t.Context(), f.pool, f.driver); err != nil {
 		t.Fatalf("migrate: %v", err)
