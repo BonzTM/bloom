@@ -1,0 +1,164 @@
+GET /api/v1/accounts access=permission permission=users.manage also= any=[] authRequired
+POST /api/v1/accounts access=permission permission=users.manage also= any=[] authRequired
+GET /api/v1/accounts/{id} access=permission permission=users.manage also= any=[] authRequired
+PATCH /api/v1/accounts/{id} access=permission permission=users.manage also= any=[] authRequired
+DELETE /api/v1/accounts/{id} access=permission permission=users.manage also= any=[] authRequired
+GET /api/v1/accounts/{id}/media-users access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/accounts/{id}/media-users/{media_server_id} access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/accounts/{id}/media-users/{media_server_id} access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/accounts/{id}/request-quota access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/accounts/{id}/request-quota access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/accounts/{id}/request-quota access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/accounts/{id}/roles/{role_id} access=permission permission=admin.roles also= any=[] authRequired
+DELETE /api/v1/accounts/{id}/roles/{role_id} access=permission permission=admin.roles also= any=[] authRequired
+GET /api/v1/activity access=permission permission=stats.read.all also= any=[] authRequired
+POST /api/v1/auth/login access=public permission= also= any=[] sessions authRequired
+POST /api/v1/auth/logout access=authenticated permission= also= any=[] authRequired
+GET /api/v1/auth/me access=authenticated permission= also= any=[] authRequired snapshot
+POST /api/v1/auth/media-servers/{id}/login access=public permission= also= any=[] sessions authRequired
+GET /api/v1/auth/oidc/callback access=public permission= also= any=[] sessions authRequired oidc passiveSession
+POST /api/v1/auth/oidc/start access=public permission= also= any=[] sessions authRequired oidc
+GET /api/v1/auth/permissions access=public permission= also= any=[]
+GET /api/v1/auth/providers access=public permission= also= any=[]
+POST /api/v1/download-managers access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/download-managers access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/download-managers/{id} access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/download-managers/{id}/options access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/exports/activity access=permission permission=stats.read.all also= any=[] authRequired streaming
+GET /api/v1/exports/watches access=permission permission=admin.settings also=stats.read.all any=[] authRequired streaming
+POST /api/v1/imports access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/imports access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/imports/{id} access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/imports/{id}/cancel access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/invite/{code} access=public permission= also= any=[]
+POST /api/v1/invite/{code}/accept access=public permission= also= any=[] sessions authRequired optionalAccount
+POST /api/v1/invites access=permission permission=users.invite also= any=[] authRequired
+GET /api/v1/invites access=permission permission=users.invite also= any=[] authRequired
+GET /api/v1/invites/provisioning-failures access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/invites/provisioning-failures/{id} access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/invites/servers access=permission permission=users.invite also= any=[] authRequired
+GET /api/v1/invites/servers/{media_server_id}/libraries access=permission permission=users.invite also= any=[] authRequired
+GET /api/v1/invites/{id} access=permission permission=users.invite also= any=[] authRequired
+DELETE /api/v1/invites/{id} access=permission permission=users.invite also= any=[] authRequired
+GET /api/v1/library/recently-added access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/me/account access=permission permission=account.manage.own also= any=[] authRequired
+GET /api/v1/me/media-users access=permission permission=stats.read.own also= any=[] authRequired
+PUT /api/v1/me/media-users/{media_server_id} access=permission permission=account.manage.own also= any=[] authRequired
+DELETE /api/v1/me/media-users/{media_server_id} access=permission permission=account.manage.own also= any=[] authRequired
+GET /api/v1/me/notification-preferences access=permission permission=notifications.manage.own also= any=[] authRequired
+PUT /api/v1/me/notification-preferences access=permission permission=notifications.manage.own also= any=[] authRequired
+PUT /api/v1/me/password access=permission permission=account.manage.own also= any=[] authRequired
+GET /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired
+DELETE /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired
+DELETE /api/v1/me/sessions/{id} access=permission permission=account.manage.own also= any=[] authRequired
+POST /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id} access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/media-servers/{id} access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/media-servers/{id}/catalog/sync access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/exclusions access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/media-servers/{id}/exclusions access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/items/{item_id} access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/items/{item_id}/children access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/items/{item_id}/history access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/items/{item_id}/image access=permission permission= also= any=[stats.read.all stats.read.own requests.read.own requests.create] authRequired passiveSession
+GET /api/v1/media-servers/{id}/libraries access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/libraries/catalog access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/libraries/{library_id}/genres access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/libraries/{library_id}/items access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/libraries/{library_id}/recent access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/media-servers/{id}/libraries/{library_id}/stale access=permission permission=stats.read.all also= any=[] authRequired
+POST /api/v1/media-servers/{id}/probe access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/media-servers/{id}/public-url access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/sign-in access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/media-servers/{id}/sign-in access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/users access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/users/{media_user_id}/timeline access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/metadata/collections/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/movies access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/movies/genres/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/movies/popular access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/movies/studios/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/movies/upcoming access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/series access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/series/genres/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/series/networks/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/series/popular access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/series/upcoming access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/discover/trending access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/genres access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/keywords/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/movies/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/movies/{id}/ratings access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/networks/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/people/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/providers/omdb/key access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/metadata/providers/omdb/key access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/metadata/providers/omdb/key access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/metadata/providers/tmdb/key access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/metadata/providers/tmdb/key access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/metadata/providers/tmdb/key access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/metadata/search access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/series/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/series/{id}/ratings access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/studios/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/watch-providers access=permission permission= also= any=[requests.create requests.read.own] authRequired
+GET /api/v1/metadata/watch-regions access=permission permission= also= any=[requests.create requests.read.own] authRequired
+POST /api/v1/notification-channels access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/notification-channels access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/notification-channels/{id} access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/notification-channels/{id} access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/notification-channels/{id} access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/notification-channels/{id}/deliveries access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/notification-channels/{id}/test access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/password-reset/{code} access=public permission= also= any=[]
+POST /api/v1/password-reset/{code} access=public permission= also= any=[]
+GET /api/v1/people/servers access=permission permission=users.manage also= any=[] authRequired
+GET /api/v1/people/servers/{media_server_id}/libraries access=permission permission=users.manage also= any=[] authRequired
+GET /api/v1/people/servers/{media_server_id}/users access=permission permission=users.manage also= any=[] authRequired
+PATCH /api/v1/people/servers/{media_server_id}/users/{media_user_id} access=permission permission=users.manage also= any=[] authRequired
+DELETE /api/v1/people/servers/{media_server_id}/users/{media_user_id} access=permission permission=users.manage also= any=[] authRequired
+PUT /api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry access=permission permission=users.manage also= any=[] authRequired
+DELETE /api/v1/people/servers/{media_server_id}/users/{media_user_id}/expiry access=permission permission=users.manage also= any=[] authRequired
+POST /api/v1/people/servers/{media_server_id}/users/{media_user_id}/password-reset access=permission permission=users.manage also= any=[] authRequired
+GET /api/v1/playback/history access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/playback/now access=permission permission=stats.read.all also= any=[] authRequired
+POST /api/v1/playback/watches/delete access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/playback/watches/{id} access=permission permission=stats.read.all also= any=[] authRequired
+POST /api/v1/playback/watches/{id}/message access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/playback/watches/{id}/positions access=permission permission=stats.read.all also= any=[] authRequired
+POST /api/v1/playback/watches/{id}/stop access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/request-profiles access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/request-profiles access=permission permission= also= any=[requests.create admin.settings] authRequired
+PUT /api/v1/request-profiles/{id} access=permission permission=admin.settings also= any=[] authRequired
+DELETE /api/v1/request-profiles/{id} access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/requests access=permission permission=requests.create also= any=[] authRequired
+GET /api/v1/requests access=permission permission= also= any=[requests.read.own requests.approve] authRequired
+GET /api/v1/requests/quota access=permission permission=requests.create also= any=[] authRequired
+GET /api/v1/requests/requesters access=permission permission=requests.approve also= any=[] authRequired
+GET /api/v1/requests/{id} access=permission permission= also= any=[requests.read.own requests.approve] authRequired
+DELETE /api/v1/requests/{id} access=permission permission=requests.approve also= any=[] authRequired
+POST /api/v1/requests/{id}/approve access=permission permission=requests.approve also= any=[] authRequired
+POST /api/v1/requests/{id}/cancel access=permission permission= also= any=[requests.read.own requests.approve] authRequired
+POST /api/v1/requests/{id}/close access=permission permission=requests.approve also= any=[] authRequired
+POST /api/v1/requests/{id}/decline access=permission permission=requests.approve also= any=[] authRequired
+GET /api/v1/requests/{id}/progress access=permission permission= also= any=[requests.read.own requests.approve] authRequired
+GET /api/v1/roles access=permission permission=admin.roles also= any=[] authRequired
+POST /api/v1/roles access=permission permission=admin.roles also= any=[] authRequired
+PUT /api/v1/roles/{id} access=permission permission=admin.roles also= any=[] authRequired
+DELETE /api/v1/roles/{id} access=permission permission=admin.roles also= any=[] authRequired
+GET /api/v1/roles/{id}/request-quota access=permission permission=admin.roles also= any=[] authRequired
+PUT /api/v1/roles/{id}/request-quota access=permission permission=admin.roles also= any=[] authRequired
+DELETE /api/v1/roles/{id}/request-quota access=permission permission=admin.roles also= any=[] authRequired
+GET /api/v1/stats/concurrency access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/daily access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/libraries access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/me access=permission permission=stats.read.own also= any=[] authRequired
+GET /api/v1/stats/overview access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/patterns access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/titles access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/users access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/stats/users/{media_server_id}/{media_user_id} access=permission permission=stats.read.all also= any=[] authRequired
+POST /api/v1/titles/{provider}/{provider_id}/subscription access=permission permission=notifications.manage.own also= any=[] authRequired
+DELETE /api/v1/titles/{provider}/{provider_id}/subscription access=permission permission=notifications.manage.own also= any=[] authRequired
+GET /api/v1/version access=public permission= also= any=[]

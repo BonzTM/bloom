@@ -43,6 +43,45 @@ type apiRoute struct {
 	handler        apiHandler
 }
 
+// Route is one API route with its access rule. Its fields are private, so only
+// this package can define one, and New refuses one without a valid access rule.
+type Route = apiRoute
+
+// Key names the route by what makes it unique: the method and the path.
+func (r apiRoute) Key() string { return r.method + " " + r.path }
+
+// String gives the whole rule of the route. The checked-in route table has one
+// such line for each route.
+func (r apiRoute) String() string {
+	access := map[routeAccess]string{
+		routePublic: "public", routeAuthenticated: "authenticated", routePermission: "permission",
+	}[r.access]
+	parts := []string{
+		r.Key(), "access=" + access, "permission=" + string(r.permission),
+		"also=" + string(r.alsoPermission), fmt.Sprintf("any=%v", r.anyPermissions),
+	}
+	for _, flag := range []struct {
+		name string
+		set  bool
+	}{
+		{"sessions", r.sessions},
+		{"authRequired", r.authRequired},
+		{"snapshot", r.snapshot},
+		{"oidc", r.oidc},
+		{"optionalAccount", r.optionalAccount},
+		{"streaming", r.streaming},
+		{"passiveSession", r.passiveSession},
+	} {
+		if flag.set {
+			parts = append(parts, flag.name)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// Routes lists every API route.
+func Routes() []Route { return slices.Clone(apiRouteInventory) }
+
 var apiRouteInventory = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/version", access: routePublic, handler: (*Server).handleVersion},
 	{method: http.MethodGet, path: "/api/v1/auth/permissions", access: routePublic, handler: (*Server).handlePermissions},
