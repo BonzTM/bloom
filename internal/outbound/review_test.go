@@ -242,3 +242,23 @@ func TestCredentialLimits(t *testing.T) {
 		}
 	}
 }
+
+// IX-11: a key of digits can stand in the port. The error must not repeat it.
+func TestIX11KeyInAPortIsNotReported(t *testing.T) {
+	t.Parallel()
+	const key = "12345"
+	n := newNetwork()
+	client := clientWithKey(t, n, key)
+	for _, link := range []string{
+		"http://site.test:12345/", "https://site.test:12345/", "http://cdn.test:12345/", "http://new.test:12345/", "http://12345.test/",
+	} {
+		_, err := client.Get(t.Context(), Request{URL: link, MaxBytes: limit})
+		if reasonOf(t, err) != RefusedSecret || strings.Contains(fmt.Sprintf("%v %#v", err, err), key) || len(n.dialed) != 0 {
+			t.Errorf("%s: %v", link, err)
+		}
+	}
+	_, err := client.Get(t.Context(), Request{URL: "http://site.test:54321/", MaxBytes: limit})
+	if reasonOf(t, err) != RefusedPort || !strings.Contains(err.Error(), "site.test:54321") {
+		t.Errorf("control: %v", err)
+	}
+}

@@ -82,7 +82,7 @@ func (c *Client) target(base *url.URL, raw string, afterHTTPS bool) (*url.URL, *
 
 func (c *Client) otherTarget(address *url.URL, afterHTTPS bool) (*url.URL, *Error) {
 	host := address.Hostname()
-	if c.holdsSecret(host) {
+	if c.holdsSecret(address.Host) { // The port too, because an error can name it.
 		return nil, &Error{Reason: RefusedSecret}
 	}
 	if afterHTTPS && address.Scheme == "http" {
