@@ -7,7 +7,6 @@ import (
 	"regexp"
 	goruntime "runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -30,9 +29,9 @@ func TestRunStartsEveryWorker(t *testing.T) {
 		"notify.(*Worker).Run",
 		"playback.(*Manager).run",
 	}
-	// An earlier test can leave a playback loop behind, when it stops Bloom before
-	// that loop starts. It is not part of this run.
-	earlier := runningWorkers()
+	if before := settledWorkers(nil); len(before) != 0 {
+		t.Fatalf("an earlier Bloom left workers behind: %v", before)
+	}
 	cfg := baseConfig(t, "127.0.0.1:0")
 	cfg.Database.MigrateOnStartup = true
 	ctx, cancel := context.WithCancel(t.Context())
@@ -43,31 +42,24 @@ func TestRunStartsEveryWorker(t *testing.T) {
 	go func() { done <- runtime.Run(ctx, cfg, runtime.Streams{Log: io.Discard, Audit: io.Discard}, deps) }()
 	listenerAddress(t, ready, done)
 
-	if got := settledWorkers(earlier, want); !slices.Equal(got, want) {
+	if got := settledWorkers(want); !slices.Equal(got, want) {
 		t.Errorf("running workers = %v, want %v", got, want)
 	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if after := settledWorkers(earlier, nil); len(after) != 0 {
+	if after := settledWorkers(nil); len(after) != 0 {
 		t.Errorf("workers still run after the stop: %v", after)
 	}
 }
 
 // settledWorkers waits until want runs and nothing else, for at most 5 seconds.
-// That must hold for 10 readings, so that a worker that starts late counts. It
-// leaves out the goroutines of earlier, and names a worker once for each that runs.
-func settledWorkers(earlier map[string]string, want []string) []string {
+// That must hold for 10 readings, so that a worker that starts late counts.
+func settledWorkers(want []string) []string {
 	deadline := time.Now().Add(5 * time.Second)
 	for matches := 0; ; {
-		var got []string
-		for id, name := range runningWorkers() {
-			if _, known := earlier[id]; !known {
-				got = append(got, name)
-			}
-		}
-		slices.Sort(got)
+		got := runningWorkers()
 		if slices.Equal(got, want) {
 			matches++
 		} else {
@@ -80,16 +72,15 @@ func settledWorkers(earlier map[string]string, want []string) []string {
 	}
 }
 
-// runningWorkers maps the goroutine of each run loop to the name of its worker.
-func runningWorkers() map[string]string {
+// runningWorkers names the worker of each run loop, twice if it runs twice.
+func runningWorkers() []string {
 	dump := make([]byte, 1<<20)
 	dump = dump[:goruntime.Stack(dump, true)]
-	workers := make(map[string]string)
-	for stack := range strings.SplitSeq(string(dump), "\n\n") {
-		if match := runningWorker.FindStringSubmatch(stack); match != nil {
-			id, _, _ := strings.Cut(stack, " [")
-			workers[id] = match[1]
-		}
+	matches := runningWorker.FindAllSubmatch(dump, -1)
+	names := make([]string, 0, len(matches))
+	for _, match := range matches {
+		names = append(names, string(match[1]))
 	}
-	return workers
+	slices.Sort(names)
+	return names
 }
