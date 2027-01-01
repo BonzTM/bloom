@@ -71,7 +71,7 @@ On the upgraded installation it then checks:
 
 - the exact roles and permissions of every account, in the session from before and after a new sign-in, also with single sign-on
 - the exact status of every route of the older version, for an owner, a member, a visitor, and one person for each permission (`routes.tsv`), and every field that an owner got. Each route that reads must answer somebody. The people with one permission ask on PostgreSQL only, when both databases run
-- every page of the older router in a browser, line by line against the older version with its own frontend (`pages.txt`). A page that the older version cannot show is an error, because it proves nothing. It needs Chrome, or its path in `CHROME`
+- every page of the older router in a browser, line by line against the older version with its own frontend (`pages.txt`). A page that the older version cannot show is an error, because it proves nothing. The browser reaches nothing but Bloom, so each studio and network shows its name in place of its logo. It needs Chrome, or its path in `CHROME`
 - every worker, also with the signup, the upload and the end dates that the older version stored
 
 A second installation goes back one version at the same time, as `docs/upgrading.md` describes. The newer version leaves requests that wait, that were approved and not sent, that a manager accepted before Bloom was killed, and that are finished. Then the older version starts on the same database. Additions, changes of a known title and search commands are counted separately for each title, and the seasons and tags must be the requested ones.

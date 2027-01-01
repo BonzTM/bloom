@@ -137,6 +137,10 @@ func (s *site) load(ctx context.Context, t *testing.T, page *page) (lines []stri
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, *browser, "--headless", "--no-sandbox", "--disable-gpu", "--user-data-dir="+t.TempDir(),
+		// The pages name images on a public host, and show a name where a logo does not
+		// load. Without these, the lines depend on the internet: no image loads, and
+		// each one is tried, also outside the window.
+		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--blink-settings=lazyLoadEnabled=false",
 		"--virtual-time-budget=8000", "--dump-dom", front.URL+page.path)
 	command.WaitDelay = 5 * time.Second
 	document, err := command.Output()
@@ -145,8 +149,15 @@ func (s *site) load(ctx context.Context, t *testing.T, page *page) (lines []stri
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if undecided := strings.Count(string(document), logoMark); undecided > 0 {
+		failed = append(failed, fmt.Sprintf("%d logos without an outcome", undecided))
+	}
 	return visibleText(string(document)), strings.Join(slices.Sorted(slices.Values(failed)), ", ")
 }
+
+// logoMark is a logo in the place of a name. None can load here, so one that is
+// left was not tried yet, and its name would be missing from the comparison.
+const logoMark = `class="brand-tile-logo"`
 
 var (
 	mainPattern   = regexp.MustCompile(`(?s)<main[^>]*>(.*)</main>`)
