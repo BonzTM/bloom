@@ -200,6 +200,7 @@ type serviceWiring struct {
 	people              *mediauser.Service
 	accessExpirer       *mediauser.Expirer
 	accountMediaUsers   *accountmedia.Service
+	signupHelp          core.SignupHelpStore
 	exclusions          *exclusionapp.Service
 	watchDeleter        *playback.Deleter
 	authority           db.AuthorityStore
@@ -236,6 +237,10 @@ func wireServiceDependencies(
 	accountMediaUsers, err := accountMediaDependencies(pool, cfg, accounts, authority, mediaServers, deps.Clock, logger, metrics)
 	if err != nil {
 		return serviceWiring{}, err
+	}
+	signupHelp, err := db.NewSignupHelpStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return serviceWiring{}, fmt.Errorf("build signup help store: %w", err)
 	}
 	accountSessions, err := db.NewAccountSessionStore(pool, cfg.Database.Driver, deps.Clock)
 	if err != nil {
@@ -286,7 +291,7 @@ func wireServiceDependencies(
 		people: people, accessExpirer: accessExpirer,
 		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin,
 		authorizer: authorizer, roles: roles, authority: authority, mediaIdentity: mediaIdentity, mediaSessions: mediaSessions, accountSessions: accountSessions,
-		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers,
+		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp,
 		metadata: metadataService, ratings: ratingsService, requests: requestService, downloadManagers: downloadManagers,
 		fulfilment: fulfilmentManager, notifications: notifications, notificationRouting: notificationRouting,
 		notificationWorker: notificationWorker,
@@ -646,6 +651,7 @@ func assembleHTTPServer(
 		MediaIdentity:          wiring.mediaIdentity,
 		MediaSessions:          wiring.mediaSessions,
 		MediaSignIn:            wiring.authority,
+		SignupHelp:             wiring.signupHelp,
 		RoleManager:            wiring.authority,
 		AccountRoles:           wiring.authority,
 		AccountManager:         wiring.authority,

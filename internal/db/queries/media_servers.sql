@@ -23,3 +23,12 @@ WHERE id = sqlc.arg(id);
 -- name: UpdateMediaServerPublicURL :execrows
 UPDATE media_servers SET public_url = sqlc.arg(public_url), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
+
+-- name: GetSignupHelp :one
+SELECT name, public_url, signup_help
+FROM media_servers
+WHERE id = sqlc.arg(id);
+
+-- name: SetSignupHelp :execrows
+UPDATE media_servers SET signup_help = sqlc.arg(signup_help), updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id);

@@ -107,6 +107,7 @@ type acceptInviteResponse struct {
 	MediaServerURL      string `json:"media_server_url,omitempty"`
 	Username            string `json:"username"`
 	SignInMediaServerID string `json:"sign_in_media_server_id,omitempty"`
+	SignupHelp          string `json:"signup_help,omitempty"`
 }
 
 func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
@@ -344,6 +345,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, s.logger, http.StatusCreated, acceptInviteResponse{
 		MediaServerName: accepted.MediaServerName, MediaServerURL: accepted.MediaServerURL, Username: accepted.Username,
 		SignInMediaServerID: s.inviteSignInServer(ctx, account.ID, accepted.MediaServerID),
+		SignupHelp:          s.inviteSignupHelp(ctx, accepted.MediaServerID),
 	})
 }
 

@@ -332,6 +332,10 @@ func (s *Server) authorityRouteAvailable(route apiRoute) bool {
 		return s.mediaIdentity != nil
 	case "/api/v1/media-servers/{id}/sign-in":
 		return s.mediaSignIn != nil && s.roles != nil
+	case "/api/v1/media-servers/{id}/signup-help":
+		return s.signupHelp != nil
+	case "/api/v1/me/signup-help":
+		return s.signupHelp != nil && s.accountMediaUsers != nil
 	case "/api/v1/roles/{id}":
 		return s.roleManager != nil
 	case "/api/v1/accounts/{id}/roles/{role_id}":
@@ -354,7 +358,8 @@ func (s *Server) authorityRouteAvailable(route apiRoute) bool {
 func boundedAuthorityRoute(route apiRoute) bool {
 	switch route.path {
 	case "/api/v1/roles", "/api/v1/roles/{id}", "/api/v1/accounts/{id}/roles/{role_id}",
-		"/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}":
+		"/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}",
+		"/api/v1/me/signup-help":
 		return true
 	case "/api/v1/accounts", "/api/v1/accounts/{id}":
 		return route.method != http.MethodGet

@@ -153,13 +153,15 @@ func (h *authorityHarness) deps() Deps {
 	h.must(err)
 	ownSessions, err := db.NewAccountSessionStore(h.pool, driver, h.clock)
 	h.must(err)
+	signupHelp, err := db.NewSignupHelpStore(h.pool, driver)
+	h.must(err)
 	authConfig := newAuthHarnessConfig(nil)
 	h.accounts, h.admin = accounts, admin
 	return Deps{
 		Logger: logger, Metrics: h.metrics, Readiness: telemetry.NewReadiness(true), Pinger: h.pool,
 		Identity: core.NewLocalIdentityProvider(identities), Accounts: accounts, Authorizer: authorizer, Roles: roles,
 		AccountAdmin: reader, MediaServerReader: servers, MediaServerManager: servers, AccountMediaUsers: links,
-		MediaSessions: guard, MediaIdentity: identity, MediaSignIn: authority, RoleManager: authority, AccountRoles: authority,
+		MediaSessions: guard, MediaIdentity: identity, MediaSignIn: authority, SignupHelp: signupHelp, RoleManager: authority, AccountRoles: authority,
 		AccountManager: authority, OwnAccounts: authority, OwnSessions: ownSessions, Sessions: newSessionManager(authConfig, store),
 		Audit: h.audit, AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"), Clock: h.clock, Auth: authConfig,
 	}

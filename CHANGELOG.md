@@ -203,6 +203,11 @@ contracts) gets an entry here.
   The account keeps its quota and cannot see or decide the requests of others. Migration
   00041 gives it to the built-in `owner` role only, in a way that the previous version
   ignores. `requests.approve` works as before.
+- Each media server can have one help text for the people who sign up on it, up to
+  10,000 characters. `GET` and `PUT /api/v1/media-servers/{id}/signup-help` read and
+  change it with `admin.settings`. The answer to an accepted invite gains an optional
+  `signup_help`, and `GET /api/v1/me/signup-help` returns the texts of the servers
+  that the caller is linked to. Migration 00042 adds the column.
 - A library page lists its titles by default, with an item type, a name search,
   and a view of removed items, all kept in the page address. "Not played in"
   covers 30, 90, 180, or 365 days. A series page lists its seasons and a season
