@@ -114,6 +114,23 @@ Bloom may reach Jellyfin at an internal address. Set the address for people unde
 Jellyfin, and invites and password resets show the address. Without it, only people with
 `admin.settings` see the link.
 
+### See whether connections work
+
+Bloom checks each media server and download manager about every 30 seconds, with one call
+that needs the API key. `GET /api/v1/connections` lists them for accounts with
+`admin.settings`.
+
+- A connection fails after two failed checks in a row, so one slow answer does not count.
+  A service that stops shows within about 70 seconds.
+- `failed_since` is the first failed check. A restart of Bloom keeps it.
+- After one answer, the connection works again.
+- A failed connection does not change `/readyz`, and everything that does not need it goes on.
+  The log of each running Bloom gets one line when a connection fails and one when it works
+  again.
+
+Bloom does not check notification channels, because that would send a message. It does not
+check TMDB and OMDb either.
+
 ### Remove a media server
 
 WARNING: This deletes the watch history, library catalog, and account links of that

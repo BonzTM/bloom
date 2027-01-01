@@ -17,6 +17,8 @@ type module struct {
 	// permissions are the ones that the module owns. Its routes can ask for others.
 	permissions []core.Permission
 	workers     []worker
+	// connections are the outside services that the platform checks for it.
+	connections []core.ConnectionChecker
 	// provides and needs name the capabilities that modules share through
 	// interfaces in internal/core.
 	provides, needs []capability
@@ -73,6 +75,14 @@ func moduleWorkers(modules []module) []worker {
 		workers = append(workers, module.workers...)
 	}
 	return workers
+}
+
+func moduleConnections(modules []module) []core.ConnectionChecker {
+	var connections []core.ConnectionChecker
+	for _, module := range modules {
+		connections = append(connections, module.connections...)
+	}
+	return connections
 }
 
 // validateModules reports every contradiction in the list, so that Bloom does not

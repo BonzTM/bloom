@@ -589,19 +589,24 @@ func (s *Service) adapter(ctx context.Context, id, operation string) (*adapterCa
 func (s *Service) adapterWithin(
 	ctx context.Context, id, operation string, wait time.Duration,
 ) (*adapterCall, error) {
-	call, err := s.resolveAdapter(ctx, id, operation, wait)
+	call, err := s.resolveAdapter(ctx, s.adapters.begin(id, operation, wait))
 	if err != nil {
 		return nil, err
 	}
 	return s.adapters.await(ctx, call, operation, wait)
 }
 
-func (s *Service) resolveAdapter(
-	ctx context.Context, id, operation string, wait time.Duration,
-) (*adapterCall, error) {
-	build := s.adapters.begin(id, operation, wait)
+// adapterWithoutSlot resolves a call that is not counted against the limit of
+// the server. It is for the health check, which makes one call at a time.
+func (s *Service) adapterWithoutSlot(ctx context.Context, id, operation string) (*adapterCall, error) {
+	build := s.adapters.begin(id, operation, 0)
+	build.slotless = true
+	return s.resolveAdapter(ctx, build)
+}
+
+func (s *Service) resolveAdapter(ctx context.Context, build adapterBuild) (*adapterCall, error) {
 	callCtx, cancel := dependencyContext(ctx)
-	record, err := s.reader.GetMediaServer(callCtx, id)
+	record, err := s.reader.GetMediaServer(callCtx, build.id)
 	cancel()
 	if err != nil {
 		s.adapters.cancel(build)

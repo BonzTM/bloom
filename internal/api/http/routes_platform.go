@@ -53,6 +53,7 @@ var platformRoutes = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/me/signup-help", access: routePermission, anyPermissions: everyPermission(), authRequired: true, handler: (*Server).handleOwnSignupHelp},
 	{method: http.MethodGet, path: "/api/v1/media-servers/{id}/items/{item_id}/image", access: routePermission, anyPermissions: []core.Permission{core.PermissionStatsReadAll, core.PermissionStatsReadOwn, core.PermissionRequestsReadOwn, core.PermissionRequestsCreate}, authRequired: true, passiveSession: true, handler: (*Server).handleItemImage},
 	{method: http.MethodDelete, path: "/api/v1/media-servers/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteMediaServer},
+	{method: http.MethodGet, path: "/api/v1/connections", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListConnections},
 	{method: http.MethodPost, path: "/api/v1/notification-channels", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleCreateNotificationChannel},
 	{method: http.MethodGet, path: "/api/v1/notification-channels", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListNotificationChannels},
 	{method: http.MethodGet, path: "/api/v1/notification-channels/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetNotificationChannel},

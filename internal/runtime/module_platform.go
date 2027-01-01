@@ -9,6 +9,7 @@ import (
 	"github.com/BonzTM/bloom/internal/accountmedia"
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
 	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/connection"
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/mediaserver"
@@ -31,6 +32,8 @@ type platformParts struct {
 	notifications       *notifyapp.Service
 	notificationRouting *notifyapp.RoutingService
 	notificationWorker  *notifyapp.Worker
+	// connections checks what every module lists, and not only the platform.
+	connections *connection.Monitor
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
@@ -47,9 +50,13 @@ func platformModule(parts platformParts) module {
 			core.PermissionNotificationsManageOwn,
 			core.PermissionAccountManageOwn,
 		},
-		workers:  []worker{{name: "notifications", run: parts.notificationWorker.Run}},
-		provides: []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
-		needs:    []capability{capabilityRequestStates, capabilityOwnedRatings},
+		workers: []worker{
+			{name: "notifications", run: parts.notificationWorker.Run},
+			{name: "connections", run: parts.connections.Run},
+		},
+		connections: []core.ConnectionChecker{parts.mediaServers},
+		provides:    []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
+		needs:       []capability{capabilityRequestStates, capabilityOwnedRatings},
 	}
 }
 
@@ -62,6 +69,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.MediaServerReader = p.mediaServers
 	deps.MediaServerManager = p.mediaServers
 	deps.AccountMediaUsers = p.accountMediaUsers
+	deps.Connections = p.connections
 	deps.SessionController = p.mediaServers
 	deps.MetadataReader = p.metadata
 	deps.MetadataDiscovery = p.metadata
@@ -112,6 +120,10 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build signup help store: %w", err)
 	}
+	connections, err := connectionMonitor(pool, cfg, deps.Clock, logger)
+	if err != nil {
+		return platformParts{}, err
+	}
 	accountSessions, err := db.NewAccountSessionStore(pool, cfg.Database.Driver, deps.Clock)
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build account session store: %w", err)
@@ -125,6 +137,7 @@ func wireAccounts(
 		roles: roles, sessions: sessions, authority: authority, accountSessions: accountSessions,
 		mediaIdentity: mediaIdentity, mediaSessions: mediaSessions,
 		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp,
+		connections: connections,
 	}, nil
 }
 

@@ -216,6 +216,7 @@ type Server struct {
 	accountAdmin           core.AccountAdminReader
 	mediaServerReader      mediaServerReader
 	mediaServerManager     mediaServerManager
+	connections            connectionReader
 	downloadManagerReader  downloadManagerReader
 	downloadManagerManager downloadManagerManager
 	inviteReader           inviteReader
@@ -295,6 +296,8 @@ type Deps struct {
 	MediaServerReader mediaServerReader
 	// MediaServerManager supplies registered-server changes and probes.
 	MediaServerManager mediaServerManager
+	// Connections supplies what is known about each outside connection.
+	Connections connectionReader
 	// DownloadManagerReader supplies registered Radarr and Sonarr reads.
 	DownloadManagerReader downloadManagerReader
 	// DownloadManagerManager supplies download-manager registration changes.
@@ -484,6 +487,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		accountAdmin:           deps.AccountAdmin,
 		mediaServerReader:      deps.MediaServerReader,
 		mediaServerManager:     deps.MediaServerManager,
+		connections:            deps.Connections,
 		downloadManagerReader:  deps.DownloadManagerReader,
 		downloadManagerManager: deps.DownloadManagerManager,
 		inviteReader:           deps.InviteReader,
