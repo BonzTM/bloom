@@ -87,6 +87,16 @@ var quietSettings = []string{
 	"BLOOM_NOTIFY_WORKER_INTERVAL=1h",
 }
 
+// fillSettings keep the watch that runs open on a slow machine. Bloom ends a watch as
+// forgotten when a save comes too late and the last one is older than three polls. The
+// next poll opens it again. With a poll each second, that can happen at any time.
+var fillSettings = []string{"BLOOM_PLAYBACK_POLL_ACTIVE=60s", "BLOOM_PLAYBACK_POLL_IDLE=10m"}
+
+// forgetChecks: a pass that looks for the titles of sent requests comes every 30 seconds
+// until it finds one. So it depends on the speed of the machine which requests have the
+// time of a check. No setting stops it.
+const forgetChecks = "UPDATE requests SET last_availability_check_at = NULL"
+
 func username(person string) string { return "person-" + strings.ReplaceAll(person, " ", "-") }
 
 // fillMatrix makes the records, starts Bloom again without regular work, and
@@ -138,7 +148,7 @@ func (s *matrixSite) checkPermissions(ctx context.Context, t *testing.T) {
 var firstPasses = []string{
 	"DELETE FROM watches WHERE ended_at IS NULL",
 	"UPDATE imports SET state = 'pending', finished_at = NULL",
-	"UPDATE requests SET last_availability_check_at = NULL WHERE status = 'processing'",
+	forgetChecks,
 }
 
 // startQuietly starts Bloom, waits for the first pass of each worker, and brings back
@@ -149,7 +159,13 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 		t.Fatal(err)
 	}
 	s.jellyfin.Stop("matrix-tv")
+	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, forgetChecks); err != nil {
+		t.Fatal(err)
+	}
 	full := s.stoppedSnapshot(ctx, t)
+	if err := s.checkFilled(full); err != nil {
+		t.Fatal(err)
+	}
 	var err error
 	if s.records, err = records.Open(s.database.Driver, s.database.DSN); err != nil {
 		t.Fatal(err)
@@ -191,6 +207,25 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	s.restore = func() { people(); movies(); series() }
 }
 
+// checkFilled: the two watches are what their names say, and each person has one sent
+// request. Otherwise the matrix would compare something else, and not say so.
+func (s *matrixSite) checkFilled(full records.Snapshot) error {
+	watches, sent := full["watches"], 0
+	if find(watches, "id", s.shared["watch"], "state", "stopped") == nil || find(watches, "id", s.shared["open watch"], "ended_at", "NULL") == nil ||
+		len(watches.Rows) != 2 {
+		return fmt.Errorf("the watches are %v, want the imported one that ended and one that runs", watches.Rows)
+	}
+	for _, request := range full["requests"].Rows {
+		if text(request["status"]) == "processing" {
+			sent++
+		}
+	}
+	if sent != len(s.own) {
+		return fmt.Errorf("%d requests are sent, want one of each of the %d people", sent, len(s.own))
+	}
+	return nil
+}
+
 // followLog begins at the end of the log, when no request is under way.
 func (s *matrixSite) followLog(t *testing.T) {
 	t.Helper()
@@ -208,38 +243,45 @@ func (s *matrixSite) followLog(t *testing.T) {
 // fillShared makes the records that belong to nobody.
 func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	t.Helper()
-	films, item, show, viewer := s.fillLibrary(ctx, t)
-	s.shared = map[string]string{
-		"server": s.serverID, "library": films, "item": item, "series": show, "viewer": viewer, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
+	s.shared = s.fillLibrary(ctx, t)
+	maps.Copy(s.shared, map[string]string{
+		"server": s.serverID, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
 		"manager": s.managers["movie"], "series manager": s.managers["series"],
-		"watch": s.firstID(ctx, t, "/playback/history"), "open watch": s.firstID(ctx, t, "/playback/now"), "channel": s.firstID(ctx, t, "/notification-channels"),
+		"channel":  s.firstID(ctx, t, "/notification-channels"),
 		"jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
 		"next year": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339),
 		// Nobody may see these. They have names, so that an answer with one is noticed.
 		"jellyfin key": standin.JellyfinKey, "manager key": standin.ManagerKey, "tmdb key": standin.TMDBToken, "omdb key": "omdbstandinkey",
 		"password": memberPassword, "media password": standin.JellyfinPassword, "channel secret": "stand-in-webhook-secret",
-	}
+	})
 	s.fillInviting(ctx, t)
 	s.fillSpares(ctx, t)
 	s.do(ctx, t, http.StatusOK, "matrix-sign-in", http.MethodPut, "/media-servers/"+s.serverID+"/sign-in", object{"enabled": true, "match_usernames": false}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-omdb", http.MethodPut, "/metadata/providers/omdb/key", object{"api_key": s.shared["omdb key"]}, nil)
+	s.addMailChannel(ctx, t, s.mail)
+}
+
+// addMailChannel lets Bloom send mails to the stand-in.
+func (s *site) addMailChannel(ctx context.Context, t *testing.T, mail *standin.Mail) {
+	t.Helper()
 	s.do(ctx, t, http.StatusCreated, "mail-channel", http.MethodPost, "/notification-channels", object{
-		"kind": "email", "name": "Matrix mail", "enabled": true, "subscriptions": []string{"failed"}, "subject_template": "", "body_template": "",
+		"kind": "email", "name": "Mail", "enabled": true, "subscriptions": []string{"failed"}, "subject_template": "", "body_template": "",
 		"email": object{
-			"smtp_host": s.mail.Host, "smtp_port": s.mail.Port, "tls_mode": "implicit", "auth_mode": "plain", "username": "bloom", "password": "stand-in",
+			"smtp_host": mail.Host, "smtp_port": mail.Port, "tls_mode": "implicit", "auth_mode": "plain", "username": "bloom", "password": "stand-in",
 			"from_address": "bloom@example.test", "from_name": "Bloom", "recipients": []string{"operator@example.test"}, "allow_private": true,
 		},
 	}, nil)
 }
 
 // fillLibrary makes a library with one watch that ended, one that runs, and the
-// titles that each person reports.
-func (s *matrixSite) fillLibrary(ctx context.Context, t *testing.T) (films, item, show, viewer string) {
+// titles that each person reports. It returns their identifiers by name. From here on,
+// Bloom has the fillSettings.
+func (s *matrixSite) fillLibrary(ctx context.Context, t *testing.T) map[string]string {
 	t.Helper()
-	films = s.jellyfin.AddLibrary("Matrix films", "movies")
-	viewer, item = s.jellyfin.AddUser("Matrix viewer", false), s.jellyfin.AddItem(films, "Movie", "Matrix film", object{"Genres": []string{"Drama"}})
-	show = s.jellyfin.AddItem(films, "Series", "Matrix show")
+	films := s.jellyfin.AddLibrary("Matrix films", "movies")
+	viewer, item := s.jellyfin.AddUser("Matrix viewer", false), s.jellyfin.AddItem(films, "Movie", "Matrix film", object{"Genres": []string{"Drama"}})
+	show := s.jellyfin.AddItem(films, "Series", "Matrix show")
 	names := make([]string, 0, 2+3*(len(matrixPeople)+3))
 	names = append(names, "Matrix film", "Matrix show")
 	for index := range len(matrixPeople) + 3 {
@@ -255,9 +297,34 @@ func (s *matrixSite) fillLibrary(ctx context.Context, t *testing.T) (films, item
 	s.runImport(ctx, t, "matrix-history", importJob{State: "completed", Read: 1, Imported: 1})
 	s.jellyfin.ClearHistory()
 	s.restart(ctx, t, *binary) // A new start begins to follow the media server at once.
-	s.jellyfin.Play(viewer, "matrix-tv", item)
-	s.waitWatches(ctx, t, "now", viewer)
-	return films, item, show, viewer
+	imported := s.waitWatch(ctx, t, "history", viewer, "import", films)
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	s.jellyfin.Play(viewer, "matrix-tv", item) // Bloom sees it in its first look, and then once a minute.
+	if err := s.bloom.Start(ctx, *binary, fillSettings...); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{
+		"library": films, "item": item, "series": show, "viewer": viewer,
+		"watch": imported, "open watch": s.waitWatch(ctx, t, "now", viewer, "poll", films),
+	}
+}
+
+// waitWatch waits for the one watch from a source in a list, and returns its identifier.
+// It must have its library, which Bloom adds after a poll.
+func (s *matrixSite) waitWatch(ctx context.Context, t *testing.T, list, viewer, source, library string) string {
+	t.Helper()
+	var found []watch
+	s.wait(ctx, t, minutePass, "the watch in "+list, func(ctx context.Context) error {
+		all, err := s.watches(ctx, list, "matrix-"+list, viewer)
+		found = slices.DeleteFunc(slices.Clone(all), func(w watch) bool { return w.Source != source })
+		if err == nil && (len(found) != 1 || found[0].LibraryID != library) {
+			err = fmt.Errorf("the watches are %+v, want one from %q in the library %s", all, source, library)
+		}
+		return err
+	})
+	return found[0].ID
 }
 
 // fillSpares adds what nothing uses, because Bloom deletes only that.
@@ -362,21 +429,23 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 		t.Fatalf("%s: %d sessions, want one: %v", person, len(sessions.Items), err)
 	}
 	address := name + "@example.test"
-	s.enterEmail(ctx, t, client, address, true)
+	s.enterAddress(ctx, t, s.mail, client, address, true)
 	return map[string]string{
 		"account": account.ID, "username": name, "session record": storedToken(strings.TrimPrefix(client.Cookie(), "bloom_session=")), "media user": mediaID, "media name": media, "discord": discord, "email": address,
 		"request": asked, "sent request": sent, "closed request": closed, "asked title": strconv.Itoa(askedTitle + index), "removable account": removable,
 		"report": report.ID, "resolved report": resolved.ID, "session": sessions.Items[0].ID,
 		"followed title": followed, "also followed title": alsoFollowed, "unreported title": strconv.Itoa(freeTitle + index),
-		"email code": s.enterEmail(ctx, t, client, "new-"+address, false),
+		"email code": s.enterAddress(ctx, t, s.mail, client, "new-"+address, false),
 	}
 }
 
-// enterEmail returns the code that came by mail, and uses it if it should.
-func (s *matrixSite) enterEmail(ctx context.Context, t *testing.T, client *harness.Client, email string, confirm bool) string {
+// enterAddress returns the code that came by mail, and uses it if it should.
+func (s *site) enterAddress(
+	ctx context.Context, t *testing.T, mail *standin.Mail, client *harness.Client, email string, confirm bool,
+) string {
 	t.Helper()
 	status, answer, err := client.Send(ctx, http.MethodPut, "/me/contact/email", object{"email": email})
-	messages := s.mail.Messages()
+	messages := mail.Messages()
 	if err != nil || status >= 300 || len(messages) == 0 {
 		t.Fatalf("enter the address %s: %d %s (%v), %d messages", email, status, answer, err, len(messages))
 	}

@@ -466,21 +466,27 @@ func (s *signupSite) operatorSees(ctx context.Context, people map[string]bool) e
 
 // checkSignupsBack: the older version starts on the same database. It takes none
 // of the three invites, and then settles each signup as its own unfinished ones:
-// it removes the person that Bloom knew, and asks the operator about the others.
+// it removes the person that Bloom knew, and asks the operator about the others. A
+// version since #251 says that the invite is busy, and only asks about a person that
+// exists.
 func checkSignupsBack(ctx context.Context, t *testing.T, s *signupSite) {
 	t.Helper()
 	never, unknown, known := s.killSignups(ctx, t)
 	if err := s.bloom.Start(ctx, *older); err != nil {
 		t.Fatal(err)
 	}
+	early := http.StatusNotFound
+	if *olderSettles {
+		early = http.StatusServiceUnavailable
+	}
 	for name, invite := range map[string]signupInvite{"never": never, "unknown": unknown, "known": known} {
-		if status := s.signUp(ctx, invite, "Early "+name); status != http.StatusNotFound {
-			t.Errorf("the invite %q answers %d before its first signup is settled, want 404", name, status)
+		if status := s.signUp(ctx, invite, "Early "+name); status != early {
+			t.Errorf("the invite %q answers %d before its first signup is settled, want %d", name, status, early)
 		}
 	}
 	s.endSignupLeases(ctx, t)
 	s.wait(ctx, t, shortPass, "the older version settles the signups", func(ctx context.Context) error {
-		if err := s.operatorSees(ctx, map[string]bool{"Never": true, "Known": false, "Unknown": true}); err != nil {
+		if err := s.operatorSees(ctx, map[string]bool{"Never": !*olderSettles, "Known": false, "Unknown": true}); err != nil {
 			return err
 		}
 		if s.jellyfin.HasUser("Known") {
@@ -488,7 +494,9 @@ func checkSignupsBack(ctx context.Context, t *testing.T, s *signupSite) {
 		}
 		return nil
 	})
-	s.dismiss(ctx, t, "Never")
+	if !*olderSettles {
+		s.dismiss(ctx, t, "Never")
+	}
 	for name, invite := range map[string]signupInvite{"Again never": never, "Again known": known} {
 		if status := s.signUp(ctx, invite, name); status != http.StatusCreated {
 			t.Errorf("the signup of %s answers %d, want 201", name, status)

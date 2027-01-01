@@ -42,6 +42,8 @@ var (
 	repository = flag.String("repo", ".", "checkout of Bloom, for its route table and the router of its web app")
 	backupSize = flag.Int64("backup-size", 64, "how large the database of the backup check is at least, in MB")
 	engines    = flag.String("engines", "sqlite,postgres", "databases to check")
+	// Without an operator, as versions since #251 do.
+	olderSettles = flag.Bool("older-settles", false, "the older version settles an interrupted signup itself")
 )
 
 // workers has one check for each kind of background work.

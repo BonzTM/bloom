@@ -81,11 +81,33 @@ func (s *site) workerChanges(before, after records.Snapshot, sent ...int) []reco
 			},
 		},
 	}
-	expected := slices.Concat(common, waitingChanges(before), interruptedChanges(before), releasedLocks(before))
+	expected := slices.Concat(common, countedChanges(before), waitingChanges(before), interruptedChanges(before), releasedLocks(before))
 	for _, number := range sent {
 		expected = append(expected, s.sentChanges(after, number)...)
 	}
 	return expected
+}
+
+// countedChanges: versions after b0d19a3 check each connection all the time, and add up
+// how long each title was watched.
+func countedChanges(before records.Snapshot) []records.Expected {
+	return []records.Expected{
+		{
+			Table: "connection_health", What: records.Changed, Reason: "a connection is checked again, and it answers",
+			Columns: []string{"checked_at", "answered_at"},
+			Only: func(before, after records.Row) bool {
+				return isLater(before, after, "checked_at") && after["answered_at"] == after["checked_at"]
+			},
+		},
+		{
+			Table: "library_items", What: records.Changed, Reason: "the running watch goes on, and its title was watched longer",
+			Columns: []string{"watch_seconds", "updated_at"},
+			Only: func(old, after records.Row) bool {
+				watched := number(after["watch_seconds"]) - number(old["watch_seconds"])
+				return find(before["watches"], "item_id", old["item_id"], "ended_at", "NULL") != nil && watched >= 0 && watched <= 120
+			},
+		},
+	}
 }
 
 // waitingChanges: each event that waited goes on, and makes one message if it is of

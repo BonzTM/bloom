@@ -136,7 +136,11 @@ if [ "$mode" = upgrade ] || [ "$mode" = backup ]; then
     build_base
   fi
   git -C "$repo" cat-file -e "$base_commit^{commit}" 2>/dev/null || die "no commit $base_commit for the routes and the pages of BASE_BIN"
-  git -C "$repo" show "$base_commit:internal/api/http/routes.go" >"$work/routes.txt" || die "no routes in $base_commit"
+  # The routes were in one file, and are in one for each area in later versions.
+  git -C "$repo" grep -h 'method: http.Method' "$base_commit" -- 'internal/api/http/routes*.go' >"$work/routes.txt" ||
+    die "no routes in $base_commit"
+  # Since #251, a version settles an interrupted signup without the operator.
+  if git -C "$repo" grep -q InviteReservationError "$base_commit" -- internal/core; then options+=(-older-settles); fi
   git -C "$repo" show "$base_commit:web/src/app/router.tsx" >"$work/router.txt" || die "no pages in $base_commit"
   browser="$(find_browser)"
   [ -n "$browser" ] || die "no Chrome for the pages; set CHROME"

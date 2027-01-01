@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +46,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	s.crash(ctx, t)
 	s.fillUpload(ctx, t)
 	s.fillRequests(ctx, t)
+	s.fillReports(ctx, t)
 	state.people = s.signInEverybody(ctx, t)
 	state.routes = s.probeOlder(ctx, t)
 	state.everybody = s.identities(ctx, t)
@@ -72,7 +76,17 @@ func (s *site) fillLibraries(ctx context.Context, t *testing.T) {
 	s.jellyfin.AddItem(films, "Movie", "Old film in the library", object{"Genres": []string{"Drama"}, "ProductionYear": 1999})
 	show := s.jellyfin.AddItem(shows, "Series", "Old show")
 	s.jellyfin.AddItem(shows, "Episode", "Pilot", object{"SeriesId": show, "SeriesName": "Old show", "ParentIndexNumber": 1, "IndexNumber": 1})
-	s.syncLibraries(ctx, t, map[string][]string{films: {"Old film in the library"}, shows: {"Old show", "Pilot"}})
+	reported := s.jellyfin.AddLibrary("Old reported films", "movies")
+	s.jellyfin.AddMovie(reported, "Title 3200", reportedTitle)
+	s.syncLibraries(ctx, t, map[string][]string{films: {"Old film in the library"}, shows: {"Old show", "Pilot"}, reported: {"Title 3200"}})
+	// The items come before the end of the sync. Versions up to cb5da27 can answer 500 to
+	// the exclusions until then, because PostgreSQL finds a deadlock.
+	s.wait(ctx, t, shortPass, "the sync ends", func(ctx context.Context) error {
+		if state := s.syncState(ctx, t); state != "completed" {
+			return fmt.Errorf("the sync is %s", state)
+		}
+		return nil
+	})
 	s.do(ctx, t, http.StatusOK, "old-exclusions", http.MethodPut, "/media-servers/"+s.serverID+"/exclusions", object{
 		"excluded_media_user_ids": []string{s.jellyfin.AddUser("Old hidden person", false)},
 		// An excluded library would also skip each item that is not in the catalog yet.
@@ -260,6 +274,50 @@ func (s *site) fillRequests(ctx context.Context, t *testing.T) {
 	id := s.ask(ctx, t, "series", season, 1, 2)
 	s.approve(ctx, t, id)
 	s.waitStatus(ctx, t, id, "processing")
+}
+
+// olderHas tells whether the older version has a route, by its path below /api/v1.
+func olderHas(t *testing.T, path string) bool {
+	t.Helper()
+	source, err := os.ReadFile(*routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Contains(string(source), `"/api/v1`+path+`"`)
+}
+
+// reportedTitle is a movie in the library that somebody reports.
+const reportedTitle = 3200
+
+// fillReports leaves a followed movie, a confirmed address, one that waits for its link, an open problem
+// report, and a resolved one with a comment and a message about it. Versions before them have nothing here.
+func (s *site) fillReports(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if !olderHas(t, "/problem-reports") || !olderHas(t, "/me/contact/email") {
+		return
+	}
+	s.addMailChannel(ctx, t, s.mail)
+	s.enterAddress(ctx, t, s.mail, s.member, "old-member@example.test", true)
+	s.emailCode = s.enterAddress(ctx, t, s.mail, s.member, "old-new@example.test", false)
+	var report struct{ ID string }
+	if err := errors.Join(
+		s.member.Expect(ctx, http.StatusNoContent, "old-follow", http.MethodPost, "/titles/tmdb/3201/subscription", nil, nil),
+		s.member.Expect(ctx, http.StatusNoContent, "old-followed", http.MethodPut, "/me/followed-titles/tmdb/3201", object{"kinds": []string{"movie"}}, nil),
+		s.member.Expect(ctx, http.StatusCreated, "old-open-report", http.MethodPost, "/problem-reports",
+			object{"kind": "movie", "provider_id": strconv.Itoa(reportedTitle), "problem": "audio", "text": "No sound"}, nil),
+		s.member.Expect(ctx, http.StatusCreated, "old-report", http.MethodPost, "/problem-reports",
+			object{"kind": "movie", "provider_id": strconv.Itoa(reportedTitle), "problem": "video", "text": "Green picture"}, &report),
+		s.member.Expect(ctx, http.StatusCreated, "old-comment", http.MethodPost, "/problem-reports/"+report.ID+"/comments", object{"text": "Still green"}, nil),
+		s.api.Expect(ctx, http.StatusOK, "old-resolved", http.MethodPost, "/problem-reports/"+report.ID+"/resolve", nil, nil),
+	); err != nil {
+		t.Fatal(err)
+	}
+	s.wait(ctx, t, shortPass, "the reporter gets a mail", func(context.Context) error {
+		if sent := len(s.mail.Messages()); sent < 3 {
+			return fmt.Errorf("%d mails", sent)
+		}
+		return nil
+	})
 }
 
 // fillEndDates leaves end dates.

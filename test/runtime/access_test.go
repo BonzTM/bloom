@@ -46,11 +46,16 @@ var addedPermissions = map[string][]string{
 	"owner": {"requests.auto_approve", "reports.manage"},
 }
 
-// upgraded is what an identity becomes: the same, and the added permissions.
+// upgraded is what an identity becomes: the same, and the added permissions. A newer
+// older version has some of them already.
 func (i identity) upgraded() identity {
 	i.Permissions = slices.Clone(i.Permissions)
 	for _, role := range i.Roles {
-		i.Permissions = append(i.Permissions, addedPermissions[role]...)
+		for _, added := range addedPermissions[role] {
+			if !slices.Contains(i.Permissions, added) {
+				i.Permissions = append(i.Permissions, added)
+			}
+		}
 	}
 	return i
 }
