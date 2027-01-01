@@ -2574,7 +2574,8 @@ paths:
       operationId: createMediaRequest
       description: >-
         Fails with 409 and title_already_available when the library already holds the movie, or every aired episode of a
-        requested season. A profile with separate_copy ignores copies it did not deliver.
+        requested season. A profile with separate_copy ignores copies it did not deliver. The request is approved at once
+        for an account with `requests.approve`, which has no quota, or with `requests.auto_approve`, which keeps its quota.
       security: [{ sessionCookie: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateMediaRequest" } } } }
       responses:
@@ -6348,6 +6349,7 @@ components:
         - requests.read.own
         - requests.create
         - requests.approve
+        - requests.auto_approve
         - stats.read.own
         - stats.read.all
         - admin.settings

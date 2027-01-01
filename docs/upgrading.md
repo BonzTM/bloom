@@ -41,6 +41,18 @@ The number is the migration that a version brings.
 | 00036 end of access | An older version does not apply end dates. |
 | 00037 invite limits | An older version ignores an invite's limits and length of access. See below. |
 | 00038 accounts | An account that came from an invite no longer matches users on other servers by name. Link it again where needed. |
+| 00040 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
+
+### Automatic approval
+
+WARNING: After you roll back, do not give a custom role that had this permission to anybody
+who must not have it. They get the permission with the next upgrade.
+
+- Nobody can manage an account that has more permissions than they have. So a person with
+  a custom role cannot manage an owner, or give this permission, until an owner adds
+  `requests.auto_approve` to that role.
+- An older version does not show the permission, and these requests wait for approval
+  there. Roles keep the permission for the next upgrade.
 
 ### Invites with limits or a length of access
 

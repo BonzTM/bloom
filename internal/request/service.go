@@ -112,10 +112,14 @@ type CreateInput struct {
 	ProviderID string
 	ProfileID  string
 	Seasons    []int
+	// AutoApprove says that the requester may have their own requests approved
+	// at once. It comes from their permissions, and their quota still applies.
+	AutoApprove bool
 }
 
-// Create resolves metadata and inserts one request under its rolling quota.
-func (s *Service) Create(ctx context.Context, requester core.Account, input CreateInput, autoApprove bool) (core.MediaRequest, error) {
+// Create resolves metadata and inserts one request under its rolling quota. An
+// approver's own request is approved at once and has no quota.
+func (s *Service) Create(ctx context.Context, requester core.Account, input CreateInput, approver bool) (core.MediaRequest, error) {
 	if !core.ValidID(requester.ID) || !input.Kind.Valid() || core.ValidateProviderID(input.ProviderID) != nil || !core.ValidID(input.ProfileID) {
 		return core.MediaRequest{}, core.ErrInvalidArgument
 	}
@@ -130,6 +134,7 @@ func (s *Service) Create(ctx context.Context, requester core.Account, input Crea
 	if err != nil {
 		return core.MediaRequest{}, err
 	}
+	autoApprove := approver || input.AutoApprove
 	request, err := s.newRequest(requester, profile.ID, title, seasons, autoApprove)
 	if err != nil {
 		return core.MediaRequest{}, err
@@ -139,7 +144,7 @@ func (s *Service) Create(ctx context.Context, requester core.Account, input Crea
 		events = append(events, requestEvent(request, core.RequestEventApproved, requester.ID))
 	}
 	admission := core.RequestAdmission{
-		QuotaExempt: autoApprove, SeparateCopy: profile.SeparateCopy, AiredEpisodes: aired,
+		QuotaExempt: approver, SeparateCopy: profile.SeparateCopy, AiredEpisodes: aired,
 	}
 	if err := s.writer.CreateRequest(ctx, request, request.CreatedAt, admission, events...); err != nil {
 		s.metrics.IncMediaRequest(string(request.Kind), requestOutcome(err))

@@ -183,8 +183,11 @@ func (a sqliteAuthorityQueries) replaceRolePermissions(
 	return nil
 }
 
-func (a sqliteAuthorityQueries) setRoleManagesOwnAccount(ctx context.Context, roleID string, allowed bool) error {
-	return a.q.SetRoleManagesOwnAccount(ctx, sqlite.SetRoleManagesOwnAccountParams{ID: roleID, ManageOwnAccount: boolToInt64(allowed)})
+func (a sqliteAuthorityQueries) setRoleColumnGrants(ctx context.Context, roleID string, grants roleColumnGrants) error {
+	return a.q.SetRoleColumnGrants(ctx, sqlite.SetRoleColumnGrantsParams{
+		ID: roleID, ManageOwnAccount: boolToInt64(grants.manageOwnAccount),
+		AutoApproveRequests: boolToInt64(grants.autoApproveRequests),
+	})
 }
 
 func (a sqliteAuthorityQueries) countRoleSignInDefaults(ctx context.Context, roleID string) (int64, error) {

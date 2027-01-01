@@ -32,6 +32,29 @@ it("creates a role from described permissions", async () => {
   ).toHaveTextContent("stats.read.own");
 });
 
+// AC-8: an operator gives automatic approval without the right to decide.
+it("gives a role automatic approval of its own requests", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp("/admin/roles");
+
+  await user.click(await screen.findByRole("button", { name: "Create role" }));
+  const form = screen.getByRole("form", { name: "Create a role" });
+  await user.type(within(form).getByLabelText("Name"), "a-trusted");
+  const requests = await within(form).findByRole("group", { name: "Requests" });
+  await user.click(
+    within(requests).getByRole("checkbox", {
+      name: /Get their own requests approved at once\./,
+    }),
+  );
+  await user.click(within(form).getByRole("button", { name: "Save role" }));
+
+  const table = await screen.findByRole("table", TABLE);
+  const row = await within(table).findByRole("row", { name: /^a-trusted / });
+  expect(row).toHaveTextContent("requests.auto_approve");
+  expect(row).not.toHaveTextContent("requests.approve");
+});
+
 it("explains a name that is taken and keeps the form open", async () => {
   const user = userEvent.setup();
   signInMockSession();

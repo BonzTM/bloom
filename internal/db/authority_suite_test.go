@@ -96,6 +96,8 @@ func runAuthoritySuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 		{"authorization must be from the last change", testAuthorizationEqualsLastChange},
 		{"a removed match stays removed", testRemovedMatchStaysRemoved},
 		{"own-account permission stays out of what older binaries read", testOwnAccountPermissionStorage},
+		{"every permission can be given and stays out of what older binaries read", testEveryPermissionStorage},
+		{"the upgrade gives auto-approval to the owner role only", testAutoApproveMigration},
 		{"a new media password needs authority over its account", testMediaUserPasswordNeedsAuthority},
 		{"removing a media user needs authority over its account", testMediaUserRemovalNeedsAuthority},
 		{"changes need the session that asked for them", testChangesNeedALiveSession},

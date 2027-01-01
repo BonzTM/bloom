@@ -59,7 +59,7 @@ WHERE id = sqlc.arg(id);
 
 -- name: ListRolePermissions :many
 SELECT permission
-FROM role_grants
+FROM role_grants_v2
 WHERE role_id = sqlc.arg(role_id)
 ORDER BY permission;
 
@@ -90,9 +90,9 @@ WHERE role_id = sqlc.arg(role_id);
 INSERT INTO role_permissions (role_id, permission)
 VALUES (sqlc.arg(role_id), sqlc.arg(permission));
 
--- name: SetRoleManagesOwnAccount :exec
+-- name: SetRoleColumnGrants :exec
 UPDATE roles
-SET manage_own_account = sqlc.arg(manage_own_account)
+SET manage_own_account = sqlc.arg(manage_own_account), auto_approve_requests = sqlc.arg(auto_approve_requests)
 WHERE id = sqlc.arg(id);
 
 -- name: CountRoleSignInDefaults :one

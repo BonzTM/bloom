@@ -461,7 +461,7 @@ func (q *Queries) ListRoleNames(ctx context.Context, pageSize int64) ([]ListRole
 
 const listRolePermissions = `-- name: ListRolePermissions :many
 SELECT permission
-FROM role_grants
+FROM role_grants_v2
 WHERE role_id = ?1
 ORDER BY permission
 `
@@ -544,19 +544,20 @@ func (q *Queries) SetAccountOrigin(ctx context.Context, arg SetAccountOriginPara
 	return err
 }
 
-const setRoleManagesOwnAccount = `-- name: SetRoleManagesOwnAccount :exec
+const setRoleColumnGrants = `-- name: SetRoleColumnGrants :exec
 UPDATE roles
-SET manage_own_account = ?1
-WHERE id = ?2
+SET manage_own_account = ?1, auto_approve_requests = ?2
+WHERE id = ?3
 `
 
-type SetRoleManagesOwnAccountParams struct {
-	ManageOwnAccount int64
-	ID               string
+type SetRoleColumnGrantsParams struct {
+	ManageOwnAccount    int64
+	AutoApproveRequests int64
+	ID                  string
 }
 
-func (q *Queries) SetRoleManagesOwnAccount(ctx context.Context, arg SetRoleManagesOwnAccountParams) error {
-	_, err := q.db.ExecContext(ctx, setRoleManagesOwnAccount, arg.ManageOwnAccount, arg.ID)
+func (q *Queries) SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error {
+	_, err := q.db.ExecContext(ctx, setRoleColumnGrants, arg.ManageOwnAccount, arg.AutoApproveRequests, arg.ID)
 	return err
 }
 
