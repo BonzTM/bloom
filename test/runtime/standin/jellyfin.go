@@ -94,6 +94,14 @@ func (j *Jellyfin) AddItem(libraryID, kind, name string) string {
 	return id
 }
 
+// AddMovie adds a movie that the media server matched with TMDB.
+func (j *Jellyfin) AddMovie(libraryID, name string, tmdbID int) {
+	id := j.AddItem(libraryID, "Movie", name)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.find(j.items, id)["ProviderIds"] = Object{"Tmdb": text(tmdbID)}
+}
+
 // AddUser adds a person and returns the identifier.
 func (j *Jellyfin) AddUser(name string, administrator bool) string {
 	j.mu.Lock()
@@ -177,10 +185,10 @@ func (j *Jellyfin) AddHistory(userID, itemID, name string, started time.Time, se
 
 func (j *Jellyfin) listItems(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	parent, ids := query.Get("parentId"), query.Get("ids")
+	parent, ids, kinds := query.Get("parentId"), query.Get("ids"), query.Get("includeItemTypes")
 	found := []Object{}
 	for _, item := range j.items {
-		if (parent == "" || item["ParentId"] == parent) &&
+		if (parent == "" || item["ParentId"] == parent) && (kinds == "" || item["Type"] == kinds) &&
 			(ids == "" || slices.Contains(strings.Split(ids, ","), text(item["Id"]))) {
 			found = append(found, item)
 		}

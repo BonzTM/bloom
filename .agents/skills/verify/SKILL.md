@@ -33,11 +33,12 @@ EVIDENCE_DIR="$(mktemp -d)" make verify-workers      # both databases, about 75 
 scripts/verify-workers.sh --sqlite                   # one database; no PostgreSQL container
 ```
 
-It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, and unfinished signups. The evidence has each last answer of the API, the log, and each call that a stand-in got.
+It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, unfinished signups, sending requests, availability, and notifications. The evidence has each last answer of the API, the log, and each call that a stand-in got.
 
 - It takes `BLOOM_BIN`, `EVIDENCE_DIR` and the exit codes of the first driver. It also needs Docker. Without a Docker bridge, set `STANDIN_ADDRESS` to a private address of this machine.
 - For a binary older than 57ac91a, set `REPEAT_SYNC=yes`. Its library sync can fail on SQLite. Each repeat prints a `NOTE`.
 - The access expirer and the search for new media servers run once a minute, so the run cannot be faster.
+- The metadata service has no address setting. Bloom reaches its stand-in through `HTTPS_PROXY` and `SSL_CERT_FILE`, and that proxy refuses each other address.
 - For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
 
 ## 2. Drive the change itself
@@ -54,7 +55,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | invites | `/admin/invites`, then `/invite/<code>` in a signed-out browser | the new user exists on the media server stub, and a used or expired code is refused |
 | media servers, libraries | `/admin/media-servers`, `/admin/libraries` | the items of the stub are listed, and an unreachable server shows an error and not an empty list |
 | playback and statistics | `/admin/playback`, `/admin/statistics`, `/statistics` | the numbers match the sessions that the stub reported, also after a restart |
-| discovery and requests | `/`, `/search`, `/my-requests`, `/admin/requests` | the request reaches the download stub once, also when it is sent twice |
+| discovery and requests | `/`, `/search`, `/my-requests`, `/admin/requests` | the request reaches the download stub once, also when it is sent twice. Count added titles and search commands separately: Bloom repeats a search after a failure |
 | notifications | `/admin/notifications`, `/notifications` | the stub received one message with the expected text |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
