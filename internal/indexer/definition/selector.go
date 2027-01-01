@@ -17,9 +17,10 @@ const (
 // JSONPath finds values in a JSON answer, for example
 // "data.torrents:has(free)", "files[0].name", or "..category" from a row.
 type JSONPath struct {
-	// FromRoot starts at the whole answer, and FromParent above the row.
-	FromRoot, FromParent bool
-	Steps                []JSONStep
+	// FromRoot starts at the whole answer. FromRow starts at the row, also when
+	// Rows.Attribute names a part of it. Without both, it starts at that part.
+	FromRoot, FromRow bool
+	Steps             []JSONStep
 }
 
 // JSONStep is one of a name, a position in a list, and a condition.
@@ -39,14 +40,14 @@ type JSONCondition struct {
 
 // newSelector checks the selector, with its template filled for the check.
 func newSelector(source Template, answer AnswerType) (Selector, error) {
-	selector := Selector{Source: source}
+	selector := Selector{Source: source, Answer: answer}
 	samples, err := source.samples()
 	if err != nil {
 		return selector, err
 	}
 	for _, sample := range samples {
-		if len(sample) > maxSelectorBytes || answer != AnswerJSON && nesting(sample) > maxSelectorDepth {
-			return selector, fmt.Errorf("the selector %s is too long or too deep", shorten(sample))
+		if len(sample) > maxSelectorBytes {
+			return selector, fmt.Errorf("the selector %s is too long", shorten(sample))
 		}
 		css, path, err := parseSelector(sample, answer)
 		if err != nil {
@@ -61,6 +62,9 @@ func newSelector(source Template, answer AnswerType) (Selector, error) {
 
 func parseSelector(source string, answer AnswerType) (cascadia.SelectorGroup, *JSONPath, error) {
 	if answer != AnswerJSON {
+		if err := checkCSS(source); err != nil {
+			return nil, nil, fmt.Errorf("the selector %s is not valid: %w", shorten(source), err)
+		}
 		css, err := cascadia.ParseGroup(source)
 		if err != nil {
 			return nil, nil, fmt.Errorf("the selector %s is not valid: %w", shorten(source), err)
@@ -78,33 +82,6 @@ func parseSelector(source string, answer AnswerType) (cascadia.SelectorGroup, *J
 	return nil, path, nil
 }
 
-// nesting is the largest number of brackets that are open at the same time in a CSS
-// selector. Those in a quoted text or a comment do not count.
-func nesting(source string) int {
-	open, most, quote := 0, 0, byte(0)
-	for at := 0; at < len(source); at++ {
-		switch character := source[at]; {
-		case character == '\\':
-			at++ // The next character has no meaning of its own.
-		case quote != 0:
-			if character == quote {
-				quote = 0
-			}
-		case character == '"' || character == '\'':
-			quote = character
-		case strings.HasPrefix(source[at:], "/*"):
-			comment, _, _ := strings.Cut(source[at:], "*/")
-			at += len(comment)
-		case character == '(':
-			open++
-			most = max(most, open)
-		case character == ')':
-			open-- // One too many is not valid CSS, and the parser stops there.
-		}
-	}
-	return most
-}
-
 // jsonParser takes a path apart from the left.
 type jsonParser struct{ rest string }
 
@@ -120,7 +97,7 @@ func (p *jsonParser) path(level int) (*JSONPath, error) {
 	}
 	path := &JSONPath{}
 	path.FromRoot = p.take("$")
-	path.FromParent = !path.FromRoot && p.take("..")
+	path.FromRow = !path.FromRoot && p.take("..")
 	needsName := !path.FromRoot && !strings.HasPrefix(p.rest, ":") && !strings.HasPrefix(p.rest, "[")
 	for p.rest != "" && p.rest[0] != ')' {
 		var step JSONStep

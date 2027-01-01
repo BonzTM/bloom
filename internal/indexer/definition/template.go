@@ -171,6 +171,9 @@ func (p *templateParser) condition(source string, level int, repeats bool) (Part
 func parseTerm(source string, repeats bool) (*Term, error) {
 	parser := termParser{rest: source, repeats: repeats}
 	term, err := parser.call(0)
+	if err == nil {
+		err = checkText(term)
+	}
 	if err == nil && parser.rest != "" {
 		err = fmt.Errorf("unexpected %s", shorten(parser.rest))
 	}
@@ -210,12 +213,36 @@ func (p *termParser) call(level int) (Term, error) {
 	if count := len(term.Arguments); count < limits[0] || count > limits[1] {
 		return Term{}, fmt.Errorf("%s has %d arguments", term.Function, count)
 	}
-	if term.Function == "re_replace" {
-		if _, err := compileExpression(term.Arguments[1].Text); err != nil {
-			return Term{}, err
+	return term, checkArguments(term)
+}
+
+// checkArguments wants a fixed text as the expression of re_replace. What a value or a
+// function would make of it is only known later, when it is too late to refuse it.
+func checkArguments(term Term) error {
+	for index, argument := range term.Arguments {
+		if term.Function != "re_replace" || index != 1 {
+			if err := checkText(argument); err != nil {
+				return err
+			}
+			continue
+		}
+		if argument.Name != "" || argument.Function != "" {
+			return errors.New("the expression of re_replace is not a fixed text")
+		}
+		if _, err := compileExpression(argument.Text); err != nil {
+			return err
 		}
 	}
-	return term, nil
+	return nil
+}
+
+// checkText refuses a backslash outside of an expression. In the language of the files
+// it starts a special character, such as "\n", and no public file has one.
+func checkText(term Term) error {
+	if strings.Contains(term.Text, `\`) {
+		return fmt.Errorf("unknown special character in the text %s", shorten(term.Text))
+	}
+	return nil
 }
 
 func (p *termParser) argument(level int) (Term, error) {
@@ -278,14 +305,14 @@ func knownValue(name string) bool {
 // samples fills the template once for each combination of its conditions. The text
 // around the values can then be checked before a search. A condition that appears
 // twice has the same result both times. Values that only a search knows are "x1". A
-// repetition is refused, because its text can be right for one category and wrong for
-// none or two.
+// repetition or a function is refused, because its text can be right once and wrong the
+// next time.
 func (t Template) samples() ([]string, error) {
 	if t.Parts == nil {
 		return []string{t.Source}, nil
 	}
-	if hasRepetition(t.Parts) {
-		return nil, fmt.Errorf("the template %s has a repetition, which a selector or an expression cannot have", shorten(t.Source))
+	if !isPlain(t.Parts) {
+		return nil, fmt.Errorf("the template %s has a repetition or a function, which a selector cannot have", shorten(t.Source))
 	}
 	var conditions []string
 	collectConditions(t.Parts, &conditions)
@@ -307,9 +334,10 @@ func (t Template) samples() ([]string, error) {
 // key is the same for conditions that ask the same.
 func (t Term) key() string { return fmt.Sprintf("%+v", t) }
 
-func hasRepetition(parts []Part) bool {
-	return slices.ContainsFunc(parts, func(part Part) bool {
-		return part.Repeat != nil || hasRepetition(part.Then) || hasRepetition(part.Else)
+// isPlain reports whether the parts have only texts, values, and conditions.
+func isPlain(parts []Part) bool {
+	return !slices.ContainsFunc(parts, func(part Part) bool {
+		return part.Repeat != nil || part.Value != nil && part.Value.Function != "" || !isPlain(part.Then) || !isPlain(part.Else)
 	})
 }
 
@@ -329,7 +357,7 @@ func fill(parts []Part, holds func(condition *Term) bool) string {
 	for _, part := range parts {
 		result.WriteString(part.Text)
 		switch {
-		case part.Value != nil && part.Value.Name == "" && part.Value.Function == "":
+		case part.Value != nil && part.Value.Name == "":
 			result.WriteString(part.Value.Text)
 		case part.Value != nil:
 			result.WriteString("x1")

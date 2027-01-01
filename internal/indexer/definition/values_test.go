@@ -28,7 +28,11 @@ func TestSD2TemplateIsUnderstood(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("got %+v, %v", got.Parts, err)
 	}
-	if samples, err := (Template{Source: got.Source, Parts: got.Parts[:2]}).samples(); err != nil || !reflect.DeepEqual(samples, []string{"ano", "ax1"}) {
+	conditions, err := parseTemplate(`a{{ if .Config.a }}{{ .Config.b }}{{ "c" }}{{ else }}no{{ end }}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if samples, err := conditions.samples(); err != nil || !reflect.DeepEqual(samples, []string{"ano", "ax1c"}) {
 		t.Errorf("samples %q, %v", samples, err)
 	}
 	if plain, err := parseTemplate("no } value"); err != nil || plain.Parts != nil {
@@ -49,7 +53,7 @@ func TestSD2PathOfAJSONAnswerIsUnderstood(t *testing.T) {
 		"$":                  {FromRoot: true},
 		"$.total":            {FromRoot: true, Steps: []JSONStep{name("total")}},
 		"$[0].id":            {FromRoot: true, Steps: []JSONStep{{Index: &zero}, name("id")}},
-		"..category":         {FromParent: true, Steps: []JSONStep{name("category")}},
+		"..category":         {FromRow: true, Steps: []JSONStep{name("category")}},
 		"files[0].file-name": {Steps: []JSONStep{name("files"), {Index: &zero}, name("file-name")}},
 		`data:has(a.b):not(:contains("Old One"))`: {Steps: []JSONStep{
 			name("data"),
@@ -168,10 +172,10 @@ func TestSD2FilterIsUnderstood(t *testing.T) {
 		{valueFilters, "re_replace", []string{`(?<=S)0(\d)`, "$1"}, true},
 		{valueFilters, "re_replace", []string{`(`, "$1"}, false},
 		{valueFilters, "regexp", []string{"{{ if .True }}({{ else }}{{ end }}"}, false},
-		{valueFilters, "regexp", []string{"{{ .Config.sort }}"}, true},
+		{valueFilters, "regexp", []string{"{{ .Config.sort }}"}, false},
 		{valueFilters, "regexp", []string{`{{ "(" }}`}, false},
 		{valueFilters, "regexp", []string{`^{{ range .Categories }}({{ end }}a)$`}, false},
-		{valueFilters, "regexp", []string{`{{ "(" }}a{{ ")" }}`}, true},
+		{valueFilters, "regexp", []string{`{{ "(" }}a{{ ")" }}`}, false},
 	}
 	for _, row := range rows {
 		arguments := make([]Template, 0, len(row.arguments))

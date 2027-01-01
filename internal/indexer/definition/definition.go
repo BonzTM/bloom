@@ -203,6 +203,9 @@ type InfoHash struct {
 // after the template is filled, so CSS and JSON are nil.
 type Selector struct {
 	Source Template
+	// Answer is the format that the selector is for. CSS for XML needs the tree of
+	// parseXML, and has the names in small letters as that tree does.
+	Answer AnswerType
 	CSS    cascadia.SelectorGroup
 	JSON   *JSONPath
 }

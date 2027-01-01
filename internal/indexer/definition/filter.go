@@ -20,8 +20,7 @@ const (
 type Filter struct {
 	Name string
 	Args []Template
-	// Expression is the first argument of regexp and re_replace. It is nil when that
-	// argument has a template in it.
+	// Expression is the first argument of regexp and re_replace, and nil otherwise.
 	Expression *regexp2.Regexp
 }
 
@@ -59,21 +58,19 @@ func newFilter(rules map[string]filterRule, name string, args []Template) (Filte
 			return filter, fmt.Errorf("the filter %s needs a number", name)
 		}
 	}
+	if name == "diacritics" && args[0].Source != "replace" {
+		return filter, fmt.Errorf("the filter diacritics does not know %s", shorten(args[0].Source))
+	}
 	if !rule.expression {
 		return filter, nil
 	}
-	samples, err := args[0].samples()
-	if err != nil {
-		return filter, err
+	// Filled with a value, it could be wrong or match something else.
+	if args[0].Parts != nil {
+		return filter, fmt.Errorf("the expression of %s cannot have a template in it", name)
 	}
-	for _, sample := range samples {
-		expression, err := compileExpression(sample)
-		if err != nil {
-			return filter, err
-		}
-		if args[0].Parts == nil {
-			filter.Expression = expression
-		}
+	var err error
+	if filter.Expression, err = compileExpression(args[0].Source); err != nil {
+		return filter, err
 	}
 	return filter, nil
 }
