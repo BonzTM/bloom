@@ -126,6 +126,19 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- One bad text from a media server no longer stops the recording of playback, a library sync,
+  the list of users, or a history import for everybody. Before, a zero byte in the name of a
+  player app stopped all recording on PostgreSQL, and invalid UTF-8 or a name of 1 MB stopped
+  it on both databases. Bloom now removes zero bytes, replaces other control characters in the
+  names of a session or a history row by a space, and cuts such a name after 500 bytes. A
+  play whose title has nothing readable gets its type as the title. Only a
+  session, item or user with an invalid identifier is skipped. Because of it, Bloom ends no
+  watch before the resume window is over, archives no item and links nobody by name. The log
+  says `media server record skipped` with the reason.
+- Two equal genres of one item no longer stop a library sync.
+- Bloom imports its own export again when SQLite had stored a zero byte, or when a stored
+  device ID is invalid. It leaves that device ID out. The history, the CSV
+  download and new exports show older names repaired.
 - A library sync or a history import that starts while Bloom is at its limit of four calls
   to a media server waits and then goes on. Before, the sync showed as failed until the next
   interval, and the import for good. Pages and pictures come first. A signup cleanup or an

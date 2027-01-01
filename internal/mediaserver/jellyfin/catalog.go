@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,23 @@ import (
 )
 
 const catalogItemFields = "ParentId,Genres,DateCreated,ProviderIds"
+
+// itemPage is a page of items in which one can have an invalid identifier.
+type itemPage struct {
+	Items            *records[jellyfinapi.BaseItemDto]
+	StartIndex       *int32
+	TotalRecordCount *int32
+}
+
+// dto also returns how many items have an invalid identifier.
+func (p itemPage) dto() (jellyfinapi.BaseItemDtoQueryResult, int) {
+	if p.Items == nil {
+		return jellyfinapi.BaseItemDtoQueryResult{}, 0
+	}
+	return jellyfinapi.BaseItemDtoQueryResult{
+		Items: &p.Items.Usable, StartIndex: p.StartIndex, TotalRecordCount: p.TotalRecordCount,
+	}, p.Items.Broken
+}
 
 // CatalogItems returns one fixed-size recursive page without filtering item types.
 func (c *Client) CatalogItems(
@@ -29,41 +47,51 @@ func (c *Client) CatalogItems(
 		"fields": {catalogItemFields}, "startIndex": {strconv.Itoa(startIndex)}, "limit": {strconv.Itoa(limit)},
 		"sortBy": {"SortName,DateCreated"}, "sortOrder": {"Ascending"},
 	}
-	var dto jellyfinapi.BaseItemDtoQueryResult
+	var dto itemPage
 	started, err := c.getJSON(ctx, "catalog_items", "/Items?"+values.Encode(), &dto)
 	if err != nil {
 		return core.LibraryCatalogPage{}, err
 	}
-	page, err := mapCatalogPage(dto, libraryID, startIndex, limit)
+	items, broken := dto.dto()
+	page, err := mapCatalogPage(items, libraryID, startIndex, limit)
 	if err != nil {
 		c.observe("catalog_items", "malformed", started)
 		return core.LibraryCatalogPage{}, mediaError("catalog_items", core.MediaServerMalformed, err)
+	}
+	for range broken {
+		page.Rejected = append(page.Rejected, core.LibraryItemRejection{Reason: "an identifier of the item is invalid"})
 	}
 	c.observe("catalog_items", "success", started)
 	return page, nil
 }
 
-// CatalogItemIDs returns the bounded subset of requested IDs that still exists.
-func (c *Client) CatalogItemIDs(ctx context.Context, itemIDs []string) ([]string, error) {
+// CatalogItemIDs returns the bounded subset of requested IDs that still exists. When
+// the list is not complete, each other one can exist too.
+func (c *Client) CatalogItemIDs(ctx context.Context, itemIDs []string) (core.Listing[string], error) {
+	var none core.Listing[string]
 	if len(itemIDs) < 1 || len(itemIDs) > core.CatalogUserDataBatchSize {
-		return nil, core.ErrInvalidArgument
+		return none, core.ErrInvalidArgument
 	}
 	if err := validateCatalogItemIDs(itemIDs); err != nil {
-		return nil, err
+		return none, err
 	}
 	values := url.Values{"ids": {strings.Join(itemIDs, ",")}, "limit": {strconv.Itoa(len(itemIDs))}}
-	var dto jellyfinapi.BaseItemDtoQueryResult
+	var dto itemPage
 	started, err := c.getJSON(ctx, "catalog_item_ids", "/Items?"+values.Encode(), &dto)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	ids, err := mapCatalogItemIDs(dto, itemIDs)
+	items, broken := dto.dto()
+	ids, err := mapCatalogItemIDs(items, itemIDs)
 	if err != nil {
 		c.observe("catalog_item_ids", "malformed", started)
-		return nil, mediaError("catalog_item_ids", core.MediaServerMalformed, err)
+		return none, mediaError("catalog_item_ids", core.MediaServerMalformed, err)
 	}
 	c.observe("catalog_item_ids", "success", started)
-	return ids, nil
+	if broken > 0 {
+		c.logSkipped("item", skipInvalidIdentity, "", "")
+	}
+	return core.NewListing(ids, make([]string, broken)), nil
 }
 
 func mapCatalogItemIDs(dto jellyfinapi.BaseItemDtoQueryResult, requested []string) ([]string, error) {
@@ -129,12 +157,19 @@ func mapCatalogItem(dto jellyfinapi.BaseItemDto, libraryID string) (core.Library
 	}
 	genres := []string{}
 	if dto.Genres != nil {
-		genres = append(genres, (*dto.Genres)...)
+		for _, genre := range *dto.Genres {
+			if genre = core.RepairText(genre); genre != "" && !slices.Contains(genres, genre) {
+				genres = append(genres, genre)
+			}
+			if len(genres) > core.MaxCatalogGenres {
+				break // The item is rejected.
+			}
+		}
 	}
 	item := core.LibraryItem{
 		ItemID: uuidString(dto.Id), LibraryID: libraryID, ParentID: uuidString(dto.ParentId),
-		ItemType: enumString(dto.Type), Name: stringValue(dto.Name), SeriesID: uuidString(dto.SeriesId),
-		SeriesName: stringValue(dto.SeriesName), SeasonID: uuidString(dto.SeasonId),
+		ItemType: core.RepairText(enumString(dto.Type)), Name: core.RepairText(stringValue(dto.Name)), SeriesID: uuidString(dto.SeriesId),
+		SeriesName: core.RepairText(stringValue(dto.SeriesName)), SeasonID: uuidString(dto.SeasonId),
 		SeasonNumber: dto.ParentIndexNumber, IndexNumber: dto.IndexNumber, IndexNumberEnd: dto.IndexNumberEnd,
 		Virtual: virtualItem(dto), Runtime: runtime,
 		PremiereDate: normalizedTime(dto.PremiereDate), ProductionYear: dto.ProductionYear,

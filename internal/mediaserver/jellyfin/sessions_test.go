@@ -27,7 +27,8 @@ func TestListSessionsMapsPlayingItemsAndDropsIdleSessions(t *testing.T) {
 	}))
 	defer server.Close()
 	client := newTestClient(t, server, nil)
-	sessions, err := client.ListSessions(context.Background())
+	listing, err := client.ListSessions(context.Background())
+	sessions := listing.Present()
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("ListSessions = %+v, %v", sessions, err)
 	}
@@ -61,7 +62,8 @@ func TestListSessionsSkipsUnusableSessions(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			observer := &recordingObserver{}
-			sessions, err := newTestClient(t, server, func(config *Config) { config.Observer = observer }).ListSessions(t.Context())
+			listing, err := newTestClient(t, server, func(config *Config) { config.Observer = observer }).ListSessions(t.Context())
+			sessions := listing.Present()
 			if err != nil || len(sessions) != 1 || sessions[0].DeviceID != "device-1" {
 				t.Fatalf("ListSessions = %+v, %v; want only the valid session", sessions, err)
 			}
@@ -186,7 +188,8 @@ func assertSessionSkipped(t *testing.T, server *httptest.Server, reason string) 
 	t.Helper()
 	observer := &recordingObserver{}
 	client := newTestClient(t, server, func(config *Config) { config.Observer = observer })
-	sessions, err := client.ListSessions(t.Context())
+	listing, err := client.ListSessions(t.Context())
+	sessions := listing.Present()
 	if err != nil || len(sessions) != 0 || !slices.Equal(observer.skipped, []string{reason}) {
 		t.Fatalf("ListSessions = %+v, %v, skipped %v; want one %s skip", sessions, err, observer.skipped, reason)
 	}
@@ -241,7 +244,8 @@ func listSessionFixture(t *testing.T, body string) []core.PlaybackSession {
 		_, _ = fmt.Fprint(w, body)
 	}))
 	t.Cleanup(server.Close)
-	sessions, err := newTestClient(t, server, nil).ListSessions(t.Context())
+	listing, err := newTestClient(t, server, nil).ListSessions(t.Context())
+	sessions := listing.Present()
 	if err != nil {
 		t.Fatalf("ListSessions: %v", err)
 	}

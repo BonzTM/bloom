@@ -6584,7 +6584,7 @@ components:
         media_server_name: { type: string, minLength: 1 }
         media_user_id: { type: string, minLength: 1 }
         username: { type: string }
-        device_id: { type: string, maxLength: 256 }
+        device_id: { type: string, maxLength: 1024 }
         device_name: { type: string }
         client: { type: string }
         item_id: { type: string, minLength: 1 }

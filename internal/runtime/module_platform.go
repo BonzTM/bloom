@@ -120,7 +120,7 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, err
 	}
-	mediaServers, err := mediaServerDependencies(pool, cfg, metrics, deps.Clock, authority)
+	mediaServers, err := mediaServerDependencies(pool, cfg, metrics, logger, deps.Clock, authority)
 	if err != nil {
 		return platformParts{}, err
 	}

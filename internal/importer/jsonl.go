@@ -898,6 +898,7 @@ func DecodeWatchJSONL(line []byte) (core.ImportedWatch, error) {
 		return core.ImportedWatch{}, errors.New("decode JSONL watch: trailing data")
 	}
 	wire.ImportSource = core.ImportSourceFromStored(string(wire.ImportSource))
+	repairWatchWire(&wire)
 	if !validWatchWire(wire) || wire.ActiveSeconds > math.MaxInt64/int64(time.Second) ||
 		wire.PositionMS > math.MaxInt64/int64(time.Millisecond) {
 		return core.ImportedWatch{}, fmt.Errorf("validate JSONL watch: %w", core.ErrInvalidArgument)
@@ -924,6 +925,18 @@ func DecodeWatchJSONL(line []byte) (core.ImportedWatch, error) {
 	return record, nil
 }
 
+// repairWatchWire accepts what earlier versions stored without a check: zero bytes, and
+// any device identifier. An invalid one is left out, as in an import without devices,
+// because a repaired one could name another device.
+func repairWatchWire(wire *bloomExportRecord) {
+	for _, text := range []*string{&wire.Username, &wire.DeviceName, &wire.Client, &wire.ItemName, &wire.ItemType, &wire.SeriesName} {
+		*text = core.RepairText(*text)
+	}
+	if !validJSONLText(wire.DeviceID, core.MaxPlaybackDeviceIDBytes, false) {
+		wire.DeviceID = ""
+	}
+}
+
 func millisecondsDuration(value *int64) *time.Duration {
 	if value == nil {
 		return nil
@@ -936,7 +949,7 @@ func validWatchWire(wire bloomExportRecord) bool {
 	if !core.ValidID(wire.ID) || !core.ValidID(wire.MediaServerID) || wire.PositionMS < 0 ||
 		wire.ActiveSeconds < 0 || !wire.PlayMethod.Valid() || !wire.Source.Valid() || wire.StartedAt.IsZero() ||
 		wire.EndedAt == nil || wire.Paused || !validJSONLText(wire.MediaServerName, 500, true) ||
-		!validJSONLText(wire.DeviceID, 256, false) || !validJSONLText(wire.SeriesName, 500, false) {
+		!validJSONLText(wire.SeriesName, 500, false) {
 		return false
 	}
 	if wire.RuntimeMS != nil && (*wire.RuntimeMS < 0 || *wire.RuntimeMS > math.MaxInt64/int64(time.Millisecond)) {

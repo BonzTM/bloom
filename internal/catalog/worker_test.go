@@ -103,8 +103,19 @@ func (revalidationCatalogSource) CatalogItems(
 
 func (s revalidationCatalogSource) CatalogItemIDs(
 	_ context.Context, _ string, _ []string,
-) ([]string, error) {
-	return s.present, nil
+) (core.Listing[string], error) {
+	return core.NewListing(s.present, nil), nil
+}
+
+func TestIncompleteAnswerArchivesNothing(t *testing.T) {
+	t.Parallel()
+	requested := []string{"a", "b"}
+	if got := absentCatalogIDs(requested, core.NewListing([]string{"a"}, []string{""})); len(got) != 0 {
+		t.Errorf("archived %v after an incomplete answer, want none", got)
+	}
+	if got := absentCatalogIDs(requested, core.NewListing([]string{"a"}, nil)); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("archived %v after a complete answer, want b", got)
+	}
 }
 
 func TestWorkerArchivesOnlyRevalidatedMissingItems(t *testing.T) {
@@ -146,14 +157,14 @@ func (*leaseBoundaryCatalogSource) CatalogItems(
 
 func (s *leaseBoundaryCatalogSource) CatalogItemIDs(
 	ctx context.Context, _ string, itemIDs []string,
-) ([]string, error) {
+) (core.Listing[string], error) {
 	s.revalidationCalls++
 	if s.revalidationCalls == 4 {
 		s.cancel()
-		return nil, ctx.Err()
+		return core.Listing[string]{}, ctx.Err()
 	}
 	s.clock.Advance(20 * time.Second)
-	return itemIDs, nil
+	return core.NewListing(itemIDs, nil), nil
 }
 
 func TestWorkerRenewsAndResumesArchivalRevalidationWithRealStore(t *testing.T) {
@@ -371,8 +382,8 @@ func (f *fakeCatalogStore) ListCatalogImportItems(context.Context, string, strin
 
 type fakeCatalogSource struct{ err error }
 
-func (fakeCatalogSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) ([]string, error) {
-	return itemIDs, nil
+func (fakeCatalogSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) (core.Listing[string], error) {
+	return core.NewListing(itemIDs, nil), nil
 }
 
 func (f fakeCatalogSource) Libraries(context.Context, string) ([]core.Library, error) {
@@ -384,8 +395,8 @@ func (f fakeCatalogSource) Libraries(context.Context, string) ([]core.Library, e
 
 type recordingCatalogSource struct{ starts []int }
 
-func (*recordingCatalogSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) ([]string, error) {
-	return itemIDs, nil
+func (*recordingCatalogSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) (core.Listing[string], error) {
+	return core.NewListing(itemIDs, nil), nil
 }
 
 func (*recordingCatalogSource) Libraries(context.Context, string) ([]core.Library, error) {
@@ -607,8 +618,8 @@ func (s *excludingCatalogSource) CatalogItems(
 	return core.LibraryCatalogPage{StartIndex: start, Total: 0}, nil
 }
 
-func (*excludingCatalogSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) ([]string, error) {
-	return itemIDs, nil
+func (*excludingCatalogSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) (core.Listing[string], error) {
+	return core.NewListing(itemIDs, nil), nil
 }
 
 type catalogExclusions struct{ value core.MediaServerExclusions }
@@ -651,8 +662,8 @@ func (s *twoPageCatalogSource) CatalogItems(
 
 func (*twoPageCatalogSource) CatalogItemIDs(
 	_ context.Context, _ string, itemIDs []string,
-) ([]string, error) {
-	return itemIDs, nil
+) (core.Listing[string], error) {
+	return core.NewListing(itemIDs, nil), nil
 }
 
 func TestWorkerStopsLibraryExcludedBetweenPages(t *testing.T) {
@@ -835,8 +846,8 @@ type cancelAfterCheckpointSource struct {
 	starts []int
 }
 
-func (*cancelAfterCheckpointSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) ([]string, error) {
-	return itemIDs, nil
+func (*cancelAfterCheckpointSource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) (core.Listing[string], error) {
+	return core.NewListing(itemIDs, nil), nil
 }
 
 func (*cancelAfterCheckpointSource) Libraries(context.Context, string) ([]core.Library, error) {
@@ -888,8 +899,8 @@ func TestWorkerSortsAndDeduplicatesLibrariesBeforeResume(t *testing.T) {
 
 type reorderedRecoverySource struct{ starts []int }
 
-func (*reorderedRecoverySource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) ([]string, error) {
-	return itemIDs, nil
+func (*reorderedRecoverySource) CatalogItemIDs(_ context.Context, _ string, itemIDs []string) (core.Listing[string], error) {
+	return core.NewListing(itemIDs, nil), nil
 }
 
 func (*reorderedRecoverySource) Libraries(context.Context, string) ([]core.Library, error) {

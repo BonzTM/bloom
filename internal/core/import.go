@@ -215,7 +215,7 @@ func (w ImportedWatch) Valid() bool {
 		(w.PriorSource != "" && !w.PriorSource.Valid()) || (w.PriorSource == "") != (w.PriorRecordID == "") ||
 		!validImportText(w.PriorRecordID, MaxImportRecordIDBytes) ||
 		!validImportIdentity(w.MediaUserID) || !validImportIdentity(w.ItemID) ||
-		!validImportText(w.DeviceID, 256) || !validImportValue(w.Username) ||
+		!validImportText(w.DeviceID, MaxPlaybackDeviceIDBytes) || !validImportValue(w.Username) ||
 		!validImportValue(w.DeviceName) || !validImportValue(w.Client) ||
 		!validImportValue(w.ItemName) || !validImportValue(w.ItemType) ||
 		!validCatalogOptionalID(w.SeriesID) || !validImportValue(w.SeriesName) || !w.PlayMethod.Valid() ||

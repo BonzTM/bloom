@@ -46,6 +46,7 @@ func runBloomExportEngineTests(t *testing.T, pool *sql.DB, driver config.Driver)
 		testOldDouble(t, site(t), site(t), site(t))
 	})
 	t.Run("a moved played mark yields to a real watch", func(t *testing.T) { testMovedMarkYields(t, site(t), site(t)) })
+	t.Run("plays that differ only in an invalid device ID stay", func(t *testing.T) { testInvalidDeviceIDsStay(t, site(t), site(t)) })
 	t.Run("plays close together stay", func(t *testing.T) { testClosePlaysStay(t, site(t), site(t)) })
 	t.Run("another server's record IDs do not hide a play", func(t *testing.T) { testForeignRecordIDs(t, site(t), site(t)) })
 	t.Run("a deleted watch stays deleted", func(t *testing.T) { testDeletedStaysDeleted(t, site(t), site(t)) })
@@ -130,6 +131,26 @@ func (s bloomSite) load(t *testing.T, what string, records []core.ImportedWatch,
 	finishImportFixture(t, s.importFixture, job)
 	if err != nil || result.Imported != want || result.Duplicate != int64(len(records))-want {
 		t.Errorf("%s: %+v, %v; want %d of %d added", what, result, err, want, len(records))
+	}
+}
+
+// testInvalidDeviceIDsStay: earlier versions stored any device ID. The import leaves an
+// invalid one out, and the two plays are then equal but for their own IDs.
+func testInvalidDeviceIDsStay(t *testing.T, from, to bloomSite) {
+	t.Helper()
+	first := playbackStoreWatch(t, from.serverID, from.now)
+	first.State, first.EndedAt = core.WatchStopped, new(first.LastSeenAt)
+	second := first
+	second.ID, first.DeviceID, second.DeviceID = mustID(t), "tv\t1", strings.Repeat("x", core.MaxPlaybackDeviceIDBytes+1)
+	if err := newPlaybackTestStore(t, from.pool, from.driver).SaveWatches(t.Context(), playbackMutations(first, second)); err != nil {
+		t.Fatalf("SaveWatches: %v", err)
+	}
+	file := from.export(t)
+	from.load(t, "into itself", file, 0)
+	to.load(t, "into another site", file, 2)
+	to.load(t, "once more", file, 0)
+	if kept := len(to.watches(t)); kept != 2 {
+		t.Errorf("%d watches, want both", kept)
 	}
 }
 

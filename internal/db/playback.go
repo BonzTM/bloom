@@ -53,7 +53,16 @@ type storedPlaybackWatch struct {
 	createdAt, updatedAt                                      time.Time
 }
 
+// domain repairs the text: earlier versions stored what the media server sent, without
+// a check. An export of such a row would be refused by its own import. The row itself
+// stays as it is until its session reports again.
 func (row storedPlaybackWatch) domain() core.PlaybackWatch {
+	row.itemName = core.DisplayTitle(row.itemName, row.itemType)
+	for _, text := range []*string{
+		&row.username, &row.deviceName, &row.client, &row.itemType, &row.seriesName, &row.libraryName,
+	} {
+		*text = core.DisplayText(*text)
+	}
 	return core.PlaybackWatch{
 		ID: row.id, MediaServerID: row.mediaServerID, MediaServerName: row.mediaServerName,
 		MediaUserID: row.mediaUserID, Username: row.username,

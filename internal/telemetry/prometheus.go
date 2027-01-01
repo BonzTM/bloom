@@ -661,7 +661,8 @@ func (m *PromMetrics) IncLibraryResolution(outcome string) {
 
 // IncPlaybackSessionSkipped records one playing session Bloom could not use.
 func (m *PromMetrics) IncPlaybackSessionSkipped(kind, reason string) {
-	if reason != "missing_identity" && reason != "invalid_time" && reason != "invalid_stream" {
+	if reason != "missing_identity" && reason != "invalid_time" && reason != "invalid_stream" &&
+		reason != "invalid_identity" {
 		reason = "invalid"
 	}
 	m.playbackSessionsSkipped.WithLabelValues(boundedMediaKind(kind), reason).Inc()

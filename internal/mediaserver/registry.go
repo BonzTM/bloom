@@ -2,6 +2,7 @@ package mediaserver
 
 import (
 	"fmt"
+	"log/slog"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/mediaserver/jellyfin"
@@ -12,12 +13,16 @@ type Registry struct {
 	version  string
 	deviceID string
 	observer jellyfin.Observer
+	skipLog  *jellyfin.SkipLog
 }
 
 // NewRegistry returns the compiled adapter registry.
 func NewRegistry(version, deviceID string, observer jellyfin.Observer) *Registry {
 	return &Registry{version: version, deviceID: deviceID, observer: observer}
 }
+
+// LogSkipped makes every adapter log the records that Bloom cannot use. Call it before New.
+func (r *Registry) LogSkipped(logger *slog.Logger) { r.skipLog = jellyfin.NewSkipLog(logger) }
 
 // New constructs the requested adapter and rejects unknown kinds.
 func (r *Registry) New(
@@ -29,7 +34,7 @@ func (r *Registry) New(
 	case core.MediaServerKindJellyfin:
 		return jellyfin.New(jellyfin.Config{
 			BaseURL: baseURL, APIKey: credential, Version: r.version, DeviceID: r.deviceID,
-			AllowInsecure: allowInsecure, Observer: r.observer,
+			AllowInsecure: allowInsecure, Observer: r.observer, SkipLog: r.skipLog,
 		})
 	default:
 		return nil, fmt.Errorf("media server kind %q: %w", kind, core.ErrInvalidArgument)

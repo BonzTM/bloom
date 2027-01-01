@@ -274,11 +274,15 @@ func (j *Jellyfin) Connect(userID, device string) {
 	}
 }
 
-// Play reports that a person watches an item, until Stop.
-func (j *Jellyfin) Play(userID, device, itemID string) {
+// Play reports that a person watches an item, until Stop. More fields change what the
+// app says about itself.
+func (j *Jellyfin) Play(userID, device, itemID string, fields ...Object) {
 	j.Connect(userID, device)
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	for _, more := range fields {
+		maps.Copy(j.sessions[device], more)
+	}
 	j.sessions[device]["NowPlayingItem"] = j.find(j.items, itemID)
 }
 

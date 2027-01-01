@@ -32,7 +32,7 @@ type adapterFactory interface {
 }
 
 type playbackSessionLister interface {
-	ListSessions(ctx context.Context) ([]core.PlaybackSession, error)
+	ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error)
 }
 
 // ItemImage fetches one bounded image through a registered server adapter.
@@ -71,7 +71,7 @@ type playbackReportingReader interface {
 
 type libraryCatalogSyncer interface {
 	CatalogItems(context.Context, string, int, int) (core.LibraryCatalogPage, error)
-	CatalogItemIDs(context.Context, []string) ([]string, error)
+	CatalogItemIDs(context.Context, []string) (core.Listing[string], error)
 	CatalogUserData(context.Context, string, []string) ([]core.LibraryUserData, error)
 }
 
@@ -416,21 +416,22 @@ func (s *Service) FindUserByID(
 }
 
 // ListSessions returns active playback through the configured adapter.
-func (s *Service) ListSessions(ctx context.Context, id string) ([]core.PlaybackSession, error) {
+func (s *Service) ListSessions(ctx context.Context, id string) (core.Listing[core.PlaybackSession], error) {
+	var none core.Listing[core.PlaybackSession]
 	call, err := s.backgroundAdapter(ctx, id, "list_sessions")
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer call.release()
 	source, ok := call.entry.adapter.(playbackSessionLister)
 	if !ok {
-		return nil, fmt.Errorf("list media server sessions: %w", core.ErrInvalidArgument)
+		return none, fmt.Errorf("list media server sessions: %w", core.ErrInvalidArgument)
 	}
 	callCtx, cancel := dependencyContext(ctx)
 	defer cancel()
 	sessions, err := source.ListSessions(callCtx)
 	if err != nil {
-		return nil, fmt.Errorf("list media server sessions: %w", err)
+		return none, fmt.Errorf("list media server sessions: %w", err)
 	}
 	return sessions, nil
 }
@@ -480,21 +481,22 @@ func (s *Service) CatalogItems(
 }
 
 // CatalogItemIDs returns the requested IDs that still exist upstream.
-func (s *Service) CatalogItemIDs(ctx context.Context, id string, itemIDs []string) ([]string, error) {
+func (s *Service) CatalogItemIDs(ctx context.Context, id string, itemIDs []string) (core.Listing[string], error) {
+	var none core.Listing[string]
 	call, err := s.backgroundAdapter(ctx, id, "catalog_item_ids")
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer call.release()
 	reader, ok := call.entry.adapter.(libraryCatalogSyncer)
 	if !ok {
-		return nil, fmt.Errorf("catalog item ids: capability unavailable: %w", core.ErrNotFound)
+		return none, fmt.Errorf("catalog item ids: capability unavailable: %w", core.ErrNotFound)
 	}
 	callCtx, cancel := dependencyContext(ctx)
 	defer cancel()
 	ids, err := reader.CatalogItemIDs(callCtx, itemIDs)
 	if err != nil {
-		return nil, fmt.Errorf("revalidate media server catalog items: %w", err)
+		return none, fmt.Errorf("revalidate media server catalog items: %w", err)
 	}
 	return ids, nil
 }

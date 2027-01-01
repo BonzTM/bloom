@@ -82,6 +82,28 @@ func TestWatchJSONLRejectsSchemaDriftAndControlCharacters(t *testing.T) {
 	}
 }
 
+// Earlier versions stored the text of a media server on SQLite without a check, and
+// wrote it into their exports.
+func TestWatchJSONLRepairsZeroBytesOfEarlierVersions(t *testing.T) {
+	line := strings.NewReplacer(`"item_name":"Film"`, `"item_name":"Fi\u0000lm"`, `"device_id":"`, `"device_id":"\u0000`).Replace(validJSONLFixture())
+	record, err := DecodeWatchJSONL([]byte(line))
+	if err != nil || record.ItemName != "Film" || record.DeviceID != "" {
+		t.Fatalf("record = %+v, %v, want the repaired name and no device", record, err)
+	}
+	if _, err := DecodeWatchJSONL([]byte(strings.Replace(line, `"item_id":"`, `"item_id":"\u0000`, 1))); err == nil {
+		t.Error("an item identifier with a zero byte was accepted")
+	}
+}
+
+func TestWatchJSONLLeavesOutAnInvalidDeviceID(t *testing.T) {
+	for _, id := range []string{`a\tb`, `a\u0096b`, strings.Repeat("x", core.MaxPlaybackDeviceIDBytes+1)} {
+		line := strings.Replace(validJSONLFixture(), `"device_id":""`, `"device_id":"`+id+`"`, 1)
+		if record, err := DecodeWatchJSONL([]byte(line)); err != nil || record.RecordID == "" || record.DeviceID != "" {
+			t.Errorf("%.20q: device %q, %v, want the watch without a device ID", id, record.DeviceID, err)
+		}
+	}
+}
+
 // A played mark gets its library from the catalog, which has no name for it.
 func TestWatchJSONLLibraryWithoutName(t *testing.T) {
 	const pair = `"library_id":"","library_name":""`

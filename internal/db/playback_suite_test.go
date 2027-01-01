@@ -209,8 +209,8 @@ type keysetResolverSource struct {
 	called chan string
 }
 
-func (*keysetResolverSource) ListSessions(context.Context) ([]core.PlaybackSession, error) {
-	return nil, nil
+func (*keysetResolverSource) ListSessions(context.Context) (core.Listing[core.PlaybackSession], error) {
+	return core.Listing[core.PlaybackSession]{}, nil
 }
 
 func (s *keysetResolverSource) ResolveLibrary(

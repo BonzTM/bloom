@@ -36,6 +36,13 @@ flowchart LR
 - A player that stalls but does not pause counts as watching.
 - Open watches survive a restart.
 - Reports can be up to 30 seconds old.
+- Bloom repairs the names that a session reports. It removes zero bytes, replaces other
+  control characters by a space, and cuts a name after 500 bytes.
+- When the identifier of a session has a control character or another wrong form, Bloom skips
+  that session and records all others. An open watch that can belong to it stays open, and
+  ends at the latest after the resume window (`BLOOM_PLAYBACK_RESUME_WINDOW`), at the time when
+  Bloom last saw it. The log says `media server record skipped` with the reason, once an hour
+  for the same fault.
 
 Change the intervals under [Playback](configuration.md#playback-and-statistics).
 
@@ -118,6 +125,8 @@ the "in the library" state of requests.
 - When Bloom cannot store an item, it skips that item and logs
   `library catalog item skipped` with the reason. Correct the metadata in Jellyfin, and
   the next sync stores it.
+- While an item has an invalid identifier, Bloom archives no other missing item that it checks
+  in the same step. Bloom links nobody by name while a user has an invalid name or identifier.
 
 ### Growth of a library
 

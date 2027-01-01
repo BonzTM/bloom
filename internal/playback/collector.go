@@ -24,14 +24,16 @@ const (
 
 // Source lists one server's active playback sessions.
 type Source interface {
-	ListSessions(ctx context.Context) ([]core.PlaybackSession, error)
+	ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error)
 }
 
 // SourceFunc adapts a function to Source.
-type SourceFunc func(context.Context) ([]core.PlaybackSession, error)
+type SourceFunc func(context.Context) (core.Listing[core.PlaybackSession], error)
 
 // ListSessions calls f.
-func (f SourceFunc) ListSessions(ctx context.Context) ([]core.PlaybackSession, error) { return f(ctx) }
+func (f SourceFunc) ListSessions(ctx context.Context) (core.Listing[core.PlaybackSession], error) {
+	return f(ctx)
+}
 
 // Observer records bounded playback collector metrics.
 type Observer interface {
@@ -205,12 +207,12 @@ func (c *Collector) initialize(ctx context.Context) error {
 
 func (c *Collector) poll(ctx context.Context) error {
 	started := c.deps.Clock.Now()
-	sessions, err := c.deps.Source.ListSessions(ctx)
+	listing, err := c.deps.Source.ListSessions(ctx)
 	if err != nil {
 		c.observePoll("failure", started)
 		return fmt.Errorf("list playback sessions: %w", err)
 	}
-	sessions, err = c.filterExcludedSessions(ctx, sessions)
+	sessions, err := c.filterExcludedSessions(ctx, listing.Present())
 	if err != nil {
 		c.observePoll("failure", started)
 		return err
@@ -220,7 +222,7 @@ func (c *Collector) poll(ctx context.Context) error {
 		c.observePoll("failure", started)
 		return restoreErr
 	}
-	mutations, err := c.tracker.Observe(now, core.WatchSourcePoll, sessions, c.deps.NewID)
+	mutations, err := c.tracker.ObserveListing(now, core.WatchSourcePoll, core.NewListing(sessions, listing.Unusable()), c.deps.NewID)
 	if err != nil {
 		c.observePoll("failure", started)
 		return fmt.Errorf("apply playback sessions: %w", err)

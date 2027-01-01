@@ -23,20 +23,21 @@ type userPolicy map[string]json.RawMessage
 // ListManagedUsers returns at most 1000 users with their policy facts. A record
 // Bloom cannot use is counted and skipped, so it does not hide the others.
 func (c *Client) ListManagedUsers(ctx context.Context) (core.ManagedMediaUsers, error) {
-	var dto []jellyfinapi.UserDto
+	var dto records[jellyfinapi.UserDto]
 	started, err := c.getJSON(ctx, "list_users", "/Users", &dto)
 	if err != nil {
 		return core.ManagedMediaUsers{}, err
 	}
-	if len(dto) > core.MaxMediaServerUsers {
+	if len(dto.Usable)+dto.Broken > core.MaxMediaServerUsers {
 		c.observe("list_users", "malformed", started)
 		return core.ManagedMediaUsers{}, detailedMediaError("list_users", core.MediaServerMalformed, "user count exceeds limit", nil)
 	}
-	result := core.ManagedMediaUsers{Users: make([]core.ManagedMediaUser, 0, len(dto))}
-	for _, value := range dto {
+	result := core.ManagedMediaUsers{Users: make([]core.ManagedMediaUser, 0, len(dto.Usable)), Skipped: dto.Broken}
+	for _, value := range dto.Usable {
 		user, ok := mapManagedUser(value)
 		if !ok {
 			result.Skipped++
+			c.logSkipped("user", skipInvalidIdentity, uuidString(value.Id), "")
 			continue
 		}
 		result.Users = append(result.Users, user)
@@ -70,9 +71,9 @@ func (c *Client) FindManagedUser(ctx context.Context, userID string) (core.Manag
 // mapManagedUser rejects a user without a policy: Bloom could not tell whether
 // that user is an administrator.
 func mapManagedUser(value jellyfinapi.UserDto) (core.ManagedMediaUser, bool) {
-	id, name := uuidString(value.Id), stringValue(value.Name)
+	id, name := uuidString(value.Id), usableName(value)
 	policy := value.Policy
-	if policy == nil || policy.IsAdministrator == nil || !core.ValidAccountMediaUserID(id) || !core.ValidMediaUsername(name) {
+	if policy == nil || policy.IsAdministrator == nil || !core.ValidAccountMediaUserID(id) || name == "" {
 		return core.ManagedMediaUser{}, false
 	}
 	return core.ManagedMediaUser{
