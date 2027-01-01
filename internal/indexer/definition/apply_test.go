@@ -91,7 +91,8 @@ func TestSD3EachTextFilter(t *testing.T) {
 			"crime, x264, 1080p, (music), pack, comedy, Science_Fiction, dd5.1, Hip/Hop", "crime, comedy, science fiction",
 		},
 		{[]string{"validate", "action, drama, comedy, home_&_garden"}, `action.drama "comedy" home_&_garden 1080p`, "action, drama, comedy, home & garden"}, // funfile
-		{[]string{"validate", "Боевик, Драма"}, "Боевик\n\tДрама", "боевик, драма"},                                                                         // selezen
+		{[]string{"validate", "Drama, War"}, "Drama / War / drama", "drama, war"},
+		{[]string{"validate", "Боевик, Драма"}, "Боевик\n\tДрама", "боевик, драма"}, // selezen
 	}
 	for _, row := range rows {
 		got, err := testRun().Apply(t.Context(), row.value, filters(t, row.filter))

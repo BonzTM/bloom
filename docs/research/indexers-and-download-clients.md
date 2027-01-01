@@ -73,7 +73,7 @@ decides.
 | `base64decode` | text from base64. Both alphabets, with or without `=` at the end | description, whose example has no `=`. Alphabets: Bloom |
 | `validfilename` | removes ``< > : " / \ | ? *`` and control characters | description: `aFile?Name>With<Invalid*Symbols` becomes `aFileNameWithInvalidSymbols`. The other characters: what Windows refuses |
 | `diacritics` | `Ž` becomes `Z`. A letter of its own stays, such as `Đ` | description, with this example |
-| `validate` | keeps the words of the list, in small letters, separated by ", ". Spaces and ``, / . ) ( ; [ ] " | :`` separate words. `_` stands for a space in a word | description, with its example |
+| `validate` | keeps the words of the list, in small letters, separated by ", ". Spaces and ``, / . ) ( ; [ ] " | :`` separate words. `_` stands for a space in a word | description, with its example. Each word once: Bloom |
 | `andmatch` | keeps a row whose title has all words of the search. With a number, only that many characters of the search count | description: "contain all words from the search string". A word can be a part of a longer one, and marks such as in `é` do not count: Bloom |
 
 Go libraries that Bloom would add: [cascadia](https://github.com/andybalholm/cascadia)

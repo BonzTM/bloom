@@ -303,7 +303,7 @@ func onlyInFileNames(character rune) rune {
 	return character
 }
 
-// onlyKnownWords keeps the words of a list, in small letters. A word with a space in it
+// onlyKnownWords keeps the words of a list, in small letters and each once. A word with a space in it
 // has "_" there, in the list and in the value.
 func onlyKnownWords(value, list string) string {
 	separates := func(character rune) bool {
@@ -316,6 +316,7 @@ func onlyKnownWords(value, list string) string {
 	var found []string
 	for word := range strings.FieldsFuncSeq(strings.ToLower(value), separates) {
 		if known[word] {
+			known[word] = false // once
 			found = append(found, strings.ReplaceAll(word, "_", " "))
 		}
 	}
