@@ -32,24 +32,33 @@ type requestSite struct {
 // startRequestServices starts the stand-ins. Bloom needs the settings that it returns.
 func (s *site) startRequestServices(ctx context.Context, t *testing.T) ([]string, error) {
 	t.Helper()
-	var failures [4]error
-	s.radarr, failures[0] = standin.NewManager(ctx, *address, "radarr")
-	s.sonarr, failures[1] = standin.NewManager(ctx, *address, "sonarr")
-	s.webhook, failures[2] = standin.NewWebhook(ctx, *address)
-	s.tmdb, failures[3] = standin.NewTMDB(ctx, *address)
-	if err := errors.Join(failures[:]...); err != nil {
+	var err error
+	if s.radarr, err = standin.NewManager(ctx, *address, "radarr"); err != nil {
 		return nil, err
 	}
-	t.Cleanup(func() {
-		for name, server := range map[string]*standin.Server{
-			"radarr": s.radarr.Server, "sonarr": s.sonarr.Server, "webhook": s.webhook, "tmdb": s.tmdb.Server, "proxy": s.tmdb.Proxy,
-		} {
-			closeIt(t, server.Close)
-			s.keepCalls(t, name+"-calls", server)
-		}
-	})
+	s.closeLater(t, "radarr", s.radarr.Server)
+	if s.sonarr, err = standin.NewManager(ctx, *address, "sonarr"); err != nil {
+		return nil, err
+	}
+	s.closeLater(t, "sonarr", s.sonarr.Server)
+	if s.webhook, err = standin.NewWebhook(ctx, *address); err != nil {
+		return nil, err
+	}
+	s.closeLater(t, "webhook", s.webhook)
+	if s.tmdb, err = standin.NewTMDB(ctx, *address); err != nil {
+		return nil, err
+	}
+	s.closeLater(t, "tmdb", s.tmdb.Server)
+	s.closeLater(t, "proxy", s.tmdb.Proxy)
 	authority := filepath.Join(t.TempDir(), "authority.pem")
 	return []string{"HTTPS_PROXY=" + s.tmdb.Proxy.URL, "SSL_CERT_FILE=" + authority}, os.WriteFile(authority, s.tmdb.Authority, 0o600)
+}
+
+// closeLater is called for each stand-in as soon as it listens, so a later one
+// that fails to start leaves none open.
+func (s *site) closeLater(t *testing.T, name string, server *standin.Server) {
+	t.Helper()
+	t.Cleanup(func() { closeIt(t, server.Close); s.keepCalls(t, name+"-calls", server) })
 }
 
 // setUpRequests does what an operator does before people can ask for titles.
@@ -104,7 +113,8 @@ func (s *site) addMember(ctx context.Context, bloom *harness.Bloom) error {
 
 type mediaRequest struct {
 	ID, Status    string
-	FailureReason string `json:"failure_reason"`
+	FailureReason string    `json:"failure_reason"`
+	CheckedAt     time.Time `json:"last_availability_check_at"`
 }
 
 // ask sends a request as the member. It then waits for an approval.
@@ -126,10 +136,15 @@ func (s *site) approve(ctx context.Context, t *testing.T, id string) {
 	s.do(ctx, t, http.StatusOK, "approve-"+id, http.MethodPost, "/requests/"+id+"/approve", standin.Object{"reason": ""}, nil)
 }
 
-// isStatus reads a request as the member, who sees the result on the web page.
-func (s *site) isStatus(ctx context.Context, id, want string) error {
+// request reads a request as the member, who sees the result on the web page.
+func (s *site) request(ctx context.Context, id string) (mediaRequest, error) {
 	var request mediaRequest
 	err := s.member.Expect(ctx, http.StatusOK, "request-"+id, http.MethodGet, "/requests/"+id, nil, &request)
+	return request, err
+}
+
+func (s *site) isStatus(ctx context.Context, id, want string) error {
+	request, err := s.request(ctx, id)
 	if err == nil && request.Status != want {
 		err = fmt.Errorf("the request is %q (%s), want %q", request.Status, request.FailureReason, want)
 	}
@@ -144,7 +159,7 @@ func (s *site) waitStatus(ctx context.Context, t *testing.T, id, want string) {
 
 // checkDispatch: an approved movie and an approved season each reach their
 // manager once, with one search inside the addition. A request that waits for
-// approval is not sent, also when the worker passes over it twice.
+// approval is not sent. A later pass of the worker changes none of this.
 func checkDispatch(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	const film, show, waiting = 1001, 2001, 1002
@@ -153,12 +168,27 @@ func checkDispatch(ctx context.Context, t *testing.T, s *site) {
 	s.approve(ctx, t, movie)
 	s.waitStatus(ctx, t, movie, "processing")
 	season := s.ask(ctx, t, "series", show, 2)
-	s.approve(ctx, t, season) // The second pass: it must not send the movie again.
+	s.approve(ctx, t, season)
 	s.waitStatus(ctx, t, season, "processing")
+	s.sentOnce(t, film, show, waiting)
+	s.waitLaterPass(ctx, t, movie)
+	s.sentOnce(t, film, show, waiting)
+	if err := s.isStatus(ctx, waits, "pending"); err != nil {
+		t.Errorf("the request without approval: %v", err)
+	}
+}
 
+// sentOnce counts additions, changes of known titles and searches separately. A
+// title that Bloom sends again through its own client is a change and a search.
+func (s *site) sentOnce(t *testing.T, film, show, waiting int) {
+	t.Helper()
 	movies, shows := s.radarr.Added(film), s.sonarr.Added(show)
-	if len(movies) != 1 || len(shows) != 1 {
-		t.Fatalf("added the movie %d times and the series %d times, want once each", len(movies), len(shows))
+	if len(movies) != 1 || len(shows) != 1 || len(s.radarr.Added(waiting)) != 0 {
+		t.Fatalf("added the movie %d times, the series %d times and the movie without approval %d times, want 1, 1 and 0",
+			len(movies), len(shows), len(s.radarr.Added(waiting)))
+	}
+	if updates := len(s.radarr.Updates()) + len(s.sonarr.Updates()); updates != 0 {
+		t.Errorf("changed titles that the managers had %d times, want none", updates)
 	}
 	if searches := len(s.radarr.Searches()) + len(s.sonarr.Searches()); searches != 0 {
 		t.Errorf("sent %d search commands beside the additions, want none without a failure", searches)
@@ -169,9 +199,21 @@ func checkDispatch(ctx context.Context, t *testing.T, s *site) {
 	if got := monitoredSeasons(shows[0]); got != "[2]" {
 		t.Errorf("the series follows seasons %s, want only the approved [2]", got)
 	}
-	if err := s.isStatus(ctx, waits, "pending"); err != nil || len(s.radarr.Added(waiting)) != 0 {
-		t.Errorf("the request without approval was sent or changed: %v", err)
-	}
+}
+
+// waitLaterPass waits for a pass that the timer started, half a minute or more
+// from now. A pass sends the approved requests first and then checks each sent
+// one, so the time of that check shows that it has sent what it wanted to send.
+func (s *site) waitLaterPass(ctx context.Context, t *testing.T, id string) {
+	t.Helper()
+	earliest := time.Now().Add(30 * time.Second)
+	s.wait(ctx, t, 2*time.Minute, "a later pass of the worker ends", func() error {
+		request, err := s.request(ctx, id)
+		if err == nil && request.CheckedAt.Before(earliest) {
+			err = fmt.Errorf("the last one was at %s, want one after %s", request.CheckedAt, earliest)
+		}
+		return err
+	})
 }
 
 func option(title standin.Object, name string) bool {
