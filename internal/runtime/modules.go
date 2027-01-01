@@ -54,6 +54,7 @@ func listModules(wiring serviceWiring) []module {
 		remainderModule(wiring),
 		requestsModule(wiring.requests),
 		peopleModule(wiring.people),
+		statisticsModule(wiring.statistics),
 		discoveryModule(),
 	}
 }

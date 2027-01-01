@@ -89,28 +89,3 @@ func startRuntimeWorkers(
 		})
 	}
 }
-
-// playbackWorker runs the collectors until one fails for good or ctx ends. The
-// shutdown stops them itself, before it closes what they use.
-func playbackWorker(manager playbackLifecycle) worker {
-	return worker{name: "playback", run: func(ctx context.Context) error {
-		return supervisePlayback(ctx, manager)
-	}}
-}
-
-func supervisePlayback(ctx context.Context, manager playbackLifecycle) error {
-	if err := manager.Start(ctx); err != nil {
-		if playbackStartWasCanceled(ctx) {
-			return nil
-		}
-		return fmt.Errorf("start playback manager: %w", err)
-	}
-	select {
-	case err := <-manager.Errors():
-		return err
-	case <-ctx.Done():
-		return nil
-	}
-}
-
-func playbackStartWasCanceled(ctx context.Context) bool { return ctx.Err() != nil }
