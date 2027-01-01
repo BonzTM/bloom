@@ -36,9 +36,13 @@ type trialModule struct {
 	gate    *moduleGate
 }
 
+// run goes on while the database is busy, as every worker of Bloom does. Each other
+// failure ends it, so that a test sees it.
 func (m *trialModule) run(ctx context.Context) error {
 	for {
-		if err := m.sendNext(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, core.ErrModuleOff) {
+		err := m.sendNext(ctx)
+		passing := errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrDatabaseBusy)
+		if err != nil && ctx.Err() == nil && !passing {
 			return err
 		}
 		select {
@@ -98,7 +102,13 @@ func (m *trialModule) call(ctx context.Context, job int) error {
 	return response.Body.Close()
 }
 
+// record tries again while the database is busy. Otherwise a job that the service has
+// would be sent again after its lease. Each try waits for the database itself.
 func (m *trialModule) record(ctx context.Context, job int, state string) error {
-	_, err := m.pool.ExecContext(ctx, `UPDATE trial_jobs SET state = $1 WHERE id = $2`, state, job)
-	return err
+	for {
+		_, err := m.pool.ExecContext(ctx, `UPDATE trial_jobs SET state = $1 WHERE id = $2`, state, job)
+		if !errors.Is(err, core.ErrDatabaseBusy) || ctx.Err() != nil {
+			return err
+		}
+	}
 }

@@ -269,6 +269,58 @@ func TestAPanicOfASwitchedWorkerLosesNoWork(t *testing.T) {
 	second.stop(t)
 }
 
+// Another program, such as a backup of the file, keeps the database locked for longer than
+// Bloom waits. Bloom and its workers go on afterwards, and send each job once.
+func TestALockedDatabaseStopsNoWorker(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t, "127.0.0.1:0")
+	pool := trialDatabase(t, cfg)
+	service := &outsideService{calls: make(map[string]int)}
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	bloom := startTrialProcess(t, cfg, server.URL+"/first", time.Minute)
+	bloom.awaitRunning(t)
+	bloom.switchTrial(t, true)
+	addJobs(t, pool, 0, trialJobs)
+	eventually(t, "Bloom sends jobs", func() bool { return service.count("/") > 2 })
+
+	unlock := lockDatabase(t, cfg)
+	select {
+	case <-bloom.done:
+		t.Fatalf("Bloom ended with a locked database: %v\n%s", bloom.err, bloom.output.String())
+	case <-time.After(7 * time.Second): // The busy timeout is 5 seconds.
+	}
+	if waiting := jobsIn(t, pool, "waiting"); waiting == 0 {
+		t.Fatal("no job waits behind the lock, so this proves nothing")
+	}
+	unlock()
+	eventually(t, "every job is done", func() bool { return jobsIn(t, pool, "done") == trialJobs })
+	service.assertEachJobOnce(t)
+	bloom.stop(t)
+}
+
+// lockDatabase is the other program.
+func lockDatabase(t *testing.T, cfg config.Config) (unlock func()) {
+	t.Helper()
+	other, err := sql.Open("sqlite", cfg.Database.DSN)
+	if err != nil {
+		t.Fatalf("open the other program: %v", err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	conn, err := other.Conn(t.Context())
+	if err != nil {
+		t.Fatalf("connect the other program: %v", err)
+	}
+	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatalf("lock the database: %v", err)
+	}
+	return func() {
+		if _, err := conn.ExecContext(t.Context(), "ROLLBACK"); err != nil {
+			t.Fatalf("unlock the database: %v", err)
+		}
+	}
+}
+
 // switchTrial does what an administrator does, and returns when Bloom answers.
 func (p *trialProcess) switchTrial(t *testing.T, on bool) {
 	t.Helper()
