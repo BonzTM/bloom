@@ -90,6 +90,10 @@ func errorCode(answer []byte) (int, bool) {
 	return 0, true
 }
 
+// queryParameters are the ones that searchParameters can send. No other text of a
+// site gets into its capabilities.
+var queryParameters = []string{"q", "imdbid", "tmdbid", "tvdbid", "season", "ep", "cat"}
+
 type mode struct {
 	Available  string `xml:"available,attr"`
 	Parameters string `xml:"supportedParams,attr"`
@@ -105,7 +109,7 @@ type capabilities struct {
 	} `xml:"categories>category"`
 }
 
-func parseCapabilities(document []byte) (core.IndexerCapabilities, error) {
+func parseCapabilities(document []byte, holdsSecret func(string) bool) (core.IndexerCapabilities, error) {
 	var answer capabilities
 	if err := newDecoder(document).Decode(&answer); err != nil {
 		return core.IndexerCapabilities{}, err
@@ -121,14 +125,18 @@ func parseCapabilities(document []byte) (core.IndexerCapabilities, error) {
 		result.Modes[name] = []string{"q"}
 		if offered.Parameters != "" {
 			names := strings.ToLower(strings.ReplaceAll(offered.Parameters, " ", ""))
-			result.Modes[name] = strings.Split(names, ",")
+			result.Modes[name] = slices.DeleteFunc(strings.Split(names, ","), func(parameter string) bool {
+				return !slices.Contains(queryParameters, parameter)
+			})
 		}
 	}
 	if len(result.Modes) == 0 {
 		return core.IndexerCapabilities{}, errors.New("the site offers no search")
 	}
 	for _, category := range answer.Categories {
-		result.Categories = append(result.Categories, category.ID)
+		if !holdsSecret(strconv.Itoa(category.ID)) {
+			result.Categories = append(result.Categories, category.ID)
+		}
 	}
 	return result, nil
 }
@@ -143,18 +151,24 @@ type item struct {
 		URL    string `xml:"url,attr"`
 		Length string `xml:"length,attr"`
 	} `xml:"enclosure"`
-	Attributes []struct {
-		Name  string `xml:"name,attr"`
-		Value string `xml:"value,attr"`
-	} `xml:"attr"`
+	Attributes []attribute `xml:"attr"`
+}
+
+type attribute struct {
+	Name  string `xml:"name,attr"`
+	Value string `xml:"value,attr"`
 }
 
 // parseFeed reads each item as its own document, so that a broken one cannot hide
 // those behind it.
-func parseFeed(document []byte, protocol core.IndexerProtocol) core.IndexerResults {
+func parseFeed(document []byte, protocol core.IndexerProtocol, holdsSecret func(string) bool) core.IndexerResults {
 	results := core.IndexerResults{Skipped: map[core.IndexerSkip]int{}}
-	for _, source := range splitItems(document) {
-		release, skip := parseItem(source, protocol)
+	items, complete := splitItems(document)
+	if !complete {
+		results.Skipped[core.IndexerSkipCutOff] = 1
+	}
+	for _, source := range items {
+		release, skip := parseItem(source, protocol, holdsSecret)
 		if skip != "" {
 			results.Skipped[skip]++
 			continue
@@ -165,17 +179,22 @@ func parseFeed(document []byte, protocol core.IndexerProtocol) core.IndexerResul
 }
 
 // splitItems returns the first 100 items. An item without an end stops where the
-// next one starts. It reads the document once, whatever is in it.
-func splitItems(document []byte) [][]byte {
-	var items [][]byte
+// next one starts. It reads the document once, whatever is in it. The feed is
+// complete when it has a channel and its own end.
+func splitItems(document []byte) (items [][]byte, complete bool) {
+	hasChannel, hasEnd := false, false
 	start := -1 // of the open item
-	for at := 0; len(items) < maxResults; {
+	closeItem := func(end int) {
+		if start >= 0 && len(items) < maxResults {
+			items = append(items, document[start:end])
+		}
+		start = -1
+	}
+	for at := 0; ; at++ {
 		found := bytes.IndexByte(document[at:], '<')
 		if found < 0 {
-			if start >= 0 {
-				items = append(items, document[start:])
-			}
-			break
+			closeItem(len(document))
+			return items, hasChannel && hasEnd
 		}
 		at += found
 		tag := document[at:]
@@ -185,19 +204,16 @@ func splitItems(document []byte) [][]byte {
 		case bytes.HasPrefix(tag, []byte(sectionStart)):
 			at += textLength(tag, sectionStart, "]]>")
 		case isTag(tag, "</item"):
-			if start >= 0 {
-				items = append(items, document[start:at+bytes.IndexByte(tag, '>')+1])
-			}
-			start = -1
+			closeItem(at + bytes.IndexByte(tag, '>') + 1)
 		case isTag(tag, "<item"):
-			if start >= 0 {
-				items = append(items, document[start:at])
-			}
+			closeItem(at)
 			start = at
+		case isTag(tag, "<channel"):
+			hasChannel = true
+		case isTag(tag, "</rss"):
+			hasEnd = true
 		}
-		at++
 	}
-	return items
 }
 
 // isTag reports whether text starts with this tag and not with a longer name.
@@ -220,19 +236,18 @@ func textLength(text []byte, opening, closing string) int {
 	return len(opening) + length
 }
 
-func parseItem(source []byte, protocol core.IndexerProtocol) (core.IndexerRelease, core.IndexerSkip) {
+func parseItem(
+	source []byte, protocol core.IndexerProtocol, holdsSecret func(string) bool,
+) (core.IndexerRelease, core.IndexerSkip) {
 	var found item
-	if len(source) > maxItemBytes {
-		return core.IndexerRelease{}, core.IndexerSkipUnreadable
-	}
-	if err := newDecoder(source).Decode(&found); err != nil {
+	if len(source) > maxItemBytes || newDecoder(source).Decode(&found) != nil {
 		return core.IndexerRelease{}, core.IndexerSkipUnreadable
 	}
 	title := firstText(found.Titles...)
 	if title == "" {
 		return core.IndexerRelease{}, core.IndexerSkipTitle
 	}
-	link := found.link(protocol)
+	link := found.link(protocol, title)
 	if link == "" {
 		return core.IndexerRelease{}, core.IndexerSkipLink
 	}
@@ -240,9 +255,14 @@ func parseItem(source []byte, protocol core.IndexerProtocol) (core.IndexerReleas
 	if !ok {
 		return core.IndexerRelease{}, core.IndexerSkipSize
 	}
+	// The ID and the link may hold the key. What a page shows may not.
+	if holdsSecret(title) || holdsSecret(strconv.FormatInt(size, 10)) {
+		return core.IndexerRelease{}, core.IndexerSkipSecret
+	}
+	found.Attributes = slices.DeleteFunc(found.Attributes, func(a attribute) bool { return a.Name != "guid" && holdsSecret(a.Value) })
 	release := core.IndexerRelease{
-		Title: title, ID: core.SecretText(strings.TrimSpace(found.ID)), Link: core.SecretText(link), Size: size,
-		Categories: found.categories(), Seeders: found.count("seeders"), Peers: found.count("peers"),
+		Title: title, ID: core.NewSecretText(firstText(found.ID, found.attribute("guid"))), Link: core.NewSecretText(link),
+		Size: size, Categories: found.categories(), Seeders: found.count("seeders"), Peers: found.count("peers"),
 	}
 	if published, err := mail.ParseDate(strings.TrimSpace(found.Published)); err == nil {
 		release.PublishedAt = published.UTC()
@@ -259,8 +279,9 @@ func firstText(values ...string) string {
 	return ""
 }
 
-// link prefers the enclosure, because <link> can be a page about the release.
-func (i item) link(protocol core.IndexerProtocol) string {
+// link prefers the enclosure, because <link> can be a page about the release. A
+// torrent site can also give nothing but the hash.
+func (i item) link(protocol core.IndexerProtocol, title string) string {
 	candidates := make([]string, 0, len(i.Enclosures)+len(i.Links)+1)
 	for _, enclosure := range i.Enclosures {
 		candidates = append(candidates, enclosure.URL)
@@ -269,7 +290,7 @@ func (i item) link(protocol core.IndexerProtocol) string {
 	for _, candidate := range candidates {
 		candidate = strings.TrimSpace(candidate)
 		if outbound.IsMagnet(candidate) {
-			if protocol == core.IndexerTorznab {
+			if protocol == core.IndexerTorznab && isMagnet(candidate) {
 				return candidate
 			}
 			continue
@@ -278,6 +299,9 @@ func (i item) link(protocol core.IndexerProtocol) string {
 		if err == nil && address.Host != "" && (address.Scheme == "http" || address.Scheme == "https") {
 			return candidate
 		}
+	}
+	if protocol == core.IndexerTorznab {
+		return magnetFor(i.attribute("infohash"), title)
 	}
 	return ""
 }

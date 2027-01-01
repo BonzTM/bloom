@@ -171,7 +171,7 @@ func TestIX10CredentialElsewhereInAnAddressIsRefused(t *testing.T) {
 		n.name("site.test", "10.0.0.5")
 		n.serve(t, "10.0.0.5:80", redirect(link))
 		client := n.client(t, Policy{
-			Address: "http://site.test", Hosts: []string{"cdn.test"}, Secrets: []core.SecretText{key}, Redirects: 5,
+			Address: "http://site.test", Hosts: []string{"cdn.test"}, Secrets: []core.SecretText{core.NewSecretText(key)}, Redirects: 5,
 		})
 		_, err := client.Get(t.Context(), Request{URL: "http://site.test/", MaxBytes: limit})
 		if reasonOf(t, err) != RefusedSecret || strings.Contains(err.Error(), key) {

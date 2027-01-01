@@ -56,7 +56,7 @@ func TestIX11SecretsStayOutOfErrorsLogsAndTraces(t *testing.T) {
 			"http://site.test:81/" + secret, "http://down.test/?k=" + secret, "http://%zz" + secret, "ftp://x/" + secret,
 		} {
 			client := n.client(t, Policy{
-				Address: "http://site.test", Hosts: []string{"down.test"}, Secrets: []core.SecretText{leakKey}, Redirects: 5,
+				Address: "http://site.test", Hosts: []string{"down.test"}, Secrets: []core.SecretText{core.NewSecretText(leakKey)}, Redirects: 5,
 			})
 			_, err := client.Get(t.Context(), Request{URL: link, MaxBytes: limit})
 			outcomes[err == nil]++

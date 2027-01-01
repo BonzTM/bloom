@@ -133,10 +133,10 @@ func TestIX10BlockedTargetsGetNoConnection(t *testing.T) {
 				case "search":
 					_, err = client.Search(t.Context(), textQuery)
 				case "fetch":
-					_, err = client.Fetch(t.Context(), "http://site.test/nzb/1")
+					_, err = client.Fetch(t.Context(), core.NewSecretText("http://site.test/nzb/1"))
 				default:
 					wantDialed = nil
-					_, err = client.Fetch(t.Context(), core.SecretText(row.link))
+					_, err = client.Fetch(t.Context(), core.NewSecretText(row.link))
 				}
 				failed, ok := errors.AsType[*core.IndexerError](err)
 				if !ok || failed.Kind != core.IndexerBlocked || failed.Reason != string(row.want) {
@@ -155,7 +155,7 @@ func TestIX10OnlyTheSiteGetsTheKey(t *testing.T) {
 	t.Parallel()
 	w := newWorld()
 	w.names["cdn.test"] = []string{"203.0.113.5"}
-	cdn := w.serve(t, "203.0.113.5:80", page(t, http.StatusOK, "<nzb/>"))
+	cdn := w.serve(t, "203.0.113.5:80", page(t, http.StatusOK, testNZB))
 	site := w.serve(t, siteAddress, func(writer http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api" {
 			send(t, writer, feed(`<item><title>a</title><link>http://site.test/get?apikey=`+testKey+`</link></item>`))
@@ -170,7 +170,7 @@ func TestIX10OnlyTheSiteGetsTheKey(t *testing.T) {
 		t.Fatalf("search: %v, %v", results, err)
 	}
 	file, err := client.Fetch(t.Context(), results.Releases[0].Link)
-	if err != nil || string(file.Data) != "<nzb/>" {
+	if err != nil || string(file.Data) != testNZB {
 		t.Fatalf("fetch: %q, %v", file.Data, err)
 	}
 	for _, call := range site.all() {
@@ -187,13 +187,13 @@ func TestIX10OnlyTheSiteGetsTheKey(t *testing.T) {
 // IX-10: a torrent site may give a magnet link, as a link and as a redirect.
 func TestIX10MagnetLinks(t *testing.T) {
 	t.Parallel()
-	const magnet = "magnet:?xt=urn:btih:1"
+	const magnet = testMagnet
 	w := newWorld()
 	w.serve(t, siteAddress, func(writer http.ResponseWriter, r *http.Request) {
 		writer.Header().Set("Location", magnet)
 		writer.WriteHeader(http.StatusFound)
 	})
-	for _, link := range []core.SecretText{magnet, "http://site.test/get/1"} {
+	for _, link := range []core.SecretText{core.NewSecretText(magnet), core.NewSecretText("http://site.test/get/1")} {
 		file, err := w.client(t, core.IndexerTorznab).Fetch(t.Context(), link)
 		if err != nil || file.Magnet.Reveal() != magnet {
 			t.Errorf("a torrent site: %q, %v", file.Magnet.Reveal(), err)
@@ -220,6 +220,10 @@ func TestIX11KeyStaysOutOfEverythingThatTheClientReports(t *testing.T) {
 		"works": func(writer http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("t") == "caps" {
 				send(t, writer, `<caps><searching><search available="yes"/></searching></caps>`)
+				return
+			}
+			if r.URL.Path == "/get" {
+				send(t, writer, testNZB)
 				return
 			}
 			send(t, writer, feed(release))
@@ -249,7 +253,7 @@ func TestIX11KeyStaysOutOfEverythingThatTheClientReports(t *testing.T) {
 		client := w.client(t, core.IndexerNewznab)
 		offered, testErr := client.Capabilities(t.Context())
 		results, searchErr := client.Search(t.Context(), textQuery)
-		_, fetchErr := client.Fetch(t.Context(), "http://site.test/get?k="+encodedKey)
+		_, fetchErr := client.Fetch(t.Context(), core.NewSecretText("http://site.test/get?k="+encodedKey))
 		log.Info(name, "offered", offered, "results", results)
 		fmt.Fprintf(&seen, "%v %+v %#v %#v\n", results, results, results, client.apiKey)
 		for _, err := range []error{testErr, searchErr, fetchErr} {
@@ -268,8 +272,7 @@ func TestIX11KeyStaysOutOfEverythingThatTheClientReports(t *testing.T) {
 		}
 	}
 	spans := fmt.Sprintf("%+v", exporter.GetSpans())
-	// The broken answer is a good file, because Fetch does not look at its content.
-	if worked != 4 || failed != 20 || siteGotKey != 24 {
+	if worked != 3 || failed != 21 || siteGotKey != 24 {
 		t.Fatalf("control: %d worked, %d failed, and the site got the key %d times", worked, failed, siteGotKey)
 	}
 	for _, text := range []string{seen.String(), spans} {
@@ -313,14 +316,14 @@ func TestErrorKinds(t *testing.T) {
 	// A refused download is not a file, whatever the encoding of the answer is.
 	w := newWorld()
 	w.serve(t, siteAddress, page(t, http.StatusOK, "<?xml version='1.0' encoding='ISO-8859-1'?><error description='cl\xe9' code='501'/>"))
-	if _, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), "http://site.test/nzb/1"); kindOf(t, err) != core.IndexerLimited {
+	if _, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), core.NewSecretText("http://site.test/nzb/1")); kindOf(t, err) != core.IndexerLimited {
 		t.Errorf("fetch: %v", err)
 	}
 	// A file keeps its bytes.
 	file := "<?xml version='1.0' encoding='ISO-8859-1'?><nzb>\xe9</nzb>"
 	w = newWorld()
 	w.serve(t, siteAddress, page(t, http.StatusOK, file))
-	if got, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), "http://site.test/nzb/1"); err != nil || string(got.Data) != file {
+	if got, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), core.NewSecretText("http://site.test/nzb/1")); err != nil || string(got.Data) != file {
 		t.Errorf("file: %q, %v", got.Data, err)
 	}
 	// No connection at all.

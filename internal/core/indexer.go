@@ -33,7 +33,7 @@ const (
 // IndexerCapabilities is what a site says about itself. Most sites say it without
 // a key, so it does not prove that the key is right. Only a search does.
 type IndexerCapabilities struct {
-	// Modes has the names of the parameters for each offered mode, in lower case.
+	// Modes has the parameters of IndexerQuery that each offered mode takes, such as q.
 	Modes map[IndexerSearchMode][]string
 	// Categories are the numbers of the main categories, such as 2000 for movies.
 	Categories []int
@@ -76,6 +76,10 @@ const (
 	IndexerSkipTitle      IndexerSkip = "no_title"
 	IndexerSkipLink       IndexerSkip = "no_link"
 	IndexerSkipSize       IndexerSkip = "invalid_size"
+	// IndexerSkipSecret is a result that repeats the key of the site.
+	IndexerSkipSecret IndexerSkip = "repeats_secret"
+	// IndexerSkipCutOff says that the answer ended too early. Results can be missing.
+	IndexerSkipCutOff IndexerSkip = "cut_off"
 )
 
 // IndexerResults is the answer to one search.
@@ -125,7 +129,8 @@ const (
 type IndexerError struct {
 	Kind      IndexerErrorKind
 	Operation string
-	// Reason is the rule that blocked an address, or the cause of a failed connection.
+	// Reason is the rule that blocked an address, the cause of a failed connection, or
+	// what arrived instead of a file.
 	Reason string
 	// Host is the other host of a blocked address. It is empty otherwise.
 	Host string

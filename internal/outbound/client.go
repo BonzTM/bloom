@@ -129,10 +129,10 @@ func originOf(address string) (*url.URL, error) {
 func secretPatterns(secrets []core.SecretText) ([]*regexp.Regexp, error) {
 	var patterns []*regexp.Regexp
 	for _, secret := range secrets {
-		if len(secret) > maxSecretBytes {
+		if len(secret.Reveal()) > maxSecretBytes {
 			return nil, fmt.Errorf("outbound credential: %w", core.ErrInvalidArgument)
 		}
-		if secret != "" {
+		if secret != (core.SecretText{}) {
 			patterns = append(patterns, secretPattern(secret.Reveal()))
 		}
 	}
@@ -192,7 +192,7 @@ func (c *Client) follow(ctx context.Context, request Request) (Response, *Error)
 	afterHTTPS := c.origin.Scheme == "https"
 	for redirects := 0; ; redirects++ {
 		if c.magnet && redirects > 0 && IsMagnet(next) {
-			return Response{Magnet: core.SecretText(next)}, nil
+			return Response{Magnet: core.NewSecretText(next)}, nil
 		}
 		target, refused := c.target(base, next, afterHTTPS)
 		if refused != nil {

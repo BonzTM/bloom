@@ -83,7 +83,7 @@ func (w *world) serve(t *testing.T, address string, handler http.HandlerFunc) *c
 func (w *world) client(t *testing.T, protocol core.IndexerProtocol, hosts ...string) *Client {
 	t.Helper()
 	client, err := New(Config{
-		Protocol: protocol, Address: "http://site.test", APIKey: testKey, Hosts: hosts, Resolver: w, Dialer: w,
+		Protocol: protocol, Address: "http://site.test", APIKey: core.NewSecretText(testKey), Hosts: hosts, Resolver: w, Dialer: w,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -20,10 +20,10 @@ func TestParseFeedReadsWhatASiteSays(t *testing.T) {
 		`<torznab:attr name="seeders" value="0"/><torznab:attr name="peers" value="many"/></item>`
 	zero := 0
 	want := core.IndexerRelease{
-		Title: "Série & more", ID: "http://site.test/1", Link: "http://site.test/f.torrent", Size: 9,
+		Title: "Série & more", ID: core.NewSecretText("http://site.test/1"), Link: core.NewSecretText("http://site.test/f.torrent"), Size: 9,
 		PublishedAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Categories: []int{2000, 2040}, Seeders: &zero,
 	}
-	results := parseFeed([]byte(feed(source)), core.IndexerTorznab)
+	results := parseFeed([]byte(feed(source)), core.IndexerTorznab, noSecret)
 	if len(results.Releases) != 1 || !reflect.DeepEqual(results.Releases[0], want) {
 		t.Fatalf("got %+v, skipped %v", results.Releases, results.Skipped)
 	}
@@ -31,7 +31,7 @@ func TestParseFeedReadsWhatASiteSays(t *testing.T) {
 
 func TestParseItemLinksAndSizes(t *testing.T) {
 	t.Parallel()
-	const magnet = "magnet:?xt=urn:btih:1"
+	const magnet = testMagnet
 	rows := []struct {
 		name, body string
 		protocol   core.IndexerProtocol
@@ -50,7 +50,7 @@ func TestParseItemLinksAndSizes(t *testing.T) {
 		{"file", `<link>file:///etc/passwd</link>`, core.IndexerTorznab, "", 0, core.IndexerSkipLink},
 	}
 	for _, row := range rows {
-		release, skip := parseItem([]byte(`<item><title>a</title>`+row.body+`</item>`), row.protocol)
+		release, skip := parseItem([]byte(`<item><title>a</title>`+row.body+`</item>`), row.protocol, noSecret)
 		if skip != row.skip || release.Link.Reveal() != row.link || release.Size != row.size {
 			t.Errorf("%s: %q, %d, %q", row.name, release.Link.Reveal(), release.Size, skip)
 		}
@@ -59,9 +59,9 @@ func TestParseItemLinksAndSizes(t *testing.T) {
 
 func TestParseCapabilities(t *testing.T) {
 	t.Parallel()
-	got, err := parseCapabilities([]byte(`<caps><server title="x"/><searching><search available="yes"/>` +
-		`<tv-search available="yes" supportedParams="q, season,EP"/><movie-search available="no" supportedParams="q"/></searching>` +
-		`<categories><category id="2000" name="Movies"><subcat id="2040"/></category><category id="5000"/></categories></caps>`))
+	got, err := parseCapabilities([]byte(`<caps><server title="x"/><searching><search available="yes"/>`+
+		`<tv-search available="yes" supportedParams="q, season,EP"/><movie-search available="no" supportedParams="q"/></searching>`+
+		`<categories><category id="2000" name="Movies"><subcat id="2040"/></category><category id="5000"/></categories></caps>`), noSecret)
 	want := core.IndexerCapabilities{
 		Modes:      map[core.IndexerSearchMode][]string{core.IndexerSearchText: {"q"}, core.IndexerSearchSeries: {"q", "season", "ep"}},
 		Categories: []int{2000, 5000},
@@ -70,7 +70,7 @@ func TestParseCapabilities(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 	for _, refused := range []string{feed(), `<caps/>`, `<caps><searching>`} {
-		if _, err := parseCapabilities([]byte(refused)); err == nil {
+		if _, err := parseCapabilities([]byte(refused), noSecret); err == nil {
 			t.Errorf("%s: no error", refused)
 		}
 	}
@@ -83,7 +83,7 @@ func TestOtherEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results := parseFeed(document, core.IndexerNewznab)
+	results := parseFeed(document, core.IndexerNewznab, noSecret)
 	if len(results.Releases) != 1 || results.Releases[0].Title != "Série" {
 		t.Fatalf("got %+v", results)
 	}
@@ -94,14 +94,14 @@ func TestHostileDocumentsEndSoon(t *testing.T) {
 	t.Parallel()
 	entities := `<!DOCTYPE rss [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;"><!ENTITY f SYSTEM "file:///etc/passwd">]>` +
 		`<rss><item><title>&b;</title><link>http://site.test/1</link></item><item><title>&f;</title><link>http://site.test/1</link></item></rss>`
-	results := parseFeed([]byte(entities), core.IndexerNewznab)
+	results := parseFeed([]byte(entities), core.IndexerNewznab, noSecret)
 	if len(results.Releases) != 0 || results.Skipped[core.IndexerSkipUnreadable] != 2 {
 		t.Errorf("entities: %+v", results)
 	}
 	started := time.Now()
 	for _, unit := range []string{"<item>", "<item><title>", "<a>", "<title>", "</item>", "<!--", "<![CDATA["} {
 		document := append([]byte("<rss><item>"), bytes.Repeat([]byte(unit), maxAnswerBytes/len(unit))...)
-		if got := len(parseFeed(document, core.IndexerNewznab).Releases); got != 0 || rootOf(document) != "rss" {
+		if got := len(parseFeed(document, core.IndexerNewznab, noSecret).Releases); got != 0 || rootOf(document) != "rss" {
 			t.Errorf("%s: %d releases", unit, got)
 		}
 	}
@@ -119,7 +119,7 @@ func FuzzParseFeed(f *testing.F) {
 		if err != nil {
 			return
 		}
-		results := parseFeed(document, core.IndexerTorznab)
+		results := parseFeed(document, core.IndexerTorznab, noSecret)
 		skipped := 0
 		for _, count := range results.Skipped {
 			skipped += count
@@ -128,7 +128,7 @@ func FuzzParseFeed(f *testing.F) {
 			t.Fatalf("%d releases and %d skipped", len(results.Releases), skipped)
 		}
 		for _, release := range results.Releases {
-			if strings.TrimSpace(release.Title) == "" || release.Link == "" || release.Size < 0 {
+			if strings.TrimSpace(release.Title) == "" || release.Link.Reveal() == "" || release.Size < 0 {
 				t.Fatalf("release %+v", release)
 			}
 		}
@@ -161,7 +161,7 @@ func TestIX6MarkersInsideTextSplitNoResult(t *testing.T) {
 		"too long":             {`<item><title>a</title><description>` + strings.Repeat("x", maxItemBytes) + `</description>` + link + goodItem(2), 1, 1},
 	}
 	for name, row := range rows {
-		results := parseFeed([]byte(feed(row.items)), core.IndexerNewznab)
+		results := parseFeed([]byte(feed(row.items)), core.IndexerNewznab, noSecret)
 		if len(results.Releases) != row.releases || results.Skipped[core.IndexerSkipUnreadable] != row.skipped {
 			t.Errorf("%s: %d releases, skipped %v", name, len(results.Releases), results.Skipped)
 		}

@@ -15,7 +15,7 @@ func TestSecretTextShowsItsValueOnlyWhenAsked(t *testing.T) {
 	holder := struct {
 		Site string
 		Link SecretText
-	}{"site.test", value}
+	}{"site.test", NewSecretText(value)}
 	var out bytes.Buffer
 	slog.New(slog.NewJSONHandler(&out, nil)).Info("m", "link", holder.Link, "holder", holder)
 	encoded, err := json.Marshal(holder)

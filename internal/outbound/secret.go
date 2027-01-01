@@ -80,6 +80,10 @@ func (c *Client) secretInAddress(address *url.URL) bool {
 	return slices.ContainsFunc(segments, c.holdsSecret) || c.holdsSecret(rest)
 }
 
+// HoldsSecret finds a credential of the origin in a text that the site sent, before
+// it goes to a page. The rules for short credentials are those for addresses.
+func (c *Client) HoldsSecret(text string) bool { return c.holdsSecret(text) }
+
 // holdsSecret finds a credential of the origin in text. It looks before the first
 // and after each level of decoding, because "%" before a credential such as "abc"
 // turns its first characters into another one. Text with more levels than anybody

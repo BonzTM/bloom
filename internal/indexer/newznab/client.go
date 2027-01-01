@@ -77,7 +77,7 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 	if err != nil {
 		return core.IndexerCapabilities{}, err
 	}
-	capabilities, err := parseCapabilities(document)
+	capabilities, err := parseCapabilities(document, c.guard.HoldsSecret)
 	if err != nil {
 		return core.IndexerCapabilities{}, failure(operation, core.IndexerMalformed)
 	}
@@ -95,22 +95,42 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 	if err != nil {
 		return core.IndexerResults{}, err
 	}
-	if rootOf(document) != "rss" {
+	results := parseFeed(document, c.protocol, c.guard.HoldsSecret)
+	if rootOf(document) != "rss" || len(results.Releases) == 0 && results.Skipped[core.IndexerSkipCutOff] > 0 {
 		return core.IndexerResults{}, failure(operation, core.IndexerMalformed)
 	}
-	return parseFeed(document, c.protocol), nil
+	return results, nil
 }
 
-// Fetch gets the file behind the link of a release. It does not look at the content.
+// Fetch gets the file behind the link of a release. An answer that is not a whole
+// file of the protocol is an error with the reason, such as web_page.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
+	const operation = "fetch"
 	if c.protocol == core.IndexerTorznab && outbound.IsMagnet(link.Reveal()) {
-		return core.IndexerFile{Magnet: link}, nil
+		return magnetFile(operation, link)
 	}
-	response, err := c.get(ctx, "fetch", link.Reveal(), maxFileBytes)
+	response, err := c.get(ctx, operation, link.Reveal(), maxFileBytes)
 	if err != nil {
 		return core.IndexerFile{}, err
 	}
-	return core.IndexerFile{Data: response.Body, Magnet: response.Magnet}, nil
+	if response.Magnet != (core.SecretText{}) {
+		return magnetFile(operation, response.Magnet)
+	}
+	if reason := notAFile(c.protocol, response.Body); reason != "" {
+		failed := failure(operation, core.IndexerMalformed)
+		failed.Reason = reason
+		return core.IndexerFile{}, failed
+	}
+	return core.IndexerFile{Data: response.Body}, nil
+}
+
+func magnetFile(operation string, link core.SecretText) (core.IndexerFile, error) {
+	if !isMagnet(link.Reveal()) {
+		failed := failure(operation, core.IndexerMalformed)
+		failed.Reason = "not_a_magnet_link"
+		return core.IndexerFile{}, failed
+	}
+	return core.IndexerFile{Magnet: link}, nil
 }
 
 func searchParameters(query core.IndexerQuery) (url.Values, error) {
@@ -143,7 +163,7 @@ func searchParameters(query core.IndexerQuery) (url.Values, error) {
 
 // call asks the API and returns its answer in UTF-8.
 func (c *Client) call(ctx context.Context, operation string, parameters url.Values) ([]byte, error) {
-	if c.apiKey != "" {
+	if c.apiKey != (core.SecretText{}) {
 		parameters.Set("apikey", c.apiKey.Reveal())
 	}
 	response, err := c.get(ctx, operation, c.endpoint+"?"+parameters.Encode(), maxAnswerBytes)
@@ -162,7 +182,7 @@ func (c *Client) get(ctx context.Context, operation, address string, maxBytes in
 	if err != nil {
 		return outbound.Response{}, guardFailure(operation, err)
 	}
-	if response.Magnet != "" {
+	if response.Magnet != (core.SecretText{}) {
 		return response, nil // It has no body, so a search reports it as malformed.
 	}
 	kind := errorKind(response.Status, response.Body)
