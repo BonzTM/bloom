@@ -41,6 +41,7 @@ func runImportIdentityEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		}
 	})
 	t.Run("identity: each spelling of an item and a person", func(t *testing.T) { testSpellings(t, site) })
+	t.Run("identity: a play that Bloom recorded, in another spelling", func(t *testing.T) { testRecordedSpelling(t, site(t)) })
 	t.Run("identity: a played mark of the longest item ID", func(t *testing.T) { testLongItemMark(t, site(t), site(t)) })
 	t.Run("identity: a batch beside 80,000 watches of one person", func(t *testing.T) { testLargeHistory(t, site(t)) })
 }
@@ -247,6 +248,19 @@ func testSpellings(t *testing.T, site func(*testing.T) bloomSite) {
 			importOnce(t, deleted.importFixture, core.ImportSourcePlaybackReporting, record)
 			deleted.deleteAll(t)
 			deleted.load(t, stored+" is deleted, "+imported+" comes", file, 1)
+		}
+	}
+}
+
+func testRecordedSpelling(t *testing.T, site bloomSite) {
+	t.Helper()
+	const canonical = "0123abcd-4567-89ab-cdef-0123456789ab"
+	started := site.now.Add(-48 * time.Hour)
+	site.collect(t, finishedWatch(t, site.importFixture, strings.ReplaceAll(canonical, "-", ""), started, started.Add(time.Hour)))
+	for after, stored := range map[time.Duration]bool{0: false, 5 * time.Minute: false, 5*time.Minute + time.Second: true} {
+		record := importedRecord("row-"+after.String(), canonical, started.Add(after))
+		if importOnce(t, site.importFixture, core.ImportSourcePlaybackReporting, record) != stored {
+			t.Errorf("a row %s after the recorded play: stored is %t, want %t", after, !stored, stored)
 		}
 	}
 }

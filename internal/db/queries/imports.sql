@@ -86,17 +86,6 @@ SET cursor = sqlc.arg(cursor), read_count = read_count + sqlc.arg(read_delta),
     lease_expires_at = sqlc.arg(expires_at), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id) AND state = 'running' AND lease_token = sqlc.arg(token);
 
--- name: FindCollectedImportDuplicate :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = sqlc.arg(media_server_id)
-      AND media_user_id = sqlc.arg(media_user_id)
-      AND item_id = sqlc.arg(item_id)
-      AND source <> 'import'
-      AND started_at >= sqlc.arg(start_after)
-      AND started_at <= sqlc.arg(start_before)
-);
-
 -- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches

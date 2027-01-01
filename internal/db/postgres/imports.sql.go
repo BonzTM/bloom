@@ -187,39 +187,6 @@ func (q *Queries) DeleteOrphanImportUploadChunks(ctx context.Context, arg Delete
 	return result.RowsAffected()
 }
 
-const findCollectedImportDuplicate = `-- name: FindCollectedImportDuplicate :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = $1
-      AND media_user_id = $2
-      AND item_id = $3
-      AND source <> 'import'
-      AND started_at >= $4
-      AND started_at <= $5
-)
-`
-
-type FindCollectedImportDuplicateParams struct {
-	MediaServerID string
-	MediaUserID   string
-	ItemID        string
-	StartAfter    time.Time
-	StartBefore   time.Time
-}
-
-func (q *Queries) FindCollectedImportDuplicate(ctx context.Context, arg FindCollectedImportDuplicateParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, findCollectedImportDuplicate,
-		arg.MediaServerID,
-		arg.MediaUserID,
-		arg.ItemID,
-		arg.StartAfter,
-		arg.StartBefore,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const findPlaybackReportingImportDuplicate = `-- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches

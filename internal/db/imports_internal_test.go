@@ -2,6 +2,7 @@ package db
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"testing"
 
@@ -60,6 +61,29 @@ func TestPostgresImportLockKeysIgnoreNativeStatisticsBackupPluginPrefix(t *testi
 	for _, key := range postgresImportLockKeys(reporting) {
 		if slices.Contains(postgresImportLockKeys(backup), key) {
 			t.Fatalf("native statistics backup record unexpectedly shares lock key %q", key)
+		}
+	}
+}
+
+func TestHasDoubled(t *testing.T) {
+	for _, test := range []struct {
+		before, after int64
+		want          bool
+	}{
+		{0, 0, false},
+		{0, 999, false},
+		{500, 1000, true},
+		{1000, 1000, false},
+		{1000, 1500, false},
+		{1999, 2000, true},
+		{2000, 3999, false},
+		{100, 5000, true},
+		{4000, 4500, false},
+		{0, math.MaxInt64, true},
+		{math.MaxInt64 - 1, math.MaxInt64, false},
+	} {
+		if got := hasDoubled(test.before, test.after); got != test.want {
+			t.Errorf("hasDoubled(%d, %d) = %t", test.before, test.after, got)
 		}
 	}
 }

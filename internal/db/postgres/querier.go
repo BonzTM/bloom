@@ -186,7 +186,6 @@ type Querier interface {
 	FailRequestDispatch(ctx context.Context, arg FailRequestDispatchParams) (int64, error)
 	FenceImportBatch(ctx context.Context, arg FenceImportBatchParams) (string, error)
 	FenceLibrarySync(ctx context.Context, arg FenceLibrarySyncParams) (string, error)
-	FindCollectedImportDuplicate(ctx context.Context, arg FindCollectedImportDuplicateParams) (bool, error)
 	FindDeletedOrigin(ctx context.Context, arg FindDeletedOriginParams) (bool, error)
 	// The same upstream record. A record ID names one person's item in user data, so
 	// the person is part of the match there.

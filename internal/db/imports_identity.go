@@ -192,6 +192,18 @@ func alreadyStored(source core.ImportSource, record core.ImportedWatch, plays []
 	return slices.ContainsFunc(plays, func(play storedPlay) bool { return identity.samePlay(play.identity()) })
 }
 
+// playedMark reports whether a real watch of the same person and item replaces the play.
+func (p storedPlay) playedMark() bool {
+	return core.ImportSource(p.source) == core.ImportSourceJellyfinUserData || p.identity().playedMark()
+}
+
+// recordedByBloom reports whether Bloom itself recorded a play at the time of the record.
+func recordedByBloom(batch core.ImportBatch, record core.ImportedWatch, plays []storedPlay) bool {
+	return slices.ContainsFunc(plays, func(play storedPlay) bool {
+		return play.source == "" && play.facts.started.Sub(record.StartedAt).Abs() <= batch.ResumeWindow
+	})
+}
+
 // playKey finds the plays of one person and item, in each spelling of a GUID. The
 // identifiers of an import and the stored ones can have any of them, so a query takes
 // all: this way it still uses an index.
