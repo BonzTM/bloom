@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -17,17 +16,15 @@ const ManagerKey = "stand-in-manager-key"
 type Manager struct {
 	*Server
 
-	resource string
-	mu       sync.Mutex
-	titles   []Object
+	resource, idField string
+	mu                sync.Mutex
+	titles            []Object
+	additions         []Object
 }
 
 // NewManager starts a download manager without titles. Its kind is "radarr" or "sonarr".
 func NewManager(ctx context.Context, host, kind string) (*Manager, error) {
-	m := &Manager{resource: "movie"}
-	if kind == "sonarr" {
-		m.resource = "series"
-	}
+	m := newManager(kind)
 	mux := http.NewServeMux()
 	fixed := func(path string, answer any) {
 		mux.HandleFunc("GET /api/v3/"+path, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, answer) })
@@ -60,6 +57,13 @@ func NewManager(ctx context.Context, host, kind string) (*Manager, error) {
 	return m, err
 }
 
+func newManager(kind string) *Manager {
+	if kind == "sonarr" {
+		return &Manager{resource: "series", idField: "tvdbId"}
+	}
+	return &Manager{resource: "movie", idField: "tmdbId"}
+}
+
 // lookup answers for a title with this TMDB number and seasons 1 and 2.
 func lookup(tmdbID string) Object {
 	season := func(number int) Object {
@@ -71,41 +75,41 @@ func lookup(tmdbID string) Object {
 	}
 }
 
-// Added returns each accepted addition of a title, as Bloom sent it. Two entries
+// Added returns each complete addition of a title that Bloom sent. It has the
+// ones that the manager refused because it had the title already, so two entries
 // mean that Bloom added the title twice.
 func (m *Manager) Added(tmdbID int) []Object {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.matching("tmdbId", text(tmdbID))
+	return matching(m.additions, "tmdbId", text(tmdbID))
 }
+
+// Updates returns the changes of titles that the manager already had.
+func (m *Manager) Updates() []Call { return m.Calls(http.MethodPut, "/api/v3/") }
 
 // Searches returns the search commands. An addition carries its own search and is not one.
 func (m *Manager) Searches() []Call { return m.Calls(http.MethodPost, "/api/v3/command") }
 
-func (m *Manager) matching(field, value string) []Object {
+func matching(titles []Object, field, value string) []Object {
 	found := []Object{}
-	for _, title := range m.titles {
+	for _, title := range titles {
 		if value == "" || text(title[field]) == value {
 			found = append(found, title)
 		}
 	}
-	return slices.Clip(found)
+	return found
 }
 
 func (m *Manager) list(w http.ResponseWriter, r *http.Request) {
-	field := "tmdbId"
-	if m.resource == "series" {
-		field = "tvdbId"
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	writeJSON(w, m.matching(field, r.URL.Query().Get(field)))
+	writeJSON(w, matching(m.titles, m.idField, r.URL.Query().Get(m.idField)))
 }
 
 func (m *Manager) get(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	titles := m.matching("id", r.PathValue("id"))
+	titles := matching(m.titles, "id", r.PathValue("id"))
 	if len(titles) == 0 {
 		http.NotFound(w, r)
 		return
@@ -117,16 +121,55 @@ func (m *Manager) add(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(r.Body)
 	decoder.UseNumber()
 	var title Object
-	if err := decoder.Decode(&title); err != nil || title["qualityProfileId"] != json.Number("7") || title["rootFolderPath"] != "/media" {
-		w.WriteHeader(http.StatusBadRequest)
+	if err := decoder.Decode(&title); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if missing := m.missing(title); len(missing) > 0 {
+		refuse(w, missing)
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.additions = append(m.additions, title)
+	if len(matching(m.titles, m.idField, text(title[m.idField]))) > 0 {
+		refuse(w, []Object{failure(m.idField, "This title has already been added")})
+		return
+	}
 	title["id"] = len(m.titles) + 1
 	m.titles = append(m.titles, title)
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(w, title)
+}
+
+// missing follows the rules of MovieController in Radarr and SeriesController in
+// Sonarr. Radarr needs no title beside a TMDB number, because it looks it up.
+func (m *Manager) missing(title Object) []Object {
+	failures := []Object{}
+	if number, ok := title[m.idField].(json.Number); !ok || strings.Trim(number.String(), "-0") == "" || number[0] == '-' {
+		failures = append(failures, failure(m.idField, "must be greater than 0"))
+	}
+	if m.resource == "series" && (title["title"] == nil || title["title"] == "") {
+		failures = append(failures, failure("title", "must not be empty"))
+	}
+	if title["qualityProfileId"] != json.Number("7") {
+		failures = append(failures, failure("qualityProfileId", "Quality Profile does not exist"))
+	}
+	if title["rootFolderPath"] != "/media" {
+		failures = append(failures, failure("rootFolderPath", "Root folder does not exist"))
+	}
+	return failures
+}
+
+func failure(field, reason string) Object {
+	return Object{"propertyName": field, "errorMessage": reason, "severity": "error"}
+}
+
+// refuse answers as both managers do: 400 with a list of failures.
+func refuse(w http.ResponseWriter, failures []Object) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	writeJSON(w, failures)
 }
 
 // NewWebhook starts a message channel. Its calls are the messages.
