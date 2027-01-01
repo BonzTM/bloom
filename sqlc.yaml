@@ -23,6 +23,7 @@ sql:
       - internal/db/queries/media_servers.sql
       - internal/db/queries/account_media_users.sql
       - internal/db/queries/download_managers.sql
+      - internal/db/queries/connection_health.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_sqlite.sql
       - internal/db/queries/followed_titles.sql
@@ -76,6 +77,7 @@ sql:
       - internal/db/queries/media_servers.sql
       - internal/db/queries/account_media_users.sql
       - internal/db/queries/download_managers.sql
+      - internal/db/queries/connection_health.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_postgres.sql
       - internal/db/queries/followed_titles.sql
