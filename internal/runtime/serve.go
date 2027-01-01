@@ -82,10 +82,7 @@ func startRuntimeWorkers(
 	for _, worker := range workers {
 		g.Go(func() error {
 			<-serving
-			if err := worker.run(ctx); err != nil {
-				return fmt.Errorf("worker %s: %w", worker.name, err)
-			}
-			return nil
+			return worker.named(worker.run(ctx))
 		})
 	}
 }

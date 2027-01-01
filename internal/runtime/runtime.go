@@ -137,7 +137,7 @@ func runService(
 	}
 
 	serving, err := serve(
-		ctx, srv, wiring.platform.oidcProvider, wiring.statistics.playbackManager, moduleWorkers(modules),
+		ctx, srv, wiring.platform.oidcProvider, wiring.statistics.playbackManager, moduleWorkers(modules, logger),
 		connectionGroup{wiring.platform.mediaServers, wiring.platform.metadata, wiring.requests.downloadManagers},
 		pool, tracerProvider, logger, cfg.ShutdownGrace,
 		deps.ListenerReady, deps.listen,
