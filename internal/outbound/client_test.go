@@ -60,7 +60,7 @@ func refusedRows() []other {
 			setup: func(n *network) { n.name("files.test", "203.0.113.5", "10.0.0.9") },
 		},
 		{name: "another port of the origin", link: "http://site.test:8080/f", want: RefusedPort, target: "10.0.0.5:8080"},
-		{name: "another scheme of the origin", link: "https://site.test/f", want: RefusedPort, target: "10.0.0.5:443"},
+		{name: "HTTPS on the host of the origin", link: "https://site.test/f", want: RefusedUseHTTPS, target: "10.0.0.5:443"},
 		{name: "another port behind a final dot", link: "http://SITE.test.:8080/f", want: RefusedPort, target: "10.0.0.5:8080"},
 		{name: "loopback", link: "http://127.0.0.1/f", want: RefusedForbidden, target: "127.0.0.1:80"},
 		{
