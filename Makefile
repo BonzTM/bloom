@@ -93,7 +93,7 @@ run: web-build ## Build the SPA, then run the service locally (SQLite by default
 verify-runtime: ## Start the built binary on an empty database and use it (needs web-build).
 	scripts/verify-runtime.sh
 
-verify-workers: ## Show that all background work of the built binary goes on, on both databases (needs web-build and Docker).
+verify-workers: ## Show that all background work of the built binary goes on, on both databases (needs web-build, Docker and Chrome).
 	scripts/verify-workers.sh
 
 verify-upgrade: ## Show that an installation of an older version works after an upgrade and after the step back, on both databases (needs web-build, Docker and Chrome).

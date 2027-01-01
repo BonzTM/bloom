@@ -52,7 +52,7 @@ In a third installation, a visitor, an account without permissions, a member, an
 - Another way of signing in needs one entry in `ways` in `test/runtime/matrix_people_test.go`. Every answer, stored value and log entry is then compared with the one of a session. A difference on purpose needs its reason in `permitted` in `test/runtime/access/matrix.go`.
 - To prove the check itself, remove a permission check in a scratch copy and run it with that binary. Removing them all must name every route that has one.
 
-- It takes `BLOOM_BIN`, `EVIDENCE_DIR` and the exit codes of the first driver. It also needs Docker. Without a Docker bridge, set `STANDIN_ADDRESS` to a private address of this machine.
+- It takes `BLOOM_BIN`, `EVIDENCE_DIR` and the exit codes of the first driver. It also needs Docker, and Chrome or its path in `CHROME` for the calendar page. Without a Docker bridge, set `STANDIN_ADDRESS` to a private address of this machine.
 - For a binary older than 57ac91a, set `REPEAT_SYNC=yes`. Its library sync can fail on SQLite. Each repeat prints a `NOTE`.
 - The access expirer and the search for new media servers run once a minute, so the run cannot be faster.
 - The metadata service has no address setting. Bloom reaches its stand-in through `HTTPS_PROXY` and `SSL_CERT_FILE`, and that proxy refuses each other address.
@@ -115,7 +115,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | followed titles | `/followed-titles`, and **Notify me** on a title page | a movie and a series with one number are separate entries, and only the kept one is in the recipients of the stub's message |
 | own contact | `/notifications`, then the link `/confirm-email/<code>` of the message | the address is confirmed after the link, and the code of another account gets 404 |
 | problem reports | the page of a title, `/problem-reports` | the channel stub received the title and a link without text or name, and another member gets 404 |
-| release calendar | `GET /api/v1/calendar` | a date of the stub is on its day for the person who follows or requested the title, and not for another member. Bloom reads a title again after a day: `test/runtime/calendar_test.go` shows how to move that time |
+| release calendar | `/calendar` | a date of the stub is on its day for the person who follows or requested the title, and not for another member. Bloom reads a title again after a day: `test/runtime/calendar_test.go` shows how to move that time |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
 - For a screen, use the browser. Look at it at a phone width and a desktop width. Keep a screenshot before and after the action.

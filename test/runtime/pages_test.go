@@ -113,18 +113,35 @@ func (s *site) loadAll(ctx context.Context, t *testing.T, pages []*page, complet
 // returns the lines of its main part, and what is wrong.
 func (s *site) load(ctx context.Context, t *testing.T, page *page) (lines []string, problem string) {
 	t.Helper()
+	cookie := ""
+	if !page.visitor {
+		cookie = s.api.Cookie()
+	}
+	document, failed, err := s.browse(ctx, t, cookie, page.path, "--dump-dom")
+	if err != nil {
+		return nil, fmt.Sprintf("the browser: %v", err)
+	}
+	if undecided := strings.Count(document, logoMark); undecided > 0 {
+		failed = append(failed, fmt.Sprintf("%d logos without an outcome", undecided))
+	}
+	return visibleText(document), strings.Join(slices.Sorted(slices.Values(failed)), ", ")
+}
+
+// browse opens a page with a session and returns what the browser writes, and each
+// request that failed.
+func (s *site) browse(ctx context.Context, t *testing.T, cookie, path string, options ...string) (output string, failed []string, err error) {
+	t.Helper()
 	target, err := url.Parse(s.bloom.URL)
 	if err != nil {
-		return nil, err.Error()
+		return "", nil, err
 	}
 	var mu sync.Mutex
-	var failed []string
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.Header.Del("Cookie")
-			if !page.visitor {
-				r.Out.Header.Set("Cookie", s.api.Cookie())
+			if cookie != "" {
+				r.Out.Header.Set("Cookie", cookie)
 			}
 		},
 		ModifyResponse: func(r *http.Response) error {
@@ -140,23 +157,20 @@ func (s *site) load(ctx context.Context, t *testing.T, page *page) (lines []stri
 	defer front.Close()
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, *browser, "--headless", "--no-sandbox", "--disable-gpu", "--user-data-dir="+t.TempDir(),
+	arguments := slices.Concat([]string{
+		"--headless", "--no-sandbox", "--disable-gpu", "--user-data-dir=" + t.TempDir(),
 		// The pages name images on a public host, and show a name where a logo does not
 		// load. Without these, the lines depend on the internet: no image loads, and
 		// each one is tried, also outside the window.
 		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--blink-settings=lazyLoadEnabled=false",
-		"--virtual-time-budget=8000", "--dump-dom", front.URL+page.path)
+		"--virtual-time-budget=8000",
+	}, options, []string{front.URL + path})
+	command := exec.CommandContext(ctx, *browser, arguments...)
 	command.WaitDelay = 5 * time.Second
 	document, err := command.Output()
-	if err != nil {
-		return nil, fmt.Sprintf("the browser: %v", err)
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if undecided := strings.Count(string(document), logoMark); undecided > 0 {
-		failed = append(failed, fmt.Sprintf("%d logos without an outcome", undecided))
-	}
-	return visibleText(string(document)), strings.Join(slices.Sorted(slices.Values(failed)), ", ")
+	return string(document), slices.Clone(failed), err
 }
 
 // logoMark is a logo in the place of a name. None can load here, so one that is

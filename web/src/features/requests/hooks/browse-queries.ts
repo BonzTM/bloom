@@ -11,6 +11,7 @@ import {
 } from "../api/browse-schemas.js";
 import type { MetadataDiscoverResponse } from "../api/metadata-schemas.js";
 import type { MediaKind } from "../api/requests-schemas.js";
+import { daysOf } from "../components/calendar-month.js";
 import { useRequestsApi } from "../requests-context.js";
 
 const firstPage: string | undefined = undefined;
@@ -145,4 +146,19 @@ export async function invalidateRequestStates(
       queryKey: notificationsKeys.followed(accountId),
     }),
   ]);
+}
+
+// One month of release dates. Bloom reads new titles every minute and the others
+// once a day.
+export function useCalendar(accountId: string, month: string) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: ["requests", "calendar", accountId, month],
+    queryFn: ({ signal }) => {
+      const days = daysOf(month);
+      return api.calendar(`${month}-01`, days.at(-1) ?? `${month}-01`, signal);
+    },
+    staleTime: 60_000,
+    meta: { sessionScoped: true },
+  });
 }

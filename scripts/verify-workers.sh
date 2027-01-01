@@ -126,6 +126,12 @@ if [ "$mode" != backup ] && command -v "${CC:-gcc}" >/dev/null; then race=(-race
 address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')}"
 [ -n "$address" ] || die "no Docker bridge; set STANDIN_ADDRESS to a private address of this machine"
 
+# The calendar and the pages of an upgrade are read in a browser.
+if [ "$mode" = workers ] || [ "$mode" = upgrade ]; then
+  browser="$(find_browser)"
+  [ -n "$browser" ] || die "no Chrome for the pages; set CHROME"
+  options+=(-browser "$browser")
+fi
 if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
 case "$mode" in
   workers) options+=(-outage=1s) ;;
@@ -148,9 +154,7 @@ if [ "$mode" = upgrade ] || [ "$mode" = backup ]; then
   # Since #251, a version settles an interrupted signup without the operator.
   if git -C "$repo" grep -q InviteReservationError "$base_commit" -- internal/core; then options+=(-older-settles); fi
   git -C "$repo" show "$base_commit:web/src/app/router.tsx" >"$work/router.txt" || die "no pages in $base_commit"
-  browser="$(find_browser)"
-  [ -n "$browser" ] || die "no Chrome for the pages; set CHROME"
-  options+=(-older "$base" -router "$work/router.txt" -routes "$work/routes.txt" -browser "$browser")
+  options+=(-older "$base" -router "$work/router.txt" -routes "$work/routes.txt")
 fi
 
 : >"$evidence/results.tsv"
