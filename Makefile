@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-runtime verify-workers web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-runtime verify-workers verify-upgrade web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -95,6 +95,9 @@ verify-runtime: ## Start the built binary on an empty database and use it (needs
 
 verify-workers: ## Show that all background work of the built binary goes on, on both databases (needs web-build and Docker).
 	scripts/verify-workers.sh
+
+verify-upgrade: ## Show that an installation of an older version works after an upgrade and after the step back, on both databases (needs web-build, Docker and Chrome).
+	scripts/verify-workers.sh --upgrade
 
 # --- Frontend (web/, ADR 0002) -----------------------------------------------
 # The SPA has its own toolchain and its own gate (`npm run verify` in web/).

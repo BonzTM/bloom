@@ -1,6 +1,6 @@
 # 0002. Bloom as a set of modules, with replaceable engines
 
-- Status: approved for slice 2
+- Status: shipped for slice 2 only, on 2027-01-01. Each later slice waits for its own approved spec
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2026-12-31, for AC-1 to AC-3. The later criteria are approved with the spec that ships them
 
@@ -134,6 +134,15 @@ not weaker, and the owner approves it there. AC-12 and AC-13 are withdrawn.
 | AC-14 | 5 | an ordinary movie library and a 4K one, both with the built-in engine | a person asks for a title in one, it arrives, and then they ask for it in the other. This is done in both orders | each library has exactly one copy, by its own rules. A copy in one library does not count for the other. A change in one does not touch the other. Request profiles that use Radarr or Sonarr keep the rule of ADR 0011 | running program, both orders |
 | AC-15 | 5 | one download and one import running | Bloom stops at any step, then starts again | each job is finished once. No job is lost or runs twice, and existing files are intact | stop at each step, then compare jobs and file contents |
 | AC-16 | 5 | an import that replaces a file | it fails, stops halfway, or the disk is full | the earlier library file and the download both stay until the new file is complete and checked | the fault at each step, then file contents |
+
+These commands prove the criteria of slice 2 on a built program, on both databases, with
+stand-ins for every outside service:
+
+| ID | Proof |
+|---|---|
+| AC-1 | `make verify-upgrade`, and `make verify-workers` for an installation without a past |
+| AC-2 | `make verify-upgrade`. `scripts/verify-workers.sh --upgrade --real-lease` also waits for the real end of the ten-minute lease |
+| AC-3 | `scripts/verify-workers.sh --outage`, which keeps one download manager away for the full 2 minutes. `make verify-workers` has a shorter outage |
 
 A spec that adds a switch to a feature of today must also cover these cases:
 

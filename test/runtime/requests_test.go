@@ -27,6 +27,12 @@ type requestSite struct {
 	webhook        *standin.Server
 	member         *harness.Client
 	profiles       map[string]string
+	managers       map[string]string // By kind, as Bloom knows them.
+	memberID       string
+	inviteCode     string
+	resetPath      string
+	export         []byte
+	identity       *standin.Identity
 }
 
 // startRequestServices starts the stand-ins. Bloom needs the settings that it returns.
@@ -50,8 +56,16 @@ func (s *site) startRequestServices(ctx context.Context, t *testing.T) ([]string
 	}
 	s.closeLater(t, "tmdb", s.tmdb.Server)
 	s.closeLater(t, "proxy", s.tmdb.Proxy)
+	if s.identity, err = standin.NewIdentity(ctx); err != nil {
+		return nil, err
+	}
+	s.closeLater(t, "identity", s.identity.Server)
 	authority := filepath.Join(t.TempDir(), "authority.pem")
-	return []string{"HTTPS_PROXY=" + s.tmdb.Proxy.URL, "SSL_CERT_FILE=" + authority}, os.WriteFile(authority, s.tmdb.Authority, 0o600)
+	return []string{
+		"HTTPS_PROXY=" + s.tmdb.Proxy.URL, "SSL_CERT_FILE=" + authority,
+		"BLOOM_OIDC_ENABLED=true", "BLOOM_OIDC_ALLOW_INSECURE_ISSUER=true", "BLOOM_OIDC_ISSUER_URL=" + s.identity.URL,
+		"BLOOM_OIDC_CLIENT_ID=" + standin.IdentityClient, "BLOOM_OIDC_CLIENT_SECRET=" + standin.IdentityClient, "BLOOM_OIDC_DEFAULT_ROLE=member",
+	}, os.WriteFile(authority, s.tmdb.Authority, 0o600)
 }
 
 // closeLater is called for each stand-in as soon as it listens, so a later one
@@ -62,10 +76,10 @@ func (s *site) closeLater(t *testing.T, name string, server *standin.Server) {
 }
 
 // setUpRequests does what an operator does before people can ask for titles.
-func (s *site) setUpRequests(ctx context.Context, bloom *harness.Bloom) error {
+func (s *site) setUpRequests(ctx context.Context) error {
 	steps := []error{s.api.Expect(ctx, http.StatusOK, "tmdb-key", http.MethodPut, "/metadata/providers/tmdb/key",
 		standin.Object{"api_key": standin.TMDBToken}, nil)}
-	s.profiles = map[string]string{}
+	s.profiles, s.managers = map[string]string{}, map[string]string{}
 	for kind, manager := range map[string]*standin.Manager{"movie": s.radarr, "series": s.sonarr} {
 		id, err := s.addManager(ctx, kind, manager)
 		s.profiles[kind], steps = id, append(steps, err)
@@ -76,7 +90,7 @@ func (s *site) setUpRequests(ctx context.Context, bloom *harness.Bloom) error {
 			"url": s.webhook.URL + "/message", "shared_secret": "stand-in-webhook-secret", "allow_insecure": true, "allow_private": true,
 		},
 	}, nil))
-	return errors.Join(append(steps, s.addMember(ctx, bloom))...)
+	return errors.Join(append(steps, s.addMember(ctx))...)
 }
 
 // addManager registers a manager and a profile. The profile names its choices by
@@ -84,19 +98,21 @@ func (s *site) setUpRequests(ctx context.Context, bloom *harness.Bloom) error {
 func (s *site) addManager(ctx context.Context, kind string, manager *standin.Manager) (string, error) {
 	app := map[string]string{"movie": "radarr", "series": "sonarr"}[kind]
 	var profile struct{ ID string }
+	var registered struct{ Manager struct{ ID string } }
 	err := errors.Join(
 		s.api.Expect(ctx, http.StatusCreated, app, http.MethodPost, "/download-managers", standin.Object{
 			"kind": app, "name": app, "base_url": manager.URL, "api_key": standin.ManagerKey, "allow_insecure": true,
-		}, nil),
+		}, &registered),
 		s.api.Expect(ctx, http.StatusCreated, app+"-profile", http.MethodPost, "/request-profiles", standin.Object{
 			"name": kind, "kinds": []string{kind}, "download_manager_kind": app, "download_manager_instance": app,
-			"quality_profile": "7", "root_folder": "/media", "tags": []string{},
+			"quality_profile": "7", "root_folder": "/media", "tags": []string{"3"},
 		}, &profile))
+	s.managers[kind] = registered.Manager.ID
 	return profile.ID, err
 }
 
 // addMember adds an account that can ask for titles but not approve them.
-func (s *site) addMember(ctx context.Context, bloom *harness.Bloom) error {
+func (s *site) addMember(ctx context.Context) error {
 	var roles struct{ Items []struct{ ID, Name string } }
 	err := s.api.Expect(ctx, http.StatusOK, "roles", http.MethodGet, "/roles", nil, &roles)
 	for _, role := range roles.Items {
@@ -106,7 +122,7 @@ func (s *site) addMember(ctx context.Context, bloom *harness.Bloom) error {
 		}
 	}
 	if err == nil {
-		s.member, err = bloom.SignIn(ctx, "member", memberPassword)
+		s.member, err = s.bloom.SignIn(ctx, "member", memberPassword)
 	}
 	return err
 }
@@ -119,6 +135,9 @@ type mediaRequest struct {
 // ask sends a request as the member. It then waits for an approval.
 func (s *site) ask(ctx context.Context, t *testing.T, kind string, tmdbID int, seasons ...int) string {
 	t.Helper()
+	if kind == "series" {
+		s.sonarr.Ask(tmdbID, seasons)
+	}
 	var request mediaRequest
 	input := standin.Object{"kind": kind, "provider_id": strconv.Itoa(tmdbID), "profile_id": s.profiles[kind], "seasons": append([]int{}, seasons...)}
 	if err := s.member.Expect(ctx, http.StatusCreated, fmt.Sprint("ask-", tmdbID), http.MethodPost, "/requests", input, &request); err != nil {
@@ -177,6 +196,9 @@ func checkDispatch(ctx context.Context, t *testing.T, s *site) {
 func (s *site) sentOnce(t *testing.T, film, show, waiting int) {
 	t.Helper()
 	movies, shows := s.radarr.Added(film), s.sonarr.Added(show)
+	if misplaced := len(s.sonarr.Added(film)) + len(s.radarr.Added(show)) + len(s.sonarr.Added(waiting)); misplaced != 0 {
+		t.Errorf("added %d titles at the wrong manager", misplaced)
+	}
 	if len(movies) != 1 || len(shows) != 1 || len(s.radarr.Added(waiting)) != 0 {
 		t.Fatalf("added the movie %d times, the series %d times and the movie without approval %d times, want 1, 1 and 0",
 			len(movies), len(shows), len(s.radarr.Added(waiting)))
@@ -196,20 +218,25 @@ func (s *site) sentOnce(t *testing.T, film, show, waiting int) {
 }
 
 // waitLaterPass waits until the worker has ended a whole pass that began later. It
-// sends two more movies, one after the other: when the second one is sent, the
-// pass that sent the first one has ended.
+// sends two more titles to each manager, one after the other: when the second one is
+// sent, the queue of that manager has done all that came before. Each manager has
+// its own queue, so each needs its own titles.
 func (s *site) waitLaterPass(ctx context.Context, t *testing.T) {
 	t.Helper()
-	select { // Time for a duplicate that is late. The movies below show the pass.
+	select { // Time for a duplicate that is late. The titles below show the pass.
 	case <-time.After(20 * time.Second):
 	case <-ctx.Done():
 	}
-	for _, film := range []int{1006, 1007} {
-		id := s.ask(ctx, t, "movie", film)
+	for _, number := range []int{1006, 2006, 1007, 2007} {
+		kind, manager, seasons := "movie", s.radarr, []int{}
+		if number >= 2000 {
+			kind, manager, seasons = "series", s.sonarr, []int{1}
+		}
+		id := s.ask(ctx, t, kind, number, seasons...)
 		s.approve(ctx, t, id)
 		s.waitStatus(ctx, t, id, "processing")
-		if added := len(s.radarr.Added(film)); added != 1 {
-			t.Fatalf("added the later movie %d times, want once", added)
+		if added := len(manager.Added(number)); added != 1 {
+			t.Fatalf("added the later title %d times, want once", added)
 		}
 	}
 }

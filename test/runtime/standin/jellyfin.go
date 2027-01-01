@@ -29,12 +29,14 @@ type Jellyfin struct {
 	sessions  map[string]Object
 	history   [][]any
 	refused   map[string]bool
+	held      map[string]chan struct{}
 	nextID    int
+	nextRow   int
 }
 
 // NewJellyfin starts an empty media server on a private address.
 func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
-	j := &Jellyfin{sessions: map[string]Object{}, refused: map[string]bool{}}
+	j := &Jellyfin{sessions: map[string]Object{}, refused: map[string]bool{}, held: map[string]chan struct{}{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /System/Info", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, Object{"ServerName": "Stand-in", "Version": "10.10.7", "Id": "stand-in"})
@@ -55,7 +57,7 @@ func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
 	mux.HandleFunc("GET /Users", j.locked(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, j.users) }))
 	mux.HandleFunc("GET /Users/{id}", j.locked(j.getUser))
 	mux.HandleFunc("POST /Users/New", j.locked(j.createUser))
-	mux.HandleFunc("POST /Users/{id}/Policy", j.locked(j.setPolicy))
+	mux.HandleFunc("POST /Users/{id}/Policy", j.holding(j.locked(j.setPolicy)))
 	mux.HandleFunc("DELETE /Users/{id}", j.locked(j.deleteUser))
 	mux.HandleFunc("POST /user_usage_stats/submit_custom_query", j.locked(j.queryHistory))
 	server, err := serve(ctx, host, mux)
@@ -75,6 +77,31 @@ func (j *Jellyfin) locked(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// HoldChange makes the next change of a person's policy wait until Bloom gives up.
+// The channel closes when Bloom asked for it.
+func (j *Jellyfin) HoldChange(userID string) <-chan struct{} {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	asked := make(chan struct{})
+	j.held[userID] = asked
+	return asked
+}
+
+func (j *Jellyfin) holding(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		j.mu.Lock()
+		asked := j.held[r.PathValue("id")]
+		delete(j.held, r.PathValue("id"))
+		j.mu.Unlock()
+		if asked != nil {
+			close(asked)
+			<-r.Context().Done()
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (j *Jellyfin) newID() string {
 	j.nextID++
 	return fmt.Sprintf("%08x-0000-4000-8000-%012x", j.nextID, j.nextID)
@@ -89,23 +116,23 @@ func (j *Jellyfin) AddLibrary(name, kind string) string {
 	return id
 }
 
-// AddItem adds a title to a library and returns its identifier.
-func (j *Jellyfin) AddItem(libraryID, kind, name string) string {
+// AddItem adds a title to a library, with more fields if it needs them, and
+// returns its identifier.
+func (j *Jellyfin) AddItem(libraryID, kind, name string, fields ...Object) string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	id := j.newID()
-	j.items = append(j.items, Object{
-		"Id": id, "ParentId": libraryID, "Type": kind, "Name": name, "RunTimeTicks": int64(time.Hour / 100),
-	})
+	item := Object{"Id": id, "ParentId": libraryID, "Type": kind, "Name": name, "RunTimeTicks": int64(time.Hour / 100)}
+	for _, more := range fields {
+		maps.Copy(item, more)
+	}
+	j.items = append(j.items, item)
 	return id
 }
 
 // AddMovie adds a movie that the media server matched with TMDB.
 func (j *Jellyfin) AddMovie(libraryID, name string, tmdbID int) {
-	id := j.AddItem(libraryID, "Movie", name)
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.find(j.items, id)["ProviderIds"] = Object{"Tmdb": text(tmdbID)}
+	j.AddItem(libraryID, "Movie", name, Object{"ProviderIds": Object{"Tmdb": text(tmdbID)}})
 }
 
 // AddUser adds a person and returns the identifier.
@@ -128,6 +155,28 @@ func (j *Jellyfin) Promote(id string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.policy(id)["IsAdministrator"] = true
+}
+
+// UserID returns the identifier of the person with this name, or nothing.
+func (j *Jellyfin) UserID(name string) string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, user := range j.users {
+		if user["Name"] == name {
+			return text(user["Id"])
+		}
+	}
+	return ""
+}
+
+// FirstItem returns a library and an item in it.
+func (j *Jellyfin) FirstItem() (library, item string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.items) == 0 {
+		return "", ""
+	}
+	return text(j.items[0]["ParentId"]), text(j.items[0]["Id"])
 }
 
 // HasUser reports whether a person with this name exists.
@@ -183,10 +232,18 @@ func (j *Jellyfin) Stop(device string) {
 func (j *Jellyfin) AddHistory(userID, itemID, name string, started time.Time, seconds int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.nextRow++ // A row number is never used again, also after ClearHistory.
 	j.history = append(j.history, []any{
-		len(j.history) + 1, started.UTC().Format(time.DateTime), userID, itemID, "Movie", name,
+		j.nextRow, started.UTC().Format(time.DateTime), userID, itemID, "Movie", name,
 		"DirectPlay", "Stand-in app", "Old device", seconds,
 	})
+}
+
+// ClearHistory empties the history plugin.
+func (j *Jellyfin) ClearHistory() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.history = nil
 }
 
 func (j *Jellyfin) listItems(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +329,10 @@ func (j *Jellyfin) queryHistory(w http.ResponseWriter, r *http.Request) {
 			"rowid", "DateCreated", "UserId", "ItemId", "ItemType", "ItemName",
 			"PlaybackMethod", "ClientName", "DeviceName", "PlayDuration",
 		},
-		"results": j.history[min(after, len(j.history)):], "message": "",
+		"results": slices.DeleteFunc(slices.Clone(j.history), func(row []any) bool {
+			number, ok := row[0].(int)
+			return !ok || number <= after
+		}), "message": "",
 	})
 }
 
