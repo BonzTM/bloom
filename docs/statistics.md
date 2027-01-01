@@ -117,6 +117,7 @@ statistics pages. Periods longer than a year are shown by week or month.
 - A title that moves to another library leaves the first one and is an addition in the other.
 - An excluded library shows nothing. Its record stays, and titles that came in the meantime
   count with the next sync after you include it again.
-- When you change the exclusions while a sync runs, or a title moves into an excluded library,
-  the numbers of that day can be wrong.
+- A title that moves into an excluded library still counts in the library that it left.
+- When you change the exclusions while a sync runs, the additions and removals of that day can
+  be wrong.
 - When you remove a media server, Bloom deletes the record of its libraries.
