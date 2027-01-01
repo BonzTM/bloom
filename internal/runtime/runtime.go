@@ -28,9 +28,7 @@ import (
 	"github.com/BonzTM/bloom/internal/db"
 	exclusionapp "github.com/BonzTM/bloom/internal/exclusion"
 	importapp "github.com/BonzTM/bloom/internal/importer"
-	inviteapp "github.com/BonzTM/bloom/internal/invite"
 	"github.com/BonzTM/bloom/internal/mediaserver"
-	"github.com/BonzTM/bloom/internal/mediauser"
 	"github.com/BonzTM/bloom/internal/metadata"
 	"github.com/BonzTM/bloom/internal/metadata/tmdb"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
@@ -42,7 +40,6 @@ import (
 	"github.com/BonzTM/bloom/internal/secrets"
 	statsapp "github.com/BonzTM/bloom/internal/stats"
 	"github.com/BonzTM/bloom/internal/telemetry"
-	"github.com/BonzTM/bloom/internal/userlock"
 )
 
 // Streams are the process output sinks. They are injected so tests can capture
@@ -170,6 +167,7 @@ func runService(
 
 type serviceWiring struct {
 	requests            requestParts
+	people              peopleParts
 	accounts            core.AccountStore
 	localIdentities     core.LocalIdentityStore
 	authorizer          core.Authorizer
@@ -182,8 +180,6 @@ type serviceWiring struct {
 	notifications       *notifyapp.Service
 	notificationRouting *notifyapp.RoutingService
 	notificationWorker  *notifyapp.Worker
-	inviteReconciler    *inviteapp.Reconciler
-	invites             *inviteapp.Service
 	imports             *importapp.Service
 	importWorker        *importapp.Worker
 	catalog             *catalogapp.Service
@@ -192,8 +188,6 @@ type serviceWiring struct {
 	playbackStore       runtimePlaybackStore
 	playbackManager     *playback.Manager
 	stats               *statsapp.Service
-	people              *mediauser.Service
-	accessExpirer       *mediauser.Expirer
 	accountMediaUsers   *accountmedia.Service
 	signupHelp          core.SignupHelpStore
 	exclusions          *exclusionapp.Service
@@ -277,29 +271,20 @@ func wireServiceDependencies(
 		return serviceWiring{}, err
 	}
 	ownership.media = connectionGroup{mediaServers, metadataService, ratingsService, requests.downloadManagers}
-	userLocks, err := userLockDependency(pool, cfg, deps.Clock)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	invites, inviteReconciler, err := inviteDependencies(pool, cfg, mediaServers, userLocks, deps.Clock, metrics, logger)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	people, accessExpirer, err := peopleDependencies(
-		pool, cfg, mediaServers, userLocks, authority, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
+	people, err := wirePeople(
+		pool, cfg, mediaServers, authority, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
 	)
 	if err != nil {
 		return serviceWiring{}, err
 	}
 	wiring := serviceWiring{
 		requests: requests,
-		people:   people, accessExpirer: accessExpirer,
+		people:   people,
 		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin,
 		authorizer: authorizer, roles: roles, authority: authority, mediaIdentity: mediaIdentity, mediaSessions: mediaSessions, accountSessions: accountSessions,
 		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp,
 		metadata: metadataService, ratings: ratingsService, notifications: notifications, notificationRouting: notificationRouting,
 		notificationWorker: notificationWorker,
-		invites:            invites, inviteReconciler: inviteReconciler,
 	}
 	return wirePlaybackAndIdentity(ctx, pool, cfg, logger, metrics, deps, ownership, wiring)
 }
@@ -628,13 +613,10 @@ func assembleHTTPServer(
 		Roles:               wiring.roles,
 		MediaServerReader:   wiring.mediaServers,
 		MediaServerManager:  wiring.mediaServers,
-		InviteReader:        wiring.invites,
-		InviteManager:       wiring.invites,
 		Imports:             wiring.imports,
 		Catalog:             wiring.catalog,
 		RecentlyAdded:       wiring.recentlyAdded,
 		Exclusions:          wiring.exclusions,
-		People:              wiring.people,
 		AccountMediaUsers:   wiring.accountMediaUsers,
 		PlaybackReader:      wiring.playbackStore,
 		ActivityReader:      wiring.playbackStore,
@@ -670,6 +652,7 @@ func assembleHTTPServer(
 		PublicURL:           cfg.PublicURL,
 	}
 	wiring.requests.addHandlers(&deps)
+	wiring.people.addHandlers(&deps)
 	return httpapi.New(cfg.HTTP, deps), nil
 }
 
@@ -763,37 +746,6 @@ func buildRatingsService(
 		return nil, fmt.Errorf("build ratings service: %w", err)
 	}
 	return service, nil
-}
-
-func inviteDependencies(
-	pool *sql.DB, cfg config.Config, mediaServers *mediaserver.Service, locks *userlock.Locker, clock core.Clock,
-	metrics *telemetry.PromMetrics, logger *slog.Logger,
-) (*inviteapp.Service, *inviteapp.Reconciler, error) {
-	reader, store, err := db.NewInviteStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, fmt.Errorf("build invite stores: %w", err)
-	}
-	service, err := inviteapp.NewService(reader, store, mediaServers, mediaServers, clock, logger)
-	if err != nil {
-		return nil, nil, fmt.Errorf("build invite service: %w", err)
-	}
-	failureStore, ok := store.(core.InviteProvisioningFailureStore)
-	if !ok {
-		return nil, nil, errors.New("build invite reconciler: provisioning failure store is unavailable")
-	}
-	interval := cfg.Invites.ReconcileInterval
-	if interval == 0 {
-		interval = 5 * time.Minute
-	}
-	reconciler, err := inviteapp.NewReconciler(inviteapp.ReconcilerConfig{
-		Interval: interval, StoreTimeout: cfg.Invites.StoreTimeout,
-	}, inviteapp.ReconcilerDependencies{
-		Store: failureStore, Provisioners: mediaServers, Locks: locks, Clock: clock, Metrics: metrics, Logger: logger,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("build invite reconciler: %w", err)
-	}
-	return service, reconciler, nil
 }
 
 func accountMediaDependencies(

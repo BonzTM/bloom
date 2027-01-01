@@ -43,6 +43,9 @@ const (
 	// capabilityMediaServers is what the registered media servers can do, as
 	// core.MediaServerAdapter and its optional interfaces describe it.
 	capabilityMediaServers capability = "media servers"
+	// capabilityAccountGuard is core.MediaUserAccountGuard: it protects accounts
+	// from changes to the media users that may sign in as them.
+	capabilityAccountGuard capability = "account guard"
 )
 
 // listModules is the one list of what Bloom consists of. An area joins it here.
@@ -50,6 +53,7 @@ func listModules(wiring serviceWiring) []module {
 	return []module{
 		remainderModule(wiring),
 		requestsModule(wiring.requests),
+		peopleModule(wiring.people),
 		discoveryModule(),
 	}
 }
