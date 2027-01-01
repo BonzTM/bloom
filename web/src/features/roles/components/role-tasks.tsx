@@ -234,6 +234,7 @@ function RoleForm({
 const MODULE_LABELS: Readonly<Record<string, string>> = {
   users: "People",
   requests: "Requests",
+  reports: "Problem reports",
   stats: "Statistics",
   admin: "Administration",
   notifications: "Notifications",

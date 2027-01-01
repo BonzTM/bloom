@@ -308,6 +308,7 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodDelete, path: "/api/v1/me/contact/email", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/me/contact/email/confirm", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/me/contact/discord", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/me/contact/problem-reports", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
@@ -421,6 +422,12 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/problem-reports", access: routePermission, permission: core.PermissionRequestsCreate, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/problem-reports", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/problem-reports/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/comments", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/resolve", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/reopen", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
 	}
 }
 

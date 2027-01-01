@@ -42,6 +42,8 @@ const DESCRIPTIONS: Readonly<Record<KnownPermission, string>> = {
   "requests.approve": "See everyone's requests and approve or decline them.",
   "requests.auto_approve":
     "Get their own requests approved at once. Their quota still applies.",
+  "reports.manage":
+    "See everyone's problem reports, answer them, and resolve them.",
   "stats.read.own": "See their own watch statistics.",
   "stats.read.all": "See everyone's playback, history and statistics.",
   "admin.settings":

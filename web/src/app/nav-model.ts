@@ -59,6 +59,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Followed titles",
         anyOf: [permissions.notificationsManageOwn],
       },
+      {
+        to: "/problem-reports",
+        label: "Problem reports",
+        anyOf: [permissions.requestsCreate, permissions.reportsManage],
+      },
     ],
   },
   {

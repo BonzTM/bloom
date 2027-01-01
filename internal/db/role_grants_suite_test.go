@@ -8,7 +8,7 @@ import (
 	"github.com/BonzTM/bloom/internal/db"
 )
 
-// Every released binary reads role_permissions or role_grants, and refuses to
+// Every older binary reads role_permissions, role_grants, or role_grants_v2, and refuses to
 // sign anybody in who has a role with a permission that it does not know. These
 // lists are what the oldest reader of each one knows. Never add to them.
 var (
@@ -16,7 +16,8 @@ var (
 		"admin.roles", "admin.settings", "notifications.manage.own", "requests.approve", "requests.create",
 		"requests.read.own", "stats.read.all", "stats.read.own", "users.invite", "users.manage", "users.read",
 	}
-	frozenRoleGrants = append([]core.Permission{"account.manage.own"}, frozenRolePermissions...)
+	frozenRoleGrants   = append([]core.Permission{"account.manage.own"}, frozenRolePermissions...)
+	frozenRoleGrantsV2 = append([]core.Permission{"requests.auto_approve"}, frozenRoleGrants...)
 )
 
 // AC-14: every permission can be given and taken, and a new one is never stored
@@ -45,6 +46,7 @@ func (f authorityFixture) assertOlderReaders(t *testing.T) {
 	for query, known := range map[string][]core.Permission{
 		"SELECT DISTINCT permission FROM role_permissions": frozenRolePermissions,
 		"SELECT DISTINCT permission FROM role_grants":      frozenRoleGrants,
+		"SELECT DISTINCT permission FROM role_grants_v2":   frozenRoleGrantsV2,
 	} {
 		rows, err := f.pool.QueryContext(t.Context(), query)
 		if err != nil {

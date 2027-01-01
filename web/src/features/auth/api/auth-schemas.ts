@@ -29,6 +29,7 @@ export const knownPermissions = [
   "requests.create",
   "requests.approve",
   "requests.auto_approve",
+  "reports.manage",
   "stats.read.own",
   "stats.read.all",
   "admin.settings",

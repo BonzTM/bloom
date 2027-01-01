@@ -146,6 +146,30 @@ it("explains a destination that cannot be reached and keeps the input", async ()
   expect(screen.getByLabelText("Name")).toHaveValue("far");
 });
 
+it("AC-6 says who sees the reporter on a Discord channel", async () => {
+  const user = userEvent.setup();
+  const { table } = await openChannels();
+  for (const [channel, mentions] of [
+    ["chat-ops", true],
+    ["ops-hooks", false],
+  ] as const) {
+    await user.click(
+      within(table).getByRole("button", { name: `Edit ${channel}` }),
+    );
+    const choice = within(
+      screen.getByRole("form", { name: `Edit channel ${channel}` }),
+    ).getByLabelText("Problem reports");
+    expect(choice).toHaveAccessibleDescription(/does not say who reported/);
+    const warning =
+      /mention of the reporter, if they allowed it\. Everybody in the channel then sees who reported/;
+    if (mentions) {
+      expect(choice).toHaveAccessibleDescription(warning);
+    } else {
+      expect(choice).not.toHaveAccessibleDescription(warning);
+    }
+  }
+});
+
 it("edits a channel without resending its stored secrets", async () => {
   const user = userEvent.setup();
   let body: unknown;
@@ -185,6 +209,7 @@ it("edits a channel without resending its stored secrets", async () => {
   expect(body).toEqual({
     kind: "webhook",
     name: "ops-hooks-2",
+    problem_reports: true,
     enabled: true,
     subscriptions: ["created", "approved", "declined", "available", "failed"],
     subject_template: "",

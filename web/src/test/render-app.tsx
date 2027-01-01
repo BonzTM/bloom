@@ -8,6 +8,7 @@ import { createTestRouter } from "../app/router.js";
 import { AuthApi } from "../features/auth/api/auth-api.js";
 import { InvitesApi } from "../features/invites/api/invites-api.js";
 import { MediaServersApi } from "../features/media-servers/api/media-servers-api.js";
+import { ReportsApi } from "../features/reports/api/reports-api.js";
 import { NotificationsApi } from "../features/notifications/api/notifications-api.js";
 import { ImportsApi } from "../features/imports/api/imports-api.js";
 import { AccountsApi } from "../features/accounts/api/accounts-api.js";
@@ -44,6 +45,7 @@ export function renderApp(initialEntry: InitialEntry = "/"): AppRender {
   const playbackApi = new PlaybackApi(client);
   const requestsApi = new RequestsApi(client);
   const notificationsApi = new NotificationsApi(client);
+  const reportsApi = new ReportsApi(client);
   const importsApi = new ImportsApi(client);
   const catalogApi = new CatalogApi(client);
   const accountsApi = new AccountsApi(client);
@@ -60,6 +62,7 @@ export function renderApp(initialEntry: InitialEntry = "/"): AppRender {
         playbackApi={playbackApi}
         requestsApi={requestsApi}
         notificationsApi={notificationsApi}
+        reportsApi={reportsApi}
         importsApi={importsApi}
         catalogApi={catalogApi}
         accountsApi={accountsApi}

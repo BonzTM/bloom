@@ -160,6 +160,38 @@ func TestAC5AC13AnotherAccountCannotReadOrChangeAContact(t *testing.T) {
 	h.want(h.call(http.MethodDelete, path, nil, owner), http.StatusNoContent, "")
 }
 
+// The mention shows others who reported, so it is off at first. Only the person
+// changes the choice, and always both parts of it.
+func TestAC6PersonChoosesHowTheyHearAboutTheirReport(t *testing.T) {
+	const path = ownContactPath + "/problem-reports"
+	h := newAuthorityHarness(t)
+	h.addAccount("owner", "owner")
+	h.addAccount("mia", "member")
+	h.addAccount("leo", "member")
+	member, other := h.login("mia"), h.login("leo")
+	assertChoice := func(cookie *http.Cookie, emails, mentions bool) {
+		t.Helper()
+		if got := h.contact(cookie); got.ProblemEmails != emails || got.ProblemMentions != mentions {
+			t.Fatalf("choice = %t, %t; want %t, %t", got.ProblemEmails, got.ProblemMentions, emails, mentions)
+		}
+	}
+	assertChoice(member, true, false)
+	for _, body := range []any{
+		map[string]any{},
+		map[string]any{"problem_emails": false},
+		map[string]any{"problem_mentions": true},
+		map[string]any{"problem_emails": nil, "problem_mentions": true},
+	} {
+		h.want(h.call(http.MethodPut, path, body, member), http.StatusUnprocessableEntity, codeValidationFailed)
+		assertChoice(member, true, false)
+	}
+	for _, want := range [][2]bool{{false, true}, {false, false}, {true, true}} {
+		h.want(h.call(http.MethodPut, path, problemContactsRequest{Emails: &want[0], Mentions: &want[1]}, member), http.StatusOK, "")
+		assertChoice(member, want[0], want[1])
+		assertChoice(other, true, false)
+	}
+}
+
 func TestAC13OwnContactNeedsItsPermission(t *testing.T) {
 	h := newAuthorityHarness(t)
 	h.addEmailChannel()

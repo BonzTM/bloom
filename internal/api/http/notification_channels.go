@@ -21,6 +21,7 @@ type notificationChannelRequest struct {
 	Name            string                  `json:"name"`
 	Enabled         bool                    `json:"enabled"`
 	Subscriptions   []core.RequestEventType `json:"subscriptions"`
+	ProblemReports  *bool                   `json:"problem_reports,omitempty"`
 	SubjectTemplate string                  `json:"subject_template"`
 	BodyTemplate    string                  `json:"body_template"`
 	Webhook         *webhookChannelRequest  `json:"webhook,omitempty"`
@@ -66,6 +67,7 @@ type notificationChannelResponse struct {
 	Name                string                         `json:"name"`
 	Enabled             bool                           `json:"enabled"`
 	Subscriptions       []core.RequestEventType        `json:"subscriptions"`
+	ProblemReports      bool                           `json:"problem_reports"`
 	SubjectTemplate     string                         `json:"subject_template"`
 	BodyTemplate        string                         `json:"body_template"`
 	AllowInsecure       bool                           `json:"allow_insecure"`
@@ -95,6 +97,7 @@ type notificationDeliveryResponse struct {
 	EventType     core.RequestEventType   `json:"event_type"`
 	RequestID     string                  `json:"request_id,omitempty"`
 	WatchID       string                  `json:"watch_id,omitempty"`
+	ReportID      string                  `json:"report_id,omitempty"`
 	Status        core.NotificationStatus `json:"status"`
 	Attempts      int                     `json:"attempts"`
 	LastError     string                  `json:"last_error"`
@@ -310,8 +313,9 @@ func missingNotificationCredentialFields(body notificationChannelRequest, requir
 func notificationInput(body notificationChannelRequest, secretRequired bool) (notifyapp.RegistrationInput, error) {
 	input := notifyapp.RegistrationInput{
 		Kind: body.Kind, Name: body.Name, Enabled: body.Enabled,
-		Subscriptions: append([]core.RequestEventType(nil), body.Subscriptions...),
-		Settings:      core.NotificationSettings{SubjectTemplate: body.SubjectTemplate, BodyTemplate: body.BodyTemplate},
+		Subscriptions:  append([]core.RequestEventType(nil), body.Subscriptions...),
+		ProblemReports: body.ProblemReports,
+		Settings:       core.NotificationSettings{SubjectTemplate: body.SubjectTemplate, BodyTemplate: body.BodyTemplate},
 	}
 	credentials := notifyapp.Credentials{}
 	supplied := false
@@ -358,6 +362,7 @@ func notificationChannelDTO(value core.NotificationRegistration) notificationCha
 	return notificationChannelResponse{
 		ID: value.ID, Kind: value.Kind, Name: value.Name, Enabled: value.Enabled,
 		Subscriptions:   append([]core.RequestEventType{}, value.Subscriptions...),
+		ProblemReports:  value.ProblemReports,
 		SubjectTemplate: settings.SubjectTemplate, BodyTemplate: settings.BodyTemplate,
 		AllowInsecure: settings.AllowInsecure, AllowPrivate: settings.AllowPrivate,
 		SMTPHost: value.Target, SMTPPort: settings.SMTPPort, TLSMode: settings.TLSMode, AuthMode: settings.AuthMode,
@@ -376,7 +381,8 @@ func notificationChannelDTO(value core.NotificationRegistration) notificationCha
 func notificationDeliveryDTO(value core.NotificationDelivery) notificationDeliveryResponse {
 	return notificationDeliveryResponse{
 		ID: value.ID, EventType: value.EventType, RequestID: value.Payload.RequestID, WatchID: value.Payload.WatchID,
-		Status: value.Status, Attempts: value.Attempts, LastError: value.LastError,
+		ReportID: value.Payload.ReportID,
+		Status:   value.Status, Attempts: value.Attempts, LastError: value.LastError,
 		NextAttemptAt: value.NextAttemptAt, SentAt: value.SentAt, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 	}
 }

@@ -128,6 +128,26 @@ export function ChannelForm({
         error={errors.subscriptions}
         fieldRef={fieldRefs.subscriptions}
       />
+      <div className="checkbox-field">
+        <label htmlFor={`${formId}-problem-reports`}>
+          <input
+            id={`${formId}-problem-reports`}
+            name="problem_reports"
+            type="checkbox"
+            defaultChecked={channel?.problem_reports ?? false}
+            aria-describedby={`${formId}-problem-reports-hint`}
+          />{" "}
+          Problem reports
+        </label>
+        <p id={`${formId}-problem-reports-hint`} className="field-hint">
+          One message for each new report, with the title and a link. It does
+          not say who reported the problem.
+          {kind === "discord"
+            ? " When a report is resolved, the channel also gets a mention of the reporter, if they allowed it. Everybody in the channel then sees who reported the problem."
+            : ""}{" "}
+          Templates do not apply to these messages.
+        </p>
+      </div>
       {kind === "webhook" ? (
         <WebhookFields
           formId={formId}

@@ -36,6 +36,7 @@ import {
 } from "../features/requests/components/request-format.js";
 import {
   useCreateRequest,
+  useHeldSeasons,
   useMovie,
   useAllRequestProfiles,
   useSeries,
@@ -43,6 +44,7 @@ import {
 } from "../features/requests/hooks/requests-queries.js";
 import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { NotifyMe } from "../features/notifications/components/notify-me.js";
+import { ReportProblem } from "../features/reports/components/report-problem.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { NotFoundRoute } from "./not-found-route.js";
@@ -106,6 +108,16 @@ function TitlePage({
   const profiles = useAllRequestProfiles(accountId);
   const create = useCreateRequest(accountId);
   const requestRef = useRef<HTMLDivElement>(null);
+  const inLibrary =
+    title.data?.availability === "available" ||
+    title.data?.availability === "partial";
+  // The availability of a series does not count its specials, but a person can
+  // report a problem with one.
+  const specials = useHeldSeasons(
+    accountId,
+    providerId,
+    kind === "series" && title.status === "success" && !inLibrary,
+  );
   usePageTitle(pageTitle(title.data?.title ?? kindLabel(kind)));
   const denial =
     accessDenial(title.error) ??
@@ -202,6 +214,14 @@ function TitlePage({
           create={create}
           follow={follow}
         />
+        {inLibrary || (specials.data ?? []).length > 0 ? (
+          <ReportProblem
+            accountId={accountId}
+            kind={kind}
+            providerId={providerId}
+            title={titleWithYear(detail)}
+          />
+        ) : null}
       </div>
       <CastRow cast={detail.details.cast} />
       <RelatedRow

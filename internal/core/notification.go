@@ -92,12 +92,14 @@ func (s NotificationSettings) FixedRecipient(email string) bool {
 
 // NotificationRegistration is safe to return through the API.
 type NotificationRegistration struct {
-	ID                  string
-	Kind                NotificationKind
-	Name                string
-	Target              string
-	Settings            NotificationSettings
-	Subscriptions       []RequestEventType
+	ID            string
+	Kind          NotificationKind
+	Name          string
+	Target        string
+	Settings      NotificationSettings
+	Subscriptions []RequestEventType
+	// ProblemReports says that the channel gets a message for each new report.
+	ProblemReports      bool
 	Enabled             bool
 	DegradedAt          *time.Time
 	ConsecutiveFailures int
@@ -123,19 +125,22 @@ type NotificationPayload struct {
 	Status            RequestStatus    `json:"status"`
 	RequesterUsername string           `json:"requester_username"`
 	ActorUsername     string           `json:"actor_username"`
-	Reason            string           `json:"reason,omitempty"`
-	OccurredAt        time.Time        `json:"occurred_at"`
-	Test              bool             `json:"test"`
-	WatchID           string           `json:"watch_id,omitempty"`
-	MediaServerID     string           `json:"media_server_id,omitempty"`
-	MediaUserID       string           `json:"media_user_id,omitempty"`
-	MediaUsername     string           `json:"media_username,omitempty"`
-	ItemID            string           `json:"item_id,omitempty"`
-	ItemName          string           `json:"item_name,omitempty"`
-	ItemType          string           `json:"item_type,omitempty"`
-	Client            string           `json:"client,omitempty"`
-	DeviceID          string           `json:"device_id,omitempty"`
-	DeviceName        string           `json:"device_name,omitempty"`
+	// ReportID and Link are set only for a problem report.
+	ReportID      string    `json:"report_id,omitempty"`
+	Link          string    `json:"link,omitempty"`
+	Reason        string    `json:"reason,omitempty"`
+	OccurredAt    time.Time `json:"occurred_at"`
+	Test          bool      `json:"test"`
+	WatchID       string    `json:"watch_id,omitempty"`
+	MediaServerID string    `json:"media_server_id,omitempty"`
+	MediaUserID   string    `json:"media_user_id,omitempty"`
+	MediaUsername string    `json:"media_username,omitempty"`
+	ItemID        string    `json:"item_id,omitempty"`
+	ItemName      string    `json:"item_name,omitempty"`
+	ItemType      string    `json:"item_type,omitempty"`
+	Client        string    `json:"client,omitempty"`
+	DeviceID      string    `json:"device_id,omitempty"`
+	DeviceName    string    `json:"device_name,omitempty"`
 }
 
 // WithoutRequester hides who asked, and the actor when it is the same person.
@@ -340,6 +345,27 @@ type NotificationAudienceReader interface {
 	PersonalNotificationEmail(ctx context.Context, accountID string, event RequestEventType) (string, error)
 }
 
+// ProblemReporter says where a person allows a message about the end of their own
+// report now.
+type ProblemReporter struct {
+	// Email is their confirmed address. DiscordID is set only when they turned on
+	// the mention: it shows the channel who reported.
+	Email, DiscordID string
+	ResolvedAt       *time.Time
+}
+
+// ResolvedBy reports whether the resolution of that time still holds. It does not
+// after the report was opened again, even when it was resolved once more.
+func (r ProblemReporter) ResolvedBy(at time.Time) bool {
+	return r.ResolvedAt != nil && r.ResolvedAt.Equal(at)
+}
+
+// ProblemReporterReader reads the reporter at the time of sending.
+type ProblemReporterReader interface {
+	// ProblemReporter reports ErrNotFound when the report is gone.
+	ProblemReporter(ctx context.Context, reportID string) (ProblemReporter, error)
+}
+
 // NotificationMaintenanceStore tracks degradation, retention, and tombstone cleanup.
 type NotificationMaintenanceStore interface {
 	RecordNotificationChannelResult(ctx context.Context, channelID string, success, terminal bool, degradedAfter int, at time.Time) error
@@ -443,6 +469,9 @@ func ValidateNotificationPayload(value NotificationPayload) error {
 	if value.DeliveryID != "" && !ValidID(value.DeliveryID) {
 		return ErrInvalidArgument
 	}
+	if value.EventType.ProblemReport() {
+		return validateProblemNotificationPayload(value)
+	}
 	if !value.EventType.Valid() || value.OccurredAt.IsZero() {
 		return ErrInvalidArgument
 	}
@@ -457,6 +486,14 @@ func ValidateNotificationPayload(value NotificationPayload) error {
 		if len(field) > MaxNotificationTemplateBytes || !utf8.ValidString(field) {
 			return ErrInvalidArgument
 		}
+	}
+	return nil
+}
+
+func validateProblemNotificationPayload(value NotificationPayload) error {
+	if !ValidID(value.ReportID) || !value.Kind.Valid() || value.OccurredAt.IsZero() || value.Title == "" ||
+		len(value.Title) > MaxNotificationTemplateBytes || !utf8.ValidString(value.Title) {
+		return ErrInvalidArgument
 	}
 	return nil
 }

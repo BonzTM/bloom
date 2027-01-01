@@ -234,6 +234,8 @@ contracts) gets an entry here.
   lists what does not work. `GET /api/v1/connections` lists them for accounts with
   `admin.settings`. One slow answer does not count as a failure, and `/readyz` does not
   change. Migration `00045_connection_health` adds the table. An older version ignores it.
+- The new permission `reports.manage` is for people who handle reports of problems with a
+  title. The `owner` role gets it. Migration 00047 adds it and the tables for the reports.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
   starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
   as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain
@@ -259,6 +261,22 @@ contracts) gets an entry here.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
   before count for both until the person chooses in the list.
+- The page of a title that the library has offers **Report a problem**. **Requests → Problem
+  reports** lists the reports, and each report has a page with its comments.
+- A notification channel can get one message for each new problem report, with the title and a
+  link. This is off at first. The channel API has the field `problem_reports`, and the
+  delivery log has the events `problem.reported` and `problem.resolved`.
+- Each time a problem report is resolved, the reporter gets one message at each contact that
+  they allow: an email at their confirmed address, on at first, and a mention in the shared
+  Discord channel, off at first. Both are under **My notifications**. The new route
+  `PUT /api/v1/me/contact/problem-reports` and the fields `problem_emails` and
+  `problem_mentions` of `GET /api/v1/me/contact` hold that choice.
+- People can report a problem with a title in the library: video, audio, subtitles, or
+  something else, for the title, a season, or an episode. They and people with
+  `reports.manage` can comment. The latter resolve a report and can open it again.
+  Nobody else can read it. New routes under `/api/v1/problem-reports`, and the new codes
+  `problem_already_reported`, `problem_report_limit_exceeded`, and
+  `problem_report_comments_full`.
 - People enter, confirm, and remove their email address under **My notifications**, and can
   remove their Discord ID there. A person with `users.manage` sets a Discord ID on the page of
   an account.

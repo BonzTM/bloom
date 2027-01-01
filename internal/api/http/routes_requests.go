@@ -7,8 +7,8 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// RequestsRoutes are the routes of requests, their profiles and quotas, and the
-// download managers that receive them.
+// RequestsRoutes are the routes of requests, their profiles and quotas, the
+// download managers that receive them, and reports of problems with a title.
 func RequestsRoutes() []Route { return slices.Clone(requestsRoutes) }
 
 var requestsRoutes = []apiRoute{
@@ -37,4 +37,10 @@ var requestsRoutes = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetAccountRequestQuota},
 	{method: http.MethodPut, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetAccountRequestQuota},
 	{method: http.MethodDelete, path: "/api/v1/accounts/{id}/request-quota", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteAccountRequestQuota},
+	{method: http.MethodPost, path: "/api/v1/problem-reports", access: routePermission, permission: core.PermissionRequestsCreate, authRequired: true, handler: (*Server).handleCreateProblemReport},
+	{method: http.MethodGet, path: "/api/v1/problem-reports", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleListProblemReports},
+	{method: http.MethodGet, path: "/api/v1/problem-reports/{id}", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleGetProblemReport},
+	{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/comments", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleCommentProblemReport},
+	{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/resolve", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleResolveProblemReport},
+	{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/reopen", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true, handler: (*Server).handleReopenProblemReport},
 }

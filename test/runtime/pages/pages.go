@@ -104,6 +104,8 @@ var Routes = map[string]Read{
 	"/playback/now":                                      {Path: "/playback/now"},
 	"/playback/watches/{id}":                             {Path: "/playback/watches/{watch}"},
 	"/playback/watches/{id}/positions":                   {Path: "/playback/watches/{watch}/positions"},
+	"/problem-reports":                                   {Path: "/problem-reports"},
+	"/problem-reports/{id}":                              {Path: "/problem-reports/{report}"},
 	"/request-profiles":                                  {Path: "/request-profiles"},
 	"/requests":                                          {Path: "/requests"},
 	"/requests/quota":                                    {Path: "/requests/quota"},

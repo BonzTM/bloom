@@ -46,22 +46,32 @@ func (q *Queries) DropEmailConfirmation(ctx context.Context, arg DropEmailConfir
 const getAccountContact = `-- name: GetAccountContact :one
 SELECT account.id,
        COALESCE(contact.email, '') AS email,
-       COALESCE(contact.discord_id, '') AS discord_id
+       COALESCE(contact.discord_id, '') AS discord_id,
+       COALESCE(contact.problem_emails, TRUE) AS problem_emails,
+       COALESCE(contact.problem_mentions, FALSE) AS problem_mentions
 FROM accounts AS account
 LEFT JOIN account_contacts AS contact ON contact.account_id = account.id
 WHERE account.id = $1
 `
 
 type GetAccountContactRow struct {
-	ID        string
-	Email     string
-	DiscordID string
+	ID              string
+	Email           string
+	DiscordID       string
+	ProblemEmails   bool
+	ProblemMentions bool
 }
 
 func (q *Queries) GetAccountContact(ctx context.Context, accountID string) (GetAccountContactRow, error) {
 	row := q.db.QueryRowContext(ctx, getAccountContact, accountID)
 	var i GetAccountContactRow
-	err := row.Scan(&i.ID, &i.Email, &i.DiscordID)
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DiscordID,
+		&i.ProblemEmails,
+		&i.ProblemMentions,
+	)
 	return i, err
 }
 
@@ -150,6 +160,34 @@ type SetAccountEmailParams struct {
 
 func (q *Queries) SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAccountEmail, arg.Email, arg.UpdatedAt, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAccountProblemContacts = `-- name: SetAccountProblemContacts :execrows
+INSERT INTO account_contacts (account_id, problem_emails, problem_mentions, updated_at)
+SELECT account.id, $1, $2, $3 FROM accounts AS account
+WHERE account.id = $4
+ON CONFLICT (account_id) DO UPDATE SET problem_emails = excluded.problem_emails,
+    problem_mentions = excluded.problem_mentions, updated_at = excluded.updated_at
+`
+
+type SetAccountProblemContactsParams struct {
+	ProblemEmails   bool
+	ProblemMentions bool
+	UpdatedAt       time.Time
+	AccountID       string
+}
+
+func (q *Queries) SetAccountProblemContacts(ctx context.Context, arg SetAccountProblemContactsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountProblemContacts,
+		arg.ProblemEmails,
+		arg.ProblemMentions,
+		arg.UpdatedAt,
+		arg.AccountID,
+	)
 	if err != nil {
 		return 0, err
 	}

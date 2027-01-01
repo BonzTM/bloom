@@ -68,10 +68,14 @@ func (s *accountContacts) GetAccountContact(
 func (s *accountContacts) confirmed(ctx context.Context, accountID string) (core.AccountContact, error) {
 	if s.sqlite != nil {
 		row, err := s.sqlite.GetAccountContact(ctx, accountID)
-		return core.AccountContact{Email: row.Email, DiscordID: row.DiscordID}, err
+		return core.AccountContact{Email: row.Email, DiscordID: row.DiscordID, ProblemContacts: core.ProblemContacts{
+			Email: row.ProblemEmails != 0, Mention: row.ProblemMentions != 0,
+		}}, err
 	}
 	row, err := s.postgres.GetAccountContact(ctx, accountID)
-	return core.AccountContact{Email: row.Email, DiscordID: row.DiscordID}, err
+	return core.AccountContact{Email: row.Email, DiscordID: row.DiscordID, ProblemContacts: core.ProblemContacts{
+		Email: row.ProblemEmails, Mention: row.ProblemMentions,
+	}}, err
 }
 
 func (s *accountContacts) pending(ctx context.Context, accountID string, at time.Time) (string, time.Time, error) {
@@ -221,4 +225,24 @@ func (s *accountContacts) SetDiscordID(ctx context.Context, accountID, discordID
 		})
 	}
 	return requireOneRow(rows, err, "set Discord ID")
+}
+
+func (s *accountContacts) SetProblemContacts(
+	ctx context.Context, accountID string, choice core.ProblemContacts, at time.Time,
+) error {
+	if !core.ValidID(accountID) || at.IsZero() {
+		return core.ErrInvalidArgument
+	}
+	var rows int64
+	var err error
+	if s.sqlite != nil {
+		rows, err = s.sqlite.SetAccountProblemContacts(ctx, sqlite.SetAccountProblemContactsParams{
+			AccountID: accountID, ProblemEmails: boolToInt64(choice.Email), ProblemMentions: boolToInt64(choice.Mention), UpdatedAt: formatSQLiteTime(at),
+		})
+	} else {
+		rows, err = s.postgres.SetAccountProblemContacts(ctx, postgres.SetAccountProblemContactsParams{
+			AccountID: accountID, ProblemEmails: choice.Email, ProblemMentions: choice.Mention, UpdatedAt: core.NormalizeTime(at),
+		})
+	}
+	return requireOneRow(rows, err, "set contacts for problem reports")
 }

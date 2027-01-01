@@ -70,7 +70,7 @@ func (f *audienceFixture) pass(t *testing.T, clock *testutil.FakeClock, channels
 	defer cancel()
 	channels.reader = f.stores.reader
 	worker, err := notify.NewWorker(notify.WorkerConfig{Interval: time.Second, Retention: 24 * time.Hour, BatchSize: 100}, notify.WorkerDependencies{
-		Events: f.stores.events, Store: f.stores.deliveries, Reader: f.stores.recent, Audience: f.audience,
+		Events: f.stores.events, Store: f.stores.deliveries, Reader: f.stores.recent, Audience: f.audience, Reporters: f.audience,
 		Maintenance: f.stores.maintenance, Channels: channels, Accounts: f.accounts, Clock: clock,
 		Metrics: workerMetrics{}, Logger: slog.New(slog.DiscardHandler),
 		Wait: func(context.Context, time.Duration) error { cancel(); return context.Canceled },

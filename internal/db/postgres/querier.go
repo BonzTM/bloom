@@ -79,6 +79,9 @@ type Querier interface {
 	CountLibraryTitlesAt(ctx context.Context, arg CountLibraryTitlesAtParams) (int64, error)
 	CountManualAccountRoles(ctx context.Context, accountID string) (int64, error)
 	CountPendingNotificationMessages(ctx context.Context) (int64, error)
+	CountProblemReportComments(ctx context.Context, reportID string) (int64, error)
+	CountRecentProblemReportComments(ctx context.Context, arg CountRecentProblemReportCommentsParams) (int64, error)
+	CountRecentProblemReports(ctx context.Context, arg CountRecentProblemReportsParams) (int64, error)
 	CountRequestProfilesForDownloadManager(ctx context.Context, arg CountRequestProfilesForDownloadManagerParams) (int64, error)
 	CountRequestedMoviesSince(ctx context.Context, arg CountRequestedMoviesSinceParams) (int64, error)
 	CountRequestedSeasonsSince(ctx context.Context, arg CountRequestedSeasonsSinceParams) (int64, error)
@@ -117,11 +120,14 @@ type Querier interface {
 	CreateNotificationEvent(ctx context.Context, arg CreateNotificationEventParams) error
 	// The second outbox. An older version does not know it, so it holds the messages
 	// that such a version would deliver to the wrong people or refuse. In the same way,
-	// this version leaves a message without an event to the newer version that wrote it.
+	// this version leaves a message of a kind that it does not know to the newer version
+	// that wrote it.
 	CreateNotificationMessage(ctx context.Context, arg CreateNotificationMessageParams) error
 	CreateNotificationOutbox(ctx context.Context, arg CreateNotificationOutboxParams) error
 	CreatePlaybackNotificationEmission(ctx context.Context, arg CreatePlaybackNotificationEmissionParams) (int64, error)
 	CreatePlaybackNotificationEvent(ctx context.Context, arg CreatePlaybackNotificationEventParams) (int64, error)
+	CreateProblemReport(ctx context.Context, arg CreateProblemReportParams) error
+	CreateProblemReportComment(ctx context.Context, arg CreateProblemReportCommentParams) error
 	CreateRequest(ctx context.Context, arg CreateRequestParams) error
 	CreateRequestProfile(ctx context.Context, arg CreateRequestProfileParams) error
 	CreateRequestProfileTag(ctx context.Context, arg CreateRequestProfileTagParams) error
@@ -189,6 +195,7 @@ type Querier interface {
 	FindMediaUserPasswordReset(ctx context.Context, arg FindMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
+	FindReportableTitle(ctx context.Context, arg FindReportableTitleParams) (string, error)
 	FindStatisticsBackupImportDuplicate(ctx context.Context, arg FindStatisticsBackupImportDuplicateParams) (bool, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
@@ -231,6 +238,8 @@ type Querier interface {
 	GetPersonalNotificationEmail(ctx context.Context, arg GetPersonalNotificationEmailParams) (string, error)
 	GetPlaybackWatch(ctx context.Context, id string) (GetPlaybackWatchRow, error)
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
+	GetProblemReport(ctx context.Context, id string) (GetProblemReportRow, error)
+	GetProblemReporter(ctx context.Context, reportID string) (GetProblemReporterRow, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
 	GetRequestProfile(ctx context.Context, id string) (RequestProfile, error)
 	GetRole(ctx context.Context, id string) (GetRoleRow, error)
@@ -241,6 +250,8 @@ type Querier interface {
 	GetUnfannedNotificationEvent(ctx context.Context) (GetUnfannedNotificationEventRow, error)
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
+	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
+	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
@@ -326,6 +337,7 @@ type Querier interface {
 	ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error)
 	ListMediaUserExpiries(ctx context.Context, arg ListMediaUserExpiriesParams) ([]MediaUserExpiry, error)
 	ListMissingLibraryItemIDs(ctx context.Context, arg ListMissingLibraryItemIDsParams) ([]string, error)
+	ListNewestProblemReportComments(ctx context.Context, arg ListNewestProblemReportCommentsParams) ([]ListNewestProblemReportCommentsRow, error)
 	ListNotificationChannels(ctx context.Context, arg ListNotificationChannelsParams) ([]ListNotificationChannelsRow, error)
 	ListNotificationDeliveries(ctx context.Context, arg ListNotificationDeliveriesParams) ([]ListNotificationDeliveriesRow, error)
 	ListNotificationMentions(ctx context.Context, arg ListNotificationMentionsParams) ([]string, error)
@@ -335,6 +347,9 @@ type Querier interface {
 	ListOpenPlaybackWatches(ctx context.Context, mediaServerID string) ([]ListOpenPlaybackWatchesRow, error)
 	ListPersonalEmailRecipients(ctx context.Context, arg ListPersonalEmailRecipientsParams) ([]ListPersonalEmailRecipientsRow, error)
 	ListPlaybackHistory(ctx context.Context, arg ListPlaybackHistoryParams) ([]ListPlaybackHistoryRow, error)
+	// The messages themselves are in notification_messages.
+	ListProblemReportChannels(ctx context.Context) ([]ListProblemReportChannelsRow, error)
+	ListProblemReports(ctx context.Context, arg ListProblemReportsParams) ([]ListProblemReportsRow, error)
 	// Seasons a profile has already filled for one title. A movie answers season 0.
 	ListProfileFulfilledSeasons(ctx context.Context, arg ListProfileFulfilledSeasonsParams) ([]int32, error)
 	ListRecentCatalogItems(ctx context.Context, arg ListRecentCatalogItemsParams) ([]LibraryItem, error)
@@ -391,6 +406,9 @@ type Querier interface {
 	// statement in the same Read Committed transaction that re-checks eligibility.
 	LockNotificationChannelForClaim(ctx context.Context, dueAt time.Time) (string, error)
 	LockNotificationPreferenceAccount(ctx context.Context, accountID string) (string, error)
+	// It keeps other writers of the same account out, and lets a message or a comment
+	// refer to the account meanwhile. FOR UPDATE would wait for those, and they for it.
+	LockProblemAccount(ctx context.Context, accountID string) (string, error)
 	LockRequestTitle(ctx context.Context, lockKey string) error
 	LockTombstonedNotificationChannels(ctx context.Context, arg LockTombstonedNotificationChannelsParams) ([]string, error)
 	LockWatchDedup(ctx context.Context, lockKey string) error
@@ -449,12 +467,14 @@ type Querier interface {
 	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
+	ReopenProblemReport(ctx context.Context, arg ReopenProblemReportParams) (int64, error)
 	ReplaceEmailConfirmation(ctx context.Context, arg ReplaceEmailConfirmationParams) error
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
 	RescheduleNotificationMessage(ctx context.Context, arg RescheduleNotificationMessageParams) (int64, error)
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
+	ResolveProblemReport(ctx context.Context, arg ResolveProblemReportParams) (int64, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
 	SaveFollowedTitleDetails(ctx context.Context, arg SaveFollowedTitleDetailsParams) error
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.
@@ -464,8 +484,10 @@ type Querier interface {
 	SetAccountDiscordID(ctx context.Context, arg SetAccountDiscordIDParams) (int64, error)
 	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error)
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
+	SetAccountProblemContacts(ctx context.Context, arg SetAccountProblemContactsParams) (int64, error)
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
+	SetNotificationChannelProblemReports(ctx context.Context, arg SetNotificationChannelProblemReportsParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
@@ -514,6 +536,7 @@ type Querier interface {
 	StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error)
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
 	TakeEmailConfirmation(ctx context.Context, arg TakeEmailConfirmationParams) (string, error)
+	TouchProblemReport(ctx context.Context, arg TouchProblemReportParams) (int64, error)
 	// A worker passes the time of the dispatch that it checked. A processing request keeps that time in
 	// updated_at, so the result of an older dispatch changes nothing.
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)

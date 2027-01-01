@@ -32,10 +32,20 @@ type AccountContact struct {
 	// Email is a confirmed address, or empty.
 	Email string
 	// DiscordID is set by an operator, or empty.
-	DiscordID string
+	DiscordID       string
+	ProblemContacts ProblemContacts
 	// PendingEmail waits for its confirmation until PendingExpiresAt.
 	PendingEmail     string
 	PendingExpiresAt time.Time
+}
+
+// ProblemContacts says where a person wants to hear that their problem report is
+// resolved. Their messages about requests do not depend on it.
+type ProblemContacts struct {
+	// Email is on at first.
+	Email bool
+	// Mention is off at first: it shows the shared channel who reported.
+	Mention bool
 }
 
 // EmailConfirmation is one address that an account entered. The link's code is
@@ -89,6 +99,8 @@ type AccountContactWriter interface {
 	RemoveEmail(ctx context.Context, accountID string, at time.Time) error
 	// SetDiscordID stores an ID. An empty one removes it.
 	SetDiscordID(ctx context.Context, accountID, discordID string, at time.Time) error
+	// SetProblemContacts stores the person's own choice.
+	SetProblemContacts(ctx context.Context, accountID string, choice ProblemContacts, at time.Time) error
 }
 
 // AccountDiscordManager changes the Discord ID of an account for an operator. It

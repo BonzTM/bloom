@@ -20,6 +20,7 @@ const stored: NotificationChannel = {
   name: "ops-hooks",
   enabled: true,
   subscriptions: ["approved"],
+  problem_reports: false,
   subject_template: "",
   body_template: "",
   allow_insecure: false,
@@ -42,11 +43,20 @@ const webhookForm = {
 };
 
 describe("readChannelInput", () => {
+  it("AC-6 sends the choice for problem reports", () => {
+    const data = form(webhookForm);
+    data.set("problem_reports", "on");
+    expect(readChannelInput(data, undefined).input).toMatchObject({
+      problem_reports: true,
+    });
+  });
+
   it("builds a webhook request and trims the name", () => {
     const result = readChannelInput(form(webhookForm), undefined);
     expect(result.input).toEqual({
       kind: "webhook",
       name: "ops",
+      problem_reports: false,
       enabled: true,
       subscriptions: ["approved", "failed"],
       subject_template: "",

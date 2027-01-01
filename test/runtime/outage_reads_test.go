@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,9 @@ import (
 	"github.com/BonzTM/bloom/test/runtime/pages"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
+
+// reportedMovie is the TMDB number of the one title that a problem report can name.
+const reportedMovie = 3900
 
 // parallelReads is how many reads run at once: as many as a browser sends to one
 // host. Each signed-in read stores its session, and SQLite has one writer. With
@@ -123,6 +127,10 @@ func (s *outageSite) readable(ctx context.Context, t *testing.T) *strings.Replac
 		Path string `json:"reset_path"`
 	}
 	s.do(ctx, t, http.StatusCreated, "a-reset", http.MethodPost, s.people()+"/"+s.viewer+"/password-reset", nil, &reset)
+	var report struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "a-report", http.MethodPost, "/problem-reports", standin.Object{
+		"kind": "movie", "provider_id": strconv.Itoa(reportedMovie), "problem": "video", "text": "Green picture",
+	}, &report)
 	role, account := first("a-role", "/roles"), first("an-account", "/accounts")
 	for _, owner := range []string{"/roles/" + role, "/accounts/" + account} {
 		s.do(ctx, t, http.StatusOK, "a-quota", http.MethodPut, owner+"/request-quota", standin.Object{
@@ -134,7 +142,7 @@ func (s *outageSite) readable(ctx context.Context, t *testing.T) *strings.Replac
 		"{account}", account, "{role}", role, "{channel}", first("a-channel", "/notification-channels"),
 		"{invite}", first("the-invite", "/invites"), "{code}", invite.Code, "{reset}", reset.Path[strings.LastIndex(reset.Path, "/")+1:],
 		"{import}", first("an-import", "/imports"), "{watch}", first("a-watch", "/playback/history"),
-		"{stopped request}", s.sent[0], "{other request}", s.otherSent,
+		"{report}", report.ID, "{stopped request}", s.sent[0], "{other request}", s.otherSent,
 	)
 }
 
@@ -144,10 +152,11 @@ func (s *outageSite) addLibrary(ctx context.Context, t *testing.T) {
 	t.Helper()
 	s.viewer, s.library = s.jellyfin.AddUser("Viewer", false), s.jellyfin.AddLibrary("Films", "movies")
 	s.film, s.series = s.jellyfin.AddItem(s.library, "Movie", "The Film"), s.jellyfin.AddItem(s.library, "Series", "The Show")
+	s.jellyfin.AddMovie(s.library, "The Reported Film", reportedMovie)
 	s.jellyfin.AddHistory(s.viewer, s.film, "The Film", time.Now().AddDate(0, 0, -7), 3600)
 	s.do(ctx, t, http.StatusAccepted, "library-sync", http.MethodPost, "/media-servers/"+s.serverID+"/catalog/sync", nil, nil)
 	s.wait(ctx, t, shortPass, "the library appears", func(ctx context.Context) error {
-		return s.libraryHas(ctx, "library", s.library, "The Film", "The Show")
+		return s.libraryHas(ctx, "library", s.library, "The Film", "The Reported Film", "The Show")
 	})
 	s.runImport(ctx, t, "library-history", importJob{State: "completed", Read: 1, Imported: 1})
 	var me struct{ Account struct{ ID string } }

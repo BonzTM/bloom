@@ -32,6 +32,10 @@ func (*contactStore) DropEmailConfirmation(context.Context, string, [sha256.Size
 func (*contactStore) RemoveEmail(context.Context, string, time.Time) error          { return nil }
 func (*contactStore) SetDiscordID(context.Context, string, string, time.Time) error { return nil }
 
+func (*contactStore) SetProblemContacts(context.Context, string, core.ProblemContacts, time.Time) error {
+	return nil
+}
+
 func TestContactNeedsAnEnabledEmailChannelAndAPublicAddress(t *testing.T) {
 	t.Parallel()
 	email := core.NotificationRegistration{ID: "00000000-0000-4000-8000-000000000041", Kind: core.NotificationKindEmail, Enabled: true}

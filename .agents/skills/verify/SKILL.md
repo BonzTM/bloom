@@ -64,6 +64,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | notifications | `/admin/notifications`, `/notifications` | the stub received one message with the expected text, and each person who wants a request event got their own email |
 | followed titles | `/followed-titles`, and **Notify me** on a title page | a movie and a series with one number are separate entries, and only the kept one is in the recipients of the stub's message |
 | own contact | `/notifications`, then the link `/confirm-email/<code>` of the message | the address is confirmed after the link, and the code of another account gets 404 |
+| problem reports | the page of a title, `/problem-reports` | the channel stub received the title and a link without text or name, and another member gets 404 |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
 - For a screen, use the browser. Look at it at a phone width and a desktop width. Keep a screenshot before and after the action.

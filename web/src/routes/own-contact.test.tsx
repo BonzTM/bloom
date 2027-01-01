@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "@jest/globals";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import {
@@ -80,6 +80,57 @@ it("AC-5 lets a person remove their address and their Discord ID", async () => {
   expect(
     await screen.findByText("No Discord ID. An administrator can add yours."),
   ).toBeVisible();
+});
+
+it("AC-6 lets a person choose how they hear about their report", async () => {
+  const user = userEvent.setup();
+  setMockContact({ email: "mia@example.com", discord_id: "80351110224678912" });
+  renderApp("/notifications");
+  const email = await screen.findByRole("checkbox", {
+    name: /^Send me an email/,
+  });
+  const mention = screen.getByRole("checkbox", {
+    name: /^Mention me on Discord/,
+  });
+  expect(email).toBeChecked();
+  expect(mention).not.toBeChecked();
+  expect(mention).toHaveAccessibleName(
+    expect.stringContaining(
+      "Everybody in the shared channel then sees that you reported the problem",
+    ),
+  );
+  await user.click(email);
+  expect(await screen.findByText("Your choice is saved.")).toBeVisible();
+  expect(email).not.toBeChecked();
+  expect(email).toHaveFocus();
+  expect(mention).not.toBeChecked();
+  await user.click(mention);
+  await waitFor(() => {
+    expect(mention).toBeChecked();
+  });
+  // One choice never changes the other.
+  expect(email).not.toBeChecked();
+  expect(screen.getByText("mia@example.com")).toBeVisible();
+});
+
+it("AC-6 keeps the stored choice when saving fails", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.put(
+      "*/api/v1/me/contact/problem-reports",
+      () => new HttpResponse(null, { status: 500 }),
+    ),
+  );
+  renderApp("/notifications");
+  const email = await screen.findByRole("checkbox", {
+    name: /^Send me an email.*This needs a confirmed email address/,
+  });
+  expect(
+    screen.getByRole("checkbox", { name: /This needs a Discord ID/ }),
+  ).not.toBeChecked();
+  await user.click(email);
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(email).toBeChecked();
 });
 
 it("explains that Bloom has no email channel", async () => {

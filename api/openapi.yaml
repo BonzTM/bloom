@@ -36,6 +36,8 @@ tags:
     description: Permission-based role information.
   - name: accounts
     description: Administrative account reads without credential material.
+  - name: problem-reports
+    description: Reports of problems with a title in the library.
   - name: media-servers
     description: Registered media-server connections. Credentials are write-only.
   - name: connections
@@ -1626,6 +1628,114 @@ paths:
         "422": { $ref: "#/components/responses/TitleSubscriptionRejected" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/problem-reports:
+    post:
+      tags: [problem-reports]
+      operationId: createProblemReport
+      summary: Report a problem with a title in the library.
+      description: >-
+        Requires `requests.create`, as the page of a title does. When the same problem is already open for the same title, season and episode, and is not `other`, the answer is `409` with `problem_already_reported`, without anything from that report. An account can send 20 reports in 24 hours; after that it gets `422` with `problem_report_limit_exceeded`.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateProblemReportRequest" } } } }
+      responses:
+        "201": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    get:
+      tags: [problem-reports]
+      operationId: listProblemReports
+      summary: List problem reports, newest first.
+      description: >-
+        Requires `requests.create` or `reports.manage`. With `reports.manage`, the list has the reports of everyone. Otherwise it has only those of the signed-in person.
+      security: [{ sessionCookie: [] }]
+      parameters: 
+        - { name: state, in: query, schema: { type: string, enum: [open, all], default: open } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, default: 50 }, description: Values above 100 use 100. }
+        - { name: cursor, in: query, schema: { type: string, minLength: 1, maxLength: 200 } }
+      responses:
+        "200": { description: One page of reports., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportList" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/problem-reports/{id}:
+    get:
+      tags: [problem-reports]
+      operationId: getProblemReport
+      summary: Return one report with its comments.
+      description: >-
+        Requires `requests.create` or `reports.manage`. The report of another person gets `404`, as one that does not exist, without `reports.manage`.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/problem-reports/{id}/comments:
+    post:
+      tags: [problem-reports]
+      operationId: commentProblemReport
+      summary: Add a comment.
+      description: >-
+        For the reporter and people with `reports.manage`. Anyone else gets `404`. An account can write 100 comments in 24 hours; after that it gets `422` with `problem_report_limit_exceeded`. When a report has 200 comments, only people with `reports.manage` can still comment; the reporter gets `409` with `problem_report_comments_full`.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProblemCommentRequest" } } } }
+      responses:
+        "201": { description: The report with the comment., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/problem-reports/{id}/resolve:
+    post:
+      tags: [problem-reports]
+      operationId: resolveProblemReport
+      summary: Resolve a report.
+      description: >-
+        Needs `reports.manage`. The reporter without it gets `403`, and anyone else `404`. Repeating it changes nothing.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/problem-reports/{id}/reopen:
+    post:
+      tags: [problem-reports]
+      operationId: reopenProblemReport
+      summary: Open a resolved report again.
+      description: >-
+        Needs `reports.manage`. The reporter without it gets `403`, and anyone else `404`. Repeating it changes nothing. When the same problem was reported again since, the answer is `409` with `problem_already_reported`.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/me/contact:
     get:
       tags: [notifications]
@@ -1709,6 +1819,23 @@ paths:
         "204": { description: Bloom has no Discord ID for this person. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/contact/problem-reports:
+    put:
+      tags: [notifications]
+      operationId: setMyProblemContacts
+      summary: Choose how the signed-in person hears that their problem report is resolved.
+      description: >-
+        Requires `notifications.manage.own`. The body needs both choices. `problem_emails` is on at first, and needs a confirmed address. `problem_mentions` is off at first, and needs a Discord ID: the shared channel then gets a message that mentions the person, so everybody there sees who reported the problem. Messages about requests do not depend on this.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProblemContactsRequest" } } } }
+      responses:
+        "200": { description: The contact after the change., content: { application/json: { schema: { $ref: "#/components/schemas/OwnContact" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/accounts/{id}/discord:
@@ -4653,6 +4780,7 @@ components:
         name: { type: string, minLength: 1, x-max-bytes: 100 }
         enabled: { type: boolean, description: Disabled updates skip probing and terminally fail pending deliveries without a live lease; live sends record their outcome and new claims exclude the channel. }
         subscriptions: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { $ref: "#/components/schemas/NotificationEventType" } }
+        problem_reports: { type: boolean, description: "Whether the channel gets one message for each new problem report. Without it, a new channel gets none, and an existing one keeps its choice." }
         subject_template: { type: string, x-max-bytes: 4096 }
         body_template: { type: string, x-max-bytes: 4096 }
         webhook: { $ref: "#/components/schemas/NotificationWebhookCreateRequest" }
@@ -4671,6 +4799,7 @@ components:
         name: { type: string, minLength: 1, x-max-bytes: 100 }
         enabled: { type: boolean, description: Disabled updates skip probing and terminally fail pending deliveries without a live lease; live sends record their outcome and new claims exclude the channel. }
         subscriptions: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { $ref: "#/components/schemas/NotificationEventType" } }
+        problem_reports: { type: boolean, description: "Whether the channel gets one message for each new problem report. Without it, a new channel gets none, and an existing one keeps its choice." }
         subject_template: { type: string, x-max-bytes: 4096 }
         body_template: { type: string, x-max-bytes: 4096 }
         webhook: { $ref: "#/components/schemas/NotificationWebhookUpdateRequest" }
@@ -4690,7 +4819,7 @@ components:
         password_set: { type: boolean }
     NotificationChannel:
       type: object
-      required: [id, kind, name, enabled, subscriptions, subject_template, body_template, allow_insecure, allow_private, credentials, consecutive_failures, created_at, updated_at]
+      required: [id, kind, name, enabled, subscriptions, problem_reports, subject_template, body_template, allow_insecure, allow_private, credentials, consecutive_failures, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -4698,6 +4827,7 @@ components:
         name: { type: string, minLength: 1, x-max-bytes: 100 }
         enabled: { type: boolean, description: Whether the worker may resolve and send through this channel. }
         subscriptions: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { $ref: "#/components/schemas/NotificationEventType" } }
+        problem_reports: { type: boolean, description: Whether the channel gets one message for each new problem report. }
         subject_template: { type: string, x-max-bytes: 4096 }
         body_template: { type: string, x-max-bytes: 4096 }
         allow_insecure: { type: boolean }
@@ -4729,9 +4859,83 @@ components:
       properties:
         event_type: { $ref: "#/components/schemas/NotificationEventType" }
         enabled: { type: boolean }
+    ProblemKind: { type: string, enum: [video, audio, subtitles, other] }
+    CreateProblemReportRequest:
+      type: object
+      required: [kind, provider_id, problem, text]
+      additionalProperties: false
+      properties:
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider_id: { type: string, pattern: '^[1-9][0-9]{0,19}$' }
+        season: { type: integer, minimum: 0, maximum: 100000, description: Only for a series. The library must have it. }
+        episode: { type: integer, minimum: 0, maximum: 100000, description: Needs a season. The library must have it. }
+        problem: { $ref: "#/components/schemas/ProblemKind" }
+        text: { type: string, minLength: 1, maxLength: 2000 }
+    ProblemCommentRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text: { type: string, minLength: 1, maxLength: 2000 }
+    ProblemReport:
+      type: object
+      required: [id, kind, provider_id, title, problem, text, reporter_username, is_own, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider_id: { type: string, pattern: '^[1-9][0-9]{0,19}$' }
+        title: { type: string, minLength: 1 }
+        season: { type: integer, minimum: 0, description: Absent for the whole title. }
+        episode: { type: integer, minimum: 0, description: Absent for the whole season. }
+        problem: { $ref: "#/components/schemas/ProblemKind" }
+        text: { type: string, minLength: 1, maxLength: 2000 }
+        reporter_username: { type: string, minLength: 1 }
+        is_own: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, description: Absent while the report is open. }
+    ProblemReportDetail:
+      type: object
+      required: [id, kind, provider_id, title, problem, text, reporter_username, is_own, created_at, updated_at, comments, comment_count, can_comment]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider_id: { type: string, pattern: '^[1-9][0-9]{0,19}$' }
+        title: { type: string, minLength: 1 }
+        season: { type: integer, minimum: 0, description: Absent for the whole title. }
+        episode: { type: integer, minimum: 0, description: Absent for the whole season. }
+        problem: { $ref: "#/components/schemas/ProblemKind" }
+        text: { type: string, minLength: 1, maxLength: 2000 }
+        reporter_username: { type: string, minLength: 1 }
+        is_own: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, description: Absent while the report is open. }
+        comments: { type: array, maxItems: 200, description: 'The newest 200 comments, oldest first.', items: { $ref: "#/components/schemas/ProblemComment" } }
+        comment_count: { type: integer, minimum: 0, description: All comments of the report. }
+        can_comment: { type: boolean, description: Whether the report still takes a comment of the signed-in person. }
+    ProblemComment:
+      type: object
+      required: [id, author_username, is_own, text, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        author_username: { type: string, description: Empty after the account is deleted. }
+        is_own: { type: boolean }
+        text: { type: string, minLength: 1, maxLength: 2000 }
+        created_at: { type: string, format: date-time }
+    ProblemReportList:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ProblemReport" } }
+        next_cursor: { type: string, maxLength: 200 }
     OwnContact:
       type: object
-      required: [email, pending_email, discord_id, email_available]
+      required: [email, pending_email, discord_id, email_available, problem_emails, problem_mentions]
       additionalProperties: false
       properties:
         email: { type: string, maxLength: 254, description: "The confirmed address, or empty." }
@@ -4739,6 +4943,15 @@ components:
         pending_expires_at: { type: string, format: date-time, description: Present only with a waiting address. }
         discord_id: { type: string, pattern: '^([0-9]{17,20})?$' }
         email_available: { type: boolean, description: Whether an enabled email channel can send a confirmation link. }
+        problem_emails: { type: boolean, description: Whether the person gets an email when their problem report is resolved. }
+        problem_mentions: { type: boolean, description: Whether a resolved problem report may mention the person in the shared Discord channel. }
+    ProblemContactsRequest:
+      type: object
+      required: [problem_emails, problem_mentions]
+      additionalProperties: false
+      properties:
+        problem_emails: { type: boolean }
+        problem_mentions: { type: boolean }
     EnterEmailRequest:
       type: object
       required: [email]
@@ -4791,7 +5004,8 @@ components:
       additionalProperties: false
       properties:
         id: { type: string, format: uuid, description: Stable delivery identifier used as the webhook idempotency key and email Message-ID local part. }
-        event_type: { $ref: "#/components/schemas/NotificationEventType" }
+        event_type: { type: string, enum: [created, approved, declined, dispatched, available, failed, playback.session_started, problem.reported, problem.resolved] }
+        report_id: { type: string, format: uuid, description: Present only for a problem report. }
         request_id: { type: string, format: uuid }
         watch_id: { type: string, format: uuid }
         status: { type: string, enum: [pending, sent, failed] }
@@ -6783,6 +6997,7 @@ components:
         - requests.create
         - requests.approve
         - requests.auto_approve
+        - reports.manage
         - stats.read.own
         - stats.read.all
         - admin.settings
@@ -6798,7 +7013,7 @@ components:
           $ref: "#/components/schemas/Permission"
         module:
           type: string
-          enum: [users, requests, stats, admin, notifications, account]
+          enum: [users, requests, reports, stats, admin, notifications, account]
         description: { type: string, minLength: 1, description: What the permission lets a person do. }
     PermissionCatalogResponse:
       type: object
@@ -6983,6 +7198,9 @@ components:
         - notification_channel_failure
         - title_subscription_limit_exceeded
         - email_not_configured
+        - problem_already_reported
+        - problem_report_limit_exceeded
+        - problem_report_comments_full
         - media_user_not_linked
         - invite_provisioning_failure_leased
         - media_user_administrator

@@ -9,19 +9,26 @@ import (
 
 // errRecipientGone ends a personal message that its recipient must not get any
 // more: the contact is gone, the message is turned off, or the account is disabled.
+// It also ends a problem report message for a channel that wants none any more.
 var errRecipientGone = errors.New("recipient cannot be reached")
 
-const recipientGoneReason = "recipient does not get this message now"
+const (
+	recipientGoneReason = "recipient does not get this message now"
+	// problemReportPath is the page of one report.
+	problemReportPath = "/problem-reports/"
+)
 
 // address decides at the time of sending who a message reaches and whom it
 // names, so that a choice or a removed contact counts while a message waits.
 func (w *Worker) address(
-	ctx context.Context, delivery core.NotificationDelivery, settings core.NotificationSettings,
+	ctx context.Context, delivery core.NotificationDelivery, registration core.NotificationRegistration,
 ) (core.RenderedNotification, error) {
 	var recipient string
 	var mentions []string
 	var err error
 	switch {
+	case delivery.EventType.ProblemReport():
+		recipient, mentions, err = w.addressProblem(ctx, &delivery, registration.ProblemReports)
 	case delivery.Personal:
 		recipient, err = w.addressPerson(ctx, delivery)
 	case delivery.RecipientID == "":
@@ -33,9 +40,52 @@ func (w *Worker) address(
 	if err != nil {
 		return core.RenderedNotification{}, err
 	}
-	message, err := RenderMessage(delivery.Payload, settings)
+	message, err := RenderMessage(delivery.Payload, registration.Settings)
 	message.Recipient, message.Mentions = recipient, mentions
 	return message, err
+}
+
+// addressProblem adds the link to a report. Only the reporter and the people who
+// handle reports can open it. wanted is the setting of the channel now. Only the own
+// email of the reporter does not need it.
+func (w *Worker) addressProblem(
+	ctx context.Context, delivery *core.NotificationDelivery, wanted bool,
+) (recipient string, mentions []string, err error) {
+	ownEmail := delivery.Personal && delivery.ChannelKind == core.NotificationKindEmail
+	if !wanted && !ownEmail {
+		return "", nil, errRecipientGone
+	}
+	if w.config.PublicURL != "" {
+		delivery.Payload.Link = w.config.PublicURL + problemReportPath + delivery.Payload.ReportID
+	}
+	reporter, err := w.deps.Reporters.ProblemReporter(ctx, delivery.Payload.ReportID)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", nil, errRecipientGone
+	}
+	if err != nil {
+		return "", nil, audienceFailure(err)
+	}
+	if !delivery.Personal {
+		return "", nil, nil
+	}
+	if !reporter.ResolvedBy(delivery.Payload.OccurredAt) {
+		return "", nil, errRecipientGone
+	}
+	return reporterContact(reporter, delivery.ChannelKind)
+}
+
+// reporterContact never uses one contact in place of the other.
+func reporterContact(
+	reporter core.ProblemReporter, kind core.NotificationKind,
+) (recipient string, mentions []string, err error) {
+	switch {
+	case kind == core.NotificationKindEmail && reporter.Email != "":
+		return reporter.Email, nil, nil
+	case kind == core.NotificationKindDiscord && reporter.DiscordID != "":
+		return "", []string{reporter.DiscordID}, nil
+	default:
+		return "", nil, errRecipientGone
+	}
 }
 
 func (w *Worker) addressPerson(ctx context.Context, delivery core.NotificationDelivery) (string, error) {

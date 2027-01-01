@@ -2,7 +2,11 @@ import {
   PROBE_TIMEOUT_MS,
   type ApiClient,
 } from "../../../lib/api/http-client.js";
-import { ownContactSchema, type OwnContact } from "./contact-schemas.js";
+import {
+  ownContactSchema,
+  type OwnContact,
+  type ProblemContacts,
+} from "./contact-schemas.js";
 import type { MediaKind } from "../../requests/api/requests-schemas.js";
 import {
   followedCursorSchema,
@@ -95,6 +99,14 @@ export class NotificationsApi {
     return this.#client.requestEmpty(`${CONTACT_PATH}/discord`, {
       method: "DELETE",
     });
+  }
+
+  setProblemContacts(choice: ProblemContacts): Promise<OwnContact> {
+    return this.#client.requestJson(
+      `${CONTACT_PATH}/problem-reports`,
+      ownContactSchema,
+      { method: "PUT", body: choice },
+    );
   }
 
   // A movie and a series can share a number, so a follow names its kind.

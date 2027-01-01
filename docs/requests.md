@@ -108,3 +108,24 @@ calendar.
 | A request failed | Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
 | A request failed after you renamed a quality profile or a tag in Radarr or Sonarr | Edit the request profile and choose it again. Then approve the request again. |
 | A download manager cannot be deleted | Delete the request profiles that use it first. A profile that a request used stays until those requests are deleted. |
+
+## Problem reports
+
+A person who can request titles (`requests.create`) can also report a problem with a title
+that the library has: video, audio, subtitles, or something else. For a series, they can name
+a season or an episode.
+The form is on the page of the title. It offers the seasons that the library has, with the
+specials. **Requests → Problem reports** has the list.
+
+- Only the reporter and people with `reports.manage` can read a report. They can also
+  comment. The `owner` role has this permission.
+- A person with `reports.manage` resolves a report, and can open it again.
+- When the same problem is already open for the same title, season and episode, the person
+  is told so. They do not see who reported it, or the text. This does not apply to
+  "something else", because two such reports can be about different problems.
+- An account can send 20 reports and 100 comments in 24 hours. A text can have 2000
+  characters.
+- When a report has 200 comments, only people with `reports.manage` can still comment. The
+  page shows the newest 200.
+- A deleted account takes its reports along. Its comments on other reports stay, without a
+  name.

@@ -29,6 +29,9 @@ WHERE candidate.deleted_at IS NOT NULL
 ORDER BY candidate.deleted_at, candidate.id
 LIMIT sqlc.arg(batch_size);
 
+-- name: LockProblemAccount :one
+SELECT id FROM accounts WHERE id = sqlc.arg(account_id);
+
 -- name: LockNotificationPreferenceAccount :one
 SELECT id FROM accounts WHERE id = sqlc.arg(account_id);
 

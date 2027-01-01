@@ -35,11 +35,32 @@ or failed, and playback started. Playback events say who watches what, so they a
 A channel must opt in to reach a private network address. Bloom refuses loopback and
 link-local addresses, and does not follow redirects.
 
+### Problem reports
+
+Turn on **Problem reports** for a channel to get one message for each new report. It has the
+title and a link, and never the text or the name of the person. Only people with
+`reports.manage`, and the reporter, can open the link.
+
+Each time a report is resolved, the reporter gets one message at each contact that they
+allow. A report that was opened again and resolved once more sends a new one.
+
+- **Email** is on at first for everyone with a confirmed address. It goes through the first
+  email channel. A person can turn it off and keep the emails about requests.
+- **A mention on Discord** is off at first, because everybody in the channel then sees who
+  reported the problem. It also needs their Discord ID, and a Discord channel with **Problem reports** turned on. The message has the
+  title, and never the text of the report.
+
+People choose both under **My notifications**. Without such a contact, the reporter sees the state on the page. Bloom checks all of this
+when it sends the message, and sends nothing about a report that is open again, or to a
+channel where **Problem reports** was turned off meanwhile.
+
+A channel for problem reports also needs at least one event from the list.
+
 ## Change the text
 
 Subject and body templates can use `Title`, `Kind`, `Status`, `Requester`, `Actor`,
 `Reason`, `RequestID`, `OccurredAt`, `MediaUser`, `Item`, `Client`, and `Device`. Write a
-field as `{{.Title}}`.
+field as `{{.Title}}`. Messages about problem reports have a fixed text.
 
 ## Personal choices
 
