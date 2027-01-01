@@ -20,15 +20,15 @@ type Client struct {
 	http           *http.Client
 }
 
-// SignIn returns a client with the session of the first administrator.
-func (b *Bloom) SignIn(ctx context.Context) (*Client, error) {
+// SignIn returns a client with a new session of an account.
+func (b *Bloom) SignIn(ctx context.Context, username, password string) (*Client, error) {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, fmt.Errorf("make a cookie jar: %w", err)
 	}
 	client := &Client{base: b.URL + "/api/v1", evidence: b.evidence, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
-	credentials := map[string]string{"username": "admin", "password": OwnerPassword}
-	return client, client.Expect(ctx, http.StatusOK, "sign-in", http.MethodPost, "/auth/login", credentials, nil)
+	credentials := map[string]string{"username": username, "password": password}
+	return client, client.Expect(ctx, http.StatusOK, "sign-in-"+username, http.MethodPost, "/auth/login", credentials, nil)
 }
 
 // Expect sends one request and decodes the answer into output. Another status is an error.

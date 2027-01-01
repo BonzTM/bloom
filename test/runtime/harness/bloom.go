@@ -26,7 +26,8 @@ type Bloom struct {
 	done     chan error
 }
 
-// NewBloom prepares an installation. Settings are BLOOM_* variables.
+// NewBloom prepares an installation. Settings are
+// environment variables, and Bloom gets no others.
 func NewBloom(ctx context.Context, database *Database, evidence string, settings ...string) (*Bloom, error) {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
