@@ -73,7 +73,7 @@ func TestSD3EachTextFilter(t *testing.T) {
 		{[]string{"split", "/", "-1"}, "a/b/c", "c"},
 		{[]string{"split", "by", "0"}, "a bx", "a "}, // only the first character separates
 		{[]string{"trim"}, " \u00a0a b\n", "a b"},
-		{[]string{"trim", "'\""}, `''"a"'`, `"a"`},
+		{[]string{"trim", "'\""}, `''"a"'`, `a`},
 		{[]string{"tolower"}, "ÀB", "àb"},
 		{[]string{"toupper"}, "àb", "ÀB"},
 		{[]string{"urldecode"}, "a%20b+c%C3%A9", "a b cé"},
@@ -82,9 +82,16 @@ func TestSD3EachTextFilter(t *testing.T) {
 		{[]string{"base64decode"}, "bWFnbmV0Oj94dD0_", "magnet:?xt=?"},
 		{[]string{"base64decode"}, "YWI/IGE+==", "ab? a>"},
 		{[]string{"diacritics", "replace"}, "Amélie Ñandú Žižek", "Amelie Nandu Zizek"},
-		{[]string{"validfilename"}, "AC/DC: a\x00b", "AC_DC: a_b"},
-		{[]string{"validate", "Sci-Fi, Czarna komedia, Dokumentum, Film_Noir"}, "sci-fi / Dokumentum|unheard|czarna komedia, film noir", "Sci-Fi, Dokumentum, Czarna komedia, Film Noir"},
-		{[]string{"validate", "Drama, Horror"}, "Drama Horror Else", "Drama, Horror"},
+		// The example of the format description.
+		{[]string{"validfilename"}, "aFile?Name>With<Invalid*Symbols", "aFileNameWithInvalidSymbols"},
+		{[]string{"validfilename"}, `AC/DC\Live: "a|b"`, "ACDCLive ab"}, // 0magnet
+		// The example of the format description.
+		{
+			[]string{"validate", "Action, Adventure, Crime, Comedy, Science_Fiction, War"},
+			"crime, x264, 1080p, (music), pack, comedy, Science_Fiction, dd5.1, Hip/Hop", "crime, comedy, science fiction",
+		},
+		{[]string{"validate", "action, drama, comedy, home_&_garden"}, `action.drama "comedy" home_&_garden 1080p`, "action, drama, comedy, home & garden"}, // funfile
+		{[]string{"validate", "Боевик, Драма"}, "Боевик\n\tДрама", "боевик, драма"},                                                                         // selezen
 	}
 	for _, row := range rows {
 		got, err := testRun().Apply(t.Context(), row.value, filters(t, row.filter))
@@ -129,28 +136,27 @@ func TestSD3FilterWithoutAResultIsAnError(t *testing.T) {
 	}
 }
 
-// SD-3: andmatch keeps a row with two words of the search, or with the only one.
+// SD-3: andmatch keeps a row that has all words of the search.
 func TestSD3AndMatch(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
 		title, keywords string
+		length          int
 		want            bool
 	}{
-		{"The.Big.Film.2026", "the big film", true},
-		{"The.Small.Film", "the big film", false},
-		{"The Small Thing", "the big film", false},
-		{"Amélie (2001)", "amelie", true},
-		{"Other", "amelie", false},
-		{"Anything", "", true},
-		{"Anything", "the a of", true},
-		{"Big thing", "big big", true},
-		{"Big thing", "big big film", false},
-		{"Film C", "b film", true},
-		{"Фильм Первый", "фильм первый", true},
-		{"Show S01E02", "show s01e03 x", false},
+		{"Blade.Runner.2049.2017.1080p", "Blade Runner 2049", 0, true},
+		{"Blade Runner 1982", "Blade Runner 2049", 0, false},
+		{"Show.S01E02.720p", "show s01", 0, true},
+		{"Show S01E02", "show s01e03", 0, false},
+		{"Amélie (2001)", "amelie 2001", 0, true},
+		{"Фильм Первый", "фильм первый", 0, true},
+		{"Anything", "", 0, true},
+		// backups cuts each name after 66 characters, and the year of this film is behind that.
+		{"Dr Strangelove or How I Learned to Stop Worrying and Love the Bomb", "Dr Strangelove or How I Learned to Stop Worrying and Love the Bomb 1964", 66, true},
+		{"Dr Strangelove or How I Learned to Stop Worrying and Love the Bomb", "Dr Strangelove or How I Learned to Stop Worrying and Love the Bomb 1964", 0, false},
 	} {
-		if got := MatchesWords(row.title, row.keywords); got != row.want {
-			t.Errorf("%q with %q: %v", row.title, row.keywords, got)
+		if got := MatchesWords(row.title, row.keywords, row.length); got != row.want {
+			t.Errorf("%q with %q and %d: %v", row.title, row.keywords, row.length, got)
 		}
 	}
 }
@@ -248,11 +254,95 @@ func TestSD6WorkStopsAtItsBudget(t *testing.T) {
 func TestSD6RepeatedGroupStopsInBetween(t *testing.T) {
 	run := testRun()
 	steps := filters(t, []string{"re_replace", "(?s)(.+)", strings.Repeat("$1", 2048)})
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	_, err := run.Apply(t.Context(), strings.Repeat("a", 256<<10), steps)
-	runtime.ReadMemStats(&after)
-	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; !errors.Is(err, ErrTooMuchOutput) || used > 16 {
+	var err error
+	used := memoryOf(func() { _, err = run.Apply(t.Context(), strings.Repeat("a", 256<<10), steps) })
+	if !errors.Is(err, ErrTooMuchOutput) || used > 16 {
 		t.Errorf("%d MB, %v", used, err)
 	}
+}
+
+// SD-6: a page of 9 MB that is one long list. Only the part that the file wants is made.
+func TestSD6SplitOfALargePage(t *testing.T) {
+	run := testRun()
+	run.Budget = NewBudget(10 << 20)
+	page := strings.Repeat("|", 9<<20) + "last"
+	for position, want := range map[string]string{"1": "", "-1": "last"} {
+		used := memoryOf(func() {
+			if got, err := run.Apply(t.Context(), page, filters(t, []string{"split", "|", position})); err != nil || got != want {
+				t.Errorf("part %s: %q, %v", position, got, err)
+			}
+		})
+		if used > 1 {
+			t.Errorf("part %s took %d MB", position, used)
+		}
+	}
+}
+
+// SD-6: an expression that cannot decide ends with the time of the answer, and its error
+// has neither the page nor the expression. Not parallel, because another test looks for
+// matches that go on.
+func TestSD6MatchEndsWithTheAnswer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	_, err := testRun().Apply(ctx, strings.Repeat("a", 40)+"!", filters(t, []string{"re_replace", "^(a|aa)+$", ""}))
+	if took := time.Since(began); err == nil || took > 500*time.Millisecond || strings.Contains(err.Error(), "aaa") || strings.Contains(err.Error(), "(a|aa)") {
+		t.Errorf("after %s: %v", took, err)
+	}
+}
+
+// SD-6: a large page that a file changes once fits into the limit for one page, and a
+// larger one does not. Not parallel, for the same reason.
+func TestSD6LargePageCountsOnce(t *testing.T) {
+	page := strings.Repeat("row ", 6<<15)
+	for _, filter := range [][]string{{"re_replace", "row", "row"}, {"replace", "row", "line"}, {"re_replace", "never", ""}} {
+		run := testRun()
+		run.Budget = NewBudget(1 << 20)
+		if got, err := run.Apply(t.Context(), page, filters(t, filter)); err != nil || len(got) < len(page) {
+			t.Errorf("%v: %d bytes, %v", filter, len(got), err)
+		}
+		run.Budget = NewBudget(len(page) - 1)
+		if _, err := run.Apply(t.Context(), page, filters(t, filter)); !errors.Is(err, ErrTooMuchOutput) {
+			t.Errorf("%v of a larger page: %v", filter, err)
+		}
+	}
+}
+
+// SD-6: a list of all categories inside another one counts before it is made.
+func TestSD6JoinedCategoriesCount(t *testing.T) {
+	t.Parallel()
+	run := testRun()
+	run.Budget = NewBudget(100)
+	run.Categories = strings.Split(strings.Repeat("1000 ", 99)+"1000", " ")
+	for _, source := range []string{"{{ if .Categories }}{{ end }}", `{{ if (join .Categories ",") }}{{ end }}`} {
+		template, err := parseTemplate(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = run.Fill(t.Context(), template); !errors.Is(err, ErrTooMuchOutput) {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+}
+
+// A template can have a password before the part that fails.
+func TestSD3FailedTemplateReturnsNothing(t *testing.T) {
+	t.Parallel()
+	run := testRun()
+	run.Values["Config.password"] = "correct horse"
+	template, err := parseTemplate("{{ .Config.password }}&{{ .Config.unheard }}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := run.Fill(t.Context(), template); err == nil || got != "" {
+		t.Errorf("%q, %v", got, err)
+	}
+}
+
+func memoryOf(work func()) (megabytes uint64) {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	work()
+	runtime.ReadMemStats(&after)
+	return (after.TotalAlloc - before.TotalAlloc) >> 20
 }

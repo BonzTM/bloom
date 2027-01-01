@@ -53,8 +53,10 @@ func (r Run) Fill(ctx context.Context, template Template) (string, error) {
 		return template.Source, r.Budget.spend(ctx, len(template.Source))
 	}
 	var result strings.Builder
-	err := r.fill(ctx, &result, template.Parts, "")
-	return result.String(), err
+	if err := r.fill(ctx, &result, template.Parts, ""); err != nil {
+		return "", err // What is there already can have a credential in it.
+	}
+	return result.String(), nil
 }
 
 func (r Run) fill(ctx context.Context, result *strings.Builder, parts []Part, category string) error {
@@ -118,13 +120,25 @@ func (r Run) value(ctx context.Context, term Term, category string) (string, err
 	case "Today.Year":
 		return fmt.Sprintf("%04d", r.Now.Year()), nil
 	case "Categories":
-		return strings.Join(r.Categories, ","), nil
+		return r.joinCategories(ctx, ",")
 	}
 	value, known := r.Values[term.Name]
 	if !known && strings.HasPrefix(term.Name, "Config.") {
 		return "", errors.New("unknown setting" + named(strings.TrimPrefix(term.Name, "Config.")))
 	}
 	return value, nil
+}
+
+// joinCategories counts before it makes the text, because no one may ever write it.
+func (r Run) joinCategories(ctx context.Context, separator string) (string, error) {
+	length := len(separator) * max(len(r.Categories)-1, 0)
+	for _, category := range r.Categories {
+		length += len(category)
+	}
+	if err := r.Budget.spend(ctx, length); err != nil {
+		return "", err
+	}
+	return strings.Join(r.Categories, separator), nil
 }
 
 func (r Run) call(ctx context.Context, term Term, category string) (string, error) {
@@ -152,7 +166,7 @@ func (r Run) call(ctx context.Context, term Term, category string) (string, erro
 		return "", nil
 	case "join":
 		if term.Arguments[0].Name == "Categories" {
-			return strings.Join(r.Categories, last), nil
+			return r.joinCategories(ctx, last)
 		}
 		return arguments[0], nil
 	default: // re_replace. The parser knows no other function.

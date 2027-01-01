@@ -53,6 +53,29 @@ These numbers say what the files declare. They do not say that a site works.
 app for which they were written changes such a date before the first filter sees it. Bloom must do the
 same when it reads JSON. What happens to an offset other than `+00:00` is not in the comments.
 
+**What each filter means.** "Description" is the
+[description of the format](https://github.com/Jackett/Jackett/wiki/Definition-format#filters), read on
+2027-01-01. "Files" are the public definitions at the version above. "Bloom" is a choice that neither of them
+decides.
+
+| Filter | Meaning | From |
+|---|---|---|
+| `append`, `prepend` | adds the text, which can be a template | description |
+| `replace` | replaces every match of the text, and nothing for an empty text | description. Empty text: Bloom |
+| `re_replace` | replaces every match of the expression, with the syntax of .NET for the groups: `$1`, `${name}`, `$$` | description, which refers to .NET |
+| `regexp` | the first group of the first match. Without a match or a group, an empty text | description. Empty text: Bloom |
+| `split` | the part with that number from 0. The separator is one character. A negative number counts from the end | description. Negative: files (`nyaasi`, `["=", -1]`). A missing part is an error, so that an optional field gets its default: Bloom |
+| `trim` | removes spaces, or each character of the argument, at both ends | description: "a set of specified characters" |
+| `tolower`, `toupper` | small or capital letters | description |
+| `querystring` | the decoded value of that name in an address. Only text after `?` counts | description. Without the name, an empty text: Bloom |
+| `urldecode`, `urlencode` | as in the query of an address, so a space is `+`, in the encoding of the site | description. Encoding: files of sites that are not in UTF-8, such as `p2pbg` |
+| `htmldecode` | `&amp;` and the like become characters | description |
+| `base64decode` | text from base64. Both alphabets, with or without `=` at the end | description, whose example has no `=`. Alphabets: Bloom |
+| `validfilename` | removes ``< > : " / \ | ? *`` and control characters | description: `aFile?Name>With<Invalid*Symbols` becomes `aFileNameWithInvalidSymbols`. The other characters: what Windows refuses |
+| `diacritics` | `Ž` becomes `Z`. A letter of its own stays, such as `Đ` | description, with this example |
+| `validate` | keeps the words of the list, in small letters, separated by ", ". Spaces and ``, / . ) ( ; [ ] " | :`` separate words. `_` stands for a space in a word | description, with its example |
+| `andmatch` | keeps a row whose title has all words of the search. With a number, only that many characters of the search count | description: "contain all words from the search string". A word can be a part of a longer one, and marks such as in `é` do not count: Bloom |
+
 Go libraries that Bloom would add: [cascadia](https://github.com/andybalholm/cascadia)
 (BSD-2-Clause) for selectors, and [regexp2](https://github.com/dlclark/regexp2) (MIT) for expressions,
 with a time limit. Both are pure Go and had changes in December 2026 or later.

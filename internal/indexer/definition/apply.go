@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -31,8 +32,9 @@ func (r Run) Apply(ctx context.Context, value string, filters []Filter) (string,
 			arguments = append(arguments, argument)
 		}
 		var err error
-		if value, err = r.apply(ctx, filter, value, arguments); err == nil {
-			err = r.Budget.spend(ctx, len(value))
+		value, err = r.apply(ctx, filter, value, arguments)
+		if err == nil && filter.Name != "replace" && filter.Name != "re_replace" {
+			err = r.Budget.spend(ctx, len(value)) // These two count before they make the text.
 		}
 		if err != nil {
 			return "", fmt.Errorf("filter %s: %w", filter.Name, err)
@@ -59,7 +61,7 @@ func (r Run) apply(ctx context.Context, filter Filter, value string, arguments [
 		if len(arguments) == 0 {
 			return strings.TrimSpace(value), nil
 		}
-		return strings.Trim(value, firstCharacter(arguments[0])), nil
+		return strings.Trim(value, arguments[0]), nil
 	default:
 		return changeText(filter.Name, value, arguments), nil
 	}
@@ -81,7 +83,7 @@ func changeText(name, value string, arguments []string) string {
 	case "htmldecode":
 		return html.UnescapeString(value)
 	case "validfilename":
-		return strings.NewReplacer("/", "_", "\x00", "_").Replace(value)
+		return strings.Map(onlyInFileNames, value)
 	case "diacritics":
 		return withoutMarks(value)
 	case "validate":
@@ -96,7 +98,11 @@ func (r Run) applyExpression(ctx context.Context, filter Filter, value string, a
 	if filter.Name == "re_replace" {
 		return r.replaceMatches(ctx, filter.Expression, value, arguments[1])
 	}
-	match, err := filter.Expression.FindStringMatch(value)
+	expression, err := withinAnswer(ctx, filter.Expression)
+	if err != nil {
+		return "", err
+	}
+	match, err := expression.FindStringMatch(value)
 	if err != nil || match == nil || match.GroupCount() < 2 {
 		return "", err
 	}
@@ -106,14 +112,18 @@ func (r Run) applyExpression(ctx context.Context, filter Filter, value string, a
 // replaceMatches replaces one match after the other. It stops in between when the
 // output or the time of the answer is used up, which the library cannot do.
 func (r Run) replaceMatches(ctx context.Context, expression *regexp2.Regexp, value, replacement string) (string, error) {
+	expression, err := withinAnswer(ctx, expression)
+	if err != nil {
+		return "", err
+	}
 	characters := []rune(value)
 	var result strings.Builder
 	write := func(text string) error {
-		if err := r.Budget.spend(ctx, len(text)); err != nil {
-			return err
+		spent := r.Budget.spend(ctx, len(text))
+		if spent == nil {
+			result.WriteString(text)
 		}
-		result.WriteString(text)
-		return nil
+		return spent
 	}
 	copied := 0
 	match, err := expression.FindRunesMatch(characters)
@@ -129,7 +139,23 @@ func (r Run) replaceMatches(ctx context.Context, expression *regexp2.Regexp, val
 	if err != nil {
 		return "", err
 	}
-	return result.String() + string(characters[copied:]), nil
+	err = write(string(characters[copied:]))
+	return result.String(), err
+}
+
+// withinAnswer ends a match together with the time of the answer. The library does not
+// know a context. Its expressions are shared, and a copy has all the work of reading one.
+func withinAnswer(ctx context.Context, expression *regexp2.Regexp) (*regexp2.Regexp, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	deadline, limited := ctx.Deadline()
+	if !limited || time.Until(deadline) >= expression.MatchTimeout {
+		return expression, nil
+	}
+	bounded := *expression
+	bounded.MatchTimeout = max(time.Until(deadline), time.Millisecond)
+	return &bounded, nil
 }
 
 // expand writes a replacement with the groups of a match in it: $1, ${1}, ${name}, and
@@ -180,10 +206,8 @@ func (r Run) replaceText(ctx context.Context, value, before, after string) (stri
 	if before == "" {
 		return value, nil
 	}
-	if grows := strings.Count(value, before) * (len(after) - len(before)); grows > 0 {
-		if err := r.Budget.spend(ctx, grows); err != nil {
-			return "", err
-		}
+	if err := r.Budget.spend(ctx, len(value)+strings.Count(value, before)*(len(after)-len(before))); err != nil {
+		return "", err
 	}
 	return strings.ReplaceAll(value, before, after), nil
 }
@@ -226,14 +250,19 @@ func splitPart(value, separator, position string) (string, error) {
 	if err != nil || separator == "" {
 		return "", errors.New("it needs a separator and a number")
 	}
-	parts := strings.Split(value, firstCharacter(separator))
+	separator = firstCharacter(separator)
+	parts := strings.Count(value, separator) + 1
 	if index < 0 {
-		index += len(parts)
+		index += parts
 	}
-	if index < 0 || index >= len(parts) {
-		return "", fmt.Errorf("the value has %d parts, and not part %s", len(parts), position)
+	if index < 0 || index >= parts {
+		return "", fmt.Errorf("the value has %d parts, and not part %s", parts, position)
 	}
-	return parts[index], nil
+	for range index {
+		_, value, _ = strings.Cut(value, separator)
+	}
+	value, _, _ = strings.Cut(value, separator)
+	return value, nil
 }
 
 func firstCharacter(text string) string {
@@ -266,49 +295,47 @@ func withoutMarks(value string) string {
 	return changed
 }
 
-// onlyKnownWords keeps the words of a list, as the list writes them. A word of the
-// list can have a space in it, which some files write as "_".
+// onlyInFileNames removes what a system of today does not allow in the name of a file.
+func onlyInFileNames(character rune) rune {
+	if unicode.IsControl(character) || strings.ContainsRune(`<>:"/\|?*`, character) {
+		return -1
+	}
+	return character
+}
+
+// onlyKnownWords keeps the words of a list, in small letters. A word with a space in it
+// has "_" there, in the list and in the value.
 func onlyKnownWords(value, list string) string {
-	separates := func(character rune) bool { return strings.ContainsRune(",;/|()[]:\n\t", character) }
-	known := map[string]string{}
-	for _, word := range strings.FieldsFunc(list, separates) {
-		word = strings.TrimSpace(strings.ReplaceAll(word, "_", " "))
-		known[strings.ToLower(word)] = word
+	separates := func(character rune) bool {
+		return unicode.IsSpace(character) || strings.ContainsRune(`,/.)(;[]"|:`, character)
+	}
+	known := map[string]bool{}
+	for word := range strings.FieldsFuncSeq(strings.ToLower(list), separates) {
+		known[word] = true
 	}
 	var found []string
-	for _, part := range strings.FieldsFunc(value, separates) {
-		part = strings.TrimSpace(strings.ReplaceAll(part, "_", " "))
-		if word, ok := known[strings.ToLower(part)]; ok {
-			found = append(found, word)
-			continue
-		}
-		for single := range strings.FieldsSeq(part) {
-			if word, ok := known[strings.ToLower(single)]; ok {
-				found = append(found, word)
-			}
+	for word := range strings.FieldsFuncSeq(strings.ToLower(value), separates) {
+		if known[word] {
+			found = append(found, strings.ReplaceAll(word, "_", " "))
 		}
 	}
 	return strings.Join(found, ", ")
 }
 
-// smallWords are in so many titles that they say nothing about a match.
-var smallWords = map[string]bool{"and": true, "the": true, "an": true, "of": true}
-
-// MatchesWords is the filter andmatch for a row: a title must have two of the words
-// of the search, or the only one. Words of one character do not count. The number
-// that some files give to the filter has no effect.
-func MatchesWords(title, keywords string) bool {
+// MatchesWords is the filter andmatch for a row: its title must have every word of the
+// search. A site can cut long titles, and then length is how many characters of the
+// search count. 0 is all of them. A word can be a part of a longer one, so "s01" is in
+// "S01E02".
+func MatchesWords(title, keywords string, length int) bool {
+	if letters := []rune(keywords); length > 0 && len(letters) > length {
+		keywords = string(letters[:length])
+	}
 	separates := func(character rune) bool { return !unicode.IsLetter(character) && !unicode.IsNumber(character) }
 	title = strings.ToLower(withoutMarks(title))
-	words, found := map[string]bool{}, 0
-	for _, word := range strings.FieldsFunc(strings.ToLower(withoutMarks(keywords)), separates) {
-		if utf8.RuneCountInString(word) < 2 || smallWords[word] || words[word] {
-			continue
-		}
-		words[word] = true
-		if strings.Contains(title, word) {
-			found++
+	for word := range strings.FieldsFuncSeq(strings.ToLower(withoutMarks(keywords)), separates) {
+		if !strings.Contains(title, word) {
+			return false
 		}
 	}
-	return found >= min(len(words), 2)
+	return true
 }
