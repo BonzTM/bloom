@@ -40,7 +40,7 @@ func insertPostgresInvite(
 	ctx context.Context, q *postgres.Queries, invite core.Invite, hash [sha256.Size]byte,
 ) error {
 	if err := q.CreateInvite(ctx, postgresCreateParams(invite, hash)); err != nil {
-		return fmt.Errorf("insert invite: %w", err)
+		return fmt.Errorf("insert invite: %w", postgresServerError(err))
 	}
 	for _, libraryID := range invite.LibraryIDs {
 		if err := q.CreateInviteLibrary(ctx, postgres.CreateInviteLibraryParams{InviteID: invite.ID, LibraryID: libraryID}); err != nil {

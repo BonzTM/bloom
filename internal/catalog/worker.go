@@ -16,8 +16,10 @@ import (
 
 const (
 	defaultStoreTimeout = 5 * time.Second
-	defaultLease        = 30 * time.Second
-	maxServersPerPass   = 1000
+	// defaultLease covers the slowest steps between two renewals: the renewal, one
+	// call to the media server, and the three store calls that follow it.
+	defaultLease      = core.MaxBackgroundMediaCall + 5*defaultStoreTimeout
+	maxServersPerPass = 1000
 	// catalogCommitChunk bounds the items one store transaction writes. Each
 	// item rewrites every catalog index, so a full page can outlast the store
 	// deadline on a slow database while a chunk stays well inside it.
@@ -140,7 +142,10 @@ func (w *Worker) walk(ctx context.Context, sync core.LibrarySync) error {
 	cursor, err := decodeCursor(sync.Cursor)
 	if err == nil && cursor.Phase != syncPhaseRevalidation {
 		var libraries []core.Library
-		libraries, err = w.deps.Source.Libraries(ctx, sync.MediaServerID)
+		err = w.whileBusy(ctx, &sync, func(ctx context.Context) (callErr error) {
+			libraries, callErr = w.deps.Source.Libraries(ctx, sync.MediaServerID)
+			return callErr
+		})
 		if err == nil {
 			libraries = orderedLibraries(libraries)
 			err = w.walkLibraries(ctx, &sync, libraries)
@@ -187,6 +192,36 @@ func (w *Worker) walkLibraries(ctx context.Context, sync *core.LibrarySync, libr
 	return nil
 }
 
+// whileBusy makes one call to the media server, and repeats it while Bloom is at its
+// own limit of calls. The sync stays owned, and its progress stays where it is.
+func (w *Worker) whileBusy(ctx context.Context, sync *core.LibrarySync, call func(context.Context) error) error {
+	if err := w.keepSync(ctx, sync); err != nil {
+		return err
+	}
+	return core.MediaBusyRetry{
+		Wait:  func(ctx context.Context, pause time.Duration) error { return w.deps.Wait(ctx, pause, nil) },
+		Renew: func(ctx context.Context) error { return w.renewLease(ctx, sync) },
+	}.Do(ctx, call)
+}
+
+func (w *Worker) renewLease(ctx context.Context, sync *core.LibrarySync) error {
+	cursor, err := decodeCursor(sync.Cursor)
+	if err != nil {
+		return err
+	}
+	return w.commitPage(ctx, sync, "", nil, cursor)
+}
+
+// keepSync renews a lease that could end before the steps that follow: one call to
+// the media server, which can wait for its place, and the store calls after it.
+func (w *Worker) keepSync(ctx context.Context, sync *core.LibrarySync) error {
+	needed := core.MaxBackgroundMediaCall + 4*w.config.StoreTimeout
+	if sync.LeaseExpiresAt != nil && sync.LeaseExpiresAt.Sub(w.deps.Clock.Now()) >= needed {
+		return nil
+	}
+	return w.renewLease(ctx, sync)
+}
+
 func orderedLibraries(libraries []core.Library) []core.Library {
 	ordered := slices.Clone(libraries)
 	slices.SortFunc(ordered, func(left, right core.Library) int { return strings.Compare(left.ID, right.ID) })
@@ -201,7 +236,11 @@ func (w *Worker) walkLibrary(
 		if err != nil || excluded {
 			return nextIndex, err
 		}
-		page, err := w.deps.Source.CatalogItems(ctx, sync.MediaServerID, library.ID, start, core.CatalogPageSize)
+		var page core.LibraryCatalogPage
+		err = w.whileBusy(ctx, sync, func(ctx context.Context) (callErr error) {
+			page, callErr = w.deps.Source.CatalogItems(ctx, sync.MediaServerID, library.ID, start, core.CatalogPageSize)
+			return callErr
+		})
 		if err != nil {
 			return libraryIndex, err
 		}
@@ -356,8 +395,9 @@ func (w *Worker) finish(ctx context.Context, sync core.LibrarySync) (core.Librar
 	now := core.NormalizeTime(w.deps.Clock.Now())
 	// Completion rebuilds every watched item's rollup in one transaction, so
 	// its cost grows with watch history rather than with one chunk. The lease
-	// the last revalidation checkpoint renewed bounds it instead.
-	storeCtx, cancel := context.WithTimeout(ctx, w.config.LeaseDuration)
+	// the last revalidation checkpoint renewed bounds it instead, without the time of
+	// that checkpoint and of the last look for missing items.
+	storeCtx, cancel := context.WithTimeout(ctx, w.config.LeaseDuration-2*w.config.StoreTimeout)
 	defer cancel()
 	return w.deps.Store.FinishLibrarySync(storeCtx, updated, now)
 }
@@ -380,7 +420,11 @@ func (w *Worker) revalidateMissing(ctx context.Context, sync core.LibrarySync) (
 		if err != nil || len(ids) == 0 {
 			return sync, err
 		}
-		present, err := w.deps.Source.CatalogItemIDs(ctx, sync.MediaServerID, ids)
+		var present []string
+		err = w.whileBusy(ctx, &sync, func(ctx context.Context) (callErr error) {
+			present, callErr = w.deps.Source.CatalogItemIDs(ctx, sync.MediaServerID, ids)
+			return callErr
+		})
 		if err != nil {
 			return sync, err
 		}

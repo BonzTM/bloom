@@ -199,6 +199,28 @@ func TestFailedPasswordResetKeepsTheLinkAndTheSecret(t *testing.T) {
 	}
 }
 
+// goneServerLocks is what the locks answer for a media server that was deleted.
+type goneServerLocks struct{}
+
+func (goneServerLocks) Do(context.Context, string, string, func(context.Context) error) error {
+	return core.ErrNotFound
+}
+
+func TestPasswordResetOfADeletedServerIsADeadLink(t *testing.T) {
+	f := newExpirerFixture(t)
+	code := f.newReset(t)
+	people, err := mediauser.NewService(mediauser.Dependencies{
+		Servers: f.servers, Links: fakeLinks{}, Expiries: f.expiries, Resets: f.resets,
+		Locks: goneServerLocks{}, Accounts: &fakeAccounts{}, Clock: f.clock,
+	})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	if _, err := people.RedeemPasswordReset(t.Context(), code, newPassword); !errors.Is(err, core.ErrPasswordResetUnavailable) {
+		t.Fatalf("redeem = %v, want ErrPasswordResetUnavailable", err)
+	}
+}
+
 func TestPasswordResetInputs(t *testing.T) {
 	f := newExpirerFixture(t)
 	code := f.newReset(t)

@@ -69,23 +69,24 @@ var (
 
 // applyExpiry ends one person's access under their lock. holds is asked once
 // the lock is held, so an operator who enabled the person meanwhile wins. It
-// reports whether the user still existed.
+// reports whether the user still existed, and in writes whether a change began.
 func (s *Service) applyExpiry(
-	ctx context.Context, ref Ref, action core.MediaUserExpiryAction, holds func(context.Context) (bool, error),
+	ctx context.Context, ref Ref, action core.MediaUserExpiryAction, writes *serverWrites,
+	holds func(context.Context) (bool, error),
 ) (existed bool, retErr error) {
 	err := s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
 		held, err := holds(ctx)
 		if err != nil {
-			return err
+			return core.NotAsked(err)
 		}
 		if !held {
 			return errExpiryDropped
 		}
 		if action == core.MediaUserExpiryDelete {
-			existed, err = s.deleteLocked(ctx, "", ref)
+			existed, err = s.deleteLocked(ctx, "", ref, writes)
 			return err
 		}
-		existed, err = s.disableLocked(ctx, ref)
+		existed, err = s.disableLocked(ctx, ref, writes)
 		return err
 	})
 	return existed, err
@@ -93,9 +94,9 @@ func (s *Service) applyExpiry(
 
 // disableLocked disables a user and reads them back: another client of the
 // media server may have written an older policy over the change.
-func (s *Service) disableLocked(ctx context.Context, ref Ref) (bool, error) {
+func (s *Service) disableLocked(ctx context.Context, ref Ref, writes *serverWrites) (bool, error) {
 	disabled := true
-	err := s.updateLocked(ctx, "", ref, core.MediaUserPolicyChange{Disabled: &disabled})
+	err := s.updateLocked(ctx, "", ref, core.MediaUserPolicyChange{Disabled: &disabled}, writes)
 	if errors.Is(err, core.ErrNotFound) {
 		if err = s.confirmGone(ctx, ref); err != nil {
 			return false, err

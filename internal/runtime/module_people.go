@@ -13,6 +13,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	inviteapp "github.com/BonzTM/bloom/internal/invite"
+	"github.com/BonzTM/bloom/internal/mediaserver"
 	"github.com/BonzTM/bloom/internal/mediauser"
 	"github.com/BonzTM/bloom/internal/telemetry"
 	"github.com/BonzTM/bloom/internal/userlock"
@@ -31,6 +32,8 @@ type peopleServers interface {
 	mediauser.Servers
 	ListInviteServers(ctx context.Context, afterNameKey string, pageSize int) ([]core.InviteServer, error)
 	AcquireUserProvisioner(ctx context.Context, id string) (core.MediaUserProvisioner, func(), error)
+	// Background is the same for the workers, which wait when Bloom is busy.
+	Background() mediaserver.Background
 }
 
 // peopleModule invites people to the media servers, manages them there, and ends
@@ -100,7 +103,7 @@ func inviteDependencies(
 	reconciler, err := inviteapp.NewReconciler(inviteapp.ReconcilerConfig{
 		Interval: interval, StoreTimeout: cfg.Invites.StoreTimeout,
 	}, inviteapp.ReconcilerDependencies{
-		Store: failureStore, Provisioners: mediaServers, Locks: locks, Clock: clock, Metrics: metrics, Logger: logger,
+		Store: failureStore, Provisioners: mediaServers.Background(), Locks: locks, Clock: clock, Metrics: metrics, Logger: logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build invite reconciler: %w", err)

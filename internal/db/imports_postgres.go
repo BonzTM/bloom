@@ -29,7 +29,7 @@ func (s *postgresImportStore) CreateImport(ctx context.Context, job core.ImportJ
 	if isPostgresUnique(err) {
 		return fmt.Errorf("create import: %w", core.ErrImportInProgress)
 	}
-	return importStoreError("create import", err)
+	return importStoreError("create import", postgresServerError(err))
 }
 
 func (s *postgresImportStore) GetImport(ctx context.Context, id string) (core.ImportJob, error) {

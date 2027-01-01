@@ -20,7 +20,7 @@ func (s *sqliteImportStore) CreateUploadedImport(ctx context.Context, job core.I
 			if isSQLiteUnique(err) {
 				return core.ErrImportInProgress
 			}
-			return err
+			return sqliteServerError(ctx, q, job.MediaServerID, err)
 		}
 		rows, err := q.LinkImportUpload(ctx, sqlite.LinkImportUploadParams{
 			ImportID: sql.NullString{String: job.ID, Valid: true}, ID: uploadID,

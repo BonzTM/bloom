@@ -67,6 +67,7 @@ RETURNING id, media_server_id, media_user_id, username, expires_at, action, stat
 UPDATE media_user_expiries SET
     state = sqlc.arg(state), next_attempt_at = sqlc.arg(next_attempt_at),
     lease_token = '', lease_expires_at = NULL,
+    attempts = attempts - sqlc.arg(given_back),
     last_error = sqlc.arg(last_error), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
 

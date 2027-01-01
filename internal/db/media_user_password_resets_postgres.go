@@ -42,7 +42,7 @@ func (s *postgresPasswordResets) ReplaceMediaUserPasswordReset(
 		if err := q.DeleteExpiredMediaUserPasswordResets(ctx, params.CreatedAt); err != nil {
 			return fmt.Errorf("delete expired media user password resets: %w", err)
 		}
-		return wrapDB("replace media user password reset", q.ReplaceMediaUserPasswordReset(ctx, params))
+		return wrapDB("replace media user password reset", postgresServerError(q.ReplaceMediaUserPasswordReset(ctx, params)))
 	})
 }
 

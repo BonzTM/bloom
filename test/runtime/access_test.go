@@ -509,6 +509,16 @@ func answer(status int, body []byte) string {
 	return strconv.Itoa(status)
 }
 
+// answersUnknownServer is a difference on purpose: for a media server that does not
+// exist, these routes answered 500 before issue 249.
+func answersUnknownServer(route, before, after string) bool {
+	if before != "500" || after != "404" {
+		return false
+	}
+	path := "/people/servers/" + noRecord + "/users/" + noRecord
+	return strings.HasSuffix(route, " DELETE "+path) || strings.HasSuffix(route, " POST "+path+"/password-reset")
+}
+
 // checkRoutes: every route of the older version answers each person as before.
 func checkRoutes(ctx context.Context, t *testing.T, s *site, state *upgrade) {
 	t.Helper()
@@ -523,7 +533,7 @@ func checkRoutes(ctx context.Context, t *testing.T, s *site, state *upgrade) {
 	for _, route := range slices.Sorted(maps.Keys(state.routes.answers)) {
 		before := state.routes.answers[route]
 		lines = append(lines, before+"\t"+after[route]+"\t"+route)
-		if before != after[route] {
+		if before != after[route] && !answersUnknownServer(route, before, after[route]) {
 			t.Errorf("%s answers %s, before the upgrade %s", route, after[route], before)
 		}
 	}

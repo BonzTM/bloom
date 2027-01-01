@@ -138,6 +138,17 @@ func testExpiryLifecycle(t *testing.T, f expiryFixture) {
 	if err != nil {
 		t.Fatalf("claim retry: %v", err)
 	}
+	busy := core.MediaUserExpirySettlement{
+		ID: third.ID, LeaseToken: third.LeaseToken, Outcome: core.MediaUserExpiryOutcomeRetry, NotAsked: true,
+		LastError: "busy", At: due.Add(time.Hour), NextAttemptAt: due.Add(time.Hour),
+	}
+	if busyErr := f.store.SettleMediaUserExpiry(t.Context(), busy); busyErr != nil {
+		t.Fatalf("settle an attempt that never started: %v", busyErr)
+	}
+	attempts := third.Attempts
+	if third, err = f.claim(t, due.Add(time.Hour)); err != nil || third.Attempts != attempts {
+		t.Fatalf("claim after it = %+v, %v, want attempt %d again", third, err, attempts)
+	}
 	applied := core.MediaUserExpirySettlement{
 		ID: third.ID, LeaseToken: third.LeaseToken, Outcome: core.MediaUserExpiryOutcomeApplied, At: due, NextAttemptAt: due,
 	}

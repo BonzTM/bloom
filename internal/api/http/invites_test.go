@@ -99,6 +99,10 @@ func (*serviceBackedInviteStore) CompleteInviteProvisioningPolicy(context.Contex
 	return nil
 }
 
+func (*serviceBackedInviteStore) PostponeInviteProvisioningFailure(context.Context, string, string, string, time.Time, time.Time) error {
+	return nil
+}
+
 func (*serviceBackedInviteStore) RescheduleInviteProvisioningFailure(context.Context, string, string, string, time.Time, time.Time, bool) error {
 	return nil
 }

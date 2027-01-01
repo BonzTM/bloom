@@ -30,6 +30,7 @@ type Jellyfin struct {
 	history   [][]any
 	refused   map[string]bool
 	held      map[string]chan struct{}
+	pictures  chan struct{} // Images wait until it closes.
 	nextID    int
 	nextRow   int
 }
@@ -45,12 +46,12 @@ func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
 		writeJSON(w, j.libraries)
 	}))
 	mux.HandleFunc("GET /Items", j.locked(j.listItems))
-	mux.HandleFunc("GET /Items/{id}/Images/{type}", j.locked(func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /Items/{id}/Images/{type}", j.holdingImages(j.locked(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		if _, err := w.Write([]byte("\x89PNG\r\n\x1a\n")); err != nil {
 			return // Bloom is gone, so nobody waits for the image.
 		}
-	}))
+	})))
 	mux.HandleFunc("GET /Sessions", j.locked(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, slices.Collect(maps.Values(j.sessions)))
 	}))
@@ -97,6 +98,36 @@ func (j *Jellyfin) holding(next http.HandlerFunc) http.HandlerFunc {
 			close(asked)
 			<-r.Context().Done()
 			return
+		}
+		next(w, r)
+	}
+}
+
+// HoldImages makes each image wait until release is called or Bloom gives up.
+func (j *Jellyfin) HoldImages() (release func()) {
+	pictures := make(chan struct{})
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.pictures = pictures
+	return func() {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		j.pictures = nil
+		close(pictures)
+	}
+}
+
+func (j *Jellyfin) holdingImages(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		j.mu.Lock()
+		pictures := j.pictures
+		j.mu.Unlock()
+		if pictures != nil {
+			select {
+			case <-pictures:
+			case <-r.Context().Done():
+				return
+			}
 		}
 		next(w, r)
 	}

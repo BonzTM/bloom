@@ -19,6 +19,7 @@ type reconcilerStore struct {
 	cleanupDone bool
 	policyDone  bool
 	rescheduled bool
+	postponed   bool
 	terminal    bool
 	redemption  core.InviteRedemption
 	lastError   string
@@ -48,6 +49,14 @@ func (s *reconcilerStore) CompleteInviteProvisioningPolicy(ctx context.Context, 
 		return ctx.Err()
 	}
 	s.policyDone, s.redemption = true, redemption
+	return nil
+}
+
+func (s *reconcilerStore) PostponeInviteProvisioningFailure(ctx context.Context, _, token, safeError string, _, _ time.Time) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.postponed, s.lastError, s.settleToken = true, safeError, token
 	return nil
 }
 
@@ -231,6 +240,61 @@ func TestReconcilerBoundsSettlementAndReleasesLease(t *testing.T) {
 	if !errors.Is(store.settleErr, context.DeadlineExceeded) || !store.rescheduled ||
 		store.settleToken != store.failure.LeaseToken {
 		t.Fatalf("settlement error=%v rescheduled=%t token=%q", store.settleErr, store.rescheduled, store.settleToken)
+	}
+}
+
+// A delete that began counts, whatever it answers.
+func TestReconcilerCountsADeleteThatBegan(t *testing.T) {
+	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	for name, cause := range map[string]error{
+		"busy":     &core.MediaServerError{Kind: core.MediaServerSaturated, Operation: "delete_user"},
+		"shutdown": core.NotAsked(context.Canceled),
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &reconcilerStore{failure: reconciliationFixture(now, core.InviteProvisioningCleanupFailed)}
+			worker := newTestReconciler(t, now, store, &reconcilerProvisioner{deleteErr: cause}, &reconcilerMetrics{})
+			if err := worker.runOnce(t.Context()); err == nil {
+				t.Fatal("runOnce succeeded")
+			}
+			if store.postponed || !store.rescheduled {
+				t.Fatalf("store = %+v, want the attempt counted", store)
+			}
+		})
+	}
+}
+
+// refusingAcquirer fails before any work at the media server could start.
+type refusingAcquirer struct{ err error }
+
+func (a refusingAcquirer) AcquireUserProvisioner(context.Context, string) (core.MediaUserProvisioner, func(), error) {
+	return nil, nil, a.err
+}
+
+// A shutdown while the worker waits for its place must not use up the last attempt.
+func TestReconcilerGivesTheAttemptBackWhenNothingStarted(t *testing.T) {
+	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	for name, cause := range map[string]error{
+		"busy":     &core.MediaServerError{Kind: core.MediaServerSaturated, Operation: "provision_user"},
+		"shutdown": context.Canceled, "credential lookup": errors.New("database is away"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			failure := reconciliationFixture(now, core.InviteProvisioningCleanupFailed)
+			failure.Attempts = core.MaxInviteProvisioningAttempts
+			store := &reconcilerStore{failure: failure}
+			worker := newTestReconciler(t, now, store, &reconcilerProvisioner{}, &reconcilerMetrics{})
+			worker.deps.Provisioners = refusingAcquirer{core.NotAsked(cause)}
+			ctx, cancel := context.WithCancel(t.Context())
+			if name == "shutdown" {
+				cancel()
+			}
+			defer cancel()
+			if err := worker.reconcile(ctx, failure); err == nil {
+				t.Fatal("reconcile succeeded")
+			}
+			if !store.postponed || store.rescheduled {
+				t.Fatalf("store = %+v, want the attempt given back", store)
+			}
+		})
 	}
 }
 

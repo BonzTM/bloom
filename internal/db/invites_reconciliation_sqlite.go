@@ -109,6 +109,18 @@ func (s *sqliteInvites) completeSQLitePolicy(
 		})
 }
 
+func (s *sqliteInvites) PostponeInviteProvisioningFailure(
+	ctx context.Context, id, token, safeError string, at, next time.Time,
+) error {
+	if len(safeError) > core.MaxInviteProvisioningErrorBytes || at.IsZero() || next.IsZero() {
+		return core.ErrInvalidArgument
+	}
+	rows, err := s.q.PostponeInviteProvisioningFailure(ctx, sqlite.PostponeInviteProvisioningFailureParams{
+		NextAttemptAt: formatSQLiteTime(next), LastError: safeError, UpdatedAt: formatSQLiteTime(at), ID: id, LeaseToken: token,
+	})
+	return provisioningRows("postpone invite provisioning failure", rows, err)
+}
+
 func (s *sqliteInvites) RescheduleInviteProvisioningFailure(
 	ctx context.Context, id, token, safeError string, at, next time.Time, terminal bool,
 ) error {

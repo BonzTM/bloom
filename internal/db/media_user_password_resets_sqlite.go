@@ -42,7 +42,8 @@ func (s *sqlitePasswordResets) ReplaceMediaUserPasswordReset(
 		if err := q.DeleteExpiredMediaUserPasswordResets(ctx, params.CreatedAt); err != nil {
 			return fmt.Errorf("delete expired media user password resets: %w", err)
 		}
-		return wrapDB("replace media user password reset", q.ReplaceMediaUserPasswordReset(ctx, params))
+		err := q.ReplaceMediaUserPasswordReset(ctx, params)
+		return wrapDB("replace media user password reset", sqliteServerError(ctx, q, params.MediaServerID, err))
 	})
 }
 

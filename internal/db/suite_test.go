@@ -60,6 +60,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runPasswordResetEngineTests(t, pool, driver, store)
 	runInviteEngineTests(t, pool, driver, store)
 	runMediaUserLockEngineTests(t, pool, driver, store)
+	runUnknownServerEngineTests(t, pool, driver, store)
 	runPlaybackEngineTests(t, pool, driver)
 	runActivityEngineTests(t, pool, driver)
 	runImportEngineTests(t, pool, driver)
@@ -1094,6 +1095,18 @@ func testInviteProvisioningFailureCrashRecovery(
 	reclaimed, reclaimErr := failures.ClaimInviteProvisioningFailure(t.Context(), second, first.ExpiresAt.Add(time.Second))
 	if reclaimErr != nil || reclaimed.ID != failure.ID || reclaimed.Attempts != 2 {
 		t.Fatalf("reclaim after crash = %+v, %v", reclaimed, reclaimErr)
+	}
+	postponedAt := first.ExpiresAt.Add(2 * time.Second)
+	if err := failures.PostponeInviteProvisioningFailure(t.Context(), failure.ID, first.Token, "busy", postponedAt, postponedAt); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("postpone with the lease of another worker = %v, want not found", err)
+	}
+	if err := failures.PostponeInviteProvisioningFailure(t.Context(), failure.ID, second.Token, "busy", postponedAt, postponedAt); err != nil {
+		t.Fatalf("postpone: %v", err)
+	}
+	third := core.InviteProvisioningLease{Token: mustID(t), ExpiresAt: second.ExpiresAt}
+	reclaimed, reclaimErr = failures.ClaimInviteProvisioningFailure(t.Context(), third, postponedAt)
+	if reclaimErr != nil || reclaimed.Attempts != 2 || reclaimed.LastError != "busy" {
+		t.Fatalf("claim after a postponed attempt = %+v, %v, want the same attempt again", reclaimed, reclaimErr)
 	}
 	for expected := 3; expected <= core.MaxInviteProvisioningAttempts; expected++ {
 		claimAt := first.ExpiresAt.Add(time.Duration(expected) * time.Second)

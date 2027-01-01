@@ -40,7 +40,7 @@ func insertSQLiteInvite(
 	ctx context.Context, q *sqlite.Queries, invite core.Invite, hash [sha256.Size]byte,
 ) error {
 	if err := q.CreateInvite(ctx, sqliteCreateParams(invite, hash)); err != nil {
-		return fmt.Errorf("insert invite: %w", err)
+		return fmt.Errorf("insert invite: %w", sqliteServerError(ctx, q, invite.MediaServerID, err))
 	}
 	for _, libraryID := range invite.LibraryIDs {
 		if err := q.CreateInviteLibrary(ctx, sqlite.CreateInviteLibraryParams{InviteID: invite.ID, LibraryID: libraryID}); err != nil {

@@ -354,7 +354,7 @@ func (a postgresAuthorityQueries) authorizeLink(ctx context.Context, link core.A
 	if isPostgresUnique(err) {
 		return core.ErrAlreadyExists
 	}
-	return err
+	return postgresServerError(err)
 }
 
 func (a postgresAuthorityQueries) suppressLink(

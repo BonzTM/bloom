@@ -27,7 +27,7 @@ func (s *sqliteUserLocks) AcquireMediaUserLock(ctx context.Context, lock core.Me
 	if isSQLiteBusy(err) {
 		return false, nil
 	}
-	return rows == 1 && err == nil, wrapDB("acquire media user lock", err)
+	return rows == 1 && err == nil, wrapDB("acquire media user lock", sqliteServerError(ctx, s.q, lock.MediaServerID, err))
 }
 
 func (s *sqliteUserLocks) ReleaseMediaUserLock(ctx context.Context, lock core.MediaUserLock) error {

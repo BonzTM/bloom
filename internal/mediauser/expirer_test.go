@@ -53,7 +53,12 @@ func (f *expirerFixture) schedule(t *testing.T, action core.MediaUserExpiryActio
 // pass runs exactly one worker pass, the way Run does.
 func (f *expirerFixture) pass(t *testing.T) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
+	f.passWith(t, t.Context())
+}
+
+func (f *expirerFixture) passWith(t *testing.T, parent context.Context) { //nolint:revive // t comes first in the helpers of this file.
+	t.Helper()
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	worker, err := mediauser.NewExpirer(mediauser.ExpirerConfig{}, mediauser.ExpirerDependencies{
 		Queue: f.expiries, People: f.people, Clock: f.clock, Metrics: f, Audit: f,
@@ -161,6 +166,42 @@ func TestExpirerKeepsRetryingWhileTheServerIsDown(t *testing.T) {
 	f.pass(t)
 	if !f.servers.users[samID].Disabled {
 		t.Fatal("user was not disabled once the server returned")
+	}
+}
+
+// Earlier failures make the wait longer. Bloom's own limit does not.
+func TestExpirerAsksAgainSoonWhenBloomIsBusy(t *testing.T) {
+	f := newExpirerFixture(t)
+	f.schedule(t, core.MediaUserExpiryDisable)
+	f.servers.err = &core.MediaServerError{Kind: core.MediaServerSaturated, Operation: "get_user"}
+	f.clock.Advance(time.Hour)
+	for range 8 {
+		f.pass(t)
+		row := f.expiries.rows[samID]
+		if delay := row.NextAttemptAt.Sub(f.clock.Now()); row.State != core.MediaUserExpiryScheduled || delay != time.Minute {
+			t.Fatalf("row = %+v, next attempt in %s, want a minute", row, delay)
+		}
+		f.clock.Set(row.NextAttemptAt)
+	}
+	// The first real failure after them waits like a first failure.
+	f.servers.err = &core.MediaServerError{Kind: core.MediaServerUnavailable, Operation: "get_user"}
+	f.pass(t)
+	if row := f.expiries.rows[samID]; row.Attempts != 1 || row.NextAttemptAt.Sub(f.clock.Now()) != time.Minute {
+		t.Fatalf("after the first real failure = %+v", row)
+	}
+}
+
+// A shutdown while the worker waits for its place is no attempt.
+func TestExpirerGivesTheAttemptBackAtShutdown(t *testing.T) {
+	f := newExpirerFixture(t)
+	f.schedule(t, core.MediaUserExpiryDisable)
+	f.clock.Advance(time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.expiries.beforeHolds = cancel
+	f.servers.err = core.NotAsked(context.Canceled)
+	f.passWith(t, ctx)
+	if row := f.expiries.rows[samID]; row.Attempts != 0 || row.LeaseToken != "" || row.State != core.MediaUserExpiryScheduled {
+		t.Fatalf("row = %+v, want no attempt and no lease", row)
 	}
 }
 

@@ -21,6 +21,7 @@ const (
 
 var (
 	errManualResolution = errors.New(core.InviteManualResolutionError)
+	errNothingBegan     = errors.New("no work began at the media server")
 	errProvisionerPanic = errors.New("media server reconciliation failed unexpectedly")
 )
 
@@ -185,10 +186,12 @@ func (w *Reconciler) runProvisionerOperation(
 	}()
 	provisioner, release, err := w.deps.Provisioners.AcquireUserProvisioner(opCtx, failure.MediaServerID)
 	if err != nil {
-		return core.InviteRedemption{}, err
+		return core.InviteRedemption{}, nothingBegan(err)
 	}
 	defer release()
+	began := false
 	err = w.deps.Locks.Do(opCtx, failure.MediaServerID, failure.MediaUserID, func(ctx context.Context) error {
+		began = true
 		if failure.Reason == core.InviteProvisioningCleanupFailed {
 			return removeMediaUser(ctx, provisioner, failure.MediaUserID)
 		}
@@ -196,7 +199,19 @@ func (w *Reconciler) runProvisionerOperation(
 		redemption, policyErr = w.prepareAmbiguousPolicy(ctx, failure, provisioner)
 		return policyErr
 	})
+	if !began {
+		err = nothingBegan(err)
+	}
 	return redemption, err
+}
+
+// nothingBegan marks a failure from before the first call to the media server, such as
+// no free place or a shutdown during the wait. The answer of a later call never is one.
+func nothingBegan(err error) error {
+	if core.WasNotAsked(err) {
+		return fmt.Errorf("%w: %w", errNothingBegan, err)
+	}
+	return err
 }
 
 func (w *Reconciler) prepareAmbiguousPolicy(
@@ -232,7 +247,27 @@ func (w *Reconciler) prepareAmbiguousPolicy(
 	}, nil
 }
 
+// postpone gives the attempt back when nothing began at the media server: Bloom was at
+// its own limit, was stopped, or could not read its settings. After eight attempts
+// nobody tries again, so the shutdown must not keep this from being stored.
+func (w *Reconciler) postpone(ctx context.Context, failure core.InviteProvisioningFailure, cause error) error {
+	now := core.NormalizeTime(w.deps.Clock.Now())
+	storeCtx, cancel := w.storeContext(context.WithoutCancel(ctx))
+	defer cancel()
+	safeError := safeReconciliationError(cause)
+	if err := w.deps.Store.PostponeInviteProvisioningFailure(
+		storeCtx, failure.ID, failure.LeaseToken, safeError, now, now.Add(w.config.RetryBase),
+	); err != nil {
+		return fmt.Errorf("postpone invite reconciliation: %w", err)
+	}
+	w.deps.Metrics.ObserveInviteReconciliation(string(failure.Reason), "retry")
+	return fmt.Errorf("reconcile invite provisioning failure: %s", safeError)
+}
+
 func (w *Reconciler) fail(ctx context.Context, failure core.InviteProvisioningFailure, cause error) error {
+	if errors.Is(cause, errNothingBegan) {
+		return w.postpone(ctx, failure, cause)
+	}
 	now := core.NormalizeTime(w.deps.Clock.Now())
 	if errors.Is(cause, core.ErrMediaUserAdministrator) {
 		cause = errManualResolution

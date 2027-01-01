@@ -26,7 +26,7 @@ func (s *postgresImportStore) CreateUploadedImport(
 		if isPostgresUnique(createErr) {
 			return core.ErrImportInProgress
 		}
-		return importStoreError("create uploaded import", createErr)
+		return importStoreError("create uploaded import", postgresServerError(createErr))
 	}
 	rows, err := q.LinkImportUpload(ctx, postgres.LinkImportUploadParams{
 		ImportID: sql.NullString{String: job.ID, Valid: true}, ID: uploadID,

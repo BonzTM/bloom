@@ -83,7 +83,7 @@ func (s *sqliteAccountMediaUsers) CreateMatchedAccountMediaUser(
 		Username: link.Username, CreatedAt: formatSQLiteTime(link.CreatedAt), UpdatedAt: formatSQLiteTime(link.UpdatedAt), Matching: 1,
 	})
 	if err != nil {
-		return false, fmt.Errorf("insert matched account media user: %w", err)
+		return false, fmt.Errorf("insert matched account media user: %w", sqliteServerError(ctx, s.q, link.MediaServerID, err))
 	}
 	return rows == 1, nil
 }

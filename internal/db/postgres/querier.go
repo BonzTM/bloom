@@ -426,6 +426,8 @@ type Querier interface {
 	OpenLibraryTitleStays(ctx context.Context, arg OpenLibraryTitleStaysParams) error
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
+	// Gives the attempt of the claim back: nobody asked the media server.
+	PostponeInviteProvisioningFailure(ctx context.Context, arg PostponeInviteProvisioningFailureParams) (int64, error)
 	// PostgreSQL planner settings for catalog queries.
 	// A full rebuild reads all of a server's items and watches, so hash joins always fit. Statistics
 	// gathered before that server's items arrived promise a handful of rows, and the planner then scans

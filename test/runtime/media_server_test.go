@@ -1,0 +1,180 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+// mediaServerChecks run one after the other on an installation of their own, because
+// they keep every place for calls to the media server in use.
+var mediaServerChecks = []struct {
+	name string
+	run  func(context.Context, *testing.T, *site)
+}{
+	{"busy-media-server", checkBusyServer(10 * time.Second)},
+	// Longer than one call waits for a place, so the work has to try again.
+	{"very-busy-media-server", checkBusyServer(35 * time.Second)},
+	{"unknown-media-server", checkUnknownServer}, // After a sync, so the known server has records.
+	{"stop-while-busy", checkStopWhileBusy},
+}
+
+func TestMediaServer(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
+	t.Parallel()
+	ctx := expect(t, len(mediaServerChecks)*len(strings.Split(*engines, ",")), 6*time.Minute)
+	for engine := range strings.SplitSeq(*engines, ",") {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(ctx, t, engine, "media-server-"+engine, *binary)
+			for _, check := range mediaServerChecks {
+				t.Run(check.name, func(t *testing.T) {
+					t.Cleanup(func() { record(t, s.evidence) })
+					check.run(ctx, t, s)
+				})
+			}
+		})
+	}
+}
+
+// useEveryPlace keeps the four places for calls in use with images, as a page full of
+// pictures does, until the returned function is called.
+func (s *site) useEveryPlace(ctx context.Context, t *testing.T) (free func()) {
+	t.Helper()
+	release := s.jellyfin.HoldImages()
+	ctx, stop := context.WithCancel(ctx)
+	var readers sync.WaitGroup
+	for range 12 { // Four wait for the media server, the others for a place.
+		readers.Go(func() {
+			for ctx.Err() == nil {
+				if _, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/items/"+noRecord+"/image?type=Primary", nil); err != nil && ctx.Err() == nil {
+					return // Bloom stopped.
+				}
+			}
+		})
+	}
+	s.wait(ctx, t, shortPass, "every place is in use", s.refusesPage)
+	return sync.OnceFunc(func() {
+		stop()
+		release()
+		readers.Wait()
+	})
+}
+
+// refusesPage: a page call finds no free place, and hears that at once.
+func (s *site) refusesPage(ctx context.Context) error {
+	asked := time.Now()
+	status, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/libraries", nil)
+	if took := time.Since(asked); err == nil && (status != http.StatusServiceUnavailable || took > time.Second) {
+		err = fmt.Errorf("a page call answers %d after %s, want 503 at once", status, took)
+	}
+	return err
+}
+
+// checkBusyServer: a library sync and an import that start while every place is in use
+// complete afterwards. Neither they nor the media server ever show as failed.
+func checkBusyServer(busy time.Duration) func(context.Context, *testing.T, *site) {
+	return func(ctx context.Context, t *testing.T, s *site) {
+		t.Helper()
+		s.workWhileBusy(ctx, t, busy)
+	}
+}
+
+func (s *site) workWhileBusy(ctx context.Context, t *testing.T, busy time.Duration) {
+	t.Helper()
+	name := fmt.Sprintf("Film of %s", busy)
+	library, viewer := s.jellyfin.AddLibrary("Library of "+name, "movies"), s.jellyfin.AddUser("Viewer of "+name, false)
+	s.jellyfin.ClearHistory()
+	s.jellyfin.AddHistory(viewer, s.jellyfin.AddItem(library, "Movie", name), name, time.Now().AddDate(0, 0, -7), 3600)
+	free := s.useEveryPlace(ctx, t)
+	defer free()
+	started := time.Now()
+	s.do(ctx, t, http.StatusAccepted, "busy-sync", http.MethodPost, "/media-servers/"+s.serverID+"/catalog/sync", nil, nil)
+	var job importJob
+	s.do(ctx, t, http.StatusCreated, "busy-import", http.MethodPost, "/imports",
+		standin.Object{"media_server_id": s.serverID, "source": "playback_reporting"}, &job)
+	failed := map[string]bool{}
+	for time.Since(started) < busy {
+		if err := s.refusesPage(ctx); err != nil {
+			t.Error(err)
+		}
+		s.noteFailures(ctx, t, job.ID, failed)
+		time.Sleep(500 * time.Millisecond)
+	}
+	free()
+	s.wait(ctx, t, shortPass, "the sync and the import complete", func(ctx context.Context) error {
+		s.noteFailures(ctx, t, job.ID, failed)
+		if len(failed) > 0 {
+			return nil // They are reported below.
+		}
+		if err := s.api.Expect(ctx, http.StatusOK, "busy-import", http.MethodGet, "/imports/"+job.ID, nil, &job); err != nil {
+			return err
+		}
+		if job.State != "completed" || job.Imported != 1 || s.syncState(ctx, t) != "completed" {
+			return fmt.Errorf("the sync is %s and the import %+v", s.syncState(ctx, t), job)
+		}
+		return s.libraryHas(ctx, "busy-library", library, name)
+	})
+	for what := range failed {
+		t.Errorf("%s shows as failed", what)
+	}
+}
+
+func (s *site) syncState(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	for _, row := range s.snapshot(ctx, t)["library_syncs"].Rows {
+		return text(row["state"])
+	}
+	return "missing"
+}
+
+// noteFailures adds what shows as failed now.
+func (s *site) noteFailures(ctx context.Context, t *testing.T, importID string, failed map[string]bool) {
+	t.Helper()
+	if s.syncState(ctx, t) == "failed" {
+		failed["the library sync"] = true
+	}
+	var job importJob
+	s.do(ctx, t, http.StatusOK, "busy-import", http.MethodGet, "/imports/"+importID, nil, &job)
+	if job.State == "failed" {
+		failed["the import"] = true
+	}
+	var states struct{ Items []connection }
+	s.do(ctx, t, http.StatusOK, "busy-connections", http.MethodGet, "/connections", nil, &states)
+	for _, state := range states.Items {
+		if state.Status == "failed" {
+			failed[fmt.Sprintf("the connection %+v", state)] = true
+		}
+	}
+}
+
+// checkStopWhileBusy: work that waits for a place does not hold up the shutdown.
+func checkStopWhileBusy(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	free := s.useEveryPlace(ctx, t)
+	defer free()
+	s.do(ctx, t, http.StatusAccepted, "stop-sync", http.MethodPost, "/media-servers/"+s.serverID+"/catalog/sync", nil, nil)
+	s.wait(ctx, t, shortPass, "the sync waits", func(ctx context.Context) error {
+		if state := s.syncState(ctx, t); state != "running" {
+			return fmt.Errorf("the sync is %s", state)
+		}
+		return nil
+	})
+	asked := time.Now()
+	if err := s.bloom.Stop(); err != nil {
+		t.Error(err)
+	}
+	if took := time.Since(asked); took > 8*time.Second { // An image that Bloom already asked for takes up to five.
+		t.Errorf("the shutdown took %s", took)
+	}
+}

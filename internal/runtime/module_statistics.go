@@ -198,13 +198,13 @@ func catalogDependencies(
 		return nil, nil, nil, fmt.Errorf("build library catalog service: %w", err)
 	}
 	worker, err := catalogapp.NewWorker(catalogapp.WorkerConfig{Interval: interval}, catalogapp.WorkerDependencies{
-		Store: store, Source: servers, Clock: clock, Metrics: metrics, Logger: logger, Wake: wake,
+		Store: store, Source: servers.Background(), Clock: clock, Metrics: metrics, Logger: logger, Wake: wake,
 		Exclusions: exclusions,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("build library catalog worker: %w", err)
 	}
-	userData, err := catalogapp.NewUserDataSource(store, servers)
+	userData, err := catalogapp.NewUserDataSource(store, servers.Background())
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("build Jellyfin user-data source: %w", err)
 	}
@@ -272,7 +272,7 @@ func playbackDependencies(
 	}
 	factory := func(server core.MediaServer) playback.Source {
 		return mediaPlaybackSource{
-			CatalogLibraries: playback.NewCatalogLibraries(server.ID, libraries, mediaServers, clock, logger),
+			CatalogLibraries: playback.NewCatalogLibraries(server.ID, libraries, mediaServers.Background(), clock, logger),
 			service:          mediaServers, serverID: server.ID,
 		}
 	}

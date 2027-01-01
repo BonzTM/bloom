@@ -125,9 +125,14 @@ func (s *Service) RedeemPasswordReset(ctx context.Context, code, password string
 		return Ref{}, lookupErr
 	}
 	ref := Ref{ServerID: reset.MediaServerID, UserID: reset.MediaUserID}
-	return ref, s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
+	err = s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
 		return s.redeemLocked(ctx, reset, hash, password)
 	})
+	if errors.Is(err, core.ErrNotFound) {
+		// The media server was deleted meanwhile, and the link with it.
+		err = fmt.Errorf("%w: %w", core.ErrPasswordResetUnavailable, err)
+	}
+	return ref, err
 }
 
 func (s *Service) redeemLocked(

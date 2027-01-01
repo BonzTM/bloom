@@ -271,6 +271,8 @@ func testOperatorLinkNeedsStats(t *testing.T, f authorityFixture) {
 	if err = f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(owner, server.ID, "u1")); err != nil {
 		t.Fatalf("owner links own account: %v", err)
 	}
+	wantError(t, "a link to a media server that is gone",
+		f.store.SetMediaLink(t.Context(), f.proof(t, owner), adminLink(owner, mustID(t), "u1")), core.ErrNotFound)
 	member := f.account(t, "member", "member")
 	wantError(t, "link without admin.settings",
 		f.store.SetMediaLink(t.Context(), f.proof(t, member), adminLink(member, server.ID, "u2")), core.ErrForbidden)
