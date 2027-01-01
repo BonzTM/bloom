@@ -115,6 +115,8 @@ func (c *Client) Test(ctx context.Context, category string) (core.DownloadClient
 type settings struct {
 	MergeTrackers bool   `json:"merge_trackers"`
 	Folder        string `json:"save_path"`
+	PartEnabled   bool   `json:"temp_path_enabled"`
+	Part          string `json:"temp_path"` // For unfinished torrents.
 	// categories has the folder of each category. It can be empty or relative.
 	categories map[string]struct{ SavePath string }
 }
