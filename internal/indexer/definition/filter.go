@@ -62,6 +62,9 @@ func newFilter(rules map[string]filterRule, name string, args []Template) (Filte
 	if name == "diacritics" && args[0].Source != "replace" {
 		return filter, errors.New("the filter diacritics has an unknown argument")
 	}
+	if (name == "dateparse" || name == "timeparse") && (args[0].Parts != nil || !knownForm(args[0].Source)) {
+		return filter, errors.New("unknown form of a date")
+	}
 	if !rule.expression {
 		return filter, nil
 	}

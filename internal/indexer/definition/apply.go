@@ -49,8 +49,12 @@ func (r Run) apply(ctx context.Context, filter Filter, value string, arguments [
 		return r.applyExpression(ctx, filter, value, arguments)
 	case "replace":
 		return r.replaceText(ctx, value, arguments[0], arguments[1])
-	case "dateparse", "timeparse", "timeago", "fuzzytime":
-		return "", errors.New("dates are not supported yet")
+	case "dateparse", "timeparse":
+		return dateOr(value)(parseForm(value, arguments[0], r.Now))
+	case "timeago":
+		return dateOr(value)(parseAgo(value, r.Now))
+	case "fuzzytime":
+		return dateOr(value)(parseFuzzy(value, r.Now))
 	case "urldecode", "urlencode":
 		return r.changeURL(filter.Name, value)
 	case "base64decode":

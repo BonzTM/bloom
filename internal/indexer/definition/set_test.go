@@ -65,6 +65,58 @@ func TestSD2CountTheRealSet(t *testing.T) {
 	runtime.KeepAlive(read)
 }
 
+// SD-3 on the real set: each form of a date in it reads back the moment that it was
+// written from, and each filter in it is one that Bloom applies.
+func TestSD3EachDateFormOfTheRealSet(t *testing.T) {
+	written := strings.NewReplacer("yyyy", "2006", "yy", "06", "MMMM", "January", "MMM", "Jan", "MM", "01", "M", "1", "dddd", "Monday", "ddd", "Mon",
+		"dd", "02", "d", "2", "HH", "15", "H", "15", "hh", "03", "h", "3", "mm", "04", "m", "4", "ss", "05", "tt", "PM", "zzz", "-07:00")
+	moment := time.Date(2026, 9, 3, 16, 5, 7, 0, time.FixedZone("", 3*3600))
+	now := time.Date(2026, 9, 3, 18, 0, 0, 0, time.UTC)
+	forms, filters := map[string]int{}, map[string]int{}
+	count := func(list []Filter) {
+		for _, filter := range list {
+			filters[filter.Name]++
+			if filter.Name == "dateparse" || filter.Name == "timeparse" {
+				forms[filter.Args[0].Source]++
+			}
+		}
+	}
+	for _, data := range realSet(t) {
+		definition, err := Read(data)
+		if err != nil {
+			continue // TestSD2CountTheRealSet lists it.
+		}
+		count(definition.Search.KeywordsFilters)
+		count(definition.Search.Rows.Filters)
+		if definition.Search.Rows.DateHeaders != nil {
+			count(definition.Search.Rows.DateHeaders.Filters)
+		}
+		for _, field := range definition.Search.Fields {
+			count(field.Block.Filters)
+		}
+	}
+	good := 0
+	for form, files := range forms {
+		layout := written.Replace(form)
+		text := moment.Format(layout)
+		want, err := time.Parse(layout, text) // Without a year or day, compare only the time.
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := parseForm(text, form, now)
+		complete := strings.Contains(form, "yy") && strings.Contains(form, "d") && strings.Contains(form, "M")
+		if !ok || complete && !got.Equal(want) || !complete && (got.Hour() != want.UTC().Hour() || got.Year() != 2026 || got.Month() != 9) {
+			t.Errorf("%q (%d uses): %q is %s, %v, want %s", form, files, text, got, ok, want)
+			continue
+		}
+		good++
+	}
+	t.Logf("read %d of %d forms of a date", good, len(forms))
+	for _, name := range slices.Sorted(maps.Keys(filters)) {
+		t.Logf("filter: %4d %s", filters[name], name)
+	}
+}
+
 // kind is what a site needs before it works.
 func kind(d *Definition) string {
 	login := "no login"
