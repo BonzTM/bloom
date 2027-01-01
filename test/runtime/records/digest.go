@@ -26,7 +26,7 @@ func (d *Digest) add(row Row) {
 	hash := sha256.New()
 	for _, column := range slices.Sorted(maps.Keys(row)) {
 		_, _ = fmt.Fprintf(hash, "%s %d ", column, len(row[column])) // A hash returns no error.
-		_, _ = io.WriteString(hash, row[column]) //nolint:errcheck // See above.
+		_, _ = io.WriteString(hash, row[column])                     //nolint:errcheck // See above.
 	}
 	for index, value := range hash.Sum(nil) {
 		d.Sum[index] ^= value
