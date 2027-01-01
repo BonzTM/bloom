@@ -16,7 +16,8 @@ import (
 
 var (
 	// A version 1 hash has 40 hexadecimal or 32 base32 characters.
-	infoHash = regexp.MustCompile(`^(?i:[0-9a-f]{40}|[a-z2-7]{32})$`)
+	infoHash    = regexp.MustCompile(`^(?i:[0-9a-f]{40}|[a-z2-7]{32})$`)
+	wholeNumber = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
 	// A version 2 hash names its kind and length first.
 	infoHash2 = regexp.MustCompile(`^(?i:1220[0-9a-f]{64})$`)
 )
@@ -132,10 +133,10 @@ func nextToken(rest []byte) (length int, ok bool) {
 		return 1, true
 	case 'i':
 		end := bytes.IndexByte(rest[:min(len(rest), 32)], 'e')
-		return end + 1, end > 1
+		return end + 1, end > 1 && wholeNumber.Match(rest[1:end])
 	}
 	colon := bytes.IndexByte(rest[:min(len(rest), 16)], ':')
-	if colon < 1 {
+	if colon < 1 || colon > 1 && rest[0] == '0' {
 		return 0, false
 	}
 	size, err := strconv.ParseUint(string(rest[:colon]), 10, 31)
