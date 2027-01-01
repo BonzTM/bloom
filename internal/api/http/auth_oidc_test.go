@@ -221,7 +221,7 @@ func TestOIDCCallbackDeadlineCancellationByPhase(t *testing.T) {
 			cookie, state := startOIDC(t, h, "/")
 			testCase.block(&h, provider, accounts)
 			response := callbackOIDC(t, h, cookie, state)
-			if response.Code != http.StatusInternalServerError {
+			if response.Code != http.StatusServiceUnavailable {
 				t.Fatalf("callback status = %d body %s", response.Code, response.Body.String())
 			}
 		})

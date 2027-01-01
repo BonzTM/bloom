@@ -72,6 +72,7 @@ Every error has the same shape:
 
 - Decide by `code`. Codes are never renamed or reused.
 - `401` means that there is no session, or that the key does not work. `403` means that the account lacks the permission.
+- `503` with `unavailable` means that Bloom was busy or ran out of time. Try again later.
 - Search the log for `request_id` to find the details of a `5xx` answer.
 - When another service failed, `reason` says how: `unreachable`, `unauthorized`,
   `not_found`, `malformed`, or `unavailable`.

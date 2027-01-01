@@ -15,8 +15,9 @@ info:
       not the HTTP status. The set only grows; a code is never repurposed.
     - 5xx bodies are opaque: a generic `message` plus `request_id`. The detail
       lives in the server log under that id.
-    - Every operation that uses the database can answer 503 with the code
-      `unavailable` when the database stays busy for too long. Try again later.
+    - Every operation can answer 503 with the code `unavailable` when it runs out
+      of time, for example because the database, a password check or an identity
+      provider is slow. Try again later.
     - Every response carries `X-Request-ID`. A client may send its own (up to
       128 characters) and it is echoed; otherwise one is generated.
     - Field names are `snake_case`. Timestamps are RFC 3339 in UTC.

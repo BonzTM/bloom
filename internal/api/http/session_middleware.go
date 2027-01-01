@@ -30,6 +30,7 @@ type sessionRequestState struct {
 	onCommitFailed    func(error)
 	authDeadline      time.Time
 	privateImageCache bool
+	idleRenewalDue    bool
 }
 
 type bufferedResponse struct {
@@ -185,7 +186,8 @@ func (s *Server) loadSession(w http.ResponseWriter, r *http.Request) (context.Co
 	}
 	loadCtx := core.WithSessionLoadTracking(r.Context())
 	// With an idle timeout, Load marks each session for a write. Without it, the
-	// session stays unmodified, and renewIdleExpiry decides.
+	// session stays unmodified, and idleRenewalDue decides. A modified session then
+	// always has a new content, which must not get lost.
 	loader := *s.sessions
 	loader.IdleTimeout = 0
 	ctx, err := loader.Load(loadCtx, token)
@@ -195,9 +197,7 @@ func (s *Server) loadSession(w http.ResponseWriter, r *http.Request) (context.Co
 	}
 	state := &sessionRequestState{inbound: inbound, resolved: s.sessions.Token(ctx) != ""}
 	ctx = context.WithValue(ctx, sessionStateKey, state)
-	if !isPassiveSession(ctx) {
-		s.renewIdleExpiry(ctx, time.Now()) // The clock with which scs computes the expiry.
-	}
+	state.idleRenewalDue = !isPassiveSession(ctx) && s.idleRenewalDue(ctx, time.Now()) // scs reads the same clock.
 	return ctx, state, true
 }
 
@@ -239,18 +239,28 @@ func isPassiveSession(ctx context.Context) bool {
 // its expiry is not moved with each request: one in a hundred.
 const idleRenewalShare = 100
 
-// renewIdleExpiry marks a loaded session for a write when its idle expiry has to
-// move. Otherwise a request that only reads does not write, and so does not wait
-// for the writes of others. A store that does not tell the expiry gets each write.
-func (s *Server) renewIdleExpiry(ctx context.Context, now time.Time) {
+// idleRenewalDue reports whether the idle expiry of a loaded session has to move.
+// Otherwise a request that only reads does not write, and so does not wait for the
+// writes of others. A store that does not tell the expiry gets each write.
+func (s *Server) idleRenewalDue(ctx context.Context, now time.Time) bool {
 	if s.sessions.IdleTimeout <= 0 || s.sessions.Token(ctx) == "" {
+		return false
+	}
+	stored, known := core.LoadedSessionExpiry(ctx)
+	return !known || idleExpiryMoved(stored, s.sessions.Deadline(ctx), now, s.sessions.IdleTimeout)
+}
+
+// renewIdleExpiry saves the new idle expiry of a session with an unchanged content.
+// A failure takes nothing from the person, so the answer goes out, and the next
+// request tries again: the stored expiry is still the old one.
+func (s *Server) renewIdleExpiry(sessionWriter http.ResponseWriter, r *http.Request) {
+	token, expiry, err := s.sessions.Commit(r.Context())
+	if err != nil {
+		attrs := append(safeErrorLogAttrs(err), "method", r.Method, "route", routePattern(r), "request_id", requestIDFrom(r.Context()))
+		s.logger.WarnContext(r.Context(), "renew session idle expiry failed", attrs...)
 		return
 	}
-	deadline := s.sessions.Deadline(ctx)
-	stored, known := core.LoadedSessionExpiry(ctx)
-	if !known || idleExpiryMoved(stored, deadline, now, s.sessions.IdleTimeout) {
-		s.sessions.SetDeadline(ctx, deadline) // The same one: this only marks the session.
-	}
+	s.sessions.WriteSessionCookie(r.Context(), sessionWriter, token, expiry)
 }
 
 // idleExpiryMoved compares the stored expiry with the one that a write would store
@@ -318,6 +328,9 @@ func (s *Server) commitSession(
 	case scs.Destroyed:
 		s.sessions.WriteSessionCookie(r.Context(), sessionWriter, "", time.Time{})
 	case scs.Unmodified:
+		if state.idleRenewalDue {
+			s.renewIdleExpiry(sessionWriter, r)
+		}
 	}
 	if !state.privateImageCache {
 		sessionWriter.Header().Set("Cache-Control", "no-store")
