@@ -31,11 +31,11 @@ The file has names, email addresses, watch history, sign-in sessions, and passwo
 hashes that anyone can read. Only stored credentials are encrypted. BLOOM_SECRET_KEY
 is not in the file. Keep both, in different places.
 
-This version of Bloom cannot restore the file yet. Do not rely on it as your only copy.
+To restore it, see: bloom restore --help
 `
 
 func executeBackup(ctx context.Context, args []string, streams Streams) error {
-	help, err := parseBackupArgs(args, consoleStream(streams))
+	help, err := parseFileCommand(flag.NewFlagSet(BackupCommand, flag.ContinueOnError), args, consoleStream(streams), backupHelp)
 	if help || err != nil {
 		return err
 	}
@@ -49,18 +49,19 @@ func executeBackup(ctx context.Context, args []string, streams Streams) error {
 	return writeBackup(ctx, cfg, streams.Output, telemetry.NewLogger(streams.Log, cfg.Telemetry))
 }
 
-func parseBackupArgs(args []string, console io.Writer) (help bool, err error) {
-	flags := flag.NewFlagSet(BackupCommand, flag.ContinueOnError)
+// parseFileCommand parses the arguments of a command that works on standard input or
+// output. Its help goes to the console.
+func parseFileCommand(flags *flag.FlagSet, args []string, console io.Writer, text string) (help bool, err error) {
 	flags.SetOutput(console)
-	flags.Usage = func() { _, err = io.WriteString(console, backupHelp) }
+	flags.Usage = func() { _, err = io.WriteString(console, text) }
 	parseErr := flags.Parse(args)
 	switch {
 	case errors.Is(parseErr, flag.ErrHelp):
 		return true, err
 	case parseErr != nil:
-		return false, fmt.Errorf("parse backup flags: %w", parseErr)
+		return false, fmt.Errorf("parse %s flags: %w", flags.Name(), parseErr)
 	case flags.NArg() != 0:
-		return false, fmt.Errorf("backup: unknown argument %q", flags.Arg(0))
+		return false, fmt.Errorf("%s: unknown argument %q", flags.Name(), flags.Arg(0))
 	}
 	return false, nil
 }

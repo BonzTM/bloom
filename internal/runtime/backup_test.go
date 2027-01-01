@@ -196,13 +196,13 @@ func storeCredentials(t *testing.T, dsn string, keys []string) {
 	}
 }
 
-func TestBackupHelpSaysThatRestoreIsMissing(t *testing.T) {
+func TestBackupHelpNamesRestore(t *testing.T) {
 	var console, file bytes.Buffer
 	err := Execute(t.Context(), []string{"backup", "--help"}, Streams{Console: &console, Output: &file}, CommandInput{})
 	if err != nil || file.Len() != 0 {
 		t.Fatalf("help = %v, %d bytes in the output", err, file.Len())
 	}
-	for _, want := range []string{"cannot restore the file yet", "password", "BLOOM_SECRET_KEY"} {
+	for _, want := range []string{"bloom restore --help", "password", "BLOOM_SECRET_KEY"} {
 		if !strings.Contains(console.String(), want) {
 			t.Errorf("the help does not say %q", want)
 		}

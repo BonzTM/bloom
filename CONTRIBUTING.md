@@ -45,6 +45,7 @@ Keep the same `BLOOM_SECRET_KEY` while you use the same `bloom.db`. Bloom does n
 | `make verify-workers` | the background work of the built program, and what every person gets from every route, on SQLite and PostgreSQL; needs `make web-build` and Docker |
 | `make verify-upgrade` | an installation of an older version after an upgrade and after the step back, on both databases; needs the same and Chrome |
 | `make definitions-report` | how many of the public site definitions Bloom reads, and why not the others; downloads the set once |
+| `make verify-backup` | a backup during writes, and its restore into each database and a later version; needs the same |
 
 Run the database tests on PostgreSQL too when you change SQL:
 
@@ -63,6 +64,8 @@ BLOOM_TEST_POSTGRES_DSN='postgres://bloom:bloom@localhost:5432/bloom?sslmode=dis
 3. Run `go tool sqlc generate` and commit the result.
 4. Add a new table to `backupTables` in `internal/db/backup.go`, or a backup fails
    ([ADR 0014](decisions/0014-backup-independent-of-the-database.md)).
+5. Never change or remove a migration that was released. A restore builds the schema of an old
+   backup with them.
 
 ## Send a pull request
 

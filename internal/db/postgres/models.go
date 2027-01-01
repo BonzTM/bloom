@@ -584,6 +584,12 @@ type RequestSeason struct {
 	Status       string
 }
 
+type Restore struct {
+	ID              string
+	BackupCreatedAt time.Time
+	RestoredAt      time.Time
+}
+
 type Role struct {
 	ID                   string
 	Name                 string

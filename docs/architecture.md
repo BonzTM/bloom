@@ -34,7 +34,7 @@ flowchart TB
 | `internal/core` | domain types, rules, and the interfaces that others implement |
 | `internal/api/http`, `internal/api/web` | the API, and the handler for the web app |
 | `internal/db` | migrations, queries, and one adapter for each database |
-| `internal/backup` | the file format of a backup |
+| `internal/backup` | the file of a backup: how it is written, checked, and read |
 | `internal/config` | loading and checking of settings |
 | `internal/mediaserver`, `downloadmanager`, `metadata`, `notify`, `oidc` | connections to other services |
 | `internal/connection` | whether each of these services answers, and since when not |

@@ -27,7 +27,8 @@ an older version can normally use the newer database. Read the exceptions below 
 WARNING: Do not migrate the schema down unless you have a backup. Most down migrations
 delete the data that the migration added.
 
-To go back further, restore the backup that you made with that version.
+To go back further, [restore the backup](install.md#restore-a-backup) that you made with that
+version. Use that version or a newer one for it.
 
 ## Versions that need care
 
@@ -51,6 +52,7 @@ The number is the migration that a version brings.
 | 00048 release calendar | Nothing. An older version ignores the stored dates and reads none. They are there again after the next upgrade. A down migration deletes them, and Bloom reads them again. |
 | 00049 API keys | Only the `owner` role gets `api_keys.manage.own`, and the rules of [automatic approval](#automatic-approval) apply to it too. An older version accepts no key, and keeps them for the next upgrade. A down migration deletes the keys. |
 | 00050 modules | Every new module starts off. An older version ignores the switches and keeps them. See below. A down migration deletes them, and every module is off after the next upgrade. |
+| 00051 restores | It adds an empty table for the time of each restore. An older version ignores it. A down migration deletes it. |
 
 ### Modules that are turned on
 

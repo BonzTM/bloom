@@ -50,7 +50,27 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
    the backup has them as they are, and the command warns.
 9. **Memory is bounded by the largest value, not by the database.** One record at a time is in memory.
    The largest value is a part of an upload with 1 MiB, and both databases refuse a longer one.
-   Everything else comes from an answer, a request, or a line of a file with at most that size.
+   Everything else comes from an answer, a request, or a line of a file with at most that size. JSON
+   can make a text six times as long. So one record has at most 16 MiB in the file. The backup refuses
+   a longer one, and the restore stops in it before it has all of it.
+
+**The restore.** `bloom restore` reads the file from standard input and makes a new database.
+
+10. **It checks first, then asks, then builds.** A wrong key and a later version show in the first
+    entry. A database that exists is refused without opening it for writing.
+11. **It builds beside the destination, and publishes once.** In a private place it makes the schema of
+    the backup, adds every record, compares the checksums and the counts, and upgrades to this
+    version. One step then gives all of it the final name, and that step fails when there is a
+    database by now. Until then, and after every error or kill, the destination is as it was.
+    - SQLite: a file with its own name in the same folder. It is closed and written to the disk, and a
+      hard link gives it the name of the database. A hard link never replaces a file.
+    - PostgreSQL: a schema with its own name in the same database. One transaction moves every table
+      and view into the schema of Bloom. The table with the version of the schema goes first, because
+      every Bloom makes it first. So its unique name decides between two that come at the same time.
+    A private place has a lock as long as its restore runs. The next restore removes the ones without.
+    No other command of Bloom has to know about restores.
+12. **One record is added:** when the restore happened, and from which backup. It tells later work
+    what waited in the backup and can have happened since.
 
 ## Consequences
 
@@ -63,20 +83,26 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
 - **Bad:** in PostgreSQL, a migration waits for a running backup. In SQLite, the write-ahead log grows
   until the backup ends. Without that log, which the default setting turns on, writes wait too, and the
   command says so.
+- **Bad:** a restore needs a new database. In PostgreSQL, the user must be allowed to create a schema.
+  In SQLite, the file system must have hard links.
 - **Bad:** two installations with the same secret key have the same installation ID. Whoever deletes
   old backups must also know which ones it wrote itself.
 - **Review when:** a backup takes too long for its interval, or a table needs generated values.
 
 A change of the layout gets a new format number, and a restore must still read the older ones.
-Rollback is an older image. The command stores nothing.
+Rollback is an older image. It ignores the table with the times of the restores.
 
 ## Proof
 
-`scripts/verify-workers.sh --backup` compares every record of a backup of 1 GB with the database, in
-both databases and during writes, with a reader of its own. It also measures the memory.
+`make verify-backup` restores a backup of each database into each, in this version and a later one,
+and compares every record. It refuses each bad file, and kills the restore in each step. During
+writes, it compares every record of a backup of 1 GB with the database, and measures the memory. Its
+reader shares no code with Bloom.
 
 ## Alternatives
 
+- **Restore into the database itself**, with a mark that keeps Bloom away. Rejected after two tries:
+  each clean-up after an error could delete what another Bloom or another restore had made since.
 - **The tools of each database**, such as `pg_dump` and `VACUUM INTO`. Rejected: the file fits one
   database, the tools are not in the image, and `VACUUM INTO` needs the space a second time.
 - **A SQLite file for both.** Rejected: it must be built on disk before it can be sent.

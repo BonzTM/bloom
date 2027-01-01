@@ -254,6 +254,13 @@ func (j *Jellyfin) Enabled() map[string]bool {
 	return enabled
 }
 
+// Enable lets a person in again, as an administrator of the media server can.
+func (j *Jellyfin) Enable(id string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.policy(id)["IsDisabled"] = false
+}
+
 // RefuseChanges makes each change to the person with this name fail, or work again.
 // The person can still be created, so a signup stops halfway.
 func (j *Jellyfin) RefuseChanges(name string, refuse bool) {

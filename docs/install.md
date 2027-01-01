@@ -146,13 +146,121 @@ revoked, or has expired. The page says so, and nothing is deleted. To stop new s
 
 ## Back up
 
-Back up two things together:
+Keep two things, in different places:
 
-1. The database.
-2. `BLOOM_SECRET_KEY`.
+1. A backup file. It has every record of Bloom.
+2. `BLOOM_SECRET_KEY`. It is not in the file.
 
 The key encrypts every stored credential. Keep it the same across restarts, replicas,
 restores, and upgrades. There is no command to change it.
+
+WARNING: Anyone can read the names, email addresses, watch history, password hashes, and
+sign-in sessions in the file. Only stored credentials are encrypted.
+
+### Make a backup
+
+For the quick start setup:
+
+```bash
+docker compose exec -T bloom /bloom backup > bloom-backup.zip && echo complete
+```
+
+Bloom can go on meanwhile. The file has every record of one moment. It is complete only when
+the command ends with exit code 0. `-T` is necessary, because a terminal would change the file.
+
+- The command needs the settings of the running Bloom, and no space on its disk.
+- It refuses a `BLOOM_SECRET_KEY` that opens none of the stored credentials. When only some
+  belong to another key, it makes the backup and warns.
+- In PostgreSQL, a migration waits until the backup ends.
+
+### Restore a backup
+
+A backup of either kind of database fits into both, in the same version of Bloom or a newer
+one. This is also the way to move from SQLite to PostgreSQL, or back.
+
+WARNING: Everything comes back exactly as it was. That includes what somebody removed or
+revoked after the backup: accounts, sessions, invites, password reset links, and credentials
+work again. What had ended before the backup is still ended.
+
+1. Stop Bloom. Two of them would do the same work.
+
+   ```bash
+   docker compose stop bloom
+   ```
+
+2. Make room for a new database. Keep the old one until you have checked the new one.
+   - SQLite: move the old files away. The restore refuses every file with that name, also an
+     empty one, and a log that is left beside it.
+
+     ```bash
+     mkdir data/before && mv data/bloom.db* data/before/
+     ```
+
+   - PostgreSQL: create a new database, and set `BLOOM_DB_DSN` to it. The database user must be
+     allowed to create a schema there. The owner of the database is. For another user, an
+     administrator can run `GRANT CREATE ON DATABASE <name> TO <user>`. Do not go through a
+     connection pooler.
+3. Set `BLOOM_SECRET_KEY` to the key of the backup.
+4. Check the free space. The new database needs about as much as the old one.
+5. Restore the file.
+
+   ```bash
+   docker compose run --rm -T bloom restore --yes < bloom-backup.zip
+   ```
+
+6. Start Bloom, and sign in.
+
+   ```bash
+   docker compose up -d
+   ```
+
+Without `--yes`, the command shows the date of the backup and asks at the terminal. A
+container with `-T` has none.
+
+To go back to the database from before, stop Bloom and use it again. A restore never changes it.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | restored |
+| 1 | failed for another reason; the message says which |
+| 3 | not confirmed |
+| 4 | there is a database already |
+| 5 | `BLOOM_SECRET_KEY` is not the key of the backup |
+| 6 | the file is cut, or was changed |
+| 7 | the backup is from a later version of Bloom |
+| 8 | PostgreSQL cannot hold a text of the backup |
+
+Bloom builds the new database in a private place, upgrades it, and gives it its name as the last
+step. So there is a complete database or none, also after an error, a kill, or a full disk. When
+another Bloom has made a database there in the meantime, the restore ends with 4 and leaves it alone.
+
+A killed restore leaves its private place. In SQLite, that is a file such as
+`bloom.db.bloom_restore_<number>` beside the database. In PostgreSQL, it is a schema
+`bloom_restore_<number>`. The next restore removes it. You can also remove it yourself when no
+restore runs.
+
+SQLite needs a file system with hard links for the last step. When yours has none, restore into
+another folder, and then move the file.
+
+For a restore into PostgreSQL, `BLOOM_DB_DSN` must go to the server itself, and not through a pooler
+that shares connections. The restored tables have no grants for other database users. When another
+user reads them, for example for reports, give these grants again, also when they are default
+privileges of the schema.
+
+Exit code 8 is rare. PostgreSQL cannot store a zero byte or invalid UTF-8 in a text, and SQLite
+can. The message names the table, the column, and the record. Bloom does not change the text.
+Restore the file into SQLite instead.
+
+### What Bloom does after a restore
+
+Work that waited in the backup goes on. Some of it can have happened since:
+
+| Work | What happens |
+|---|---|
+| approved request | Bloom looks for the title at Radarr or Sonarr. It adds the title only when it is missing |
+| end date | applied as it stands in the backup, also when it was changed later |
+| unfinished signup | Bloom looks for the user on the media server first |
+| message | can arrive a second time |
 
 ### If the key is lost
 

@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"golang.org/x/term"
@@ -32,7 +34,7 @@ func main() {
 		// Boundary log: errors are wrapped with %w on the way up and logged
 		// exactly once, here, before the process exits non-zero.
 		slog.Error("startup failed", "error", err)
-		os.Exit(1)
+		os.Exit(runtime.ExitCode(err))
 	}
 }
 
@@ -46,8 +48,26 @@ func runCommand(ctx context.Context, args []string, readPassword bootstrapPasswo
 	streams := commandStreams(args)
 	input := runtime.CommandInput{ReadPassword: func() ([]byte, error) {
 		return readPassword(streams.Console)
-	}}
+	}, Confirm: confirmAtTerminal}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		input.File = os.Stdin
+	}
 	return runtime.Execute(ctx, args, streams, input)
+}
+
+// confirmAtTerminal uses the terminal of the process itself, because standard input
+// can be a file.
+func confirmAtTerminal(question string) (agreed bool, err error) {
+	terminal, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, terminal.Close()) }()
+	if _, err = io.WriteString(terminal, question); err != nil {
+		return false, err
+	}
+	answer, err := bufio.NewReader(terminal).ReadString('\n')
+	return strings.TrimSpace(answer) == "yes", err
 }
 
 // commandStreams keeps the log of a command out of the file that it writes to

@@ -72,6 +72,18 @@ func (d *Database) startPostgres(ctx context.Context) error {
 	return nil
 }
 
+// Another returns a new empty database on the same PostgreSQL server.
+func (d *Database) Another(ctx context.Context, name string) (*Database, error) {
+	container, err := d.container()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := docker(ctx, 20*time.Second, "exec", container, "createdb", "-h", "127.0.0.1", "-U", "bloom", name); err != nil {
+		return nil, err
+	}
+	return &Database{Driver: d.Driver, DSN: strings.Replace(d.DSN, "/bloom?", "/"+name+"?", 1)}, nil
+}
+
 // container returns the ID of the container that this run made, or nothing.
 func (d *Database) container() (string, error) {
 	if d.idFile == "" {
