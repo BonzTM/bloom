@@ -68,17 +68,25 @@ func TestSQLiteWriteTransactionsWaitForAnotherWriter(t *testing.T) {
 // read-only transaction does not wait for it at all.
 func TestSQLiteWriteLockBounds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bloom.db")
-	pool := openSQLiteFile(t, path, "50")
+	pool := openSQLiteFile(t, path, "300")
 	if err := db.Migrate(t.Context(), pool, config.DriverSQLite); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	holdSQLiteWriteLock(t, openSQLiteFile(t, path, "50"))
+	holdSQLiteWriteLock(t, openSQLiteFile(t, path, "300"))
 
+	start := time.Now()
 	_, err := pool.BeginTx(t.Context(), nil)
+	waited := time.Since(start)
 	var busy *sqlitelib.Error
 	if !errors.As(err, &busy) || busy.Code() != sqlite3.SQLITE_BUSY {
 		t.Fatalf("BeginTx during a long write = %v, want SQLITE_BUSY", err)
 	}
+	// SQLite's last pause can end just before the timeout. The driver's own
+	// default is five seconds.
+	if waited < 150*time.Millisecond || waited > 3*time.Second {
+		t.Fatalf("BeginTx waited %s, want about the busy timeout of 300ms", waited)
+	}
+	// The writer still holds the lock, so a reader that waited for it would fail.
 	reader, err := pool.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		t.Fatalf("read-only BeginTx during a long write: %v", err)

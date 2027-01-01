@@ -54,8 +54,9 @@ func driverName(d config.Driver) (string, error) {
 // SQLite, it appends the foreign-key compatibility pragma when the configured
 // DSN has no foreign-key directive and logs that action without logging the
 // DSN. It also makes SQLite transactions that are not read-only take the write
-// lock when they begin, unless the DSN sets _txlock. Open verifies connectivity with PingContext so an unreachable store
-// fails fast, and it verifies that SQLite foreign-key enforcement is enabled.
+// lock when they begin, unless the DSN sets _txlock. Open verifies connectivity
+// with PingContext so an unreachable store fails fast, and it verifies that
+// SQLite foreign-key enforcement is enabled.
 func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (*sql.DB, error) {
 	if logger == nil {
 		return nil, ErrDatabaseLoggerRequired
