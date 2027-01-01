@@ -143,6 +143,8 @@ type Querier interface {
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
 	DeleteEmailConfirmations(ctx context.Context, accountID string) error
 	DeleteExpiredEmailConfirmations(ctx context.Context, expiredAt time.Time) error
+	// The resets of every server. It waits for none of them, because the delete of another
+	// server can hold some. The next cleanup takes what it leaves.
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt time.Time) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
@@ -153,6 +155,7 @@ type Querier interface {
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
 	DeleteMediaServer(ctx context.Context, id string) (int64, error)
 	DeleteMediaServerExclusions(ctx context.Context, mediaServerID string) error
+	DeleteMediaServerSessions(ctx context.Context, mediaServerID sql.NullString) error
 	DeleteMediaSessions(ctx context.Context, arg DeleteMediaSessionsParams) error
 	DeleteMediaUserLink(ctx context.Context, arg DeleteMediaUserLinkParams) (int64, error)
 	// An identifier may be stored with or without hyphens.

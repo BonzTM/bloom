@@ -399,6 +399,10 @@ func (a sqliteAuthorityQueries) deleteMediaSessions(ctx context.Context, account
 	})
 }
 
+func (a sqliteAuthorityQueries) deleteMediaServerSessions(ctx context.Context, serverID string) error {
+	return a.q.DeleteMediaServerSessions(ctx, nullableText(serverID))
+}
+
 func (a sqliteAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {
 	return a.q.DeleteMediaUserSessions(ctx, sqlite.DeleteMediaUserSessionsParams{
 		MediaServerID: nullableText(serverID), CompactID: nullableText(core.CompactMediaID(mediaUserID)),

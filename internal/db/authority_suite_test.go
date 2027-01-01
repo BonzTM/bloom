@@ -92,6 +92,7 @@ func runAuthoritySuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 		{"a server with invites stays", testServerWithInvitesStays},
 		{"another reference to a server is no invite", testServerWithOtherReferenceFails},
 		{"an invite races the delete of its server", testInviteRacesServerDelete},
+		{"deleting a server ends its sessions", testServerDeleteEndsSessions},
 		{"operator links need stats.read.all", testOperatorLinkNeedsStats},
 		{"removed and replaced links end their sessions", testLinkRemovalEndsSessions},
 		{"accounts named by a limited operator are never matched", testLimitedCreatorNeverMatches},

@@ -44,15 +44,6 @@ func (q *Queries) CompleteMediaUserPasswordReset(ctx context.Context, arg Comple
 	return err
 }
 
-const deleteExpiredMediaUserPasswordResets = `-- name: DeleteExpiredMediaUserPasswordResets :exec
-DELETE FROM media_user_password_resets WHERE expires_at <= $1
-`
-
-func (q *Queries) DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt time.Time) error {
-	_, err := q.db.ExecContext(ctx, deleteExpiredMediaUserPasswordResets, expiredAt)
-	return err
-}
-
 const findMediaUserPasswordReset = `-- name: FindMediaUserPasswordReset :one
 SELECT media_server_id, media_user_id, username, code_hash, created_by_account_id, expires_at, created_at, claim_token
 FROM media_user_password_resets

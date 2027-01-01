@@ -24,7 +24,8 @@ import (
 // The delete of a server holds step 4 while its cascades ask for step 5. An insert with
 // a reference to the server asks for step 4 on its own. So a transaction that has
 // changed one row of the server and then inserts another one needs step 1 or, when it
-// is short, step 4 first. A single statement for a single row needs nothing.
+// is short, step 4 first. A single statement for a single row needs nothing. A cleanup of
+// the rows of all servers skips those that are locked, so it waits for nobody.
 
 // lockPostgresServers lets one transaction at a time write the catalog, the watches,
 // the imports and the exclusions of a server, or delete it. Those who wait take turns

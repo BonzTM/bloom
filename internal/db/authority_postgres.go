@@ -401,6 +401,10 @@ func (a postgresAuthorityQueries) deleteMediaSessions(ctx context.Context, accou
 	})
 }
 
+func (a postgresAuthorityQueries) deleteMediaServerSessions(ctx context.Context, serverID string) error {
+	return a.q.DeleteMediaServerSessions(ctx, nullableText(serverID))
+}
+
 func (a postgresAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {
 	return a.q.DeleteMediaUserSessions(ctx, postgres.DeleteMediaUserSessionsParams{
 		MediaServerID: nullableText(serverID), CompactID: nullableText(core.CompactMediaID(mediaUserID)),

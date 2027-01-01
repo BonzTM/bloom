@@ -151,6 +151,7 @@ type Querier interface {
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
 	DeleteMediaServer(ctx context.Context, id string) (int64, error)
 	DeleteMediaServerExclusions(ctx context.Context, mediaServerID string) error
+	DeleteMediaServerSessions(ctx context.Context, mediaServerID sql.NullString) error
 	DeleteMediaSessions(ctx context.Context, arg DeleteMediaSessionsParams) error
 	DeleteMediaUserLink(ctx context.Context, arg DeleteMediaUserLinkParams) (int64, error)
 	// An identifier may be stored with or without hyphens.

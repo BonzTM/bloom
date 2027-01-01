@@ -49,6 +49,9 @@ func TestPostgresServerLocks(t *testing.T) {
 	t.Run("writers that meet take turns", func(t *testing.T) { testServerWritersTakeTurns(t, pool) })
 	t.Run("a writer after the delete finds no server", func(t *testing.T) { testWriterAfterServerDelete(t, pool) })
 	t.Run("a delete that waits stops no other account change", func(t *testing.T) { testWaitingDeleteStopsNobody(t, pool) })
+	t.Run("a cleanup of resets meets the delete of another server", func(t *testing.T) { testResetCleanupMeetsServerDelete(t, pool) })
+	t.Run("a cleanup of resets does not wait for a delete", func(t *testing.T) { testResetCleanupDoesNotWait(t, pool) })
+	t.Run("a cleanup of sessions does not wait", func(t *testing.T) { testSessionCleanupDoesNotWait(t, pool) })
 	t.Run("a rebuild is not compiled", func(t *testing.T) { testRebuildIsNotCompiled(t, pool) })
 	t.Run("a signup for a new invite meets the delete", func(t *testing.T) { testSignupMeetsServerDelete(t, pool) })
 }
@@ -89,6 +92,14 @@ func (f serverLockFixture) exclude(ctx context.Context) error {
 func (f serverLockFixture) removal(*testing.T) func(context.Context) error { return f.deleteServer }
 
 func (f serverLockFixture) exclusion(*testing.T) func(context.Context) error { return f.exclude }
+
+// accountRemoval deletes the account that makes the password resets.
+func (f serverLockFixture) accountRemoval(*testing.T) func(context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := f.pool.ExecContext(ctx, "DELETE FROM accounts WHERE id = $1", f.owner.ID)
+		return err
+	}
+}
 
 func rollBack(t *testing.T, tx *sql.Tx) {
 	t.Helper()
@@ -184,18 +195,19 @@ func testServerWritersTakeTurns(t *testing.T, pool *sql.DB) {
 		writer, rival work
 		gate          string
 	}{
-		{"sync page and delete", serverLockFixture.page, remove, "library_item_genres"},
-		{"sync completion and delete", serverLockFixture.finish, remove, "library_title_stays"},
-		{"import and delete", serverLockFixture.importBatch, remove, "watches"},
-		{"playback and delete", serverLockFixture.save, remove, "watches FOR EACH ROW WHEN (NEW.item_id = 'imported')"},
-		{"password reset and delete", serverLockFixture.reset, remove, "media_user_password_resets"},
-		{"sync completion and exclusions", serverLockFixture.finish, exclude, "library_title_stays"},
-		{"sync page and playback", serverLockFixture.page, serverLockFixture.save, "library_item_genres"},
+		{"sync page and delete", serverLockFixture.page, remove, "INSERT ON library_item_genres"},
+		{"sync completion and delete", serverLockFixture.finish, remove, "INSERT ON library_title_stays"},
+		{"import and delete", serverLockFixture.importBatch, remove, "INSERT ON watches"},
+		{"playback and delete", serverLockFixture.save, remove, "INSERT ON watches FOR EACH ROW WHEN (NEW.item_id = 'imported')"},
+		{"password reset and delete", serverLockFixture.reset, remove, "INSERT ON media_user_password_resets"},
+		{"password reset and delete of its author", serverLockFixture.reset, serverLockFixture.accountRemoval, "DELETE ON media_user_password_resets"},
+		{"sync completion and exclusions", serverLockFixture.finish, exclude, "INSERT ON library_title_stays"},
+		{"sync page and playback", serverLockFixture.page, serverLockFixture.save, "INSERT ON library_item_genres"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newServerLockFixture(t, pool)
 			writer, rival := test.writer(f, t), test.rival(f, t)
-			open := closeGate(t, pool, "BEFORE INSERT ON "+test.gate)
+			open := closeGate(t, pool, "BEFORE "+test.gate)
 			first := start(t, writer)
 			waitForLockWaiters(t, pool, 1)
 			second := start(t, rival)

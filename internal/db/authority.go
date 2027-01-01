@@ -62,6 +62,7 @@ type authorityQueries interface {
 	clearRemovedLinks(ctx context.Context, link core.AccountMediaUser) error
 	deleteMediaUserLink(ctx context.Context, serverID, mediaUserID string) error
 	deleteMediaSessions(ctx context.Context, accountID, serverID string) error
+	deleteMediaServerSessions(ctx context.Context, serverID string) error
 	deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error
 	advanceServerEpoch(ctx context.Context, serverID string) error
 	advanceMediaUserEpoch(ctx context.Context, serverID, mediaUserID string) error

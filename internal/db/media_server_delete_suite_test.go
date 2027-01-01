@@ -131,6 +131,24 @@ func testServerWithOtherReferenceFails(t *testing.T, f authorityFixture) {
 	}
 }
 
+func testServerDeleteEndsSessions(t *testing.T, f authorityFixture) {
+	t.Helper()
+	owner, server, other := f.account(t, "owner", "owner"), f.server(t), f.namedServer(t, "other")
+	f.proof(t, owner) // A session with a Bloom password.
+	f.mediaSession(t, "here", owner, server.ID, "u1")
+	f.mediaSession(t, "there", owner, other.ID, "u1")
+	if err := f.store.DeleteMediaServer(t.Context(), server.ID); err != nil {
+		t.Fatalf("DeleteMediaServer: %v", err)
+	}
+	var gone int
+	if err := f.pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM sessions WHERE media_server_id = $1", server.ID).Scan(&gone); err != nil {
+		t.Fatalf("count sessions of the server: %v", err)
+	}
+	if kept := f.sessionCount(t); gone != 0 || kept != 2 {
+		t.Fatalf("%d sessions of the deleted server and %d in all, want 0 and 2", gone, kept)
+	}
+}
+
 // The invite is stored but not committed when the delete starts.
 func testInviteRacesServerDelete(t *testing.T, f authorityFixture) {
 	t.Helper()
