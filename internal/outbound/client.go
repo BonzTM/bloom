@@ -68,6 +68,8 @@ type Request struct {
 type Post struct {
 	URL         string
 	ContentType string
+	// Header goes along, so it can hold a key or a cookie.
+	Header http.Header
 	// Body can hold the credential. It goes to the origin and nowhere else.
 	Body []byte
 	// MaxBytes limits the answer after decompression.
@@ -218,9 +220,12 @@ func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
 	}
 	arrived := false
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { arrived = true }})
-	response, err := c.send(ctx, target, call{
-		method: http.MethodPost, header: http.Header{"Content-Type": {post.ContentType}}, body: post.Body, maxBytes: post.MaxBytes,
-	})
+	header := post.Header.Clone()
+	if header == nil {
+		header = http.Header{}
+	}
+	header.Set("Content-Type", post.ContentType)
+	response, err := c.send(ctx, target, call{method: http.MethodPost, header: header, body: post.Body, maxBytes: post.MaxBytes})
 	if err == nil && redirectOf(response) != "" {
 		err = &Error{Reason: RefusedRedirects}
 	}

@@ -44,6 +44,8 @@ type torrent struct {
 	Folder   string `json:"save_path"`
 	Part     string `json:"download_path"` // For an unfinished torrent. It can be empty.
 	Ended    int64  `json:"completion_on"`
+	One      string `json:"infohash_v1"`
+	Two      string `json:"infohash_v2"`
 	Error    string
 }
 
@@ -70,23 +72,32 @@ func within(folder, path string) bool {
 func (c *Client) Jobs(ctx context.Context) (core.DownloadJobs, error) {
 	const operation = "jobs"
 	var found core.DownloadJobs
+	err := c.pages(ctx, operation, func(record json.RawMessage) { c.addJob(&found, record) })
+	if err != nil {
+		return core.DownloadJobs{}, err
+	}
+	return found, nil
+}
+
+// pages reads the record of each torrent.
+func (c *Client) pages(ctx context.Context, operation string, read func(json.RawMessage)) error {
 	for page := range maxPages {
 		var records []json.RawMessage
 		// A fixed order, so that no torrent moves between two pages.
 		query := url.Values{"sort": {"hash"}, "limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(page * pageSize)}}
 		if err := c.read(ctx, operation, "torrents/info", query, &records); err != nil {
-			return core.DownloadJobs{}, err
+			return err
 		}
 		for _, record := range records {
-			c.addJob(&found, record)
+			read(record)
 		}
 		if len(records) < pageSize {
-			return found, nil
+			return nil
 		}
 	}
 	failed := failure(operation, core.DownloadClientMalformed)
 	failed.Detail = "more than 10,000 torrents"
-	return core.DownloadJobs{}, failed
+	return failed
 }
 
 func (c *Client) addJob(found *core.DownloadJobs, record json.RawMessage) {
@@ -127,14 +138,18 @@ func (c *Client) job(one torrent, mark core.DownloadMark) core.DownloadJob {
 	return job
 }
 
-// ours reads the torrent with this ID again, and fails when the mark is not the same.
+// ours reads the torrent with this ID again, and fails when the mark is not the same. Its
+// ID can be another one now, when it came from a magnet link.
 func (c *Client) ours(ctx context.Context, operation string, ref core.DownloadJobRef) (torrent, error) {
-	found, err := c.find(ctx, operation, []string{ref.ID})
+	found, err := c.findAny(ctx, operation, []string{ref.ID})
 	if err != nil {
 		return torrent{}, err
 	}
 	if len(found) == 0 {
 		return torrent{}, failure(operation, core.DownloadClientJobGone)
+	}
+	if !isHash(found[0].Hash) { // No call may ever have an empty one, or "all".
+		return torrent{}, failure(operation, core.DownloadClientMalformed)
 	}
 	if found[0].mark() != ref.Mark {
 		return torrent{}, failure(operation, core.DownloadClientJobChanged)
@@ -164,7 +179,7 @@ func (c *Client) Files(ctx context.Context, ref core.DownloadJobRef) ([]core.Dow
 		Name string
 		Size int64
 	}
-	if err := c.read(ctx, operation, "torrents/files", url.Values{"hash": {ref.ID}}, &records); err != nil {
+	if err := c.read(ctx, operation, "torrents/files", url.Values{"hash": {one.Hash}}, &records); err != nil {
 		return nil, err
 	}
 	files := make([]core.DownloadFile, 0, len(records))

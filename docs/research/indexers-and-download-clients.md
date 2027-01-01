@@ -193,3 +193,20 @@ the words "paused" and not "stopped", so it is too old.
   until the torrent is finished. Afterwards it is still in the answer, so only `content_path` tells the truth.
   With the setting `incomplete_files_ext`, an unfinished file ends in `.!qB` on the disk, but not in the list.
 - **5.0.0 counts the padding of a torrent in its size**, so the size can be more than that of the files.
+- **With merging on, a second copy answers "Fails." (`409` since 5.2), and still adds its trackers** to the
+  torrent that is there. The setting is off by default.
+- **An unknown category is made without a word.** In the manual mode, its folder has no effect. In the
+  automatic mode, it is the given path, a path below the general one, or its name there when it has none.
+- **The ID of a hybrid torrent depends on the build.** The official images of 5.0.0 and 5.2.0 use the version 1
+  hash and refuse a pure version 2 torrent. The one of 5.3.2 takes it, and uses the version 2 hash.
+- **The ID of a magnet link can change.** In 5.3.2, a link with the version 1 hash has that as its ID. When its
+  data comes from another computer and it is a hybrid torrent, its ID is the version 2 hash. The tag stays.
+- **A hybrid torrent is found by its ID only.** The filter `hashes` returns nothing for its other hash, but
+  adding a magnet link with that one is refused. Each torrent has both as `infohash_v1` and `infohash_v2`.
+- **With a folder for unfinished downloads, a torrent lies in it directly**, outside of its own folder.
+  `downloadPath` gives it one there, in all three versions.
+- **A removal always answers `200`**, also for a torrent that is not there.
+- **A removal without files leaves all of them.** One with files takes only those of the torrent. Files of
+  others and their folder stay, and so does the torrent's own folder when it is empty. 5.0.0 moves the files
+  to `.Trash-1000`, and 5.3.2 deletes them: the setting `torrent_content_remove_option` decides.
+- **Another torrent with the same file still says that it is complete** after that file is deleted.

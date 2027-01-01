@@ -166,6 +166,9 @@ type DownloadClientReader interface {
 	Test(ctx context.Context, category string) (DownloadClientInfo, error)
 	// Jobs lists the jobs with a mark of Bloom, and nobody else's. A job can be absent from
 	// one answer while the client moves it, so absence counts only after some minutes.
+	//
+	// The mark tells which job is which. The ID of a job can change once: qBittorrent gives
+	// one of its torrents a new ID when the data of a magnet link comes. Store the new one.
 	Jobs(ctx context.Context) (DownloadJobs, error)
 }
 
@@ -224,8 +227,10 @@ const (
 	// DownloadClientMergesTrackers is a client that would add the trackers of a release to a
 	// torrent that is there already, also to one of somebody else.
 	DownloadClientMergesTrackers DownloadClientReason = "merges_trackers"
-	DownloadClientUnreachable    DownloadClientReason = "unreachable"
-	DownloadClientTimeout        DownloadClientReason = "timeout"
+	// DownloadClientAlreadyThere is a torrent that the client has, and that is not from Bloom.
+	DownloadClientAlreadyThere DownloadClientReason = "already_there"
+	DownloadClientUnreachable  DownloadClientReason = "unreachable"
+	DownloadClientTimeout      DownloadClientReason = "timeout"
 	// DownloadClientBlocked is an address that Bloom refuses. Detail has the rule.
 	DownloadClientBlocked DownloadClientReason = "blocked_address"
 	// DownloadClientMalformed is an answer that is not from this kind of client.

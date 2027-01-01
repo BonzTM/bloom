@@ -57,6 +57,27 @@ func TestPostSendsTheBodyOnce(t *testing.T) {
 	}
 }
 
+// A download client gets its key or its cookie in a header. The headers of the caller stay
+// as they are, because a session uses them for the next call too.
+func TestPostSendsTheHeaders(t *testing.T) {
+	t.Parallel()
+	n := newNetwork()
+	n.name("client.test", "10.0.0.5")
+	var got string
+	n.serve(t, "10.0.0.5:80", func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Cookie") + " " + r.Header.Get("Content-Type")
+		answer("done")(w, r)
+	})
+	post := send("a file")
+	post.Header = http.Header{"Cookie": {"SID=1"}}
+	if _, err := n.client(t, Policy{Address: "http://client.test"}).Post(t.Context(), post); err != nil {
+		t.Fatal(err)
+	}
+	if got != "SID=1 text/plain" || len(post.Header) != 1 {
+		t.Errorf("the service got %q, and the caller has %v", got, post.Header)
+	}
+}
+
 // IX-10 for an upload: it has the credential in its body, so no other host gets it, not
 // even one that the operator allowed for a Get.
 func TestPostGoesToTheOriginOnly(t *testing.T) {
