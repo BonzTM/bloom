@@ -14,18 +14,23 @@ var routeAreas = [][]apiRoute{remainingRoutes, discoveryRoutes}
 
 var apiRouteInventory = slices.Concat(routeAreas...)
 
-// inAreaOrder groups the routes as apiRouteInventory does. Each area keeps its
-// order, and a route that no area has is left out, so the count differs.
+// inAreaOrder puts the routes in the order of apiRouteInventory: area by area,
+// and in their own order within each. It keeps every route. One that no area has
+// goes to the end, where the comparison finds it.
 func inAreaOrder(routes []apiRoute) []apiRoute {
-	ordered := make([]apiRoute, 0, len(routes))
+	ordered, rest := make([]apiRoute, 0, len(routes)), slices.Clone(routes)
 	for _, area := range routeAreas {
-		for _, route := range routes {
-			if slices.ContainsFunc(area, func(own apiRoute) bool { return own.Key() == route.Key() }) {
+		inArea := func(route apiRoute) bool {
+			return slices.ContainsFunc(area, func(own apiRoute) bool { return own.Key() == route.Key() })
+		}
+		for _, route := range rest {
+			if inArea(route) {
 				ordered = append(ordered, route)
 			}
 		}
+		rest = slices.DeleteFunc(rest, inArea)
 	}
-	return ordered
+	return append(ordered, rest...)
 }
 
 // The security log names a refused request after the first route that matches its
