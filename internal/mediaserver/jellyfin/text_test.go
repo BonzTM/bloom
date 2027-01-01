@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +195,14 @@ func TestBadTextAndIdentifiersInTheCatalog(t *testing.T) {
 		if item := page.Items[1]; item.Name != want || item.ItemType != "Movie" || len(item.Genres) > 1 || !item.ValidUpstream() {
 			t.Errorf("%.90q: item = %+v", record, item)
 		}
+	}
+	many := make([]string, 200_000)
+	for index := range many {
+		many[index] = strconv.Itoa(index)
+	}
+	started := time.Now()
+	if _, err := mapCatalogItem(jellyfinapi.BaseItemDto{Genres: &many}, "library"); err == nil || time.Since(started) > time.Second {
+		t.Errorf("200,000 genres took %s, %v, want a quick refusal", time.Since(started), err)
 	}
 	wanted := []string{goodID, otherID}
 	for record, complete := range map[string]bool{`{"Id":"zz"}`: false, `{"Id":"` + otherID + `","ParentId":"zz"}`: false, `{"Id":"` + otherID + `"}`: true} {

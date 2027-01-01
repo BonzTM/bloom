@@ -161,6 +161,9 @@ func mapCatalogItem(dto jellyfinapi.BaseItemDto, libraryID string) (core.Library
 			if genre = core.RepairText(genre); genre != "" && !slices.Contains(genres, genre) {
 				genres = append(genres, genre)
 			}
+			if len(genres) > core.MaxCatalogGenres {
+				break // The item is rejected.
+			}
 		}
 	}
 	item := core.LibraryItem{
