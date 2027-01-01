@@ -45,7 +45,7 @@ func newSelector(source Template, answer AnswerType) (Selector, error) {
 		return selector, err
 	}
 	for _, sample := range samples {
-		if len(sample) > maxSelectorBytes || nesting(sample) > maxSelectorDepth {
+		if len(sample) > maxSelectorBytes || answer != AnswerJSON && nesting(sample) > maxSelectorDepth {
 			return selector, fmt.Errorf("the selector %s is too long or too deep", shorten(sample))
 		}
 		css, path, err := parseSelector(sample, answer)
@@ -68,7 +68,7 @@ func parseSelector(source string, answer AnswerType) (cascadia.SelectorGroup, *J
 		return css, nil, nil
 	}
 	parser := jsonParser{rest: strings.TrimSpace(source)}
-	path, err := parser.path()
+	path, err := parser.path(0)
 	if err == nil && parser.rest != "" {
 		err = fmt.Errorf("unexpected %s", shorten(parser.rest))
 	}
@@ -78,22 +78,34 @@ func parseSelector(source string, answer AnswerType) (cascadia.SelectorGroup, *J
 	return nil, path, nil
 }
 
-// nesting is the largest number of brackets that are open at the same time.
+// nesting is the largest number of brackets that are open at the same time in a CSS
+// selector. Those in a quoted text or a comment do not count.
 func nesting(source string) int {
-	open, most := 0, 0
-	for _, character := range source {
-		switch character {
-		case '(':
+	open, most, quote := 0, 0, byte(0)
+	for at := 0; at < len(source); at++ {
+		switch character := source[at]; {
+		case character == '\\':
+			at++ // The next character has no meaning of its own.
+		case quote != 0:
+			if character == quote {
+				quote = 0
+			}
+		case character == '"' || character == '\'':
+			quote = character
+		case strings.HasPrefix(source[at:], "/*"):
+			comment, _, _ := strings.Cut(source[at:], "*/")
+			at += len(comment)
+		case character == '(':
 			open++
-		case ')':
-			open--
+			most = max(most, open)
+		case character == ')':
+			open-- // One too many is not valid CSS, and the parser stops there.
 		}
-		most = max(most, open)
 	}
 	return most
 }
 
-// jsonParser takes a path apart from the left. newSelector limits how deep it goes.
+// jsonParser takes a path apart from the left.
 type jsonParser struct{ rest string }
 
 func (p *jsonParser) take(prefix string) bool {
@@ -102,7 +114,10 @@ func (p *jsonParser) take(prefix string) bool {
 	return found
 }
 
-func (p *jsonParser) path() (*JSONPath, error) {
+func (p *jsonParser) path(level int) (*JSONPath, error) {
+	if level > maxSelectorDepth {
+		return nil, fmt.Errorf("it has more than %d levels", maxSelectorDepth)
+	}
 	path := &JSONPath{}
 	path.FromRoot = p.take("$")
 	path.FromParent = !path.FromRoot && p.take("..")
@@ -116,7 +131,7 @@ func (p *jsonParser) path() (*JSONPath, error) {
 		case p.take("["):
 			step.Index, err = p.index()
 		case p.take(":"):
-			step.Condition, err = p.condition()
+			step.Condition, err = p.condition(level)
 		default:
 			err = fmt.Errorf("unexpected %s", shorten(p.rest))
 		}
@@ -155,27 +170,48 @@ func (p *jsonParser) index() (*int, error) {
 	return &index, nil
 }
 
-func (p *jsonParser) condition() (*JSONCondition, error) {
+func (p *jsonParser) condition(level int) (*JSONCondition, error) {
 	kind, rest, found := strings.Cut(p.rest, "(")
 	if !found || kind != "has" && kind != "not" && kind != "contains" {
 		return nil, fmt.Errorf("unknown condition %s", shorten(kind))
 	}
 	p.rest = rest
 	condition := &JSONCondition{Kind: kind}
-	if kind == "contains" {
-		text, rest, closed := strings.Cut(p.rest, ")")
-		condition.Text, p.rest = strings.Trim(strings.TrimSpace(text), `"'`), rest
-		if !closed || condition.Text == "" {
-			return nil, errors.New("contains has no text")
-		}
-		return condition, nil
-	}
 	var err error
-	if condition.Path, err = p.path(); err != nil {
+	if kind == "contains" {
+		condition.Text, err = p.text()
+		return condition, err
+	}
+	if condition.Path, err = p.path(level + 1); err != nil {
 		return nil, err
 	}
 	if !p.take(")") {
 		return nil, errors.New("a bracket is not closed")
 	}
 	return condition, nil
+}
+
+// text reads the text of contains, with its closing bracket. In quotation marks it can
+// have a bracket in it, and a backslash before a mark of the same kind.
+func (p *jsonParser) text() (string, error) {
+	p.rest = strings.TrimLeft(p.rest, " ")
+	text, rest, closed := strings.Cut(p.rest, ")")
+	text = strings.TrimSpace(text)
+	if text != "" && (text[0] == '"' || text[0] == '\'') {
+		quote := p.rest[0]
+		end := 1
+		for end < len(p.rest) && (p.rest[end] != quote || p.rest[end-1] == '\\') {
+			end++
+		}
+		if end == len(p.rest) {
+			return "", errors.New("a text has no end")
+		}
+		text = strings.ReplaceAll(p.rest[1:end], `\`+string(quote), string(quote))
+		rest, closed = strings.CutPrefix(strings.TrimLeft(p.rest[end+1:], " "), ")")
+	}
+	if !closed || text == "" {
+		return "", errors.New("contains has no text or no end")
+	}
+	p.rest = rest
+	return text, nil
 }

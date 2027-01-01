@@ -69,6 +69,25 @@ func TestSD2PathOfAJSONAnswerIsUnderstood(t *testing.T) {
 	}
 }
 
+func TestSD2QuotedTextOfAConditionStaysAsItIs(t *testing.T) {
+	t.Parallel()
+	for source, want := range map[string]string{
+		`a:contains("'HD'")`: `'HD'`, `a:contains('"HD"')`: `"HD"`, `a:contains("a)b")`: "a)b", `a:contains( "x" )`: "x",
+		`a:contains("say \"x\"")`: `say "x"`, `a:contains(Only Upload)`: "Only Upload", `a:contains(it's)`: "it's",
+		`a:contains("` + strings.Repeat("(", 30) + `")`: strings.Repeat("(", 30),
+	} {
+		selector, err := newSelector(Template{Source: source}, AnswerJSON)
+		if err != nil || selector.JSON.Steps[1].Condition.Text != want {
+			t.Errorf("%s: %+v, %v", source, selector.JSON, err)
+		}
+	}
+	for _, unknown := range []string{`a:contains("x)`, `a:contains("x" y)`, `a:contains("")`, `a:contains("x"`} {
+		if _, err := newSelector(Template{Source: unknown}, AnswerJSON); err == nil {
+			t.Errorf("%s is accepted", unknown)
+		}
+	}
+}
+
 func TestSD2TextInATemplateIsCheckedAsItIs(t *testing.T) {
 	t.Parallel()
 	for source, valid := range map[string]bool{`rows[{{ "0" }}]`: true, `rows[{{ "x" }}]`: false} {
@@ -202,6 +221,10 @@ func TestSD6HostileValuesAreRefused(t *testing.T) {
 		"item without loop":   {template, "{{ range .Categories }}{{.}}{{ end }}", "{{ . }}"},
 		"long selector":       {css, strings.Repeat("a", maxSelectorBytes), strings.Repeat("a", maxSelectorBytes+1)},
 		"deep selector":       {css, nested("a:not(", "b", ")", 20), nested("a:not(", "b", ")", 21)},
+		"brackets in a text":  {css, `a[b="` + strings.Repeat("(", 30) + `"]`, `a[b="` + strings.Repeat(")", 30) + `"] ` + nested("a:not(", "b", ")", 21)},
+		"brackets after \\\"": {css, `a[b="\"` + strings.Repeat("(", 30) + `"]`, `a[b='\'` + strings.Repeat(")", 30) + `'] ` + nested("a:not(", "b", ")", 21)},
+		"a mark in a comment": {css, `a /* " */ b`, `a /* " */ ` + nested("a:not(", "b", ")", 21) + ` /* " */`},
+		"depth after a quote": {path, `a:contains(it's):has(b)`, `a:contains(it's)` + nested(":not(a", ":has(b)", ")", 21)},
 		"deep path":           {path, nested("a:not(", "b", ")", 20), nested("a:not(", "b", ")", 21)},
 		"empty path":          {path, "$", ""},
 		"long expression":     {expression, strings.Repeat("a", maxExpressionBytes), strings.Repeat("a", maxExpressionBytes+1)},
