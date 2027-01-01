@@ -16,6 +16,8 @@ export const accountKeys = {
     ["accounts", "list", viewerId, search] as const,
   account: (viewerId: string, accountId: string) =>
     ["accounts", "account", viewerId, accountId] as const,
+  discord: (viewerId: string, accountId: string) =>
+    ["accounts", "discord", viewerId, accountId] as const,
   own: (viewerId: string) => ["accounts", "own", viewerId] as const,
   sessions: (viewerId: string) => ["accounts", "sessions", viewerId] as const,
 };
@@ -46,6 +48,15 @@ export function useAccount(viewerId: string, accountId: string) {
     queryKey: accountKeys.account(viewerId, accountId),
     queryFn: ({ signal }) => api.get(accountId, signal),
     staleTime: STALE_MS,
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useAccountDiscordID(viewerId: string, accountId: string) {
+  const api = useAccountsApi();
+  return useQuery({
+    queryKey: accountKeys.discord(viewerId, accountId),
+    queryFn: ({ signal }) => api.discordID(accountId, signal),
     meta: { sessionScoped: true },
   });
 }

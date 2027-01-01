@@ -26,6 +26,8 @@ function accountPath(accountId: string): string {
   return `${ACCOUNTS_PATH}/${encodeURIComponent(accountIdSchema.parse(accountId))}`;
 }
 
+const discordIDSchema = z.object({ discord_id: z.string().max(20) });
+
 // Administrative reads of accounts: a searchable page and one account. The
 // server never returns credential material, and the schemas accept none.
 export class AccountsApi {
@@ -107,6 +109,29 @@ export class AccountsApi {
       `${accountPath(accountId)}/media-users/${encodeURIComponent(serverId)}`,
       { method: "DELETE" },
     );
+  }
+
+  async discordID(accountId: string, signal: AbortSignal): Promise<string> {
+    const body = await this.#client.requestJson(
+      `${accountPath(accountId)}/discord`,
+      discordIDSchema,
+      { signal },
+    );
+    return body.discord_id;
+  }
+
+  async setDiscordID(accountId: string, discordID: string): Promise<void> {
+    await this.#client.requestJson(
+      `${accountPath(accountId)}/discord`,
+      discordIDSchema,
+      { method: "PUT", body: { discord_id: discordID } },
+    );
+  }
+
+  removeDiscordID(accountId: string): Promise<void> {
+    return this.#client.requestEmpty(`${accountPath(accountId)}/discord`, {
+      method: "DELETE",
+    });
   }
 
   // The rest belongs to whoever is signed in.

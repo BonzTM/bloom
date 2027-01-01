@@ -252,6 +252,9 @@ contracts) gets an entry here.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
   before count for both until the person chooses in the list.
+- People enter, confirm, and remove their email address under **My notifications**, and can
+  remove their Discord ID there. A person with `users.manage` sets a Discord ID on the page of
+  an account.
 - The API keeps where Bloom can reach one person. People enter an email address and confirm
   it with a link that works once, for 24 hours, and only for their account. A person with
   `users.manage` sets a Discord ID. New routes: `GET /api/v1/me/contact`, `PUT` and `DELETE

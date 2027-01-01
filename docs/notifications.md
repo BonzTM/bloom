@@ -56,6 +56,20 @@ A movie and a series can have the same TMDB number. Bloom follows them separatel
 from before migration 00043 does not say which one it means. It counts for both, and the list
 asks. Stopping one of them on its title page keeps the other.
 
+### Your address
+
+On the same page, a person can enter an email address. Bloom sends a link to it. The
+address counts after the person opens the link and confirms, while they are signed in to
+the same account. A link works once, for 24 hours. This needs an enabled email channel.
+After a single sign-on, open the link again: Bloom does not keep its code.
+
+A Discord ID can only be set by a person with `users.manage`, under **Users → Accounts**,
+because Bloom cannot check who owns an ID. Use the number that **Copy User ID** in Discord
+gives, not the name.
+
+People see both under **My notifications** and can remove both. Nobody else can read an
+address. A person with `users.manage` can read the Discord ID.
+
 ## Delivery
 
 Bloom stores each message before it sends it, so a restart loses nothing. It tries up to

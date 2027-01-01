@@ -35,6 +35,9 @@ const LazyMyStatsRoute = lazy(() => import("../routes/my-stats-route.js"));
 const LazyMyNotificationsRoute = lazy(
   () => import("../routes/my-notifications-route.js"),
 );
+const LazyConfirmEmailRoute = lazy(
+  () => import("../routes/confirm-email-route.js"),
+);
 const LazyUserStatsRoute = lazy(() => import("../routes/user-stats-route.js"));
 const LazyActivityRoute = lazy(() => import("../routes/activity-route.js"));
 const LazyExclusionsRoute = lazy(() => import("../routes/exclusions-route.js"));
@@ -171,6 +174,16 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.notificationsManageOwn]}>
             <LazyPage loading="Loading your notifications…">
               <LazyMyNotificationsRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "confirm-email/:code",
+        element: (
+          <RequirePermission anyOf={[permissions.notificationsManageOwn]}>
+            <LazyPage loading="Loading…">
+              <LazyConfirmEmailRoute />
             </LazyPage>
           </RequirePermission>
         ),

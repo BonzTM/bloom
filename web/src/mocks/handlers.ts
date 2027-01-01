@@ -1,4 +1,5 @@
 import { createConnectionsHandlers } from "./connections-handlers.js";
+import { createContactHandlers, resetMockContact } from "./contact-handlers.js";
 import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
 import {
   http,
@@ -215,6 +216,7 @@ export function resetMockSession(): void {
   resetMockExclusions();
   resetMockDeletedWatches();
   resetMockNotificationPreferences();
+  resetMockContact();
 }
 
 export function setMockPermissions(next: readonly KnownPermission[]): void {
@@ -261,6 +263,7 @@ export const errorCodeSchema = z.enum([
   "conflict",
   "notification_channel_failure",
   "title_subscription_limit_exceeded",
+  "email_not_configured",
   "media_user_not_linked",
   "media_user_administrator",
   "media_user_unsupported",
@@ -4924,6 +4927,21 @@ export const handlers = [
         name,
       })),
     ],
+  }),
+  ...createContactHandlers({
+    jsonApi,
+    ownDenial: () => permissionDenial("notifications.manage.own"),
+    accountsDenial: () => permissionDenial("users.manage"),
+    notFound: () => envelope(404, "not_found", "link not found"),
+    invalid: (field) =>
+      HttpResponse.json(
+        {
+          code: "validation_failed",
+          message: "invalid request",
+          fields: [{ field, message: "is not valid" }],
+        },
+        { status: 422 },
+      ),
   }),
   ...createPeopleHandlers({
     jsonApi,

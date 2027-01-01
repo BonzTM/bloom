@@ -13,6 +13,7 @@ import {
   usePreferences,
   useReplacePreferences,
 } from "../features/notifications/hooks/notifications-queries.js";
+import { OwnContactCard } from "../features/notifications/components/own-contact.js";
 import { LoadFailed } from "../features/requests/components/list-states.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -68,6 +69,7 @@ function MyNotificationsPage({
           />
         )}
       </section>
+      <OwnContactCard accountId={accountId} />
     </>
   );
 }
