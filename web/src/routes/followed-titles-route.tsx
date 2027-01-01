@@ -118,6 +118,7 @@ function FollowedTitles({
         hasMore={query.hasNextPage}
         loading={query.isFetchingNextPage}
         failed={query.isFetchNextPageError}
+        refreshing={change.isPending || query.isRefetching}
         onMore={query.fetchNextPage}
       />
     </>

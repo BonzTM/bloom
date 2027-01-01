@@ -3,10 +3,26 @@ import { metadataDiscoverTitleSchema } from "../../requests/api/metadata-schemas
 import { mediaKindSchema } from "../../requests/api/requests-schemas.js";
 import { titleProviderIdSchema } from "./notification-schemas.js";
 
-// Wire contract for `/api/v1/me/followed-titles`, mirroring `FollowedTitle`
-// and `FollowedTitlesPage` in api/openapi.yaml.
+// Wire contract for `/api/v1/me/followed-titles`, mirroring `FollowedTitle`,
+// `FollowedTitleMeaning` and `FollowedTitlesPage` in api/openapi.yaml.
 const MAX_PAGE_ITEMS = 50;
 const MAX_CURSOR = 200;
+
+// A title that an entry means. Its name is empty when it could not be read, and
+// its state is right also then.
+export const followedMeaningSchema = metadataDiscoverTitleSchema
+  .pick({
+    kind: true,
+    provider: true,
+    provider_id: true,
+    year: true,
+    poster_path: true,
+    request_state: true,
+    availability: true,
+  })
+  .extend({ title: z.string().max(500) });
+
+export type FollowedMeaning = z.output<typeof followedMeaningSchema>;
 
 export const followedTitleSchema = z.object({
   provider: z.literal("tmdb"),
@@ -14,8 +30,8 @@ export const followedTitleSchema = z.object({
   // Null while it is not known which title is meant; it counts for both.
   kind: mediaKindSchema.nullable(),
   followed_at: z.iso.datetime({ offset: true }),
-  // What the entry can mean. Empty when the names could not be read.
-  titles: z.array(metadataDiscoverTitleSchema).max(2),
+  // What the entry means: one title, or both while the kind is not known.
+  titles: z.array(followedMeaningSchema).min(1).max(2),
 });
 
 export type FollowedTitle = z.output<typeof followedTitleSchema>;

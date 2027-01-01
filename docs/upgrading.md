@@ -69,4 +69,5 @@ works as it did before:
 
 - It sends messages for the movie and for the series of a followed number.
 - Stopping removes both.
-- A title that someone starts to follow has no kind. It counts for both.
+- A title that someone starts to follow has no kind. After the upgrade, **Followed titles** asks
+  which one is meant.

@@ -134,19 +134,115 @@ it("removes an old entry as a whole", async () => {
   expect(await screen.findByText(/You do not follow any title/)).toBeVisible();
 });
 
-it("keeps an entry whose name could not be read", async () => {
+it("keeps the state and the actions of an entry without a name", async () => {
   followTitle("123456", "series");
+  renderApp("/followed-titles");
+  await screen.findByRole("heading", { name: "Series 123456" });
+  const entry = card("Series 123456");
+  expect(entry.getByText("The name could not be loaded.")).toBeVisible();
+  expect(entry.getByText("Not available yet")).toBeVisible();
+  expect(
+    entry.getByRole("button", { name: "Stop following Series 123456" }),
+  ).toBeVisible();
+});
+
+it("says that it stops both when only one title of an old entry has a name", async () => {
+  const user = userEvent.setup();
+  followTitle(QUOTA_MOVIE_ID, null);
+  renderApp("/followed-titles");
+  await screen.findByRole("heading", { name: "Which title do you mean?" });
+  expect(screen.getByText("Fight Club (1999)")).toBeVisible();
+  expect(screen.getByText(`Series ${QUOTA_MOVIE_ID}`)).toBeVisible();
+  await user.click(
+    screen.getByRole("button", {
+      name: `Stop following both the movie and the series with number ${QUOTA_MOVIE_ID}`,
+    }),
+  );
+  expect(
+    await screen.findByText(
+      `You no longer follow the movie and the series with number ${QUOTA_MOVIE_ID}.`,
+    ),
+  ).toBeVisible();
+});
+
+it("offers no choice while neither title of an old entry has a name", async () => {
   followTitle("654321", null);
   renderApp("/followed-titles");
   expect(
-    await screen.findByRole("heading", { name: "Series 123456" }),
+    await screen.findByText(/The names could not be loaded/),
   ).toBeVisible();
-  expect(
-    screen.getByRole("button", { name: "Stop following Series 123456" }),
-  ).toBeVisible();
-  expect(screen.getByText(/The names could not be loaded/)).toBeVisible();
   expect(
     screen.queryByRole("button", { name: /^(Only|Both)/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("does not bring a removed title back when more are loaded", async () => {
+  const user = userEvent.setup();
+  const entry = (id: string) => ({
+    provider: "tmdb",
+    provider_id: id,
+    kind: "movie",
+    followed_at: "2026-12-31T12:00:00Z",
+    titles: [
+      {
+        kind: "movie",
+        provider: "tmdb",
+        provider_id: id,
+        title: `Film ${id}`,
+        year: 1999,
+        poster_path: "",
+        request_state: "none",
+        availability: "none",
+      },
+    ],
+  });
+  let removed = false;
+  let refreshes = 0;
+  let finishRefresh: (() => void) | undefined;
+  const refreshed = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  server.use(
+    http.get("*/api/v1/me/followed-titles", async ({ request }) => {
+      if (new URL(request.url).searchParams.has("cursor")) {
+        return HttpResponse.json({ items: [entry("3")], next_cursor: "" });
+      }
+      if (removed) {
+        refreshes += 1;
+        await refreshed;
+      }
+      return HttpResponse.json({
+        items: removed ? [entry("2")] : [entry("1"), entry("2")],
+        next_cursor: "next",
+      });
+    }),
+    http.delete("*/api/v1/titles/tmdb/:id/subscription", () => {
+      removed = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderApp("/followed-titles");
+  await user.click(
+    await screen.findByRole("button", { name: "Stop following Film 1 (1999)" }),
+  );
+  await waitFor(() => {
+    expect(refreshes).toBe(1);
+  });
+  await user.click(
+    screen.getByRole("button", { name: "Load more followed titles" }),
+  );
+  finishRefresh?.();
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("heading", { name: "Film 1 (1999)" }),
+    ).not.toBeInTheDocument();
+  });
+  await user.click(
+    screen.getByRole("button", { name: "Load more followed titles" }),
+  );
+  await screen.findByRole("heading", { name: "Film 3 (1999)" });
+  expect(
+    screen.queryByRole("heading", { name: "Film 1 (1999)" }),
   ).not.toBeInTheDocument();
 });
 

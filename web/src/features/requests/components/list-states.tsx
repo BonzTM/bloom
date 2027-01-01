@@ -75,6 +75,8 @@ type PagerProps = Readonly<{
   hasMore: boolean;
   loading: boolean;
   failed: boolean;
+  // The list is refreshing. Loading more would cancel that and keep old rows.
+  refreshing?: boolean;
   onMore: () => Promise<unknown>;
 }>;
 
@@ -83,6 +85,7 @@ export function Pager({
   hasMore,
   loading,
   failed,
+  refreshing = false,
   onMore,
 }: PagerProps): ReactNode {
   if (!hasMore) {
@@ -93,7 +96,7 @@ export function Pager({
       {failed ? <p role="alert">More {noun} could not be loaded.</p> : null}
       <button
         type="button"
-        disabled={loading}
+        disabled={loading || refreshing}
         onClick={() => {
           void onMore();
         }}

@@ -2211,30 +2211,36 @@ const mockSameNumber: MetadataTitle = {
   backdrop_path: "",
 };
 
+// Every title that a number means, without a name when nobody knows it.
+function followedMeaning(kind: string, id: string) {
+  const title = [...mockCatalogue, mockHeldMovie, mockSameNumber].find(
+    (candidate) => candidate.kind === kind && candidate.provider_id === id,
+  );
+  return {
+    kind,
+    provider: "tmdb",
+    provider_id: id,
+    title: title?.title ?? "",
+    year: title?.year ?? 0,
+    poster_path: title?.poster_path ?? "",
+    request_state: "none",
+    availability:
+      id === HELD_MOVIE_ID && kind === "movie"
+        ? "available"
+        : openRequestState(kind, id),
+  };
+}
+
 function followedTitles() {
-  const named = (kind: string, id: string) =>
-    [...mockCatalogue, mockHeldMovie, mockSameNumber]
-      .filter((title) => title.kind === kind && title.provider_id === id)
-      .map((title) => ({
-        ...title,
-        overview: "",
-        backdrop_path: "",
-        request_state: "none",
-        availability:
-          title === mockHeldMovie
-            ? "available"
-            : openRequestState(title.kind, title.provider_id),
-      }));
   return [...subscriptions].flatMap(([provider_id, kinds]) =>
     (kinds.length === 0 ? [null] : kinds).map((kind) => ({
       provider: "tmdb",
       provider_id,
       kind,
       followed_at: "2026-12-31T12:00:00Z",
-      titles:
-        kind === null
-          ? [...named("movie", provider_id), ...named("series", provider_id)]
-          : named(kind, provider_id),
+      titles: (kind === null ? ["movie", "series"] : [kind]).map((meaning) =>
+        followedMeaning(meaning, provider_id),
+      ),
     })),
   );
 }
