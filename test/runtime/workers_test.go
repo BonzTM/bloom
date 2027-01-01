@@ -153,7 +153,7 @@ func record(t *testing.T, folder string) {
 	defer results.Unlock()
 	results.finished++
 	name := t.Name()
-	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "TestRestore/", "TestCalendar/", "Test"} {
+	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "TestRestore/", "TestCalendar/", "TestDefinitions/", "Test"} {
 		name = strings.TrimPrefix(name, suite)
 	}
 	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, name, folder)
@@ -224,6 +224,7 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 	s.bloom, err = harness.NewBloom(ctx, s.database, s.evidence, slices.Concat(proxy, settings, more)...)
 	must(err)
 	t.Cleanup(func() { closeIt(t, s.bloom.Stop) })
+	s.bloom.Prepare = s.holdDefinitions
 	must(s.bloom.Start(ctx, binary))
 	s.api, err = s.bloom.SignIn(ctx, "admin", harness.OwnerPassword)
 	must(err)

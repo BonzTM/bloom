@@ -91,6 +91,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runProblemReportEngineTests(t, pool, driver, store)
 	runCalendarEngineTests(t, pool, driver, store)
 	runDefinitionEngineTests(t, pool, driver)
+	runDefinitionLoaderEngineTests(t, pool, driver)
 	t.Run("administrative account reads", func(t *testing.T) {
 		testAccountAdminReads(t, pool, driver, store, adminStore)
 	})

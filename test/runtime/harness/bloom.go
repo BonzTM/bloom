@@ -28,7 +28,9 @@ const SecretKey = "runtime-check-only-0123456789abcdef"
 // Bloom is one installation: an address, a database and settings that stay the
 // same while different binaries run on them, one after the other.
 type Bloom struct {
-	URL      string
+	URL string
+	// Prepare runs in each start, between the migrations and the program.
+	Prepare  func(context.Context) error
 	evidence string
 	settings []string
 	process  *exec.Cmd
@@ -187,6 +189,11 @@ func watchMemory(process int, done <-chan error) (peak int64, err error) {
 func (b *Bloom) Start(ctx context.Context, binary string, settings ...string) error {
 	if err := b.Migrate(ctx, binary); err != nil {
 		return err
+	}
+	if b.Prepare != nil {
+		if err := b.Prepare(ctx); err != nil {
+			return fmt.Errorf("prepare the start: %w", err)
+		}
 	}
 	process := exec.Command(binary) //nolint:noctx // Stop ends it, not a context.
 	if err := b.run(process, "server.log", settings); err != nil {

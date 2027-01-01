@@ -7,7 +7,7 @@
 # never answering. The outage ends when its checks are done, after about a minute.
 #
 # Another installation shows who can do what: every person calls every route. The calendar of
-# spec 0006 has its own installation too.
+# spec 0006 and the definitions of spec 0007 have their own installations too.
 #
 # Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --indexers | --upgrade [--real-lease] | --backup [--large] | --restore]
 #                                  [--sqlite | --postgres]

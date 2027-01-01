@@ -23,7 +23,6 @@ const (
 	maxItemBytes   = 256 << 10
 	maxErrorBytes  = 64 << 10
 	maxRedirects   = 5
-	maxRetryAfter  = 24 * time.Hour
 )
 
 // Config is one site.
@@ -196,7 +195,7 @@ func (c *Client) get(ctx context.Context, operation, address string, maxBytes in
 		return response, nil
 	}
 	failed := failure(operation, kind)
-	failed.RetryAfter = retryAfter(response.Header.Get("Retry-After"), time.Now())
+	failed.RetryAfter = outbound.RetryAfter(response.Header, time.Now())
 	return outbound.Response{}, failed
 }
 
@@ -251,15 +250,4 @@ func errorKind(status int, body []byte) core.IndexerErrorKind {
 	default:
 		return core.IndexerMalformed
 	}
-}
-
-// retryAfter reads seconds or a date. It returns 0 without a valid value.
-func retryAfter(header string, now time.Time) time.Duration {
-	if seconds, err := strconv.ParseUint(header, 10, 31); err == nil {
-		return min(time.Duration(seconds)*time.Second, maxRetryAfter)
-	}
-	if at, err := http.ParseTime(header); err == nil {
-		return min(max(at.Sub(now), 0), maxRetryAfter)
-	}
-	return 0
 }

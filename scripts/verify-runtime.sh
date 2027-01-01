@@ -173,6 +173,17 @@ drive_permissions() {
   check "permissions: a visitor gets 401" list-nobody.status status_is list-nobody 401
 }
 
+# Without this, Bloom would download the public definitions as soon as Indexers is on.
+# scripts/verify-workers.sh checks the download with its own source.
+hold_definitions() {
+  local wait="INSERT INTO definition_source (id, retry_at) VALUES (1, '2999-01-01T00:00:00.000000Z')"
+  if [ "$engine" = postgres ]; then
+    docker exec "$postgres" psql -q -U bloom -d bloom -c "$wait"
+  else
+    python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1], timeout=5); c.execute(sys.argv[2]); c.commit()' "$work/bloom.db" "$wait"
+  fi || die "cannot hold the download of the definitions"
+}
+
 # A new module starts off. Only an administrator can turn it on.
 drive_modules() {
   local body='{"enabled":true}' json='Content-Type: application/json' began
@@ -255,6 +266,7 @@ if [ "$keep_up" = yes ]; then keep_running; exit 0; fi
 drive_page
 drive_sign_in
 drive_permissions
+hold_definitions
 drive_modules
 drive_sign_out
 drive_shutdown

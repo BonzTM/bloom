@@ -12,13 +12,15 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
 
 // indexersParts is what the indexers area builds.
 type indexersParts struct {
-	gate  *moduleGate
-	sites *indexer.Service
+	gate        *moduleGate
+	sites       *indexer.Service
+	definitions *sets.Loader
 }
 
 // indexersModule keeps the sites that an operator adds, and searches them (spec 0004).
@@ -26,7 +28,10 @@ type indexersParts struct {
 func indexersModule(parts indexersParts) module {
 	return module{
 		name: moduleIndexers, gate: parts.gate, routes: httpapi.IndexersRoutes(),
-		workers: []worker{{name: "indexer sites", run: parts.sites.Run}},
+		workers: []worker{
+			{name: "indexer sites", run: parts.sites.Run},
+			{name: "definition sets", run: parts.definitions.Run},
+		},
 	}
 }
 
@@ -51,7 +56,26 @@ func wireIndexers(
 	if err != nil {
 		return indexersParts{}, fmt.Errorf("build indexer service: %w", err)
 	}
-	return indexersParts{gate: gate, sites: sites}, nil
+	definitions, err := buildDefinitionLoader(pool, cfg, gate, clock, logger)
+	if err != nil {
+		return indexersParts{}, err
+	}
+	return indexersParts{gate: gate, sites: sites, definitions: definitions}, nil
+}
+
+// buildDefinitionLoader gets the definitions of sites without an API (spec 0007).
+func buildDefinitionLoader(
+	pool *sql.DB, cfg config.Config, gate core.ModuleGate, clock core.Clock, logger *slog.Logger,
+) (*sets.Loader, error) {
+	store, err := db.NewDefinitionSetStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build definition set store: %w", err)
+	}
+	loader, err := sets.NewLoader(sets.Dependencies{Source: store, Writer: store, Gate: gate, Clock: clock, Logger: logger})
+	if err != nil {
+		return nil, fmt.Errorf("build definition loader: %w", err)
+	}
+	return loader, nil
 }
 
 // switchedAt is when somebody last switched a module, or the zero time.
