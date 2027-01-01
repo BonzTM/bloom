@@ -50,8 +50,8 @@ gives its name, routes, permissions, and workers, and the capabilities that it p
 and needs. Bloom checks the list when it starts, and stops with a message when a name or a
 route appears twice, a permission has no owner, or nothing provides what a module needs.
 
-Discovery, requests, and people describe themselves. The other areas are still in
-`module_remainder.go`, and their routes are in `routes.go`.
+Each area describes itself in its own file, except the platform. That is still in
+`module_remainder.go`, and its routes are in `routes.go`.
 
 - **A route:** add it, with its access rule, to the list of its area in
   `internal/api/http`. For example, discovery has
