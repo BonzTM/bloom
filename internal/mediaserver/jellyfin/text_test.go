@@ -35,7 +35,8 @@ func TestBadTextOfASessionKeepsItsPlay(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{
 		`T\u0000V`: "TV", "T\xffV": "T\uFFFDV", `\nT\t\u0085V\u0096`: "T V", longText: longText[:500],
-		strings.Repeat("語", 200): strings.Repeat("語", 166), `\u0000`: "",
+		`\"` + strings.Repeat(",", maxResponseValues+1): `"` + strings.Repeat(",", 499),
+		strings.Repeat("語", 200):                        strings.Repeat("語", 166), `\u0000`: "",
 		"📺 👨‍👩‍👧": "📺 👨‍👩‍👧", "תחנת\u200f": "תחנת\u200f", "e\u0301": "e\u0301", ` Anna's \"TV\" `: ` Anna's "TV" `,
 	} {
 		for _, field := range []string{`"DeviceName":"TV"`, `"Client":"App"`, `"UserName":"alice"`, `"Type":"Episode"`, `"Name":"Pilot"`} {

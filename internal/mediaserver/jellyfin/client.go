@@ -2,7 +2,6 @@
 package jellyfin
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -787,7 +786,7 @@ func (c *Client) getJSON(ctx context.Context, operation, path string, target any
 	if err != nil {
 		return time.Time{}, err
 	}
-	if bytes.Count(body, []byte(",")) > maxResponseValues {
+	if separators(body) > maxResponseValues {
 		c.observe(operation, "malformed", started)
 		return time.Time{}, detailedMediaError(operation, core.MediaServerMalformed, "response has too many values", nil)
 	}

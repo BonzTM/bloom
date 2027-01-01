@@ -44,6 +44,22 @@ func (r *records[T]) UnmarshalJSON(body []byte) error {
 	return nil
 }
 
+// separators counts the commas of an answer outside its texts.
+func separators(body []byte) int {
+	count, text := 0, false
+	for index := 0; index < len(body); index++ {
+		switch {
+		case text && body[index] == '\\':
+			index++
+		case body[index] == '"':
+			text = !text
+		case !text && body[index] == ',':
+			count++
+		}
+	}
+	return count
+}
+
 // readableID returns an identifier that is certainly the one of the media server, or
 // nothing. A repaired one could name something else, and U+FFFD stands for lost bytes.
 func readableID(id *string) string {
