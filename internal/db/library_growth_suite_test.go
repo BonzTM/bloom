@@ -42,6 +42,7 @@ func runLibraryGrowthEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 		"library growth keeps its totals after a failed walk":    testLibraryGrowthFailedWalk,
 		"library growth of a first walk across midnight":         testLibraryGrowthMidnight,
 		"library growth right after the first walk":              testLibraryGrowthSecondWalk,
+		"library growth of the last microsecond of a day":        testLibraryGrowthLastMicrosecond,
 		"library growth of a library that had no title":          testLibraryGrowthWithoutTitles,
 		"library growth of a walk from before the upgrade":       testLibraryGrowthResumedWalk,
 		"library growth of a library left out halfway":           testLibraryGrowthLeftOutHalfway,
@@ -413,6 +414,17 @@ func testLibraryGrowthSecondWalk(t *testing.T, f growthFixture) {
 }
 
 // A library that held only episodes, or nothing, was read before its first title.
+// A change in the last microsecond belongs to that day. SQLite must not round
+// the time up to the next midnight.
+func testLibraryGrowthLastMicrosecond(t *testing.T, f growthFixture) {
+	t.Helper()
+	last := func(day int) time.Time { return time.Date(2026, 3, day, 23, 59, 59, 999_999_000, time.UTC) }
+	f.sync(t, growthDay(1), growthTitles("lib", 1, 10)...)
+	f.sync(t, last(1), growthTitles("lib", 1, 12)...)
+	f.sync(t, last(2), growthTitles("lib", 1, 11)...)
+	f.want(t, "lib", "UTC", 1, "12 2 0", "11 0 1", "11 0 0")
+}
+
 func testLibraryGrowthWithoutTitles(t *testing.T, f growthFixture) {
 	t.Helper()
 	episode := growthTitle{"episode", "shows", "Episode"}
