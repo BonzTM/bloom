@@ -28,6 +28,7 @@ func writeInTurn[T any](ctx context.Context, c *queuedConn, kind statementKind, 
 		}
 		if single && err == nil {
 			_, err = c.sqliteDriverConn.ExecContext(context.Background(), "COMMIT", nil)
+			markStored(ctx, err)
 		}
 		if err != nil {
 			c.unchecked = c.unchecked || single
@@ -42,11 +43,8 @@ func writeInTurn[T any](ctx context.Context, c *queuedConn, kind statementKind, 
 // gets a row without an error knows that the write is stored. Each of Bloom's writes with
 // RETURNING changes at most one row; one that changes many would need a limit.
 //
-// One case is left, and it cannot be excluded here: the time of the caller ends during
-// the commit, or after it and before Scan has read the list. database/sql can then close
-// the list, and the caller hears of the deadline although the write is stored. With short
-// deadlines on purpose, that was 18 of 60,000 writes. Success for a write that is not
-// stored cannot happen.
+// database/sql closes rows when the context of the query ends, also such a list. The
+// caller would then hear of the deadline for a stored write. sqlitePool prevents that.
 func queryInTurn(
 	ctx context.Context, c *queuedConn, kind statementKind, run func() (driver.Rows, error),
 ) (driver.Rows, error) {

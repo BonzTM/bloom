@@ -28,7 +28,7 @@ type connectionHealth struct {
 func NewConnectionHealthStore(pool *sql.DB, driver config.Driver) (core.ConnectionHealthStore, error) {
 	switch driver {
 	case config.DriverSQLite:
-		return &connectionHealth{sqlite: sqlite.New(pool)}, nil
+		return &connectionHealth{sqlite: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
 		return &connectionHealth{postgres: postgres.New(pool)}, nil
 	default:

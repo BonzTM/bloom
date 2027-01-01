@@ -21,7 +21,7 @@ var (
 )
 
 func newSQLiteAccountMediaUsers(pool *sql.DB) *sqliteAccountMediaUsers {
-	return &sqliteAccountMediaUsers{q: sqlite.New(pool)}
+	return &sqliteAccountMediaUsers{q: sqliteQueries(pool)}
 }
 
 func (s *sqliteAccountMediaUsers) GetAccountMediaUser(

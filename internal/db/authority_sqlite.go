@@ -21,7 +21,7 @@ func newSQLiteAuthorityStore(pool *sql.DB, oidc OIDCState, clock core.Clock) *au
 		})
 	}
 	return &authorityStore{
-		read: sqliteAuthorityQueries{q: sqlite.New(pool)}, tx: tx,
+		read: sqliteAuthorityQueries{q: sqliteQueries(pool)}, tx: tx,
 		// One writer at a time, so nobody else writes the records of the server.
 		serverTx: func(string) authorityTx { return tx },
 		oidc:     oidc, clock: clock,

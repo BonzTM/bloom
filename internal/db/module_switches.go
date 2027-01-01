@@ -22,7 +22,7 @@ type moduleSwitches struct {
 func NewModuleSwitchStore(pool *sql.DB, driver config.Driver) (core.ModuleSwitchStore, error) {
 	switch driver {
 	case config.DriverSQLite:
-		return &moduleSwitches{sqlite: sqlite.New(pool)}, nil
+		return &moduleSwitches{sqlite: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
 		return &moduleSwitches{postgres: postgres.New(pool)}, nil
 	default:

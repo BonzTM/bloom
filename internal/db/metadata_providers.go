@@ -31,7 +31,7 @@ func NewMetadataProviderStores(pool *sql.DB, driver config.Driver) (core.Metadat
 	store := &metadataProviders{driver: driver}
 	switch driver {
 	case config.DriverSQLite:
-		store.sqlite = sqlite.New(pool)
+		store.sqlite = sqliteQueries(pool)
 	case config.DriverPostgres:
 		store.postgres = postgres.New(pool)
 	default:

@@ -19,7 +19,7 @@ var (
 )
 
 func newSQLiteMediaServers(pool *sql.DB) *sqliteMediaServers {
-	return &sqliteMediaServers{q: sqlite.New(pool)}
+	return &sqliteMediaServers{q: sqliteQueries(pool)}
 }
 
 func (s *sqliteMediaServers) CreateMediaServer(ctx context.Context, record core.MediaServerRecord) error {

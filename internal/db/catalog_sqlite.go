@@ -16,7 +16,7 @@ type sqliteCatalogStore struct {
 }
 
 func newSQLiteCatalogStore(pool *sql.DB) *sqliteCatalogStore {
-	return &sqliteCatalogStore{pool: pool, q: sqlite.New(pool)}
+	return &sqliteCatalogStore{pool: pool, q: sqliteQueries(pool)}
 }
 
 func (s *sqliteCatalogStore) RequestLibrarySync(ctx context.Context, serverID string) (core.LibrarySync, error) {

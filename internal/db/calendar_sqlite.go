@@ -13,7 +13,7 @@ type sqliteCalendarQueries struct{ q *sqlite.Queries }
 
 func newSQLiteCalendar(pool *sql.DB) *CalendarStore {
 	return &CalendarStore{
-		queries: sqliteCalendarQueries{sqlite.New(pool)},
+		queries: sqliteCalendarQueries{sqliteQueries(pool)},
 		write: func(ctx context.Context, work func(calendarQueries) error) error {
 			return withSQLiteWriteTransaction(ctx, pool, func(conn *sql.Conn) error {
 				return work(sqliteCalendarQueries{sqlite.New(conn)})

@@ -30,7 +30,7 @@ func NewAccountContactStore(pool *sql.DB, driver config.Driver) (core.AccountCon
 	}
 	switch driver {
 	case config.DriverSQLite:
-		return &accountContacts{pool: pool, sqlite: sqlite.New(pool)}, nil
+		return &accountContacts{pool: pool, sqlite: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
 		return &accountContacts{pool: pool, postgres: postgres.New(pool)}, nil
 	default:

@@ -6,6 +6,11 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -20,7 +25,8 @@ import (
 )
 
 // singleWrites lists each way to run one statement that writes, and what it leaves
-// of the two notes 'old'. Each one changes both notes or adds two.
+// of the two notes 'old'. Each one changes both notes or adds two. A caller on a slow
+// computer needs a moment before it reads its rows.
 func singleWrites() map[string]func(context.Context, *sql.DB) error {
 	writes := map[string]func(context.Context, *sql.DB) error{}
 	for verb, statement := range map[string]string{
@@ -41,14 +47,17 @@ func singleWrites() map[string]func(context.Context, *sql.DB) error {
 		}
 		writes[verb+" RETURNING, first row"] = func(ctx context.Context, pool *sql.DB) error {
 			var id int
-			return pool.QueryRowContext(ctx, returning).Scan(&id)
+			row := sqlitePool{pool}.QueryRowContext(ctx, returning)
+			time.Sleep(slowCaller)
+			return row.Scan(&id)
 		}
 		for rows, limit := range map[string]int{"no row": 0, "one row": 1, "all rows": 3} {
 			writes[verb+" RETURNING, "+rows] = func(ctx context.Context, pool *sql.DB) error {
-				found, err := pool.QueryContext(ctx, returning)
+				found, err := sqlitePool{pool}.QueryContext(ctx, returning)
 				return readSome(found, err, limit)
 			}
 			writes[verb+" RETURNING prepared, "+rows] = func(ctx context.Context, pool *sql.DB) error {
+				ctx = untilStored(ctx, returning)
 				return withPrepared(ctx, pool, returning, func(stmt *sql.Stmt) error {
 					found, err := stmt.QueryContext(ctx)
 					return readSome(found, err, limit)
@@ -58,6 +67,8 @@ func singleWrites() map[string]func(context.Context, *sql.DB) error {
 	}
 	return writes
 }
+
+const slowCaller = 5 * time.Millisecond
 
 func withPrepared(ctx context.Context, pool *sql.DB, query string, use func(*sql.Stmt) error) error {
 	stmt, err := pool.PrepareContext(ctx, query)
@@ -74,6 +85,7 @@ func readSome(rows *sql.Rows, err error, limit int) error {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
+	time.Sleep(slowCaller)
 	for range limit {
 		if !rows.Next() {
 			break
@@ -148,18 +160,11 @@ func twoNotes(t *testing.T) (pool, observer *sql.DB, queue writeQueue) {
 }
 
 // The time of the caller ends while the disk stores the write. The write is stored, so
-// the caller hears that. For rows, database/sql can rarely report the end of the time all
-// the same, as queryInTurn says: such a write is tried again.
+// the caller hears that, and can read its rows.
 func TestStoredSingleWriteIsNotAFailure(t *testing.T) {
 	for name, write := range singleWrites() {
 		t.Run(name, func(t *testing.T) {
-			var err error
-			for range 3 {
-				if err = writeWhileItsTimeEnds(t, write); err == nil || !strings.Contains(name, "RETURNING") {
-					break
-				}
-			}
-			if err != nil {
+			if err := writeWhileItsTimeEnds(t, write); err != nil {
 				t.Errorf("a stored write reports %v", err)
 			}
 		})
@@ -216,8 +221,8 @@ func TestFailedCommitOfASingleWriteIsAFailure(t *testing.T) {
 	}
 }
 
-// Success means stored, wherever in the write the time ends, and also when each second
-// commit fails. The health of a connection is one of Bloom's own writes with RETURNING.
+// Success means stored and failure means not stored, wherever in the write the time ends,
+// and also when each second commit fails. The health of a connection is one of Bloom's own writes with RETURNING.
 func TestReportedSuccessIsStoredAtAnyDeadline(t *testing.T) {
 	pool, _ := queuedFile(t, "1000")
 	if err := Migrate(t.Context(), pool, config.DriverSQLite); err != nil {
@@ -243,7 +248,7 @@ func TestReportedSuccessIsStoredAtAnyDeadline(t *testing.T) {
 		"QueryRow": {
 			func(ctx context.Context, try int) error {
 				var id int
-				return pool.QueryRowContext(ctx, "UPDATE notes SET body = $1 RETURNING id", strconv.Itoa(try)).Scan(&id)
+				return sqlitePool{pool}.QueryRowContext(ctx, "UPDATE notes SET body = $1 RETURNING id", strconv.Itoa(try)).Scan(&id)
 			},
 			"SELECT body FROM notes", strconv.Itoa,
 		},
@@ -283,7 +288,7 @@ func TestReportedSuccessIsStoredAtAnyDeadline(t *testing.T) {
 				stored := found == test.want(try)
 				switch {
 				case err != nil && stored:
-					storedFailures++ // As queryInTurn says, database/sql can do this.
+					storedFailures++
 				case err != nil:
 					failures++
 				case stored:
@@ -293,6 +298,9 @@ func TestReportedSuccessIsStoredAtAnyDeadline(t *testing.T) {
 				}
 			}
 			t.Logf("%d successes, %d failures, and %d failures whose write is stored", successes, failures, storedFailures)
+			if storedFailures > 0 {
+				t.Errorf("%d stored writes report a failure", storedFailures)
+			}
 			if lost > 0 {
 				t.Errorf("%d writes report success and are not stored", lost)
 			}
@@ -507,5 +515,38 @@ func TestLongDeleteStopsAtItsDeadline(t *testing.T) {
 			t.Errorf("%s reports %v, and stored is %v", name, err, changed(t, observer))
 		}
 		requireFree(t, queue)
+	}
+}
+
+// Queries on a plain pool can report a stored write with RETURNING as failed. So only
+// those of a transaction, which a variable tx or conn holds, come straight from sqlite.New.
+func TestEachPoolOfQueriesIsASqlitePool(t *testing.T) {
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("find the sources: %v", err)
+	}
+	found := 0
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") || source == "sqlite_pool.go" {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), source, nil, 0)
+		if err != nil {
+			t.Fatalf("read a source: %v", err)
+		}
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || types.ExprString(call.Fun) != "sqlite.New" {
+				return true
+			}
+			found++
+			if argument := types.ExprString(call.Args[0]); argument != "tx" && argument != "conn" {
+				t.Errorf("%s calls sqlite.New(%s), want sqliteQueries for a pool", source, argument)
+			}
+			return true
+		})
+	}
+	if found == 0 {
+		t.Error("no source calls sqlite.New, so this proves nothing")
 	}
 }

@@ -51,7 +51,7 @@ func NewNotificationRoutingStore(pool *sql.DB, driver config.Driver) (
 	store := &notifications{pool: pool, driver: driver}
 	switch driver {
 	case config.DriverSQLite:
-		store.sqlite = sqlite.New(pool)
+		store.sqlite = sqliteQueries(pool)
 	case config.DriverPostgres:
 		store.postgres = postgres.New(pool)
 	default:
@@ -77,7 +77,7 @@ func NewNotificationAudienceReader(pool *sql.DB, driver config.Driver) (Notifica
 	}
 	switch driver {
 	case config.DriverSQLite:
-		return &notifications{pool: pool, driver: driver, sqlite: sqlite.New(pool)}, nil
+		return &notifications{pool: pool, driver: driver, sqlite: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
 		return &notifications{pool: pool, driver: driver, postgres: postgres.New(pool)}, nil
 	default:
@@ -96,7 +96,7 @@ func NewNotificationStores(pool *sql.DB, driver config.Driver) (
 	store := &notifications{pool: pool, driver: driver}
 	switch driver {
 	case config.DriverSQLite:
-		store.sqlite = sqlite.New(pool)
+		store.sqlite = sqliteQueries(pool)
 	case config.DriverPostgres:
 		store.postgres = postgres.New(pool)
 	default:

@@ -26,7 +26,7 @@ var (
 func NewSignupHelpStore(pool *sql.DB, driver config.Driver) (core.SignupHelpStore, error) {
 	switch driver {
 	case config.DriverSQLite:
-		return sqliteSignupHelp{q: sqlite.New(pool)}, nil
+		return sqliteSignupHelp{q: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
 		return postgresSignupHelp{q: postgres.New(pool)}, nil
 	default:
