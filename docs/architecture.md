@@ -80,10 +80,11 @@ in the order in which the areas need each other.
   `module_<name>.go` in `internal/runtime`, and one line in `listModules`. Add the routes to
   `routeAreas` in the tests of `internal/api/http` too.
 - **A module with a switch:** set `gate` in its entry. Its workers then start and stop with
-  the switch, without a restart. They must return soon after their context ends. Send each call to an
-  outside service through `core.ModuleGate`, with the context of the worker, and record its result
-  inside that call. The tests
-  have a small example in `internal/runtime/trial_module_internal_test.go`.
+  the switch, without a restart. Its routes answer `404` with `module_disabled` while it is off, and
+  it is in `GET /api/v1/modules`. The platform keeps the switches in `module_switches`.
+  The workers must return soon after their context ends. Send each call to an outside service
+  through `core.ModuleGate`, with the context of the worker, and record its result inside that
+  call. The tests have a small example in `internal/runtime/trial_module_internal_test.go`.
   [ADR 0013](../decisions/0013-start-and-stop-modules-while-bloom-runs.md) has the limits and the reasons.
 
 ## Rules that shape the code

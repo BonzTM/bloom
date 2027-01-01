@@ -14,20 +14,15 @@ import (
 // The trial module exists only in tests. It has a switch, and one worker that sends
 // each recorded job to an outside service once, as a real module must do it.
 
-// TrialSchema is the switch and the work of the trial module.
+// TrialSchema is the work of the trial module. Its switch is where every switch is.
 const TrialSchema = `
-CREATE TABLE trial_switch (is_on INTEGER NOT NULL, change BIGINT NOT NULL);
-INSERT INTO trial_switch (is_on, change) VALUES (0, 0);
 CREATE TABLE trial_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, lease_until BIGINT NOT NULL)`
-
-// TrialSettle is how long the answer to a switch waits.
-func TrialSettle() time.Duration { return defaultSwitchTimings().settle }
 
 // TrialDependencies adds the trial module to the real list of modules.
 func TrialDependencies(pool *sql.DB, address string, lease time.Duration) Dependencies {
-	trial := &trialModule{pool: pool, address: address, lease: lease}
-	trial.gate = newModuleGate("trial", trial, defaultSwitchTimings())
 	return Dependencies{listModules: func(wiring serviceWiring) []module {
+		trial := &trialModule{pool: pool, address: address, lease: lease}
+		trial.gate = newModuleGate("trial", wiring.platform.switches, defaultSwitchTimings())
 		return append(listModules(wiring), module{
 			name: "trial", gate: trial.gate, workers: []worker{{name: "trial sender", run: trial.run}},
 		})
@@ -39,12 +34,6 @@ type trialModule struct {
 	address string
 	lease   time.Duration
 	gate    *moduleGate
-}
-
-func (m *trialModule) ModuleState(ctx context.Context, _ string) (core.ModuleState, error) {
-	var on, change int64
-	err := m.pool.QueryRowContext(ctx, `SELECT is_on, change FROM trial_switch`).Scan(&on, &change)
-	return core.ModuleState{On: on == 1, Change: change}, err
 }
 
 func (m *trialModule) run(ctx context.Context) error {

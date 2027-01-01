@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/moduleswitch"
 )
 
 // switchTimings are the limits that make the promise of ADR 0013 true in every
@@ -17,10 +18,8 @@ type switchTimings struct {
 	interval time.Duration
 	// readLimit is how old an answer of the store can be when it is used.
 	readLimit time.Duration
-	// settle is how long the answer to a switch waits after the change is stored. By
-	// then every process must know it. In the worst case a reading has just begun and
-	// misses it, and the next one takes its whole time: the longer one of interval and
-	// readLimit, and then readLimit.
+	// settle is how long the answer to a switch waits after the change is stored. It
+	// must be longer than learn.
 	settle time.Duration
 	// drain is how long a call under way can go on after its period ended.
 	drain time.Duration
@@ -31,6 +30,10 @@ func defaultSwitchTimings() switchTimings {
 		interval: time.Second, readLimit: 1500 * time.Millisecond, settle: 4 * time.Second, drain: 20 * time.Second,
 	}
 }
+
+// learn is how long it takes at most until a process knows a change. In the worst case a
+// reading has just begun and misses it, and the next one takes its whole time.
+func (t switchTimings) learn() time.Duration { return max(t.interval, t.readLimit) + t.readLimit }
 
 var errSwitchReadLate = errors.New("the answer came too late")
 
@@ -47,6 +50,15 @@ var _ core.ModuleGate = (*moduleGate)(nil)
 
 func newModuleGate(name string, states core.ModuleStateReader, timings switchTimings) *moduleGate {
 	return &moduleGate{name: name, states: states, timings: timings}
+}
+
+// currentPeriod is what this process does for the module now.
+func (g *moduleGate) currentPeriod() moduleswitch.Period {
+	period := g.current.Load()
+	if period == nil {
+		return moduleswitch.Period{}
+	}
+	return moduleswitch.Period{Change: period.change, Open: period.ended() == nil}
 }
 
 // periodKey finds the period of a worker, or of an outer call, in its context.
@@ -113,7 +125,7 @@ func (g *moduleGate) read(ctx context.Context) (core.ModuleState, error) {
 		err = errSwitchReadLate
 	}
 	if err != nil {
-		return core.ModuleState{}, fmt.Errorf("read the switch: %w", err)
+		return core.ModuleState{}, fmt.Errorf("%w: %w", core.ErrModuleStateUnknown, err)
 	}
 	return state, nil
 }

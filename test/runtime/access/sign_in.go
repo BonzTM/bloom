@@ -35,6 +35,7 @@ var keyMayChange = map[string]keyMay{
 	"media_server_exclusions":            anything,
 	"media_servers":                      {rows: "+", columns: []string{"public_url", "signup_help", "updated_at"}},
 	"metadata_providers":                 anything,
+	"module_switches":                    anything,
 	"notification_channel_subscriptions": anything,
 	"notification_channels":              anything,
 	"notification_event_recipients":      anything,

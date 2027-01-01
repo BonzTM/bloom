@@ -305,6 +305,12 @@ contracts) gets an entry here.
   Migration 00048 adds the record.
 - **Calendar** shows these dates on a page, a month at a time, and as a list on a phone. It says
   how old they are, and which titles are missing.
+- New areas of Bloom start off, and an administrator turns each one on. `GET /api/v1/modules`
+  lists them, and `PUT /api/v1/modules/{name}` switches one, with `admin.settings`. The answer
+  takes about 4 seconds, because then every process knows the change. While a module is off,
+  its routes answer `404` with the new code `module_disabled`. Each change is in the security log
+  as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first module is
+  `indexers`. It has no function and no page yet.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.

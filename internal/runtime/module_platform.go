@@ -40,6 +40,8 @@ type platformParts struct {
 	calendarWorker      *calendar.Worker
 	// connections checks what every module lists, and not only the platform.
 	connections *connection.Monitor
+	// switches keeps which modules are on, for every module that has a switch.
+	switches core.ModuleSwitchStore
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
@@ -137,6 +139,10 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, err
 	}
+	switches, err := db.NewModuleSwitchStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return platformParts{}, fmt.Errorf("build module switch store: %w", err)
+	}
 	accountSessions, err := db.NewAccountSessionStore(pool, cfg.Database.Driver, deps.Clock)
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build account session store: %w", err)
@@ -150,7 +156,7 @@ func wireAccounts(
 		roles: roles, sessions: sessions, authority: authority, accountSessions: accountSessions,
 		mediaIdentity: mediaIdentity, mediaSessions: mediaSessions,
 		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp,
-		connections: connections,
+		connections: connections, switches: switches,
 	}, nil
 }
 

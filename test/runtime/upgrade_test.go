@@ -27,6 +27,7 @@ var upgradeChecks = []struct {
 	{"sessions-and-permissions", checkAccounts},
 	{"stored-signup", checkStoredSignup},
 	{"connections", checkStoredConnections},
+	{"modules-off", checkModulesOff},
 	{"routes", checkRoutes},
 }
 

@@ -43,7 +43,9 @@ type apiRoute struct {
 	// sessionOnly refuses an API key. It belongs on each route that ends a session or
 	// changes how or whether somebody signs in, also on a public one (ADR 0017).
 	sessionOnly bool
-	handler     apiHandler
+	// module owns the route and has a switch. It is empty for what is always on.
+	module  string
+	handler apiHandler
 }
 
 // Route is one API route with its access rule. Its fields are private, so only
@@ -80,6 +82,9 @@ func (r apiRoute) String() string {
 			parts = append(parts, flag.name)
 		}
 	}
+	if r.module != "" {
+		parts = append(parts, "module="+r.module)
+	}
 	return strings.Join(parts, " ")
 }
 
@@ -90,6 +95,9 @@ func (r apiRoute) usesSessionAccount() bool {
 func (r apiRoute) validate() (core.CatalogPermission, error) {
 	if r.method == "" || r.path == "" || r.handler == nil {
 		return core.CatalogPermission{}, fmt.Errorf("route %q is incomplete", r.path)
+	}
+	if r.module != "" && !r.usesSessionAccount() {
+		return core.CatalogPermission{}, fmt.Errorf("route %q of module %q is open to visitors", r.path, r.module)
 	}
 	if r.access == routePermission {
 		if !r.authRequired {
@@ -172,6 +180,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 // A route without them is not mounted.
 func (s *Server) routeAvailable(route apiRoute) bool {
 	if route.authRequired && s.loginLimiter == nil {
+		return false
+	}
+	if (route.module != "" || strings.HasPrefix(route.path, "/api/v1/modules")) && s.modules == nil {
 		return false
 	}
 	if (route.path == "/api/v1/accounts" || route.path == "/api/v1/accounts/{id}") && s.accountAdmin == nil {
@@ -327,6 +338,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	}
 	if route.snapshot {
 		handler = s.authorizationSnapshotMiddleware(handler)
+	}
+	if route.module != "" {
+		handler = s.requireModule(route.module, handler)
 	}
 	handler = s.identifyCaller(route, handler)
 	if route.passiveSession {

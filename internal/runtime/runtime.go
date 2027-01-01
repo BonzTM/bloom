@@ -20,6 +20,7 @@ import (
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
+	"github.com/BonzTM/bloom/internal/moduleswitch"
 	oidcadapter "github.com/BonzTM/bloom/internal/oidc"
 	"github.com/BonzTM/bloom/internal/playback"
 	requestapp "github.com/BonzTM/bloom/internal/request"
@@ -131,8 +132,12 @@ func runService(
 		return moduleErr
 	}
 	wiring.platform.connections.Watch(moduleConnections(modules))
+	switches, err := buildModuleSwitches(wiring.platform.switches, clock, modules)
+	if err != nil {
+		return err
+	}
 	srv, err := assembleHTTPServer(
-		cfg, auditSink, logger, metrics, pool, wiring, moduleRoutes(modules), clock,
+		cfg, auditSink, logger, metrics, pool, wiring, moduleRoutes(modules), switches, clock,
 	)
 	if err != nil {
 		return err
@@ -156,6 +161,7 @@ type serviceWiring struct {
 	requests   requestParts
 	people     peopleParts
 	statistics statisticsParts
+	indexers   indexersParts
 }
 
 // wireServiceDependencies builds the areas in the order in which they need each
@@ -209,7 +215,10 @@ func wireServiceDependencies(
 		return serviceWiring{}, platformErr
 	}
 	ownership.provider = platform.oidcProvider
-	return serviceWiring{platform: platform, requests: requests, people: people, statistics: statistics}, nil
+	indexers := indexersParts{gate: newModuleGate(moduleIndexers, platform.switches, defaultSwitchTimings())}
+	return serviceWiring{
+		platform: platform, requests: requests, people: people, statistics: statistics, indexers: indexers,
+	}, nil
 }
 
 type startupOwnership struct {
@@ -312,6 +321,7 @@ func assembleHTTPServer(
 	pool *sql.DB,
 	wiring serviceWiring,
 	routes []httpapi.Route,
+	switches *moduleswitch.Service,
 	clock core.Clock,
 ) (*httpapi.Server, error) {
 	dist, err := web.Dist()
@@ -321,6 +331,7 @@ func assembleHTTPServer(
 	audit := telemetry.NewAuditLogger(auditSink, clock)
 	deps := httpapi.Deps{
 		Routes:              routes,
+		Modules:             switches,
 		Logger:              logger,
 		Metrics:             metrics,
 		Readiness:           telemetry.NewReadiness(false),

@@ -44,6 +44,7 @@ var changesWithAPIKey = []string{
 	"DELETE /metadata/providers/omdb/key",
 	"PUT /metadata/providers/tmdb/key",
 	"DELETE /metadata/providers/tmdb/key",
+	"PUT /modules/{name}",
 	"POST /notification-channels",
 	"PUT /notification-channels/{id}",
 	"DELETE /notification-channels/{id}",

@@ -50,6 +50,12 @@ The number is the migration that a version brings.
 | 00047 problem reports | Only the `owner` role gets `reports.manage`. An older version ignores reports, and the rules of [automatic approval](#automatic-approval) apply to this permission too. A down migration deletes the reports. |
 | 00048 release calendar | Nothing. An older version ignores the stored dates and reads none. They are there again after the next upgrade. A down migration deletes them, and Bloom reads them again. |
 | 00049 API keys | Only the `owner` role gets `api_keys.manage.own`, and the rules of [automatic approval](#automatic-approval) apply to it too. An older version accepts no key, and keeps them for the next upgrade. A down migration deletes the keys. |
+| 00050 modules | Every new module starts off. An older version ignores the switches and keeps them. See below. A down migration deletes them, and every module is off after the next upgrade. |
+
+### Modules that are turned on
+
+A module keeps its switch when you go back one version and upgrade again. In between, the older
+version does not know the module, so it makes no calls for it.
 
 ### Automatic approval
 

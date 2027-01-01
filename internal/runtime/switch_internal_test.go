@@ -98,10 +98,15 @@ func (c *runCounter) run(ctx context.Context) error {
 }
 
 func TestModuleWorkersLeavesAModuleWithoutASwitchAlone(t *testing.T) {
-	for _, module := range listModules(serviceWiring{}) {
+	parts := indexersParts{gate: trialGate(&switchStore{})}
+	switched := []string{}
+	for _, module := range listModules(serviceWiring{indexers: parts}) {
 		if module.gate != nil {
-			t.Errorf("module %q of today has a switch", module.name)
+			switched = append(switched, module.name)
 		}
+	}
+	if !slices.Equal(switched, []string{"indexers"}) {
+		t.Errorf("modules with a switch = %q, want only indexers", switched)
 	}
 	failure := errors.New("the store is gone")
 	plain := module{name: "plain", workers: []worker{{name: "a", run: func(context.Context) error { return failure }}, {name: "b"}}}
@@ -1022,6 +1027,39 @@ func TestALateAnswerStartsNoWorkers(t *testing.T) {
 		time.Sleep(5 * time.Second)
 		if got := counter.running.Load(); got != 1 {
 			t.Errorf("running = %d with answers in time, want 1", got)
+		}
+	})
+}
+
+// A page must not say that a module is off when Bloom only could not read the switch.
+func TestARefusalTellsAFailedReadingFromAnOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		gate := trialGate(store)
+		stop, _ := startTrial(t, gate, worker{name: "slow to end", run: func(ctx context.Context) error {
+			<-ctx.Done()
+			time.Sleep(10 * time.Second)
+			return nil
+		}})
+		defer stop()
+		refusal := func() error {
+			return gate.Do(t.Context(), func(context.Context) error { t.Error("the call ran"); return nil })
+		}
+		store.set(true, errors.New("the database is gone"), 0)
+		first := refusal()
+		store.set(true, nil, 0)
+		for name, err := range map[string]error{"the call with the failed reading": first, "a later call of the same period": refusal()} {
+			if !errors.Is(err, core.ErrModuleOff) || !errors.Is(err, core.ErrModuleStateUnknown) {
+				t.Errorf("%s = %v, want both reasons", name, err)
+			}
+		}
+		if got := gate.currentPeriod(); got.Open || got.Change != 0 && got.Change != store.change {
+			t.Errorf("the period is %+v, want it closed", got)
+		}
+		time.Sleep(time.Minute)
+		store.set(false, nil, 0)
+		if err := refusal(); !errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrModuleStateUnknown) {
+			t.Errorf("after an off = %v, want only that", err)
 		}
 	})
 }
