@@ -32,7 +32,7 @@ var _ core.DownloadClientWriter = (*Client)(nil)
 func (c *Client) Add(ctx context.Context, addition core.DownloadAddition) (string, error) {
 	const operation = "add"
 	hashes, err := hashesOf(addition)
-	folder := downloader.MarkedName(addition.Name, addition.Mark, cleanFolder)
+	folder := downloader.MarkedName(addition.Name, addition.Mark, downloader.CleanName)
 	if err != nil || !addition.Mark.Valid() || core.FindDownloadMark(folder) != addition.Mark || c.guard.HoldsSecret(folder) {
 		return "", fmt.Errorf("qbittorrent addition: %w", core.ErrInvalidArgument)
 	}
@@ -174,9 +174,6 @@ func form(addition core.DownloadAddition, folder string, in places) (body []byte
 	err = errors.Join(err, writer.Close())
 	return buffer.Bytes(), writer.FormDataContentType(), err
 }
-
-// cleanFolder has what a folder cannot have in its name on one of the systems.
-var cleanFolder = strings.NewReplacer("/", "-", `\`, "-", ":", "-", "*", "-", "?", "-", `"`, "'", "<", "-", ">", "-", "|", "-")
 
 var absolute = regexp.MustCompile(`^(/|\\|[A-Za-z]:)`)
 

@@ -71,9 +71,10 @@ func ReasonOf(err error) core.DownloadClientReason {
 	return ""
 }
 
-var versionNumber = regexp.MustCompile(`^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})(.{0,20})$`)
+// NZBGet has two numbers, and had three for some versions.
+var versionNumber = regexp.MustCompile(`^v?(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?(.{0,20})$`)
 
-// ReadVersion returns the three numbers of a version, and whether it is the oldest one or
+// ReadVersion returns the numbers of a version, and whether it is the oldest one or
 // a later one. A test version of the oldest one comes before it.
 func ReadVersion(text string, oldest [3]int) (version string, supported bool) {
 	parts := versionNumber.FindStringSubmatch(strings.TrimSpace(text))
@@ -82,6 +83,9 @@ func ReadVersion(text string, oldest [3]int) (version string, supported bool) {
 	}
 	var numbers [3]int
 	for index := range numbers {
+		if parts[index+1] == "" {
+			break // No third one.
+		}
 		number, err := strconv.Atoi(parts[index+1])
 		if err != nil {
 			return "", false
@@ -89,7 +93,7 @@ func ReadVersion(text string, oldest [3]int) (version string, supported bool) {
 		numbers[index] = number
 	}
 	order := slices.Compare(numbers[:], oldest[:])
-	return strings.Join(parts[1:4], "."), order > 0 || order == 0 && parts[4] == ""
+	return strings.TrimRight(strings.Join(parts[1:4], "."), "."), order > 0 || order == 0 && parts[4] == ""
 }
 
 // Shown returns a text of a client for a page: short, and never with a credential.
@@ -103,6 +107,12 @@ func Shown(value string, holdsSecret func(string) bool) string {
 	}
 	return value
 }
+
+// CleanName replaces what a file or a folder cannot have in its name on one of the systems.
+// The last two are line breaks for JSON.
+var CleanName = strings.NewReplacer(
+	"/", "-", `\`, "-", ":", "-", "*", "-", "?", "-", `"`, "'", "<", "-", ">", "-", "|", "-", "\u2028", " ", "\u2029", " ",
+)
 
 // MarkedName puts the mark after the title of a release. clean replaces what this client
 // or its disk does not take in a name.
