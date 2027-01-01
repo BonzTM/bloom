@@ -18,25 +18,15 @@ type catalogRollupKey struct{ serverID, itemID string }
 
 // catalogRollupQueries is the engine seam for incremental rollup rebuilds.
 type catalogRollupQueries interface {
-	lock(ctx context.Context, serverID string) error
 	ancestors(ctx context.Context, key catalogRollupKey) (seasonID, seriesID string, err error)
 	rebuild(ctx context.Context, key catalogRollupKey) error
 }
 
 // refreshCatalogRollups rebuilds the rollup of every changed item and of the
-// season and series above it, each once. Call it last in the transaction that
-// changed the watches: it takes the server's rollup lock until commit.
+// season and series above it, each once. On PostgreSQL the caller has locked the
+// servers with lockPostgresServers.
 func refreshCatalogRollups(ctx context.Context, q catalogRollupQueries, changed []catalogRollupKey) error {
-	changed = uniqueCatalogRollupKeys(changed)
-	for index, key := range changed {
-		if index > 0 && changed[index-1].serverID == key.serverID {
-			continue
-		}
-		if err := q.lock(ctx, key.serverID); err != nil {
-			return fmt.Errorf("lock catalog rollups: %w", err)
-		}
-	}
-	targets, err := catalogRollupTargets(ctx, q, changed)
+	targets, err := catalogRollupTargets(ctx, q, uniqueCatalogRollupKeys(changed))
 	if err != nil {
 		return err
 	}
@@ -105,9 +95,6 @@ func appendRollupKeys(keys []catalogRollupKey, serverID, itemID string) []catalo
 
 type sqliteCatalogRollups struct{ q *sqlite.Queries }
 
-// SQLite has one writer at a time, so the open write transaction is the lock.
-func (sqliteCatalogRollups) lock(context.Context, string) error { return nil }
-
 func (r sqliteCatalogRollups) ancestors(ctx context.Context, key catalogRollupKey) (string, string, error) {
 	row, err := r.q.GetLibraryItemAncestors(ctx, sqlite.GetLibraryItemAncestorsParams{
 		MediaServerID: key.serverID, ItemID: key.itemID,
@@ -128,13 +115,6 @@ func (r sqliteCatalogRollups) rebuildAll(ctx context.Context, serverID string) e
 
 type postgresCatalogRollups struct{ q *postgres.Queries }
 
-// lock serializes rollup writers per server. Two sessions that watch different
-// episodes update the same series; without the lock, the second writer would
-// count from a snapshot that misses the first writer's watch.
-func (r postgresCatalogRollups) lock(ctx context.Context, serverID string) error {
-	return r.q.LockWatchDedup(ctx, "catalog-rollup:"+serverID)
-}
-
 func (r postgresCatalogRollups) ancestors(ctx context.Context, key catalogRollupKey) (string, string, error) {
 	row, err := r.q.GetLibraryItemAncestors(ctx, postgres.GetLibraryItemAncestorsParams{
 		MediaServerID: key.serverID, ItemID: key.itemID,
@@ -149,9 +129,6 @@ func (r postgresCatalogRollups) rebuild(ctx context.Context, key catalogRollupKe
 }
 
 func (r postgresCatalogRollups) rebuildAll(ctx context.Context, serverID string) error {
-	if err := r.lock(ctx, serverID); err != nil {
-		return fmt.Errorf("lock catalog rollups: %w", err)
-	}
 	if err := r.q.PreferSetBasedPlans(ctx); err != nil {
 		return fmt.Errorf("set catalog rollup plan: %w", err)
 	}

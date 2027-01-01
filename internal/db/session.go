@@ -290,8 +290,12 @@ func sessionCleanupBackoff(failures uint8) time.Duration {
 func (s *sessionStore) cleanupExpired(parent context.Context) error {
 	ctx, cancel := context.WithTimeout(parent, sessionOperationLimit)
 	defer cancel()
-	query := "DELETE FROM sessions WHERE token IN (" +
-		"SELECT token FROM sessions WHERE expiry < $1 ORDER BY expiry LIMIT $2)"
+	expired := "SELECT token FROM sessions WHERE expiry < $1 ORDER BY expiry LIMIT $2"
+	if s.driver == config.DriverPostgres {
+		// The delete of a media server can hold some of them. The next cleanup takes those.
+		expired += " FOR UPDATE SKIP LOCKED"
+	}
+	query := "DELETE FROM sessions WHERE token IN (" + expired + ")"
 	if _, err := s.pool.ExecContext(ctx, query, s.expiryValue(s.clock.Now()), sessionCleanupBatch); err != nil {
 		return fmt.Errorf("cleanup expired sessions: %w", err)
 	}

@@ -83,6 +83,9 @@ func (s *postgresCatalogStore) CommitLibrarySyncPage(
 	}
 	defer rollbackCatalog(tx, &result)
 	q := s.q.WithTx(tx)
+	if err = lockPostgresServers(ctx, q, sync.MediaServerID); err != nil {
+		return updated, catalogStoreError("lock catalog", err)
+	}
 	if fenceErr := postgresFenceCatalog(ctx, q, sync); fenceErr != nil {
 		return updated, fenceErr
 	}
@@ -136,6 +139,9 @@ func (s *postgresCatalogStore) CommitLibrarySyncArchives(
 	}
 	defer rollbackCatalog(tx, &result)
 	q := s.q.WithTx(tx)
+	if err = lockPostgresServers(ctx, q, sync.MediaServerID); err != nil {
+		return updated, catalogStoreError("lock catalog", err)
+	}
 	if err = postgresFenceCatalog(ctx, q, sync); err != nil {
 		return updated, err
 	}
@@ -200,6 +206,9 @@ func (s *postgresCatalogStore) FinishLibrarySync(
 	}
 	defer rollbackCatalog(tx, &result)
 	q := s.q.WithTx(tx)
+	if err = lockPostgresServers(ctx, q, sync.MediaServerID); err != nil {
+		return updated, catalogStoreError("lock catalog", err)
+	}
 	if fenceErr := postgresFenceCatalog(ctx, q, sync); fenceErr != nil {
 		return updated, fenceErr
 	}

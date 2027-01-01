@@ -150,6 +150,9 @@ WHERE account_id = sqlc.arg(account_id);
 DELETE FROM sessions
 WHERE account_id = sqlc.arg(account_id) AND media_server_id = sqlc.arg(media_server_id);
 
+-- name: DeleteMediaServerSessions :exec
+DELETE FROM sessions WHERE media_server_id = sqlc.arg(media_server_id);
+
 -- name: DeleteMediaUserSessions :exec
 -- An identifier may be stored with or without hyphens.
 DELETE FROM sessions

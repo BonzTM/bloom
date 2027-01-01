@@ -146,6 +146,12 @@ contracts) gets an entry here.
 - On SQLite, a change that was stored no longer answers `503` when the disk needs longer
   than the time limit of the request. Before, deleting a media server could fail in the
   answer and in the audit stream although it was gone.
+- On PostgreSQL, deleting a media server while a library sync, an import or other work for it
+  runs no longer answers `500` because of a deadlock. The same holds for a change of its
+  exclusions while a library sync ends, which could also make that sync fail. The log line of
+  a failed request now has its `request_id`.
+- Deleting a media server also ends the sessions of people who signed in with it. They gave no
+  access any more, but stayed in the list of sessions.
 - Deleting a media server that ever had an invite answers `409` with the new code
   `media_server_has_invites`, and the page says why the server stays. Before, it answered
   `500` without a reason. The audit event names the reason too.

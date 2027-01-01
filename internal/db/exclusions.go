@@ -140,6 +140,9 @@ func (s *postgresExclusionStore) ReplaceExclusions(
 		}
 	}()
 	queries := s.q.WithTx(tx)
+	if err := lockPostgresServers(ctx, queries, value.MediaServerID); err != nil {
+		return err
+	}
 	if _, err := queries.LockMediaServerForExclusionReplace(ctx, value.MediaServerID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return core.ErrNotFound

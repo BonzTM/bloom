@@ -145,9 +145,10 @@ func (s *authorityStore) MediaSessionLinked(ctx context.Context, session core.Me
 	return link.MediaUserID == session.MediaUserID && link.SignInEpoch == session.Epoch && link.AllowsSignIn(), nil
 }
 
-// DeleteMediaServer deletes a registration and its links. Invites keep their server.
+// DeleteMediaServer deletes a registration, its links and the sessions from it. A sign-in
+// that stores its session later leaves one that gives no access. Invites keep their server.
 func (s *authorityStore) DeleteMediaServer(ctx context.Context, id string) error {
-	return s.run(ctx, func(q authorityQueries) error {
+	return s.runIn(ctx, s.serverTx(id), func(q authorityQueries) error {
 		invited, err := q.mediaServerHasInvites(ctx, id)
 		if err != nil {
 			return fmt.Errorf("look for invites of media server: %w", err)
@@ -157,7 +158,13 @@ func (s *authorityStore) DeleteMediaServer(ctx context.Context, id string) error
 		}
 		return s.keepingRoleAdministrator(ctx, q, func() error {
 			rows, err := q.deleteMediaServer(ctx, id)
-			return requireOneRow(rows, err, "delete media server")
+			if err = requireOneRow(rows, err, "delete media server"); err != nil {
+				return err
+			}
+			if err = q.deleteMediaServerSessions(ctx, id); err != nil {
+				return fmt.Errorf("end sessions of deleted media server: %w", err)
+			}
+			return nil
 		})
 	})
 }

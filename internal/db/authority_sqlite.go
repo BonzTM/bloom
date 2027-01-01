@@ -15,14 +15,16 @@ type sqliteAuthorityQueries struct{ q *sqlite.Queries }
 var _ authorityQueries = sqliteAuthorityQueries{}
 
 func newSQLiteAuthorityStore(pool *sql.DB, oidc OIDCState, clock core.Clock) *authorityStore {
+	tx := func(ctx context.Context, work authorityWork) error {
+		return withSQLiteWriteTransaction(ctx, pool, func(conn *sql.Conn) error {
+			return work(sqliteAuthorityQueries{q: sqlite.New(conn)})
+		})
+	}
 	return &authorityStore{
-		read: sqliteAuthorityQueries{q: sqlite.New(pool)},
-		tx: func(ctx context.Context, work authorityWork) error {
-			return withSQLiteWriteTransaction(ctx, pool, func(conn *sql.Conn) error {
-				return work(sqliteAuthorityQueries{q: sqlite.New(conn)})
-			})
-		},
-		oidc: oidc, clock: clock,
+		read: sqliteAuthorityQueries{q: sqlite.New(pool)}, tx: tx,
+		// One writer at a time, so nobody else writes the records of the server.
+		serverTx: func(string) authorityTx { return tx },
+		oidc:     oidc, clock: clock,
 	}
 }
 
@@ -395,6 +397,10 @@ func (a sqliteAuthorityQueries) deleteMediaSessions(ctx context.Context, account
 	return a.q.DeleteMediaSessions(ctx, sqlite.DeleteMediaSessionsParams{
 		AccountID: nullableText(accountID), MediaServerID: nullableText(serverID),
 	})
+}
+
+func (a sqliteAuthorityQueries) deleteMediaServerSessions(ctx context.Context, serverID string) error {
+	return a.q.DeleteMediaServerSessions(ctx, nullableText(serverID))
 }
 
 func (a sqliteAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {

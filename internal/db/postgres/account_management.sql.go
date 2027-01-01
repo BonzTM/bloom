@@ -248,6 +248,15 @@ func (q *Queries) DeleteAccountSessions(ctx context.Context, accountID sql.NullS
 	return err
 }
 
+const deleteMediaServerSessions = `-- name: DeleteMediaServerSessions :exec
+DELETE FROM sessions WHERE media_server_id = $1
+`
+
+func (q *Queries) DeleteMediaServerSessions(ctx context.Context, mediaServerID sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, deleteMediaServerSessions, mediaServerID)
+	return err
+}
+
 const deleteMediaSessions = `-- name: DeleteMediaSessions :exec
 DELETE FROM sessions
 WHERE account_id = $1 AND media_server_id = $2

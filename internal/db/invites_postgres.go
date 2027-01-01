@@ -154,8 +154,11 @@ func (s *postgresInvites) reserveUse(
 	ctx context.Context, signup core.InviteSignup, clock core.Clock,
 ) (invite core.Invite, held inviteReservation, err error) {
 	err = withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		txErr := keepPostgresInviteServer(ctx, tx, signup.CodeHash)
+		if txErr != nil {
+			return txErr
+		}
 		q := postgres.New(tx)
-		var txErr error
 		if invite, txErr = s.lockedInvite(ctx, q, signup.CodeHash); txErr != nil {
 			return txErr
 		}
@@ -215,6 +218,9 @@ func (s *postgresInvites) finishSignup(
 		return false, fmt.Errorf("validate invite redemption: %w", validationErr)
 	}
 	err = withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		if keepErr := keepPostgresServer(ctx, tx, invite.MediaServerID); keepErr != nil {
+			return keepErr
+		}
 		q := postgres.New(tx)
 		rows, txErr := q.CompleteInviteProvisioningCleanup(ctx, postgres.CompleteInviteProvisioningCleanupParams{
 			ID: held.id, LeaseToken: held.token,

@@ -20,15 +20,28 @@ var _ authorityQueries = postgresAuthorityQueries{}
 func newPostgresAuthorityStore(pool *sql.DB, oidc OIDCState, clock core.Clock) *authorityStore {
 	return &authorityStore{
 		read: postgresAuthorityQueries{q: postgres.New(pool)},
-		tx: func(ctx context.Context, work authorityWork) error {
-			return withTransaction(ctx, pool, func(tx *sql.Tx) error {
-				if err := lockPostgresAuthority(ctx, tx); err != nil {
-					return err
-				}
-				return work(postgresAuthorityQueries{q: postgres.New(tx)})
-			})
+		tx:   postgresAuthorityTx(pool),
+		serverTx: func(serverID string) authorityTx {
+			return postgresAuthorityTx(pool, serverID)
 		},
 		oidc: oidc, clock: clock,
+	}
+}
+
+// postgresAuthorityTx waits for the servers before it takes the lock that every sign-in
+// and every change of an account needs.
+func postgresAuthorityTx(pool *sql.DB, serverIDs ...string) authorityTx {
+	return func(ctx context.Context, work authorityWork) error {
+		return withTransaction(ctx, pool, func(tx *sql.Tx) error {
+			q := postgres.New(tx)
+			if err := lockPostgresServers(ctx, q, serverIDs...); err != nil {
+				return err
+			}
+			if err := lockPostgresAuthority(ctx, tx); err != nil {
+				return err
+			}
+			return work(postgresAuthorityQueries{q: q})
+		})
 	}
 }
 
@@ -386,6 +399,10 @@ func (a postgresAuthorityQueries) deleteMediaSessions(ctx context.Context, accou
 	return a.q.DeleteMediaSessions(ctx, postgres.DeleteMediaSessionsParams{
 		AccountID: nullableText(accountID), MediaServerID: nullableText(serverID),
 	})
+}
+
+func (a postgresAuthorityQueries) deleteMediaServerSessions(ctx context.Context, serverID string) error {
+	return a.q.DeleteMediaServerSessions(ctx, nullableText(serverID))
 }
 
 func (a postgresAuthorityQueries) deleteMediaUserSessions(ctx context.Context, serverID, mediaUserID string) error {

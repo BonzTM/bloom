@@ -551,20 +551,6 @@ func (q *Queries) DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibrary
 	return err
 }
 
-const ensureLibrarySyncRows = `-- name: EnsureLibrarySyncRows :exec
-
-INSERT INTO library_syncs (media_server_id, state)
-SELECT id, 'pending' FROM media_servers
-WHERE TRUE
-ON CONFLICT (media_server_id) DO NOTHING
-`
-
-// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
-func (q *Queries) EnsureLibrarySyncRows(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, ensureLibrarySyncRows)
-	return err
-}
-
 const failLibrarySync = `-- name: FailLibrarySync :execrows
 UPDATE library_syncs
 SET state = 'failed', last_error = ?1, lease_token = '',
@@ -3816,6 +3802,7 @@ func (q *Queries) RebuildLibraryItemRollups(ctx context.Context, mediaServerID s
 }
 
 const requestLibrarySync = `-- name: RequestLibrarySync :execrows
+
 INSERT INTO library_syncs (media_server_id, state)
 VALUES (?1, 'pending')
 ON CONFLICT (media_server_id) DO UPDATE SET
@@ -3825,6 +3812,7 @@ ON CONFLICT (media_server_id) DO UPDATE SET
 WHERE library_syncs.state NOT IN ('pending', 'running')
 `
 
+// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 func (q *Queries) RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, requestLibrarySync, mediaServerID)
 	if err != nil {

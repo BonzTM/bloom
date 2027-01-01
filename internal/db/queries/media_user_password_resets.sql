@@ -13,9 +13,6 @@ ON CONFLICT (media_server_id, media_user_id) DO UPDATE SET
     created_at = excluded.created_at,
     claim_token = '';
 
--- name: DeleteExpiredMediaUserPasswordResets :exec
-DELETE FROM media_user_password_resets WHERE expires_at <= sqlc.arg(expired_at);
-
 -- name: FindMediaUserPasswordReset :one
 SELECT media_server_id, media_user_id, username, code_hash, created_by_account_id, expires_at, created_at, claim_token
 FROM media_user_password_resets

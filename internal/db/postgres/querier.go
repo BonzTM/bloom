@@ -143,6 +143,8 @@ type Querier interface {
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
 	DeleteEmailConfirmations(ctx context.Context, accountID string) error
 	DeleteExpiredEmailConfirmations(ctx context.Context, expiredAt time.Time) error
+	// The resets of every server. It waits for none of them, because the delete of another
+	// server can hold some. The next cleanup takes what it leaves.
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt time.Time) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
@@ -153,6 +155,7 @@ type Querier interface {
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
 	DeleteMediaServer(ctx context.Context, id string) (int64, error)
 	DeleteMediaServerExclusions(ctx context.Context, mediaServerID string) error
+	DeleteMediaServerSessions(ctx context.Context, mediaServerID sql.NullString) error
 	DeleteMediaSessions(ctx context.Context, arg DeleteMediaSessionsParams) error
 	DeleteMediaUserLink(ctx context.Context, arg DeleteMediaUserLinkParams) (int64, error)
 	// An identifier may be stored with or without hyphens.
@@ -176,7 +179,8 @@ type Querier interface {
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
-	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
+	// Without the lock, a server that is deleted meanwhile fails the foreign key, and the
+	// sync of every other server waits for the next pass.
 	EnsureLibrarySyncRows(ctx context.Context) error
 	FailExhaustedNotificationMessages(ctx context.Context, updatedAt time.Time) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt time.Time) (int64, error)
@@ -442,7 +446,9 @@ type Querier interface {
 	// PostgreSQL planner settings for catalog queries.
 	// A full rebuild reads all of a server's items and watches, so hash joins always fit. Statistics
 	// gathered before that server's items arrived promise a handful of rows, and the planner then scans
-	// the whole server once per watch. The setting ends with the transaction.
+	// the whole server once per watch. Where a nested loop is the only way, the setting makes the plan look
+	// so expensive that PostgreSQL compiles it, which takes half a second for a few rows. So that is off
+	// too. Both settings end with the transaction.
 	PreferSetBasedPlans(ctx context.Context) error
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
 	// It also removes what waits for a disabled channel. An older version disables a
@@ -487,6 +493,7 @@ type Querier interface {
 	ReopenProblemReport(ctx context.Context, arg ReopenProblemReportParams) (int64, error)
 	ReplaceEmailConfirmation(ctx context.Context, arg ReplaceEmailConfirmationParams) error
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
+	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
 	RescheduleNotificationMessage(ctx context.Context, arg RescheduleNotificationMessageParams) (int64, error)

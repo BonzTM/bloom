@@ -9,9 +9,11 @@ behavior.
 2. Get the new image.
 3. Apply the migrations. With `BLOOM_DB_MIGRATE_ON_STARTUP=true`, this happens at startup.
    Otherwise, run the new image once with `-migrate`.
-4. Start the new version, and check that `/readyz` answers `ready`.
+4. Stop the old version, or expect that on PostgreSQL deleting a media server or changing its
+   exclusions can fail once while both versions run, and has to be repeated.
+5. Start the new version, and check that `/readyz` answers `ready`.
 
-For the quick start setup, steps 2 to 4 are:
+For the quick start setup, steps 2 to 5 are:
 
 ```bash
 docker compose pull && docker compose up -d
