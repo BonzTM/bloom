@@ -125,6 +125,8 @@ contracts) gets an entry here.
   its requests on its own, and sending does not wait for the check whether titles arrived.
 - A request that was sent stays open when the download manager or the media server does not
   answer in time. Before, one check without an answer marked it as failed for good.
+- The scores of a title appear while a Radarr does not answer. Bloom waits 2 seconds for its
+  scores, then asks the next source. Before, it waited until the page gave up.
 - Streams at the same time count a watch that was paused for more than two days and then
   played again. Migration `00040_played_intervals_index` adds indexes on playing
   intervals, so the chart stays quick on a long history.
