@@ -79,6 +79,10 @@ func TestBackup(t *testing.T) {
 var laterRecords = []string{
 	`INSERT INTO account_contacts (account_id, email, updated_at) SELECT id, 'reader@example.org', '2026-03-04T05:06:07.000089Z' FROM accounts LIMIT 1`,
 	`INSERT INTO connection_health (kind, connection_id, checked_at) VALUES ('radarr', 'gone', '2026-03-04T05:06:07.100000Z')`,
+	`INSERT INTO calendar_reader (id, left_out) VALUES (1, 2)`,
+	`INSERT INTO calendar_titles (kind, provider, provider_id, title, attempted_at, read_at)
+		VALUES ('movie', 'tmdb', '999999', 'Zoë', '2026-03-04T05:06:07.000089Z', '2026-03-04T05:06:07.000089Z')`,
+	`INSERT INTO calendar_dates (kind, provider, provider_id, release_type, day) VALUES ('movie', 'tmdb', '999999', 'digital', '2026-03-04')`,
 	`INSERT INTO library_title_records (media_server_id, library_id, walked_at) SELECT id, 'gone', '2026-03-04T05:06:07.000000Z' FROM media_servers LIMIT 1`,
 	`INSERT INTO library_title_stays (media_server_id, item_id, library_id, began_at, stock)
 		SELECT id, 'gone', 'gone', '2026-03-04T05:06:07.000000Z', FALSE FROM media_servers LIMIT 1`,

@@ -11,7 +11,7 @@
 - [Accounts and sign-in](accounts.md): roles, permissions, single sign-on, and Jellyfin sign-in.
 - [People and invites](people.md): the users of your media servers.
 - [Statistics and history](statistics.md): collection, reports, imports, exports, and the library catalog.
-- [Requests](requests.md): discovery, profiles, quotas, and availability.
+- [Requests](requests.md): discovery, profiles, quotas, availability, and release dates.
 - [Notifications](notifications.md): channels, templates, and personal choices.
 
 ## Build on Bloom

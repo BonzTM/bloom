@@ -8,7 +8,7 @@ flowchart TB
     browser(["Browser"]) --> web["<b>internal/api/web</b><br/>embedded web app"]
     browser --> http["<b>internal/api/http</b><br/>API, sessions, permissions"]
     http --> services["<b>Services</b><br/>invite · mediauser · request<br/>stats · catalog · notify"]
-    workers["<b>Workers</b><br/>playback · catalog sync · imports<br/>fulfilment · notifications · end dates"] --> services
+    workers["<b>Workers</b><br/>playback · catalog sync · imports<br/>fulfilment · notifications · end dates · calendar"] --> services
     services --> core["<b>internal/core</b><br/>domain types and interfaces"]
     db["<b>internal/db</b>"] -. "implements" .-> core
     adapters["<b>Adapters</b><br/>jellyfin · radarr · sonarr · tmdb<br/>discord · email · webhook"] -. "implements" .-> core
@@ -38,6 +38,7 @@ flowchart TB
 | `internal/config` | loading and checking of settings |
 | `internal/mediaserver`, `downloadmanager`, `metadata`, `notify`, `oidc` | connections to other services |
 | `internal/connection` | whether each of these services answers, and since when not |
+| `internal/calendar` | the release dates of wanted titles |
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
 | `internal/request`, `fulfilment`, `ratings` | requests |
 | `internal/invite`, `mediauser`, `accountmedia` | people and invites |

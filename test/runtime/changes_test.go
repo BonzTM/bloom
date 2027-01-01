@@ -81,6 +81,14 @@ func (s *site) workerChanges(before, after records.Snapshot, sent ...int) []reco
 			},
 		},
 	}
+	for table, whats := range map[string][]string{
+		"calendar_reader": {records.Changed}, "calendar_titles": {records.NewRow, records.Changed, records.LostRow},
+		"calendar_dates": {records.NewRow, records.LostRow},
+	} {
+		for _, what := range whats {
+			common = append(common, records.Expected{Table: table, What: what, Reason: "the calendar reads the release dates"})
+		}
+	}
 	expected := slices.Concat(common, countedChanges(before), waitingChanges(before), interruptedChanges(before), releasedLocks(before))
 	for _, number := range sent {
 		expected = append(expected, s.sentChanges(after, number)...)

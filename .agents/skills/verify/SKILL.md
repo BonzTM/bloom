@@ -32,10 +32,11 @@ For a change to a worker, to the wiring in `internal/runtime` or to the client o
 EVIDENCE_DIR="$(mktemp -d)" make verify-workers      # both databases, about 3 minutes
 scripts/verify-workers.sh --sqlite                   # one database; no PostgreSQL container
 scripts/verify-workers.sh --access                   # only who can do what, about a minute
+scripts/verify-workers.sh --calendar                 # only the calendar with 1,001 titles, about 6 minutes
 scripts/verify-workers.sh --outage                   # only the outage below, for the full 2 minutes of AC-3
 ```
 
-It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, unfinished signups, sending requests, availability, and notifications. It also keeps every place for calls to the media server in use, and asks each route for a media server that does not exist (`unknown-server.tsv`). The evidence has each last answer of the API, the log, and each call that a stand-in got.
+It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, unfinished signups, sending requests, availability, notifications, and the release calendar. The calendar has its own installation, because its checks restart Bloom and move the stored times by a day. It also keeps every place for calls to the media server in use, and asks each route for a media server that does not exist (`unknown-server.tsv`). The evidence has each last answer of the API, the log, and each call that a stand-in got.
 
 At the same time, one of two Radarr stand-ins stops, once by refusing connections and once by never answering, and then works again. The run shows that only its connection fails and since when, that the other one still takes requests, and that the failure clears in the same running Bloom. One of the outages also has a restart. From the stop until the recovery, it reads `/readyz`, every address of the web app and every GET route.
 
@@ -114,6 +115,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | followed titles | `/followed-titles`, and **Notify me** on a title page | a movie and a series with one number are separate entries, and only the kept one is in the recipients of the stub's message |
 | own contact | `/notifications`, then the link `/confirm-email/<code>` of the message | the address is confirmed after the link, and the code of another account gets 404 |
 | problem reports | the page of a title, `/problem-reports` | the channel stub received the title and a link without text or name, and another member gets 404 |
+| release calendar | `GET /api/v1/calendar` | a date of the stub is on its day for the person who follows or requested the title, and not for another member. Bloom reads a title again after a day: `test/runtime/calendar_test.go` shows how to move that time |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
 - For a screen, use the browser. Look at it at a phone width and a desktop width. Keep a screenshot before and after the action.

@@ -237,6 +237,7 @@ type Server struct {
 	imports                importManager
 	catalog                catalogReader
 	recentlyAdded          recentlyAddedReader
+	calendar               calendarReader
 	statsReader            core.StatsReader
 	metadataReader         metadataReader
 	metadataDiscovery      metadataDiscoveryReader
@@ -332,6 +333,8 @@ type Deps struct {
 	Catalog catalogReader
 	// RecentlyAdded supplies the newest movies and series across media servers.
 	RecentlyAdded recentlyAddedReader
+	// Calendar supplies the release dates that one account may see.
+	Calendar calendarReader
 	// StatsReader supplies cached statistics dashboard reports.
 	StatsReader core.StatsReader
 	// MetadataReader supplies provider-backed search and detail reads.
@@ -517,6 +520,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		imports:                deps.Imports,
 		catalog:                deps.Catalog,
 		recentlyAdded:          deps.RecentlyAdded,
+		calendar:               deps.Calendar,
 		statsReader:            deps.StatsReader,
 		metadataReader:         deps.MetadataReader,
 		metadataDiscovery:      deps.MetadataDiscovery,

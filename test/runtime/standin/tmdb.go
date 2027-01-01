@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,6 +37,112 @@ type TMDB struct {
 	*Server
 	Proxy     *Server
 	Authority []byte
+
+	mu sync.Mutex
+	// releases and episodes have the days of a title, in the form of the service.
+	releases map[string][]Object
+	episodes map[string][]Object
+	broken   map[string]bool
+	away     bool
+}
+
+// Release sets the days of a movie by the number of the release type, for the US.
+func (t *TMDB) Release(id int, days map[int]string) {
+	dates := make([]Object, 0, len(days))
+	for kind, day := range days {
+		dates = append(dates, Object{"certification": "", "release_date": day + "T00:00:00.000Z", "type": kind})
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.releases[text(id)] = dates
+}
+
+// Broadcast sets the days of the episodes of one season, from episode 1 on.
+func (t *TMDB) Broadcast(id, season int, days ...string) {
+	episodes := make([]Object, 0, len(days))
+	for index, day := range days {
+		episodes = append(episodes, Object{
+			"season_number": season, "episode_number": index + 1, "name": fmt.Sprint("Episode ", index+1), "air_date": day,
+		})
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.episodes[text(id)+"/"+text(season)] = episodes
+}
+
+// Break makes the service fail for one title.
+func (t *TMDB) Break(id int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.broken[text(id)] = true
+}
+
+// SetAway makes the whole service fail, or work again.
+func (t *TMDB) SetAway(away bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.away = away
+}
+
+// failing answers for what Break and SetAway stopped.
+func (t *TMDB) failing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(r.URL.Path, "/")
+		t.mu.Lock()
+		fails := t.away || (len(parts) > 3 && t.broken[parts[3]])
+		t.mu.Unlock()
+		if fails {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (t *TMDB) movie(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !isNumber(id) { // A list, such as the popular ones.
+		answerAnything(w, r)
+		return
+	}
+	movie := Object{"id": json.Number(id), "title": "Title " + id, "release_date": "2020-01-01"}
+	if strings.Contains(r.URL.Query().Get("append_to_response"), "release_dates") {
+		t.mu.Lock()
+		releases := append([]Object{}, t.releases[id]...) // A movie without dates has an empty list, and not null.
+		t.mu.Unlock()
+		movie["release_dates"] = Object{"results": []Object{{"iso_3166_1": "US", "release_dates": releases}}}
+	}
+	writeJSON(w, movie)
+}
+
+func (t *TMDB) series(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !isNumber(id) { // A list, such as the popular ones.
+		answerAnything(w, r)
+		return
+	}
+	seasons := []Object{}
+	for number := range 3 {
+		t.mu.Lock()
+		_, known := t.episodes[id+"/"+text(number)]
+		t.mu.Unlock()
+		if number > 0 || known { // Only a title that has specials lists them.
+			seasons = append(seasons, Object{"season_number": number, "name": fmt.Sprint("Season ", number), "episode_count": 2, "air_date": "2020-01-01"})
+		}
+	}
+	writeJSON(w, Object{
+		"id": json.Number(id), "name": "Title " + id, "first_air_date": "2020-01-01", "status": "Returning Series", "seasons": seasons,
+	})
+}
+
+func (t *TMDB) season(w http.ResponseWriter, r *http.Request) {
+	t.mu.Lock()
+	episodes := t.episodes[r.PathValue("id")+"/"+r.PathValue("season")]
+	t.mu.Unlock()
+	if episodes == nil {
+		episodes = []Object{}
+	}
+	writeJSON(w, Object{"season_number": json.Number(r.PathValue("season")), "episodes": episodes})
 }
 
 // NewTMDB starts the service and its proxy. It knows every number as a title.
@@ -63,33 +170,15 @@ func newTMDB(ctx context.Context, start starter) (*TMDB, error) {
 	mux.HandleFunc("GET /3/authentication", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, Object{"success": true, "status_code": 1, "status_message": "Success."})
 	})
-	mux.HandleFunc("GET /3/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		if !isNumber(id) { // A list, such as the popular ones.
-			answerAnything(w, r)
-			return
-		}
-		writeJSON(w, Object{"id": json.Number(id), "title": "Title " + id, "release_date": "2020-01-01"})
-	})
-	mux.HandleFunc("GET /3/tv/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		if !isNumber(id) { // A list, such as the popular ones.
-			answerAnything(w, r)
-			return
-		}
-		season := func(number int) Object {
-			return Object{"season_number": number, "name": fmt.Sprint("Season ", number), "episode_count": 2, "air_date": "2020-01-01"}
-		}
-		writeJSON(w, Object{
-			"id": json.Number(id), "name": "Title " + id, "first_air_date": "2020-01-01", "seasons": []Object{season(1), season(2)},
-		})
-	})
+	t := &TMDB{Authority: authority, releases: map[string][]Object{}, episodes: map[string][]Object{}, broken: map[string]bool{}}
+	mux.HandleFunc("GET /3/movie/{id}", t.movie)
+	mux.HandleFunc("GET /3/tv/{id}", t.series)
+	mux.HandleFunc("GET /3/tv/{id}/season/{season}", t.season)
 	mux.HandleFunc("GET /3/", answerAnything)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, Object{"Response": "True", "Title": "Title", "imdbID": r.URL.Query().Get("i"), "imdbRating": "8.0", "imdbVotes": "1,000", "Ratings": []Object{}})
 	})
-	t := &TMDB{Authority: authority}
-	if t.Server, err = start(ctx, mux, certificate); err != nil {
+	if t.Server, err = start(ctx, t.failing(mux), certificate); err != nil {
 		return nil, err
 	}
 	if t.Proxy, err = start(ctx, http.HandlerFunc(t.connect)); err != nil {

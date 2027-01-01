@@ -222,7 +222,12 @@ func TestClientMovieDetailClassifiesNotFound(t *testing.T) {
 
 func newDetailClient(t *testing.T, path, appended, body string, metrics Metrics) *Client {
 	t.Helper()
-	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+	return newTransportClient(t, newDetailTransport(t, path, appended, body), metrics)
+}
+
+func newDetailTransport(t *testing.T, path, appended, body string) http.RoundTripper {
+	t.Helper()
+	return roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if request.URL.Path != path || request.URL.Query().Get("append_to_response") != appended {
 			t.Errorf("request = %s, want %s?append_to_response=%s", request.URL, path, appended)
 		}
@@ -231,7 +236,6 @@ func newDetailClient(t *testing.T, path, appended, body string, metrics Metrics)
 			Body: io.NopCloser(strings.NewReader(body)), Request: request,
 		}, nil
 	})
-	return newTransportClient(t, transport, metrics)
 }
 
 func newTransportClient(t *testing.T, transport http.RoundTripper, metrics Metrics) *Client {

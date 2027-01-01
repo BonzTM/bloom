@@ -9,6 +9,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/accountmedia"
 	"github.com/BonzTM/bloom/internal/buildinfo"
+	"github.com/BonzTM/bloom/internal/calendar"
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/connection"
 	"github.com/BonzTM/bloom/internal/core"
@@ -202,6 +203,26 @@ func followedTitleDependency(
 		return nil, fmt.Errorf("build followed title service: %w", err)
 	}
 	return service, nil
+}
+
+func calendarDependencies(
+	pool *sql.DB, cfg config.Config, titles *metadata.Service, clock core.Clock, logger *slog.Logger,
+) (*calendar.Service, *calendar.Worker, error) {
+	store, err := db.NewCalendarStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build calendar store: %w", err)
+	}
+	service, err := calendar.NewService(store, titles)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build calendar service: %w", err)
+	}
+	worker, err := calendar.NewWorker(calendar.WorkerDependencies{
+		Queue: store, Leases: store, Writer: store, Source: titles, Clock: clock, Logger: logger,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("build calendar worker: %w", err)
+	}
+	return service, worker, nil
 }
 
 func contactDependencies(

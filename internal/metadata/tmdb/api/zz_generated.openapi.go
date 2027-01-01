@@ -379,6 +379,13 @@ type TvSeriesDetailsParams struct {
 	Language         *string `form:"language,omitempty" json:"language,omitempty"`
 }
 
+// TvSeasonDetailsParams defines parameters for TvSeasonDetails.
+type TvSeasonDetailsParams struct {
+	// AppendToResponse comma separated list of endpoints within this namespace, 20 items max
+	AppendToResponse *string `form:"append_to_response,omitempty" json:"append_to_response,omitempty"`
+	Language         *string `form:"language,omitempty" json:"language,omitempty"`
+}
+
 // WatchProvidersMovieListParams defines parameters for WatchProvidersMovieList.
 type WatchProvidersMovieListParams struct {
 	Language    *string `form:"language,omitempty" json:"language,omitempty"`
@@ -612,6 +619,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /3/tv/{series_id} (the `TvSeriesDetails` operationId).
 	TvSeriesDetails(ctx context.Context, seriesId int32, params *TvSeriesDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TvSeasonDetails Details
+	//
+	// Query the details of a TV season.
+	//
+	// Corresponds with GET /3/tv/{series_id}/season/{season_number} (the `TvSeasonDetails` operationId).
+	TvSeasonDetails(ctx context.Context, seriesId int32, seasonNumber int32, params *TvSeasonDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WatchProvidersMovieList Movie Providers
 	//
@@ -978,6 +992,23 @@ func (c *Client) TvSeriesPopularList(ctx context.Context, params *TvSeriesPopula
 // Corresponds with GET /3/tv/{series_id} (the `TvSeriesDetails` operationId).
 func (c *Client) TvSeriesDetails(ctx context.Context, seriesId int32, params *TvSeriesDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewTvSeriesDetailsRequest(c.Server, seriesId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TvSeasonDetails Details
+//
+// Query the details of a TV season.
+//
+// Corresponds with GET /3/tv/{series_id}/season/{season_number} (the `TvSeasonDetails` operationId).
+func (c *Client) TvSeasonDetails(ctx context.Context, seriesId int32, seasonNumber int32, params *TvSeasonDetailsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTvSeasonDetailsRequest(c.Server, seriesId, seasonNumber, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3257,6 +3288,86 @@ func NewTvSeriesDetailsRequest(server string, seriesId int32, params *TvSeriesDe
 	return req, nil
 }
 
+// NewTvSeasonDetailsRequest constructs an http.Request for the TvSeasonDetails method
+func NewTvSeasonDetailsRequest(server string, seriesId int32, seasonNumber int32, params *TvSeasonDetailsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "series_id", seriesId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "season_number", seasonNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int32"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/3/tv/" + pathParam0 + "/season/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.AppendToResponse != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "append_to_response", *params.AppendToResponse, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Language != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "language", *params.Language, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewWatchProvidersMovieListRequest constructs an http.Request for the WatchProvidersMovieList method
 func NewWatchProvidersMovieListRequest(server string, params *WatchProvidersMovieListParams) (*http.Request, error) {
 	var err error
@@ -3671,6 +3782,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /3/tv/{series_id} (the `TvSeriesDetails` operationId).
 	TvSeriesDetailsWithResponse(ctx context.Context, seriesId int32, params *TvSeriesDetailsParams, reqEditors ...RequestEditorFn) (*TvSeriesDetailsResponse, error)
+
+	// TvSeasonDetailsWithResponse Details
+	//
+	// Query the details of a TV season.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /3/tv/{series_id}/season/{season_number} (the `TvSeasonDetails` operationId).
+	TvSeasonDetailsWithResponse(ctx context.Context, seriesId int32, seasonNumber int32, params *TvSeasonDetailsParams, reqEditors ...RequestEditorFn) (*TvSeasonDetailsResponse, error)
 
 	// WatchProvidersMovieListWithResponse Movie Providers
 	//
@@ -6702,6 +6822,337 @@ func (r TvSeriesDetailsResponse) ContentType() string {
 	return ""
 }
 
+type TvSeasonDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		// UnderscoreId Example: 5256c89f19c2956ff6046d47
+		UnderscoreId *string `json:"_id,omitempty"`
+
+		// AirDate Example: 2011-04-17
+		AirDate  *string `json:"air_date,omitempty"`
+		Episodes *[]struct {
+			// AirDate Example: 2011-04-17
+			AirDate *string `json:"air_date,omitempty"`
+			Crew    *[]struct {
+				// Adult Example: false
+				Adult *bool `json:"adult,omitempty"`
+
+				// CreditId Example: 5256c8a219c2956ff6046e77
+				CreditId *string `json:"credit_id,omitempty"`
+
+				// Department Example: Directing
+				Department *string `json:"department,omitempty"`
+
+				// Gender Example: 2
+				Gender *int `json:"gender,omitempty"`
+
+				// Id Example: 44797
+				Id *int `json:"id,omitempty"`
+
+				// Job Example: Director
+				Job *string `json:"job,omitempty"`
+
+				// KnownForDepartment Example: Directing
+				KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+				// Name Example: Tim Van Patten
+				Name *string `json:"name,omitempty"`
+
+				// OriginalName Example: Tim Van Patten
+				OriginalName *string `json:"original_name,omitempty"`
+
+				// Popularity Example: 0.8004
+				Popularity *float32 `json:"popularity,omitempty"`
+
+				// ProfilePath Example: /vwcARZBg4PEzOwnPsXdjRWeUVrZ.jpg
+				ProfilePath *string `json:"profile_path,omitempty"`
+			} `json:"crew,omitempty"`
+
+			// EpisodeNumber Example: 1
+			EpisodeNumber *int `json:"episode_number,omitempty"`
+
+			// EpisodeType Example: standard
+			EpisodeType *string `json:"episode_type,omitempty"`
+			GuestStars  *[]struct {
+				// Adult Example: false
+				Adult *bool `json:"adult,omitempty"`
+
+				// Character Example: Benjen Stark
+				Character *string `json:"character,omitempty"`
+
+				// CreditId Example: 5256c8b919c2956ff604836a
+				CreditId *string `json:"credit_id,omitempty"`
+
+				// Gender Example: 2
+				Gender *int `json:"gender,omitempty"`
+
+				// Id Example: 119783
+				Id *int `json:"id,omitempty"`
+
+				// KnownForDepartment Example: Acting
+				KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+				// Name Example: Joseph Mawle
+				Name *string `json:"name,omitempty"`
+
+				// Order Example: 61
+				Order *int `json:"order,omitempty"`
+
+				// OriginalName Example: Joseph Mawle
+				OriginalName *string `json:"original_name,omitempty"`
+
+				// Popularity Example: 0.8932
+				Popularity *float32 `json:"popularity,omitempty"`
+
+				// ProfilePath Example: /1Ocb9v3h54beGVoJMm4w50UQhLf.jpg
+				ProfilePath *string `json:"profile_path,omitempty"`
+			} `json:"guest_stars,omitempty"`
+
+			// Id Example: 63056
+			Id *int `json:"id,omitempty"`
+
+			// Name Example: Winter Is Coming
+			Name *string `json:"name,omitempty"`
+
+			// Overview Example: Jon Arryn, the Hand of the King, is dead. King Robert Baratheon plans to ask his oldest friend, Eddard Stark, to take Jon's place. Across the sea, Viserys Targaryen plans to wed his sister to a nomadic warlord in exchange for an army.
+			Overview *string `json:"overview,omitempty"`
+
+			// ProductionCode Example: 101
+			ProductionCode *string `json:"production_code,omitempty"`
+
+			// Runtime Example: 62
+			Runtime *int `json:"runtime,omitempty"`
+
+			// SeasonNumber Example: 1
+			SeasonNumber *int `json:"season_number,omitempty"`
+
+			// ShowId Example: 1399
+			ShowId *int `json:"show_id,omitempty"`
+
+			// StillPath Example: /9hGF3WUkBf7cSjMg0cdMDHJkByd.jpg
+			StillPath *string `json:"still_path,omitempty"`
+
+			// VoteAverage Example: 8.1
+			VoteAverage *float32 `json:"vote_average,omitempty"`
+
+			// VoteCount Example: 396
+			VoteCount *int `json:"vote_count,omitempty"`
+		} `json:"episodes,omitempty"`
+
+		// Id Example: 3624
+		Id *int `json:"id,omitempty"`
+
+		// Name Example: Season 1
+		Name     *string `json:"name,omitempty"`
+		Networks *[]struct {
+			// Id Example: 49
+			Id *int `json:"id,omitempty"`
+
+			// LogoPath Example: /tuomPhY2UtuPTqqFnKMVHvSb724.png
+			LogoPath *string `json:"logo_path,omitempty"`
+
+			// Name Example: HBO
+			Name *string `json:"name,omitempty"`
+
+			// OriginCountry Example: US
+			OriginCountry *string `json:"origin_country,omitempty"`
+		} `json:"networks,omitempty"`
+
+		// Overview Example: Trouble is brewing in the Seven Kingdoms of Westeros. For the driven inhabitants of this visionary world, control of Westeros' Iron Throne holds the lure of great power. But in a land where the seasons can last a lifetime, winter is coming...and beyond the Great Wall that protects them, an ancient evil has returned. In Season One, the story centers on three primary areas: the Stark and the Lannister families, whose designs on controlling the throne threaten a tenuous peace; the dragon princess Daenerys, heir to the former dynasty, who waits just over the Narrow Sea with her malevolent brother Viserys; and the Great Wall--a massive barrier of ice where a forgotten danger is stirring.
+		Overview *string `json:"overview,omitempty"`
+
+		// PosterPath Example: /wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg
+		PosterPath *string `json:"poster_path,omitempty"`
+
+		// SeasonNumber Example: 1
+		SeasonNumber *int `json:"season_number,omitempty"`
+
+		// VoteAverage Example: 8.4
+		VoteAverage *float32 `json:"vote_average,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r TvSeasonDetailsResponse) GetJSON200() *struct {
+	// UnderscoreId Example: 5256c89f19c2956ff6046d47
+	UnderscoreId *string `json:"_id,omitempty"`
+
+	// AirDate Example: 2011-04-17
+	AirDate  *string `json:"air_date,omitempty"`
+	Episodes *[]struct {
+		// AirDate Example: 2011-04-17
+		AirDate *string `json:"air_date,omitempty"`
+		Crew    *[]struct {
+			// Adult Example: false
+			Adult *bool `json:"adult,omitempty"`
+
+			// CreditId Example: 5256c8a219c2956ff6046e77
+			CreditId *string `json:"credit_id,omitempty"`
+
+			// Department Example: Directing
+			Department *string `json:"department,omitempty"`
+
+			// Gender Example: 2
+			Gender *int `json:"gender,omitempty"`
+
+			// Id Example: 44797
+			Id *int `json:"id,omitempty"`
+
+			// Job Example: Director
+			Job *string `json:"job,omitempty"`
+
+			// KnownForDepartment Example: Directing
+			KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+			// Name Example: Tim Van Patten
+			Name *string `json:"name,omitempty"`
+
+			// OriginalName Example: Tim Van Patten
+			OriginalName *string `json:"original_name,omitempty"`
+
+			// Popularity Example: 0.8004
+			Popularity *float32 `json:"popularity,omitempty"`
+
+			// ProfilePath Example: /vwcARZBg4PEzOwnPsXdjRWeUVrZ.jpg
+			ProfilePath *string `json:"profile_path,omitempty"`
+		} `json:"crew,omitempty"`
+
+		// EpisodeNumber Example: 1
+		EpisodeNumber *int `json:"episode_number,omitempty"`
+
+		// EpisodeType Example: standard
+		EpisodeType *string `json:"episode_type,omitempty"`
+		GuestStars  *[]struct {
+			// Adult Example: false
+			Adult *bool `json:"adult,omitempty"`
+
+			// Character Example: Benjen Stark
+			Character *string `json:"character,omitempty"`
+
+			// CreditId Example: 5256c8b919c2956ff604836a
+			CreditId *string `json:"credit_id,omitempty"`
+
+			// Gender Example: 2
+			Gender *int `json:"gender,omitempty"`
+
+			// Id Example: 119783
+			Id *int `json:"id,omitempty"`
+
+			// KnownForDepartment Example: Acting
+			KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+			// Name Example: Joseph Mawle
+			Name *string `json:"name,omitempty"`
+
+			// Order Example: 61
+			Order *int `json:"order,omitempty"`
+
+			// OriginalName Example: Joseph Mawle
+			OriginalName *string `json:"original_name,omitempty"`
+
+			// Popularity Example: 0.8932
+			Popularity *float32 `json:"popularity,omitempty"`
+
+			// ProfilePath Example: /1Ocb9v3h54beGVoJMm4w50UQhLf.jpg
+			ProfilePath *string `json:"profile_path,omitempty"`
+		} `json:"guest_stars,omitempty"`
+
+		// Id Example: 63056
+		Id *int `json:"id,omitempty"`
+
+		// Name Example: Winter Is Coming
+		Name *string `json:"name,omitempty"`
+
+		// Overview Example: Jon Arryn, the Hand of the King, is dead. King Robert Baratheon plans to ask his oldest friend, Eddard Stark, to take Jon's place. Across the sea, Viserys Targaryen plans to wed his sister to a nomadic warlord in exchange for an army.
+		Overview *string `json:"overview,omitempty"`
+
+		// ProductionCode Example: 101
+		ProductionCode *string `json:"production_code,omitempty"`
+
+		// Runtime Example: 62
+		Runtime *int `json:"runtime,omitempty"`
+
+		// SeasonNumber Example: 1
+		SeasonNumber *int `json:"season_number,omitempty"`
+
+		// ShowId Example: 1399
+		ShowId *int `json:"show_id,omitempty"`
+
+		// StillPath Example: /9hGF3WUkBf7cSjMg0cdMDHJkByd.jpg
+		StillPath *string `json:"still_path,omitempty"`
+
+		// VoteAverage Example: 8.1
+		VoteAverage *float32 `json:"vote_average,omitempty"`
+
+		// VoteCount Example: 396
+		VoteCount *int `json:"vote_count,omitempty"`
+	} `json:"episodes,omitempty"`
+
+	// Id Example: 3624
+	Id *int `json:"id,omitempty"`
+
+	// Name Example: Season 1
+	Name     *string `json:"name,omitempty"`
+	Networks *[]struct {
+		// Id Example: 49
+		Id *int `json:"id,omitempty"`
+
+		// LogoPath Example: /tuomPhY2UtuPTqqFnKMVHvSb724.png
+		LogoPath *string `json:"logo_path,omitempty"`
+
+		// Name Example: HBO
+		Name *string `json:"name,omitempty"`
+
+		// OriginCountry Example: US
+		OriginCountry *string `json:"origin_country,omitempty"`
+	} `json:"networks,omitempty"`
+
+	// Overview Example: Trouble is brewing in the Seven Kingdoms of Westeros. For the driven inhabitants of this visionary world, control of Westeros' Iron Throne holds the lure of great power. But in a land where the seasons can last a lifetime, winter is coming...and beyond the Great Wall that protects them, an ancient evil has returned. In Season One, the story centers on three primary areas: the Stark and the Lannister families, whose designs on controlling the throne threaten a tenuous peace; the dragon princess Daenerys, heir to the former dynasty, who waits just over the Narrow Sea with her malevolent brother Viserys; and the Great Wall--a massive barrier of ice where a forgotten danger is stirring.
+	Overview *string `json:"overview,omitempty"`
+
+	// PosterPath Example: /wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg
+	PosterPath *string `json:"poster_path,omitempty"`
+
+	// SeasonNumber Example: 1
+	SeasonNumber *int `json:"season_number,omitempty"`
+
+	// VoteAverage Example: 8.4
+	VoteAverage *float32 `json:"vote_average,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r TvSeasonDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r TvSeasonDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TvSeasonDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r TvSeasonDetailsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type WatchProvidersMovieListResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7976,6 +8427,21 @@ func (c *ClientWithResponses) TvSeriesDetailsWithResponse(ctx context.Context, s
 		return nil, err
 	}
 	return ParseTvSeriesDetailsResponse(rsp)
+}
+
+// TvSeasonDetailsWithResponse Details
+//
+// Query the details of a TV season.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /3/tv/{series_id}/season/{season_number} (the `TvSeasonDetails` operationId).
+func (c *ClientWithResponses) TvSeasonDetailsWithResponse(ctx context.Context, seriesId int32, seasonNumber int32, params *TvSeasonDetailsParams, reqEditors ...RequestEditorFn) (*TvSeasonDetailsResponse, error) {
+	rsp, err := c.TvSeasonDetails(ctx, seriesId, seasonNumber, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTvSeasonDetailsResponse(rsp)
 }
 
 // WatchProvidersMovieListWithResponse Movie Providers
@@ -9632,6 +10098,177 @@ func ParseTvSeriesDetailsResponse(rsp *http.Response) (*TvSeriesDetailsResponse,
 
 			// VoteCount Example: 21390
 			VoteCount *int `json:"vote_count,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTvSeasonDetailsResponse parses an HTTP response from a TvSeasonDetailsWithResponse call
+func ParseTvSeasonDetailsResponse(rsp *http.Response) (*TvSeasonDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TvSeasonDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// UnderscoreId Example: 5256c89f19c2956ff6046d47
+			UnderscoreId *string `json:"_id,omitempty"`
+
+			// AirDate Example: 2011-04-17
+			AirDate  *string `json:"air_date,omitempty"`
+			Episodes *[]struct {
+				// AirDate Example: 2011-04-17
+				AirDate *string `json:"air_date,omitempty"`
+				Crew    *[]struct {
+					// Adult Example: false
+					Adult *bool `json:"adult,omitempty"`
+
+					// CreditId Example: 5256c8a219c2956ff6046e77
+					CreditId *string `json:"credit_id,omitempty"`
+
+					// Department Example: Directing
+					Department *string `json:"department,omitempty"`
+
+					// Gender Example: 2
+					Gender *int `json:"gender,omitempty"`
+
+					// Id Example: 44797
+					Id *int `json:"id,omitempty"`
+
+					// Job Example: Director
+					Job *string `json:"job,omitempty"`
+
+					// KnownForDepartment Example: Directing
+					KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+					// Name Example: Tim Van Patten
+					Name *string `json:"name,omitempty"`
+
+					// OriginalName Example: Tim Van Patten
+					OriginalName *string `json:"original_name,omitempty"`
+
+					// Popularity Example: 0.8004
+					Popularity *float32 `json:"popularity,omitempty"`
+
+					// ProfilePath Example: /vwcARZBg4PEzOwnPsXdjRWeUVrZ.jpg
+					ProfilePath *string `json:"profile_path,omitempty"`
+				} `json:"crew,omitempty"`
+
+				// EpisodeNumber Example: 1
+				EpisodeNumber *int `json:"episode_number,omitempty"`
+
+				// EpisodeType Example: standard
+				EpisodeType *string `json:"episode_type,omitempty"`
+				GuestStars  *[]struct {
+					// Adult Example: false
+					Adult *bool `json:"adult,omitempty"`
+
+					// Character Example: Benjen Stark
+					Character *string `json:"character,omitempty"`
+
+					// CreditId Example: 5256c8b919c2956ff604836a
+					CreditId *string `json:"credit_id,omitempty"`
+
+					// Gender Example: 2
+					Gender *int `json:"gender,omitempty"`
+
+					// Id Example: 119783
+					Id *int `json:"id,omitempty"`
+
+					// KnownForDepartment Example: Acting
+					KnownForDepartment *string `json:"known_for_department,omitempty"`
+
+					// Name Example: Joseph Mawle
+					Name *string `json:"name,omitempty"`
+
+					// Order Example: 61
+					Order *int `json:"order,omitempty"`
+
+					// OriginalName Example: Joseph Mawle
+					OriginalName *string `json:"original_name,omitempty"`
+
+					// Popularity Example: 0.8932
+					Popularity *float32 `json:"popularity,omitempty"`
+
+					// ProfilePath Example: /1Ocb9v3h54beGVoJMm4w50UQhLf.jpg
+					ProfilePath *string `json:"profile_path,omitempty"`
+				} `json:"guest_stars,omitempty"`
+
+				// Id Example: 63056
+				Id *int `json:"id,omitempty"`
+
+				// Name Example: Winter Is Coming
+				Name *string `json:"name,omitempty"`
+
+				// Overview Example: Jon Arryn, the Hand of the King, is dead. King Robert Baratheon plans to ask his oldest friend, Eddard Stark, to take Jon's place. Across the sea, Viserys Targaryen plans to wed his sister to a nomadic warlord in exchange for an army.
+				Overview *string `json:"overview,omitempty"`
+
+				// ProductionCode Example: 101
+				ProductionCode *string `json:"production_code,omitempty"`
+
+				// Runtime Example: 62
+				Runtime *int `json:"runtime,omitempty"`
+
+				// SeasonNumber Example: 1
+				SeasonNumber *int `json:"season_number,omitempty"`
+
+				// ShowId Example: 1399
+				ShowId *int `json:"show_id,omitempty"`
+
+				// StillPath Example: /9hGF3WUkBf7cSjMg0cdMDHJkByd.jpg
+				StillPath *string `json:"still_path,omitempty"`
+
+				// VoteAverage Example: 8.1
+				VoteAverage *float32 `json:"vote_average,omitempty"`
+
+				// VoteCount Example: 396
+				VoteCount *int `json:"vote_count,omitempty"`
+			} `json:"episodes,omitempty"`
+
+			// Id Example: 3624
+			Id *int `json:"id,omitempty"`
+
+			// Name Example: Season 1
+			Name     *string `json:"name,omitempty"`
+			Networks *[]struct {
+				// Id Example: 49
+				Id *int `json:"id,omitempty"`
+
+				// LogoPath Example: /tuomPhY2UtuPTqqFnKMVHvSb724.png
+				LogoPath *string `json:"logo_path,omitempty"`
+
+				// Name Example: HBO
+				Name *string `json:"name,omitempty"`
+
+				// OriginCountry Example: US
+				OriginCountry *string `json:"origin_country,omitempty"`
+			} `json:"networks,omitempty"`
+
+			// Overview Example: Trouble is brewing in the Seven Kingdoms of Westeros. For the driven inhabitants of this visionary world, control of Westeros' Iron Throne holds the lure of great power. But in a land where the seasons can last a lifetime, winter is coming...and beyond the Great Wall that protects them, an ancient evil has returned. In Season One, the story centers on three primary areas: the Stark and the Lannister families, whose designs on controlling the throne threaten a tenuous peace; the dragon princess Daenerys, heir to the former dynasty, who waits just over the Narrow Sea with her malevolent brother Viserys; and the Great Wall--a massive barrier of ice where a forgotten danger is stirring.
+			Overview *string `json:"overview,omitempty"`
+
+			// PosterPath Example: /wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg
+			PosterPath *string `json:"poster_path,omitempty"`
+
+			// SeasonNumber Example: 1
+			SeasonNumber *int `json:"season_number,omitempty"`
+
+			// VoteAverage Example: 8.4
+			VoteAverage *float32 `json:"vote_average,omitempty"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

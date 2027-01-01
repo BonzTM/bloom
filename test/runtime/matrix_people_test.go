@@ -176,6 +176,12 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 			t.Fatalf("%s changed %d records (%v)", statement, changed, execErr)
 		}
 	}
+	// The calendar reads every title in its first pass, also when a stop left its lease.
+	for _, table := range []string{"calendar_reader", "calendar_titles"} {
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "DELETE FROM "+table); err != nil {
+			t.Fatal(err)
+		}
+	}
 	asked := len(s.jellyfin.Calls(http.MethodGet, "/Sessions"))
 	if err := s.bloom.Start(ctx, *binary, quietSettings...); err != nil {
 		t.Fatal(err)
@@ -184,13 +190,16 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 		now := s.read(ctx, t)
 		if len(s.jellyfin.Calls(http.MethodGet, "/Sessions")) == asked || find(now["imports"], "state", "completed") == nil ||
 			find(now["library_syncs"], "media_server_id", s.shared["spare server"], "state", "completed") == nil ||
-			find(now["requests"], "status", "processing", "last_availability_check_at", "NULL") != nil {
+			find(now["requests"], "status", "processing", "last_availability_check_at", "NULL") != nil ||
+			len(now["calendar_titles"].Rows) == 0 || !calendarAtRest(now) {
 			return errors.New("a worker did nothing yet")
 		}
 		return nil
 	})
-	// The first look at the new server is part of the start, so it stays.
-	changes := slices.DeleteFunc(records.Compare(full, s.settled(ctx, t)), func(d records.Difference) bool { return strings.HasPrefix(d.Table, "library_") })
+	// The first look at the new server and at the release dates is part of the start, so it stays.
+	changes := slices.DeleteFunc(records.Compare(full, s.settled(ctx, t)), func(d records.Difference) bool {
+		return strings.HasPrefix(d.Table, "library_") || strings.HasPrefix(d.Table, "calendar_")
+	})
 	if err := s.records.Undo(ctx, full, changes); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +235,12 @@ func (s *matrixSite) checkFilled(full records.Snapshot) error {
 	return nil
 }
 
+// calendarAtRest tells whether the worker of the calendar has ended its pass.
+func calendarAtRest(snapshot records.Snapshot) bool {
+	rows := snapshot["calendar_reader"].Rows
+	return len(rows) == 1 && !slices.ContainsFunc(slices.Collect(maps.Values(rows)), func(row records.Row) bool { return text(row["lease_token"]) != "" })
+}
+
 // followLog begins at the end of the log, when no request is under way.
 func (s *matrixSite) followLog(t *testing.T) {
 	t.Helper()
@@ -245,7 +260,8 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	t.Helper()
 	s.shared = s.fillLibrary(ctx, t)
 	maps.Copy(s.shared, map[string]string{
-		"server": s.serverID, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
+		"calendar day": inDays(20),
+		"server":       s.serverID, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
 		"manager": s.managers["movie"], "series manager": s.managers["series"],
 		"channel":  s.firstID(ctx, t, "/notification-channels"),
 		"jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
@@ -416,6 +432,9 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 		return object{"kind": "movie", "provider_id": strconv.Itoa(title), "problem": "video", "text": "Text of " + person}
 	}
 	followed, alsoFollowed := strconv.Itoa(followedTitle+index), strconv.Itoa(alsoFollowedTitle+index)
+	for _, title := range []int{askedTitle, closedTitle, followedTitle, alsoFollowedTitle} {
+		s.tmdb.Release(title+index, map[int]string{digital: inDays(20)})
+	}
 	err = errors.Join(
 		client.Expect(ctx, http.StatusCreated, name+"-report", http.MethodPost, "/problem-reports", problem(openTitle+index), &report),
 		client.Expect(ctx, http.StatusCreated, name+"-resolved", http.MethodPost, "/problem-reports", problem(resolvedTitle+index), &resolved),

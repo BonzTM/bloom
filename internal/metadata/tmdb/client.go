@@ -29,6 +29,8 @@ const (
 	maxAttempts                    = 3
 	ratePerSecond                  = 40
 	rateBurst                      = 40
+	// pacedGap makes at most 4 calls a second, one after the other.
+	pacedGap = 250 * time.Millisecond
 )
 
 // Metrics observes bounded outbound TMDB activity.
@@ -166,7 +168,7 @@ func newHTTPClient(
 	limiter := newTokenBucket(clock, ratePerSecond, rateBurst)
 	retrying := &retryTransport{
 		next: baseTransport, metrics: metrics, clock: clock, wait: wait, randomInt64N: randomInt64N,
-		limiter: limiter, attemptTimeout: timeouts.attempt,
+		limiter: limiter, paced: &pacer{}, attemptTimeout: timeouts.attempt,
 	}
 	authenticated := &bearerTransport{next: retrying, token: token, baseURL: baseURL}
 	client := &http.Client{Transport: otelhttp.NewTransport(authenticated), Timeout: timeouts.operation}
@@ -250,9 +252,10 @@ func withBearerToken(client *http.Client, token string, baseURL *url.URL) *http.
 	return &clone
 }
 
-// Probe verifies the configured Read Access Token with TMDB.
+// Probe verifies the configured Read Access Token with TMDB. The calendar asks it
+// between its own calls, so it has their limit.
 func (c *Client) Probe(ctx context.Context) error {
-	ctx, cancel := c.operationContext(ctx)
+	ctx, cancel := c.operationContext(withPace(ctx))
 	defer cancel()
 	started := c.clock.Now()
 	response, err := c.api.AuthenticationValidateKeyWithResponse(ctx)

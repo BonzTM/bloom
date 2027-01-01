@@ -273,6 +273,12 @@ contracts) gets an entry here.
 
 ### Added
 
+- Bloom knows when a title comes out. Once a day it reads the release dates of requested
+  titles, followed titles, and series in the library that have not ended, from TMDB and for
+  `BLOOM_METADATA_REGION`. It reads at most 1,000 titles, and makes at most 4 calls a second.
+  `GET /api/v1/calendar` returns the dates that a person may see, with their age and the number
+  of titles that were left out or skipped. It needs `requests.create` or `requests.read.own`.
+  Migration 00048 adds the record. The page for it comes later.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.

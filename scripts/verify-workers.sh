@@ -6,11 +6,15 @@
 # At the same time, a download manager stops, once by refusing connections and once by
 # never answering. The outage ends when its checks are done, after about a minute.
 #
-# Another installation shows who can do what: every person calls every route.
+# Another installation shows who can do what: every person calls every route. The calendar of
+# spec 0006 has its own installation too.
 #
-# Usage: scripts/verify-workers.sh [--outage | --access | --upgrade [--real-lease] | --backup] [--sqlite | --postgres]
+# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --upgrade [--real-lease] | --backup]
+#                                  [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   --access                  check only who can do what (OP-7 in spec 0006)
+#   --calendar                check only the calendar with 1,001 titles, for OP-3 in spec 0006
+#                             (about 6 minutes: Bloom makes at most 4 calls a second)
 #   --upgrade                 check the upgrade from an older version, not the workers
 #   --backup                  check only the backup (OP-11 in spec 0006), with a database
 #                             of 1 GB. --upgrade checks it too, with a small one
@@ -51,6 +55,7 @@ for argument in "$@"; do
     --postgres) engines=postgres ;;
     --outage) mode=outage ;;
     --access) mode=access ;;
+    --calendar) mode=calendar ;;
     *) die "unknown argument: $argument" ;;
   esac
 done
@@ -126,6 +131,7 @@ case "$mode" in
   workers) options+=(-outage=1s) ;;
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
   access) options+=(-test.run=TestAccess) ;;
+  calendar) options+=(-many-titles -test.run=TestCalendar) ;;
 esac
 if [ "$mode" = backup ]; then options+=(-backup-size=1000 -test.run=TestBackup); fi
 if [ "$mode" = upgrade ] || [ "$mode" = backup ]; then
