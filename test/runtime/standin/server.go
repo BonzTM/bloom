@@ -1,0 +1,128 @@
+// Package standin has small copies of the outside services that Bloom talks to.
+// Each one keeps its state in memory and records every call, so that a check can
+// read what Bloom did without asking Bloom.
+package standin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+)
+
+const maxBody = 1 << 20
+
+// Call is one request that Bloom sent. It has no headers, because they carry keys.
+type Call struct {
+	At     time.Time `json:"at"`
+	Method string    `json:"method"`
+	Path   string    `json:"path"`
+	Query  string    `json:"query,omitempty"`
+	Body   string    `json:"body,omitempty"`
+	Status int       `json:"status"`
+}
+
+// Server is the part that every stand-in shares: one address and the call record.
+type Server struct {
+	URL string
+
+	http  *http.Server
+	mu    sync.Mutex
+	calls []Call
+}
+
+// CheckAddress refuses what Bloom or the network must not see: Bloom rejects
+// loopback, and a stand-in on all interfaces is open to other machines.
+func CheckAddress(host string) error {
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("stand-in address: %w", err)
+	}
+	if !address.IsPrivate() {
+		return fmt.Errorf("stand-in address %s is not a private address of this machine", host)
+	}
+	return nil
+}
+
+func serve(ctx context.Context, host string, handler http.Handler) (*Server, error) {
+	if err := CheckAddress(host); err != nil {
+		return nil, err
+	}
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		return nil, fmt.Errorf("stand-in: %w", err)
+	}
+	s := &Server{URL: "http://" + listener.Addr().String()}
+	s.http = &http.Server{Handler: s.record(handler), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			panic(err) // The listener is ours, so nothing else can end it.
+		}
+	}()
+	return s, nil
+}
+
+// Close stops the stand-in and drops its open connections.
+func (s *Server) Close() error { return s.http.Close() }
+
+// Calls returns the recorded calls with this method and path prefix, oldest first.
+// An empty method matches each one.
+func (s *Server) Calls(method, pathPrefix string) []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	matches := []Call{}
+	for _, call := range s.calls {
+		if (method == "" || call.Method == method) && strings.HasPrefix(call.Path, pathPrefix) {
+			matches = append(matches, call)
+		}
+	}
+	return matches
+}
+
+func (s *Server) record(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		// The call counts before its effect shows, so a check that saw the effect finds it.
+		s.mu.Lock()
+		index := len(s.calls)
+		s.calls = append(s.calls, Call{
+			At: time.Now(), Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Body: string(body),
+		})
+		s.mu.Unlock()
+		answer := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(answer, r)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.calls[index].Status = answer.status
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func writeJSON(w http.ResponseWriter, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}

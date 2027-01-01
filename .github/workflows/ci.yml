@@ -35,6 +35,7 @@ jobs:
       - run: make web-ci # frontend dependencies from the lockfile
       - run: make verify # both gates: Go (tidy/fmt/lint/vet/test/race/vuln/build) then web (format/lint/typecheck/test/audit/build)
       - run: make verify-runtime # starts the built binary; the frontend build is from the step above
+      - run: make verify-workers # background work against stand-ins, on SQLite and a PostgreSQL container
 
   # Second gate: prove the PostgreSQL path at parity with SQLite (ADR 0004).
   # 'verify' above is the OFFLINE gate: it already runs the migration up/down/up
