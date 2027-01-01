@@ -57,6 +57,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | playback and statistics | `/admin/playback`, `/admin/statistics`, `/statistics` | the numbers match the sessions that the stub reported, also after a restart |
 | discovery and requests | `/`, `/search`, `/my-requests`, `/admin/requests` | the request reaches the download stub once, also when it is sent twice. Count added titles and search commands separately: Bloom repeats a search after a failure |
 | notifications | `/admin/notifications`, `/notifications` | the stub received one message with the expected text |
+| followed titles | `/followed-titles`, and **Notify me** on a title page | a movie and a series with one number are separate entries, and only the kept one is in the recipients of the stub's message |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
 - For a screen, use the browser. Look at it at a phone width and a desktop width. Keep a screenshot before and after the action.

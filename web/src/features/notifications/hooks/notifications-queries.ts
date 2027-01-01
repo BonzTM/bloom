@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
+import type { MediaKind } from "../../requests/api/requests-schemas.js";
 import type {
   ChannelRequest,
   ChannelsPage,
@@ -25,6 +26,8 @@ export const notificationsKeys = {
     ["notifications", "deliveries", accountId, channelId] as const,
   preferences: (accountId: string) =>
     ["notifications", "preferences", accountId] as const,
+  followed: (accountId: string) =>
+    ["notifications", "followed", accountId] as const,
 };
 
 const firstPage: string | undefined = undefined;
@@ -169,21 +172,30 @@ export function useReplacePreferences(accountId: string) {
   });
 }
 
-// Subscribing changes the title's own `subscribed` flag, so this account's
-// title reads are dropped and the title page re-reads it.
+// Subscribing changes the title's own `subscribed` flag and the list of
+// followed titles, so this account's reads of both are dropped.
 export function useSetTitleSubscription(accountId: string) {
   const api = useNotificationsApi();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (
-      input: Readonly<{ providerId: string; subscribed: boolean }>,
+      input: Readonly<{
+        providerId: string;
+        kind: MediaKind;
+        subscribed: boolean;
+      }>,
     ) =>
       input.subscribed
-        ? api.subscribe(input.providerId)
-        : api.unsubscribe(input.providerId),
+        ? api.subscribe(input.providerId, input.kind)
+        : api.unsubscribe(input.providerId, input.kind),
     onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["requests", "title", accountId],
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["requests", "title", accountId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: notificationsKeys.followed(accountId),
+        }),
+      ]),
   });
 }

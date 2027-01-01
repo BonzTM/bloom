@@ -1,3 +1,4 @@
+import { notificationsKeys } from "../../notifications/hooks/notifications-queries.js";
 import {
   useInfiniteQuery,
   useQuery,
@@ -134,11 +135,14 @@ export async function invalidateRequestStates(
   queryClient: QueryClient,
   accountId: string,
 ): Promise<void> {
-  await Promise.all(
-    STATE_LISTS.map((list) =>
+  await Promise.all([
+    ...STATE_LISTS.map((list) =>
       queryClient.invalidateQueries({
         queryKey: ["requests", list, accountId],
       }),
     ),
-  );
+    queryClient.invalidateQueries({
+      queryKey: notificationsKeys.followed(accountId),
+    }),
+  ]);
 }

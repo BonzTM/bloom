@@ -2,11 +2,13 @@ import type { ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { useSessionRecheck } from "../../auth/hooks/auth-queries.js";
 import { accessDenial, ApiError } from "../../../lib/api/errors.js";
+import type { MediaKind } from "../../requests/api/requests-schemas.js";
 import { useSetTitleSubscription } from "../hooks/notifications-queries.js";
 
 type NotifyMeProps = Readonly<{
   accountId: string;
   providerId: string;
+  kind: MediaKind;
   title: string;
   subscribed: boolean;
 }>;
@@ -17,6 +19,7 @@ type NotifyMeProps = Readonly<{
 export function NotifyMe({
   accountId,
   providerId,
+  kind,
   title,
   subscribed,
 }: NotifyMeProps): ReactNode {
@@ -31,7 +34,7 @@ export function NotifyMe({
         aria-pressed={subscribed}
         disabled={set.isPending}
         onClick={() => {
-          set.mutate({ providerId, subscribed: !subscribed });
+          set.mutate({ providerId, kind, subscribed: !subscribed });
         }}
       >
         {set.isPending
