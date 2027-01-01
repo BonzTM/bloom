@@ -34,6 +34,11 @@ export function formatTime(value: string | Date): string {
   });
 }
 
+// "Sep 23, 2026, 9:00:12 PM", to tell two moments of one minute apart.
+export function formatSecond(value: string | Date): string {
+  return `${formatDate(value)}, ${formatClock(value)}`;
+}
+
 // "9:00:12 PM", for moments inside one evening.
 export function formatClock(value: string | Date): string {
   return new Date(value).toLocaleTimeString(undefined);

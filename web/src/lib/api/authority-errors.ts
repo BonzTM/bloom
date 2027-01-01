@@ -34,6 +34,10 @@ const messagesByCode: ReadonlyMap<string, string> = new Map([
     "account_has_history",
     "This account has requests, invites or imports, so it cannot be deleted. Disable it instead.",
   ],
+  [
+    "api_key_limit",
+    "You have 25 API keys, which is the limit. Revoke one first.",
+  ],
   ["already_exists", "That name is already in use."],
   ["not_found", "It no longer exists. Reload the page."],
   [

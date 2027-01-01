@@ -59,7 +59,12 @@ ends its sessions at once. An account that has requests, invites, or imports can
 deleted. Disable it instead.
 
 People manage themselves under **My account** in the avatar menu. They can change their
-password, sign out other browsers, and link a media user.
+password, sign out other browsers, link a media user, and make
+[API keys](api.md#sign-in) for scripts.
+
+The page of an account lists its API keys, and you can revoke them there. Disabling an
+account stops its keys, and enabling it lets them work again. A new password does not end
+them.
 
 A session lasts 30 days, or 7 days without use. Sessions survive restarts and upgrades.
 

@@ -288,12 +288,14 @@ contracts) gets an entry here.
   recognises the HTML answer and says the address is not the instance.
 
 - Enabling an account that was enabled already no longer signs the person out everywhere.
+- Something that was made a few seconds ago reads "just now", and no longer "in a moment".
 
 ### Added
 
 - API keys for scripts. A key acts as the account that made it. It goes into `X-Api-Key` or
   `Authorization: Bearer`, ends after 30 or 90 days, a year, or never, and can be revoked. It cannot
-  end sessions, or change how or whether anybody signs in. For now, keys are made through the API ([guide](docs/api.md#sign-in)).
+  end sessions, or change how or whether anybody signs in. Make one under **My account**
+  ([guide](docs/api.md#sign-in)).
   Migration 00049 gives the new permission `api_keys.manage.own` only to the `owner` role.
 - Bloom knows when a title comes out. Once a day it reads the release dates of requested
   titles, followed titles, and series in the library that have not ended, from TMDB and for

@@ -6,6 +6,7 @@ import {
   rolesLabel,
   signInMethodsLabel,
 } from "../features/accounts/components/account-format.js";
+import { OwnApiKeys } from "../features/accounts/components/api-keys.js";
 import { ChangePassword } from "../features/accounts/components/change-password.js";
 import { OwnMediaUsers } from "../features/accounts/components/own-media-users.js";
 import { OwnSessions } from "../features/accounts/components/own-sessions.js";
@@ -27,10 +28,15 @@ export default function OwnAccountRoute(): ReactNode {
     return null;
   }
   const viewerId = session.account.id;
-  return hasPermission(session.permissions, permissions.accountManageOwn) ? (
-    <OwnAccountPage key={viewerId} viewerId={viewerId} />
-  ) : (
-    <NotAllowed />
+  const keys = hasPermission(session.permissions, permissions.apiKeysManageOwn);
+  if (hasPermission(session.permissions, permissions.accountManageOwn)) {
+    return <OwnAccountPage key={viewerId} viewerId={viewerId} keys={keys} />;
+  }
+  return (
+    <>
+      <NotAllowed />
+      {keys ? <OwnApiKeys key={viewerId} viewerId={viewerId} /> : null}
+    </>
   );
 }
 
@@ -45,7 +51,8 @@ function NotAllowed(): ReactNode {
 
 function OwnAccountPage({
   viewerId,
-}: Readonly<{ viewerId: string }>): ReactNode {
+  keys,
+}: Readonly<{ viewerId: string; keys: boolean }>): ReactNode {
   const account = useOwnAccount(viewerId);
   useSessionRecheck(
     accessDenial(account.error) !== undefined,
@@ -92,6 +99,7 @@ function OwnAccountPage({
         <ChangePassword account={item} />
       ) : null}
       <OwnSessions viewerId={viewerId} />
+      {keys ? <OwnApiKeys viewerId={viewerId} /> : null}
     </>
   );
 }
