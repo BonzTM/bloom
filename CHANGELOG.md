@@ -119,6 +119,10 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- On SQLite, a library sync waits for another write to finish instead of failing and
+  staying failed until the next interval. Starting an import and granting a role wait too.
+  The wait ends at the `busy_timeout` in `BLOOM_DB_DSN`, except with `cache=shared`, where
+  SQLite does not use that timeout. A `_txlock` that you set there stays as it is.
 - A request through a profile from the settings page reaches Radarr or Sonarr. The page stores
   the names of the quality profile and the tags, and Bloom expected their numbers, so every
   such request failed before it was sent. Existing profiles work without a change. Approve

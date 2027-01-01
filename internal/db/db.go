@@ -53,8 +53,10 @@ func driverName(d config.Driver) (string, error) {
 // four pool limits from config instead of the database/sql defaults. For
 // SQLite, it appends the foreign-key compatibility pragma when the configured
 // DSN has no foreign-key directive and logs that action without logging the
-// DSN. Open verifies connectivity with PingContext so an unreachable store
-// fails fast, and it verifies that SQLite foreign-key enforcement is enabled.
+// DSN. It also makes SQLite transactions that are not read-only take the write
+// lock when they begin, unless the DSN sets _txlock. Open verifies connectivity
+// with PingContext so an unreachable store fails fast, and it verifies that
+// SQLite foreign-key enforcement is enabled.
 func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (*sql.DB, error) {
 	if logger == nil {
 		return nil, ErrDatabaseLoggerRequired
@@ -70,6 +72,7 @@ func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (
 		if foreignKeysDefaultApplied {
 			logger.InfoContext(ctx, "added SQLite foreign key pragma")
 		}
+		dsn = sqliteDSNWithWriteLock(dsn)
 	}
 	pool, err := sql.Open(name, dsn)
 	if err != nil {
@@ -90,11 +93,32 @@ func sqliteDSNWithForeignKeys(dsn string) (string, bool) {
 	if hasQuery && !sqliteQueryNeedsForeignKeys(query) {
 		return dsn, false
 	}
+	return appendSQLiteParameter(dsn, parameter), true
+}
+
+// sqliteDSNWithWriteLock makes BeginTx run BEGIN IMMEDIATE unless it is
+// read-only. SQLite refuses at once, without the busy timeout, to turn a
+// transaction that has already read into a writer while another one writes. A
+// transaction that takes the write lock first waits for it instead.
+func sqliteDSNWithWriteLock(dsn string) string {
+	query, _ := sqliteDSNQuery(dsn)
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		// The driver rejects the same malformed query; preserve operator input.
+		return dsn
+	}
+	if _, ok := values["_txlock"]; ok {
+		return dsn
+	}
+	return appendSQLiteParameter(dsn, "_txlock=immediate")
+}
+
+func appendSQLiteParameter(dsn, parameter string) string {
 	delimiter := "?"
-	if hasQuery {
+	if _, hasQuery := sqliteDSNQuery(dsn); hasQuery {
 		delimiter = "&"
 	}
-	return dsn + delimiter + parameter, true
+	return dsn + delimiter + parameter
 }
 
 func sqliteDSNFileURI(dsn string) string {
