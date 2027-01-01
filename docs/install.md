@@ -117,12 +117,13 @@ Jellyfin, and invites and password resets show the address. Without it, only peo
 ### See whether connections work
 
 Bloom checks each media server and download manager about every 30 seconds, with one call
-that needs the API key. `GET /api/v1/connections` lists them for accounts with
-`admin.settings`.
+that needs the API key. **Settings → Media servers** and **Settings → Download managers**
+show the state of each one. The home page lists those that do not work, for accounts with
+`admin.settings`. Scripts can read `GET /api/v1/connections`.
 
 - A connection fails after two failed checks in a row, so one slow answer does not count.
   A service that stops shows within about 70 seconds.
-- `failed_since` is the first failed check. A restart of Bloom keeps it.
+- The time that Bloom shows is the first failed check. A restart of Bloom keeps it.
 - After one answer, the connection works again.
 - A failed connection does not change `/readyz`, and everything that does not need it goes on.
   A connection that fails, or works again, gets one line in the log, at most once for each

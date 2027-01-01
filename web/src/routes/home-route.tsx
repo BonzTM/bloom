@@ -29,6 +29,10 @@ import {
   useCloseRequest,
   useRequests,
 } from "../features/requests/hooks/requests-queries.js";
+import {
+  ConnectionsNotice,
+  FailedConnections,
+} from "../features/system/components/connection-status.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { SetupChecklist } from "./home-setup.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -103,6 +107,8 @@ function Dashboard({
         What is playing, what just arrived, and what to ask for next.
       </p>
       <PermissionGate anyOf={[permissions.adminSettings]}>
+        <ConnectionsNotice accountId={accountId} />
+        <FailedConnections accountId={accountId} />
         <SetupChecklist accountId={accountId} />
       </PermissionGate>
       <PermissionGate anyOf={[permissions.statsReadAll]}>

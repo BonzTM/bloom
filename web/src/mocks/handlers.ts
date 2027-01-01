@@ -1,3 +1,4 @@
+import { createConnectionsHandlers } from "./connections-handlers.js";
 import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
 import {
   http,
@@ -4908,6 +4909,22 @@ const sessionControlHandlers = [
 ];
 
 export const handlers = [
+  ...createConnectionsHandlers({
+    jsonApi,
+    denial: () => permissionDenial("admin.settings"),
+    registered: () => [
+      ...downloadManagers.map(({ id, name }) => ({
+        kind: "download_manager" as const,
+        id,
+        name,
+      })),
+      ...mediaServers.map(({ id, name }) => ({
+        kind: "media_server" as const,
+        id,
+        name,
+      })),
+    ],
+  }),
   ...createPeopleHandlers({
     jsonApi,
     denial: () => permissionDenial("users.manage"),
