@@ -957,7 +957,7 @@ GET /modules
 	fields: .items .items[].enabled .items[].name .items[].status
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | lists .items 1
+	almost owner, owner | 200 | lists .items 2
 PUT /modules/{name}
 	needs: admin.settings
 	fields: .changed_at .enabled .name .status

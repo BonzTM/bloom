@@ -318,8 +318,9 @@ contracts) gets an entry here.
   lists them, and `PUT /api/v1/modules/{name}` switches one, with `admin.settings`. The answer
   takes about 4 seconds, because then every process knows the change. While a module is off,
   its routes answer `404` with the new code `module_disabled`. Each change is in the security log
-  as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first module is
-  `indexers`. It has no function and no page yet.
+  as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first modules are
+  `indexers` and `downloaders`. They have no function and no page yet. `downloaders` needs
+  `indexers`: a switch that would break that gets `409` with `module_missing` or `module_in_use`.
 - `bloom backup` writes every record of one moment to one file, while Bloom goes on. `bloom
   restore` makes a new database from it, exactly as it was, in SQLite or PostgreSQL, and in the
   same version or a newer one. Everything that was removed after the backup comes back and works

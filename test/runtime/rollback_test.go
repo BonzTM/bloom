@@ -70,7 +70,8 @@ func TestRollback(t *testing.T) {
 			}
 			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}}
 			state.key = s.leaveKey(ctx, t)
-			s.switchModule(ctx, t, true)
+			s.switchModule(ctx, t, "indexers", true)
+			s.switchModule(ctx, t, "downloaders", true)
 			s.leaveRequests(ctx, t, state)
 			state.before = s.stoppedSnapshot(ctx, t)
 			for _, check := range rollbackChecks {

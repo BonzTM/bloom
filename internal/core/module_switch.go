@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,30 @@ type SwitchedModule struct {
 	ChangedAt *time.Time
 }
 
+// ModuleChange turns a module on or off.
+type ModuleChange struct {
+	Name string
+	On   bool
+	// Others must be on before this module goes on: it needs them. For an off, they must be
+	// off before: they need this module.
+	Others []string
+	At     time.Time
+}
+
+// ModuleDependencyError is why a switch stays as it is.
+type ModuleDependencyError struct {
+	// On is true when Modules are missing, and false when Modules still need this one.
+	On      bool
+	Modules []string
+}
+
+func (e *ModuleDependencyError) Error() string {
+	if e.On {
+		return "turn on first: " + strings.Join(e.Modules, ", ")
+	}
+	return "turn off first: " + strings.Join(e.Modules, ", ")
+}
+
 // ModuleSwitchStore keeps the switches for every process.
 type ModuleSwitchStore interface {
 	ModuleStateReader
@@ -45,8 +70,8 @@ type ModuleSwitchStore interface {
 	ListModuleSwitches(ctx context.Context) ([]ModuleSwitch, error)
 	// SwitchModule turns a module on or off, and raises its change number in the same
 	// statement. It returns the state afterwards, and false when the module already was
-	// what it should be. A rule
-	// between two modules belongs into this operation, so that two changes at once
-	// cannot break it.
-	SwitchModule(ctx context.Context, name string, on bool, at time.Time) (ModuleState, bool, error)
+	// what it should be. It checks Others in the same transaction, so that two changes at
+	// once cannot break that rule, and returns a *ModuleDependencyError. A module that
+	// already is what it should be is not checked.
+	SwitchModule(ctx context.Context, change ModuleChange) (ModuleState, bool, error)
 }

@@ -33,6 +33,9 @@ type ErrorResponse struct {
 	// Reason is a safe upstream-failure classification. It is present only for
 	// media_server_failure, download_manager_failure, and metadata_provider_failure.
 	Reason string `json:"reason,omitzero"`
+	// Modules names other modules. It is present only for module_missing and
+	// module_in_use.
+	Modules []string `json:"modules,omitzero"`
 	// Fields carries one entry per offending input on a validation failure; it is
 	// omitted when empty.
 	Fields []FieldError `json:"fields,omitzero"`

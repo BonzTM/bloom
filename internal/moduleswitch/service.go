@@ -30,6 +30,8 @@ type Period struct {
 // Module is one module that can be turned off.
 type Module struct {
 	Name string
+	// Needs names the modules that must be on while this one is.
+	Needs []string
 	// Period returns the one that this process has now.
 	Period func() Period
 }
@@ -58,6 +60,11 @@ func New(store core.ModuleSwitchStore, clock core.Clock, modules []Module, timin
 	for _, module := range modules {
 		if module.Name == "" || module.Period == nil {
 			return nil, fmt.Errorf("module switch %q is incomplete", module.Name)
+		}
+		for _, need := range module.Needs {
+			if need == module.Name || !slices.ContainsFunc(modules, func(other Module) bool { return other.Name == need }) {
+				return nil, fmt.Errorf("module switch %q needs %q, which has no switch", module.Name, need)
+			}
 		}
 	}
 	return &Service{store: store, clock: clock, modules: slices.Clone(modules), timings: timings}, nil
@@ -133,16 +140,32 @@ type Switched struct {
 // Switch stores the change. The caller must wait for Settle before it answers, also when
 // nothing had to change: an earlier change can be just as new. The change does not depend on whether the person who asked still waits.
 func (s *Service) Switch(ctx context.Context, name string, on bool) (Switched, error) {
-	if !slices.ContainsFunc(s.modules, func(module Module) bool { return module.Name == name }) {
+	index := slices.IndexFunc(s.modules, func(module Module) bool { return module.Name == name })
+	if index < 0 {
 		return Switched{}, fmt.Errorf("module %q: %w", name, core.ErrNotFound)
+	}
+	change := core.ModuleChange{Name: name, On: on, Others: s.modules[index].Needs, At: s.clock.Now()}
+	if !on {
+		change.Others = s.neededBy(name)
 	}
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
-	state, changed, err := s.store.SwitchModule(storeCtx, name, on, s.clock.Now())
+	state, changed, err := s.store.SwitchModule(storeCtx, change)
 	if err != nil {
 		return Switched{}, fmt.Errorf("switch module %q: %w", name, err)
 	}
 	return Switched{State: state, Changed: changed}, nil
+}
+
+// neededBy returns the modules that need this one.
+func (s *Service) neededBy(name string) []string {
+	var found []string
+	for _, module := range s.modules {
+		if slices.Contains(module.Needs, name) {
+			found = append(found, module.Name)
+		}
+	}
+	return found
 }
 
 // SettleTime is how long Settle takes.

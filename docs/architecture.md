@@ -82,6 +82,8 @@ in the order in which the areas need each other.
 - **A module with a switch:** set `gate` in its entry. Its workers then start and stop with
   the switch, without a restart. Its routes answer `404` with `module_disabled` while it is off, and
   it is in `GET /api/v1/modules`. The platform keeps the switches in `module_switches`.
+  `needsModules` names other modules with a switch that must be on while it is. The store checks
+  that in the transaction of each switch.
   The workers must return soon after their context ends. Send each call to an outside service
   through `core.ModuleGate`, with the context of the worker, and record its result inside that
   call. The tests have a small example in `internal/runtime/trial_module_internal_test.go`.

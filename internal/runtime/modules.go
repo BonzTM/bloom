@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
 	"github.com/BonzTM/bloom/internal/core"
@@ -23,6 +24,9 @@ type module struct {
 	// provides and needs name the capabilities that modules share through
 	// interfaces in internal/core.
 	provides, needs []capability
+	// needsModules names the modules that must be on while this one is. Only a module with
+	// a switch can need one, and only one with a switch can be needed.
+	needsModules []string
 	// gate is the switch of the module (ADR 0013). Without one the module is always on.
 	gate *moduleGate
 }
@@ -71,6 +75,7 @@ func listModules(wiring serviceWiring) []module {
 		statisticsModule(wiring.statistics),
 		discoveryModule(),
 		indexersModule(wiring.indexers),
+		downloadersModule(wiring.downloaders),
 	}
 }
 
@@ -115,6 +120,7 @@ func validateModules(modules []module) error {
 		validateUnique(modules),
 		validatePermissionOwners(modules),
 		validateNeeds(modules),
+		validateNeededModules(modules),
 	)
 	if err != nil {
 		return fmt.Errorf("check the module list: %w", err)
@@ -168,6 +174,20 @@ func validateNeeds(modules []module) error {
 		for _, name := range module.needs {
 			if !provided[name] {
 				errs = append(errs, fmt.Errorf("module %q needs %q, which no module provides", module.name, name))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// validateNeededModules finds a needed module that is not in the list. The service of the
+// switches refuses one without a switch.
+func validateNeededModules(modules []module) error {
+	var errs []error
+	for _, one := range modules {
+		for _, name := range one.needsModules {
+			if name == one.name || !slices.ContainsFunc(modules, func(other module) bool { return other.name == name }) {
+				errs = append(errs, fmt.Errorf("module %q needs the module %q, which is not in the list", one.name, name))
 			}
 		}
 	}

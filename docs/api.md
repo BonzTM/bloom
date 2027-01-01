@@ -59,8 +59,11 @@ curl -sS -b bloom.cookies -X PUT -H 'Content-Type: application/json' \
   `module_switched_again`. Read the list again.
 - After an on, the `status` is `starting` until the process that answers works for the module.
 - While a module is off, its routes answer `404` with `module_disabled`.
+- Some modules need another one. `409` with `module_missing` names in `modules` what to turn on
+  first. `409` with `module_in_use` names what to turn off first.
 
-`indexers` is the first one. It has no function yet, so turning it on changes nothing that you can see.
+`indexers` and `downloaders` are the first ones, and `downloaders` needs `indexers`. They have no
+function yet, so turning them on changes nothing that you can see.
 
 ## Handle errors
 

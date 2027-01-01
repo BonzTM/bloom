@@ -54,12 +54,18 @@ func (s *fakeModuleStore) ListModuleSwitches(context.Context) ([]core.ModuleSwit
 	return rows, s.readErr
 }
 
-func (s *fakeModuleStore) SwitchModule(_ context.Context, name string, on bool, at time.Time) (core.ModuleState, bool, error) {
-	if s.setErr != nil || s.rows[name].State.On == on {
-		return s.rows[name].State, false, s.setErr
+func (s *fakeModuleStore) SwitchModule(_ context.Context, change core.ModuleChange) (core.ModuleState, bool, error) {
+	row := s.rows[change.Name]
+	if s.setErr != nil || row.State.On == change.On {
+		return row.State, false, s.setErr
 	}
-	s.rows[name] = core.ModuleSwitch{Name: name, State: core.ModuleState{On: on, Change: s.rows[name].State.Change + 1}, ChangedAt: at}
-	return s.rows[name].State, true, nil
+	for _, other := range change.Others {
+		if s.rows[other].State.On != change.On {
+			return core.ModuleState{}, false, &core.ModuleDependencyError{On: change.On, Modules: []string{other}}
+		}
+	}
+	s.rows[change.Name] = core.ModuleSwitch{Name: change.Name, State: core.ModuleState{On: change.On, Change: row.State.Change + 1}, ChangedAt: change.At}
+	return s.rows[change.Name].State, true, nil
 }
 
 func newTestModules(t *testing.T, clock core.Clock) (*moduleswitch.Service, *fakeModuleStore) {
@@ -75,7 +81,9 @@ func newTestModules(t *testing.T, clock core.Clock) (*moduleswitch.Service, *fak
 		}
 	}
 	service, err := moduleswitch.New(store, clock, []moduleswitch.Module{
-		{Name: "indexers", Period: period("indexers")}, {Name: "trial", Period: period("trial")},
+		{Name: "indexers", Period: period("indexers")},
+		{Name: "trial", Period: period("trial")},
+		{Name: "needy", Needs: []string{"indexers"}, Period: period("needy")},
 	}, moduleswitch.Timings{Settle: testSettle, Finish: time.Minute})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +123,7 @@ func TestSwitchModuleAnswersAfterEveryProcessKnows(t *testing.T) {
 	}
 	list := h.request(t, http.MethodGet, modulesPath, "", cookie)
 	assertJSONMatchesSchema(t, loadOpenAPI(t), list.Body.Bytes(), "#/components/schemas/ModulesResponse")
-	want := `{"items":[{"name":"indexers","enabled":false,"status":"stopping",` + at + `},{"name":"trial","enabled":false,"status":"off"}]}`
+	want := `{"items":[{"name":"indexers","enabled":false,"status":"stopping",` + at + `},{"name":"trial","enabled":false,"status":"off"},{"name":"needy","enabled":false,"status":"off"}]}`
 	if list.Code != http.StatusOK || strings.TrimSpace(list.Body.String()) != want {
 		t.Errorf("list = %d %s, want %s", list.Code, list.Body, want)
 	}
@@ -172,6 +180,42 @@ func TestSwitchModuleRefusesWrongInput(t *testing.T) {
 	}
 }
 
+// DL-2: each refusal names the other module, changes nothing, and is in the security log.
+func TestSwitchModuleNamesTheOtherModule(t *testing.T) {
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	const needyPath = "/api/v1/modules/needy"
+	for _, step := range []struct {
+		path, body, code, other, action string
+		status                          int
+	}{
+		{needyPath, `{"enabled":true}`, codeModuleMissing, "indexers", "module.enable", http.StatusConflict},
+		{indexersPath, `{"enabled":true}`, "", "", "module.enable", http.StatusOK},
+		{needyPath, `{"enabled":true}`, "", "", "module.enable", http.StatusOK},
+		{indexersPath, `{"enabled":false}`, codeModuleInUse, "needy", "module.disable", http.StatusConflict},
+		{needyPath, `{"enabled":false}`, "", "", "module.disable", http.StatusOK},
+		{indexersPath, `{"enabled":false}`, "", "", "module.disable", http.StatusOK},
+	} {
+		h.audit.reset()
+		response := h.putJSON(t, step.path, step.body, cookie)
+		if response.Code != step.status {
+			t.Fatalf("%s %s = %d %s, want %d", step.path, step.body, response.Code, response.Body, step.status)
+		}
+		want := "changed"
+		if step.code != "" {
+			want = step.code
+			if errorCode(t, response) != step.code || !strings.Contains(response.Body.String(), `"modules":["`+step.other+`"]`) {
+				t.Errorf("%s %s = %s, want %s and %s", step.path, step.body, response.Body, step.code, step.other)
+			}
+			assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/ErrorResponse")
+		}
+		events := h.audit.snapshot()
+		if len(events) != 1 || events[0].Action != step.action || events[0].Reason != want || (events[0].Result == telemetry.AuditSuccess) != (step.code == "") {
+			t.Errorf("%s %s: the security log has %+v", step.path, step.body, events)
+		}
+	}
+}
+
 func TestSwitchModuleReportsAFailedChange(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
@@ -212,7 +256,7 @@ func TestRoutesOfAModuleThatIsOff(t *testing.T) {
 		}
 	}
 
-	if _, _, err := h.modules.SwitchModule(t.Context(), "trial", true, h.clock.Now()); err != nil {
+	if _, _, err := h.modules.SwitchModule(t.Context(), core.ModuleChange{Name: "trial", On: true, At: h.clock.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	h.authorization.permissions[account] = nil

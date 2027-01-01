@@ -1444,6 +1444,9 @@ paths:
         When somebody else switched the module during the wait, the answer is `409` with
         `module_switched_again`, because not every process knows that newer change yet.
 
+        Some modules need another one. `409` with `module_missing` names in `modules` what must go
+        on first, and `409` with `module_in_use` names what must go off first. Nothing changes then.
+
         While a module is off, each of its routes answers `404` with `module_disabled` to
         everybody who is signed in.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
@@ -7476,6 +7479,12 @@ components:
             `malformed` covers anything else, including unexpected statuses,
             redirects, and responses that do not fit the upstream's contract.
           enum: [unreachable, unauthorized, not_found, malformed, unavailable]
+        modules:
+          type: array
+          description: |
+            Names of other modules. Present only for `module_missing`, where they must go on first,
+            and for `module_in_use`, where they must go off first.
+          items: { type: string, minLength: 1 }
         fields:
           type: array
           description: Per-field validation failures. Present only when `code` is `validation_failed`.
@@ -7494,6 +7503,8 @@ components:
         - title_already_available
         - module_disabled
         - module_switched_again
+        - module_missing
+        - module_in_use
         - invalid_argument
         - unavailable
         - internal
