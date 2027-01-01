@@ -34,12 +34,22 @@ type capability string
 const (
 	capabilityMetadata capability = "metadata"
 	capabilityRatings  capability = "ratings"
+	// capabilityOwnedRatings is core.OwnedRatingsSource: scores of titles that the
+	// operator has, which the ratings read first.
+	capabilityOwnedRatings capability = "owned ratings"
+	// capabilityRequestStates is core.MetadataRequestStateReader and its
+	// neighbors: metadata marks each title with its request and its holdings.
+	capabilityRequestStates capability = "request states"
+	// capabilityMediaServers is what the registered media servers can do, as
+	// core.MediaServerAdapter and its optional interfaces describe it.
+	capabilityMediaServers capability = "media servers"
 )
 
 // listModules is the one list of what Bloom consists of. An area joins it here.
 func listModules(wiring serviceWiring) []module {
 	return []module{
 		remainderModule(wiring),
+		requestsModule(wiring.requests),
 		discoveryModule(),
 	}
 }
