@@ -123,11 +123,10 @@ type queuedConn struct {
 	queue writeQueue
 	limit time.Duration
 
-	hasTurn    bool
-	inTx       bool
-	openWrites int  // SQLite keeps the lock while the rows of a write are open.
-	unchecked  bool // A statement may have opened a transaction.
-	broken     bool // Nobody knows whether a transaction is open.
+	hasTurn   bool
+	inTx      bool
+	unchecked bool // A statement may have opened a transaction.
+	broken    bool // Nobody knows whether a transaction is open.
 }
 
 // Unwrap returns the connection of the driver, as the driver asks wrappers to do.
@@ -162,7 +161,7 @@ func (c *queuedConn) finish(err error) error {
 }
 
 func (c *queuedConn) release() {
-	if c.hasTurn && !c.inTx && c.openWrites == 0 && !c.broken {
+	if c.hasTurn && !c.inTx && !c.broken {
 		c.hasTurn = false
 		c.queue.leave()
 	}
@@ -176,7 +175,7 @@ var (
 // endLeftTransaction rolls back what a statement opened without being known to do
 // so. SQLite refuses a ROLLBACK when no transaction is open, which is the usual case.
 func (c *queuedConn) endLeftTransaction(err error) error {
-	if !c.unchecked || c.inTx || c.openWrites > 0 {
+	if !c.unchecked || c.inTx {
 		return err
 	}
 	c.unchecked = false
@@ -215,7 +214,7 @@ func (c *queuedConn) ExecContext(ctx context.Context, query string, args []drive
 		}
 		return result, c.finish(err)
 	default:
-		return inTurn(ctx, c, statementKindOf(query), run)
+		return writeInTurn(ctx, c, statementKindOf(query), run)
 	}
 }
 
@@ -240,44 +239,6 @@ func begin[T any](c *queuedConn, run func() (T, error)) (T, error) {
 	result, err := run()
 	c.inTx, c.unchecked = c.inTx || err == nil, err != nil
 	return result, err
-}
-
-func queryInTurn(
-	ctx context.Context, c *queuedConn, kind statementKind, run func() (driver.Rows, error),
-) (driver.Rows, error) {
-	return inTurn(ctx, c, kind, func() (driver.Rows, error) {
-		rows, err := run()
-		if err != nil {
-			return nil, err
-		}
-		keepsTurn := kind != statementReads && !c.inTx
-		if keepsTurn {
-			c.openWrites++
-		}
-		return &queuedRows{Rows: rows, conn: c, keepsTurn: keepsTurn}, nil
-	})
-}
-
-// queuedRows are the rows of one statement. Those of a write keep its turn until
-// they are closed, because SQLite keeps the lock for them. Bloom does not ask for
-// column types, so the methods for them are not passed on.
-type queuedRows struct {
-	driver.Rows
-	conn      *queuedConn
-	keepsTurn bool
-}
-
-// Next reads a row. The last one of a write commits it, which can wait for a lock.
-func (r *queuedRows) Next(row []driver.Value) error { return busyError(r.Rows.Next(row)) }
-
-// Close ends the statement, and the turn that it took.
-func (r *queuedRows) Close() error {
-	err := r.Rows.Close()
-	if r.keepsTurn {
-		r.keepsTurn = false
-		r.conn.openWrites--
-	}
-	return r.conn.finish(err)
 }
 
 // BeginTx starts a transaction. One that is not read-only takes the write lock
@@ -353,7 +314,7 @@ type queuedStmt struct {
 
 // ExecContext runs the prepared statement in its turn.
 func (s *queuedStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
-	return inTurn(ctx, s.conn, s.kind, func() (driver.Result, error) { return s.sqliteDriverStmt.ExecContext(ctx, args) })
+	return writeInTurn(ctx, s.conn, s.kind, func() (driver.Result, error) { return s.sqliteDriverStmt.ExecContext(ctx, args) })
 }
 
 // QueryContext runs the prepared query, and a write with RETURNING in its turn.
@@ -373,7 +334,7 @@ func (c *queuedConn) IsValid() bool {
 // Close closes the connection, which ends its transaction, and gives the turn back.
 func (c *queuedConn) Close() error {
 	err := c.sqliteDriverConn.Close()
-	c.inTx, c.openWrites, c.broken = false, 0, false
+	c.inTx, c.broken = false, false
 	c.release()
 	return err
 }
