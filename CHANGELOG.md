@@ -322,6 +322,8 @@ contracts) gets an entry here.
   as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first modules are
   `indexers` and `downloaders`. **Settings → Modules** switches them. `downloaders` has no function yet. It needs
   `indexers`: a switch that would break that gets `409` with `module_missing` or `module_in_use`.
+  An older version does not know every module, so it can leave one on without the one that it needs. Then
+  it counts as off, and `GET /api/v1/modules` names in `missing` what to turn on.
 - An administrator can add the sites that Bloom will search for releases, with the protocols
   Newznab for Usenet and Torznab for torrents, through `/api/v1/indexers/sites`. Bloom saves a
   site only after it answered a search with the entered key and in the entered protocol, and

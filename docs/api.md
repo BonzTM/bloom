@@ -61,6 +61,8 @@ curl -sS -b bloom.cookies -X PUT -H 'Content-Type: application/json' \
 - While a module is off, its routes answer `404` with `module_disabled`.
 - Some modules need another one. `409` with `module_missing` names in `modules` what to turn on
   first. `409` with `module_in_use` names what to turn off first.
+- After a step back to an older version, a module can be enabled while one that it needs is off. Then it
+  counts as off, and `missing` names what to turn on.
 
 `indexers` and `downloaders` are the first ones. `downloaders` needs `indexers`, and has no function yet.
 

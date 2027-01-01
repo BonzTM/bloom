@@ -7683,6 +7683,13 @@ components:
       properties:
         name: { type: string, minLength: 1, example: indexers }
         enabled: { type: boolean, description: What the switch says. }
+        missing:
+          type: array
+          description: |
+            Modules that this one needs and that are off. While there is one, the module counts as
+            off, although it is enabled. An older version of Bloom can leave it so, because it does
+            not know every module. Turn on the missing ones. Absent without one.
+          items: { type: string, minLength: 1 }
         status:
           type: string
           enum: ["off", stopping, starting, "on"]

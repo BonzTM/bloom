@@ -192,6 +192,50 @@ func TestTheStoreGetsTheRuleOfEachChange(t *testing.T) {
 	}
 }
 
+// An older version does not know the needy module, and turned off what it needs. Then the
+// module counts as off, whatever its own switch says, until the other one is on again.
+func TestAModuleCountsAsOffWithoutTheOneItNeeds(t *testing.T) {
+	on, off := core.ModuleState{On: true, Change: 1}, core.ModuleState{Change: 2}
+	store := &memoryStore{rows: map[string]core.ModuleSwitch{
+		"base": {Name: "base", State: off, ChangedAt: time.Now().Add(-time.Hour)}, "needy": {Name: "needy", State: on, ChangedAt: time.Now().Add(-time.Hour)},
+	}}
+	period := moduleswitch.Period{}
+	service, err := moduleswitch.New(store, bubbleClock{}, []moduleswitch.Module{
+		{Name: "base", Period: func() moduleswitch.Period { return moduleswitch.Period{} }},
+		{Name: "needy", Needs: []string{"base"}, Period: func() moduleswitch.Period { return period }},
+	}, timings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := moduleswitch.Needing(store, "base")
+	expect := func(when string, runs bool, status core.ModuleStatus, missing []string) {
+		t.Helper()
+		enabled, err := service.Enabled(t.Context(), "needy")
+		if err != nil || enabled != runs {
+			t.Errorf("%s: Enabled = %t, %v", when, enabled, err)
+		}
+		if state, stateErr := states.ModuleState(t.Context(), "needy"); stateErr != nil || state.On != runs || state.Change != 1 {
+			t.Errorf("%s: the gate reads %+v, %v", when, state, stateErr)
+		}
+		modules, err := service.List(t.Context())
+		if err != nil || !modules[1].Enabled || modules[1].Status != status || !slices.Equal(modules[1].Missing, missing) || modules[0].Missing != nil {
+			t.Errorf("%s: the list has %+v, %v", when, modules, err)
+		}
+	}
+	expect("the needed module is off", false, core.ModuleOff, []string{"base"})
+	period = moduleswitch.Period{Change: 1}
+	expect("its last calls end", false, core.ModuleStopping, []string{"base"})
+	store.rows["base"] = core.ModuleSwitch{Name: "base", State: core.ModuleState{On: true, Change: 3}}
+	period = moduleswitch.Period{Change: 1, Open: true}
+	expect("the needed module is on again", true, core.ModuleRunning, nil)
+	delete(store.rows, "base")
+	expect("the needed module was never on", false, core.ModuleStopping, []string{"base"})
+	store.err = errors.New("the database is gone")
+	if state, err := states.ModuleState(t.Context(), "needy"); err == nil || state.On {
+		t.Errorf("without the database: %+v, %v", state, err)
+	}
+}
+
 func TestUnknownModules(t *testing.T) {
 	store := &memoryStore{rows: map[string]core.ModuleSwitch{"later": {Name: "later", State: core.ModuleState{On: true, Change: 1}}}}
 	service := newService(t, store, nil)

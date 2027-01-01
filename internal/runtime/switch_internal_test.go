@@ -1098,3 +1098,62 @@ func TestARefusalTellsAFailedReadingFromAnOff(t *testing.T) {
 		}
 	})
 }
+
+// The real gate of Downloaders asks for Indexers too: an older version can turn that off.
+func TestDownloadersMakesNoCallWithoutIndexers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &namedSwitches{states: map[string]core.ModuleState{moduleIndexers: {On: true, Change: 1}, moduleDownloaders: {On: true, Change: 1}}}
+		gate := downloadersGate(store)
+		startTrial(t, gate)
+		call := func() error { return gate.Do(t.Context(), func(context.Context) error { return nil }) }
+		time.Sleep(2 * time.Second)
+		if err := call(); err != nil {
+			t.Fatalf("both are on: %v", err)
+		}
+		store.set(moduleIndexers, core.ModuleState{Change: 2})
+		if err := call(); !errors.Is(err, core.ErrModuleOff) {
+			t.Errorf("indexers went off: %v", err)
+		}
+		time.Sleep(time.Minute)
+		if err := call(); !errors.Is(err, core.ErrModuleOff) {
+			t.Errorf("a minute later: %v", err)
+		}
+		store.set(moduleIndexers, core.ModuleState{On: true, Change: 3})
+		time.Sleep(time.Minute)
+		if err := call(); err != nil {
+			t.Errorf("indexers is on again: %v", err)
+		}
+	})
+}
+
+// namedSwitches are the stored switches of several modules.
+type namedSwitches struct {
+	mu     sync.Mutex
+	states map[string]core.ModuleState
+}
+
+func (s *namedSwitches) set(name string, state core.ModuleState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.states[name] = state
+}
+
+func (s *namedSwitches) ModuleState(_ context.Context, name string) (core.ModuleState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.states[name], nil
+}
+
+func (s *namedSwitches) ListModuleSwitches(context.Context) ([]core.ModuleSwitch, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := make([]core.ModuleSwitch, 0, len(s.states))
+	for name, state := range s.states {
+		all = append(all, core.ModuleSwitch{Name: name, State: state})
+	}
+	return all, nil
+}
+
+func (*namedSwitches) SwitchModule(context.Context, core.ModuleChange) (core.ModuleState, bool, error) {
+	return core.ModuleState{}, false, errors.New("nobody switches here")
+}
