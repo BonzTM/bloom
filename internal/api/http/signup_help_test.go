@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -139,6 +140,53 @@ func TestSignupHelpIsCheckedOnTheServer(t *testing.T) {
 	missing := strings.Replace(signupHelpPath, authorityServerID, "33333333-3333-4333-8333-33333333333f", 1)
 	h.want(h.call(http.MethodGet, missing, nil, owner), http.StatusNotFound, codeNotFound)
 	h.want(h.call(http.MethodPut, missing, map[string]any{"text": "x"}, owner), http.StatusNotFound, codeNotFound)
+}
+
+// The contract must accept every text that the server accepts. The limit counts the
+// text after the server trimmed it and gave it one form of line break.
+func TestSignupHelpContractAllowsWhatTheServerStores(t *testing.T) {
+	h, owner, _, _ := signupHelpHarness(t)
+	operation := h.document.validator.Paths.Find("/api/v1/media-servers/{id}/signup-help").Put
+	schema := operation.RequestBody.Value.Content.Get("application/json").Schema.Ref
+	stored := strings.TrimSuffix(strings.Repeat("a\n", core.MaxSignupHelpCharacters/2), "\n") + "b"
+	for name, text := range map[string]string{
+		"exact": stored, "line breaks of Windows": strings.ReplaceAll(stored, "\n", "\r\n"),
+		"surrounding whitespace": strings.Repeat(" \n", 6_000) + stored + "\t \n", "tab": "a\tb", "removed": "",
+	} {
+		body, err := json.Marshal(map[string]any{"text": text})
+		h.must(err)
+		h.want(h.call(http.MethodPut, signupHelpPath, json.RawMessage(body), owner), http.StatusOK, "")
+		value, err := decodeContractJSON(body)
+		h.must(err)
+		if err = validateOpenAPIValue(h.document, schema, value); err != nil {
+			t.Errorf("%s: the server accepts a text that the contract refuses: %.120v", name, err)
+		}
+	}
+	for _, rule := range []string{"after", "10,000", "line breaks and tabs", "422"} {
+		if !strings.Contains(operation.Description, rule) {
+			t.Errorf("the contract does not mention %q", rule)
+		}
+	}
+}
+
+// AC-10: a link alone is not enough. Every route of a person needs a permission.
+func TestAC10LinkedAccountWithoutPermissionGetsNoSignupHelp(t *testing.T) {
+	h, _, mia, _ := signupHelpHarness(t)
+	if items := h.ownHelp(mia); len(items) != 1 {
+		t.Fatalf("with a role mia reads %+v, want one text", items)
+	}
+	if _, err := h.pool.ExecContext(t.Context(), "DELETE FROM account_roles WHERE account_id = (SELECT id FROM accounts WHERE username = 'mia')"); err != nil {
+		t.Fatalf("take every role away: %v", err)
+	}
+	var links int
+	h.must(h.pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM account_media_users AS l JOIN accounts AS a ON a.id = l.account_id WHERE a.username = 'mia'").Scan(&links))
+	if links != 1 {
+		t.Fatalf("mia has %d links, want 1", links)
+	}
+	recorder := h.want(h.call(http.MethodGet, ownSignupHelpPath, nil, mia), http.StatusForbidden, codeForbidden)
+	if strings.Contains(recorder.Body.String(), livingRoomHelpText) {
+		t.Fatalf("the refusal holds the text: %s", recorder.Body)
+	}
 }
 
 type fakeSignupHelp struct {
