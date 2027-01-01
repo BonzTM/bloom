@@ -3,10 +3,15 @@
 package runtime_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -304,6 +309,64 @@ func (s *calendarSite) screenshots(ctx context.Context, t *testing.T, name, path
 	}
 }
 
+// measurePage shows the calendar in a frame as wide as a window, and writes how wide
+// its content is and how many titles do not fit in their place.
+const measurePage = `<!doctype html><body><iframe width="%d" height="1400" src="/calendar?month=%s"></iframe><script>
+setInterval(() => {
+  const page = document.querySelector("iframe").contentDocument;
+  const titles = [...page.querySelectorAll(".calendar-release-title")];
+  const cut = titles.filter((title) => title.scrollWidth > title.clientWidth).length;
+  if (titles.length > 0) document.body.dataset.size = page.documentElement.scrollWidth + " wide, " + cut + " cut";
+}, 100);</script>`
+
+// sizeWithLongTitle measures the page in a window of this width, when the title of
+// the requested film is one long word.
+func (s *calendarSite) sizeWithLongTitle(ctx context.Context, t *testing.T, window int) string {
+	t.Helper()
+	target, err := url.Parse(s.bloom.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/", &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Header.Set("Cookie", s.member.Cookie())
+			r.Out.Header.Del("Accept-Encoding")
+		},
+		ModifyResponse: func(r *http.Response) error {
+			// Bloom does not allow a frame around its pages.
+			r.Header.Del("X-Frame-Options")
+			r.Header.Del("Content-Security-Policy")
+			if r.Request.URL.Path != "/api/v1/calendar" {
+				return nil
+			}
+			body, readErr := io.ReadAll(r.Body)
+			body = bytes.ReplaceAll(body, []byte(fmt.Sprint("Title ", requestedFilm)), bytes.Repeat([]byte("Long"), 60))
+			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+			r.Header.Set("Content-Length", strconv.Itoa(len(body)))
+			return readErr
+		},
+	})
+	mux.HandleFunc("/measure", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if _, writeErr := fmt.Fprintf(w, measurePage, window, inDays(5)[:7]); writeErr != nil {
+			t.Error(writeErr)
+		}
+	})
+	front := httptest.NewServer(mux)
+	defer front.Close()
+	document, err := chrome(ctx, t, front.URL+"/measure", "--window-size=1600,1500", "--dump-dom")
+	if err != nil {
+		t.Error(err)
+	}
+	size := regexp.MustCompile(`data-size="([^"]+)"`).FindStringSubmatch(document)
+	if size == nil {
+		t.Fatalf("the page did not show a release in a window of %d pixels", window)
+	}
+	return size[1]
+}
+
 // checkCalendarPage: OP-3 and OP-4 in a browser. Each person finds the same dates on
 // the page as in the API, and the page tells what is missing in it.
 func checkCalendarPage(ctx context.Context, t *testing.T, s *calendarSite) {
@@ -330,6 +393,12 @@ func checkCalendarPage(ctx context.Context, t *testing.T, s *calendarSite) {
 	document, _, err := s.browse(ctx, t, s.stranger.Cookie(), "/calendar", "--dump-dom")
 	if text := visibleText(document); err != nil || !slices.Contains(text, "Access denied") || strings.Contains(document, "calendar-day") {
 		t.Errorf("a person who may not browse sees %q (%v)", text, err)
+	}
+	// A phone shows the whole title. A month has no room for it, and cuts it.
+	for window, want := range map[int]string{390: "390 wide, 0 cut", 1440: "1440 wide, "} {
+		if size := s.sizeWithLongTitle(ctx, t, window); !strings.HasPrefix(size, want) {
+			t.Errorf("with a title without spaces the page is %s, want %s", size, want)
+		}
 	}
 	s.screenshots(ctx, t, "month", "/calendar?month="+inDays(5)[:7], s.api)
 	s.screenshots(ctx, t, "empty-month", "/calendar?month=2030-01", s.a)

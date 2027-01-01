@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import {
   daysOf,
   firstColumn,
+  firstWeekday,
   localDay,
   readMonth,
   shiftMonth,
@@ -23,7 +24,26 @@ describe("calendar months", () => {
   ])("gives %s its %i days from column %i", (month, days, column) => {
     expect(daysOf(month)).toHaveLength(days);
     expect(daysOf(month).at(-1)).toBe(`${month}-${String(days)}`);
-    expect(firstColumn(month)).toBe(column);
+    expect(firstColumn(month, 0)).toBe(column);
+  });
+
+  it.each([
+    ["2027-08", 1, 7],
+    ["2027-03", 1, 1],
+    ["2027-03", 6, 3],
+  ])(
+    "puts the first of %s in weeks from day %i in column %i",
+    (month, first, column) => {
+      expect(firstColumn(month, first)).toBe(column);
+    },
+  );
+
+  it("begins the week as the language does, or with Sunday", () => {
+    expect(firstWeekday("en-US")).toBe(0);
+    expect(firstWeekday("de-DE")).toBe(1);
+    expect(firstWeekday("fa-IR")).toBe(6);
+    expect(firstWeekday("de-DE", { weekInfo: { firstDay: 1 } })).toBe(1);
+    expect(firstWeekday("de-DE", {})).toBe(0);
   });
 
   it.each([null, "", "2027-13", "2027-3", "march", "0000-01"])(

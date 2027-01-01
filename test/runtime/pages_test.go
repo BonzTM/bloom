@@ -155,6 +155,15 @@ func (s *site) browse(ctx context.Context, t *testing.T, cookie, path string, op
 	}
 	front := httptest.NewServer(proxy)
 	defer front.Close()
+	output, err = chrome(ctx, t, front.URL+path, options...)
+	mu.Lock()
+	defer mu.Unlock()
+	return output, slices.Clone(failed), err
+}
+
+// chrome opens an address in a new browser and returns what the browser writes.
+func chrome(ctx context.Context, t *testing.T, address string, options ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	arguments := slices.Concat([]string{
@@ -164,13 +173,11 @@ func (s *site) browse(ctx context.Context, t *testing.T, cookie, path string, op
 		// each one is tried, also outside the window.
 		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--blink-settings=lazyLoadEnabled=false",
 		"--virtual-time-budget=8000",
-	}, options, []string{front.URL + path})
+	}, options, []string{address})
 	command := exec.CommandContext(ctx, *browser, arguments...)
 	command.WaitDelay = 5 * time.Second
 	document, err := command.Output()
-	mu.Lock()
-	defer mu.Unlock()
-	return string(document), slices.Clone(failed), err
+	return string(document), err
 }
 
 // logoMark is a logo in the place of a name. None can load here, so one that is

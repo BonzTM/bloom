@@ -313,6 +313,14 @@ describe("OP-4 calendar", () => {
     expect(ranges).toEqual([]);
   });
 
+  it("shows titles without links to a person who may not open them", async () => {
+    setMockPermissions(["requests.read.own"]);
+    serve({ items: [movie("2027-03-01")] });
+    renderApp("/calendar");
+    expect(await screen.findByText("Heat")).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Heat/ })).toBeNull();
+  });
+
   it("has a menu entry for everybody else", async () => {
     setMockPermissions(["requests.read.own"]);
     renderApp("/calendar");

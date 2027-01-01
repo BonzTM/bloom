@@ -4620,6 +4620,7 @@ td > .row-actions button {
 .calendar-day ul {
   display: grid;
   gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -4641,7 +4642,7 @@ td > .row-actions button {
   border-inline-start-color: #7c3aed;
 }
 
-.calendar-release:hover {
+a.calendar-release:hover {
   background: var(--bg-hover);
 }
 
@@ -4739,6 +4740,7 @@ td > .row-actions button {
   }
 
   .calendar-release-text > span {
+    overflow-wrap: anywhere;
     white-space: normal;
   }
 

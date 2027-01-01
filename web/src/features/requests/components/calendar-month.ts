@@ -36,9 +36,26 @@ export function daysOf(month: string): string[] {
   );
 }
 
-// The column of the month's first day, from 1 for Sunday.
-export function firstColumn(month: string): number {
-  return new Date(`${month}-01T00:00:00Z`).getUTCDay() + 1;
+type WeekLocale = Readonly<{
+  getWeekInfo?: () => { firstDay: number };
+  weekInfo?: { firstDay: number };
+}>;
+
+// The day that a week begins with, from 0 for Sunday. Browsers tell it for a
+// language by a method, by an older property, or not at all.
+export function firstWeekday(
+  language: string,
+  locale: WeekLocale = new Intl.Locale(language) as WeekLocale,
+): number {
+  const week = locale.getWeekInfo?.() ?? locale.weekInfo;
+  return (week?.firstDay ?? 0) % 7;
+}
+
+// The column of the month's first day, from 1, in weeks that begin with weekday.
+export function firstColumn(month: string, weekday: number): number {
+  return (
+    ((new Date(`${month}-01T00:00:00Z`).getUTCDay() - weekday + 7) % 7) + 1
+  );
 }
 
 export function entriesByDay(

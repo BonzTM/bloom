@@ -43,13 +43,25 @@ export default function CalendarRoute(): ReactNode {
         session.data?.permissions ?? [],
         permissions.adminSettings,
       )}
+      linkTitles={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.requestsCreate,
+      )}
     />
   );
 }
 
-type PageProps = Readonly<{ accountId: string; canSetToken: boolean }>;
+type PageProps = Readonly<{
+  accountId: string;
+  canSetToken: boolean;
+  linkTitles: boolean;
+}>;
 
-function CalendarPage({ accountId, canSetToken }: PageProps): ReactNode {
+function CalendarPage({
+  accountId,
+  canSetToken,
+  linkTitles,
+}: PageProps): ReactNode {
   const [params] = useSearchParams();
   const today = localDay(useNow());
   const month = readMonth(params.get("month"), today);
@@ -74,6 +86,7 @@ function CalendarPage({ accountId, canSetToken }: PageProps): ReactNode {
           month={month}
           today={today}
           canSetToken={canSetToken}
+          linkTitles={linkTitles}
         />
       )}
     </>
@@ -117,9 +130,16 @@ type MonthProps = Readonly<{
   month: string;
   today: string;
   canSetToken: boolean;
+  linkTitles: boolean;
 }>;
 
-function Month({ query, month, today, canSetToken }: MonthProps): ReactNode {
+function Month({
+  query,
+  month,
+  today,
+  canSetToken,
+  linkTitles,
+}: MonthProps): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading the calendar…</AsyncStatus>;
   }
@@ -136,7 +156,12 @@ function Month({ query, month, today, canSetToken }: MonthProps): ReactNode {
         />
       ) : null}
       <CalendarNotices calendar={query.data} canSetToken={canSetToken} />
-      <Releases calendar={query.data} month={month} today={today} />
+      <Releases
+        calendar={query.data}
+        month={month}
+        today={today}
+        linkTitles={linkTitles}
+      />
     </>
   );
 }
@@ -145,7 +170,13 @@ function Releases({
   calendar,
   month,
   today,
-}: Readonly<{ calendar: Calendar; month: string; today: string }>): ReactNode {
+  linkTitles,
+}: Readonly<{
+  calendar: Calendar;
+  month: string;
+  today: string;
+  linkTitles: boolean;
+}>): ReactNode {
   if (calendar.items.length === 0) {
     return (
       <p>
@@ -161,6 +192,7 @@ function Releases({
       month={month}
       today={today}
       entries={calendar.items}
+      linkTitles={linkTitles}
     />
   );
 }

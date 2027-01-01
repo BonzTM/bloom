@@ -1,7 +1,13 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { formatWeekday } from "../../../lib/when.js";
 import type { CalendarEntry } from "../api/calendar-schemas.js";
-import { daysOf, entriesByDay, firstColumn } from "./calendar-month.js";
+import {
+  daysOf,
+  entriesByDay,
+  firstColumn,
+  firstWeekday,
+} from "./calendar-month.js";
 import { releaseTypeLabel } from "./detail-format.js";
 import { Poster } from "./poster.js";
 import { titlePath } from "./title-grid.js";
@@ -15,17 +21,28 @@ type DaysProps = Readonly<{
   month: string;
   today: string;
   entries: readonly CalendarEntry[];
+  // Title pages need requests.create; without it the releases carry no links.
+  linkTitles: boolean;
 }>;
 
 // One list of days. Styles lay it out as a month on a wide screen, and as the
 // days with a release on a phone, so both read the same to everybody.
-export function CalendarDays({ month, today, entries }: DaysProps): ReactNode {
+export function CalendarDays({
+  month,
+  today,
+  entries,
+  linkTitles,
+}: DaysProps): ReactNode {
   const days = entriesByDay(entries);
-  const start = { "--calendar-start": firstColumn(month) } as CSSProperties;
+  const weekday = firstWeekday(navigator.language);
+  const weekdays = [...WEEKDAYS.slice(weekday), ...WEEKDAYS.slice(0, weekday)];
+  const start = {
+    "--calendar-start": firstColumn(month, weekday),
+  } as CSSProperties;
   return (
     <div className="calendar">
       <div className="calendar-weekdays" aria-hidden="true">
-        {WEEKDAYS.map((name) => (
+        {weekdays.map((name) => (
           <span key={name}>{name}</span>
         ))}
       </div>
@@ -36,6 +53,7 @@ export function CalendarDays({ month, today, entries }: DaysProps): ReactNode {
             day={day}
             isToday={day === today}
             entries={days.get(day) ?? []}
+            linkTitles={linkTitles}
           />
         ))}
       </ol>
@@ -47,10 +65,12 @@ function CalendarDay({
   day,
   isToday,
   entries,
+  linkTitles,
 }: Readonly<{
   day: string;
   isToday: boolean;
   entries: readonly CalendarEntry[];
+  linkTitles: boolean;
 }>): ReactNode {
   const [all, setAll] = useState(false);
   const number = (
@@ -77,14 +97,14 @@ function CalendarDay({
       <h3>
         {number}
         <time dateTime={day} className="calendar-date">
-          {formatDay(day)}
+          {formatWeekday(day)}
           {isToday ? ", today" : ""}
         </time>
       </h3>
       <ul>
         {(all ? entries : entries.slice(0, SHOWN)).map((entry) => (
           <li key={entryKey(entry)}>
-            <CalendarRelease entry={entry} />
+            <CalendarRelease entry={entry} linkTitle={linkTitles} />
           </li>
         ))}
       </ul>
@@ -98,7 +118,7 @@ function CalendarDay({
           }}
         >
           {all ? "Show fewer" : `Show ${String(hidden)} more`}
-          <span className="visually-hidden"> on {formatDay(day)}</span>
+          <span className="visually-hidden"> on {formatWeekday(day)}</span>
         </button>
       ) : null}
     </li>
@@ -107,18 +127,24 @@ function CalendarDay({
 
 function CalendarRelease({
   entry,
-}: Readonly<{ entry: CalendarEntry }>): ReactNode {
-  return (
-    <Link
-      className={`calendar-release calendar-release-${entry.kind}`}
-      to={titlePath(entry)}
-    >
+  linkTitle,
+}: Readonly<{ entry: CalendarEntry; linkTitle: boolean }>): ReactNode {
+  const className = `calendar-release calendar-release-${entry.kind}`;
+  const release = (
+    <>
       <Poster posterPath={entry.poster_path} title={entry.title} size="w342" />
       <span className="calendar-release-text">
         <span className="calendar-release-title">{entry.title}</span>
         <span className="calendar-release-what">{describeRelease(entry)}</span>
       </span>
+    </>
+  );
+  return linkTitle ? (
+    <Link className={className} to={titlePath(entry)}>
+      {release}
     </Link>
+  ) : (
+    <div className={className}>{release}</div>
   );
 }
 
@@ -147,14 +173,4 @@ function entryKey(entry: CalendarEntry): string {
     entry.episode?.season_number,
     entry.episode?.episode_number,
   ].join("-");
-}
-
-// "Monday, March 1".
-function formatDay(day: string): string {
-  return new Date(day).toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
 }
