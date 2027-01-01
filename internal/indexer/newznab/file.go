@@ -69,53 +69,78 @@ func isEndOfDocument(rest []byte) bool {
 	return false
 }
 
-// isTorrent reads the structure of the whole file: one dictionary with an info
-// dictionary in it. It follows the nesting with a counter, so depth costs nothing.
+// The parts of a torrent file that can be open.
+const (
+	openList  = 'l'
+	needKey   = 'k' // a dictionary before a key
+	needValue = 'v' // a dictionary after a key
+	// A torrent has a level for each directory in it. Real ones stay far below this.
+	maxTorrentLevels = 100
+)
+
+// isTorrent reads the structure of the whole file: one dictionary whose key info has
+// a dictionary.
 func isTorrent(answer []byte) bool {
 	if len(answer) == 0 || answer[0] != 'd' {
 		return false
 	}
-	depth, hasInfo, previous := 0, false, ""
-	for at := 0; at < len(answer); {
-		length, opens, ok := nextToken(answer[at:])
+	open, hasInfo, key := []byte{needKey}, false, ""
+	for at := 1; at < len(answer); {
+		length, ok := nextToken(answer[at:])
 		if !ok {
 			return false
 		}
-		token := answer[at : at+length]
+		token, level := answer[at:at+length], len(open)-1
 		at += length
 		switch {
-		case opens:
-			hasInfo = hasInfo || depth == 1 && previous == "4:info" && token[0] == 'd'
-			depth++
 		case token[0] == 'e':
-			depth--
+			if open[level] == needValue {
+				return false
+			}
+			if level == 0 {
+				return hasInfo && at == len(answer)
+			}
+			open = open[:level]
+			continue
+		case open[level] == needKey:
+			if token[0] < '0' || token[0] > '9' {
+				return false
+			}
+			key, open[level] = string(token[:min(length, len("4:info")+1)]), needValue
+			continue
+		case open[level] == needValue:
+			open[level] = needKey
+			hasInfo = hasInfo || level == 0 && key == "4:info" && token[0] == 'd'
 		}
-		if depth == 0 {
-			return hasInfo && at == len(answer)
+		switch token[0] {
+		case 'd':
+			open = append(open, needKey)
+		case 'l':
+			open = append(open, openList)
 		}
-		previous = string(token[:min(len(token), len("4:info")+1)])
+		if len(open) > maxTorrentLevels {
+			return false
+		}
 	}
 	return false
 }
 
 // nextToken measures one number, text, start, or end.
-func nextToken(rest []byte) (length int, opens, ok bool) {
+func nextToken(rest []byte) (length int, ok bool) {
 	switch rest[0] {
-	case 'd', 'l':
-		return 1, true, true
-	case 'e':
-		return 1, false, true
+	case 'd', 'l', 'e':
+		return 1, true
 	case 'i':
 		end := bytes.IndexByte(rest[:min(len(rest), 32)], 'e')
-		return end + 1, false, end > 1
+		return end + 1, end > 1
 	}
 	colon := bytes.IndexByte(rest[:min(len(rest), 16)], ':')
 	if colon < 1 {
-		return 0, false, false
+		return 0, false
 	}
 	size, err := strconv.ParseUint(string(rest[:colon]), 10, 31)
 	length = colon + 1 + int(size)
-	return length, false, err == nil && length <= len(rest)
+	return length, err == nil && length <= len(rest)
 }
 
 // isMagnet reports whether the link names a torrent.
