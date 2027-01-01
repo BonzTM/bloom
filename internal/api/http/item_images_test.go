@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -53,6 +54,8 @@ func TestItemImageDoesNotWriteTheSession(t *testing.T) {
 	h.sessionStore.mu.Lock()
 	h.sessionStore.commitErr = errors.New("session store unavailable")
 	h.sessionStore.mu.Unlock()
+	store := &expiryStore{controllableSessionStore: h.sessionStore, expiry: time.Now().Add(time.Minute)}
+	h.server.sessions.Store = store
 	image := h.request(t, http.MethodGet, itemImagePath+"?type=Primary", "", cookie)
 	if image.Code != http.StatusOK || image.Body.String() != "jpeg-data" {
 		t.Fatalf("image with failing session commits = %d %q", image.Code, image.Body.String())
@@ -60,9 +63,15 @@ func TestItemImageDoesNotWriteTheSession(t *testing.T) {
 	if setCookie := image.Header().Values("Set-Cookie"); len(setCookie) != 0 {
 		t.Fatalf("image Set-Cookie = %v, want none", setCookie)
 	}
+	if store.saves != 0 {
+		t.Fatalf("image tried to save the session %d times, want 0", store.saves)
+	}
 	me := h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie)
 	if me.Code != http.StatusOK || !strings.Contains(h.logs.String(), "renew session idle expiry failed") {
 		t.Fatalf("auth/me with failing session commits = %d, want 200 and the failed idle-expiry write in the log", me.Code)
+	}
+	if store.saves != 1 {
+		t.Fatalf("auth/me tried to save the same session %d times, want 1", store.saves)
 	}
 }
 

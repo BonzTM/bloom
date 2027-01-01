@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
 // expiryStore tells when a session ends, as the store of Bloom does, and counts
@@ -132,23 +133,29 @@ func TestFailedIdleRenewalIsLoggedAndTriedAgain(t *testing.T) {
 
 // A renewal is due in each case too, and must not hide that something else was lost.
 func TestLostSessionChangeStaysAnError(t *testing.T) {
-	for name, wrap := range map[string]func(*Server, http.Handler) http.Handler{
-		"buffered": (*Server).loadAndSaveSessions, "streamed": (*Server).loadAndStreamSessions,
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	h.sessionStore.commitErr = core.ErrSessionStore
+	changed := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			h.server.sessions.Put(r.Context(), core.SessionAuthenticatedKey, int64(1))
+			next(w, r)
+		}
+	}
+	for name, handler := range map[string]http.Handler{
+		"buffered": h.server.sessionHandler(changed(h.server.handleMe), true),
+		"streamed": h.server.streamingSessionHandler(changed(h.server.handleExportWatches), true),
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newAuthHarness(t, nil)
-			cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
-			h.sessionStore.commitErr = core.ErrSessionStore
-			handler := wrap(h.server, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				h.server.sessions.Put(r.Context(), core.SessionAuthenticatedKey, int64(1))
-				w.WriteHeader(http.StatusNoContent)
-			}))
-			request := httptest.NewRequest(http.MethodPut, "https://bloom.test/api/v1/me/password", nil)
-			request.AddCookie(cookie)
 			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, request)
+			if recovered := capturePanic(func() { handler.ServeHTTP(recorder, exportRouteRequest(cookie)) }); recovered != nil {
+				t.Fatalf("panic = %v, want an answer", recovered)
+			}
 			if recorder.Code != http.StatusInternalServerError || decodeEnvelope(t, recorder).Code != codeInternal {
 				t.Errorf("lost change = %d %s, want 500", recorder.Code, recorder.Body.String())
+			}
+			if event := h.audit.last(t); name == "streamed" && (event.Action != "watch.export" || event.Result != telemetry.AuditFailure) {
+				t.Errorf("audit = %+v, want a failed export", event)
 			}
 		})
 	}
