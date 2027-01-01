@@ -273,6 +273,8 @@ contracts) gets an entry here.
   sign-on page fronts no longer reports a rejected API key; the probe
   recognises the HTML answer and says the address is not the instance.
 
+- Enabling an account that was enabled already no longer signs the person out everywhere.
+
 ### Added
 
 - API keys for scripts. A key acts as the account that made it. It goes into `X-Api-Key` or

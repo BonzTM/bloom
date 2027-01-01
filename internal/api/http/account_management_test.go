@@ -96,3 +96,19 @@ func TestCreateLocalAccount(t *testing.T) {
 	h.findAudit("account.create")
 	h.assertNoSecrets(authorityPassword)
 }
+
+// Nothing changes for an account that is enabled already, so nobody is signed out.
+func TestEnablingAnEnabledAccountKeepsItsSessions(t *testing.T) {
+	h := newAuthorityHarness(t)
+	h.addAccount("owner", "owner")
+	member := h.addAccount("member", "member")
+	owner, session := h.login("owner"), h.login("member")
+	change := func(disabled bool) {
+		h.want(h.call(http.MethodPatch, "/api/v1/accounts/"+member.ID, map[string]bool{"disabled": disabled}, owner), http.StatusOK, "")
+	}
+	change(false)
+	h.want(h.call(http.MethodGet, "/api/v1/auth/me", nil, session), http.StatusOK, "")
+	change(true)
+	change(false)
+	h.want(h.call(http.MethodGet, "/api/v1/auth/me", nil, session), http.StatusUnauthorized, codeUnauthorized)
+}
