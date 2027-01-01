@@ -1,11 +1,9 @@
 package outbound
 
 import (
-	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -15,11 +13,8 @@ const (
 	magnetScheme = "magnet"
 	// A longer address is not a link, and the search for a secret reads it again
 	// for each level of encoding.
-	maxAddressBytes  = 8 << 10
-	maxEncodedLevels = 8
+	maxAddressBytes = 8 << 10
 )
-
-var percentEncoded = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
 
 // normalize returns address with one spelling of its host, so that hosts can be
 // compared. A host with other letters than ASCII needs its xn-- form.
@@ -82,7 +77,7 @@ func (c *Client) target(base *url.URL, raw string, afterHTTPS bool) (*url.URL, *
 
 func (c *Client) otherTarget(address *url.URL, afterHTTPS bool) (*url.URL, *Error) {
 	host := address.Hostname()
-	if c.holdsSecret(address.Host) { // The port too, because an error can name it.
+	if c.holdsSecret(address.Host) || c.holdsSecret(address.Port()) { // An error can name both.
 		return nil, &Error{Reason: RefusedSecret}
 	}
 	if afterHTTPS && address.Scheme == "http" {
@@ -98,8 +93,8 @@ func (c *Client) otherTarget(address *url.URL, afterHTTPS bool) (*url.URL, *Erro
 		return nil, &Error{Reason: RefusedHost, Host: host}
 	}
 	// The rest of the query stays as it is, because it can be signed.
-	address.RawQuery = strings.Join(slices.DeleteFunc(strings.Split(address.RawQuery, "&"), c.holdsSecret), "&")
-	if c.holdsSecret(address.String()) {
+	address.RawQuery = strings.Join(slices.DeleteFunc(strings.Split(address.RawQuery, "&"), c.secretInParameter), "&")
+	if c.secretInAddress(address) {
 		return nil, &Error{Reason: RefusedSecret, Host: host}
 	}
 	return address, nil
@@ -123,55 +118,4 @@ func refusedOther(host string, address netip.Addr) *Error {
 	default:
 		return &Error{Reason: RefusedForbidden, Host: host}
 	}
-}
-
-// secretPattern matches a credential in which each byte is plain or
-// percent-encoded, any number of times. It reads the text that byByte returns.
-func secretPattern(secret string) *regexp.Regexp {
-	var pattern strings.Builder
-	pattern.WriteString("(?i)")
-	for _, character := range byByte(secret) {
-		if character == ' ' || character == '+' { // A query can have either for the other.
-			pattern.WriteString("(?:[ +]|%(?:25)*(?:20|2b))")
-			continue
-		}
-		fmt.Fprintf(&pattern, "(?:%s|%%(?:25)*%02x)", regexp.QuoteMeta(string(character)), character)
-	}
-	return regexp.MustCompile(pattern.String())
-}
-
-// byByte makes one character of each byte, so that a letter of several bytes is
-// found when only some of them are encoded.
-func byByte(text string) string {
-	characters := make([]rune, 0, len(text))
-	for _, value := range []byte(text) {
-		characters = append(characters, rune(value))
-	}
-	return string(characters)
-}
-
-// holdsSecret finds a credential of the origin in text. It looks before the first
-// and after each level of decoding, because "%" before a credential such as "abc"
-// turns its first characters into another one. Text with more levels than anybody
-// needs counts as a credential.
-func (c *Client) holdsSecret(text string) bool {
-	for range maxEncodedLevels {
-		bytes := byByte(text)
-		if slices.ContainsFunc(c.secrets, func(secret *regexp.Regexp) bool { return secret.MatchString(bytes) }) {
-			return true
-		}
-		if !percentEncoded.MatchString(text) {
-			return false
-		}
-		text = percentEncoded.ReplaceAllStringFunc(text, decodeOne)
-	}
-	return true
-}
-
-func decodeOne(encoded string) string {
-	decoded, err := url.PathUnescape(encoded)
-	if err != nil {
-		return encoded // The expression matches valid encodings only.
-	}
-	return decoded
 }

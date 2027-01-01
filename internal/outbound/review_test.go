@@ -13,14 +13,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// trickyKeys have characters that an encoding changes, or that look like one.
+// trickyKeys have characters that an encoding changes, or that look like one. Each
+// has at least 8, so it must be found inside other text too.
 var trickyKeys = []string{
-	"abcdef123456", "ABCdef/12+34=", "50%off", "100%", "%41bcdef", "a%2Bb%25c", "a+b c", "&k=v#?", "schlüssel-1", "%%25%",
+	"abcdef123456", "ABCdef/12+34=", "50%off-today", "abcdefg100%", "%41bcdef", "a%2Bb%25c", "a+b c d+e", "&k=v#?&k=v#?",
+	"schlüssel-1", "%%25%%%25%",
 }
+
+// shortKeys must be found as a whole value or path segment only.
+var shortKeys = []string{"1", "id", "http", "50%off", "100%", "%41bc", "a+b c", "&k=v#?", "a/b", "%%25%", "schlü", "abcdefg"}
 
 // encode writes each byte of key with one of the given numbers of encodings, the
 // next one from pick.
@@ -84,6 +90,76 @@ func TestIX10NoEncodingHidesACredential(t *testing.T) {
 	}
 }
 
+// IX-10: a short credential is refused or removed as a whole part, in each encoding.
+func TestIX10ShortCredentialAsAWholePart(t *testing.T) {
+	t.Parallel()
+	for _, key := range shortKeys {
+		for _, form := range []string{
+			url.QueryEscape(key), url.PathEscape(key), url.QueryEscape(url.QueryEscape(key)),
+			encode(key, func() int { return 1 }), encode(key, func() int { return 3 }),
+		} {
+			for place, want := range map[string]string{
+				"http://cdn.test/f?a=2&k=%s&z=2": "/f?a=2&z=2", "http://cdn.test/f?%s&z=2": "/f?z=2",
+				"http://%s:%s@cdn.test/f?z=2": "/f?z=2", "http://cdn.test/a/%s": "", "http://cdn.test/a%252F%s%2Ff": "",
+			} {
+				link := strings.ReplaceAll(place, "%s", form)
+				got := arrivals(t, key, link)
+				if strings.ContainsAny(form, "&=") && got == [2]string{} {
+					continue // The credential spans two parameters, so the call is refused.
+				}
+				if got[0] != want || got[1] != want {
+					t.Errorf("key %q in %s: the allowed host got %q, want %q", key, link, got, want)
+				}
+			}
+		}
+	}
+}
+
+// IX-10: the file of an ordinary link arrives, although it has the characters of a
+// short credential in its scheme, a name, or a part of a value.
+func TestIX10ShortCredentialLeavesOrdinaryLinks(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct{ key, link, want string }{
+		{"http", "http://cdn.test/f?id=795", "/f?id=795"},
+		{"id", "http://cdn.test/f?id=795", "/f?id=795"},
+		{"1", "http://cdn.test/f?id=31249", "/f?id=31249"},
+		{"cdn", "http://cdn.test/f?id=795", "/f?id=795"},
+		{"abcdefg", "http://cdn.test/xabcdefg/f?abcdefg=1&b=abcdefgh", "/xabcdefg/f?abcdefg=1&b=abcdefgh"},
+		// One character more, and it is found everywhere.
+		{"abcdefgh", "http://cdn.test/f?a=1&b=xabcdefghx", "/f?a=1"},
+	} {
+		if got := arrivals(t, row.key, row.link); got[0] != row.want || got[1] != row.want {
+			t.Errorf("key %q in %s: the allowed host got %q, want %q", row.key, row.link, got, row.want)
+		}
+	}
+}
+
+// arrivals opens link directly and through a redirect of the site. It returns the
+// address that each call had at the allowed host, or "" without a call.
+func arrivals(t *testing.T, key, link string) [2]string {
+	t.Helper()
+	var result [2]string
+	for index, first := range []string{link, "http://site.test/"} {
+		n := newNetwork()
+		n.name("site.test", "10.0.0.5")
+		n.name("cdn.test", "203.0.113.5")
+		n.serve(t, "10.0.0.5:80", redirect(link))
+		cdn := n.serve(t, "203.0.113.5:80", answer("file"))
+		_, err := clientWithKey(t, n, key).Get(t.Context(), Request{URL: first, MaxBytes: limit})
+		calls := cdn.received()
+		if (err == nil) != (len(calls) == 1) || err != nil && reasonOf(t, err) != RefusedSecret {
+			t.Errorf("key %q in %s: %v after %d calls", key, link, err, len(calls))
+		}
+		if len(calls) > 0 {
+			result[index] = calls[0].uri
+			if calls[0].header.Get("Authorization") != "" {
+				t.Errorf("key %q in %s: the allowed host got the user part", key, link)
+			}
+		}
+	}
+	return result
+}
+
 func TestIX10OtherParametersStay(t *testing.T) {
 	t.Parallel()
 	n := newNetwork()
@@ -96,7 +172,7 @@ func TestIX10OtherParametersStay(t *testing.T) {
 }
 
 func FuzzHoldsSecret(f *testing.F) {
-	for index, key := range trickyKeys {
+	for index, key := range append(trickyKeys, shortKeys...) {
 		f.Add(key, uint64(index), "%", "41")
 	}
 	f.Fuzz(func(t *testing.T, key string, seed uint64, before, after string) {
@@ -105,8 +181,11 @@ func FuzzHoldsSecret(f *testing.F) {
 			return
 		}
 		random := rand.New(rand.NewPCG(seed, 1))
-		text := before + encode(key, func() int { return random.IntN(4) }) + after
+		text := encode(key, func() int { return random.IntN(4) })
 		if !client.holdsSecret(text) {
+			t.Fatalf("key %q is not found as %q", key, text)
+		}
+		if text = before + text + after; utf8.RuneCountInString(key) >= minAnywhere && !client.holdsSecret(text) {
 			t.Fatalf("key %q is not found in %q", key, text)
 		}
 	})
@@ -250,7 +329,7 @@ func TestIX11KeyInAPortIsNotReported(t *testing.T) {
 	n := newNetwork()
 	client := clientWithKey(t, n, key)
 	for _, link := range []string{
-		"http://site.test:12345/", "https://site.test:12345/", "http://cdn.test:12345/", "http://new.test:12345/", "http://12345.test/",
+		"http://site.test:12345/", "https://site.test:12345/", "http://cdn.test:12345/", "http://new.test:12345/",
 	} {
 		_, err := client.Get(t.Context(), Request{URL: link, MaxBytes: limit})
 		if reasonOf(t, err) != RefusedSecret || strings.Contains(fmt.Sprintf("%v %#v", err, err), key) || len(n.dialed) != 0 {
