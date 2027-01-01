@@ -146,6 +146,7 @@ contracts) gets an entry here.
 - On SQLite, a change that was stored no longer answers `503` when the disk needs longer
   than the time limit of the request. Before, deleting a media server could fail in the
   answer and in the audit stream although it was gone.
+  This also holds for a change of a single record, such as asking for a library sync.
 - On PostgreSQL, deleting a media server while a library sync, an import or other work for it
   runs no longer answers `500` because of a deadlock. The same holds for a change of its
   exclusions while a library sync ends, which could also make that sync fail. The log line of

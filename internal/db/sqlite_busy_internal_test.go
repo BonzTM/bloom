@@ -12,11 +12,12 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// twoPrograms returns a pool and one connection of another program on one file.
-func twoPrograms(t *testing.T, journal string) (*sql.DB, *sql.Conn) {
+// twoPrograms returns a pool and one connection of another program on one file. It has
+// a rollback journal, where readers and writers wait for each other.
+func twoPrograms(t *testing.T) (*sql.DB, *sql.Conn) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "bloom.db")
-	dsn := "file:" + path + "?_pragma=busy_timeout(200)&_pragma=journal_mode(" + journal + ")&_txlock=immediate"
+	dsn := "file:" + path + "?_pragma=busy_timeout(200)&_pragma=journal_mode(DELETE)&_txlock=immediate"
 	pool, err := openPool("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("open the pool: %v", err)
@@ -67,7 +68,7 @@ func requireTemporary(t *testing.T, name string, call func(context.Context) erro
 }
 
 func TestBusyWhileAConnectionOpens(t *testing.T) {
-	pool, other := twoPrograms(t, "DELETE")
+	pool, other := twoPrograms(t)
 	pool.SetMaxIdleConns(-1) // Each call opens a connection.
 	mustExec(t, other, "BEGIN EXCLUSIVE")
 	if err := readNotes(t.Context(), pool); !errors.Is(err, core.ErrDatabaseBusy) {
@@ -80,7 +81,7 @@ func TestBusyWhileAConnectionOpens(t *testing.T) {
 }
 
 func TestBusyOnEveryStatement(t *testing.T) {
-	pool, other := twoPrograms(t, "DELETE")
+	pool, other := twoPrograms(t)
 	if err := readNotes(t.Context(), pool); err != nil { // Leaves an open connection.
 		t.Fatalf("read: %v", err)
 	}
@@ -100,7 +101,7 @@ func TestBusyOnEveryStatement(t *testing.T) {
 
 // With a rollback journal, a reader of another program holds up only the commit.
 func TestBusyOnCommit(t *testing.T) {
-	pool, other := twoPrograms(t, "DELETE")
+	pool, other := twoPrograms(t)
 	mustExec(t, pool, "INSERT INTO notes (body) VALUES ('a')")
 	mustExec(t, other, "BEGIN DEFERRED")
 	var id int
@@ -151,42 +152,33 @@ func TestOtherFailuresAreNotBusy(t *testing.T) {
 	}
 }
 
-// Rows of a second statement do not end the turn of the first one.
-func TestTurnBelongsToTheStatementThatTookIt(t *testing.T) {
+// A write has ended before the caller reads its rows, so open rows keep no turn.
+func TestTurnEndsWithTheStatementThatTookIt(t *testing.T) {
 	pool, queue := queuedFile(t, "5000")
 	conn, err := pool.Conn(t.Context())
 	if err != nil {
 		t.Fatalf("Conn: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
-	write := func() *sql.Rows {
-		rows, queryErr := conn.QueryContext(t.Context(), "INSERT INTO notes (body) VALUES ('a'), ('b') RETURNING id")
-		if queryErr != nil {
-			t.Fatalf("write: %v", queryErr)
+	for _, query := range []string{
+		"INSERT INTO notes (body) VALUES ('a'), ('b') RETURNING id",
+		"SELECT 1",
+		"INSERT INTO notes (body) VALUES ('a'), ('b') RETURNING id",
+	} {
+		rows, err := conn.QueryContext(t.Context(), query)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
 		}
-		return rows
-	}
-	first, second := write(), write()                       //nolint:rowserrcheck // Their Close is the subject.
-	read, err := conn.QueryContext(t.Context(), "SELECT 1") //nolint:sqlclosecheck // The test is about when the rows close.
-	if err != nil || read.Err() != nil {
-		t.Fatalf("read: %v", err)
-	}
-	for name, rows := range map[string]*sql.Rows{"the read": read, "one of two writes": second} {
-		if err := rows.Close(); err != nil {
-			t.Fatalf("close %s: %v", name, err)
-		}
-		if len(queue) != 1 {
-			t.Errorf("closing %s ended the turn of the other write", name)
-		}
+		defer func() {
+			if err := errors.Join(rows.Close(), rows.Err()); err != nil {
+				t.Errorf("close the rows of %s: %v", query, err)
+			}
+		}()
+		requireFree(t, queue)
 	}
 	mustExec(t, conn, "INSERT INTO notes (body) VALUES ('c')")
-	if len(queue) != 1 {
-		t.Error("a later write ended the turn of the open one")
-	}
-	if err := first.Close(); err != nil { //nolint:sqlclosecheck // The test is about when the rows close.
-		t.Fatalf("close the last write: %v", err)
-	}
 	requireFree(t, queue)
+	requireRows(t, pool, 5)
 }
 
 // A transaction that stays open on a connection of the pool would take in the
@@ -254,6 +246,8 @@ func TestCleanScriptsAreAllowed(t *testing.T) {
 		"INSERT INTO notes (body) VALUES ('a'); INSERT INTO notes (body) VALUES ('b')",
 		"CREATE TABLE more (id INTEGER)",
 		"PRAGMA user_version = 3",
+		"VACUUM",                       // SQLite refuses it inside a transaction.
+		"PRAGMA journal_mode = DELETE", // And this one.
 	} {
 		mustExec(t, pool, query)
 		requireFree(t, queue)
@@ -261,7 +255,7 @@ func TestCleanScriptsAreAllowed(t *testing.T) {
 	requireRows(t, pool, 2)
 }
 
-// The check for an open transaction waits until the rows of the write are closed.
+// Also while the rows of a write are open, no later statement leaves a transaction.
 func TestNoTransactionStaysOpenBehindOpenRows(t *testing.T) {
 	pool, queue := queuedFile(t, "1000")
 	pool.SetMaxOpenConns(1)
