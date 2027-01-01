@@ -24,6 +24,7 @@ import (
 const (
 	setDigest = "9ae01fcf3d7c993915160ce85636c7b44f2ec33df11ffc549d92b62308b8ec0c"
 	setFiles  = 577
+	setCommit = "ed76c8a33982323ed26881b330c68d103a95b83d"
 )
 
 // SD-2 as a report: how many definitions of the real set Bloom reads, and why it does
@@ -63,6 +64,37 @@ func TestSD2CountTheRealSet(t *testing.T) {
 		}
 	}
 	runtime.KeepAlive(read)
+}
+
+// SD-1, for the archive: the real one is read as a set, with its version and date, and
+// with the same definitions as the files one by one.
+func TestSD1ArchiveOfTheRealSet(t *testing.T) {
+	files := realSet(t) // It checks the digest.
+	archive, err := os.ReadFile(os.Getenv("BLOOM_DEFINITIONS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	set, err := ReadSet(t.Context(), archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	took, good := time.Since(started), 0
+	for _, file := range set.Files {
+		if file.Problem == nil {
+			good++
+		}
+	}
+	one := 0
+	for _, data := range files {
+		if _, err := Read(data); err == nil {
+			one++
+		}
+	}
+	if len(set.Files) != len(files) || good != one || set.Version != setCommit || set.Date.Format(time.DateOnly) != "2026-12-29" || set.License != "" {
+		t.Errorf("%d files, %d good, want %d and %d. Version %s, date %s, license %q", len(set.Files), good, len(files), one, set.Version, set.Date, set.License)
+	}
+	t.Logf("read the archive in %s: version %s of %s with %d files, %d good", took.Round(time.Millisecond), set.Version[:12], set.Date.Format(time.DateOnly), len(set.Files), good)
 }
 
 // SD-3 on the real set: each form of a date in it reads back the moment that it was
