@@ -28,9 +28,10 @@ export function OwnApiKeys({
       intro={
         <>
           A script signs in with an API key and can do everything that you can,
-          except change how people sign in. Your keys stop while your account is
-          disabled, and work again when it is enabled. A new password does not
-          end them: revoke a key that you do not know.
+          except end sessions, or change how or whether anybody signs in. Your
+          keys stop while your account is disabled, and work again when it is
+          enabled. A new password does not end them: revoke a key that you do
+          not know.
         </>
       }
     >

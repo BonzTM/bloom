@@ -10,28 +10,13 @@ that account.
 
 1. Give an account only the permissions that the script needs, and `api_keys.manage.own`.
    After an upgrade, only the `owner` role has that permission.
-2. Sign in as this account and make a key. The answer shows it once:
-
-```bash
-read -rsp 'Password: ' PASSWORD; echo
-curl -sS -c bloom.cookies -H 'Content-Type: application/json' --data-binary @- \
-  https://bloom.example.com/api/v1/auth/login <<EOF
-{"username":"reporter","password":"${PASSWORD}"}
-EOF
-unset PASSWORD
-
-curl -sS -b bloom.cookies -H 'Content-Type: application/json' \
-  -d '{"name":"Nightly report","lifetime":"90d"}' https://bloom.example.com/api/v1/me/api-keys
-rm bloom.cookies
-```
-
+2. Sign in to Bloom as this account, open **My account** in the avatar menu, and select
+   **Create API key**. Copy the key at once: Bloom shows it only this time.
 3. Send the key with each call. Keep it in a file that only the script can read:
 
 ```bash
 curl -sS -H @bloom.key https://bloom.example.com/api/v1/playback/now   # the file has: X-Api-Key: bloom_...
 ```
-
-The first command works for passwords without `"` and `\`.
 
 - **Headers.** `X-Api-Key: <key>` or `Authorization: Bearer <key>`. Bloom does not read a key
   from the address. With a key, the session cookie does not count.
@@ -39,9 +24,9 @@ The first command works for passwords without `"` and `\`.
   revocation, or the deletion of the account ends a key for good.
 - **Disabled accounts.** While its account is disabled, or cannot sign in for another reason, a key
   gets `401`. It works again when the account does. To keep a script out, revoke its key.
-- **Revoke.** `GET /api/v1/me/api-keys` lists the keys, and `DELETE /api/v1/me/api-keys/<id>`
-  ends one. A person with `users.manage` does the same under `/api/v1/accounts/<id>/api-keys`,
-  but not for somebody with more permissions. To revoke needs a session, not a key.
+- **Revoke.** Select **Revoke** beside the key under **My account**. A person with `users.manage`
+  does the same on the page of an account under **Users → Accounts**, but not for somebody with
+  more permissions.
 - **What a key cannot do.** It cannot end a session, and cannot change how or whether anybody signs
   in. So it cannot make or revoke a key, change a password or a link to a media user, accept an
   invite, or create, disable, enable, or delete an account or a media user. End dates and the sign-in
