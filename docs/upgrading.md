@@ -41,7 +41,7 @@ The number is the migration that a version brings.
 | 00036 end of access | An older version does not apply end dates. |
 | 00037 invite limits | An older version ignores an invite's limits and length of access. See below. |
 | 00038 accounts | An account that came from an invite no longer matches users on other servers by name. Link it again where needed. |
-| 00040 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
+| 00041 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
 
 ### Automatic approval
 

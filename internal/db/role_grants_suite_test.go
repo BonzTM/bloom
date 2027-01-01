@@ -71,7 +71,7 @@ func (f authorityFixture) assertOlderReaders(t *testing.T) {
 // role that an older binary edits keeps it.
 func testAutoApproveMigration(t *testing.T, f authorityFixture) {
 	t.Helper()
-	if err := db.MigrateDownTo(t.Context(), f.pool, f.driver, 39); err != nil {
+	if err := db.MigrateDownTo(t.Context(), f.pool, f.driver, 40); err != nil {
 		t.Fatalf("roll back: %v", err)
 	}
 	custom := mustID(t)

@@ -201,7 +201,7 @@ contracts) gets an entry here.
   existing profile.
 - The new permission `requests.auto_approve` approves an account's own requests at once.
   The account keeps its quota and cannot see or decide the requests of others. Migration
-  00040 gives it to the built-in `owner` role only, in a way that the previous version
+  00041 gives it to the built-in `owner` role only, in a way that the previous version
   ignores. `requests.approve` works as before.
 - A library page lists its titles by default, with an item type, a name search,
   and a view of removed items, all kept in the page address. "Not played in"

@@ -49,7 +49,7 @@ func (s *authorityStore) CreateRole(
 // roleColumnGrants holds the permissions that are columns of roles. An older binary
 // fails on a stored permission that it does not know, for every account with the
 // role, so each permission after migration 00037 is a column and never a
-// role_permissions row. Migration 00040 says how to add one.
+// role_permissions row. Migration 00041 says how to add one.
 type roleColumnGrants struct {
 	manageOwnAccount    bool
 	autoApproveRequests bool
