@@ -165,7 +165,11 @@ func (s *Service) Add(
 	if !record.Kind.Handles(title.Kind) {
 		return "", core.ErrInvalidArgument
 	}
-	id, err := adapter.Add(ctx, title, options)
+	resolved, err := resolveOptions(ctx, adapter, options)
+	if err != nil {
+		return "", err
+	}
+	id, err := adapter.Add(ctx, title, resolved)
 	if err != nil {
 		return "", fmt.Errorf("add title to download manager: %w", err)
 	}

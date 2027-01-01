@@ -86,4 +86,5 @@ calendar.
 | "Requests do not work yet" | Add the TMDB token. |
 | "No request profile exists yet." | Create a request profile. |
 | A request failed | Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
+| A request failed after you renamed a quality profile or a tag in Radarr or Sonarr | Edit the request profile and choose it again. Then approve the request again. |
 | A download manager cannot be deleted | Delete the request profiles that use it first. A profile that a request used stays until those requests are deleted. |
