@@ -82,18 +82,19 @@ func (t *TMDB) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	client, _, err := http.NewResponseController(w).Hijack()
+	client, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		_ = upstream.Close()
 		return
 	}
-	go pipe(upstream, client)
-	go pipe(client, upstream)
+	// The client can already have sent more, and the server has read it.
+	go pipe(upstream, client, buffered)
+	go pipe(client, upstream, upstream)
 }
 
-// pipe copies until one side ends, then ends both.
-func pipe(to, from net.Conn) {
-	_, _ = io.Copy(to, from) //nolint:errcheck // An end and a break both end the tunnel.
+// pipe copies what comes from one side until either ends, then ends both.
+func pipe(to, from net.Conn, source io.Reader) {
+	_, _ = io.Copy(to, source) //nolint:errcheck // An end and a break both end the tunnel.
 	_ = to.Close()
 	_ = from.Close()
 }

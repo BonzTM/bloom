@@ -79,24 +79,27 @@ func (b *Bloom) run(command *exec.Cmd, log string) error {
 }
 
 func (b *Bloom) waitReady(ctx context.Context) error {
-	err := Eventually(ctx, 30*time.Second, func() error {
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, b.URL+"/readyz", nil)
-		if err != nil {
-			return err
-		}
-		response, err := http.DefaultClient.Do(request)
-		if err != nil {
-			return err
-		}
-		if response.StatusCode != http.StatusOK {
-			err = fmt.Errorf("/readyz answers %d", response.StatusCode)
-		}
-		return errors.Join(err, response.Body.Close())
-	})
+	err := Eventually(ctx, 30*time.Second, func() error { return b.Get(ctx, http.StatusOK, "/readyz") })
 	if err != nil {
 		return fmt.Errorf("bloom was not ready, see server.log: %w", err)
 	}
 	return nil
+}
+
+// Get reads a path without a session. Another status is an error.
+func (b *Bloom) Get(ctx context.Context, status int, path string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, b.URL+path, nil)
+	if err != nil {
+		return err
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return err
+	}
+	if response.StatusCode != status {
+		err = fmt.Errorf("%s answers %d", path, response.StatusCode)
+	}
+	return errors.Join(err, response.Body.Close())
 }
 
 // Stop ends the process as an operator does, and kills it when it does not stop.
