@@ -81,9 +81,10 @@ below keep that safe; they add to the handbook's `foundations/git-workflow.md`.
   handler, store method, middleware, and UI component ships with its tests,
   including negative and error paths. Logging, metrics, and audit events are
   behavior and get tests too.
-- **Small units.** One responsibility per function, target 30 logical lines,
-  never past the handbook's 60-line gate. Split a file before it becomes a
-  catch-all; there are no god files here.
+- **Small units.** One responsibility per function, target 30 logical lines.
+  `make lint` rejects more than 60 statements outside tests: split the function,
+  do not raise the limit. Split a file before it becomes a catch-all; there are
+  no god files here.
 - **Review to zero.** Before a PR is ready, review the diff for security,
   correctness, regressions, backwards compatibility, test coverage, shared
   helper opportunities, naming, and handbook conformance, and fix every finding.

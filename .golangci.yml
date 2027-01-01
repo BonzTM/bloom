@@ -21,6 +21,7 @@ linters:
     - errorlint      # %w wrapping and errors.Is/As usage, not == comparisons
     - exhaustive     # switches over enum-style constants cover every value
     - fatcontext     # contexts rebuilt inside loops (unbounded value-chain growth)
+    - funlen         # a function past the handbook's size limit does more than one thing
     - gochecknoinits # no init() functions; wiring belongs in main/run
     - gocritic       # broad correctness/performance/style diagnostics
     - gosec          # security: unchecked file paths, weak crypto, SQL building
@@ -65,6 +66,10 @@ linters:
       errorf: true
       asserts: true
       comparison: true
+    funlen:
+      # Count statements, not lines: a long literal or argument list is no logic.
+      lines: -1
+      statements: 60
     exhaustive:
       # A default: branch is an explicit decision that covers the remaining values.
       default-signifies-exhaustive: true
@@ -106,6 +111,10 @@ linters:
           - gosec
           - bodyclose
           - noctx
+      # A table or a scenario in a test is long and still one thing.
+      - path: _test\.go
+        linters:
+          - funlen
 
 formatters:
   # Formatters own source shape and are applied by `make fmt`.

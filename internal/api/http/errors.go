@@ -129,6 +129,15 @@ func errorClass(err error) (status int, code string) {
 		return http.StatusServiceUnavailable, codeUnavailable
 	case errors.Is(err, core.ErrOIDCProvisioningDisabled):
 		return http.StatusForbidden, codeForbidden
+	default:
+		return accessErrorClass(err)
+	}
+}
+
+// accessErrorClass maps what is left after the domain errors: a caller that may
+// not pass, a busy or unready server, and a request that no handler reads.
+func accessErrorClass(err error) (status int, code string) {
+	switch {
 	case errors.Is(err, errAuthenticationRequired):
 		return http.StatusUnauthorized, codeUnauthorized
 	case errors.Is(err, core.ErrForbidden):

@@ -144,85 +144,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		if err != nil {
 			return err
 		}
-		if route.authRequired && s.loginLimiter == nil {
-			continue
-		}
-		if (route.path == "/api/v1/accounts" || route.path == "/api/v1/accounts/{id}") && s.accountAdmin == nil {
-			continue
-		}
-		if !s.authorityRouteAvailable(route) {
-			continue
-		}
-		if route.oidc && (s.oidcProvider == nil || s.oidcAccounts == nil || s.oidcFlows == nil || !s.oidcConfig.Enabled) {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/media-servers") && (s.mediaServerReader == nil || s.mediaServerManager == nil) {
-			continue
-		}
-		if strings.Contains(route.path, "/catalog") || strings.Contains(route.path, "/libraries/{library_id}") ||
-			(strings.Contains(route.path, "/items/{item_id}") && !strings.HasSuffix(route.path, "/image")) {
-			if s.catalog == nil {
-				continue
-			}
-		}
-		if route.path == "/api/v1/library/recently-added" && s.recentlyAdded == nil {
-			continue
-		}
-		if route.path == "/api/v1/connections" && s.connections == nil {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/download-managers") && (s.downloadManagerReader == nil || s.downloadManagerManager == nil) {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/notification-channels") &&
-			(s.notificationReader == nil || s.notificationManager == nil || s.notificationTester == nil) {
-			continue
-		}
-		if (route.path == "/api/v1/me/notification-preferences" || strings.HasPrefix(route.path, "/api/v1/titles/")) &&
-			s.notificationRouting == nil {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/me/followed-titles") && s.followedTitles == nil {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/problem-reports") && s.problemReports == nil {
-			continue
-		}
-		if contactRoute(route.path) && (s.contacts == nil || s.accountDiscord == nil) {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/invite") &&
-			(s.inviteReader == nil || s.inviteManager == nil) {
-			continue
-		}
-		if (strings.HasPrefix(route.path, "/api/v1/people") || strings.HasPrefix(route.path, "/api/v1/password-reset")) && s.people == nil {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/playback") && s.playbackReader == nil {
-			continue
-		}
-		if route.path == "/api/v1/playback/watches/delete" && s.watchDeleter == nil {
-			continue
-		}
-		if (strings.HasSuffix(route.path, "/stop") || strings.HasSuffix(route.path, "/message")) && s.sessionController == nil {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/stats") && s.statsReader == nil {
-			continue
-		}
-		if (route.path == "/api/v1/stats/me" || strings.Contains(route.path, "/media-users")) && s.accountMediaUsers == nil {
-			continue
-		}
-		if strings.HasPrefix(route.path, "/api/v1/metadata") && (s.metadataReader == nil || s.metadataManager == nil) {
-			continue
-		}
-		if (strings.HasSuffix(route.path, "/ratings") || strings.Contains(route.path, "/omdb/")) && s.ratings == nil {
-			continue
-		}
-		if usesMetadataDiscovery(route.path) && s.metadataDiscovery == nil {
-			continue
-		}
-		if (strings.HasPrefix(route.path, "/api/v1/request") || strings.Contains(route.path, "/request-quota")) && s.requestService == nil {
+		if !s.routeAvailable(route) {
 			continue
 		}
 		if _, exists := handlers[route.path]; !exists {
@@ -234,6 +156,99 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		mux.Handle(path, s.dispatchMethods(handlers[path]))
 	}
 	return nil
+}
+
+// routeAvailable reports whether the optional dependencies of a route are wired.
+// A route without them is not mounted.
+func (s *Server) routeAvailable(route apiRoute) bool {
+	if route.authRequired && s.loginLimiter == nil {
+		return false
+	}
+	if (route.path == "/api/v1/accounts" || route.path == "/api/v1/accounts/{id}") && s.accountAdmin == nil {
+		return false
+	}
+	if !s.authorityRouteAvailable(route) {
+		return false
+	}
+	if route.oidc && (s.oidcProvider == nil || s.oidcAccounts == nil || s.oidcFlows == nil || !s.oidcConfig.Enabled) {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/media-servers") && (s.mediaServerReader == nil || s.mediaServerManager == nil) {
+		return false
+	}
+	if strings.Contains(route.path, "/catalog") || strings.Contains(route.path, "/libraries/{library_id}") ||
+		(strings.Contains(route.path, "/items/{item_id}") && !strings.HasSuffix(route.path, "/image")) {
+		if s.catalog == nil {
+			return false
+		}
+	}
+	if route.path == "/api/v1/library/recently-added" && s.recentlyAdded == nil {
+		return false
+	}
+	if route.path == "/api/v1/connections" && s.connections == nil {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/download-managers") && (s.downloadManagerReader == nil || s.downloadManagerManager == nil) {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/notification-channels") &&
+		(s.notificationReader == nil || s.notificationManager == nil || s.notificationTester == nil) {
+		return false
+	}
+	if (route.path == "/api/v1/me/notification-preferences" || strings.HasPrefix(route.path, "/api/v1/titles/")) &&
+		s.notificationRouting == nil {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/me/followed-titles") && s.followedTitles == nil {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/problem-reports") && s.problemReports == nil {
+		return false
+	}
+	if contactRoute(route.path) && (s.contacts == nil || s.accountDiscord == nil) {
+		return false
+	}
+	return s.activityRouteAvailable(route)
+}
+
+// activityRouteAvailable is the part of routeAvailable for the routes about
+// people and what they watch, rate and request.
+func (s *Server) activityRouteAvailable(route apiRoute) bool {
+	if strings.HasPrefix(route.path, "/api/v1/invite") &&
+		(s.inviteReader == nil || s.inviteManager == nil) {
+		return false
+	}
+	if (strings.HasPrefix(route.path, "/api/v1/people") || strings.HasPrefix(route.path, "/api/v1/password-reset")) && s.people == nil {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/playback") && s.playbackReader == nil {
+		return false
+	}
+	if route.path == "/api/v1/playback/watches/delete" && s.watchDeleter == nil {
+		return false
+	}
+	if (strings.HasSuffix(route.path, "/stop") || strings.HasSuffix(route.path, "/message")) && s.sessionController == nil {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/stats") && s.statsReader == nil {
+		return false
+	}
+	if (route.path == "/api/v1/stats/me" || strings.Contains(route.path, "/media-users")) && s.accountMediaUsers == nil {
+		return false
+	}
+	if strings.HasPrefix(route.path, "/api/v1/metadata") && (s.metadataReader == nil || s.metadataManager == nil) {
+		return false
+	}
+	if (strings.HasSuffix(route.path, "/ratings") || strings.Contains(route.path, "/omdb/")) && s.ratings == nil {
+		return false
+	}
+	if usesMetadataDiscovery(route.path) && s.metadataDiscovery == nil {
+		return false
+	}
+	if (strings.HasPrefix(route.path, "/api/v1/request") || strings.Contains(route.path, "/request-quota")) && s.requestService == nil {
+		return false
+	}
+	return true
 }
 
 // metadataDiscoveryPrefixes are the metadata routes the discovery reader answers.
