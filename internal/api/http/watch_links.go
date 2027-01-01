@@ -52,7 +52,7 @@ func watchLinkDTO(link core.WatchLink) watchLinkResponse {
 }
 
 func (s *Server) handleSetMediaServerPublicURL(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}

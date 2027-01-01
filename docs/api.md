@@ -62,8 +62,32 @@ curl -sS -b bloom.cookies -X PUT -H 'Content-Type: application/json' \
 - Some modules need another one. `409` with `module_missing` names in `modules` what to turn on
   first. `409` with `module_in_use` names what to turn off first.
 
-`indexers` and `downloaders` are the first ones, and `downloaders` needs `indexers`. They have no
-function yet, so turning them on changes nothing that you can see.
+`indexers` and `downloaders` are the first ones. `downloaders` needs `indexers`, and has no function yet.
+
+## Add a site to search
+
+Turn the module `indexers` on first. Then an account with `admin.settings` can add a site:
+
+```bash
+curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
+  -d '{"protocol":"newznab","name":"My site","address":"https://indexer.example.com/api","api_key":"KEY","searches_per_day":100}' \
+  https://bloom.example.com/api/v1/indexers/sites
+```
+
+- `protocol` is `newznab` for Usenet and `torznab` for torrents.
+- Bloom asks the site what it offers and searches it once, which takes up to 30 seconds. A site
+  that does not pass is not saved.
+- The `reason` of `indexer_check_failed` says what to change: `unauthorized` is a wrong key,
+  `malformed` an address that answers with something else, such as a web page, and
+  `wrong_protocol` the other protocol. `use_https_address` asks for the `https` address.
+- `host_not_allowed` names another `host` that the site sends Bloom to. Add it to
+  `allowed_hosts` when you trust it. It never gets the key.
+- The key is never returned. To change a site, send all its settings with the `revision` that you
+  read. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. Another scheme, host, or port needs the key again.
+- `POST /api/v1/indexers/sites/{id}/test` checks a saved site again.
+
+Bloom does not search for releases yet. It stores the daily limits, and calls each site once
+after 15 minutes without another call.
 
 ## Handle errors
 

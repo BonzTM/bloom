@@ -45,6 +45,7 @@ var (
 	backupSize = flag.Int64("backup-size", 64, "how large the database of the backup check is at least, in MB")
 	engines    = flag.String("engines", "sqlite,postgres", "databases to check")
 	// Without an operator, as versions since #251 do.
+	moduleOff    = flag.Duration("module-off", 65*time.Second, "how long the indexers stay off without a call")
 	olderSettles = flag.Bool("older-settles", false, "the older version settles an interrupted signup itself")
 )
 
@@ -176,6 +177,7 @@ type site struct {
 	api      *harness.Client
 	jellyfin *standin.Jellyfin
 	serverID string
+	indexer  *standin.Indexer
 	// proxy has the settings with which Bloom reaches the stand-ins.
 	proxy []string
 	// repeatSync allows a second library sync, which a binary before 57ac91a needs.
@@ -205,6 +207,9 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 	s.jellyfin, err = standin.NewJellyfin(ctx, *address)
 	must(err)
 	t.Cleanup(func() { closeIt(t, s.jellyfin.Close); s.keepCalls(t, "jellyfin-calls", s.jellyfin.Server) })
+	s.indexer, err = standin.NewIndexer(ctx, *address)
+	must(err)
+	t.Cleanup(func() { closeIt(t, s.indexer.Close); s.keepCalls(t, "indexer-calls", s.indexer.Server) })
 	proxy, err := s.startRequestServices(ctx, t)
 	must(err)
 	s.proxy = proxy

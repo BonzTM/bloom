@@ -68,6 +68,8 @@ const (
 	codeSessionEnded            = "session_ended"
 	codeSessionNotControllable  = "session_not_controllable"
 	codeModuleDisabled          = "module_disabled"
+	codeIndexerCheckFailed      = "indexer_check_failed"
+	codeIndexerSiteChanged      = "indexer_site_changed"
 	codeModuleSwitchedAgain     = "module_switched_again"
 	codeModuleMissing           = "module_missing"
 	codeModuleInUse             = "module_in_use"
@@ -199,6 +201,9 @@ func specializedErrorClass(err error) (int, string, bool) {
 	if errors.Is(err, core.ErrPlaybackSessionNotControllable) {
 		return http.StatusConflict, codeSessionNotControllable, true
 	}
+	if status, code, ok := indexerErrorClass(err); ok {
+		return status, code, true
+	}
 	return downloadManagerErrorClass(err)
 }
 
@@ -310,6 +315,7 @@ func writeError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err
 		Code:      code,
 		Message:   safeMessage(status, err),
 		Reason:    upstreamFailureReason(err, code),
+		Host:      refusedIndexerHost(err, code),
 		Modules:   otherModules(err),
 		RequestID: requestIDFrom(r.Context()),
 	})
@@ -331,6 +337,8 @@ func upstreamFailureReason(err error, code string) string {
 		return downloadManagerFailureReason(err)
 	case codeMetadataProviderFailure:
 		return metadataProviderFailureReason(err)
+	case codeIndexerCheckFailed:
+		return indexerFailureReason(err)
 	default:
 		return ""
 	}

@@ -51,6 +51,8 @@ type rollback struct {
 	before    records.Snapshot
 	// backAt is when the older version started again.
 	backAt time.Time
+	// forwardAt is when the newer version started once more.
+	forwardAt time.Time
 }
 
 func TestRollback(t *testing.T) {
@@ -71,6 +73,7 @@ func TestRollback(t *testing.T) {
 			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}}
 			state.key = s.leaveKey(ctx, t)
 			s.switchModule(ctx, t, "indexers", true)
+			s.addIndexer(ctx, t, "New site")
 			s.switchModule(ctx, t, "downloaders", true)
 			s.leaveRequests(ctx, t, state)
 			state.before = s.stoppedSnapshot(ctx, t)
@@ -203,6 +206,7 @@ func checkCalendarBack(ctx context.Context, t *testing.T, s *site, state *rollba
 		}
 	}
 	s.tmdb.SetAway(true) // What shows now was stored before the step back.
+	state.forwardAt = time.Now()
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}

@@ -433,3 +433,25 @@ func privateAddress(t *testing.T) string {
 	t.Skip("this machine has no private IPv4 address")
 	return ""
 }
+
+// A redirect is a new call (ADR 0013), so the caller can stop before it.
+func TestAdmitIsAskedBeforeEachRedirect(t *testing.T) {
+	t.Parallel()
+	n := newNetwork()
+	n.name("site.test", "10.0.0.5")
+	origin := n.serve(t, "10.0.0.5:80", redirect("next"))
+	stopped, asked := errors.New("stopped"), 0
+	client := n.client(t, Policy{Address: "http://site.test", Redirects: 5, Admit: func(context.Context) error {
+		if asked++; asked == 3 {
+			return stopped
+		}
+		return nil
+	}})
+	_, err := client.Get(t.Context(), Request{URL: "http://site.test/", MaxBytes: limit})
+	if reasonOf(t, err) != RefusedStopped || !errors.Is(err, stopped) {
+		t.Errorf("Get = %v, want %s", err, RefusedStopped)
+	}
+	if calls := len(origin.received()); calls != 3 || asked != 3 {
+		t.Errorf("%d calls and %d questions, want the first call and two redirects", calls, asked)
+	}
+}

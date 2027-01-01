@@ -216,7 +216,7 @@ func (s *Server) handleListInviteServers(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, s.logger, err)
 		return
 	}
-	servers, cursor := inviteServerPage(servers, size)
+	servers, cursor := namePage(servers, size, func(server core.InviteServer) string { return server.Name })
 	items := make([]inviteServerResponse, 0, len(servers))
 	for _, server := range servers {
 		items = append(items, inviteServerResponse{ID: server.ID, Name: server.Name})
@@ -553,15 +553,6 @@ func invitePage(values []core.Invite, pageSize int) ([]core.Invite, string) {
 	last := page[len(page)-1]
 	raw := last.CreatedAt.Format(time.RFC3339Nano) + "|" + last.ID
 	return page, base64.RawURLEncoding.EncodeToString([]byte(raw))
-}
-
-func inviteServerPage(values []core.InviteServer, pageSize int) ([]core.InviteServer, string) {
-	if len(values) <= pageSize {
-		return values, ""
-	}
-	page := values[:pageSize]
-	key := core.MediaServerNameKey(page[len(page)-1].Name)
-	return page, base64.RawURLEncoding.EncodeToString([]byte(key))
 }
 
 func provisioningFailurePageParams(

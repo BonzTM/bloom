@@ -1,0 +1,115 @@
+package indexer_test
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// memoryStore follows the rules of the real store, which its own suite proves.
+type memoryStore struct {
+	mu     sync.Mutex
+	rows   map[string]core.IndexerSiteRecord
+	called map[string]time.Time
+	free   map[string]time.Time
+}
+
+func (s *memoryStore) ListIndexerSites(context.Context, string, int) ([]core.IndexerSite, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sites := make([]core.IndexerSite, 0, len(s.rows))
+	for _, row := range s.rows {
+		sites = append(sites, row.IndexerSite)
+	}
+	return sites, nil
+}
+
+func (s *memoryStore) GetIndexerSite(_ context.Context, id string) (core.IndexerSiteRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok {
+		return row, core.ErrNotFound
+	}
+	return row, nil
+}
+
+func (s *memoryStore) CreateIndexerSite(_ context.Context, site core.IndexerSiteRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows[site.ID], s.called[site.ID] = site, site.CreatedAt
+	s.free[site.ID] = site.CreatedAt.Add(core.IndexerCallGap)
+	return nil
+}
+
+func (s *memoryStore) UpdateIndexerSite(_ context.Context, site core.IndexerSiteRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch row, ok := s.rows[site.ID]; {
+	case !ok:
+		return core.ErrNotFound
+	case row.Revision != site.Revision-1:
+		return core.ErrIndexerSiteChanged
+	}
+	s.rows[site.ID] = site
+	return nil
+}
+
+func (s *memoryStore) DeleteIndexerSite(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.rows[id]; !ok {
+		return core.ErrNotFound
+	}
+	delete(s.rows, id)
+	return nil
+}
+
+func (s *memoryStore) DueIndexerSites(_ context.Context, since time.Time) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var due []string
+	for id := range s.rows {
+		if !s.called[id].After(since) {
+			due = append(due, id)
+		}
+	}
+	return due, nil
+}
+
+func (s *memoryStore) ClaimIndexerCall(_ context.Context, claim core.IndexerCallClaim) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := claim.SiteID
+	if row, ok := s.rows[id]; !ok || row.Revision != claim.Revision || s.free[id].After(claim.At) || s.called[id].After(claim.QuietSince) {
+		return false, nil
+	}
+	s.called[id], s.free[id] = claim.At, claim.Until
+	return true, nil
+}
+
+func (s *memoryStore) ReleaseIndexerCall(_ context.Context, claim core.IndexerCallClaim, next time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.free[claim.SiteID].Equal(claim.Until) {
+		s.free[claim.SiteID] = next
+	}
+	return nil
+}
+
+func (s *memoryStore) RecordIndexerAnswer(_ context.Context, id string, revision int64, answer core.IndexerCapabilities) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch row, ok := s.rows[id]; {
+	case !ok:
+		return core.ErrNotFound
+	case row.Revision != revision:
+		return core.ErrIndexerSiteChanged
+	default:
+		row.Capabilities = answer
+		s.rows[id] = row
+		return nil
+	}
+}

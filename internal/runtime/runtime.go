@@ -216,7 +216,10 @@ func wireServiceDependencies(
 		return serviceWiring{}, platformErr
 	}
 	ownership.provider = platform.oidcProvider
-	indexers := indexersParts{gate: newModuleGate(moduleIndexers, platform.switches, defaultSwitchTimings())}
+	indexers, err := wireIndexers(pool, cfg, platform.switches, deps.Clock, logger)
+	if err != nil {
+		return serviceWiring{}, err
+	}
 	downloaders := downloadersParts{gate: newModuleGate(moduleDownloaders, platform.switches, defaultSwitchTimings())}
 	return serviceWiring{
 		platform: platform, requests: requests, people: people, statistics: statistics, indexers: indexers, downloaders: downloaders,
@@ -350,6 +353,7 @@ func assembleHTTPServer(
 	wiring.requests.addHandlers(&deps)
 	wiring.people.addHandlers(&deps)
 	wiring.statistics.addHandlers(&deps)
+	wiring.indexers.addHandlers(&deps)
 	return httpapi.New(cfg.HTTP, deps), nil
 }
 

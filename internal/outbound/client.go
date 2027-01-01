@@ -48,6 +48,9 @@ type Policy struct {
 	Redirects int
 	// Magnet allows a redirect to a magnet link.
 	Magnet bool
+	// Admit is asked before each redirect, because it is a new call. Its error ends the
+	// call. Nil admits all of them. The caller itself decides about the first one.
+	Admit func(ctx context.Context) error
 	// Timeout limits a call with its redirects and answer. The default is 30 seconds.
 	Timeout time.Duration
 	// Resolver and Dialer replace the network in tests.
@@ -100,6 +103,7 @@ type Client struct {
 	secrets   []*regexp.Regexp
 	redirects int
 	magnet    bool
+	admit     func(context.Context) error
 	timeout   time.Duration
 	transport *http.Transport
 }
@@ -118,7 +122,8 @@ func New(policy Policy) (*Client, error) {
 		return nil, err
 	}
 	client := &Client{
-		origin: origin, secrets: secrets, redirects: policy.Redirects, magnet: policy.Magnet, timeout: policy.Timeout,
+		origin: origin, secrets: secrets, redirects: policy.Redirects, magnet: policy.Magnet,
+		admit: policy.Admit, timeout: policy.Timeout,
 	}
 	if client.timeout <= 0 {
 		client.timeout = defaultTimeout
@@ -128,6 +133,16 @@ func New(policy Policy) (*Client, error) {
 	}
 	client.transport = newTransport(dialWithinCall(SafeDialContext(policy.Resolver, policy.Dialer, client.checkAddress)))
 	return client, nil
+}
+
+// Origin returns the scheme, host, and port of an address in one spelling. A
+// credential belongs to one origin.
+func Origin(address string) (string, error) {
+	origin, err := originOf(address)
+	if err != nil {
+		return "", err
+	}
+	return origin.Scheme + "://" + origin.Host, nil
 }
 
 func originOf(address string) (*url.URL, error) {
@@ -265,6 +280,11 @@ func (c *Client) follow(ctx context.Context, first string, get call) (Response, 
 		target, refused := c.target(base, next, afterHTTPS)
 		if refused != nil {
 			return Response{}, refused
+		}
+		if redirects > 0 && c.admit != nil {
+			if err := c.admit(ctx); err != nil {
+				return Response{}, &Error{Reason: RefusedStopped, Err: err}
+			}
 		}
 		response, err := c.send(ctx, target, get)
 		if err != nil {

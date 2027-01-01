@@ -150,6 +150,7 @@ type item struct {
 	Enclosures []struct {
 		URL    string `xml:"url,attr"`
 		Length string `xml:"length,attr"`
+		Type   string `xml:"type,attr"`
 	} `xml:"enclosure"`
 	Attributes []attribute `xml:"attr"`
 }

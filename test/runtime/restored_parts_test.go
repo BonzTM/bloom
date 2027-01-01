@@ -30,7 +30,7 @@ type restoredPart struct {
 // restoredParts make their things before the backup. A new kind of thing, such as an
 // API key, adds one function here.
 var restoredParts = []func(context.Context, *testing.T, *site) restoredPart{
-	restoredAccount, restoredSession, restoredInvite, restoredResetCode, restoredCredential, restoredKey,
+	restoredAccount, restoredSession, restoredInvite, restoredResetCode, restoredCredential, restoredKey, restoredIndexer,
 }
 
 // answers expects a status for a caller.
@@ -207,6 +207,24 @@ func restoredKey(ctx context.Context, t *testing.T, s *site) restoredPart {
 			t.Helper()
 			answers(ctx, t, s.bloom.Holder("X-Api-Key", open.Key), http.StatusOK, "the key that was revoked later", "/auth/me")
 			answers(ctx, t, s.bloom.Holder("X-Api-Key", revoked.Key), http.StatusUnauthorized, "the key that had been revoked", "/auth/me")
+		},
+	}
+}
+
+// restoredIndexer: a site comes back with its key, and the module is on as before.
+func restoredIndexer(ctx context.Context, t *testing.T, s *site) restoredPart {
+	t.Helper()
+	s.switchModule(ctx, t, "indexers", true)
+	path := "/indexers/sites/" + s.addIndexer(ctx, t, "Removed later").ID
+	return restoredPart{
+		removed: func(ctx context.Context, t *testing.T, s *site) {
+			t.Helper()
+			s.do(ctx, t, http.StatusNoContent, "part-indexer-remove", http.MethodDelete, path, nil, nil)
+		},
+		restored: func(ctx context.Context, t *testing.T, s *site) {
+			t.Helper()
+			s.moduleIs(ctx, t, "indexers", "on")
+			s.do(ctx, t, http.StatusOK, "part-indexer-test", http.MethodPost, path+"/test", nil, nil)
 		},
 	}
 }

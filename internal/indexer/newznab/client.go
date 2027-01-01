@@ -34,6 +34,8 @@ type Config struct {
 	APIKey  core.SecretText
 	// Hosts are other public hosts that the operator allowed for links and redirects.
 	Hosts []string
+	// Admit is asked before each redirect.
+	Admit func(ctx context.Context) error
 	// Resolver and Dialer replace the network in tests.
 	Resolver outbound.Resolver
 	Dialer   outbound.Dialer
@@ -57,7 +59,7 @@ func New(config Config) (*Client, error) {
 	}
 	guard, err := outbound.New(outbound.Policy{
 		Address: config.Address, Hosts: config.Hosts, Secrets: []core.SecretText{config.APIKey},
-		Redirects: maxRedirects, Magnet: config.Protocol == core.IndexerTorznab,
+		Redirects: maxRedirects, Magnet: config.Protocol == core.IndexerTorznab, Admit: config.Admit,
 		Resolver: config.Resolver, Dialer: config.Dialer,
 	})
 	if err != nil {
@@ -69,6 +71,9 @@ func New(config Config) (*Client, error) {
 	}
 	return &Client{protocol: config.Protocol, endpoint: endpoint, apiKey: config.APIKey, guard: guard}, nil
 }
+
+// HoldsSecret reports whether a text has the key of the site in it.
+func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
 
 // Capabilities asks what the site offers.
 func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, error) {
@@ -96,6 +101,7 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 		return core.IndexerResults{}, err
 	}
 	results := parseFeed(document, c.protocol, c.guard.HoldsSecret)
+	results.Protocol = spokenProtocol(document)
 	if rootOf(document) != "rss" || len(results.Releases) == 0 && results.Skipped[core.IndexerSkipCutOff] > 0 {
 		return core.IndexerResults{}, failure(operation, core.IndexerMalformed)
 	}

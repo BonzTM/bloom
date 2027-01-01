@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
 type module struct {
@@ -63,6 +65,7 @@ func checkModulesAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
+	checkIndexersAfterReturn(ctx, t, s, state)
 	rows := s.snapshot(ctx, t)["module_switches"]
 	for _, name := range []string{"indexers", "downloaders"} {
 		before, after := find(state.before["module_switches"], "name", name), find(rows, "name", name)
@@ -88,4 +91,23 @@ func (s *site) moduleIs(ctx context.Context, t *testing.T, name, status string) 
 		}
 		return nil
 	})
+}
+
+// checkIndexersAfterReturn: a version without sites made no call to them, and after the
+// next upgrade each one works as before, with its key.
+func checkIndexersAfterReturn(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	before := find(state.before["indexer_sites"], "name", "New site")
+	after := find(s.snapshot(ctx, t)["indexer_sites"], "name", "New site")
+	for column, value := range before {
+		if after[column] != value && column != "called_at" && column != "free_at" && column != "capabilities" {
+			t.Errorf("%s of the site was %s, and is now %s", column, value, after[column])
+		}
+	}
+	calls := s.indexer.Calls("", "")
+	onOlder := slices.ContainsFunc(calls, func(call standin.Call) bool { return call.At.After(state.backAt) && call.At.Before(state.forwardAt) })
+	if before == nil || onOlder && !olderHas(t, "/indexers/sites") {
+		t.Errorf("the site was stored: %t, and the older version called it: %t", before != nil, onOlder)
+	}
+	s.do(ctx, t, http.StatusOK, "indexer-after-return", http.MethodPost, "/indexers/sites/"+text(before["id"])+"/test", nil, nil)
 }

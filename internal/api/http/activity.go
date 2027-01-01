@@ -67,7 +67,7 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
-	serverID, ok := s.mediaServerID(w, r)
+	serverID, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}

@@ -37,6 +37,11 @@ POST /api/v1/imports access=permission permission=admin.settings also= any=[] au
 GET /api/v1/imports access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/imports/{id} access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/imports/{id}/cancel access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/indexers/sites access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/indexers/sites access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+PUT /api/v1/indexers/sites/{id} access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+DELETE /api/v1/indexers/sites/{id} access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/indexers/sites/{id}/test access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 GET /api/v1/invite/{code} access=public permission= also= any=[]
 POST /api/v1/invite/{code}/accept access=public permission= also= any=[] sessions authRequired optionalAccount sessionOnly
 POST /api/v1/invites access=permission permission=users.invite also= any=[] authRequired

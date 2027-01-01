@@ -212,6 +212,25 @@ type ImportUpload struct {
 	CreatedAt  string
 }
 
+type IndexerSite struct {
+	ID                   string
+	Protocol             string
+	Name                 string
+	NameKey              string
+	Address              string
+	AllowedHosts         string
+	SearchesPerDay       sql.NullInt64
+	FetchesPerDay        sql.NullInt64
+	Capabilities         string
+	CredentialCiphertext []byte
+	KeyID                string
+	Revision             int64
+	CalledAt             string
+	FreeAt               string
+	CreatedAt            string
+	UpdatedAt            string
+}
+
 type Invite struct {
 	ID                  string
 	MediaServerID       string

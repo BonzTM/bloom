@@ -316,6 +316,7 @@ const (
 	auditResourceMediaServers     = "route:media_servers"
 	auditResourceDownloadManagers = "route:download_managers"
 	auditResourceModules          = "route:modules"
+	auditResourceIndexerSites     = "route:indexer_sites"
 	auditResourceNotifications    = "route:notification_channels"
 	auditResourceInvites          = "route:invites"
 	auditResourceInvitePublic     = "route:invite_public"
@@ -413,11 +414,13 @@ func routeResource(r *http.Request) string {
 	}
 }
 
-// maintenanceRouteResource names the routes for imports, exports, and modules.
+// maintenanceRouteResource names the routes for imports, exports, modules, and indexers.
 func maintenanceRouteResource(pattern string) string {
 	switch pattern {
 	case "/api/v1/modules", "/api/v1/modules/{name}":
 		return auditResourceModules
+	case "/api/v1/indexers/sites", "/api/v1/indexers/sites/{id}", "/api/v1/indexers/sites/{id}/test":
+		return auditResourceIndexerSites
 	case "/api/v1/imports", "/api/v1/imports/{id}", "/api/v1/imports/{id}/cancel":
 		return auditResourceImports
 	case "/api/v1/exports/watches":

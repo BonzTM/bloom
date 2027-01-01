@@ -100,7 +100,7 @@ func (c *runCounter) run(ctx context.Context) error {
 func TestModuleWorkersLeavesAModuleWithoutASwitchAlone(t *testing.T) {
 	parts := indexersParts{gate: trialGate(&switchStore{})}
 	switched := []string{}
-	for _, module := range listModules(serviceWiring{indexers: parts, downloaders: downloadersParts(parts)}) {
+	for _, module := range listModules(serviceWiring{indexers: parts, downloaders: downloadersParts{gate: parts.gate}}) {
 		if module.gate != nil {
 			switched = append(switched, module.name)
 		}
