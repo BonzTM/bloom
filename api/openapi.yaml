@@ -1322,6 +1322,33 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/media-servers/{id}/libraries/{library_id}/growth:
+    get:
+      tags: [catalog]
+      operationId: getCatalogGrowth
+      summary: Return how the number of titles in a library changed.
+      description: >-
+        A title is a movie or a series. Days are whole local days in `tz`, today included. A change
+        counts when a completed catalog sync finds it, so a count that was returned stays. What the
+        first completed sync of a library finds is in `total` and not in `added`. A bucket that ended
+        before `recorded_from` has no `total` and no `removed`, and its `added` is approximate: it
+        counts first sightings of titles. An excluded library has no items.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/MediaServerID" }
+        - { $ref: "#/components/parameters/CatalogLibraryID" }
+        - { $ref: "#/components/parameters/StatsDays" }
+        - { $ref: "#/components/parameters/StatsFrom" }
+        - { $ref: "#/components/parameters/StatsTo" }
+        - { $ref: "#/components/parameters/StatsRange" }
+        - { $ref: "#/components/parameters/StatsTimeZone" }
+      responses:
+        "200": { description: Titles per bucket with the quiet ones included., content: { application/json: { schema: { $ref: "#/components/schemas/CatalogGrowthResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
   /api/v1/download-managers:
     post:
       tags: [download-managers]
@@ -5797,6 +5824,23 @@ components:
       additionalProperties: false
       properties:
         items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/CatalogGenreSummary" } }
+    CatalogGrowthResponse:
+      type: object
+      required: [window, recorded_from, items]
+      additionalProperties: false
+      properties:
+        window: { $ref: "#/components/schemas/StatsWindow" }
+        recorded_from: { type: [string, "null"], format: date-time, description: When the first catalog sync of this library completed after the upgrade that brought the record. Null until then }
+        items: { type: array, maxItems: 370, items: { $ref: "#/components/schemas/CatalogGrowthBucket" } }
+    CatalogGrowthBucket:
+      type: object
+      required: [date, total, added, removed]
+      additionalProperties: false
+      properties:
+        date: { type: string, format: date }
+        total: { type: [integer, "null"], format: int64, minimum: 0, description: Titles at the end of the bucket. }
+        added: { type: integer, format: int64, minimum: 0 }
+        removed: { type: [integer, "null"], format: int64, minimum: 0, description: Titles that left since recorded_from }
     PlayMethod:
       type: string
       enum: [direct_play, direct_stream, transcode, unknown]

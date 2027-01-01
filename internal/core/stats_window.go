@@ -94,6 +94,20 @@ func (w StatsWindow) StartingAt(earliest *time.Time) StatsWindow {
 	return w
 }
 
+// WholeDays turns a rolling window into the local calendar days it ends with,
+// today included. A count at the end of a day needs days that are complete.
+func (w StatsWindow) WholeDays() StatsWindow {
+	if w.Kind != StatsWindowRolling {
+		return w
+	}
+	year, month, day := w.End.In(w.Location).Date()
+	today := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	w.Kind = StatsWindowRange
+	w.Start = NormalizeTime(localDayStart(today.AddDate(0, 0, 1-w.Days), w.Location))
+	w.End = NormalizeTime(localDayStart(today.AddDate(0, 0, 1), w.Location))
+	return w
+}
+
 // Bucket returns the shortest bucket that keeps a chart of the window readable.
 func (w StatsWindow) Bucket() StatsBucket {
 	switch {
@@ -151,6 +165,25 @@ func (w StatsWindow) NextBucketDate(date time.Time) time.Time {
 	}
 }
 
+// BucketDates names every bucket the window touches, in order, so a chart shows
+// the quiet ones too. Bucket keeps the count under 370.
+func (w StatsWindow) BucketDates() []time.Time {
+	dates := make([]time.Time, 0, 370)
+	last := w.BucketDate(w.End.Add(-time.Nanosecond))
+	for date := w.BucketDate(w.Start); !date.After(last); date = w.NextBucketDate(date) {
+		dates = append(dates, date)
+	}
+	return dates
+}
+
+// endOfBucket is when the bucket before next closes. The window can end first.
+func (w StatsWindow) endOfBucket(next time.Time) time.Time {
+	if end := localDayStart(next, w.Location); end.Before(w.End) {
+		return end
+	}
+	return w.End
+}
+
 // localDayStart is the first instant of a civil date. Where the clocks skip
 // midnight, time.Date can answer with the evening before.
 func localDayStart(date time.Time, location *time.Location) time.Time {
@@ -160,6 +193,12 @@ func localDayStart(date time.Time, location *time.Location) time.Time {
 		start = start.Add(time.Hour)
 	}
 	return start
+}
+
+func (w StatsWindow) valid() bool {
+	return w.validSpan() && w.Location != nil && w.Zone != "" && w.Zone != "Local" &&
+		len(w.Zone) <= MaxStatsZoneBytes && w.Location.String() == w.Zone &&
+		(w.MediaServerID == "" || ValidID(w.MediaServerID))
 }
 
 func (w StatsWindow) validSpan() bool {

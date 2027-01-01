@@ -4565,6 +4565,28 @@ const catalogHandlers = [
     }),
   ),
   http.get(
+    "*/api/v1/media-servers/:id/libraries/:libraryId/growth",
+    jsonApi(
+      ({ request }) =>
+        catalogDenial() ??
+        statsReport(new URL(request.url), (window) => {
+          const dates = statsDailyItems(window).map((item) => item.date);
+          // The last third of the window is from after the upgrade.
+          const recorded = Math.floor((dates.length * 2) / 3);
+          return {
+            window,
+            recorded_from: `${dates[recorded] ?? ""}T12:00:00Z`,
+            items: dates.map((date, index) => ({
+              date,
+              total: index < recorded ? null : 40 + index - recorded,
+              added: index === recorded ? 0 : 1,
+              removed: index < recorded ? null : 0,
+            })),
+          };
+        }),
+    ),
+  ),
+  http.get(
     "*/api/v1/media-servers/:id/libraries/:libraryId/stale",
     jsonApi(({ params, request }) => {
       const url = new URL(request.url);

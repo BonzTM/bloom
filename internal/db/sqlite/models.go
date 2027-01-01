@@ -244,6 +244,22 @@ type LibrarySync struct {
 	CompletedWalkStartedAt sql.NullString
 }
 
+type LibraryTitleRecord struct {
+	MediaServerID string
+	LibraryID     string
+	WalkedAt      string
+	RecordedFrom  sql.NullString
+}
+
+type LibraryTitleStay struct {
+	MediaServerID string
+	ItemID        string
+	LibraryID     string
+	BeganAt       string
+	EndedAt       sql.NullString
+	Stock         int64
+}
+
 type MediaServer struct {
 	ID                   string
 	Kind                 string

@@ -100,3 +100,24 @@ the "in the library" state of requests.
 - When Bloom cannot store an item, it skips that item and logs
   `library catalog item skipped` with the reason. Correct the metadata in Jellyfin, and
   the next sync stores it.
+
+### Growth of a library
+
+The page of a library shows how many movies and series it had at the end of each day, and
+how many came and left. Days follow the time zone of your browser, as on the other
+statistics pages. Periods longer than a year are shown by week or month.
+
+- Totals start with the first catalog sync that completes after the upgrade that brings this
+  page. Earlier days show additions only, and the page says so. Additions before the upgrade
+  are approximate, because Bloom then recorded only when it first saw a title.
+- A change counts on the day when a catalog sync finds it, and not at the moment in
+  Jellyfin. Only a sync that completes counts. So a number for a past day never changes.
+- What the first completed sync of a library finds is in the total and is no addition. So a
+  new media server does not look like thousands of new titles.
+- A title that moves to another library leaves the first one and is an addition in the other.
+- An excluded library shows nothing. Its record stays, and titles that came in the meantime
+  count with the next sync after you include it again.
+- A title that moves into an excluded library still counts in the library that it left.
+- When you change the exclusions while a sync runs, the additions and removals of that day can
+  be wrong.
+- When you remove a media server, Bloom deletes the record of its libraries.

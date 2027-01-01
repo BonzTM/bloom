@@ -135,6 +135,10 @@ contracts) gets an entry here.
   again as failed or available.
 - The scores of a title appear while a Radarr does not answer. Bloom waits 2 seconds for its
   scores, then asks the next source. Before, it waited until the page gave up.
+- The library pages open for an account with `stats.read.all` and without `admin.settings`. They
+  used to deny access, because the names of servers and libraries need `admin.settings`. Such an
+  account now gets the names from the statistics. A library that nobody has watched appears with
+  its ID.
 - Streams at the same time count a watch that was paused for more than two days and then
   played again. Migration `00040_played_intervals_index` adds indexes on playing
   intervals, so the chart stays quick on a long history.
@@ -210,6 +214,14 @@ contracts) gets an entry here.
 
 ### Added
 
+- A library page shows how many movies and series the library had at the end of each day, and
+  how many came and left.
+- Bloom records when each movie and series comes to a library and leaves it.
+  `GET /api/v1/media-servers/{id}/libraries/{library_id}/growth` returns the number of titles at
+  the end of each day, and how many came and left, to accounts with `stats.read.all`. A change
+  counts on the day of the catalog sync that finds it. Migration 00044 adds the record. Totals
+  start with the first catalog sync that completes after the upgrade. Earlier days have additions
+  only.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
   starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
   as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain
