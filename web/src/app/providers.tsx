@@ -19,6 +19,8 @@ import type { NotificationsApi } from "../features/notifications/api/notificatio
 import { NotificationsApiContext } from "../features/notifications/notifications-context.js";
 import type { PlaybackApi } from "../features/playback/api/playback-api.js";
 import { PlaybackApiContext } from "../features/playback/playback-context.js";
+import type { ReportsApi } from "../features/reports/api/reports-api.js";
+import { ReportsApiContext } from "../features/reports/reports-context.js";
 import type { RequestsApi } from "../features/requests/api/requests-api.js";
 import { RequestsApiContext } from "../features/requests/requests-context.js";
 import type { RolesApi } from "../features/roles/api/roles-api.js";
@@ -39,6 +41,7 @@ type AppProvidersProps = Readonly<{
   catalogApi: CatalogApi;
   accountsApi: AccountsApi;
   peopleApi: PeopleApi;
+  reportsApi: ReportsApi;
   queryClient: QueryClient;
   router: RouterProviderProps["router"];
 }>;
@@ -56,6 +59,7 @@ export function AppProviders({
   catalogApi,
   accountsApi,
   peopleApi,
+  reportsApi,
   queryClient,
   router,
 }: AppProvidersProps): ReactNode {
@@ -73,7 +77,9 @@ export function AppProviders({
                         <CatalogApiContext value={catalogApi}>
                           <AccountsApiContext value={accountsApi}>
                             <PeopleApiContext value={peopleApi}>
-                              <RouterProvider router={router} />
+                              <ReportsApiContext value={reportsApi}>
+                                <RouterProvider router={router} />
+                              </ReportsApiContext>
                             </PeopleApiContext>
                           </AccountsApiContext>
                         </CatalogApiContext>

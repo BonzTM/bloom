@@ -114,6 +114,8 @@ calendar.
 A person who can request titles (`requests.create`) can also report a problem with a title
 that the library has: video, audio, subtitles, or something else. For a series, they can name
 a season or an episode.
+The form is on the page of the title. It offers the seasons that the library has, with the
+specials. **Requests → Problem reports** has the list.
 
 - Only the reporter and people with `reports.manage` can read a report. They can also
   comment. The `owner` role has this permission.

@@ -4504,3 +4504,22 @@ td > .row-actions button {
   flex-basis: 100%;
   margin: 0;
 }
+
+/* Problem reports: what people wrote keeps its line breaks. */
+.report-text {
+  max-width: 65ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.report-comments {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-comments p {
+  margin: 0;
+}

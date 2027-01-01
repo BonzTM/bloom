@@ -15,6 +15,7 @@ export const permissions = {
   requestsApprove: "requests.approve",
   requestsCreate: "requests.create",
   requestsReadOwn: "requests.read.own",
+  reportsManage: "reports.manage",
 } as const satisfies Record<string, KnownPermission>;
 
 export const ADMIN_PERMISSIONS: readonly KnownPermission[] = [

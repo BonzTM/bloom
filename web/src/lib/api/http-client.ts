@@ -12,6 +12,8 @@ type RequestOptions = Readonly<{
   // A request that makes the server talk to another system (a registration
   // probe, a channel test) may take longer than the default.
   timeoutMs?: number;
+  // An answer with many long texts may be larger than the default.
+  maxResponseBytes?: number;
 }>;
 
 // Long enough for a registration probe: the server makes a handful of calls
@@ -46,7 +48,7 @@ export class ApiClient {
   ): Promise<output<S>> {
     const response = await this.#request(path, options);
     assertJsonContentType(response);
-    const text = await readBoundedBody(response);
+    const text = await readBoundedBody(response, options.maxResponseBytes);
     try {
       const body: unknown = JSON.parse(text);
       return schema.parse(body);
@@ -145,13 +147,16 @@ function assertJsonContentType(response: Response): void {
   }
 }
 
-async function readBoundedBody(response: Response): Promise<string> {
+async function readBoundedBody(
+  response: Response,
+  maxBytes = MAX_RESPONSE_BYTES,
+): Promise<string> {
   const contentLength = response.headers.get("content-length");
-  if (contentLength !== null && Number(contentLength) > MAX_RESPONSE_BYTES) {
+  if (contentLength !== null && Number(contentLength) > maxBytes) {
     throw new ApiError("invalid-response", "The server response was too large");
   }
   const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+  if (new TextEncoder().encode(text).byteLength > maxBytes) {
     throw new ApiError("invalid-response", "The server response was too large");
   }
   return text;

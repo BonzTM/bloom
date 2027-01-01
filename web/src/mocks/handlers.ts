@@ -1,5 +1,6 @@
 import { createConnectionsHandlers } from "./connections-handlers.js";
 import { createContactHandlers, resetMockContact } from "./contact-handlers.js";
+import { createReportHandlers, resetMockReports } from "./report-handlers.js";
 import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
 import {
   http,
@@ -217,6 +218,7 @@ export function resetMockSession(): void {
   resetMockDeletedWatches();
   resetMockNotificationPreferences();
   resetMockContact();
+  resetMockReports();
 }
 
 export function setMockPermissions(next: readonly KnownPermission[]): void {
@@ -264,6 +266,9 @@ export const errorCodeSchema = z.enum([
   "notification_channel_failure",
   "title_subscription_limit_exceeded",
   "email_not_configured",
+  "problem_already_reported",
+  "problem_report_limit_exceeded",
+  "problem_report_comments_full",
   "media_user_not_linked",
   "media_user_administrator",
   "media_user_unsupported",
@@ -1930,9 +1935,9 @@ const mockSeasons: readonly MetadataSeries["seasons"][number][] = [
     number: 0,
     name: "Specials",
     episode_count: 2,
-    availability: "missing",
+    availability: "partial",
     requested: "none",
-    episodes_available: 0,
+    episodes_available: 1,
     episodes_aired: 2,
     claimed_profile_ids: [],
   },
@@ -2126,10 +2131,12 @@ function mockTitleDetails(
 function titleDetail(
   kind: "movie" | "series",
   id: string | readonly string[] | undefined,
+  specials = false,
 ) {
   if (typeof id !== "string" || !/^[1-9][0-9]{0,19}$/.test(id)) {
     return envelope(422, "validation_failed", "invalid id");
   }
+  const seasons = mockSeasons.filter((season) => specials || season.number > 0);
   const found = [...mockCatalogue, mockHeldMovie].find(
     (candidate) => candidate.kind === kind && candidate.provider_id === id,
   );
@@ -2148,7 +2155,7 @@ function titleDetail(
           ...title,
           subscribed,
           watch_links,
-          seasons: mockSeasons.map((season) => ({
+          seasons: seasons.map((season) => ({
             ...season,
             requested: openRequestState(kind, id, season.number),
             claimed_profile_ids: claimedProfiles(kind, id, season.number),
@@ -2711,8 +2718,13 @@ const requestHandlers = [
   http.get(
     "*/api/v1/metadata/series/:id",
     jsonApi(
-      ({ params }) =>
-        permissionDenial("requests.create") ?? titleDetail("series", params.id),
+      ({ params, request }) =>
+        permissionDenial("requests.create") ??
+        titleDetail(
+          "series",
+          params.id,
+          new URL(request.url).searchParams.get("include_specials") === "true",
+        ),
     ),
   ),
   http.get(
@@ -4930,6 +4942,13 @@ export const handlers = [
         name,
       })),
     ],
+  }),
+  ...createReportHandlers({
+    jsonApi,
+    denial: () => anyPermissionDenial(["requests.create", "reports.manage"]),
+    handles: () => granted.includes("reports.manage"),
+    username: () => mockAccount.username,
+    refuse: (status, code) => envelope(status, code, "refused"),
   }),
   ...createContactHandlers({
     jsonApi,

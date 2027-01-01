@@ -38,6 +38,12 @@ const LazyMyNotificationsRoute = lazy(
 const LazyConfirmEmailRoute = lazy(
   () => import("../routes/confirm-email-route.js"),
 );
+const LazyProblemReportsRoute = lazy(
+  () => import("../routes/problem-reports-route.js"),
+);
+const LazyProblemReportRoute = lazy(
+  () => import("../routes/problem-report-route.js"),
+);
 const LazyUserStatsRoute = lazy(() => import("../routes/user-stats-route.js"));
 const LazyActivityRoute = lazy(() => import("../routes/activity-route.js"));
 const LazyExclusionsRoute = lazy(() => import("../routes/exclusions-route.js"));
@@ -174,6 +180,30 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.notificationsManageOwn]}>
             <LazyPage loading="Loading your notifications…">
               <LazyMyNotificationsRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "problem-reports",
+        element: (
+          <RequirePermission
+            anyOf={[permissions.requestsCreate, permissions.reportsManage]}
+          >
+            <LazyPage loading="Loading the reports…">
+              <LazyProblemReportsRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "problem-reports/:reportId",
+        element: (
+          <RequirePermission
+            anyOf={[permissions.requestsCreate, permissions.reportsManage]}
+          >
+            <LazyPage loading="Loading the report…">
+              <LazyProblemReportRoute />
             </LazyPage>
           </RequirePermission>
         ),

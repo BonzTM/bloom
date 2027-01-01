@@ -488,6 +488,28 @@ export function useSeries(
   });
 }
 
+// The seasons that the library has something of, with the specials, which nobody
+// requests.
+export function useHeldSeasons(
+  accountId: string,
+  providerId: string,
+  enabled: boolean,
+) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: [
+      ...requestsKeys.title(accountId, "series", providerId),
+      "specials",
+    ],
+    queryFn: ({ signal }) => api.series(providerId, signal, true),
+    select: (series) =>
+      series.seasons.filter((season) => season.episodes_available > 0),
+    enabled,
+    staleTime: 60_000,
+    meta: { sessionScoped: true },
+  });
+}
+
 // The outside scores of a title. They are optional decoration, so a failure
 // is not retried and the page shows the title without them.
 export function useTitleRatings(

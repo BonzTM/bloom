@@ -349,9 +349,13 @@ export class RequestsApi {
     );
   }
 
-  series(providerId: string, signal: AbortSignal): Promise<MetadataSeries> {
+  series(
+    providerId: string,
+    signal: AbortSignal,
+    specials = false,
+  ): Promise<MetadataSeries> {
     return this.#client.requestJson(
-      `${METADATA_PATH}/series/${providerIdSchema.parse(providerId)}`,
+      `${METADATA_PATH}/series/${providerIdSchema.parse(providerId)}${specials ? "?include_specials=true" : ""}`,
       metadataSeriesSchema,
       { signal },
     );

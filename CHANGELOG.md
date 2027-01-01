@@ -261,6 +261,8 @@ contracts) gets an entry here.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
   before count for both until the person chooses in the list.
+- The page of a title that the library has offers **Report a problem**. **Requests → Problem
+  reports** lists the reports, and each report has a page with its comments.
 - A notification channel can get one message for each new problem report, with the title and a
   link. This is off at first. The channel API has the field `problem_reports`, and the
   delivery log has the events `problem.reported` and `problem.resolved`.
