@@ -62,6 +62,8 @@ var platformRoutes = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/notification-channels/{id}/deliveries", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListNotificationDeliveries},
 	{method: http.MethodGet, path: "/api/v1/me/notification-preferences", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleGetNotificationPreferences},
 	{method: http.MethodPut, path: "/api/v1/me/notification-preferences", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleUpdateNotificationPreferences},
+	{method: http.MethodGet, path: "/api/v1/me/followed-titles", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleListFollowedTitles},
+	{method: http.MethodPut, path: "/api/v1/me/followed-titles/{provider}/{provider_id}", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleChooseFollowedKinds},
 	{method: http.MethodGet, path: "/api/v1/me/media-users", access: routePermission, permission: core.PermissionStatsReadOwn, authRequired: true, handler: (*Server).handleMyMediaUsers},
 	{method: http.MethodGet, path: "/api/v1/accounts/{id}/media-users", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleAccountMediaUsers},
 	{method: http.MethodPut, path: "/api/v1/accounts/{id}/media-users/{media_server_id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetAccountMediaUser},

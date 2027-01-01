@@ -231,11 +231,13 @@ type NotificationPreference struct {
 	Enabled   bool
 }
 
-// TitleSubscription identifies an account following one provider title.
+// TitleSubscription identifies an account following one provider title. Kind is
+// empty when the client did not name one.
 type TitleSubscription struct {
 	AccountID  string
 	Provider   MetadataProviderKind
 	ProviderID string
+	Kind       MediaKind
 	CreatedAt  time.Time
 }
 
@@ -276,11 +278,12 @@ type NotificationPreferenceStore interface {
 	ReplaceNotificationPreferences(ctx context.Context, accountID string, values []NotificationPreference) error
 }
 
-// TitleSubscriptionStore owns bounded, idempotent title follows.
+// TitleSubscriptionStore owns bounded, idempotent title follows. TitleFollow has
+// the rules for a kind, and for an empty one.
 type TitleSubscriptionStore interface {
 	SubscribeTitle(ctx context.Context, value TitleSubscription) error
-	UnsubscribeTitle(ctx context.Context, accountID string, provider MetadataProviderKind, providerID string) error
-	TitleSubscribed(ctx context.Context, accountID string, provider MetadataProviderKind, providerID string) (bool, error)
+	UnsubscribeTitle(ctx context.Context, accountID string, provider MetadataProviderKind, providerID string, kind MediaKind) error
+	TitleSubscribed(ctx context.Context, accountID string, provider MetadataProviderKind, providerID string, kind MediaKind) (bool, error)
 }
 
 // NotificationDeliveryStore owns lease-based delivery state transitions.

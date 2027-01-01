@@ -299,6 +299,8 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/notification-channels/{id}/deliveries", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/me/notification-preferences", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/me/notification-preferences", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/me/followed-titles", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/me/followed-titles/{provider}/{provider_id}", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/invites/servers", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true},

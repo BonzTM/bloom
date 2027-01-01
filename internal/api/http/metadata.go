@@ -77,7 +77,7 @@ func (s *Server) handleMetadataMovie(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
-	subscribed, err := s.titleSubscribed(r, movie.Provider, movie.ProviderID)
+	subscribed, err := s.titleSubscribed(r, movie.MetadataTitle)
 	if err != nil {
 		writeError(w, r, s.logger, err)
 		return
@@ -113,7 +113,7 @@ func (s *Server) handleMetadataSeries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
-	subscribed, err := s.titleSubscribed(r, series.Provider, series.ProviderID)
+	subscribed, err := s.titleSubscribed(r, series.MetadataTitle)
 	if err != nil {
 		writeError(w, r, s.logger, err)
 		return
@@ -158,9 +158,7 @@ func metadataSeasonDTOs(seasons []core.MetadataSeason, holdings []core.SeasonHol
 	})
 }
 
-func (s *Server) titleSubscribed(
-	r *http.Request, provider core.MetadataProviderKind, providerID string,
-) (bool, error) {
+func (s *Server) titleSubscribed(r *http.Request, title core.MetadataTitle) (bool, error) {
 	if s.notificationRouting == nil {
 		return false, nil
 	}
@@ -168,7 +166,7 @@ func (s *Server) titleSubscribed(
 	if !ok {
 		return false, errAuthenticationRequired
 	}
-	return s.notificationRouting.TitleSubscribed(r.Context(), account.ID, provider, providerID)
+	return s.notificationRouting.TitleSubscribed(r.Context(), account.ID, title.Provider, title.ProviderID, title.Kind)
 }
 
 func (s *Server) handleMetadataKeyPresence(w http.ResponseWriter, r *http.Request) {

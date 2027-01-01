@@ -173,6 +173,7 @@ func addSQLiteNotificationRecipients(
 	}
 	if err := q.AddAvailabilityNotificationRecipients(ctx, sqlite.AddAvailabilityNotificationRecipientsParams{
 		EventID: eventID, Provider: request.Provider, ProviderID: request.ProviderID,
+		MediaKind: request.Kind,
 	}); err != nil {
 		return fmt.Errorf("add available request subscribers: %w", err)
 	}
@@ -196,6 +197,7 @@ func addPostgresNotificationRecipients(
 	}
 	if err := q.AddAvailabilityNotificationRecipients(ctx, postgres.AddAvailabilityNotificationRecipientsParams{
 		EventID: eventID, Provider: request.Provider, ProviderID: request.ProviderID,
+		MediaKind: request.Kind,
 	}); err != nil {
 		return fmt.Errorf("add available request subscribers: %w", err)
 	}

@@ -75,6 +75,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runRequestEngineTests(t, pool, driver, store)
 	runTitleAvailabilityEngineTests(t, pool, driver, store)
 	runNotificationEngineTests(t, pool, driver, store)
+	runFollowedTitleEngineTests(t, pool, driver, store)
 	t.Run("administrative account reads", func(t *testing.T) {
 		testAccountAdminReads(t, pool, driver, store, adminStore)
 	})
@@ -2073,7 +2074,8 @@ WHERE m.type = 'table' ORDER BY m.name, fk."from"`
 FROM information_schema.table_constraints tc
 JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.constraint_schema = kcu.constraint_schema
 JOIN information_schema.referential_constraints rc ON tc.constraint_name = rc.constraint_name AND tc.constraint_schema = rc.constraint_schema
-JOIN information_schema.constraint_column_usage ccu ON rc.unique_constraint_name = ccu.constraint_name AND rc.unique_constraint_schema = ccu.constraint_schema
+JOIN information_schema.key_column_usage ccu ON rc.unique_constraint_name = ccu.constraint_name AND rc.unique_constraint_schema = ccu.constraint_schema
+  AND ccu.ordinal_position = kcu.position_in_unique_constraint
 WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = current_schema()
 ORDER BY tc.table_name, kcu.column_name`
 	}
@@ -2142,6 +2144,9 @@ func expectedForeignKeys() []string {
 		"role_permissions:role_id:roles:id:CASCADE",
 		"role_request_quotas:role_id:roles:id:CASCADE",
 		"title_availability_subscriptions:account_id:accounts:id:CASCADE",
+		"title_subscription_kinds:account_id:title_availability_subscriptions:account_id:CASCADE",
+		"title_subscription_kinds:provider:title_availability_subscriptions:provider:CASCADE",
+		"title_subscription_kinds:provider_id:title_availability_subscriptions:provider_id:CASCADE",
 		"watch_positions:watch_id:watches:id:CASCADE",
 		"watch_segments:watch_id:watches:id:CASCADE",
 		"watches:media_server_id:media_servers:id:CASCADE",
@@ -2198,7 +2203,7 @@ func testUsernameMigrationRoundTrip(t *testing.T, pool *sql.DB, driver config.Dr
 
 func assertCanonicalUsernameMigration(t *testing.T, pool *sql.DB, driver config.Driver, legacy map[string]string) {
 	t.Helper()
-	assertMigrationVersion(t, pool, 42)
+	assertMigrationVersion(t, pool, 43)
 	assertUsernameMigrationVersions(t, pool, 3)
 	for id, original := range legacy {
 		want, err := core.UsernameKey(original)
@@ -2319,7 +2324,7 @@ func testUsernameMigrationVersionFailure(t *testing.T, pool *sql.DB, driver conf
 	if err := db.Migrate(ctx, pool, driver); err != nil {
 		t.Fatalf("migration after removing version failure: %v", err)
 	}
-	assertMigrationVersion(t, pool, 42)
+	assertMigrationVersion(t, pool, 43)
 	if username, key := rawUsernameIdentity(t, pool, id); username != "élodie" || key != "élodie" {
 		t.Fatalf("committed identity = (%q, %q), want (élodie, élodie)", username, key)
 	}

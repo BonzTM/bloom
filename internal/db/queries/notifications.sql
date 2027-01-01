@@ -96,6 +96,15 @@ SELECT sqlc.arg(event_id), subscription.account_id
 FROM title_availability_subscriptions AS subscription
 WHERE subscription.provider = sqlc.arg(provider)
   AND subscription.provider_id = sqlc.arg(provider_id)
+  -- A subscription without a kind counts for the movie and for the series.
+  AND (NOT EXISTS (
+        SELECT 1 FROM title_subscription_kinds AS known
+        WHERE known.account_id = subscription.account_id AND known.provider = subscription.provider
+          AND known.provider_id = subscription.provider_id)
+    OR EXISTS (
+        SELECT 1 FROM title_subscription_kinds AS followed
+        WHERE followed.account_id = subscription.account_id AND followed.provider = subscription.provider
+          AND followed.provider_id = subscription.provider_id AND followed.kind = sqlc.arg(media_kind)))
 ON CONFLICT DO NOTHING;
 
 -- name: AddPlaybackNotificationRecipients :exec
@@ -196,24 +205,6 @@ DELETE FROM account_notification_preferences WHERE account_id = sqlc.arg(account
 -- name: AddNotificationPreference :exec
 INSERT INTO account_notification_preferences (account_id, event_type, enabled)
 VALUES (sqlc.arg(account_id), sqlc.arg(event_type), sqlc.arg(enabled));
-
--- name: CountTitleSubscriptions :one
-SELECT COUNT(*) FROM title_availability_subscriptions WHERE account_id = sqlc.arg(account_id);
-
--- name: CreateTitleSubscription :exec
-INSERT INTO title_availability_subscriptions (account_id, provider, provider_id, created_at)
-VALUES (sqlc.arg(account_id), sqlc.arg(provider), sqlc.arg(provider_id), sqlc.arg(created_at))
-ON CONFLICT DO NOTHING;
-
--- name: DeleteTitleSubscription :exec
-DELETE FROM title_availability_subscriptions
-WHERE account_id = sqlc.arg(account_id) AND provider = sqlc.arg(provider) AND provider_id = sqlc.arg(provider_id);
-
--- name: TitleSubscriptionExists :one
-SELECT EXISTS (
-    SELECT 1 FROM title_availability_subscriptions
-    WHERE account_id = sqlc.arg(account_id) AND provider = sqlc.arg(provider) AND provider_id = sqlc.arg(provider_id)
-);
 
 -- name: NotificationOutboxDepth :one
 SELECT COUNT(*) FROM notification_outbox WHERE status = 'pending';

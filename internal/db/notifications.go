@@ -35,7 +35,6 @@ var (
 	_ core.NotificationDeliveryReader   = (*notifications)(nil)
 	_ core.NotificationMaintenanceStore = (*notifications)(nil)
 	_ core.NotificationPreferenceStore  = (*notifications)(nil)
-	_ core.TitleSubscriptionStore       = (*notifications)(nil)
 )
 
 // NewNotificationRoutingStore returns account preference and title-subscription persistence.
@@ -54,7 +53,11 @@ func NewNotificationRoutingStore(pool *sql.DB, driver config.Driver) (
 	default:
 		return nil, nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
-	return store, store, nil
+	titles, err := newFollowedTitles(pool, driver)
+	if err != nil {
+		return nil, nil, err
+	}
+	return store, titles, nil
 }
 
 // NewNotificationStores returns the notification persistence boundaries.
@@ -767,127 +770,6 @@ func replacePostgresPreferences(
 		}
 	}
 	return nil
-}
-
-func (s *notifications) SubscribeTitle(ctx context.Context, value core.TitleSubscription) error {
-	if !core.ValidID(value.AccountID) || !value.Provider.Valid() ||
-		core.ValidateProviderID(value.ProviderID) != nil || value.CreatedAt.IsZero() {
-		return core.ErrInvalidArgument
-	}
-	if s.sqlite != nil {
-		return withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
-			return subscribeSQLiteTitle(ctx, sqlite.New(conn), value)
-		})
-	}
-	return withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
-		return subscribePostgresTitle(ctx, postgres.New(tx), value)
-	})
-}
-
-func subscribeSQLiteTitle(ctx context.Context, q *sqlite.Queries, value core.TitleSubscription) error {
-	if _, err := q.LockNotificationPreferenceAccount(ctx, value.AccountID); err != nil {
-		return mapNotFound("lock title subscription account", err)
-	}
-	exists, err := q.TitleSubscriptionExists(ctx, sqlite.TitleSubscriptionExistsParams{
-		AccountID: value.AccountID, Provider: string(value.Provider), ProviderID: value.ProviderID,
-	})
-	if err != nil {
-		return err
-	}
-	if exists {
-		return nil
-	}
-	count, err := q.CountTitleSubscriptions(ctx, value.AccountID)
-	if err != nil {
-		return fmt.Errorf("count title subscriptions: %w", err)
-	}
-	if count >= core.MaxTitleSubscriptions {
-		return core.ErrTitleSubscriptionLimit
-	}
-	if err := q.CreateTitleSubscription(ctx, sqlite.CreateTitleSubscriptionParams{
-		AccountID: value.AccountID, Provider: string(value.Provider), ProviderID: value.ProviderID,
-		CreatedAt: formatSQLiteTime(value.CreatedAt),
-	}); err != nil {
-		return fmt.Errorf("create title subscription: %w", err)
-	}
-	return nil
-}
-
-func subscribePostgresTitle(ctx context.Context, q *postgres.Queries, value core.TitleSubscription) error {
-	if _, err := q.LockNotificationPreferenceAccount(ctx, value.AccountID); err != nil {
-		return mapNotFound("lock title subscription account", err)
-	}
-	exists, err := q.TitleSubscriptionExists(ctx, postgres.TitleSubscriptionExistsParams{
-		AccountID: value.AccountID, Provider: string(value.Provider), ProviderID: value.ProviderID,
-	})
-	if err != nil {
-		return err
-	}
-	if exists {
-		return nil
-	}
-	count, err := q.CountTitleSubscriptions(ctx, value.AccountID)
-	if err != nil {
-		return fmt.Errorf("count title subscriptions: %w", err)
-	}
-	if count >= core.MaxTitleSubscriptions {
-		return core.ErrTitleSubscriptionLimit
-	}
-	if err := q.CreateTitleSubscription(ctx, postgres.CreateTitleSubscriptionParams{
-		AccountID: value.AccountID, Provider: string(value.Provider), ProviderID: value.ProviderID,
-		CreatedAt: core.NormalizeTime(value.CreatedAt),
-	}); err != nil {
-		return fmt.Errorf("create title subscription: %w", err)
-	}
-	return nil
-}
-
-func (s *notifications) UnsubscribeTitle(
-	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string,
-) error {
-	if !core.ValidID(accountID) || !provider.Valid() || core.ValidateProviderID(providerID) != nil {
-		return core.ErrInvalidArgument
-	}
-	if s.sqlite != nil {
-		err := s.sqlite.DeleteTitleSubscription(ctx, sqlite.DeleteTitleSubscriptionParams{
-			AccountID: accountID, Provider: string(provider), ProviderID: providerID,
-		})
-		if err != nil {
-			return fmt.Errorf("delete title subscription: %w", err)
-		}
-		return nil
-	}
-	err := s.postgres.DeleteTitleSubscription(ctx, postgres.DeleteTitleSubscriptionParams{
-		AccountID: accountID, Provider: string(provider), ProviderID: providerID,
-	})
-	if err != nil {
-		return fmt.Errorf("delete title subscription: %w", err)
-	}
-	return nil
-}
-
-func (s *notifications) TitleSubscribed(
-	ctx context.Context, accountID string, provider core.MetadataProviderKind, providerID string,
-) (bool, error) {
-	if !core.ValidID(accountID) || !provider.Valid() || core.ValidateProviderID(providerID) != nil {
-		return false, core.ErrInvalidArgument
-	}
-	if s.sqlite != nil {
-		exists, err := s.sqlite.TitleSubscriptionExists(ctx, sqlite.TitleSubscriptionExistsParams{
-			AccountID: accountID, Provider: string(provider), ProviderID: providerID,
-		})
-		if err != nil {
-			return false, fmt.Errorf("get title subscription: %w", err)
-		}
-		return exists, nil
-	}
-	exists, err := s.postgres.TitleSubscriptionExists(ctx, postgres.TitleSubscriptionExistsParams{
-		AccountID: accountID, Provider: string(provider), ProviderID: providerID,
-	})
-	if err != nil {
-		return false, fmt.Errorf("get title subscription: %w", err)
-	}
-	return exists, nil
 }
 
 func (s *notifications) RecordNotificationChannelResult(

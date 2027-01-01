@@ -16,6 +16,7 @@ import (
 	"github.com/BonzTM/bloom/internal/metadata"
 	"github.com/BonzTM/bloom/internal/metadata/tmdb"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
+	"github.com/BonzTM/bloom/internal/notify/follow"
 	"github.com/BonzTM/bloom/internal/ratings"
 	"github.com/BonzTM/bloom/internal/ratings/omdb"
 	requestapp "github.com/BonzTM/bloom/internal/request"
@@ -164,4 +165,18 @@ func notificationDependencies(
 	}
 	events.Subscribe(worker.Wake)
 	return service, routing, worker, nil
+}
+
+func followedTitleDependency(
+	pool *sql.DB, cfg config.Config, titles *metadata.Service, clock core.Clock, logger *slog.Logger,
+) (*follow.Service, error) {
+	store, err := db.NewFollowedTitleStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build followed title store: %w", err)
+	}
+	service, err := follow.NewService(store, titles, clock, logger)
+	if err != nil {
+		return nil, fmt.Errorf("build followed title service: %w", err)
+	}
+	return service, nil
 }

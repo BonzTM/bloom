@@ -16,6 +16,15 @@ SELECT ?1, subscription.account_id
 FROM title_availability_subscriptions AS subscription
 WHERE subscription.provider = ?2
   AND subscription.provider_id = ?3
+  -- A subscription without a kind counts for the movie and for the series.
+  AND (NOT EXISTS (
+        SELECT 1 FROM title_subscription_kinds AS known
+        WHERE known.account_id = subscription.account_id AND known.provider = subscription.provider
+          AND known.provider_id = subscription.provider_id)
+    OR EXISTS (
+        SELECT 1 FROM title_subscription_kinds AS followed
+        WHERE followed.account_id = subscription.account_id AND followed.provider = subscription.provider
+          AND followed.provider_id = subscription.provider_id AND followed.kind = ?4))
 ON CONFLICT DO NOTHING
 `
 
@@ -23,10 +32,16 @@ type AddAvailabilityNotificationRecipientsParams struct {
 	EventID    string
 	Provider   string
 	ProviderID string
+	MediaKind  string
 }
 
 func (q *Queries) AddAvailabilityNotificationRecipients(ctx context.Context, arg AddAvailabilityNotificationRecipientsParams) error {
-	_, err := q.db.ExecContext(ctx, addAvailabilityNotificationRecipients, arg.EventID, arg.Provider, arg.ProviderID)
+	_, err := q.db.ExecContext(ctx, addAvailabilityNotificationRecipients,
+		arg.EventID,
+		arg.Provider,
+		arg.ProviderID,
+		arg.MediaKind,
+	)
 	return err
 }
 
@@ -191,17 +206,6 @@ func (q *Queries) CompleteNotificationOutbox(ctx context.Context, arg CompleteNo
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const countTitleSubscriptions = `-- name: CountTitleSubscriptions :one
-SELECT COUNT(*) FROM title_availability_subscriptions WHERE account_id = ?1
-`
-
-func (q *Queries) CountTitleSubscriptions(ctx context.Context, accountID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTitleSubscriptions, accountID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const createNotificationChannel = `-- name: CreateNotificationChannel :exec
@@ -391,29 +395,6 @@ func (q *Queries) CreatePlaybackNotificationEvent(ctx context.Context, arg Creat
 	return result.RowsAffected()
 }
 
-const createTitleSubscription = `-- name: CreateTitleSubscription :exec
-INSERT INTO title_availability_subscriptions (account_id, provider, provider_id, created_at)
-VALUES (?1, ?2, ?3, ?4)
-ON CONFLICT DO NOTHING
-`
-
-type CreateTitleSubscriptionParams struct {
-	AccountID  string
-	Provider   string
-	ProviderID string
-	CreatedAt  string
-}
-
-func (q *Queries) CreateTitleSubscription(ctx context.Context, arg CreateTitleSubscriptionParams) error {
-	_, err := q.db.ExecContext(ctx, createTitleSubscription,
-		arg.AccountID,
-		arg.Provider,
-		arg.ProviderID,
-		arg.CreatedAt,
-	)
-	return err
-}
-
 const deleteNotificationChannel = `-- name: DeleteNotificationChannel :execrows
 UPDATE notification_channels SET enabled = FALSE, deleted_at = ?1,
     updated_at = ?1
@@ -448,22 +429,6 @@ DELETE FROM notification_channel_subscriptions WHERE channel_id = ?1
 
 func (q *Queries) DeleteNotificationSubscriptions(ctx context.Context, channelID string) error {
 	_, err := q.db.ExecContext(ctx, deleteNotificationSubscriptions, channelID)
-	return err
-}
-
-const deleteTitleSubscription = `-- name: DeleteTitleSubscription :exec
-DELETE FROM title_availability_subscriptions
-WHERE account_id = ?1 AND provider = ?2 AND provider_id = ?3
-`
-
-type DeleteTitleSubscriptionParams struct {
-	AccountID  string
-	Provider   string
-	ProviderID string
-}
-
-func (q *Queries) DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error {
-	_, err := q.db.ExecContext(ctx, deleteTitleSubscription, arg.AccountID, arg.Provider, arg.ProviderID)
 	return err
 }
 
@@ -962,26 +927,6 @@ func (q *Queries) RescheduleNotificationOutbox(ctx context.Context, arg Reschedu
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const titleSubscriptionExists = `-- name: TitleSubscriptionExists :one
-SELECT EXISTS (
-    SELECT 1 FROM title_availability_subscriptions
-    WHERE account_id = ?1 AND provider = ?2 AND provider_id = ?3
-)
-`
-
-type TitleSubscriptionExistsParams struct {
-	AccountID  string
-	Provider   string
-	ProviderID string
-}
-
-func (q *Queries) TitleSubscriptionExists(ctx context.Context, arg TitleSubscriptionExistsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, titleSubscriptionExists, arg.AccountID, arg.Provider, arg.ProviderID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const updateNotificationChannel = `-- name: UpdateNotificationChannel :execrows

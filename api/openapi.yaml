@@ -1532,6 +1532,54 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/followed-titles:
+    get:
+      tags: [notifications]
+      operationId: listMyFollowedTitles
+      summary: List the titles that the signed-in account follows, newest first.
+      description: >-
+        An entry with kind null is from a version or a client that did not say which title it meant. It counts for the
+        movie and for the series with this number until the account chooses.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: cursor, in: query, description: next_cursor of the previous page., schema: { type: string, maxLength: 200 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200": { description: One page of followed titles with their state., content: { application/json: { schema: { $ref: "#/components/schemas/FollowedTitlesPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/followed-titles/{provider}/{provider_id}:
+    put:
+      tags: [notifications]
+      operationId: chooseMyFollowedTitleKinds
+      summary: Say which titles a followed number means.
+      description: The account then follows exactly these kinds. It answers 404 when the account does not follow the number.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
+        - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kinds]
+              additionalProperties: false
+              properties:
+                kinds: { type: array, minItems: 1, maxItems: 2, uniqueItems: true, items: { $ref: "#/components/schemas/MediaKind" } }
+      responses:
+        "204": { description: The account follows exactly these kinds. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/TitleSubscriptionRejected" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/invites:
     post:
       tags: [invites]
@@ -2475,6 +2523,7 @@ paths:
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
         - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
+        - { $ref: "#/components/parameters/FollowedKind" }
       responses:
         "204": { description: Subscription exists. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2490,6 +2539,7 @@ paths:
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
         - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
+        - { $ref: "#/components/parameters/FollowedKind" }
       responses:
         "204": { description: Subscription is absent. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -3430,6 +3480,13 @@ paths:
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
 components:
   parameters:
+    FollowedKind:
+      name: kind
+      in: query
+      description: >-
+        The movie or the series with this number. Without it, the subscription is for the number: a new one counts for
+        both until the account chooses, and a removal removes both.
+      schema: { $ref: "#/components/schemas/MediaKind" }
     CatalogLibraryID:
       name: library_id
       in: path
@@ -4616,6 +4673,29 @@ components:
         backdrop_path: { type: string, x-max-bytes: 500 }
         request_state: { $ref: "#/components/schemas/MetadataRequestState" }
         availability: { $ref: "#/components/schemas/TitleAvailability" }
+    FollowedTitlesPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/FollowedTitle" } }
+        next_cursor: { type: string, maxLength: 200 }
+    FollowedTitle:
+      type: object
+      required: [provider, provider_id, kind, followed_at, titles]
+      additionalProperties: false
+      properties:
+        provider: { type: string, enum: [tmdb] }
+        provider_id: { type: string, pattern: "^[1-9][0-9]{0,19}$" }
+        kind: { type: [string, "null"], enum: [movie, series, null], description: Null while it is not known which title is meant. }
+        followed_at: { type: string, format: date-time }
+        titles:
+          type: array
+          maxItems: 2
+          description: >-
+            The title, or each title that an entry without a kind can mean. A title is missing when the metadata provider
+            does not know it, or did not answer and Bloom has no copy. overview and backdrop_path are empty.
+          items: { $ref: "#/components/schemas/MetadataDiscoverTitle" }
     MetadataDiscoverResponse:
       type: object
       required: [items, next_cursor]

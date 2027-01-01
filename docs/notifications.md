@@ -48,6 +48,9 @@ People open **My notifications** to turn events on or off. Everything is on at f
 title page, they can follow a title to hear when it becomes available, also without a
 request. A person can follow 500 titles.
 
+A movie and a series can have the same TMDB number. Bloom can follow them separately. An entry
+without a kind, such as each one from before migration 00043, counts for both.
+
 ## Delivery
 
 Bloom stores each message before it sends it, so a restart loses nothing. It tries up to

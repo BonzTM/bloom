@@ -14,6 +14,7 @@ import (
 	"github.com/BonzTM/bloom/internal/mediaserver"
 	"github.com/BonzTM/bloom/internal/metadata"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
+	"github.com/BonzTM/bloom/internal/notify/follow"
 	"github.com/BonzTM/bloom/internal/ratings"
 	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/telemetry"
@@ -31,6 +32,7 @@ type platformParts struct {
 	notifications       *notifyapp.Service
 	notificationRouting *notifyapp.RoutingService
 	notificationWorker  *notifyapp.Worker
+	followedTitles      *follow.Service
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
@@ -71,6 +73,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.NotificationManager = p.notifications
 	deps.NotificationTester = p.notifications
 	deps.NotificationRouting = p.notificationRouting
+	deps.FollowedTitles = p.followedTitles
 	deps.Sessions = p.sessions
 	deps.MediaIdentity = p.mediaIdentity
 	deps.MediaSessions = p.mediaSessions
@@ -138,6 +141,10 @@ func (p *platformParts) addNotificationsAndRatings(
 	p.notifications, p.notificationRouting, p.notificationWorker, err = notificationDependencies(
 		pool, cfg, p.accounts, events, clock, metrics, logger,
 	)
+	if err != nil {
+		return err
+	}
+	p.followedTitles, err = followedTitleDependency(pool, cfg, p.metadata, clock, logger)
 	if err != nil {
 		return err
 	}

@@ -179,6 +179,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			s.notificationRouting == nil {
 			continue
 		}
+		if strings.HasPrefix(route.path, "/api/v1/me/followed-titles") && s.followedTitles == nil {
+			continue
+		}
 		if strings.HasPrefix(route.path, "/api/v1/invite") &&
 			(s.inviteReader == nil || s.inviteManager == nil) {
 			continue

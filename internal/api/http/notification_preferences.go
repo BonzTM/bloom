@@ -91,8 +91,13 @@ func (s *Server) handleSubscribeTitle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	kind, err := titleKindParam(r)
+	if err != nil {
+		s.writeRequestError(w, r, err)
+		return
+	}
 	resource := titleSubscriptionResource(provider, providerID)
-	if err := s.notificationRouting.SubscribeTitle(r.Context(), account.ID, provider, providerID); err != nil {
+	if err := s.notificationRouting.SubscribeTitle(r.Context(), account.ID, provider, providerID, kind); err != nil {
 		s.emitNotificationAudit(r, "title_subscription.create", resource, "", telemetry.AuditFailure)
 		writeError(w, r, s.logger, err)
 		return
@@ -106,8 +111,13 @@ func (s *Server) handleUnsubscribeTitle(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	kind, err := titleKindParam(r)
+	if err != nil {
+		s.writeRequestError(w, r, err)
+		return
+	}
 	resource := titleSubscriptionResource(provider, providerID)
-	if err := s.notificationRouting.UnsubscribeTitle(r.Context(), account.ID, provider, providerID); err != nil {
+	if err := s.notificationRouting.UnsubscribeTitle(r.Context(), account.ID, provider, providerID, kind); err != nil {
 		s.emitNotificationAudit(r, "title_subscription.delete", resource, "", telemetry.AuditFailure)
 		writeError(w, r, s.logger, err)
 		return
