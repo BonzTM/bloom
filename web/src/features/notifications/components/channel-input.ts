@@ -89,6 +89,7 @@ export function readChannelInput(
       .filter((value): value is string => typeof value === "string")
       .filter((value) => notificationEventTypeSchema.safeParse(value).success),
     problem_reports: data.get("problem_reports") === "on",
+    health_alerts: data.get("health_alerts") === "on",
     subject_template: text(data.get("subject_template")),
     body_template: text(data.get("body_template")),
   };

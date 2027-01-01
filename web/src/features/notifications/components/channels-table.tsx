@@ -140,6 +140,7 @@ function ChannelRow({
         {[
           ...channel.subscriptions.map(eventLabel),
           ...(channel.problem_reports ? ["Problem reports"] : []),
+          ...(channel.health_alerts ? ["Alerts"] : []),
         ].join(", ")}
       </td>
       <td>

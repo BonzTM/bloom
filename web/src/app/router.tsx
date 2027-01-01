@@ -71,6 +71,7 @@ const LazyDownloadManagersRoute = lazy(
 const LazyRequestProfilesRoute = lazy(
   () => import("../routes/request-profiles-route.js"),
 );
+const LazyAlertsRoute = lazy(() => import("../routes/alerts-route.js"));
 const LazyNotificationChannelsRoute = lazy(
   () => import("../routes/notification-channels-route.js"),
 );
@@ -517,6 +518,16 @@ const routes: RouteObject[] = [
               <RequirePermission anyOf={[permissions.adminSettings]}>
                 <LazyPage loading="Loading request settings…">
                   <LazyRequestProfilesRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "alerts",
+            element: (
+              <RequirePermission anyOf={[permissions.adminSettings]}>
+                <LazyPage loading="Loading alerts…">
+                  <LazyAlertsRoute />
                 </LazyPage>
               </RequirePermission>
             ),

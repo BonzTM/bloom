@@ -3402,6 +3402,7 @@ export const mockNotificationChannels: readonly NotificationChannel[] = [
     enabled: true,
     subscriptions: ["approved", "available"],
     problem_reports: false,
+    health_alerts: false,
     subject_template: "",
     body_template: "",
     allow_insecure: false,
@@ -3418,6 +3419,7 @@ export const mockNotificationChannels: readonly NotificationChannel[] = [
     enabled: true,
     subscriptions: ["created", "approved", "declined", "available", "failed"],
     problem_reports: true,
+    health_alerts: true,
     subject_template: "",
     body_template: "{{.Title}} is {{.Status}}",
     allow_insecure: false,
@@ -3505,6 +3507,7 @@ function channelFromInput(
     enabled: input.enabled,
     subscriptions: input.subscriptions,
     problem_reports: input.problem_reports ?? false,
+    health_alerts: input.health_alerts ?? false,
     subject_template: input.subject_template,
     body_template: input.body_template,
     allow_insecure:

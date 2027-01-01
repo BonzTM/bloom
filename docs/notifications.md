@@ -59,8 +59,7 @@ A channel for problem reports also needs at least one event from the list.
 ### Alerts
 
 An alert says that something stays broken: a media server or a download manager that has
-failed for 10 minutes. Turn on `health_alerts` for a channel in the API to get two messages for
-each alert:
+failed for 10 minutes. Turn on **Alerts** for a channel to get two messages for each alert:
 
 - one when it opens, with the name of the service, the time, and the reason
 - one when it ends, after 15 minutes without the failure
@@ -77,7 +76,8 @@ service. When the name of a service looks like an address, the message leaves th
   one, it sends no second one.
 - A message can arrive twice when the channel gave no clear answer. Both have the same delivery ID.
 
-`GET /api/v1/alerts` lists what is open, for accounts with `admin.settings`.
+**Settings → Alerts** lists what is open, for accounts with `admin.settings`. Scripts can read
+`GET /api/v1/alerts`. A channel for alerts also needs at least one event from the list.
 
 ## Change the text
 
