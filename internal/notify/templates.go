@@ -120,9 +120,13 @@ func RenderMessage(payload core.NotificationPayload, settings core.NotificationS
 	if err := ValidateTemplates(subject, body); err != nil {
 		return core.RenderedNotification{}, err
 	}
+	requester, actor := payload.RequesterUsername, payload.ActorUsername
+	if payload.EventType.RequestLifecycle() {
+		requester, actor = nameOrSomeone(requester), nameOrSomeone(actor)
+	}
 	data := TemplateData{
 		Title: payload.Title, Kind: string(payload.Kind), Status: string(payload.Status),
-		Requester: payload.RequesterUsername, Actor: payload.ActorUsername, Reason: payload.Reason,
+		Requester: requester, Actor: actor, Reason: payload.Reason,
 		RequestID: payload.RequestID, OccurredAt: payload.OccurredAt,
 		MediaUser: payload.MediaUsername, Item: payload.ItemName,
 		Client: payload.Client, Device: payload.DeviceName,
@@ -138,6 +142,14 @@ func RenderMessage(payload core.NotificationPayload, settings core.NotificationS
 	return core.RenderedNotification{
 		Subject: renderedSubject, PlainBody: renderedBody, MarkdownBody: renderedBody, Payload: payload,
 	}, nil
+}
+
+// nameOrSomeone keeps a sentence readable when a person is not named.
+func nameOrSomeone(username string) string {
+	if username == "" {
+		return "Someone"
+	}
+	return username
 }
 
 func executeTemplate(source string, data TemplateData) (string, error) {

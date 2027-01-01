@@ -1,0 +1,75 @@
+package notify
+
+import (
+	"context"
+	"errors"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// errRecipientGone ends a personal message that its recipient must not get any
+// more: the contact is gone, the message is turned off, or the account is disabled.
+var errRecipientGone = errors.New("recipient cannot be reached")
+
+const recipientGoneReason = "recipient does not get this message now"
+
+// address decides at the time of sending who a message reaches and whom it
+// names, so that a choice or a removed contact counts while a message waits.
+func (w *Worker) address(
+	ctx context.Context, delivery core.NotificationDelivery, settings core.NotificationSettings,
+) (core.RenderedNotification, error) {
+	var recipient string
+	var mentions []string
+	var err error
+	switch {
+	case delivery.Personal:
+		recipient, err = w.addressPerson(ctx, delivery)
+	case delivery.RecipientID == "":
+		mentions, err = w.addressChannel(ctx, &delivery)
+	default:
+		// A playback message, or one from an older version: it was addressed when
+		// it was stored.
+	}
+	if err != nil {
+		return core.RenderedNotification{}, err
+	}
+	message, err := RenderMessage(delivery.Payload, settings)
+	message.Recipient, message.Mentions = recipient, mentions
+	return message, err
+}
+
+func (w *Worker) addressPerson(ctx context.Context, delivery core.NotificationDelivery) (string, error) {
+	email, err := w.deps.Audience.PersonalNotificationEmail(ctx, delivery.RecipientID, delivery.EventType)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", errRecipientGone
+	}
+	if err != nil {
+		return "", audienceFailure(err)
+	}
+	return email, nil
+}
+
+func (w *Worker) addressChannel(ctx context.Context, delivery *core.NotificationDelivery) ([]string, error) {
+	optedOut, err := w.deps.Audience.NotificationRequesterOptedOut(ctx, delivery.EventID)
+	if err != nil {
+		return nil, audienceFailure(err)
+	}
+	if optedOut {
+		delivery.Payload = delivery.Payload.WithoutRequester()
+	}
+	if delivery.ChannelKind != core.NotificationKindDiscord {
+		return nil, nil
+	}
+	mentions, err := w.deps.Audience.NotificationMentions(ctx, delivery.EventID, core.MaxNotificationMentions)
+	if err != nil {
+		return nil, audienceFailure(err)
+	}
+	return mentions, nil
+}
+
+// audienceFailure makes a failed read repeat the delivery instead of losing it.
+func audienceFailure(err error) error {
+	return &core.NotificationError{
+		Kind: core.NotificationUnavailable, Operation: "address", Retryable: true, Err: err,
+	}
+}

@@ -48,6 +48,7 @@ type WorkerDependencies struct {
 	Events      core.NotificationEventStore
 	Store       core.NotificationDeliveryStore
 	Reader      core.NotificationDeliveryReader
+	Audience    core.NotificationAudienceReader
 	Maintenance core.NotificationMaintenanceStore
 	Channels    ChannelResolver
 	Accounts    AccountReader
@@ -72,7 +73,7 @@ func NewWorker(config WorkerConfig, deps WorkerDependencies) (*Worker, error) {
 		config.RetentionBatch < 1 || config.RetentionBatch > 1000 {
 		return nil, core.ErrInvalidArgument
 	}
-	if deps.Events == nil || deps.Store == nil || deps.Reader == nil || deps.Maintenance == nil || deps.Channels == nil ||
+	if deps.Events == nil || deps.Store == nil || deps.Reader == nil || deps.Audience == nil || deps.Maintenance == nil || deps.Channels == nil ||
 		deps.Accounts == nil || deps.Clock == nil || deps.Metrics == nil || deps.Logger == nil {
 		return nil, errors.New("notification worker: all dependencies are required")
 	}
@@ -201,12 +202,17 @@ func (w *Worker) deliver(ctx context.Context, delivery core.NotificationDelivery
 		defer closeChannel(channel)
 		var message core.RenderedNotification
 		delivery.Payload.DeliveryID = delivery.ID
-		message, err = RenderMessage(delivery.Payload, registration.Settings)
+		message, err = w.address(ctx, delivery, registration.Settings)
 		if err == nil {
-			sendCtx, cancel := context.WithTimeout(ctx, w.config.SendTimeout)
-			err = channel.Send(sendCtx, message)
-			cancel()
+			err = w.send(ctx, channel, delivery, message)
 		}
+	}
+	if errors.Is(err, errRecipientGone) {
+		return w.dropPersonal(ctx, delivery)
+	}
+	if errors.Is(err, errLeaseLost) {
+		// The message belongs to another worker now, or to the next claim.
+		return err
 	}
 	if err != nil {
 		return w.fail(ctx, delivery, err)
@@ -215,11 +221,33 @@ func (w *Worker) deliver(ctx context.Context, delivery core.NotificationDelivery
 	if err := w.deps.Store.CompleteNotificationDelivery(ctx, delivery.ID, delivery.LeaseToken, now); err != nil {
 		return fmt.Errorf("complete notification delivery: %w", err)
 	}
-	if err := w.deps.Maintenance.RecordNotificationChannelResult(ctx, delivery.ChannelID, true, false, w.config.DegradedAfter, now); err != nil {
+	if err := w.recordHealth(ctx, delivery, true, false, now); err != nil {
 		return fmt.Errorf("clear notification channel degradation: %w", err)
 	}
 	w.deps.Metrics.ObserveNotificationDelivery(string(delivery.ChannelKind), "sent")
 	return nil
+}
+
+// errLeaseLost ends the work on a personal message without a change to it.
+var errLeaseLost = errors.New("notification lease ended before the message was sent")
+
+// send asks for the lease of a personal message last, because a slow worker can lose
+// it after the claim.
+func (w *Worker) send(
+	ctx context.Context, channel core.NotificationChannel, delivery core.NotificationDelivery, message core.RenderedNotification,
+) error {
+	if delivery.Personal {
+		held, err := w.deps.Store.HoldsPersonalNotification(ctx, delivery.ID, delivery.LeaseToken, core.NormalizeTime(w.deps.Clock.Now()))
+		if err != nil {
+			return audienceFailure(err)
+		}
+		if !held {
+			return errLeaseLost
+		}
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, w.config.SendTimeout)
+	defer cancel()
+	return channel.Send(sendCtx, message)
 }
 
 func (w *Worker) fail(ctx context.Context, delivery core.NotificationDelivery, cause error) error {
@@ -230,7 +258,7 @@ func (w *Worker) fail(ctx context.Context, delivery core.NotificationDelivery, c
 	if err := w.deps.Store.RescheduleNotificationDelivery(ctx, delivery.ID, delivery.LeaseToken, reason, now, next, terminal); err != nil {
 		return errors.Join(cause, fmt.Errorf("record notification failure: %w", err))
 	}
-	if err := w.deps.Maintenance.RecordNotificationChannelResult(ctx, delivery.ChannelID, false, terminal, w.config.DegradedAfter, now); err != nil {
+	if err := w.recordHealth(ctx, delivery, false, terminal, now); err != nil {
 		return errors.Join(cause, fmt.Errorf("record notification channel degradation: %w", err))
 	}
 	outcome := "retry"
@@ -239,6 +267,32 @@ func (w *Worker) fail(ctx context.Context, delivery core.NotificationDelivery, c
 	}
 	w.deps.Metrics.ObserveNotificationDelivery(string(delivery.ChannelKind), outcome)
 	return fmt.Errorf("deliver notification: %w", cause)
+}
+
+// dropPersonal ends a message that nobody can get any more. It is not a failure
+// of the channel.
+func (w *Worker) dropPersonal(ctx context.Context, delivery core.NotificationDelivery) error {
+	now := core.NormalizeTime(w.deps.Clock.Now())
+	if err := w.deps.Store.RescheduleNotificationDelivery(
+		ctx, delivery.ID, delivery.LeaseToken, recipientGoneReason, now, now, true,
+	); err != nil {
+		return fmt.Errorf("drop personal notification: %w", err)
+	}
+	w.deps.Metrics.ObserveNotificationDelivery(string(delivery.ChannelKind), "dropped")
+	return nil
+}
+
+// recordHealth judges a channel by its shared messages only. Otherwise one
+// person's full mailbox would show the channel as degraded for everyone.
+func (w *Worker) recordHealth(
+	ctx context.Context, delivery core.NotificationDelivery, success, terminal bool, at time.Time,
+) error {
+	if delivery.Personal {
+		return nil
+	}
+	return w.deps.Maintenance.RecordNotificationChannelResult(
+		ctx, delivery.ChannelID, success, terminal, w.config.DegradedAfter, at,
+	)
 }
 
 func (w *Worker) retryDelay(attempt int, err error) time.Duration {

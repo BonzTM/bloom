@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/config"
@@ -25,6 +27,8 @@ type notifications struct {
 	driver   config.Driver
 	sqlite   *sqlite.Queries
 	postgres *postgres.Queries
+	// claims counts calls, so that the two queues take turns.
+	claims atomic.Uint64
 }
 
 var (
@@ -58,6 +62,21 @@ func NewNotificationRoutingStore(pool *sql.DB, driver config.Driver) (
 		return nil, nil, err
 	}
 	return store, titles, nil
+}
+
+// NewNotificationAudienceReader returns who waiting messages reach.
+func NewNotificationAudienceReader(pool *sql.DB, driver config.Driver) (core.NotificationAudienceReader, error) {
+	if pool == nil {
+		return nil, core.ErrInvalidArgument
+	}
+	switch driver {
+	case config.DriverSQLite:
+		return &notifications{pool: pool, driver: driver, sqlite: sqlite.New(pool)}, nil
+	case config.DriverPostgres:
+		return &notifications{pool: pool, driver: driver, postgres: postgres.New(pool)}, nil
+	default:
+		return nil, fmt.Errorf("unsupported database driver %q", driver)
+	}
 }
 
 // NewNotificationStores returns the notification persistence boundaries.
@@ -289,7 +308,7 @@ func (s *notifications) failPendingChannelDeliveries(ctx context.Context, tx *sq
 	if err != nil {
 		return fmt.Errorf("fail disabled channel deliveries: %w", err)
 	}
-	return nil
+	return wrapDB("fail disabled channel messages", s.failPendingMessages(ctx, tx, id, at))
 }
 
 func (s *notifications) updateChannel(ctx context.Context, tx *sql.Tx, value core.NotificationRecord, settings string) (int64, error) {
@@ -387,7 +406,7 @@ func (s *notifications) FanOutNotificationEvent(
 	if markErr := s.markEventFanned(ctx, tx, eventID, at); markErr != nil {
 		return 0, markErr
 	}
-	count, err = s.enqueueForSubscribers(ctx, tx, eventID, payload.EventType, encoded, core.NormalizeTime(at))
+	count, err = s.enqueueEvent(ctx, tx, eventID, payload, encoded, core.NormalizeTime(at))
 	if err != nil {
 		return 0, err
 	}
@@ -427,7 +446,10 @@ func (s *notifications) enqueueForSubscribers(
 			return 0, fmt.Errorf("list notification subscribers: %w", err)
 		}
 		for _, row := range rows {
-			if err := createSQLiteOutbox(ctx, queries, eventID, row.ID, row.AccountID, row.Kind, string(event), payload, at); err != nil {
+			if err := createSQLiteOutbox(ctx, queries, notificationOutboxRow{
+				eventID: eventID, channelID: row.ID, recipientID: row.AccountID, kind: row.Kind,
+				event: string(event), payload: payload, at: at,
+			}); err != nil {
 				return 0, err
 			}
 		}
@@ -441,7 +463,10 @@ func (s *notifications) enqueueForSubscribers(
 		return 0, fmt.Errorf("list notification subscribers: %w", err)
 	}
 	for _, row := range rows {
-		if err := createPostgresOutbox(ctx, queries, eventID, row.ID, row.AccountID, row.Kind, string(event), payload, at); err != nil {
+		if err := createPostgresOutbox(ctx, queries, notificationOutboxRow{
+			eventID: eventID, channelID: row.ID, recipientID: row.AccountID, kind: row.Kind,
+			event: string(event), payload: payload, at: at,
+		}); err != nil {
 			return 0, err
 		}
 	}
@@ -449,17 +474,17 @@ func (s *notifications) enqueueForSubscribers(
 }
 
 func createSQLiteOutbox(
-	ctx context.Context, queries *sqlite.Queries, eventID, channelID, recipientID, kind, event, payload string, at time.Time,
+	ctx context.Context, queries *sqlite.Queries, row notificationOutboxRow,
 ) error {
 	id, err := core.NewID()
 	if err != nil {
 		return fmt.Errorf("create notification delivery id: %w", err)
 	}
-	stamp := formatSQLiteTime(at)
+	stamp := formatSQLiteTime(row.at)
 	if err := queries.CreateNotificationOutbox(ctx, sqlite.CreateNotificationOutboxParams{
-		ID: id, EventID: eventID, ChannelID: channelID,
-		RecipientAccountID: sql.NullString{String: recipientID, Valid: true},
-		ChannelKind:        kind, EventType: event, PayloadJson: payload,
+		ID: id, EventID: row.eventID, ChannelID: row.channelID,
+		RecipientAccountID: sql.NullString{String: row.recipientID, Valid: row.recipientID != ""},
+		ChannelKind:        row.kind, EventType: row.event, PayloadJson: row.payload,
 		NextAttemptAt: stamp, CreatedAt: stamp, UpdatedAt: stamp,
 	}); err != nil {
 		return fmt.Errorf("create notification delivery: %w", err)
@@ -468,17 +493,17 @@ func createSQLiteOutbox(
 }
 
 func createPostgresOutbox(
-	ctx context.Context, queries *postgres.Queries, eventID, channelID, recipientID, kind, event, payload string, at time.Time,
+	ctx context.Context, queries *postgres.Queries, row notificationOutboxRow,
 ) error {
 	id, err := core.NewID()
 	if err != nil {
 		return fmt.Errorf("create notification delivery id: %w", err)
 	}
 	if err := queries.CreateNotificationOutbox(ctx, postgres.CreateNotificationOutboxParams{
-		ID: id, EventID: eventID, ChannelID: channelID,
-		RecipientAccountID: sql.NullString{String: recipientID, Valid: true},
-		ChannelKind:        kind, EventType: event, PayloadJson: payload,
-		NextAttemptAt: at, CreatedAt: at, UpdatedAt: at,
+		ID: id, EventID: row.eventID, ChannelID: row.channelID,
+		RecipientAccountID: sql.NullString{String: row.recipientID, Valid: row.recipientID != ""},
+		ChannelKind:        row.kind, EventType: row.event, PayloadJson: row.payload,
+		NextAttemptAt: row.at, CreatedAt: row.at, UpdatedAt: row.at,
 	}); err != nil {
 		return fmt.Errorf("create notification delivery: %w", err)
 	}
@@ -510,6 +535,23 @@ func (s *notifications) ClaimNotificationDelivery(ctx context.Context, lease cor
 	if err := core.ValidateNotificationLease(lease, at); err != nil {
 		return core.NotificationDelivery{}, err
 	}
+	claims := []claimNotification{s.claimOutbox, s.claimMessage}
+	if s.claims.Add(1)%2 == 0 {
+		slices.Reverse(claims)
+	}
+	// The queues take turns, so that neither waits for the other to be empty.
+	delivery, err := claims[0](ctx, lease, at)
+	if errors.Is(err, core.ErrNotFound) {
+		return claims[1](ctx, lease, at)
+	}
+	return delivery, err
+}
+
+type claimNotification func(context.Context, core.NotificationLease, time.Time) (core.NotificationDelivery, error)
+
+func (s *notifications) claimOutbox(
+	ctx context.Context, lease core.NotificationLease, at time.Time,
+) (core.NotificationDelivery, error) {
 	if s.sqlite != nil {
 		return s.claimSQLiteNotificationDelivery(ctx, lease, at)
 	}
@@ -587,6 +629,9 @@ func (s *notifications) CompleteNotificationDelivery(ctx context.Context, id, to
 	} else {
 		rows, err = s.postgres.CompleteNotificationOutbox(ctx, postgres.CompleteNotificationOutboxParams{SentAt: postgresNullableTime(&at), ID: id, LeaseToken: token})
 	}
+	if err == nil && rows == 0 {
+		rows, err = s.completeMessage(ctx, id, token, at)
+	}
 	return notificationRows("complete notification delivery", rows, err)
 }
 
@@ -612,6 +657,9 @@ func (s *notifications) RescheduleNotificationDelivery(
 			Status: status, NextAttemptAt: core.NormalizeTime(next), LastError: reason,
 			UpdatedAt: core.NormalizeTime(at), ID: id, LeaseToken: token,
 		})
+	}
+	if err == nil && rows == 0 {
+		rows, err = s.rescheduleMessage(ctx, id, token, status, reason, at, next)
 	}
 	return notificationRows("reschedule notification delivery", rows, err)
 }
@@ -651,7 +699,7 @@ func (s *notifications) ListNotificationDeliveries(
 			}
 			result = append(result, value)
 		}
-		return result, nil
+		return s.withMessages(ctx, result, channelID, when, id, size)
 	}
 	rows, err := s.postgres.ListNotificationDeliveries(ctx, postgres.ListNotificationDeliveriesParams{
 		ChannelID: channelID, AfterCreatedAt: core.NormalizeTime(when), AfterID: id, PageSize: int32(size),
@@ -674,14 +722,21 @@ func (s *notifications) ListNotificationDeliveries(
 		}
 		result = append(result, value)
 	}
-	return result, nil
+	return s.withMessages(ctx, result, channelID, when, id, size)
 }
 
 func (s *notifications) NotificationOutboxDepth(ctx context.Context) (int64, error) {
-	if s.sqlite != nil {
-		return s.sqlite.NotificationOutboxDepth(ctx)
+	messages, err := s.countPendingMessages(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("count pending notification messages: %w", err)
 	}
-	return s.postgres.NotificationOutboxDepth(ctx)
+	var depth int64
+	if s.sqlite != nil {
+		depth, err = s.sqlite.NotificationOutboxDepth(ctx)
+	} else {
+		depth, err = s.postgres.NotificationOutboxDepth(ctx)
+	}
+	return depth + messages, err
 }
 
 func (s *notifications) ListNotificationPreferences(
@@ -813,6 +868,15 @@ func (s *notifications) PruneNotificationDeliveries(ctx context.Context, before 
 	if before.IsZero() || size < 1 || size > maxNotificationMaintenanceSize {
 		return 0, core.ErrInvalidArgument
 	}
+	messages, err := s.pruneMessages(ctx, before, size)
+	if err != nil {
+		return 0, fmt.Errorf("prune notification messages: %w", err)
+	}
+	others, err := s.pruneOutbox(ctx, before, size)
+	return messages + others, err
+}
+
+func (s *notifications) pruneOutbox(ctx context.Context, before time.Time, size int) (int64, error) {
 	if s.sqlite != nil {
 		params := sqlite.PruneNotificationOutboxParams{BeforeAt: formatSQLiteTime(before), BatchSize: int64(size)}
 		count, err := s.sqlite.PruneNotificationOutbox(ctx, params)
@@ -824,7 +888,9 @@ func (s *notifications) PruneNotificationDeliveries(ctx context.Context, before 
 		})
 		return count, err
 	}
-	params := postgres.PruneNotificationOutboxParams{BeforeAt: core.NormalizeTime(before), BatchSize: int32(size)}
+	params := postgres.PruneNotificationOutboxParams{
+		BeforeAt: core.NormalizeTime(before), BatchSize: int32(size), //nolint:gosec // the caller bounds it at 1000.
+	}
 	count, err := s.postgres.PruneNotificationOutbox(ctx, params)
 	if err != nil {
 		return 0, err
@@ -1024,7 +1090,7 @@ func mapSQLiteDelivery(row sqlite.NotificationOutbox) (core.NotificationDelivery
 	if err != nil {
 		return core.NotificationDelivery{}, err
 	}
-	return decodeDelivery(row.ID, row.ChannelID, recipientAccountID(row.RecipientAccountID), row.ChannelKind, row.EventType, row.PayloadJson, row.Status,
+	return decodeDelivery(row.ID, row.EventID, row.ChannelID, recipientAccountID(row.RecipientAccountID), row.ChannelKind, row.EventType, row.PayloadJson, row.Status,
 		int(row.Attempts), next, row.LeaseToken, lease, row.LastError, sent, created, updated)
 }
 
@@ -1038,7 +1104,7 @@ func mapPostgresDelivery(row postgres.NotificationOutbox) (core.NotificationDeli
 		value := core.NormalizeTime(row.SentAt.Time)
 		sent = &value
 	}
-	return decodeDelivery(row.ID, row.ChannelID, recipientAccountID(row.RecipientAccountID), row.ChannelKind, row.EventType, row.PayloadJson, row.Status,
+	return decodeDelivery(row.ID, row.EventID, row.ChannelID, recipientAccountID(row.RecipientAccountID), row.ChannelKind, row.EventType, row.PayloadJson, row.Status,
 		int(row.Attempts), core.NormalizeTime(row.NextAttemptAt), row.LeaseToken, lease, row.LastError, sent,
 		core.NormalizeTime(row.CreatedAt), core.NormalizeTime(row.UpdatedAt))
 }
@@ -1051,7 +1117,7 @@ func recipientAccountID(value sql.NullString) string {
 }
 
 func decodeDelivery(
-	id, channelID, recipientID, kind, event, payloadJSON, status string, attempts int, next time.Time,
+	id, eventID, channelID, recipientID, kind, event, payloadJSON, status string, attempts int, next time.Time,
 	leaseToken string, lease *time.Time, lastError string, sent *time.Time, created, updated time.Time,
 ) (core.NotificationDelivery, error) {
 	var payload core.NotificationPayload
@@ -1059,7 +1125,7 @@ func decodeDelivery(
 		return core.NotificationDelivery{}, fmt.Errorf("decode notification payload: %w", err)
 	}
 	return core.NotificationDelivery{
-		ID: id, ChannelID: channelID, RecipientID: recipientID,
+		ID: id, EventID: eventID, ChannelID: channelID, RecipientID: recipientID,
 		ChannelKind: core.NotificationKind(kind), EventType: core.RequestEventType(event),
 		Payload: payload, Status: core.NotificationStatus(status), Attempts: attempts, NextAttemptAt: next,
 		LeaseToken: leaseToken, LeaseExpiresAt: lease, LastError: lastError, SentAt: sent,

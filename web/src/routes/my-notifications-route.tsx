@@ -46,6 +46,11 @@ function MyNotificationsPage({
       <p className="page-intro">Choose what Bloom tells you about.</p>
       <section aria-labelledby="preferences-heading" className="card">
         <h2 id="preferences-heading">What to tell you about</h2>
+        <p className="section-intro">
+          The shared channel gets its message about a request in any case. Your
+          choice decides if it mentions you, and if you get your own email. For
+          playback, your choice also keeps the message out of the channel.
+        </p>
         {preferences.status === "pending" ? (
           <AsyncStatus>Loading your preferences…</AsyncStatus>
         ) : preferences.status === "error" ? (

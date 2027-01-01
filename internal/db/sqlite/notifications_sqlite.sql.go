@@ -101,6 +101,11 @@ WHERE candidate.deleted_at IS NOT NULL
 	WHERE delivery.channel_id = candidate.id AND delivery.status = 'pending'
 	  AND delivery.lease_token <> '' AND delivery.lease_expires_at > ?1
   )
+  AND NOT EXISTS (
+	SELECT 1 FROM notification_messages AS message
+	WHERE message.channel_id = candidate.id AND message.status = 'pending'
+	  AND message.lease_token <> '' AND message.lease_expires_at > ?1
+  )
 ORDER BY candidate.deleted_at, candidate.id
 LIMIT ?2
 `

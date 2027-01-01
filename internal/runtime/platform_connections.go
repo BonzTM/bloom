@@ -173,8 +173,12 @@ func notificationDependencies(
 	if retention == 0 {
 		retention = 30 * 24 * time.Hour
 	}
+	audience, err := db.NewNotificationAudienceReader(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("build notification audience reader: %w", err)
+	}
 	worker, err := notifyapp.NewWorker(notifyapp.WorkerConfig{Interval: interval, Retention: retention}, notifyapp.WorkerDependencies{
-		Events: eventStore, Store: deliveryStore, Reader: deliveryReader, Maintenance: maintenance,
+		Events: eventStore, Store: deliveryStore, Reader: deliveryReader, Audience: audience, Maintenance: maintenance,
 		Channels: service, Accounts: accounts, Clock: clock, Metrics: metrics, Logger: logger,
 	})
 	if err != nil {

@@ -517,7 +517,7 @@ func (m *PromMetrics) ObserveNotificationDelivery(kind, outcome string) {
 	default:
 		kind = "invalid"
 	}
-	if outcome != "sent" && outcome != "retry" && outcome != "failed" {
+	if outcome != "sent" && outcome != "retry" && outcome != "failed" && outcome != "dropped" {
 		outcome = "invalid"
 	}
 	m.notificationDeliveries.WithLabelValues(kind, outcome).Inc()

@@ -53,9 +53,10 @@ func runNotificationEngineTests(t *testing.T, pool *sql.DB, driver config.Driver
 	t.Run("request mutations commit durable events", func(t *testing.T) {
 		testRequestMutationEvents(t, pool, driver, accounts, stores.events)
 	})
-	t.Run("fulfilled request addresses requester and subscribers once", func(t *testing.T) {
+	t.Run("AC-3 fulfilled request sends one message to each channel", func(t *testing.T) {
 		testAvailabilityRecipients(t, pool, driver, accounts, stores)
 	})
+	runNotificationAudienceTests(t, pool, driver, accounts, stores)
 	t.Run("title subscription bound is enforced", func(t *testing.T) {
 		testTitleSubscriptionBound(t, pool, driver, accounts)
 	})
@@ -167,7 +168,7 @@ func testAvailabilityRecipients(
 		if err != nil {
 			t.Fatalf("ListNotificationDeliveries: %v", err)
 		}
-		assertNotificationRecipients(t, deliveries, []string{requesterID, subscriberB.ID})
+		assertNotificationRecipients(t, deliveries, []string{""})
 	}
 }
 

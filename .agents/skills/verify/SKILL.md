@@ -61,7 +61,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | media servers, libraries | `/admin/media-servers`, `/admin/libraries` | the items of the stub are listed, and an unreachable server shows an error and not an empty list |
 | playback and statistics | `/admin/playback`, `/admin/statistics`, `/statistics` | the numbers match the sessions that the stub reported, also after a restart |
 | discovery and requests | `/`, `/search`, `/my-requests`, `/admin/requests` | the request reaches the download stub once, also when it is sent twice. Count added titles and search commands separately: Bloom repeats a search after a failure |
-| notifications | `/admin/notifications`, `/notifications` | the stub received one message with the expected text |
+| notifications | `/admin/notifications`, `/notifications` | the stub received one message with the expected text, and each person who wants a request event got their own email |
 | followed titles | `/followed-titles`, and **Notify me** on a title page | a movie and a series with one number are separate entries, and only the kept one is in the recipients of the stub's message |
 | own contact | `/notifications`, then the link `/confirm-email/<code>` of the message | the address is confirmed after the link, and the code of another account gets 404 |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |

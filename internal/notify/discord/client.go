@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,8 +37,17 @@ type discordEmbed struct {
 	Timestamp   string         `json:"timestamp"`
 }
 
+// discordMentions lists the only users that the content can notify. An empty
+// Parse keeps every other mention silent.
+type discordMentions struct {
+	Parse []string `json:"parse"`
+	Users []string `json:"users"`
+}
+
 type discordMessage struct {
-	Embeds []discordEmbed `json:"embeds"`
+	Content         string           `json:"content,omitempty"`
+	AllowedMentions *discordMentions `json:"allowed_mentions,omitempty"`
+	Embeds          []discordEmbed   `json:"embeds"`
 }
 
 // Config defines one Discord webhook destination.
@@ -82,11 +92,27 @@ func (c *Client) Probe(ctx context.Context) error {
 // Send posts one Discord embed.
 func (c *Client) Send(ctx context.Context, message core.RenderedNotification) error {
 	body := discordMessage{Embeds: []discordEmbed{buildEmbed(message)}}
+	body.Content, body.AllowedMentions = mentionUsers(message.Mentions)
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("encode Discord payload: %w", err)
 	}
 	return c.http.Post(ctx, encoded, nil)
+}
+
+// mentionUsers names each person once. Discord notifies only for the content, and
+// never for an embed.
+func mentionUsers(ids []string) (string, *discordMentions) {
+	mentions := &discordMentions{Parse: []string{}}
+	for _, id := range ids {
+		if core.ValidDiscordID(id) && !slices.Contains(mentions.Users, id) && len(mentions.Users) < core.MaxNotificationMentions {
+			mentions.Users = append(mentions.Users, id)
+		}
+	}
+	if len(mentions.Users) == 0 {
+		return "", nil
+	}
+	return "<@" + strings.Join(mentions.Users, "> <@") + ">", mentions
 }
 
 func buildEmbed(message core.RenderedNotification) discordEmbed {
