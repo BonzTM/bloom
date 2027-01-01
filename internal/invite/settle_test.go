@@ -92,3 +92,21 @@ func TestReconcilerDeletesNobodyAfterItsClaimEnded(t *testing.T) {
 		t.Fatalf("runOnce = %v with %d deletes, want none after the claim ended", err, provisioner.deleted)
 	}
 }
+
+// Bloom found no free place to ask who has the name. That is no attempt, and it
+// says nothing about the user.
+func TestReconcilerGivesTheAttemptBackForAnUnknownUser(t *testing.T) {
+	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	failure := reconciliationFixture(now, core.InviteProvisioningCreateAmbiguous)
+	failure.MediaUserID, failure.MediaUserOwned = "", false
+	failure.Attempts = core.MaxInviteProvisioningAttempts
+	store := &reconcilerStore{failure: failure}
+	worker := newTestReconciler(t, now, store, &reconcilerProvisioner{}, &reconcilerMetrics{})
+	worker.deps.Provisioners = refusingAcquirer{core.NotAsked(errors.New("no free place"))}
+	if err := worker.runOnce(t.Context()); err == nil {
+		t.Fatal("runOnce succeeded")
+	}
+	if !store.postponed || store.rescheduled || store.cleanupDone {
+		t.Fatalf("store = %+v, want the attempt given back and the use still reserved", store)
+	}
+}
