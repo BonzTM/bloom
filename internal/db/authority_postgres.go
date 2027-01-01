@@ -230,6 +230,12 @@ func (a postgresAuthorityQueries) setAccountDisabled(ctx context.Context, id str
 	return a.q.SetAccountDisabled(ctx, postgres.SetAccountDisabledParams{ID: id, Disabled: disabled})
 }
 
+func (a postgresAuthorityQueries) setDiscordID(ctx context.Context, accountID, discordID string, at time.Time) (int64, error) {
+	return a.q.SetAccountDiscordID(ctx, postgres.SetAccountDiscordIDParams{
+		AccountID: accountID, DiscordID: discordID, UpdatedAt: core.NormalizeTime(at),
+	})
+}
+
 func (a postgresAuthorityQueries) deleteAccount(ctx context.Context, id string) (int64, error) {
 	rows, err := a.q.DeleteAccount(ctx, id)
 	if isPostgresRestricted(err) {

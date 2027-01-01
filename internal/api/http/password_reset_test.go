@@ -116,6 +116,10 @@ func TestPasswordResetRejectsOverloadAndCrossSitePosts(t *testing.T) {
 func TestOneTimeCodesStayOutOfTraces(t *testing.T) {
 	for path, traced := range map[string]bool{
 		"/api/v1/invite/CODE": false, "/api/v1/password-reset/CODE": false, "/invite/CODE": false, "/reset/CODE": false,
+		"/confirm-email/CODE": false, "/Confirm-Email/CODE": false, "/INVITE/CODE": false, "/Reset/CODE": false,
+		"//reset/CODE": false, "/reset/CODE/%2e%2e/%2e%2e/foo": false, "/./invite/CODE/../../foo": false, "/api//v1/password-reset/CODE/../..": false,
+		"/API/v1/Password-Reset/CODE": false, "/api/v1/Invite/CODE": false,
+		"/resets": true, "/requests/movies/949": true,
 		"/api/v1/invites": true, "/api/v1/people/servers": true, "/": true,
 	} {
 		if got := traceGeneralAPIRequest(httptest.NewRequest(http.MethodGet, path, nil)); got != traced {

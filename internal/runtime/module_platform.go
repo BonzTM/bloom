@@ -34,6 +34,7 @@ type platformParts struct {
 	notificationRouting *notifyapp.RoutingService
 	notificationWorker  *notifyapp.Worker
 	followedTitles      *follow.Service
+	contacts            *notifyapp.ContactService
 	// connections checks what every module lists, and not only the platform.
 	connections *connection.Monitor
 }
@@ -82,6 +83,8 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.NotificationTester = p.notifications
 	deps.NotificationRouting = p.notificationRouting
 	deps.FollowedTitles = p.followedTitles
+	deps.Contacts = p.contacts
+	deps.AccountDiscord = p.authority
 	deps.Sessions = p.sessions
 	deps.MediaIdentity = p.mediaIdentity
 	deps.MediaSessions = p.mediaSessions
@@ -159,6 +162,9 @@ func (p *platformParts) addNotificationsAndRatings(
 	}
 	p.followedTitles, err = followedTitleDependency(pool, cfg, p.metadata, clock, logger)
 	if err != nil {
+		return err
+	}
+	if p.contacts, err = contactDependencies(pool, cfg, p.notifications, clock); err != nil {
 		return err
 	}
 	// Radarr and Jellyfin answer for titles the operator holds; OMDb fills in.

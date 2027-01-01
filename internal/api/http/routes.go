@@ -185,6 +185,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		if strings.HasPrefix(route.path, "/api/v1/me/followed-titles") && s.followedTitles == nil {
 			continue
 		}
+		if contactRoute(route.path) && (s.contacts == nil || s.accountDiscord == nil) {
+			continue
+		}
 		if strings.HasPrefix(route.path, "/api/v1/invite") &&
 			(s.inviteReader == nil || s.inviteManager == nil) {
 			continue
@@ -317,6 +320,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	if strings.HasPrefix(route.path, "/api/v1/notification-channels") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
+	if contactRoute(route.path) {
+		handler = s.mediaServerOperationMiddleware(handler)
+	}
 	if strings.HasPrefix(route.path, "/api/v1/invite") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
@@ -337,6 +343,10 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
 	return handler, nil
+}
+
+func contactRoute(pattern string) bool {
+	return strings.HasPrefix(pattern, "/api/v1/me/contact") || pattern == "/api/v1/accounts/{id}/discord"
 }
 
 func carriesOneTimeCode(pattern string) bool {

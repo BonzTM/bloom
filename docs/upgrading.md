@@ -44,6 +44,7 @@ The number is the migration that a version brings.
 | 00041 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
 | 00043 followed titles | An older version follows a movie and a series with the same TMDB number as one. See below. |
 | 00044 library growth | An older version does not record titles that leave a library. See below. |
+| 00046 personal contacts | An older version ignores the addresses and Discord IDs that people entered. They are there again after the next upgrade. A down migration deletes them. |
 
 ### Automatic approval
 

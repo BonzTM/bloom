@@ -197,3 +197,23 @@ func followedTitleDependency(
 	}
 	return service, nil
 }
+
+func contactDependencies(
+	pool *sql.DB, cfg config.Config, channels *notifyapp.Service, clock core.Clock,
+) (*notifyapp.ContactService, error) {
+	contacts, err := db.NewAccountContactStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build account contact store: %w", err)
+	}
+	reader, _, _, _, _, _, err := db.NewNotificationStores(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build contact channel reader: %w", err)
+	}
+	service, err := notifyapp.NewContactService(notifyapp.ContactDependencies{
+		Contacts: contacts, Channels: reader, Resolver: channels, Clock: clock, PublicURL: cfg.PublicURL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build contact service: %w", err)
+	}
+	return service, nil
+}

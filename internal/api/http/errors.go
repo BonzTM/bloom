@@ -52,6 +52,7 @@ const (
 	codeDownloadManagerInUse    = "download_manager_in_use"
 	codeNotificationFailure     = "notification_channel_failure"
 	codeTitleSubscriptionLimit  = "title_subscription_limit_exceeded"
+	codeEmailNotConfigured      = "email_not_configured"
 	codeMediaUserNotLinked      = "media_user_not_linked"
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
 	codeMediaUserAdministrator  = "media_user_administrator"
@@ -83,6 +84,10 @@ func errorClass(err error) (status int, code string) {
 		return status, code
 	}
 	switch {
+	case errors.Is(err, core.ErrNoEmailChannel):
+		return http.StatusServiceUnavailable, codeEmailNotConfigured
+	case errors.Is(err, core.ErrEmailConfirmationUnavailable):
+		return http.StatusNotFound, codeNotFound
 	case errors.Is(err, core.ErrTitleSubscriptionLimit):
 		return http.StatusUnprocessableEntity, codeTitleSubscriptionLimit
 	case errors.Is(err, core.ErrQuotaExceeded):

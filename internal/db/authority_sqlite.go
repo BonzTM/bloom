@@ -224,6 +224,12 @@ func (a sqliteAuthorityQueries) setAccountDisabled(ctx context.Context, id strin
 	return a.q.SetAccountDisabled(ctx, sqlite.SetAccountDisabledParams{ID: id, Disabled: boolToInt64(disabled)})
 }
 
+func (a sqliteAuthorityQueries) setDiscordID(ctx context.Context, accountID, discordID string, at time.Time) (int64, error) {
+	return a.q.SetAccountDiscordID(ctx, sqlite.SetAccountDiscordIDParams{
+		AccountID: accountID, DiscordID: discordID, UpdatedAt: formatSQLiteTime(at),
+	})
+}
+
 func (a sqliteAuthorityQueries) deleteAccount(ctx context.Context, id string) (int64, error) {
 	rows, err := a.q.DeleteAccount(ctx, id)
 	if isSQLiteForeignKey(err) {

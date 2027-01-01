@@ -359,9 +359,18 @@ func (s *Server) newOIDCFlow(returnPath string) (oidcFlow, error) {
 	}
 	return oidcFlow{
 		state: state, nonce: nonce, verifier: verifier,
-		returnPath: safeReturnPath(returnPath, s.publicURL),
+		returnPath: withoutConfirmationCode(safeReturnPath(returnPath, s.publicURL)),
 		expiresAt:  s.clockNow().Add(oidcFlowLifetime),
 	}, nil
+}
+
+// withoutConfirmationCode keeps the code of an email confirmation link out of the
+// stored session. The person opens the link again after the sign-in.
+func withoutConfirmationCode(returnPath string) string {
+	if strings.HasPrefix(strings.ToLower(returnPath), "/confirm-email/") {
+		return "/notifications"
+	}
+	return returnPath
 }
 
 func randomFlowValue() (string, error) {

@@ -20,6 +20,7 @@ const title = "/metadata/movies/3000"
 var Routes = map[string]Read{
 	"/accounts":                       {Path: "/accounts"},
 	"/accounts/{id}":                  {Path: "/accounts/{account}"},
+	"/accounts/{id}/discord":          {Path: "/accounts/{account}/discord"},
 	"/accounts/{id}/media-users":      {Path: "/accounts/{account}/media-users"},
 	"/accounts/{id}/request-quota":    {Path: "/accounts/{account}/request-quota"},
 	"/activity":                       {Path: "/activity"},
@@ -42,6 +43,7 @@ var Routes = map[string]Read{
 	"/invites/{id}":                                      {Path: "/invites/{invite}"},
 	"/library/recently-added":                            {Path: "/library/recently-added"},
 	"/me/account":                                        {Path: "/me/account"},
+	"/me/contact":                                        {Path: "/me/contact"},
 	"/me/followed-titles":                                {Path: "/me/followed-titles"},
 	"/me/media-users":                                    {Path: "/me/media-users"},
 	"/me/notification-preferences":                       {Path: "/me/notification-preferences"},
