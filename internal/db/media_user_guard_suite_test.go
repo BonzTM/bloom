@@ -126,7 +126,7 @@ func testInvitedAccountNeverMatches(t *testing.T, f authorityFixture) {
 		}, nil
 	}
 	clock := testutil.NewFakeClock(authorityNow.Add(time.Minute))
-	if linked, redeemErr := store.RedeemInvite(t.Context(), hash, clock, redeem); redeemErr != nil || !linked {
+	if linked, redeemErr := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, redeem); redeemErr != nil || !linked {
 		t.Fatalf("redeem = %v, %v", linked, redeemErr)
 	}
 	stored, err := f.accounts.GetAccount(t.Context(), guest.ID)

@@ -1,11 +1,14 @@
 package standin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -34,13 +37,15 @@ type Jellyfin struct {
 	refused   map[string]bool
 	held      map[string]chan struct{}
 	pictures  chan struct{} // Images wait until it closes.
+	signups   map[string]Signup
+	listDelay time.Duration
 	nextID    int
 	nextRow   int
 }
 
 // NewJellyfin starts an empty media server on a private address.
 func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
-	j := &Jellyfin{sessions: map[string]Object{}, refused: map[string]bool{}, held: map[string]chan struct{}{}}
+	j := &Jellyfin{sessions: map[string]Object{}, refused: map[string]bool{}, held: map[string]chan struct{}{}, signups: map[string]Signup{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /System/Info", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, Object{"ServerName": "Stand-in", "Version": "10.10.7", "Id": "stand-in"})
@@ -58,10 +63,16 @@ func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
 	mux.HandleFunc("GET /Sessions", j.locked(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, slices.Collect(maps.Values(j.sessions)))
 	}))
-	mux.HandleFunc("GET /Users", j.locked(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, j.users) }))
+	mux.HandleFunc("GET /Users", func(w http.ResponseWriter, r *http.Request) {
+		j.mu.Lock()
+		delay := j.listDelay
+		j.mu.Unlock()
+		time.Sleep(delay)
+		j.locked(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, j.users) })(w, r)
+	})
 	mux.HandleFunc("GET /Users/{id}", j.locked(j.getUser))
-	mux.HandleFunc("POST /Users/New", j.locked(j.createUser))
-	mux.HandleFunc("POST /Users/{id}/Policy", j.holding(j.locked(j.setPolicy)))
+	mux.HandleFunc("POST /Users/New", j.signUp)
+	mux.HandleFunc("POST /Users/{id}/Policy", j.holding(j.slowPolicy(j.locked(j.setPolicy))))
 	mux.HandleFunc("DELETE /Users/{id}", j.locked(j.deleteUser))
 	mux.HandleFunc("POST /Users/AuthenticateByName", j.authenticate)
 	for _, path := range []string{"/Users/Password", "/Sessions/Logout", "/Sessions/{id}/Playing/Stop", "/Sessions/{id}/Message"} {
@@ -305,6 +316,82 @@ func (j *Jellyfin) getUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, user)
+}
+
+// Signup says how the media server treats the signup of one person.
+type Signup struct {
+	Before, After time.Duration // How long it works before and after the person exists.
+	Policy        time.Duration // How long it needs for each change of the person.
+	Abandon       bool          // It stops when Bloom is gone before the person exists.
+	Refuse        bool          // It refuses the name.
+}
+
+// TreatSignup sets what happens when a person with this name signs up.
+func (j *Jellyfin) TreatSignup(name string, signup Signup) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.signups[name] = signup
+}
+
+// SlowUserList makes each list of the people take this long.
+func (j *Jellyfin) SlowUserList(delay time.Duration) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.listDelay = delay
+}
+
+func (j *Jellyfin) treatment(name string) Signup {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.signups[name]
+}
+
+// signUp creates a person. Like a real server, it goes on when Bloom is gone.
+func (j *Jellyfin) signUp(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	var person struct{ Name string }
+	if err != nil || json.Unmarshal(body, &person) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	signup := j.treatment(person.Name)
+	if signup.Refuse {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	select {
+	case <-time.After(signup.Before):
+	case <-abandoned(r, signup):
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	answer := httptest.NewRecorder()
+	j.locked(j.createUser)(answer, r)
+	time.Sleep(signup.After)
+	w.WriteHeader(answer.Code)
+	if _, err := w.Write(answer.Body.Bytes()); err != nil {
+		return // Bloom is gone, so nobody waits for the answer.
+	}
+}
+
+func abandoned(r *http.Request, signup Signup) <-chan struct{} {
+	if signup.Abandon {
+		return r.Context().Done()
+	}
+	return nil
+}
+
+func (j *Jellyfin) slowPolicy(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		j.mu.Lock()
+		name := text(j.find(j.users, r.PathValue("id"))["Name"])
+		j.mu.Unlock()
+		select {
+		case <-time.After(j.treatment(name).Policy):
+			next(w, r)
+		case <-r.Context().Done():
+		}
+	}
 }
 
 func (j *Jellyfin) createUser(w http.ResponseWriter, r *http.Request) {

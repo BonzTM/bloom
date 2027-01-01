@@ -112,6 +112,17 @@ func (l InviteCodeLookup) Matches(digest [sha256.Size]byte) bool {
 	return subtle.ConstantTimeCompare(l.CodeHash[:], digest[:]) == 1
 }
 
+// InviteSignup is one person's request to use an invite.
+type InviteSignup struct {
+	// ID names the stored reservation, and the failure that it can become.
+	ID       string
+	CodeHash [sha256.Size]byte
+	// Username is the media-server name the person asked for.
+	Username string
+	// AccountID is the signed-in Bloom account, or empty.
+	AccountID string
+}
+
 // InviteRedemption records the external account created by one acceptance.
 type InviteRedemption struct {
 	ID            string
@@ -165,11 +176,28 @@ type InviteProvisioningLease struct {
 }
 
 // InviteProvisioningError carries a failure record and is returned by a store
-// only after that record commits before the invite lock is released.
+// only after that record replaced the signup's reservation.
 type InviteProvisioningError struct {
 	Failure InviteProvisioningFailure
 	Err     error
 }
+
+// InviteReservationError reports a signup whose last write failed while its stored
+// reservation still orders what is left to do. The reservation is the only record
+// of that: the caller adds none.
+type InviteReservationError struct {
+	Err error
+	// Settle ends the signup after the caller undid the external work. It takes the
+	// result of the undo, as the error of an InviteRedeemFunc. It is nil when the
+	// signup no longer owns the reservation, or cannot know. Then the caller changes
+	// nothing, and the reconciler decides.
+	Settle func(ctx context.Context, cause error) error
+}
+
+func (e *InviteReservationError) Error() string {
+	return "invite signup is not settled: " + e.Err.Error()
+}
+func (e *InviteReservationError) Unwrap() error { return e.Err }
 
 func (e *InviteProvisioningError) Error() string { return "media user cleanup pending" }
 
@@ -194,15 +222,18 @@ type InviteReader interface {
 	ListInvites(ctx context.Context, after *InviteCursor, pageSize int) ([]Invite, error)
 }
 
-// InviteStore applies invite writes. RedeemInvite acquires the engine-specific
-// invite lock before reading clock and holds that lock while redeem performs the
-// external operation. It commits either the redemption and use count or a
-// provisioning failure supplied by redeem before releasing the lock. A typed
-// InviteProvisioningError proves that the failure record committed.
+// InviteStore applies invite writes. RedeemInvite stores a reservation of one use,
+// runs redeem without an open transaction, and then replaces the reservation by the
+// redemption and use count, or by a provisioning failure supplied by redeem.
+// Signups for one invite run one after the other. A typed InviteProvisioningError
+// proves that the reservation became that failure; an InviteReservationError says
+// that the reservation still orders what is left. Once the use is reserved, the signup runs to its end
+// within the deadline of ctx, also when ctx is canceled, the invite is revoked, or it
+// expires.
 type InviteStore interface {
 	CreateInvite(ctx context.Context, invite Invite, codeHash [sha256.Size]byte) error
 	RevokeInvite(ctx context.Context, id string, revokedAt time.Time) (Invite, error)
-	RedeemInvite(ctx context.Context, codeHash [sha256.Size]byte, clock Clock, redeem InviteRedeemFunc) (bool, error)
+	RedeemInvite(ctx context.Context, signup InviteSignup, clock Clock, redeem InviteRedeemFunc) (bool, error)
 	RecordInviteProvisioningFailure(ctx context.Context, failure InviteProvisioningFailure) error
 }
 
@@ -221,11 +252,16 @@ type InviteProvisioningFailureStore interface {
 	InviteProvisioningFailureDepth(ctx context.Context) (int64, error)
 }
 
-// InviteRedeemFunc performs the external account work under the invite lock.
+// InviteRedeemFunc performs the external account work while the use is reserved.
+// An error that is ErrMediaUserCreateUnsettled keeps the reservation.
 type InviteRedeemFunc func(ctx context.Context, invite Invite, lock InviteUserLock) (InviteRedemption, error)
 
-// InviteUserLock keeps every other writer off the user a signup has created,
-// until that signup commits or rolls back.
+// InviteUserLock stores which user a signup has created, and keeps every other
+// writer off that user until the signup ends. It waits for another writer until the
+// deadline of ctx. After an error the signup must not change or delete the user.
+// Each later call proves again that the signup owns its reservation and the user, and
+// renews both for longer than any single call to the media server. A signup calls it
+// right before it deletes the user.
 type InviteUserLock func(ctx context.Context, mediaUserID string) error
 
 // MediaUser is a stable media-server identity. Created is true only when the
@@ -261,6 +297,10 @@ var (
 	ErrInviteProvisioningFailureLeased = errors.New("invite provisioning failure is being reconciled")
 	// ErrMediaUserCreateAmbiguous reports that an upstream create may have succeeded.
 	ErrMediaUserCreateAmbiguous = errors.New("media user creation outcome is ambiguous")
+	// ErrMediaUserCreateUnsettled reports a create request whose outcome nobody can
+	// know yet: the media server may still create the user, or it did not answer the
+	// lookup after the request.
+	ErrMediaUserCreateUnsettled = errors.New("media user creation may still be running")
 )
 
 // ValidateInvite validates state supplied at creation time.

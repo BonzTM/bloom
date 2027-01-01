@@ -178,7 +178,7 @@ func (c *Client) classifyResponse(
 	case retryableStatus(status):
 		c.observe(operation, "unavailable", started)
 		delay, valid := parseRetryAfter(resp.Header.Get("Retry-After"), c.now())
-		return nil, true, retryableResponseError(operation, delay, valid)
+		return nil, true, retryableResponseError(operation, status, delay, valid)
 	case status >= http.StatusInternalServerError:
 		c.observe(operation, "unavailable", started)
 		return nil, false, statusError(operation, core.MediaServerUnavailable, status)

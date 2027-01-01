@@ -23,8 +23,9 @@ const (
 )
 
 type retryAfterError struct {
-	err   *core.MediaServerError
-	valid bool
+	err    *core.MediaServerError
+	valid  bool
+	status int
 }
 
 func (e *retryAfterError) Error() string { return e.err.Error() }
@@ -223,13 +224,13 @@ func classifiedMediaError(
 	}
 }
 
-func retryableResponseError(operation string, retryAfter time.Duration, valid bool) error {
+func retryableResponseError(operation string, status int, retryAfter time.Duration, valid bool) error {
 	return &retryAfterError{
 		err: &core.MediaServerError{
 			Kind: core.MediaServerUnavailable, Operation: operation,
 			Retryable: true, RetryAfter: retryAfter,
 		},
-		valid: valid,
+		valid: valid, status: status,
 	}
 }
 

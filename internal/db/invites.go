@@ -16,19 +16,6 @@ func provisioningFailureRecordError(err error) error {
 	return fmt.Errorf("insert invite provisioning failure: %w", errors.Join(core.ErrInviteProvisioningFailureRecord, err))
 }
 
-func redeemTransactionError(provisioningErr *core.InviteProvisioningError, transactionErr error) error {
-	if transactionErr == nil {
-		if provisioningErr == nil {
-			return nil
-		}
-		return provisioningErr
-	}
-	if provisioningErr == nil {
-		return transactionErr
-	}
-	return errors.Join(provisioningErr.Err, transactionErr)
-}
-
 func dismissalConflict(exists bool, err error) error {
 	if err != nil {
 		return fmt.Errorf("inspect invite provisioning failure after dismissal: %w", err)

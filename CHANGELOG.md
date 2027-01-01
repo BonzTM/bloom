@@ -154,6 +154,16 @@ contracts) gets an entry here.
 - Bloom reads an export that has Jellyfin play state (`jellyfin_userdata`) with a library.
   Before, one such entry made the whole import fail with "source data is invalid". An older
   Bloom still refuses such a file.
+- A signup at a slow media server no longer stops the rest of Bloom on SQLite. Bloom kept
+  the only write slot of the database while it waited for the media server, so a sign-in
+  could answer 500 and watches or library syncs could fail. Now no transaction is open
+  during these calls, on SQLite and PostgreSQL.
+- An invite no longer makes more people than it allows when the media server creates one
+  after Bloom gave up waiting, or when Bloom stops during a signup. The use stays reserved
+  until Bloom knows whether the person exists: two minutes, and then the next retry of
+  unfinished signups. A signup also finishes when the person closes the browser.
+- A signup no longer fails, and no longer deletes its new user, when an administrator
+  changes that user at the same moment. It waits for the change and then finishes.
 - A download manager that accepts calls and never answers no longer holds up the requests
   of another one. Bloom sent and checked requests one after the other, so each open request
   at the manager that hung delayed all others by 10 seconds or more. Now each manager gets

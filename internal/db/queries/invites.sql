@@ -27,7 +27,8 @@ SELECT id, media_server_id, created_by_account_id, code_hash, label, expires_at,
        max_uses, use_count, revoked_at, created_at, updated_at,
        allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days,
        EXISTS (SELECT 1 FROM invite_provisioning_failures AS failure
-               WHERE failure.invite_id = invites.id) AS blocked
+               WHERE failure.invite_id = invites.id
+                 AND NOT (failure.attempts = 0 AND failure.lease_token <> '')) AS blocked
 FROM invites
 WHERE code_hash = sqlc.arg(code_hash);
 
@@ -83,6 +84,51 @@ INSERT INTO invite_provisioning_failures (
 )
 ON CONFLICT (id) DO NOTHING;
 
+-- A signup that runs is a row without an attempt and with a lease. A claim always
+-- counts an attempt, so nothing else looks like it. When the lease ends, the
+-- reconciler of this and of each older version takes the row as a failure.
+-- name: InsertInviteReservation :exec
+INSERT INTO invite_provisioning_failures (
+    id, invite_id, media_server_id, media_user_id, media_user_owned, account_id, username, reason,
+    attempts, next_attempt_at, lease_token, lease_expires_at, last_error, terminal,
+    created_at, updated_at
+) VALUES (
+    sqlc.arg(id), sqlc.arg(invite_id), sqlc.arg(media_server_id), NULL,
+    FALSE, sqlc.narg(account_id), sqlc.arg(username), 'ambiguous_create',
+    0, sqlc.arg(created_at), sqlc.arg(lease_token), sqlc.arg(lease_expires_at), '', FALSE,
+    sqlc.arg(created_at), sqlc.arg(created_at)
+);
+
+-- name: InviteSignupRunning :one
+SELECT EXISTS (
+    SELECT 1 FROM invite_provisioning_failures
+    WHERE invite_id = sqlc.arg(invite_id) AND attempts = 0 AND lease_token <> ''
+      AND lease_expires_at > sqlc.arg(at)
+);
+
+-- name: SetInviteReservationUser :execrows
+UPDATE invite_provisioning_failures SET
+    media_user_id = sqlc.arg(media_user_id), media_user_owned = TRUE, reason = 'cleanup_failed',
+    updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
+
+-- A new token shuts out every write that still carries the old one.
+-- name: RenewInviteReservation :execrows
+UPDATE invite_provisioning_failures SET
+    lease_token = sqlc.arg(new_lease_token), lease_expires_at = sqlc.arg(lease_expires_at)
+WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
+
+-- name: FailInviteReservation :execrows
+UPDATE invite_provisioning_failures SET
+    media_user_id = sqlc.narg(media_user_id), media_user_owned = sqlc.arg(media_user_owned),
+    reason = sqlc.arg(reason), last_error = sqlc.arg(last_error), terminal = sqlc.arg(terminal),
+    next_attempt_at = sqlc.arg(next_attempt_at), lease_token = '', lease_expires_at = NULL,
+    updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
+
+-- name: InviteRedemptionExists :one
+SELECT EXISTS (SELECT 1 FROM invite_redemptions WHERE id = sqlc.arg(id));
+
 -- name: ClaimInviteProvisioningFailure :one
 UPDATE invite_provisioning_failures SET
     lease_token = sqlc.arg(lease_token), lease_expires_at = sqlc.arg(lease_expires_at),
@@ -125,9 +171,10 @@ SELECT failure.id, failure.invite_id, failure.media_server_id, server.name AS me
        failure.last_error, failure.terminal, failure.created_at, failure.updated_at
 FROM invite_provisioning_failures AS failure
 JOIN media_servers AS server ON server.id = failure.media_server_id
-WHERE CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
+WHERE NOT (failure.attempts = 0 AND failure.lease_token <> '')
+  AND (CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
    OR failure.created_at < sqlc.arg(after_created_at)
-   OR (failure.created_at = sqlc.arg(after_created_at) AND failure.id < sqlc.arg(after_id))
+   OR (failure.created_at = sqlc.arg(after_created_at) AND failure.id < sqlc.arg(after_id)))
 ORDER BY failure.created_at DESC, failure.id DESC
 LIMIT sqlc.arg(page_size);
 
@@ -140,4 +187,5 @@ WHERE id = sqlc.arg(id)
 SELECT EXISTS (SELECT 1 FROM invite_provisioning_failures WHERE id = sqlc.arg(id));
 
 -- name: InviteProvisioningFailureDepth :one
-SELECT COUNT(*) FROM invite_provisioning_failures;
+SELECT COUNT(*) FROM invite_provisioning_failures
+WHERE NOT (attempts = 0 AND lease_token <> '');

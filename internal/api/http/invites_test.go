@@ -59,7 +59,7 @@ func (s *serviceBackedInviteStore) RevokeInvite(context.Context, string, time.Ti
 }
 
 func (s *serviceBackedInviteStore) RedeemInvite(
-	ctx context.Context, _ [sha256.Size]byte, _ core.Clock, redeem core.InviteRedeemFunc,
+	ctx context.Context, _ core.InviteSignup, _ core.Clock, redeem core.InviteRedeemFunc,
 ) (bool, error) {
 	s.redeems++
 	_, err := redeem(ctx, s.invite, func(context.Context, string) error { return nil })

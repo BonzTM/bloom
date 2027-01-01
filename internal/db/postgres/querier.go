@@ -180,6 +180,7 @@ type Querier interface {
 	EnsureLibrarySyncRows(ctx context.Context) error
 	FailExhaustedNotificationMessages(ctx context.Context, updatedAt time.Time) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt time.Time) (int64, error)
+	FailInviteReservation(ctx context.Context, arg FailInviteReservationParams) (int64, error)
 	FailLibrarySync(ctx context.Context, arg FailLibrarySyncParams) (int64, error)
 	FailPendingNotificationDeliveriesForChannel(ctx context.Context, arg FailPendingNotificationDeliveriesForChannelParams) (int64, error)
 	FailPendingNotificationMessages(ctx context.Context, arg FailPendingNotificationMessagesParams) error
@@ -257,11 +258,17 @@ type Querier interface {
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)
 	InsertInviteProvisioningFailureIfAbsent(ctx context.Context, arg InsertInviteProvisioningFailureIfAbsentParams) error
 	InsertInviteRedemption(ctx context.Context, arg InsertInviteRedemptionParams) error
+	// A signup that runs is a row without an attempt and with a lease. A claim always
+	// counts an attempt, so nothing else looks like it. When the lease ends, the
+	// reconciler of this and of each older version takes the row as a failure.
+	InsertInviteReservation(ctx context.Context, arg InsertInviteReservationParams) error
 	InsertLibraryItemGenre(ctx context.Context, arg InsertLibraryItemGenreParams) error
 	InsertMediaServerExclusion(ctx context.Context, arg InsertMediaServerExclusionParams) error
 	InviteHasProvisioningFailure(ctx context.Context, inviteID string) (bool, error)
 	InviteProvisioningFailureDepth(ctx context.Context) (int64, error)
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
+	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
+	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
 	ListAccountMediaUsers(ctx context.Context, arg ListAccountMediaUsersParams) ([]ListAccountMediaUsersRow, error)
@@ -474,6 +481,9 @@ type Querier interface {
 	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
+	// A new token shuts out every write that still carries the old one.
+	RenewInviteReservation(ctx context.Context, arg RenewInviteReservationParams) (int64, error)
+	RenewMediaUserLock(ctx context.Context, arg RenewMediaUserLockParams) (int64, error)
 	ReopenProblemReport(ctx context.Context, arg ReopenProblemReportParams) (int64, error)
 	ReplaceEmailConfirmation(ctx context.Context, arg ReplaceEmailConfirmationParams) error
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
@@ -492,6 +502,7 @@ type Querier interface {
 	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error)
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
 	SetAccountProblemContacts(ctx context.Context, arg SetAccountProblemContactsParams) (int64, error)
+	SetInviteReservationUser(ctx context.Context, arg SetInviteReservationUserParams) (int64, error)
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
 	SetNotificationChannelProblemReports(ctx context.Context, arg SetNotificationChannelProblemReportsParams) (int64, error)

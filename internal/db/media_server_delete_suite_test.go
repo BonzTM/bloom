@@ -82,7 +82,7 @@ func testServerWithInvitesStays(t *testing.T, f authorityFixture) {
 		{"used", func(t *testing.T, server core.MediaServerRecord) {
 			t.Helper()
 			_, hash := createInviteFixture(t, invites, owner.ID, server.ID, "used", authorityNow)
-			if _, err := invites.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(authorityNow),
+			if _, err := invites.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(authorityNow),
 				redemptionCallback(t, authorityNow, nil, nil)); err != nil {
 				t.Fatalf("RedeemInvite: %v", err)
 			}

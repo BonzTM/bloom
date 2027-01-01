@@ -157,49 +157,96 @@ func (s *sqliteInvites) RevokeInvite(ctx context.Context, id string, revokedAt t
 }
 
 func (s *sqliteInvites) RedeemInvite(
-	ctx context.Context, hash [sha256.Size]byte, clock core.Clock, redeem core.InviteRedeemFunc,
+	ctx context.Context, signup core.InviteSignup, clock core.Clock, redeem core.InviteRedeemFunc,
 ) (bool, error) {
-	if clock == nil || redeem == nil {
-		return false, core.ErrInvalidArgument
-	}
-	var provisioningErr *core.InviteProvisioningError
-	var linkCreated bool
-	txErr := withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
-		q := sqlite.New(conn)
-		created, redeemErr := s.redeemLocked(ctx, q, hash, clock, redeem)
-		linkCreated = created
-		pending, ok := errors.AsType[*core.InviteProvisioningError](redeemErr)
-		if !ok || pending == nil {
-			return redeemErr
-		}
-		provisioningErr = pending
-		return insertSQLiteProvisioningFailure(ctx, q, pending.Failure)
-	})
-	return linkCreated, redeemTransactionError(provisioningErr, txErr)
+	return inviteSignups{store: s, locks: newSqliteUserLocks(s.pool), clock: clock}.redeem(ctx, signup, redeem)
 }
 
-func (s *sqliteInvites) redeemLocked(
-	ctx context.Context, q *sqlite.Queries, hash [sha256.Size]byte, clock core.Clock, redeem core.InviteRedeemFunc,
-) (bool, error) {
-	invite, err := s.lockedInvite(ctx, q, hash)
+func (s *sqliteInvites) reserveUse(
+	ctx context.Context, signup core.InviteSignup, clock core.Clock,
+) (invite core.Invite, held inviteReservation, err error) {
+	err = withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+		q := sqlite.New(conn)
+		var txErr error
+		if invite, txErr = s.lockedInvite(ctx, q, signup.CodeHash); txErr != nil {
+			return txErr
+		}
+		now := core.NormalizeTime(clock.Now())
+		if txErr = s.useAvailable(ctx, q, invite, now); txErr != nil {
+			return txErr
+		}
+		if held, txErr = newInviteReservation(signup.ID, now); txErr != nil {
+			return txErr
+		}
+		return wrapDB("reserve invite use", q.InsertInviteReservation(ctx, sqlite.InsertInviteReservationParams{
+			ID: held.id, InviteID: invite.ID, MediaServerID: invite.MediaServerID,
+			AccountID: nullableInviteMediaUserID(signup.AccountID), Username: signup.Username,
+			LeaseToken: held.token, LeaseExpiresAt: sql.NullString{String: formatSQLiteTime(held.expiresAt), Valid: true},
+			CreatedAt: formatSQLiteTime(held.createdAt),
+		}))
+	})
+	return invite, held, err
+}
+
+func (*sqliteInvites) useAvailable(ctx context.Context, q *sqlite.Queries, invite core.Invite, now time.Time) error {
+	if err := inviteAvailable(invite, now); err != nil {
+		return err
+	}
+	running, err := q.InviteSignupRunning(ctx, sqlite.InviteSignupRunningParams{InviteID: invite.ID, At: sql.NullString{String: formatSQLiteTime(now), Valid: true}})
 	if err != nil {
-		return false, err
+		return fmt.Errorf("check running invite signup: %w", err)
 	}
-	now := core.NormalizeTime(clock.Now())
-	if availabilityErr := inviteAvailable(invite, now); availabilityErr != nil {
-		return false, availabilityErr
+	if running {
+		return errInviteSignupRunning
 	}
-	redemption, err := redeemUnderUserLock(ctx, &sqliteUserLocks{q: q}, invite, clock, redeem)
+	hasFailure, err := q.InviteHasProvisioningFailure(ctx, invite.ID)
 	if err != nil {
-		return false, err
+		return fmt.Errorf("check invite provisioning failure: %w", err)
 	}
+	if hasFailure {
+		return core.ErrInviteUnavailable
+	}
+	return nil
+}
+
+func (s *sqliteInvites) signupRunning(ctx context.Context, inviteID string, at time.Time) (bool, error) {
+	return s.q.InviteSignupRunning(ctx, sqlite.InviteSignupRunningParams{InviteID: inviteID, At: sql.NullString{String: formatSQLiteTime(at), Valid: true}})
+}
+
+func (s *sqliteInvites) setReservationUser(ctx context.Context, held inviteReservation, userID string, at time.Time) error {
+	rows, err := s.q.SetInviteReservationUser(ctx, sqlite.SetInviteReservationUserParams{
+		MediaUserID: nullableInviteMediaUserID(userID), UpdatedAt: formatSQLiteTime(at), ID: held.id, LeaseToken: held.token,
+	})
+	return reservationRows("store the user of an invite signup", rows, err)
+}
+
+func (s *sqliteInvites) finishSignup(
+	ctx context.Context, held inviteReservation, invite core.Invite, redemption core.InviteRedemption,
+) (linked bool, err error) {
 	if validationErr := validateRedemption(invite, redemption); validationErr != nil {
 		return false, fmt.Errorf("validate invite redemption: %w", validationErr)
 	}
-	if insertErr := insertSQLiteRedemption(ctx, q, redemption); insertErr != nil {
-		return false, insertErr
+	err = withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+		q := sqlite.New(conn)
+		rows, txErr := q.CompleteInviteProvisioningCleanup(ctx, sqlite.CompleteInviteProvisioningCleanupParams{
+			ID: held.id, LeaseToken: held.token,
+		})
+		if txErr = reservationRows("end invite reservation", rows, txErr); txErr != nil {
+			return txErr
+		}
+		linked, txErr = s.recordRedemption(ctx, q, invite, redemption)
+		return txErr
+	})
+	return linked, err
+}
+
+func (*sqliteInvites) recordRedemption(
+	ctx context.Context, q *sqlite.Queries, invite core.Invite, redemption core.InviteRedemption,
+) (bool, error) {
+	if err := insertSQLiteRedemption(ctx, q, redemption); err != nil {
+		return false, err
 	}
-	linkCreated, err := insertSQLiteInviteLink(ctx, q, redemption)
+	linked, err := insertSQLiteInviteLink(ctx, q, redemption)
 	if err != nil {
 		return false, err
 	}
@@ -208,11 +255,69 @@ func (s *sqliteInvites) redeemLocked(
 	}); scheduleErr != nil {
 		return false, scheduleErr
 	}
-	rows, err := q.IncrementInviteUse(ctx, sqlite.IncrementInviteUseParams{ID: invite.ID, UpdatedAt: formatSQLiteTime(now)})
+	rows, err := q.IncrementInviteUse(ctx, sqlite.IncrementInviteUseParams{
+		ID: invite.ID, UpdatedAt: formatSQLiteTime(core.NormalizeTime(redemption.RedeemedAt)),
+	})
 	if err != nil || rows != 1 {
 		return false, fmt.Errorf("increment invite use: %w", errors.Join(err, core.ErrNotFound))
 	}
-	return linkCreated, nil
+	return linked, nil
+}
+
+func (s *sqliteInvites) renewSignup(
+	ctx context.Context, held inviteReservation, lock core.MediaUserLock,
+) error {
+	return withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+		q := sqlite.New(conn)
+		rows, err := q.RenewInviteReservation(ctx, sqlite.RenewInviteReservationParams{
+			NewLeaseToken: held.token, LeaseExpiresAt: sql.NullString{String: formatSQLiteTime(lock.ExpiresAt), Valid: true}, ID: held.id, LeaseToken: held.token,
+		})
+		if err = reservationRows("renew invite reservation", rows, err); err != nil {
+			return err
+		}
+		rows, err = q.RenewMediaUserLock(ctx, sqlite.RenewMediaUserLockParams{
+			ExpiresAt: formatSQLiteTime(lock.ExpiresAt), MediaServerID: lock.MediaServerID, MediaUserID: lock.MediaUserID, Token: lock.Token,
+		})
+		return reservationRows("renew media user lock", rows, err)
+	})
+}
+
+func (s *sqliteInvites) readSignup(
+	ctx context.Context, held, next inviteReservation, redemptionID string,
+) (state signupState, err error) {
+	err = withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+		q := sqlite.New(conn)
+		rows, txErr := q.RenewInviteReservation(ctx, sqlite.RenewInviteReservationParams{
+			NewLeaseToken: next.token, LeaseExpiresAt: sql.NullString{String: formatSQLiteTime(next.expiresAt), Valid: true}, ID: held.id, LeaseToken: held.token,
+		})
+		if txErr != nil {
+			return fmt.Errorf("take back invite reservation: %w", txErr)
+		}
+		if rows == 1 {
+			state = signupOurs
+			return nil
+		}
+		stored, txErr := q.InviteRedemptionExists(ctx, redemptionID)
+		if stored {
+			state = signupStored
+		}
+		return wrapDB("look for invite redemption", txErr)
+	})
+	return state, err
+}
+
+func (s *sqliteInvites) failSignup(
+	ctx context.Context, held inviteReservation, failure core.InviteProvisioningFailure,
+) error {
+	if err := validateProvisioningFailure(failure); err != nil {
+		return provisioningFailureRecordError(err)
+	}
+	rows, err := s.q.FailInviteReservation(ctx, sqlite.FailInviteReservationParams{
+		MediaUserID: nullableInviteMediaUserID(failure.MediaUserID), MediaUserOwned: boolInt64(failure.MediaUserOwned),
+		Reason: string(failure.Reason), LastError: failure.LastError, Terminal: boolInt64(failure.Terminal),
+		NextAttemptAt: formatSQLiteTime(failure.CreatedAt), UpdatedAt: formatSQLiteTime(failure.UpdatedAt), ID: held.id, LeaseToken: held.token,
+	})
+	return reservationRows("store invite provisioning failure", rows, err)
 }
 
 func insertSQLiteInviteLink(
@@ -283,13 +388,6 @@ func (s *sqliteInvites) lockedInvite(
 		return core.Invite{}, fmt.Errorf("lock invite: %w", err)
 	}
 	if subtle.ConstantTimeCompare(row.CodeHash, hash[:]) != 1 {
-		return core.Invite{}, core.ErrInviteUnavailable
-	}
-	hasFailure, err := q.InviteHasProvisioningFailure(ctx, row.ID)
-	if err != nil {
-		return core.Invite{}, fmt.Errorf("check invite provisioning failure: %w", err)
-	}
-	if hasFailure {
 		return core.Invite{}, core.ErrInviteUnavailable
 	}
 	invite, err := sqliteInvite(row.ID, row.MediaServerID, row.CreatedByAccountID, row.Label,

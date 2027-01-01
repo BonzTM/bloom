@@ -126,7 +126,7 @@ func testSignupUserLock(
 			MediaUserID: userID, Username: "locked-user", RedeemedAt: f.now,
 		}, nil
 	}
-	if _, err := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(f.now), redeem); err != nil {
+	if _, err := store.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(f.now), redeem); err != nil {
 		t.Fatalf("RedeemInvite: %v", err)
 	}
 	// The server may still finish the attempt that gave up waiting, once the

@@ -56,3 +56,29 @@ func (q *Queries) ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUser
 	_, err := q.db.ExecContext(ctx, releaseMediaUserLock, arg.MediaServerID, arg.MediaUserID, arg.Token)
 	return err
 }
+
+const renewMediaUserLock = `-- name: RenewMediaUserLock :execrows
+UPDATE media_user_locks SET expires_at = ?1
+WHERE media_server_id = ?2 AND media_user_id = ?3
+  AND token = ?4
+`
+
+type RenewMediaUserLockParams struct {
+	ExpiresAt     string
+	MediaServerID string
+	MediaUserID   string
+	Token         string
+}
+
+func (q *Queries) RenewMediaUserLock(ctx context.Context, arg RenewMediaUserLockParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewMediaUserLock,
+		arg.ExpiresAt,
+		arg.MediaServerID,
+		arg.MediaUserID,
+		arg.Token,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

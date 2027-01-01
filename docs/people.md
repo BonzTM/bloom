@@ -36,9 +36,24 @@ sequenceDiagram
 - The guest's password needs at least 15 characters. Bloom passes it to Jellyfin and
   does not store it.
 
-When Jellyfin fails in the middle of a signup, Bloom retries the cleanup. Signups that
-need your attention are listed under **Unfinished signups** for people with
-`admin.settings`.
+Bloom reserves one use of the invite before it calls Jellyfin. People who use the same
+invite wait for each other.
+
+| What happens during a signup | Result |
+|---|---|
+| Jellyfin refuses it, for example because the name is taken | The use is free again at once. |
+| You revoke the invite, or it expires | This signup still finishes and counts. The next one is refused. |
+| The person closes the browser | The signup still finishes and counts. |
+| Jellyfin does not answer in time, or Bloom stops | The use stays reserved for two minutes. The next retry then settles it. |
+| Jellyfin fails after it created the user | Bloom retries the cleanup. |
+
+To settle a signup, Bloom removes the user that it created, and the use is free again. When
+Bloom does not know whether it created a user, it looks for the name in Jellyfin. If nobody
+has that name, the use is free again. If somebody has it, you decide.
+
+Signups that need your attention are listed under **Unfinished signups** for people with
+`admin.settings`. Their invites accept no one until then. `BLOOM_INVITE_RECONCILE_INTERVAL`
+sets the time between retries.
 
 ### Help after signup
 

@@ -20,9 +20,10 @@ const (
 )
 
 var (
-	errManualResolution = errors.New(core.InviteManualResolutionError)
-	errNothingBegan     = errors.New("no work began at the media server")
-	errProvisionerPanic = errors.New("media server reconciliation failed unexpectedly")
+	errManualResolution   = errors.New(core.InviteManualResolutionError)
+	errNothingBegan       = errors.New("no work began at the media server")
+	errUserListIncomplete = errors.New("the media server's user list does not prove that the user is absent")
+	errProvisionerPanic   = errors.New("media server reconciliation failed unexpectedly")
 )
 
 // ReconcileMetrics observes bounded-cardinality outcomes and backlog depth.
@@ -124,6 +125,8 @@ func (w *Reconciler) runOnce(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(result, ctx.Err())
 		}
+		// The work must end with the claim, also when this process stood still.
+		claimEnd := time.Now().Add(w.config.LeaseDuration)
 		failure, err := w.claim(ctx)
 		if errors.Is(err, core.ErrNotFound) {
 			break
@@ -132,7 +135,7 @@ func (w *Reconciler) runOnce(ctx context.Context) error {
 			result = errors.Join(result, err)
 			break
 		}
-		if err := w.reconcile(ctx, failure); err != nil {
+		if err := w.reconcileUntil(ctx, claimEnd, failure); err != nil {
 			result = errors.Join(result, err)
 		}
 	}
@@ -153,7 +156,16 @@ func (w *Reconciler) claim(ctx context.Context) (core.InviteProvisioningFailure,
 	}, now)
 }
 
+func (w *Reconciler) reconcileUntil(ctx context.Context, end time.Time, failure core.InviteProvisioningFailure) error {
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+	return w.reconcile(ctx, failure)
+}
+
 func (w *Reconciler) reconcile(ctx context.Context, failure core.InviteProvisioningFailure) error {
+	if !failure.MediaUserOwned && failure.MediaUserID == "" && failure.Reason == core.InviteProvisioningCreateAmbiguous {
+		return w.settleUnknownUser(ctx, failure)
+	}
 	if !failure.MediaUserOwned ||
 		(failure.Reason == core.InviteProvisioningCreateAmbiguous && failure.MediaUserID == "") {
 		return w.fail(ctx, failure, errManualResolution)
@@ -174,35 +186,76 @@ func (w *Reconciler) reconcile(ctx context.Context, failure core.InviteProvision
 	return nil
 }
 
+// settleUnknownUser ends a signup that stopped before Bloom knew its user. The use
+// goes back only when the media server's user list proves that nobody has the name.
+// Bloom cannot prove that it made a user with that name, so the operator decides.
+func (w *Reconciler) settleUnknownUser(ctx context.Context, failure core.InviteProvisioningFailure) error {
+	err := w.withProvisioner(ctx, failure, func(ctx context.Context, provisioner core.MediaUserProvisioner) error {
+		directory, ok := provisioner.(core.MediaUserDirectory)
+		if !ok {
+			return errManualResolution
+		}
+		users, err := directory.ListManagedUsers(ctx)
+		switch {
+		case err != nil:
+			return err
+		case users.HasName(failure.Username):
+			return errManualResolution
+		case !users.ProvesNameAbsent(failure.Username):
+			return errUserListIncomplete
+		}
+		return nil
+	})
+	if err == nil {
+		err = w.completeCleanup(ctx, failure)
+	}
+	if err != nil {
+		return w.fail(ctx, failure, err)
+	}
+	w.deps.Metrics.ObserveInviteReconciliation(string(failure.Reason), "completed")
+	return nil
+}
+
 func (w *Reconciler) runProvisionerOperation(
 	ctx context.Context, failure core.InviteProvisioningFailure,
 ) (redemption core.InviteRedemption, retErr error) {
+	retErr = w.withProvisioner(ctx, failure, func(ctx context.Context, provisioner core.MediaUserProvisioner) error {
+		began := false
+		err := w.deps.Locks.Do(ctx, failure.MediaServerID, failure.MediaUserID, func(ctx context.Context) error {
+			began = true
+			if failure.Reason == core.InviteProvisioningCleanupFailed {
+				return removeMediaUser(ctx, provisioner, failure.MediaUserID)
+			}
+			var policyErr error
+			redemption, policyErr = w.prepareAmbiguousPolicy(ctx, failure, provisioner)
+			return policyErr
+		})
+		if !began {
+			err = nothingBegan(err)
+		}
+		return err
+	})
+	return redemption, retErr
+}
+
+// withProvisioner bounds work at the media server and contains its panics.
+func (w *Reconciler) withProvisioner(
+	ctx context.Context, failure core.InviteProvisioningFailure,
+	work func(context.Context, core.MediaUserProvisioner) error,
+) (retErr error) {
 	opCtx, cancel := context.WithTimeout(ctx, w.config.OperationTime)
 	defer cancel()
 	defer func() {
 		if recover() != nil {
-			redemption, retErr = core.InviteRedemption{}, errProvisionerPanic
+			retErr = errProvisionerPanic
 		}
 	}()
 	provisioner, release, err := w.deps.Provisioners.AcquireUserProvisioner(opCtx, failure.MediaServerID)
 	if err != nil {
-		return core.InviteRedemption{}, nothingBegan(err)
+		return nothingBegan(err)
 	}
 	defer release()
-	began := false
-	err = w.deps.Locks.Do(opCtx, failure.MediaServerID, failure.MediaUserID, func(ctx context.Context) error {
-		began = true
-		if failure.Reason == core.InviteProvisioningCleanupFailed {
-			return removeMediaUser(ctx, provisioner, failure.MediaUserID)
-		}
-		var policyErr error
-		redemption, policyErr = w.prepareAmbiguousPolicy(ctx, failure, provisioner)
-		return policyErr
-	})
-	if !began {
-		err = nothingBegan(err)
-	}
-	return redemption, err
+	return work(opCtx, provisioner)
 }
 
 // nothingBegan marks a failure from before the first call to the media server, such as
@@ -312,6 +365,9 @@ func (w *Reconciler) observeBacklog(ctx context.Context) {
 func safeReconciliationError(err error) string {
 	if errors.Is(err, errManualResolution) {
 		return errManualResolution.Error()
+	}
+	if errors.Is(err, errUserListIncomplete) {
+		return errUserListIncomplete.Error()
 	}
 	if errors.Is(err, core.ErrMediaUserRemovalUnconfirmed) {
 		return core.ErrMediaUserRemovalUnconfirmed.Error()
