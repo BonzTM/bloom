@@ -32,6 +32,7 @@ type discordField struct {
 
 type discordEmbed struct {
 	Title       string         `json:"title"`
+	URL         string         `json:"url,omitempty"`
 	Description string         `json:"description"`
 	Fields      []discordField `json:"fields"`
 	Timestamp   string         `json:"timestamp"`
@@ -117,7 +118,7 @@ func mentionUsers(ids []string) (string, *discordMentions) {
 
 func buildEmbed(message core.RenderedNotification) discordEmbed {
 	embed := discordEmbed{
-		Title: message.Subject, Description: message.MarkdownBody,
+		Title: message.Subject, URL: message.Payload.Link, Description: message.MarkdownBody,
 		Timestamp: message.Payload.OccurredAt.UTC().Format(time.RFC3339),
 		Fields: []discordField{
 			{Name: "Event", Value: string(message.Payload.EventType), Inline: true},

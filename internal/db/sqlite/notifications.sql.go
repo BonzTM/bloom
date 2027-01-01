@@ -532,7 +532,7 @@ func (q *Queries) FailPendingNotificationDeliveriesForChannel(ctx context.Contex
 
 const getNotificationChannel = `-- name: GetNotificationChannel :one
 SELECT id, kind, name, target, settings_json, secret_ciphertext, key_id, enabled,
-       degraded_at, consecutive_failures, created_at, updated_at
+       degraded_at, consecutive_failures, created_at, updated_at, problem_reports
 FROM notification_channels WHERE id = ?1 AND deleted_at IS NULL
 `
 
@@ -549,6 +549,7 @@ type GetNotificationChannelRow struct {
 	ConsecutiveFailures int64
 	CreatedAt           string
 	UpdatedAt           string
+	ProblemReports      int64
 }
 
 func (q *Queries) GetNotificationChannel(ctx context.Context, id string) (GetNotificationChannelRow, error) {
@@ -567,6 +568,7 @@ func (q *Queries) GetNotificationChannel(ctx context.Context, id string) (GetNot
 		&i.ConsecutiveFailures,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProblemReports,
 	)
 	return i, err
 }
@@ -653,7 +655,7 @@ func (q *Queries) GetUnfannedNotificationEvent(ctx context.Context) (Notificatio
 
 const listNotificationChannels = `-- name: ListNotificationChannels :many
 SELECT id, kind, name, target, settings_json, enabled, degraded_at,
-       consecutive_failures, created_at, updated_at
+       consecutive_failures, created_at, updated_at, problem_reports
 FROM notification_channels
 WHERE deleted_at IS NULL AND name_key > ?1
 ORDER BY name_key, id LIMIT ?2
@@ -675,6 +677,7 @@ type ListNotificationChannelsRow struct {
 	ConsecutiveFailures int64
 	CreatedAt           string
 	UpdatedAt           string
+	ProblemReports      int64
 }
 
 func (q *Queries) ListNotificationChannels(ctx context.Context, arg ListNotificationChannelsParams) ([]ListNotificationChannelsRow, error) {
@@ -697,6 +700,7 @@ func (q *Queries) ListNotificationChannels(ctx context.Context, arg ListNotifica
 			&i.ConsecutiveFailures,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProblemReports,
 		); err != nil {
 			return nil, err
 		}

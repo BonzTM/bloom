@@ -27,12 +27,17 @@ type workerStore struct {
 	email      string
 	leaseLost  bool
 	mentions   []string
+	reporter   core.ProblemReporter
 	optedOut   bool
 	audience   error
 }
 
 func (s *workerStore) NotificationMentions(context.Context, string, int) ([]string, error) {
 	return s.mentions, s.audience
+}
+
+func (s *workerStore) ProblemReporter(context.Context, string) (core.ProblemReporter, error) {
+	return s.reporter, s.audience
 }
 
 func (s *workerStore) NotificationRequesterOptedOut(context.Context, string) (bool, error) {
@@ -241,7 +246,7 @@ func TestWorkerRunStartsNonFatallyAndStopsWithoutSleeping(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	waited := false
 	worker, err := NewWorker(WorkerConfig{Interval: time.Second, Retention: time.Hour}, WorkerDependencies{
-		Events: store, Store: store, Reader: store, Audience: store, Maintenance: store, Channels: workerResolver{channel: &workerChannel{}},
+		Events: store, Store: store, Reader: store, Audience: store, Reporters: store, Maintenance: store, Channels: workerResolver{channel: &workerChannel{}},
 		Accounts: producerAccounts{},
 		Clock:    testutil.NewFakeClock(at), Metrics: &workerMetrics{}, Logger: slog.New(slog.DiscardHandler),
 		Wait: func(context.Context, time.Duration) error { waited = true; cancel(); return context.Canceled },
@@ -257,7 +262,7 @@ func TestWorkerRunStartsNonFatallyAndStopsWithoutSleeping(t *testing.T) {
 func newTestWorker(t *testing.T, at time.Time, store *workerStore, channel *workerChannel, metrics *workerMetrics) *Worker {
 	t.Helper()
 	worker, err := NewWorker(WorkerConfig{Interval: time.Second, Retention: time.Hour, RetryBase: 5 * time.Second}, WorkerDependencies{
-		Events: store, Store: store, Reader: store, Audience: store, Maintenance: store, Channels: workerResolver{channel: channel},
+		Events: store, Store: store, Reader: store, Audience: store, Reporters: store, Maintenance: store, Channels: workerResolver{channel: channel},
 		Accounts: producerAccounts{},
 		Clock:    testutil.NewFakeClock(at), Metrics: metrics, Logger: slog.New(slog.DiscardHandler),
 	})

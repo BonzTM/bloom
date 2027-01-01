@@ -25,6 +25,7 @@ const emptyContact: OwnContact = {
   pending_email: "",
   discord_id: "",
   email_available: true,
+  problem_mentions: false,
 };
 
 let contact = emptyContact;
@@ -41,6 +42,7 @@ export function setMockContact(patch: Partial<OwnContact>): void {
 
 const emailSchema = z.object({ email: z.email().max(254) });
 const codeSchema = z.object({ code: z.string().min(1) });
+const mentionsSchema = z.object({ enabled: z.boolean() });
 const discordSchema = z.object({
   discord_id: z.string().regex(/^[1-9][0-9]{16,19}$/),
 });
@@ -80,6 +82,7 @@ export function createContactHandlers(kit: ContactKit) {
         contact = {
           ...emptyContact,
           discord_id: contact.discord_id,
+          problem_mentions: contact.problem_mentions,
           email: contact.pending_email,
         };
         return HttpResponse.json(contact);
@@ -88,7 +91,11 @@ export function createContactHandlers(kit: ContactKit) {
     http.delete(
       "*/api/v1/me/contact/email",
       own(() => {
-        contact = { ...emptyContact, discord_id: contact.discord_id };
+        contact = {
+          ...emptyContact,
+          discord_id: contact.discord_id,
+          problem_mentions: contact.problem_mentions,
+        };
         return new HttpResponse(null, { status: 204 });
       }),
     ),
@@ -97,6 +104,17 @@ export function createContactHandlers(kit: ContactKit) {
       own(() => {
         contact = { ...contact, discord_id: "" };
         return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+    http.put(
+      "*/api/v1/me/contact/problem-mentions",
+      own(async ({ request }) => {
+        const body = mentionsSchema.safeParse(await request.json());
+        if (!body.success) {
+          return kit.invalid("enabled");
+        }
+        contact = { ...contact, problem_mentions: body.data.enabled };
+        return HttpResponse.json(contact);
       }),
     ),
     http.get(

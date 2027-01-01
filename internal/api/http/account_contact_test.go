@@ -160,6 +160,32 @@ func TestAC5AC13AnotherAccountCannotReadOrChangeAContact(t *testing.T) {
 	h.want(h.call(http.MethodDelete, path, nil, owner), http.StatusNoContent, "")
 }
 
+// The choice shows others who reported, so only the person makes it, and it is off
+// at first.
+func TestAC6PersonChoosesTheMentionAboutTheirReport(t *testing.T) {
+	const path = ownContactPath + "/problem-mentions"
+	h := newAuthorityHarness(t)
+	h.addAccount("owner", "owner")
+	h.addAccount("mia", "member")
+	h.addAccount("leo", "member")
+	member, other := h.login("mia"), h.login("leo")
+	if h.contact(member).ProblemMentions {
+		t.Fatal("the mention is on at first")
+	}
+	for _, body := range []any{map[string]any{}, map[string]any{"enabled": nil}} {
+		h.want(h.call(http.MethodPut, path, body, member), http.StatusUnprocessableEntity, codeValidationFailed)
+	}
+	for _, want := range []bool{true, false} {
+		h.want(h.call(http.MethodPut, path, problemMentionsRequest{Enabled: &want}, member), http.StatusOK, "")
+		if got := h.contact(member); got.ProblemMentions != want {
+			t.Fatalf("stored choice = %t, want %t", got.ProblemMentions, want)
+		}
+		if h.contact(other).ProblemMentions {
+			t.Fatal("the choice of one person changed another")
+		}
+	}
+}
+
 func TestAC13OwnContactNeedsItsPermission(t *testing.T) {
 	h := newAuthorityHarness(t)
 	h.addEmailChannel()

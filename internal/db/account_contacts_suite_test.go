@@ -147,6 +147,19 @@ func testContactRemoval(t *testing.T, store core.AccountContactStore, account co
 	if err := store.SetDiscordID(t.Context(), mustID(t), contactDiscordID, now); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("Discord ID of an unknown account = %v", err)
 	}
+	want := core.AccountContact{ProblemMentions: true}
+	if err := store.SetProblemMentions(t.Context(), account.ID, true, now); err != nil {
+		t.Fatalf("SetProblemMentions: %v", err)
+	}
+	wantContact(t, store, account.ID, now, want)
+	if err := store.SetDiscordID(t.Context(), account.ID, contactDiscordID, now); err != nil {
+		t.Fatalf("SetDiscordID: %v", err)
+	}
+	want.DiscordID = contactDiscordID
+	wantContact(t, store, account.ID, now, want)
+	if err := store.SetProblemMentions(t.Context(), mustID(t), true, now); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("choice of an unknown account = %v", err)
+	}
 }
 
 func testEmailConfirmationDigest(

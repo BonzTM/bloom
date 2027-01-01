@@ -766,8 +766,10 @@ func notificationDependencies(
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("build notification audience reader: %w", err)
 	}
-	worker, err := notifyapp.NewWorker(notifyapp.WorkerConfig{Interval: interval, Retention: retention}, notifyapp.WorkerDependencies{
-		Events: eventStore, Store: deliveryStore, Reader: deliveryReader, Audience: audience, Maintenance: maintenance,
+	worker, err := notifyapp.NewWorker(notifyapp.WorkerConfig{
+		Interval: interval, Retention: retention, PublicURL: cfg.PublicURL,
+	}, notifyapp.WorkerDependencies{
+		Events: eventStore, Store: deliveryStore, Reader: deliveryReader, Audience: audience, Reporters: audience, Maintenance: maintenance,
 		Channels: service, Accounts: accounts, Clock: clock, Metrics: metrics, Logger: logger,
 	})
 	if err != nil {

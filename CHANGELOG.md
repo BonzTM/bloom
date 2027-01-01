@@ -212,6 +212,14 @@ contracts) gets an entry here.
   ignores. `requests.approve` works as before.
 - The new permission `reports.manage` is for people who handle reports of problems with a
   title. The `owner` role gets it. Migration 00046 adds it and the tables for the reports.
+- A notification channel can get one message for each new problem report, with the title and a
+  link. This is off at first. The channel API has the field `problem_reports`, and the
+  delivery log has the events `problem.reported` and `problem.resolved`.
+- Each time a problem report is resolved, the reporter gets one message at each contact that
+  they allow: an email at their confirmed address, and a mention in the shared Discord channel
+  only if they turned it on under **My notifications**. The new route
+  `PUT /api/v1/me/contact/problem-mentions` and the field `problem_mentions` of
+  `GET /api/v1/me/contact` hold that choice.
 - People can report a problem with a title in the library: video, audio, subtitles, or
   something else, for the title, a season, or an episode. They and people with
   `reports.manage` can comment. The latter resolve a report and can open it again.

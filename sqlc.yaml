@@ -25,6 +25,7 @@ sql:
       - internal/db/queries/account_contacts.sql
       - internal/db/queries/notification_messages.sql
       - internal/db/queries/problem_reports.sql
+      - internal/db/queries/problem_report_messages.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_sqlite.sql
@@ -77,6 +78,7 @@ sql:
       - internal/db/queries/account_contacts.sql
       - internal/db/queries/notification_messages.sql
       - internal/db/queries/problem_reports.sql
+      - internal/db/queries/problem_report_messages.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/notifications.sql
       - internal/db/queries/notifications_postgres.sql

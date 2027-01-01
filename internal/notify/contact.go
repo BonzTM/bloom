@@ -153,4 +153,10 @@ func (s *ContactService) RemoveDiscordID(ctx context.Context, accountID string) 
 	return s.deps.Contacts.SetDiscordID(ctx, accountID, "", s.now())
 }
 
+// SetProblemMentions stores whether the shared channel may mention the account when
+// its problem report is resolved.
+func (s *ContactService) SetProblemMentions(ctx context.Context, accountID string, allowed bool) error {
+	return s.deps.Contacts.SetProblemMentions(ctx, accountID, allowed, s.now())
+}
+
 func (s *ContactService) now() time.Time { return core.NormalizeTime(s.deps.Clock.Now()) }

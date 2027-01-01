@@ -33,6 +33,9 @@ type AccountContact struct {
 	Email string
 	// DiscordID is set by an operator, or empty.
 	DiscordID string
+	// ProblemMentions allows a mention in the shared channel when a report of this
+	// person is resolved. Everybody there then sees who reported.
+	ProblemMentions bool
 	// PendingEmail waits for its confirmation until PendingExpiresAt.
 	PendingEmail     string
 	PendingExpiresAt time.Time
@@ -89,6 +92,8 @@ type AccountContactWriter interface {
 	RemoveEmail(ctx context.Context, accountID string, at time.Time) error
 	// SetDiscordID stores an ID. An empty one removes it.
 	SetDiscordID(ctx context.Context, accountID, discordID string, at time.Time) error
+	// SetProblemMentions stores the person's own choice. It is off at first.
+	SetProblemMentions(ctx context.Context, accountID string, allowed bool, at time.Time) error
 }
 
 // AccountDiscordManager changes the Discord ID of an account for an operator. It

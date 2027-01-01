@@ -7,6 +7,7 @@ import { LoadFailed } from "../../requests/components/list-states.js";
 import type { OwnContact } from "../api/contact-schemas.js";
 import { useContactChange, useOwnContact } from "../hooks/contact-queries.js";
 import { describeContactError } from "./contact-errors.js";
+import { ProblemMentionChoice } from "./problem-mention-choice.js";
 
 // Where messages to this person alone go. Nobody else can read it.
 export function OwnContactCard({
@@ -29,6 +30,7 @@ export function OwnContactCard({
         <>
           <EmailContact accountId={accountId} contact={contact.data} />
           <DiscordContact accountId={accountId} id={contact.data.discord_id} />
+          <ProblemMentionChoice accountId={accountId} contact={contact.data} />
         </>
       ) : contact.isError ? (
         <LoadFailed noun="contact" onRetry={contact.refetch} />

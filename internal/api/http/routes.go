@@ -148,6 +148,7 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodDelete, path: "/api/v1/me/contact/email", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleRemoveOwnEmail},
 	{method: http.MethodPost, path: "/api/v1/me/contact/email/confirm", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleConfirmOwnEmail},
 	{method: http.MethodDelete, path: "/api/v1/me/contact/discord", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleRemoveOwnDiscordID},
+	{method: http.MethodPut, path: "/api/v1/me/contact/problem-mentions", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleSetOwnProblemMentions},
 	{method: http.MethodGet, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleGetAccountDiscordID},
 	{method: http.MethodPut, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleSetAccountDiscordID},
 	{method: http.MethodDelete, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleRemoveAccountDiscordID},

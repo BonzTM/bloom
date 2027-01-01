@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -138,5 +139,110 @@ func TestAC4PlaybackTemplatesKeepEmptyNames(t *testing.T) {
 	}, core.NotificationSettings{BodyTemplate: "{{.MediaUser}} {{.Requester}}{{.Actor}}plays {{.Item}}"})
 	if err != nil || message.PlainBody != "mia plays Heat" {
 		t.Fatalf("body = %q, %v", message.PlainBody, err)
+	}
+}
+
+type settingsResolver struct {
+	channel  *workerChannel
+	settings core.NotificationSettings
+}
+
+func (r settingsResolver) Channel(context.Context, string) (core.NotificationRegistration, core.NotificationChannel, error) {
+	return core.NotificationRegistration{Settings: r.settings}, r.channel, nil
+}
+
+const audienceReport = "00000000-0000-4000-8000-000000000014"
+
+func problemDelivery(event core.RequestEventType, kind core.NotificationKind) core.NotificationDelivery {
+	delivery := core.NotificationDelivery{
+		ID: "00000000-0000-4000-8000-000000000010", ChannelID: "00000000-0000-4000-8000-000000000011",
+		ChannelKind: kind, EventType: event, Status: core.NotificationPending, Attempts: 1, LeaseToken: "00000000-0000-4000-8000-000000000012",
+		Payload: core.NotificationPayload{
+			EventType: event, ReportID: audienceReport, Title: "Heat", Kind: core.MediaKindMovie, OccurredAt: audienceTime,
+		},
+	}
+	if event == core.NotificationEventProblemResolved {
+		delivery.Personal, delivery.RecipientID = true, audienceRecipient
+	}
+	return delivery
+}
+
+// problemReporterNow allows both contacts, and their report is resolved.
+func problemReporterNow() core.ProblemReporter {
+	return core.ProblemReporter{Email: audienceEmail, DiscordID: audienceDiscord, ResolvedAt: new(audienceTime)}
+}
+
+func deliverProblem(t *testing.T, store *workerStore, publicURL string) *workerChannel {
+	t.Helper()
+	channel := &workerChannel{}
+	worker := newTestWorker(t, audienceTime, store, channel, &workerMetrics{})
+	worker.config.PublicURL = publicURL
+	// Templates of a channel are written for requests, and the reporter can also be
+	// a fixed recipient: this message goes to nobody else.
+	worker.deps.Channels = settingsResolver{channel: channel, settings: core.NotificationSettings{
+		SubjectTemplate: "{{.Requester}}", BodyTemplate: "{{.Requester}} asked", Recipients: []string{audienceEmail},
+	}}
+	if err := worker.runOnce(t.Context()); err != nil {
+		t.Fatalf("runOnce: %v", err)
+	}
+	return channel
+}
+
+func TestAC6ProblemMessagesHaveTheTitleAndALink(t *testing.T) {
+	t.Parallel()
+	const origin, link = "https://bloom.example.test", "\n\nhttps://bloom.example.test/problem-reports/" + audienceReport
+	for name, test := range map[string]struct {
+		event     core.RequestEventType
+		kind      core.NotificationKind
+		publicURL string
+		recipient string
+		mentions  []string
+		body      string
+	}{
+		"to the channel": {
+			core.NotificationEventProblemReported, core.NotificationKindDiscord, origin, "", nil,
+			"Somebody reported a problem with Heat." + link,
+		},
+		"without a public address": {
+			core.NotificationEventProblemReported, core.NotificationKindDiscord, "", "", nil, "Somebody reported a problem with Heat.",
+		},
+		"to the address of the reporter": {
+			core.NotificationEventProblemResolved, core.NotificationKindEmail, origin, audienceEmail, nil,
+			"The problem that you reported with Heat is resolved." + link,
+		},
+		"as a mention of the reporter": {
+			core.NotificationEventProblemResolved, core.NotificationKindDiscord, origin, "",
+			[]string{audienceDiscord},
+			"The problem that you reported with Heat is resolved." + link,
+		},
+	} {
+		store := &workerStore{delivery: problemDelivery(test.event, test.kind), reporter: problemReporterNow()}
+		message := deliverProblem(t, store, test.publicURL).message
+		if message.PlainBody != test.body || message.Recipient != test.recipient || !slices.Equal(message.Mentions, test.mentions) || !store.completed {
+			t.Errorf("%s = %+v", name, message)
+		}
+	}
+}
+
+// Everything here changed after the message was stored, or while it was leased.
+func TestAC6MessageAboutTheEndIsDroppedWhenItIsNotTrueAnyMore(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		kind   core.NotificationKind
+		change func(*core.ProblemReporter)
+		err    error
+	}{
+		"opened again":               {core.NotificationKindEmail, func(r *core.ProblemReporter) { r.ResolvedAt = nil }, nil},
+		"resolved again since":       {core.NotificationKindEmail, func(r *core.ProblemReporter) { r.ResolvedAt = new(audienceTime.Add(time.Minute)) }, nil},
+		"address removed":            {core.NotificationKindEmail, func(r *core.ProblemReporter) { r.Email = "" }, nil},
+		"mention turned off":         {core.NotificationKindDiscord, func(r *core.ProblemReporter) { r.DiscordID = "" }, nil},
+		"report of a deleted person": {core.NotificationKindEmail, func(*core.ProblemReporter) {}, core.ErrNotFound},
+	} {
+		reporter := problemReporterNow()
+		test.change(&reporter)
+		store := &workerStore{delivery: problemDelivery(core.NotificationEventProblemResolved, test.kind), reporter: reporter, audience: test.err}
+		if channel := deliverProblem(t, store, ""); channel.sends != 0 || !store.terminal || store.healthSeen {
+			t.Errorf("%s: sends = %d, terminal = %t", name, channel.sends, store.terminal)
+		}
 	}
 }

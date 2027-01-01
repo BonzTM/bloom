@@ -7,6 +7,7 @@ export const ownContactSchema = z.object({
   pending_expires_at: z.iso.datetime({ offset: true }).optional(),
   discord_id: z.string().max(20),
   email_available: z.boolean(),
+  problem_mentions: z.boolean(),
 });
 
 export type OwnContact = z.output<typeof ownContactSchema>;

@@ -152,3 +152,22 @@ func (r postgresProblemReportQueries) resolve(ctx context.Context, id string, at
 func (r postgresProblemReportQueries) reopen(ctx context.Context, id string, at time.Time) (int64, error) {
 	return r.q.ReopenProblemReport(ctx, postgres.ReopenProblemReportParams{ID: id, UpdatedAt: core.NormalizeTime(at)})
 }
+
+func (r postgresProblemReportQueries) messageChannels(ctx context.Context) ([]core.NotificationRegistration, error) {
+	rows, err := r.q.ListProblemReportChannels(ctx)
+	channels := make([]core.NotificationRegistration, 0, len(rows))
+	for _, row := range rows {
+		channels = append(channels, core.NotificationRegistration{
+			ID: row.ID, Kind: core.NotificationKind(row.Kind), ProblemReports: row.ProblemReports,
+		})
+	}
+	return channels, err
+}
+
+func (r postgresProblemReportQueries) reporter(ctx context.Context, reportID string) (problemReporter, error) {
+	return readPostgresReporter(ctx, r.q, reportID)
+}
+
+func (r postgresProblemReportQueries) createMessage(ctx context.Context, row notificationOutboxRow) error {
+	return createPostgresMessage(ctx, r.q, row)
+}

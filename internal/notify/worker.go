@@ -41,6 +41,8 @@ type WorkerConfig struct {
 	RetryBase      time.Duration
 	DegradedAfter  int
 	RetentionBatch int
+	// PublicURL is Bloom's validated origin for links. Without it there is no link.
+	PublicURL string
 }
 
 // WorkerDependencies contains the worker's injected boundaries.
@@ -49,6 +51,7 @@ type WorkerDependencies struct {
 	Store       core.NotificationDeliveryStore
 	Reader      core.NotificationDeliveryReader
 	Audience    core.NotificationAudienceReader
+	Reporters   core.ProblemReporterReader
 	Maintenance core.NotificationMaintenanceStore
 	Channels    ChannelResolver
 	Accounts    AccountReader
@@ -73,7 +76,7 @@ func NewWorker(config WorkerConfig, deps WorkerDependencies) (*Worker, error) {
 		config.RetentionBatch < 1 || config.RetentionBatch > 1000 {
 		return nil, core.ErrInvalidArgument
 	}
-	if deps.Events == nil || deps.Store == nil || deps.Reader == nil || deps.Audience == nil || deps.Maintenance == nil || deps.Channels == nil ||
+	if deps.Events == nil || deps.Store == nil || deps.Reader == nil || deps.Audience == nil || deps.Reporters == nil || deps.Maintenance == nil || deps.Channels == nil ||
 		deps.Accounts == nil || deps.Clock == nil || deps.Metrics == nil || deps.Logger == nil {
 		return nil, errors.New("notification worker: all dependencies are required")
 	}
@@ -282,12 +285,12 @@ func (w *Worker) dropPersonal(ctx context.Context, delivery core.NotificationDel
 	return nil
 }
 
-// recordHealth judges a channel by its shared messages only. Otherwise one
-// person's full mailbox would show the channel as degraded for everyone.
+// recordHealth does not judge a channel by an email to one person. Otherwise one
+// full mailbox would show the channel as degraded for everyone.
 func (w *Worker) recordHealth(
 	ctx context.Context, delivery core.NotificationDelivery, success, terminal bool, at time.Time,
 ) error {
-	if delivery.Personal {
+	if delivery.Personal && delivery.ChannelKind == core.NotificationKindEmail {
 		return nil
 	}
 	return w.deps.Maintenance.RecordNotificationChannelResult(

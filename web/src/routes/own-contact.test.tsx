@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "@jest/globals";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import {
@@ -80,6 +80,49 @@ it("AC-5 lets a person remove their address and their Discord ID", async () => {
   expect(
     await screen.findByText("No Discord ID. An administrator can add yours."),
   ).toBeVisible();
+});
+
+it("AC-6 lets a person allow a mention, and says who sees it", async () => {
+  const user = userEvent.setup();
+  setMockContact({ discord_id: "80351110224678912" });
+  renderApp("/notifications");
+  const choice = await screen.findByRole("checkbox", {
+    name: /Mention me on Discord when my problem report is resolved/,
+  });
+  expect(choice).not.toBeChecked();
+  expect(choice).toHaveAccessibleName(
+    expect.stringContaining(
+      "Everybody in that channel then sees that you reported the problem",
+    ),
+  );
+  await user.click(choice);
+  expect(await screen.findByText("Your choice is saved.")).toBeVisible();
+  expect(choice).toBeChecked();
+  expect(choice).toHaveFocus();
+  await user.click(choice);
+  await waitFor(() => {
+    expect(choice).not.toBeChecked();
+  });
+});
+
+it("AC-6 keeps the stored choice when saving fails", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.put(
+      "*/api/v1/me/contact/problem-mentions",
+      () => new HttpResponse(null, { status: 500 }),
+    ),
+  );
+  renderApp("/notifications");
+  const choice = await screen.findByRole("checkbox", {
+    name: /Mention me on Discord/,
+  });
+  expect(choice).toHaveAccessibleName(
+    expect.stringContaining("This needs a Discord ID"),
+  );
+  await user.click(choice);
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(choice).not.toBeChecked();
 });
 
 it("explains that Bloom has no email channel", async () => {

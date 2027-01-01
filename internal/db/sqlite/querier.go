@@ -111,7 +111,8 @@ type Querier interface {
 	CreateNotificationEvent(ctx context.Context, arg CreateNotificationEventParams) error
 	// The second outbox. An older version does not know it, so it holds the messages
 	// that such a version would deliver to the wrong people or refuse. In the same way,
-	// this version leaves a message without an event to the newer version that wrote it.
+	// this version leaves a message of a kind that it does not know to the newer version
+	// that wrote it.
 	CreateNotificationMessage(ctx context.Context, arg CreateNotificationMessageParams) error
 	CreateNotificationOutbox(ctx context.Context, arg CreateNotificationOutboxParams) error
 	CreatePlaybackNotificationEmission(ctx context.Context, arg CreatePlaybackNotificationEmissionParams) (int64, error)
@@ -225,6 +226,7 @@ type Querier interface {
 	GetPlaybackWatch(ctx context.Context, id string) (GetPlaybackWatchRow, error)
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
 	GetProblemReport(ctx context.Context, id string) (GetProblemReportRow, error)
+	GetProblemReporter(ctx context.Context, reportID string) (GetProblemReporterRow, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
 	GetRequestProfile(ctx context.Context, id string) (RequestProfile, error)
 	GetRole(ctx context.Context, id string) (GetRoleRow, error)
@@ -321,6 +323,8 @@ type Querier interface {
 	ListOpenPlaybackWatches(ctx context.Context, mediaServerID string) ([]ListOpenPlaybackWatchesRow, error)
 	ListPersonalEmailRecipients(ctx context.Context, arg ListPersonalEmailRecipientsParams) ([]ListPersonalEmailRecipientsRow, error)
 	ListPlaybackHistory(ctx context.Context, arg ListPlaybackHistoryParams) ([]ListPlaybackHistoryRow, error)
+	// The messages themselves are in notification_messages.
+	ListProblemReportChannels(ctx context.Context) ([]ListProblemReportChannelsRow, error)
 	ListProblemReports(ctx context.Context, arg ListProblemReportsParams) ([]ListProblemReportsRow, error)
 	// Seasons a profile has already filled for one title. A movie answers season 0.
 	ListProfileFulfilledSeasons(ctx context.Context, arg ListProfileFulfilledSeasonsParams) ([]int64, error)
@@ -432,8 +436,10 @@ type Querier interface {
 	SetAccountDiscordID(ctx context.Context, arg SetAccountDiscordIDParams) (int64, error)
 	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error)
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
+	SetAccountProblemMentions(ctx context.Context, arg SetAccountProblemMentionsParams) (int64, error)
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
+	SetNotificationChannelProblemReports(ctx context.Context, arg SetNotificationChannelProblemReportsParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)

@@ -3,6 +3,7 @@ package db_test
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -39,6 +40,7 @@ func runProblemReportEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 	t.Run("a stored text is checked", f.testText)
 	t.Run("AC-6 reports and comments are limited for each account", f.testLimits)
 	t.Run("AC-7 a list for one person has only their reports", f.testList)
+	t.Run("AC-6 a new report is one message for each channel, and a resolution one for each contact", func(t *testing.T) { f.testMessages(t, driver) })
 	t.Run("a deleted account takes its reports along, and leaves its comments", f.testDeletedAccount)
 }
 
@@ -372,4 +374,255 @@ func (f problemFixture) testDeletedAccount(t *testing.T) {
 		t.Fatalf("comment of a deleted account = %+v, %v", got.Comments, err)
 	}
 	f.resolve(t, other.ID)
+}
+
+// drainProblemMessages claims, and so leases, every due report message.
+func drainProblemMessages(t *testing.T, store core.NotificationDeliveryStore, at time.Time) []core.NotificationDelivery {
+	t.Helper()
+	var result []core.NotificationDelivery
+	for range 200 {
+		delivery, err := store.ClaimNotificationDelivery(t.Context(), core.NotificationLease{Token: mustID(t), ExpiresAt: at.Add(time.Minute)}, at)
+		if errors.Is(err, core.ErrNotFound) {
+			return result
+		}
+		if err != nil {
+			t.Fatalf("ClaimNotificationDelivery: %v", err)
+		}
+		// Messages of earlier tests can be due too.
+		if delivery.EventType.ProblemReport() {
+			result = append(result, delivery)
+		}
+	}
+	t.Fatal("claims exceeded their bound")
+	return nil
+}
+
+func (f problemFixture) testMessages(t *testing.T, driver config.Driver) {
+	t.Helper()
+	reader, writer, _, deliveries, recent, maintenance, err := db.NewNotificationStores(f.pool, driver)
+	if err != nil {
+		t.Fatalf("NewNotificationStores: %v", err)
+	}
+	contacts, err := db.NewAccountContactStore(f.pool, driver)
+	if err != nil {
+		t.Fatalf("NewAccountContactStore: %v", err)
+	}
+	people := map[string]string{}
+	for name, allowed := range map[string]bool{"reached": false, "chatty": true} {
+		people[name] = f.account(t, name)
+		if err = contacts.ConfirmEmail(t.Context(), people[name], enterEmail(t, contacts, people[name], contactEmail, f.now), f.now); err != nil {
+			t.Fatalf("ConfirmEmail: %v", err)
+		}
+		if err = errors.Join(contacts.SetDiscordID(t.Context(), people[name], contactDiscordID, f.now),
+			contacts.SetProblemMentions(t.Context(), people[name], allowed, f.now)); err != nil {
+			t.Fatalf("set the contact: %v", err)
+		}
+	}
+	people["silent"] = f.account(t, "silent")
+	wants, chat, quiet := f.reportChannel(t, "Problem mail"), f.reportChannel(t, "Problem chat"), f.reportChannel(t, "Quiet")
+	chat.Kind, quiet.ProblemReports = core.NotificationKindDiscord, false
+	wants.Kind, wants.Target = core.NotificationKindEmail, "mail.example.com"
+	wants.Settings = core.NotificationSettings{
+		SMTPPort: 587, TLSMode: core.NotificationTLSStartTLS, AuthMode: core.NotificationAuthPlain,
+		Username: "bloom", FromAddress: "bloom@example.com", Recipients: []string{"team@example.com"},
+	}
+	quiet.Kind = core.NotificationKindDiscord
+	for _, channel := range []core.NotificationRecord{wants, chat, quiet} {
+		if err = writer.CreateNotificationChannel(t.Context(), channel); err != nil {
+			t.Fatalf("CreateNotificationChannel: %v", err)
+		}
+	}
+	stored, err := reader.GetNotificationChannel(t.Context(), wants.ID)
+	if err != nil || !stored.ProblemReports {
+		t.Fatalf("channel = %+v, %v", stored, err)
+	}
+	reports := make([]core.ProblemReport, 0, len(people))
+	kinds := map[string]core.ProblemKind{"reached": core.ProblemVideo, "silent": core.ProblemAudio, "chatty": core.ProblemSubtitles}
+	for name, reporter := range people {
+		report, createErr := f.create(t, reporter, movieSubject(), kinds[name], f.now)
+		if createErr != nil {
+			t.Fatalf("CreateProblemReport: %v", createErr)
+		}
+		reports = append(reports, report)
+	}
+	sent := drainProblemMessages(t, deliveries, f.now)
+	if len(sent) != 6 {
+		t.Fatalf("messages for three reports and two channels = %d", len(sent))
+	}
+	for _, delivery := range sent {
+		if delivery.ChannelID == quiet.ID || delivery.Personal || delivery.Payload.Title != "Heat" ||
+			delivery.EventType != core.NotificationEventProblemReported || delivery.Payload.RequesterUsername != "" {
+			t.Fatalf("message = %+v", delivery)
+		}
+		if err = deliveries.CompleteNotificationDelivery(t.Context(), delivery.ID, delivery.LeaseToken, f.now); err != nil {
+			t.Fatalf("CompleteNotificationDelivery: %v", err)
+		}
+	}
+	for _, report := range reports {
+		f.resolve(t, report.ID)
+		f.resolve(t, report.ID)
+	}
+	later := f.now.Add(2 * time.Minute)
+	sent = drainProblemMessages(t, deliveries, later)
+	got := make([]string, 0, len(sent))
+	for _, delivery := range sent {
+		if !delivery.Personal || delivery.EventType != core.NotificationEventProblemResolved {
+			t.Errorf("message about the end = %+v", delivery)
+		}
+		got = append(got, delivery.ChannelID+delivery.RecipientID)
+	}
+	want := []string{wants.ID + people["reached"], wants.ID + people["chatty"], chat.ID + people["chatty"]}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("messages after two resolutions = %d, want an email for each address and a mention for the person who allows it", len(got))
+	}
+	for _, delivery := range sent {
+		if err = deliveries.RescheduleNotificationDelivery(t.Context(), delivery.ID, delivery.LeaseToken, "delivery rejected", later, later, true); err != nil {
+			t.Fatalf("RescheduleNotificationDelivery: %v", err)
+		}
+	}
+	page, err := recent.ListNotificationDeliveries(t.Context(), chat.ID, nil, 2)
+	if err != nil || len(page) != 2 || page[0].Status != core.NotificationFailed || page[1].Status != core.NotificationSent {
+		t.Fatalf("delivery log = %+v, %v", page, err)
+	}
+	if count, pruneErr := maintenance.PruneNotificationDeliveries(t.Context(), later.Add(time.Hour), 100); pruneErr != nil || count < 9 {
+		t.Fatalf("pruned = %d, %v; want at least 9", count, pruneErr)
+	}
+	for _, channel := range []core.NotificationRecord{chat, quiet} {
+		if err = writer.DeleteNotificationChannel(t.Context(), channel.ID, later); err != nil {
+			t.Fatalf("DeleteNotificationChannel: %v", err)
+		}
+	}
+	f.testReopenedReport(t, driver, deliveries, people["reached"])
+	f.testLeasedMessageKeepsChannel(t, writer, deliveries, maintenance, people["silent"])
+	f.testDisabledChannel(t, writer, recent, wants, people["reached"])
+}
+
+func (f problemFixture) reportChannel(t *testing.T, name string) core.NotificationRecord {
+	t.Helper()
+	record := notificationRecord(t, name, true, core.RequestEventFailed, f.now)
+	record.ProblemReports = true
+	return record
+}
+
+func (f problemFixture) testDisabledChannel(
+	t *testing.T, writer core.NotificationChannelWriter, recent core.NotificationDeliveryReader, channel core.NotificationRecord, reporter string,
+) {
+	t.Helper()
+	before, err := recent.NotificationOutboxDepth(t.Context())
+	if err != nil {
+		t.Fatalf("NotificationOutboxDepth: %v", err)
+	}
+	report, err := f.create(t, reporter, movieSubject(), core.ProblemVideo, f.now)
+	if err != nil {
+		t.Fatalf("CreateProblemReport: %v", err)
+	}
+	if depth, depthErr := recent.NotificationOutboxDepth(t.Context()); depthErr != nil || depth != before+1 {
+		t.Fatalf("waiting messages = %d, %v; want %d", depth, depthErr, before+1)
+	}
+	channel.Enabled = false
+	if err = writer.UpdateNotificationChannel(t.Context(), channel); err != nil {
+		t.Fatalf("UpdateNotificationChannel: %v", err)
+	}
+	page, err := recent.ListNotificationDeliveries(t.Context(), channel.ID, nil, 50)
+	if err != nil {
+		t.Fatalf("ListNotificationDeliveries: %v", err)
+	}
+	stopped := slices.DeleteFunc(page, func(delivery core.NotificationDelivery) bool {
+		return delivery.Payload.ReportID != report.ID
+	})
+	if len(stopped) != 1 || stopped[0].Status != core.NotificationFailed || stopped[0].LastError != "channel disabled" {
+		t.Fatalf("log of the disabled channel = %+v", stopped)
+	}
+	f.resolve(t, report.ID)
+	if err = writer.DeleteNotificationChannel(t.Context(), channel.ID, f.now); err != nil {
+		t.Fatalf("DeleteNotificationChannel: %v", err)
+	}
+}
+
+// testReopenedReport opens the report again while a worker holds the message about
+// its end. The worker reads the reporter after it leased the message.
+func (f problemFixture) testReopenedReport(
+	t *testing.T, driver config.Driver, deliveries core.NotificationDeliveryStore, reporter string,
+) {
+	t.Helper()
+	audience, err := db.NewNotificationAudienceReader(f.pool, driver)
+	if err != nil {
+		t.Fatalf("NewNotificationAudienceReader: %v", err)
+	}
+	report, err := f.create(t, reporter, movieSubject(), core.ProblemSubtitles, f.now)
+	if err != nil {
+		t.Fatalf("CreateProblemReport: %v", err)
+	}
+	// true says that the worker may send the message now.
+	assertResolved := func(step string, messages []core.NotificationDelivery, want ...bool) {
+		t.Helper()
+		now, readErr := audience.ProblemReporter(t.Context(), report.ID)
+		if readErr != nil || now.Email != contactEmail || now.DiscordID != "" {
+			t.Fatalf("%s: reporter = %+v, %v", step, now, readErr)
+		}
+		got := make([]bool, 0, len(messages))
+		for _, message := range messages {
+			got = append(got, now.ResolvedBy(message.Payload.OccurredAt))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: messages that may go out = %v, want %v", step, got, want)
+		}
+	}
+	claim := func(at time.Time) []core.NotificationDelivery {
+		return slices.DeleteFunc(drainProblemMessages(t, deliveries, at), func(delivery core.NotificationDelivery) bool {
+			return delivery.EventType != core.NotificationEventProblemResolved
+		})
+	}
+	f.resolve(t, report.ID)
+	first := claim(f.now.Add(2 * time.Minute))
+	assertResolved("after the resolution", first, true)
+	if err = f.store.ReopenProblemReport(t.Context(), report.ID, f.now.Add(3*time.Minute)); err != nil {
+		t.Fatalf("ReopenProblemReport: %v", err)
+	}
+	assertResolved("after the report is open again", first, false)
+	if err = f.store.ResolveProblemReport(t.Context(), report.ID, f.now.Add(150*time.Second)); err != nil {
+		t.Fatalf("ResolveProblemReport: %v", err)
+	}
+	both := slices.Concat(first, claim(f.now.Add(150*time.Second)))
+	assertResolved("after the second resolution", both, false, true)
+}
+
+func (f problemFixture) testLeasedMessageKeepsChannel(
+	t *testing.T, writer core.NotificationChannelWriter, deliveries core.NotificationDeliveryStore,
+	maintenance core.NotificationMaintenanceStore, reporter string,
+) {
+	t.Helper()
+	channel := notificationRecord(t, "Leaving", true, core.RequestEventFailed, f.now)
+	channel.ProblemReports = true
+	if err := writer.CreateNotificationChannel(t.Context(), channel); err != nil {
+		t.Fatalf("CreateNotificationChannel: %v", err)
+	}
+	at := f.now.Add(10 * time.Minute)
+	report, err := f.create(t, reporter, movieSubject(), core.ProblemSubtitles, at)
+	if err != nil {
+		t.Fatalf("CreateProblemReport: %v", err)
+	}
+	var leased core.NotificationDelivery
+	for _, delivery := range drainProblemMessages(t, deliveries, at) {
+		if delivery.ChannelID == channel.ID {
+			leased = delivery
+		}
+	}
+	if err = writer.DeleteNotificationChannel(t.Context(), channel.ID, at); err != nil {
+		t.Fatalf("DeleteNotificationChannel: %v", err)
+	}
+	reap := func() {
+		if _, reapErr := maintenance.DeleteTombstonedNotificationChannels(t.Context(), at, 100); reapErr != nil {
+			t.Fatalf("DeleteTombstonedNotificationChannels: %v", reapErr)
+		}
+	}
+	reap()
+	if err = deliveries.CompleteNotificationDelivery(t.Context(), leased.ID, leased.LeaseToken, at); err != nil {
+		t.Fatalf("complete a message of a deleted channel: %v", err)
+	}
+	reap()
+	assertRowCount(t, f.pool, "SELECT COUNT(*) FROM notification_channels WHERE id=$1", channel.ID, 0)
+	f.resolve(t, report.ID)
 }

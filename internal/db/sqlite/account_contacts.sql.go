@@ -45,22 +45,29 @@ func (q *Queries) DropEmailConfirmation(ctx context.Context, arg DropEmailConfir
 const getAccountContact = `-- name: GetAccountContact :one
 SELECT account.id,
        COALESCE(contact.email, '') AS email,
-       COALESCE(contact.discord_id, '') AS discord_id
+       COALESCE(contact.discord_id, '') AS discord_id,
+       COALESCE(contact.problem_mentions, FALSE) AS problem_mentions
 FROM accounts AS account
 LEFT JOIN account_contacts AS contact ON contact.account_id = account.id
 WHERE account.id = ?1
 `
 
 type GetAccountContactRow struct {
-	ID        string
-	Email     string
-	DiscordID string
+	ID              string
+	Email           string
+	DiscordID       string
+	ProblemMentions int64
 }
 
 func (q *Queries) GetAccountContact(ctx context.Context, accountID string) (GetAccountContactRow, error) {
 	row := q.db.QueryRowContext(ctx, getAccountContact, accountID)
 	var i GetAccountContactRow
-	err := row.Scan(&i.ID, &i.Email, &i.DiscordID)
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DiscordID,
+		&i.ProblemMentions,
+	)
 	return i, err
 }
 
@@ -149,6 +156,27 @@ type SetAccountEmailParams struct {
 
 func (q *Queries) SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAccountEmail, arg.Email, arg.UpdatedAt, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAccountProblemMentions = `-- name: SetAccountProblemMentions :execrows
+INSERT INTO account_contacts (account_id, problem_mentions, updated_at)
+SELECT account.id, ?1, ?2 FROM accounts AS account
+WHERE account.id = ?3
+ON CONFLICT (account_id) DO UPDATE SET problem_mentions = excluded.problem_mentions, updated_at = excluded.updated_at
+`
+
+type SetAccountProblemMentionsParams struct {
+	ProblemMentions int64
+	UpdatedAt       string
+	AccountID       string
+}
+
+func (q *Queries) SetAccountProblemMentions(ctx context.Context, arg SetAccountProblemMentionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountProblemMentions, arg.ProblemMentions, arg.UpdatedAt, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}

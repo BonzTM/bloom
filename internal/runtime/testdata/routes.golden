@@ -50,6 +50,7 @@ DELETE /api/v1/me/contact/discord access=permission permission=notifications.man
 PUT /api/v1/me/contact/email access=permission permission=notifications.manage.own also= any=[] authRequired
 DELETE /api/v1/me/contact/email access=permission permission=notifications.manage.own also= any=[] authRequired
 POST /api/v1/me/contact/email/confirm access=permission permission=notifications.manage.own also= any=[] authRequired
+PUT /api/v1/me/contact/problem-mentions access=permission permission=notifications.manage.own also= any=[] authRequired
 GET /api/v1/me/media-users access=permission permission=stats.read.own also= any=[] authRequired
 PUT /api/v1/me/media-users/{media_server_id} access=permission permission=account.manage.own also= any=[] authRequired
 DELETE /api/v1/me/media-users/{media_server_id} access=permission permission=account.manage.own also= any=[] authRequired

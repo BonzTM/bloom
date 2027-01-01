@@ -300,6 +300,7 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodDelete, path: "/api/v1/me/contact/email", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/me/contact/email/confirm", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/me/contact/discord", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
+		{method: http.MethodPut, path: "/api/v1/me/contact/problem-mentions", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true},

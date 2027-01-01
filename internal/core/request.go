@@ -243,6 +243,18 @@ func (t RequestEventType) Valid() bool {
 		t == NotificationEventPlaybackSessionStarted
 }
 
+// Problem report messages. They are not in the set of Valid, because a channel
+// and a person do not choose them like the other events.
+const (
+	NotificationEventProblemReported RequestEventType = "problem.reported"
+	NotificationEventProblemResolved RequestEventType = "problem.resolved"
+)
+
+// ProblemReport reports whether the event is about a problem report.
+func (t RequestEventType) ProblemReport() bool {
+	return t == NotificationEventProblemReported || t == NotificationEventProblemResolved
+}
+
 // RequestLifecycle reports whether the event belongs to the request lifecycle.
 func (t RequestEventType) RequestLifecycle() bool {
 	return t.Valid() && t != NotificationEventPlaybackSessionStarted

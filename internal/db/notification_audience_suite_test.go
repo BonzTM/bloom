@@ -16,7 +16,7 @@ import (
 
 type audienceFixture struct {
 	stores    notificationStores
-	audience  core.NotificationAudienceReader
+	audience  db.NotificationAudience
 	contacts  core.AccountContactStore
 	choices   core.NotificationPreferenceStore
 	titles    core.TitleSubscriptionStore

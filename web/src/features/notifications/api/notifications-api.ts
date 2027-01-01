@@ -89,6 +89,14 @@ export class NotificationsApi {
     });
   }
 
+  setProblemMentions(enabled: boolean): Promise<OwnContact> {
+    return this.#client.requestJson(
+      `${CONTACT_PATH}/problem-mentions`,
+      ownContactSchema,
+      { method: "PUT", body: { enabled } },
+    );
+  }
+
   subscribe(providerId: string): Promise<void> {
     return this.#client.requestEmpty(subscriptionPath(providerId), {
       method: "POST",

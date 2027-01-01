@@ -185,6 +185,7 @@ it("edits a channel without resending its stored secrets", async () => {
   expect(body).toEqual({
     kind: "webhook",
     name: "ops-hooks-2",
+    problem_reports: true,
     enabled: true,
     subscriptions: ["created", "approved", "declined", "available", "failed"],
     subject_template: "",

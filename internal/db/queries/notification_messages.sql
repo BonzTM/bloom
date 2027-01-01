@@ -1,6 +1,7 @@
 -- The second outbox. An older version does not know it, so it holds the messages
 -- that such a version would deliver to the wrong people or refuse. In the same way,
--- this version leaves a message without an event to the newer version that wrote it.
+-- this version leaves a message of a kind that it does not know to the newer version
+-- that wrote it.
 
 -- name: CreateNotificationMessage :exec
 INSERT INTO notification_messages (
@@ -23,7 +24,7 @@ UPDATE notification_messages SET
 WHERE id = (
     SELECT candidate.id FROM notification_messages AS candidate
     JOIN notification_channels AS channel ON channel.id = candidate.channel_id
-    WHERE candidate.status = 'pending' AND candidate.event_id IS NOT NULL AND candidate.next_attempt_at <= sqlc.arg(due_at) AND candidate.attempts < 8
+    WHERE candidate.status = 'pending' AND (candidate.event_id IS NOT NULL OR candidate.event_type IN ('problem.reported', 'problem.resolved')) AND candidate.next_attempt_at <= sqlc.arg(due_at) AND candidate.attempts < 8
       AND (candidate.lease_token = '' OR candidate.lease_expires_at <= sqlc.arg(due_at))
       AND channel.enabled = TRUE AND channel.deleted_at IS NULL
     ORDER BY candidate.next_attempt_at, candidate.created_at, candidate.id LIMIT 1
@@ -41,7 +42,7 @@ SELECT EXISTS (
 
 -- name: ListNotificationMessages :many
 SELECT message.* FROM notification_messages AS message
-WHERE message.channel_id = sqlc.arg(channel_id) AND message.event_id IS NOT NULL
+WHERE message.channel_id = sqlc.arg(channel_id) AND (message.event_id IS NOT NULL OR message.event_type IN ('problem.reported', 'problem.resolved'))
   AND (message.created_at < sqlc.arg(after_created_at)
        OR (message.created_at = sqlc.arg(after_created_at) AND message.id < sqlc.arg(after_id)))
 ORDER BY message.created_at DESC, message.id DESC LIMIT sqlc.arg(page_size);
@@ -63,7 +64,7 @@ WHERE channel_id = sqlc.arg(channel_id) AND status = 'pending'
   AND (lease_token = '' OR lease_expires_at <= sqlc.arg(updated_at));
 
 -- name: CountPendingNotificationMessages :one
-SELECT COUNT(*) FROM notification_messages WHERE status = 'pending' AND event_id IS NOT NULL;
+SELECT COUNT(*) FROM notification_messages WHERE status = 'pending' AND (event_id IS NOT NULL OR event_type IN ('problem.reported', 'problem.resolved'));
 
 -- name: PruneNotificationMessages :execrows
 DELETE FROM notification_messages WHERE id IN (
