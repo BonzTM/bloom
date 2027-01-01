@@ -79,7 +79,7 @@ func (s *sqliteStatsBackend) concurrencySlots(
 ) ([]statsConcurrencySlot, error) {
 	filter, slot := sqliteStatsFilter(query), query.Window.SlotSeconds()
 	rows, err := s.q.StatsConcurrencySlots(ctx, sqlite.StatsConcurrencySlotsParams{
-		LeadStart:   formatSQLiteTime(query.Window.Start.Add(-statsConcurrencyLead)),
+		ShortStart:  formatSQLiteTime(query.Window.Start.Add(-statsShortInterval)),
 		WindowStart: filter.start, WindowEnd: filter.end, SlotSeconds: slot,
 		MediaServerFilter: filter.server, LibraryFilter: filter.library,
 		UserServerFilter: filter.userServer, MediaUserFilter: filter.user, RowLimit: core.MaxStatsBucketRows + 1,

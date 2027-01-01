@@ -408,7 +408,11 @@ type Querier interface {
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)
 	// A running sum over the starts and ends of playing intervals. A stream that ends
 	// exactly where a slot opens never played in it, so its end belongs to the slot before.
-	// lead_start reaches back for watches that began before the window.
+	// overlapping holds every interval that played in the window, however long ago its
+	// watch began or was paused. It has three parts, so that none of them reads more of
+	// a large history than it returns. An interval that began before short_start and
+	// played past window_start is longer than a day, and few are, so those have an index
+	// of their own. An open interval has played until its watch was last seen.
 	// Slot -1 gathers what happened before the window; net is how many more streams
 	// started than ended, so the reader can carry a stream through quiet slots.
 	StatsConcurrencySlots(ctx context.Context, arg StatsConcurrencySlotsParams) ([]StatsConcurrencySlotsRow, error)

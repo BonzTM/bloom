@@ -32,13 +32,34 @@ LIMIT sqlc.arg(row_limit);
 -- name: StatsConcurrencySlots :many
 -- A running sum over the starts and ends of playing intervals. A stream that ends
 -- exactly where a slot opens never played in it, so its end belongs to the slot before.
--- lead_start reaches back for watches that began before the window.
+-- overlapping holds every interval that played in the window, however long ago its
+-- watch began or was paused. It has three parts, so that none of them reads more of
+-- a large history than it returns. An interval that began before short_start and
+-- played past window_start is longer than a day, and few are, so those have an index
+-- of their own. An open interval has played until its watch was last seen.
 -- Slot -1 gathers what happened before the window; net is how many more streams
 -- started than ended, so the reader can carry a stream through quiet slots.
-WITH measured AS (
-    SELECT s.started_at AS began, COALESCE(s.ended_at, w.last_seen_at) AS finished
-    FROM watches w
-    JOIN watch_segments s ON s.watch_id = w.id
+WITH overlapping AS (
+    SELECT s.watch_id, s.started_at, s.ended_at
+    FROM watch_segments s
+    WHERE s.started_at >= CAST(sqlc.arg(short_start) AS TIMESTAMPTZ)
+      AND s.started_at < CAST(sqlc.arg(window_end) AS TIMESTAMPTZ)
+      AND s.ended_at > CAST(sqlc.arg(window_start) AS TIMESTAMPTZ)
+    UNION ALL
+    SELECT s.watch_id, s.started_at, s.ended_at
+    FROM watch_segments s
+    WHERE s.ended_at - s.started_at > INTERVAL '12 hours'
+      AND s.started_at < CAST(sqlc.arg(short_start) AS TIMESTAMPTZ)
+      AND s.ended_at > CAST(sqlc.arg(window_start) AS TIMESTAMPTZ)
+    UNION ALL
+    SELECT s.watch_id, s.started_at, s.ended_at
+    FROM watch_segments s
+    WHERE s.ended_at IS NULL
+      AND s.started_at < CAST(sqlc.arg(window_end) AS TIMESTAMPTZ)
+), measured AS (
+    SELECT o.started_at AS began, COALESCE(o.ended_at, w.last_seen_at) AS finished
+    FROM overlapping o
+    JOIN watches w ON w.id = o.watch_id
     WHERE NOT EXISTS (
         SELECT 1 FROM media_server_exclusions e
         WHERE e.media_server_id = w.media_server_id
@@ -49,8 +70,6 @@ WITH measured AS (
                   AND excluded_item.item_id = w.item_id
                   AND excluded_item.library_id = e.external_id))))
     )
-      AND w.started_at >= sqlc.arg(lead_start)
-      AND w.started_at < sqlc.arg(window_end)
       AND (CAST(sqlc.arg(media_server_filter) AS TEXT) = ''
            OR w.media_server_id = CAST(sqlc.arg(media_server_filter) AS TEXT))
       AND (CAST(sqlc.arg(library_filter) AS TEXT) = ''
