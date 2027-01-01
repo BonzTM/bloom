@@ -6,12 +6,17 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { ItemTiles } from "../features/catalog/components/item-tiles.js";
 import {
   LibraryControls,
   SORT_LABELS,
   StaleWindowSelect,
 } from "../features/catalog/components/library-controls.js";
+import {
+  namedLibrary,
+  useWatchedLibraries,
+} from "../features/catalog/components/watched-libraries.js";
 import {
   catalogItemsParams,
   libraryViewParams,
@@ -51,6 +56,10 @@ export default function LibraryRoute(): ReactNode {
     <LibraryPage
       key={`${accountId}/${serverId}/${libraryId}`}
       accountId={accountId}
+      canListLibraries={hasPermission(
+        session.data?.permissions ?? [],
+        permissions.adminSettings,
+      )}
       serverId={serverId}
       libraryId={libraryId}
     />
@@ -59,12 +68,14 @@ export default function LibraryRoute(): ReactNode {
 
 type LibraryPageProps = Readonly<{
   accountId: string;
+  canListLibraries: boolean;
   serverId: string;
   libraryId: string;
 }>;
 
 function LibraryPage({
   accountId,
+  canListLibraries,
   serverId,
   libraryId,
 }: LibraryPageProps): ReactNode {
@@ -73,7 +84,11 @@ function LibraryPage({
   const change = (patch: Partial<LibraryView>): void => {
     setParams(libraryViewParams({ ...view, ...patch }), { replace: true });
   };
-  const libraries = useLibraries(accountId, serverId);
+  const libraries = useLibraries(
+    accountId,
+    canListLibraries ? serverId : undefined,
+  );
+  const watched = useWatchedLibraries(accountId, serverId, !canListLibraries);
   const items = useCatalogItems(
     accountId,
     serverId,
@@ -84,9 +99,10 @@ function LibraryPage({
   const recent = useRecentItems(accountId, serverId, libraryId);
   const genres = useLibraryGenres(accountId, serverId, libraryId, WINDOW_DAYS);
   const stale = useStaleItems(accountId, serverId, libraryId, view.stale);
-  const name =
-    libraries.data?.find((library) => library.id === libraryId)?.name ??
-    libraryId;
+  const name = canListLibraries
+    ? (libraries.data?.find((library) => library.id === libraryId)?.name ??
+      libraryId)
+    : namedLibrary(watched.data?.items ?? [], serverId, libraryId).name;
   const types =
     summary.data?.find((library) => library.library_id === libraryId)?.types ??
     [];

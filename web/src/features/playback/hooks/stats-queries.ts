@@ -86,11 +86,16 @@ export function useStatsTitles(
   });
 }
 
-export function useStatsLibraries(accountId: string, params: StatsParams) {
+export function useStatsLibraries(
+  accountId: string,
+  params: StatsParams,
+  enabled = true,
+) {
   const api = usePlaybackApi();
   return useQuery({
     queryKey: statsKeys.report(accountId, "libraries", params),
     queryFn: ({ signal }) => api.statsLibraries(params, signal),
+    enabled,
     staleTime: STALE_MS,
     meta: { sessionScoped: true },
   });

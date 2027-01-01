@@ -7,6 +7,10 @@ import {
 import { hasPermission, permissions } from "../features/auth/permissions.js";
 import { LibraryCards } from "../features/catalog/components/library-cards.js";
 import {
+  useWatchedServers,
+  WatchedLibraries,
+} from "../features/catalog/components/watched-libraries.js";
+import {
   useCatalogSummary,
   useLibraries,
   useSyncCatalog,
@@ -32,8 +36,57 @@ export default function LibrariesRoute(): ReactNode {
   if (accountId === undefined) {
     return null;
   }
-  return (
+  return canSync ? (
     <LibrariesPage key={accountId} accountId={accountId} canSync={canSync} />
+  ) : (
+    <WatchedLibrariesPage key={accountId} accountId={accountId} />
+  );
+}
+
+function LibrariesIntro(): ReactNode {
+  return (
+    <>
+      <h1>Libraries</h1>
+      <p className="page-intro">
+        What each library holds, and what was watched there in the last{" "}
+        {String(WINDOW_DAYS)} days.
+      </p>
+    </>
+  );
+}
+
+// The list of media servers needs admin.settings. Without it, the statistics
+// say which servers and libraries there are.
+function WatchedLibrariesPage({
+  accountId,
+}: Readonly<{ accountId: string }>): ReactNode {
+  const { libraries, users } = useWatchedServers(accountId);
+  const denial = accessDenial(libraries.error) ?? accessDenial(users.error);
+  useSessionRecheck(
+    denial !== undefined,
+    Math.max(libraries.errorUpdatedAt, users.errorUpdatedAt),
+  );
+  if (denial === "forbidden") {
+    return <AccessDeniedRoute />;
+  }
+  return (
+    <>
+      <LibrariesIntro />
+      {libraries.status === "error" ? (
+        <ReportFailed what="The libraries" onRetry={libraries.refetch} />
+      ) : users.status === "error" ? (
+        <ReportFailed what="The servers" onRetry={users.refetch} />
+      ) : libraries.status === "pending" || users.status === "pending" ? (
+        <AsyncStatus>Loading libraries…</AsyncStatus>
+      ) : (
+        <WatchedLibraries
+          accountId={accountId}
+          libraries={libraries.data.items}
+          users={users.data.items}
+          windowDays={WINDOW_DAYS}
+        />
+      )}
+    </>
   );
 }
 
@@ -50,11 +103,7 @@ function LibrariesPage({
   const items = (servers.data?.pages ?? []).flatMap((page) => page.items);
   return (
     <>
-      <h1>Libraries</h1>
-      <p className="page-intro">
-        What each library holds, and what was watched there in the last{" "}
-        {String(WINDOW_DAYS)} days.
-      </p>
+      <LibrariesIntro />
       {servers.status === "pending" ? (
         <AsyncStatus>Loading servers…</AsyncStatus>
       ) : servers.status === "error" ? (

@@ -119,6 +119,10 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- The library pages open for an account with `stats.read.all` and without `admin.settings`. They
+  used to deny access, because the names of servers and libraries need `admin.settings`. Such an
+  account now gets the names from the statistics. A library that nobody has watched appears with
+  its ID.
 - Streams at the same time count a watch that was paused for more than two days and then
   played again. Migration `00040_played_intervals_index` adds indexes on playing
   intervals, so the chart stays quick on a long history.
