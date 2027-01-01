@@ -158,6 +158,17 @@ func (u ManagedMediaUsers) ProvesAbsent(userID string) bool {
 	})
 }
 
+// ProvesNameAbsent reports whether this list proves that no user has this name.
+// Media servers compare names without case.
+func (u ManagedMediaUsers) ProvesNameAbsent(name string) bool {
+	return u.Skipped == 0 && len(u.Users) > 0 && !u.HasName(name)
+}
+
+// HasName reports whether a user with this name is in the list.
+func (u ManagedMediaUsers) HasName(name string) bool {
+	return slices.ContainsFunc(u.Users, func(user ManagedMediaUser) bool { return strings.EqualFold(user.Name, name) })
+}
+
 // CompactMediaID returns the lowercase, hyphen-free form of a media-server
 // GUID, so identifiers from different upstream responses compare equal. Any
 // other identifier is returned as it is.

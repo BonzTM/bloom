@@ -45,7 +45,7 @@ func (s *fakeStore) RevokeInvite(_ context.Context, _ string, at time.Time) (cor
 }
 
 func (s *fakeStore) RedeemInvite(
-	ctx context.Context, _ [sha256.Size]byte, _ core.Clock, redeem core.InviteRedeemFunc,
+	ctx context.Context, _ core.InviteSignup, _ core.Clock, redeem core.InviteRedeemFunc,
 ) (bool, error) {
 	s.redeems++
 	if s.redeemErr != nil {

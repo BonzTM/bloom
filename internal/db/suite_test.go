@@ -787,6 +787,10 @@ func runInviteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, acco
 	t.Run("provisioning failure ambiguous commit retry is idempotent", func(t *testing.T) {
 		testInviteProvisioningFailureAmbiguousCommit(t, pool, store, account.ID, server.ID, now)
 	})
+	// Earlier than every record above, so that none of those is due.
+	runInviteSignupTests(t, signupFixture{
+		pool: pool, reader: reader, store: store, accountID: account.ID, serverID: server.ID, now: now.Add(-time.Hour),
+	})
 }
 
 func testInviteRejectsUnsafeMediaUserIDs(
@@ -804,7 +808,7 @@ func testInviteRejectsUnsafeMediaUserIDs(
 				MediaUserID: mediaUserID, Username: "invite-user", RedeemedAt: now.Add(time.Minute),
 			}, nil
 		}
-		created, err := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(now.Add(time.Minute)), redeem)
+		created, err := store.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(now.Add(time.Minute)), redeem)
 		if created || !errors.Is(err, core.ErrInvalidArgument) {
 			t.Fatalf("RedeemInvite invalid id %d = %t, %v", index, created, err)
 		}
@@ -834,7 +838,7 @@ func testInviteAccountLink(
 				MediaUserID: mediaUserID, Username: fmt.Sprintf("invite-user-%d", index), RedeemedAt: now.Add(time.Minute),
 			}, nil
 		}
-		created, redeemErr := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(now.Add(time.Minute)), redeem)
+		created, redeemErr := store.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(now.Add(time.Minute)), redeem)
 		if redeemErr != nil || created != (index == 0) {
 			t.Fatalf("RedeemInvite %d = %t, %v", index, created, redeemErr)
 		}
@@ -917,9 +921,15 @@ func testConcurrentInviteLastUse(
 		}, nil
 	}
 	clock := testutil.NewFakeClock(now.Add(2 * time.Second))
-	go func() { _, err := store.RedeemInvite(context.Background(), hash, clock, redeem); results <- err }()
+	go func() {
+		_, err := store.RedeemInvite(context.Background(), inviteSignup(hash), clock, redeem)
+		results <- err
+	}()
 	<-entered
-	go func() { _, err := store.RedeemInvite(context.Background(), hash, clock, redeem); results <- err }()
+	go func() {
+		_, err := store.RedeemInvite(context.Background(), inviteSignup(hash), clock, redeem)
+		results <- err
+	}()
 	close(release)
 	first, second := <-results, <-results
 	if (first == nil) == (second == nil) || (!errors.Is(first, core.ErrInviteUnavailable) && !errors.Is(second, core.ErrInviteUnavailable)) {
@@ -956,11 +966,14 @@ func testInviteExpiryAtLock(
 	secondStarted := make(chan struct{})
 	firstRedeem := redemptionCallback(t, now, entered, release)
 	secondRedeem := redemptionCallback(t, now, nil, nil)
-	go func() { _, err := store.RedeemInvite(t.Context(), hash, clock, firstRedeem); firstDone <- err }()
+	go func() {
+		_, err := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, firstRedeem)
+		firstDone <- err
+	}()
 	<-entered
 	go func() {
 		close(secondStarted)
-		_, err := store.RedeemInvite(t.Context(), hash, clock, secondRedeem)
+		_, err := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, secondRedeem)
 		secondDone <- err
 	}()
 	<-secondStarted
@@ -1326,11 +1339,11 @@ func testInviteProvisioningFailureBlocksWaiter(
 		return core.InviteRedemption{}, &core.InviteProvisioningError{Failure: failure, Err: cause}
 	}
 	clock := testutil.NewFakeClock(now.Add(5 * time.Second))
-	go func() { _, err := store.RedeemInvite(t.Context(), hash, clock, redeem); firstDone <- err }()
+	go func() { _, err := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, redeem); firstDone <- err }()
 	<-entered
 	go func() {
 		close(secondStarted)
-		_, err := store.RedeemInvite(t.Context(), hash, clock, redeem)
+		_, err := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, redeem)
 		secondDone <- err
 	}()
 	<-secondStarted
@@ -1361,7 +1374,7 @@ func testInviteProvisioningFailureInsertError(
 		failure.MediaServerID = mustID(t)
 		return core.InviteRedemption{}, &core.InviteProvisioningError{Failure: failure, Err: cause}
 	}
-	_, err := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(now.Add(9*time.Second)), redeem)
+	_, err := store.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(now.Add(9*time.Second)), redeem)
 	if !errors.Is(err, core.ErrInviteProvisioningFailureRecord) || !errors.Is(err, cause) {
 		t.Fatalf("acceptance error = %v, want provisioning and record failures", err)
 	}

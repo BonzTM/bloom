@@ -36,7 +36,7 @@ func testInviteAccountDuration(
 		ID: mustID(t), InviteID: invite.ID, MediaServerID: serverID,
 		MediaUserID: mustID(t), Username: "timed-user", RedeemedAt: signedUp,
 	}
-	if _, redeemErr := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(signedUp),
+	if _, redeemErr := store.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(signedUp),
 		func(context.Context, core.Invite, core.InviteUserLock) (core.InviteRedemption, error) {
 			return redemption, nil
 		}); redeemErr != nil {
@@ -47,7 +47,7 @@ func testInviteAccountDuration(
 	// A redemption that does not commit leaves no end date behind.
 	lost := redemption
 	lost.MediaUserID = mustID(t)
-	if _, redeemErr := store.RedeemInvite(t.Context(), hash, testutil.NewFakeClock(signedUp),
+	if _, redeemErr := store.RedeemInvite(t.Context(), inviteSignup(hash), testutil.NewFakeClock(signedUp),
 		func(context.Context, core.Invite, core.InviteUserLock) (core.InviteRedemption, error) {
 			return lost, nil
 		}); redeemErr == nil {

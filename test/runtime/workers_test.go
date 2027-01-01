@@ -146,7 +146,7 @@ func record(t *testing.T, folder string) {
 	defer results.Unlock()
 	results.finished++
 	name := t.Name()
-	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "Test"} {
+	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "Test"} {
 		name = strings.TrimPrefix(name, suite)
 	}
 	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, name, folder)

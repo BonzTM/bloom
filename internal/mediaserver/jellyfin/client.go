@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -215,7 +216,25 @@ func (c *Client) reconcileAmbiguousCreate(ctx context.Context, name string, crea
 	if found {
 		return user, errors.Join(core.ErrMediaUserCreateAmbiguous, createErr)
 	}
+	if createMayStillRun(createErr) {
+		return core.MediaUser{}, errors.Join(createErr, core.ErrMediaUserCreateUnsettled)
+	}
 	return core.MediaUser{}, createErr
+}
+
+// createMayStillRun reports a request that reached the media server, or may have,
+// and got no answer from it. A gateway that gave up says nothing about the server
+// behind it.
+func createMayStillRun(err error) bool {
+	if answer, ok := errors.AsType[*retryAfterError](err); ok {
+		return answer.status == http.StatusBadGateway || answer.status == http.StatusGatewayTimeout
+	}
+	mediaErr, ok := errors.AsType[*core.MediaServerError](err)
+	if !ok || mediaErr.Kind != core.MediaServerUnavailable || mediaErr.Err == nil || terminalTLSError(mediaErr.Err) {
+		return false
+	}
+	connection, ok := errors.AsType[*net.OpError](mediaErr.Err)
+	return !ok || connection.Op != "dial"
 }
 
 func ambiguousCreateError(err error) bool {

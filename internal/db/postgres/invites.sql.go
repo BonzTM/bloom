@@ -293,7 +293,8 @@ SELECT id, media_server_id, created_by_account_id, code_hash, label, expires_at,
        max_uses, use_count, revoked_at, created_at, updated_at,
        allow_downloads, allow_live_tv, max_active_sessions, remote_bitrate_limit, account_duration_days,
        EXISTS (SELECT 1 FROM invite_provisioning_failures AS failure
-               WHERE failure.invite_id = invites.id) AS blocked
+               WHERE failure.invite_id = invites.id
+                 AND NOT (failure.attempts = 0 AND failure.lease_token <> '')) AS blocked
 FROM invites
 WHERE code_hash = $1
 `
@@ -441,8 +442,50 @@ func (q *Queries) InsertInviteRedemption(ctx context.Context, arg InsertInviteRe
 	return err
 }
 
+const insertInviteReservation = `-- name: InsertInviteReservation :exec
+INSERT INTO invite_provisioning_failures (
+    id, invite_id, media_server_id, media_user_id, media_user_owned, account_id, username, reason,
+    attempts, next_attempt_at, lease_token, lease_expires_at, last_error, terminal,
+    created_at, updated_at
+) VALUES (
+    $1, $2, $3, NULL,
+    FALSE, $4, $5, 'ambiguous_create',
+    0, $6, $7, $8, '', FALSE,
+    $6, $6
+)
+`
+
+type InsertInviteReservationParams struct {
+	ID             string
+	InviteID       string
+	MediaServerID  string
+	AccountID      sql.NullString
+	Username       string
+	CreatedAt      time.Time
+	LeaseToken     string
+	LeaseExpiresAt sql.NullTime
+}
+
+// A signup that runs is a row without an attempt and with a lease. A claim always
+// counts an attempt, so nothing else looks like it. When the lease ends, the
+// reconciler of this and of each older version takes the row as a failure.
+func (q *Queries) InsertInviteReservation(ctx context.Context, arg InsertInviteReservationParams) error {
+	_, err := q.db.ExecContext(ctx, insertInviteReservation,
+		arg.ID,
+		arg.InviteID,
+		arg.MediaServerID,
+		arg.AccountID,
+		arg.Username,
+		arg.CreatedAt,
+		arg.LeaseToken,
+		arg.LeaseExpiresAt,
+	)
+	return err
+}
+
 const inviteProvisioningFailureDepth = `-- name: InviteProvisioningFailureDepth :one
 SELECT COUNT(*) FROM invite_provisioning_failures
+WHERE NOT (attempts = 0 AND lease_token <> '')
 `
 
 func (q *Queries) InviteProvisioningFailureDepth(ctx context.Context) (int64, error) {
@@ -458,6 +501,26 @@ SELECT EXISTS (SELECT 1 FROM invite_provisioning_failures WHERE id = $1)
 
 func (q *Queries) InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, inviteProvisioningFailureExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const inviteSignupRunning = `-- name: InviteSignupRunning :one
+SELECT EXISTS (
+    SELECT 1 FROM invite_provisioning_failures
+    WHERE invite_id = $1 AND attempts = 0 AND lease_token <> ''
+      AND lease_expires_at > $2
+)
+`
+
+type InviteSignupRunningParams struct {
+	InviteID string
+	At       sql.NullTime
+}
+
+func (q *Queries) InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, inviteSignupRunning, arg.InviteID, arg.At)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -499,9 +562,10 @@ SELECT failure.id, failure.invite_id, failure.media_server_id, server.name AS me
        failure.last_error, failure.terminal, failure.created_at, failure.updated_at
 FROM invite_provisioning_failures AS failure
 JOIN media_servers AS server ON server.id = failure.media_server_id
-WHERE CAST($1 AS INTEGER) = 0
+WHERE NOT (failure.attempts = 0 AND failure.lease_token <> '')
+  AND (CAST($1 AS INTEGER) = 0
    OR failure.created_at < $2
-   OR (failure.created_at = $2 AND failure.id < $3)
+   OR (failure.created_at = $2 AND failure.id < $3))
 ORDER BY failure.created_at DESC, failure.id DESC
 LIMIT $4
 `
@@ -769,4 +833,31 @@ func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (Rev
 		&i.AccountDurationDays,
 	)
 	return i, err
+}
+
+const setInviteReservationUser = `-- name: SetInviteReservationUser :execrows
+UPDATE invite_provisioning_failures SET
+    media_user_id = $1, media_user_owned = TRUE, reason = 'cleanup_failed',
+    updated_at = $2
+WHERE id = $3 AND lease_token = $4
+`
+
+type SetInviteReservationUserParams struct {
+	MediaUserID sql.NullString
+	UpdatedAt   time.Time
+	ID          string
+	LeaseToken  string
+}
+
+func (q *Queries) SetInviteReservationUser(ctx context.Context, arg SetInviteReservationUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setInviteReservationUser,
+		arg.MediaUserID,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.LeaseToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

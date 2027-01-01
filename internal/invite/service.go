@@ -287,7 +287,7 @@ func opaqueInviteError(err error) error {
 	return fmt.Errorf("lookup invite: %w", err)
 }
 
-// Accept provisions one media user and records the use under the store's lock.
+// Accept provisions one media user while the store holds one use of the invite.
 func (s *Service) Accept(ctx context.Context, accountID, code, username, password string) (Accepted, error) {
 	if accountID != "" && !core.ValidID(accountID) {
 		return Accepted{}, core.ErrInvalidArgument
@@ -313,13 +313,13 @@ func (s *Service) Accept(ctx context.Context, accountID, code, username, passwor
 		username: username, password: password, failureID: failureID,
 	}
 	defer state.clearPassword()
-	linkCreated, err := s.store.RedeemInvite(ctx, hash, s.clock, state.redeem)
+	signup := core.InviteSignup{CodeHash: hash, Username: username, AccountID: accountID}
+	linkCreated, err := s.store.RedeemInvite(ctx, signup, s.clock, state.redeem)
 	if err != nil {
 		if provisioningErr, ok := errors.AsType[*core.InviteProvisioningError](err); ok && provisioningErr != nil {
 			return Accepted{}, err
 		}
-		err = state.compensate(ctx, err)
-		return Accepted{}, state.persistPending(ctx, err)
+		return Accepted{}, state.undo(ctx, err)
 	}
 	if accountID != "" && !linkCreated {
 		s.logger.InfoContext(ctx, "invite media user link kept existing mapping",
@@ -435,17 +435,38 @@ func (s *acceptanceState) compensate(ctx context.Context, cause error) error {
 	return cause
 }
 
-func (s *acceptanceState) persistPending(ctx context.Context, cause error) error {
-	reason, pending := s.pendingReason()
-	if !pending {
-		return cause
+// undo removes what a failed signup left at the media server, stores what it could
+// not remove, and only then gives up the reservation of the use.
+func (s *acceptanceState) undo(ctx context.Context, cause error) error {
+	cause = s.compensate(ctx, cause)
+	if reason, pending := s.pendingReason(); pending {
+		recordErr := s.recordPending(ctx, reason)
+		cause = errors.Join(cause, core.ErrInviteProvisioningPending, recordErr)
+		if recordErr != nil {
+			return cause
+		}
 	}
+	if held, ok := errors.AsType[*core.InviteReservationError](cause); ok {
+		s.releaseUse(ctx, held)
+	}
+	return cause
+}
+
+func (s *acceptanceState) recordPending(ctx context.Context, reason core.InviteProvisioningFailureReason) error {
 	now := core.NormalizeTime(s.service.clock.Now())
 	failure := s.provisioningFailure(s.failureID, reason, now)
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
 	defer cancel()
-	err := s.service.store.RecordInviteProvisioningFailure(persistCtx, failure)
-	return errors.Join(cause, core.ErrInviteProvisioningPending, err)
+	return s.service.store.RecordInviteProvisioningFailure(persistCtx, failure)
+}
+
+func (s *acceptanceState) releaseUse(ctx context.Context, held *core.InviteReservationError) {
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
+	defer cancel()
+	if err := s.service.failures.CompleteInviteProvisioningCleanup(releaseCtx, held.ID, held.Token); err != nil {
+		s.service.logger.WarnContext(ctx, "invite use stays reserved until it is reconciled",
+			"error", err, "failure_id", held.ID)
+	}
 }
 
 func (s *acceptanceState) provisioningFailure(

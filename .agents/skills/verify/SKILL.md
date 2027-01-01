@@ -29,7 +29,7 @@ For a change to SQL or migrations, run `scripts/verify-runtime.sh --postgres` to
 For a change to a worker, to the wiring in `internal/runtime` or to the client of an outside service, run this too:
 
 ```bash
-EVIDENCE_DIR="$(mktemp -d)" make verify-workers      # both databases, about 2 minutes
+EVIDENCE_DIR="$(mktemp -d)" make verify-workers      # both databases, about 3 minutes
 scripts/verify-workers.sh --sqlite                   # one database; no PostgreSQL container
 scripts/verify-workers.sh --access                   # only who can do what, about a minute
 scripts/verify-workers.sh --outage                   # only the outage below, for the full 2 minutes of AC-3
@@ -38,6 +38,8 @@ scripts/verify-workers.sh --outage                   # only the outage below, fo
 It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, unfinished signups, sending requests, availability, and notifications. It also keeps every place for calls to the media server in use, and asks each route for a media server that does not exist (`unknown-server.tsv`). The evidence has each last answer of the API, the log, and each call that a stand-in got.
 
 At the same time, one of two Radarr stand-ins stops, once by refusing connections and once by never answering, and then works again. The run shows that only its connection fails and since when, that the other one still takes requests, and that the failure clears in the same running Bloom. One of the outages also has a restart. From the stop until the recovery, it reads `/readyz`, every address of the web app and every GET route.
+
+It also signs people up at a media server that is slow, refuses, or answers after Bloom gave up, and kills Bloom during three signups. Meanwhile everybody else must still be able to sign in, and no invite may make more people than it allows. A killed signup is settled after two minutes, and the run waits for the clock. `--upgrade` leaves such signups to the older version.
 
 The short outage ends when its checks are done, after about a minute. It proves each result, but not that they hold for 2 minutes. Run `--outage` after a change to `internal/connection`, `internal/fulfilment` or the client of a download manager. A new GET route needs a path or a reason in `test/runtime/pages/pages.go`, and `make verify` says so.
 
