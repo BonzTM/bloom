@@ -409,6 +409,13 @@ type MetadataProvider struct {
 	UpdatedAt            time.Time
 }
 
+type ModuleSwitch struct {
+	Name         string
+	IsOn         bool
+	ChangeNumber int64
+	ChangedAt    time.Time
+}
+
 type NotificationChannel struct {
 	ID                  string
 	Kind                string

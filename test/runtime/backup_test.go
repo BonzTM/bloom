@@ -86,6 +86,7 @@ var laterRecords = []string{
 	`INSERT INTO library_title_records (media_server_id, library_id, walked_at) SELECT id, 'gone', '2026-03-04T05:06:07.000000Z' FROM media_servers LIMIT 1`,
 	`INSERT INTO library_title_stays (media_server_id, item_id, library_id, began_at, stock)
 		SELECT id, 'gone', 'gone', '2026-03-04T05:06:07.000000Z', FALSE FROM media_servers LIMIT 1`,
+	`INSERT INTO module_switches (name, is_on, change_number, changed_at) VALUES ('indexers', TRUE, 3, '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO notification_messages (id, channel_id, channel_kind, event_type, payload_json, status, next_attempt_at, created_at, updated_at)
 		SELECT '00000000-0000-4000-8000-0000000000aa', id, kind, 'created', '{}', 'failed', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'
 		FROM notification_channels LIMIT 1`,

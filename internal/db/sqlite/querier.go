@@ -246,6 +246,7 @@ type Querier interface {
 	GetMediaUserAccount(ctx context.Context, arg GetMediaUserAccountParams) (GetMediaUserAccountRow, error)
 	// Metadata, request profile, request, and quota queries shared by both engines.
 	GetMetadataProvider(ctx context.Context, kind string) (MetadataProvider, error)
+	GetModuleSwitch(ctx context.Context, name string) (ModuleSwitch, error)
 	GetNotificationChannel(ctx context.Context, id string) (GetNotificationChannelRow, error)
 	GetNotificationSubscriptions(ctx context.Context, channelID string) ([]string, error)
 	GetPendingAccountEmail(ctx context.Context, arg GetPendingAccountEmailParams) (GetPendingAccountEmailRow, error)
@@ -365,6 +366,7 @@ type Querier interface {
 	ListMediaServers(ctx context.Context, arg ListMediaServersParams) ([]ListMediaServersRow, error)
 	ListMediaUserExpiries(ctx context.Context, arg ListMediaUserExpiriesParams) ([]MediaUserExpiry, error)
 	ListMissingLibraryItemIDs(ctx context.Context, arg ListMissingLibraryItemIDsParams) ([]string, error)
+	ListModuleSwitches(ctx context.Context) ([]ModuleSwitch, error)
 	ListNewestProblemReportComments(ctx context.Context, arg ListNewestProblemReportCommentsParams) ([]ListNewestProblemReportCommentsRow, error)
 	ListNotificationChannels(ctx context.Context, arg ListNotificationChannelsParams) ([]ListNotificationChannelsRow, error)
 	ListNotificationDeliveries(ctx context.Context, arg ListNotificationDeliveriesParams) ([]NotificationOutbox, error)
@@ -589,6 +591,10 @@ type Querier interface {
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)
 	TransitionRequestSeasons(ctx context.Context, arg TransitionRequestSeasonsParams) error
 	TrimWatchPositions(ctx context.Context, watchID string) error
+	TurnModuleOff(ctx context.Context, arg TurnModuleOffParams) (ModuleSwitch, error)
+	// Each change is one statement, so two at once cannot count as one. A module that already is what it
+	// should be changes nothing and returns no row.
+	TurnModuleOn(ctx context.Context, arg TurnModuleOnParams) (ModuleSwitch, error)
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)
 	UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error)

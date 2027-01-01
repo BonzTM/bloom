@@ -31,7 +31,7 @@ var backupTables = []string{
 	"library_episode_files", "library_item_genres", "library_items", "library_syncs",
 	"library_title_records", "library_title_stays", "media_server_exclusions", "media_servers",
 	"media_user_expiries", "media_user_locks", "media_user_password_resets", "metadata_providers",
-	"notification_channel_subscriptions", "notification_channels", "notification_event_recipients",
+	"module_switches", "notification_channel_subscriptions", "notification_channels", "notification_event_recipients",
 	"notification_events", "notification_messages", "notification_outbox",
 	"playback_notification_emissions", "problem_report_comments", "problem_reports",
 	"request_profile_tags", "request_profiles", "request_seasons", "requests", "role_permissions",

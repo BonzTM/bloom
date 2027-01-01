@@ -173,6 +173,28 @@ drive_permissions() {
   check "permissions: a visitor gets 401" list-nobody.status status_is list-nobody 401
 }
 
+# A new module starts off. Only an administrator can turn it on.
+drive_modules() {
+  local body='{"enabled":true}' json='Content-Type: application/json' began
+  call modules owner.jar "$base/api/v1/modules"
+  check "modules: indexers starts off" modules.json body_has modules '{"items":[{"name":"indexers","enabled":false,"status":"off"}]}'
+  call module-viewer viewer.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/indexers"
+  check "modules: an account without a role cannot turn it on" module-viewer.status status_is module-viewer 403
+  call module-nobody - -X PUT -H "$json" -d "$body" "$base/api/v1/modules/indexers"
+  check "modules: a visitor gets 401" module-nobody.status status_is module-nobody 401
+  call module-unknown owner.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/requests"
+  check "modules: a feature of today has no switch" module-unknown.status status_is module-unknown 404
+  call modules-still owner.jar "$base/api/v1/modules"
+  check "modules: it is still off" modules-still.json body_has modules-still '"enabled":false,"status":"off"'
+  began=$SECONDS
+  call module-on owner.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/indexers"
+  echo "$((SECONDS - began))" >"$evidence/module-wait.txt"
+  check "modules: the owner turns it on" module-on.json body_has module-on '"enabled":true,"status":"on"'
+  check "modules: the answer waits until every process knows" module-wait.txt test "$(cat "$evidence/module-wait.txt")" -ge 3
+  call modules-on owner.jar "$base/api/v1/modules"
+  check "modules: it is on" modules-on.json body_has modules-on '"enabled":true,"status":"on"'
+}
+
 drive_sign_out() {
   call foreign owner.jar -X POST -H 'Origin: https://other.example' -H 'Sec-Fetch-Site: cross-site' \
     "$base/api/v1/auth/logout"
@@ -223,6 +245,7 @@ if [ "$keep_up" = yes ]; then keep_running; exit 0; fi
 drive_page
 drive_sign_in
 drive_permissions
+drive_modules
 drive_sign_out
 drive_shutdown
 echo "evidence: $evidence"

@@ -57,6 +57,26 @@ The first command works for passwords without `"` and `\`.
 Lists come in pages. Send `limit`, then pass the returned `next_cursor` as `cursor` to get
 the next page. A cursor works only with the same filters and order.
 
+## Turn a module on or off
+
+New areas of Bloom start off. `GET /api/v1/modules` lists them, and this turns one on or off for an
+account with `admin.settings`:
+
+```bash
+curl -sS -b bloom.cookies -X PUT -H 'Content-Type: application/json' \
+  -d '{"enabled":true}' https://bloom.example.com/api/v1/modules/indexers
+```
+
+- The answer takes about 4 seconds. By then every process of Bloom knows the change.
+- After an off, no call to an outside service starts. One that was under way ends within 30
+  seconds, and until then the `status` can be `stopping`.
+- When somebody else switched the module in the meantime, the answer is `409` with
+  `module_switched_again`. Read the list again.
+- After an on, the `status` is `starting` until the process that answers works for the module.
+- While a module is off, its routes answer `404` with `module_disabled`.
+
+`indexers` is the first one. It has no function yet, so turning it on changes nothing that you can see.
+
 ## Handle errors
 
 Every error has the same shape:

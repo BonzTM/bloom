@@ -54,6 +54,8 @@ tags:
     description: Registered media-server connections. Credentials are write-only.
   - name: connections
     description: Whether each download manager and media server answers.
+  - name: modules
+    description: Modules that an administrator can turn off.
   - name: download-managers
     description: Registered Radarr and Sonarr connections. Credentials are write-only.
   - name: notifications
@@ -1409,6 +1411,51 @@ paths:
         "200": { description: "The dates that the caller may see, by day and then by title.", content: { application/json: { schema: { $ref: "#/components/schemas/CalendarResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/modules:
+    get:
+      tags: [modules]
+      operationId: listModules
+      summary: List the modules that can be turned off.
+      description: |
+        Requires `admin.settings`. Modules that are always on are not in the list. A new
+        module starts off.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "The modules with a switch.", content: { application/json: { schema: { $ref: "#/components/schemas/ModulesResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/modules/{name}:
+    put:
+      tags: [modules]
+      operationId: switchModule
+      summary: Turn a module on or off.
+      description: |
+        Requires `admin.settings`. Bloom stores the change at once, and answers about 4 seconds
+        later, also when nothing had to change. By then every process of Bloom knows it. After an
+        off, none of them starts a call for the module, and a call that was under way ends within
+        30 seconds. The change stays when the caller does not wait for the answer.
+
+        When somebody else switched the module during the wait, the answer is `409` with
+        `module_switched_again`, because not every process knows that newer change yet.
+
+        While a module is off, each of its routes answers `404` with `module_disabled` to
+        everybody who is signed in.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: name, in: path, required: true, description: The name from the list., schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SwitchModuleRequest" } } } }
+      responses:
+        "200": { description: "The module after the change.", content: { application/json: { schema: { $ref: "#/components/schemas/Module" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
@@ -7354,6 +7401,34 @@ components:
             fit the service. `check_failed` stands for a failure that this version does
             not know. Trouble inside Bloom, such as a stored key that it cannot decrypt, is
             no failure of the connection.
+    ModulesResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Module" } }
+    Module:
+      type: object
+      required: [name, enabled, status]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, example: indexers }
+        enabled: { type: boolean, description: What the switch says. }
+        status:
+          type: string
+          enum: ["off", stopping, starting, "on"]
+          description: |
+            `stopping` means that the module went off a moment ago: no call starts, but one that was
+            under way can still end. `starting` means that the module is on, and the process that
+            answers does not work for it yet. It may still finish the last work from before, which
+            takes up to 20 seconds.
+        changed_at: { type: string, format: date-time, description: Absent when nobody ever switched the module. }
+    SwitchModuleRequest:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
     ErrorResponse:
       type: object
       description: The single structured error envelope returned by every endpoint.
@@ -7416,6 +7491,8 @@ components:
         - not_found
         - already_exists
         - title_already_available
+        - module_disabled
+        - module_switched_again
         - invalid_argument
         - unavailable
         - internal

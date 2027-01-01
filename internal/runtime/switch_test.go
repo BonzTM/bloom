@@ -47,6 +47,7 @@ func runSwitchSuite(t *testing.T, cfg config.Config) {
 		}
 	}
 
+	addJobs(t, pool, 0, 5)
 	blooms := start()
 	blooms[0].awaitRunning(t)
 	blooms[1].awaitRunning(t)
@@ -54,13 +55,13 @@ func runSwitchSuite(t *testing.T, cfg config.Config) {
 	if got := service.count("/"); got != 0 {
 		t.Fatalf("%d calls before the module was ever on", got)
 	}
-	turn(t, pool, 1)
+	blooms[0].switchTrial(t, true)
+	addJobs(t, pool, 5, trialJobs)
 	eventually(t, "both Blooms send jobs", func() bool { return service.count("/first/") > 2 && service.count("/second/") > 2 })
 
 	release := service.holdNext()
 	eventually(t, "a call is under way", service.holds)
-	turn(t, pool, 0)
-	time.Sleep(runtime.TrialSettle())
+	blooms[1].switchTrial(t, false)
 	answered := service.count("/")
 	done := jobsIn(t, pool, "done")
 	release()
@@ -80,7 +81,7 @@ func runSwitchSuite(t *testing.T, cfg config.Config) {
 		t.Errorf("jobs: %d wait and %d are done, want some waiting and %d together", waiting, done+1, trialJobs)
 	}
 
-	turn(t, pool, 1)
+	blooms[0].switchTrial(t, true)
 	eventually(t, "every job is done", func() bool { return jobsIn(t, pool, "done") == trialJobs })
 	service.assertEachJobOnce(t)
 	for _, bloom := range blooms {
@@ -99,16 +100,20 @@ func trialDatabase(t *testing.T, cfg config.Config) *sql.DB {
 		t.Fatalf("open the database: %v", err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	statements := strings.Split(runtime.TrialSchema, ";")
-	for job := range trialJobs {
-		statements = append(statements, fmt.Sprintf("INSERT INTO trial_jobs VALUES (%d, 'waiting', 0)", job))
-	}
-	for _, statement := range statements {
-		if _, err := pool.ExecContext(t.Context(), statement); err != nil {
-			t.Fatalf("prepare the trial module: %v", err)
-		}
+	if _, err := pool.ExecContext(t.Context(), runtime.TrialSchema); err != nil {
+		t.Fatalf("prepare the trial module: %v", err)
 	}
 	return pool
+}
+
+// addJobs adds the jobs from first up to the last one.
+func addJobs(t *testing.T, pool *sql.DB, first, last int) {
+	t.Helper()
+	for job := first; job < last; job++ {
+		if _, err := pool.ExecContext(t.Context(), fmt.Sprintf("INSERT INTO trial_jobs VALUES (%d, 'waiting', 0)", job)); err != nil {
+			t.Fatalf("add a job: %v", err)
+		}
+	}
 }
 
 // trialProcess is a Bloom with the trial module in a process of its own.
@@ -140,6 +145,7 @@ func TestTrialProcess(t *testing.T) {
 	}
 	cfg := baseConfig(t, "127.0.0.1:0")
 	cfg.Database.Driver, cfg.Database.DSN = settings.Driver, settings.DSN
+	cfg.Bootstrap.Password = config.NewSecret([]byte(sessionRestartPassword))
 	pool, err := db.Open(t.Context(), cfg.Database, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +253,8 @@ func TestAPanicOfASwitchedWorkerLosesNoWork(t *testing.T) {
 	second := startTrialProcess(t, cfg, server.URL+"/second", 2*time.Second)
 	second.awaitRunning(t)
 
-	turn(t, pool, 1)
+	second.switchTrial(t, true)
+	addJobs(t, pool, 0, trialJobs)
 	first.wait(t)
 	if first.err == nil || !strings.Contains(first.output.String(), "panic: the trial module panics") {
 		t.Fatalf("the first Bloom ended with %v:\n%s", first.err, first.output.String())
@@ -262,11 +269,33 @@ func TestAPanicOfASwitchedWorkerLosesNoWork(t *testing.T) {
 	second.stop(t)
 }
 
-func turn(t *testing.T, pool *sql.DB, on int) {
+// switchTrial does what an administrator does, and returns when Bloom answers.
+func (p *trialProcess) switchTrial(t *testing.T, on bool) {
 	t.Helper()
-	if _, err := pool.ExecContext(t.Context(), `UPDATE trial_switch SET is_on = $1, change = change + 1`, on); err != nil {
-		t.Fatalf("turn the module: %v", err)
+	client := &http.Client{}
+	_, cookie := loginRuntime(t, client, p.url(t))
+	began := time.Now()
+	response := requestRuntime(t, client, http.MethodPut, p.url(t)+"/api/v1/modules/trial", fmt.Sprintf(`{"enabled":%t}`, on), cookie, http.StatusOK)
+	var module struct{ Enabled bool }
+	if err := json.Unmarshal(response.body, &module); err != nil || module.Enabled != on {
+		t.Fatalf("switch to %t = %s (%v)", on, response.body, err)
 	}
+	if took := time.Since(began); took < 4*time.Second {
+		t.Errorf("Bloom answered after %s, want at least the 4 seconds of ADR 0013", took)
+	}
+}
+
+// url reads the address from the log.
+func (p *trialProcess) url(t *testing.T) string {
+	t.Helper()
+	for line := range strings.Lines(p.output.String()) {
+		var entry struct{ Msg, Addr string }
+		if json.Unmarshal([]byte(line), &entry) == nil && entry.Msg == "http listening" {
+			return "http://" + entry.Addr
+		}
+	}
+	t.Fatalf("no address in the log:\n%s", p.output.String())
+	return ""
 }
 
 func jobsIn(t *testing.T, pool *sql.DB, state string) int {

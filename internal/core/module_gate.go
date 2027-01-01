@@ -11,6 +11,12 @@ var (
 	// context of a worker that stops for it. A worker that returns it does not stop
 	// Bloom. All workers of the module run again with the next good answer.
 	ErrModuleOff = errors.New("the module is off")
+	// ErrModuleStateUnknown comes together with ErrModuleOff when Bloom could not read
+	// the switch. The module may be on.
+	ErrModuleStateUnknown = errors.New("the switch of the module cannot be read")
+	// ErrModuleSwitchedAgain is why there is no answer to a switch: somebody else switched
+	// the module while it waited, and not every process knows that change yet.
+	ErrModuleSwitchedAgain = errors.New("the module was switched again in the meantime")
 	// ErrModuleCallEnded is the cause in the context of a call that was still under
 	// way when the time for it ended. Nobody knows what the other side did with it.
 	ErrModuleCallEnded = errors.New("the module went off during the call")

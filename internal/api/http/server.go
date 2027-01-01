@@ -218,6 +218,7 @@ type Server struct {
 	mediaServerReader      mediaServerReader
 	mediaServerManager     mediaServerManager
 	connections            connectionReader
+	modules                moduleSwitches
 	downloadManagerReader  downloadManagerReader
 	downloadManagerManager downloadManagerManager
 	inviteReader           inviteReader
@@ -308,6 +309,8 @@ type Deps struct {
 	MediaServerManager mediaServerManager
 	// Connections supplies what is known about each outside connection.
 	Connections connectionReader
+	// Modules turns modules on and off. Nil leaves out every route of a module with a switch.
+	Modules moduleSwitches
 	// DownloadManagerReader supplies registered Radarr and Sonarr reads.
 	DownloadManagerReader downloadManagerReader
 	// DownloadManagerManager supplies download-manager registration changes.
@@ -510,6 +513,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		mediaServerReader:      deps.MediaServerReader,
 		mediaServerManager:     deps.MediaServerManager,
 		connections:            deps.Connections,
+		modules:                deps.Modules,
 		downloadManagerReader:  deps.DownloadManagerReader,
 		downloadManagerManager: deps.DownloadManagerManager,
 		inviteReader:           deps.InviteReader,

@@ -261,6 +261,7 @@ type authHarness struct {
 	mediaServers      *fakeMediaServerService
 	downloadManagers  *fakeDownloadManagerService
 	connections       *fakeConnections
+	modules           *fakeModuleStore
 	invites           *fakeInviteService
 	playback          *fakePlaybackReader
 	activity          *fakeActivityReader
@@ -423,6 +424,7 @@ func newAuthHarnessConfigured(
 	mediaServers := newFakeMediaServerService()
 	downloadManagers := newFakeDownloadManagerService()
 	connections := &fakeConnections{}
+	modules, moduleStore := newTestModules(t, clock)
 	invites := newFakeInviteService(clock.Now())
 	playback := &fakePlaybackReader{}
 	activity := &fakeActivityReader{}
@@ -434,13 +436,13 @@ func newAuthHarnessConfigured(
 	srv := New(config.HTTPConfig{
 		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 8192,
 	}, Deps{
-		Routes: apiRouteInventory,
+		Routes: append(slices.Clone(apiRouteInventory), trialModuleRoutes...),
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Metrics: metrics,
 		Readiness: telemetry.NewReadiness(true), Pinger: &fakePinger{},
 		Web: web, Identity: identity, Accounts: store,
 		Authorizer: authorization, Roles: authorization, AccountAdmin: accountAdmin,
 		MediaServerReader: mediaServers, MediaServerManager: mediaServers,
-		Connections: connections, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
+		Modules: modules, Connections: connections, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
 		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,
@@ -451,7 +453,7 @@ func newAuthHarnessConfigured(
 		server: srv, h: srv.Handler(), store: store, sessions: sessions, audit: audit,
 		metrics: metrics, clock: clock, logs: logs, sessionStore: sessionStore,
 		authorization: authorization, accountAdmin: accountAdmin,
-		mediaServers: mediaServers, downloadManagers: downloadManagers, connections: connections,
+		mediaServers: mediaServers, downloadManagers: downloadManagers, connections: connections, modules: moduleStore,
 		invites: invites, playback: playback, activity: activity, exclusions: exclusions,
 		imports: imports, stats: stats, accountMediaUsers: accountMediaUsers, people: people,
 	}

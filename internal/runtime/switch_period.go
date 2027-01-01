@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -45,7 +46,10 @@ func (g *moduleGate) newPeriod(ctx context.Context, change int64) (*modulePeriod
 // judge ends the period unless the answer of the store is about it and says on. The
 // reading must have begun in the period.
 func (p *modulePeriod) judge(state core.ModuleState, err error) {
-	if err != nil || !state.On || state.Change != p.change {
+	switch {
+	case err != nil: // Later calls of this period get the reason too.
+		p.end(fmt.Errorf("%w: %w", core.ErrModuleOff, err))
+	case !state.On || state.Change != p.change:
 		p.end(core.ErrModuleOff)
 	}
 }

@@ -952,6 +952,18 @@ GET /metadata/watch-regions
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
 	member, approver, almost owner, owner | 200 | lists .items 0
+GET /modules
+	needs: admin.settings
+	fields: .items .items[].enabled .items[].name .items[].status
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .items 1
+PUT /modules/{name}
+	needs: admin.settings
+	fields: .changed_at .enabled .name .status
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | changes +module_switches(change_number=1 changed_at=<now> is_on=1 name=indexers) | logs module.enable success changed
 GET /notification-channels
 	needs: admin.settings
 	fields: .items .items[].allow_insecure .items[].allow_private .items[].auth_mode .items[].body_template .items[].consecutive_failures .items[].created_at .items[].credentials .items[].credentials.password_set .items[].credentials.shared_secret_set .items[].credentials.url_set .items[].enabled .items[].from_address .items[].from_name .items[].id .items[].kind .items[].name .items[].problem_reports .items[].recipients .items[].smtp_host .items[].smtp_port .items[].subject_template .items[].subscriptions .items[].tls_mode .items[].updated_at .items[].username .next_cursor

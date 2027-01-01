@@ -66,6 +66,8 @@ const (
 	codeImportInProgress        = "import_in_progress"
 	codeSessionEnded            = "session_ended"
 	codeSessionNotControllable  = "session_not_controllable"
+	codeModuleDisabled          = "module_disabled"
+	codeModuleSwitchedAgain     = "module_switched_again"
 	reasonUnreachable           = "unreachable"
 	reasonUnauthorized          = "unauthorized"
 	reasonNotFound              = "not_found"
@@ -139,6 +141,12 @@ func errorClass(err error) (status int, code string) {
 // not pass, a busy or unready server, and a request that no handler reads.
 func accessErrorClass(err error) (status int, code string) {
 	switch {
+	case errors.Is(err, core.ErrModuleStateUnknown): // It comes together with ErrModuleOff.
+		return http.StatusServiceUnavailable, codeUnavailable
+	case errors.Is(err, core.ErrModuleOff):
+		return http.StatusNotFound, codeModuleDisabled
+	case errors.Is(err, core.ErrModuleSwitchedAgain):
+		return http.StatusConflict, codeModuleSwitchedAgain
 	case errors.Is(err, errAuthenticationRequired):
 		return http.StatusUnauthorized, codeUnauthorized
 	case errors.Is(err, core.ErrForbidden):

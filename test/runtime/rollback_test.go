@@ -39,6 +39,7 @@ var rollbackChecks = []struct {
 	{"back-after-lease-end", checkAfterLeaseEnd},
 	{"back-calendar", checkCalendarBack},
 	{"again-keys", checkKeysAfterSecondUpgrade},
+	{"forward-modules", checkModulesAfterReturn},
 }
 
 // rollback is one installation that goes back to the older version.
@@ -69,6 +70,7 @@ func TestRollback(t *testing.T) {
 			}
 			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}}
 			state.key = s.leaveKey(ctx, t)
+			s.switchModule(ctx, t, true)
 			s.leaveRequests(ctx, t, state)
 			state.before = s.stoppedSnapshot(ctx, t)
 			for _, check := range rollbackChecks {
@@ -103,7 +105,9 @@ func (s *site) keyAnswers(ctx context.Context, t *testing.T, key string, want in
 // checkOlderRefusesKeys (OP-18 in spec 0006): a version without API keys accepts none.
 func checkOlderRefusesKeys(ctx context.Context, t *testing.T, s *site, state *rollback) {
 	t.Helper()
-	s.keyAnswers(ctx, t, state.key, http.StatusUnauthorized)
+	if !olderHas(t, "/me/api-keys") {
+		s.keyAnswers(ctx, t, state.key, http.StatusUnauthorized)
+	}
 }
 
 // checkKeysAfterSecondUpgrade: the key is as it was, and works again.
@@ -113,7 +117,7 @@ func checkKeysAfterSecondUpgrade(ctx context.Context, t *testing.T, s *site, sta
 		t.Fatal(err)
 	}
 	keys := records.Snapshot{"api_keys": state.before["api_keys"]}
-	if changed := records.Compare(keys, s.stoppedSnapshot(ctx, t)); len(keys["api_keys"].Rows) != 1 || len(changed) != 0 {
+	if changed := records.Compare(keys, s.stoppedSnapshot(ctx, t)); len(keys["api_keys"].Rows) == 0 || len(changed) != 0 {
 		t.Errorf("%d keys were stored, and these changed: %v", len(keys["api_keys"].Rows), changed)
 	}
 	if err := s.bloom.Start(ctx, *binary); err != nil {

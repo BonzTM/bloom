@@ -408,6 +408,13 @@ type MetadataProvider struct {
 	UpdatedAt            string
 }
 
+type ModuleSwitch struct {
+	Name         string
+	IsOn         int64
+	ChangeNumber int64
+	ChangedAt    string
+}
+
 type NotificationChannel struct {
 	ID                  string
 	Kind                string

@@ -70,12 +70,17 @@ func listModules(wiring serviceWiring) []module {
 		peopleModule(wiring.people),
 		statisticsModule(wiring.statistics),
 		discoveryModule(),
+		indexersModule(wiring.indexers),
 	}
 }
 
 func moduleRoutes(modules []module) []httpapi.Route {
 	var routes []httpapi.Route
 	for _, module := range modules {
+		if module.gate != nil {
+			routes = append(routes, httpapi.SwitchedRoutes(module.name, module.routes)...)
+			continue
+		}
 		routes = append(routes, module.routes...)
 	}
 	return routes

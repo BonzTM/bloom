@@ -127,3 +127,16 @@ func TestServeStartsNoWorkerWhenListeningFails(t *testing.T) {
 		t.Fatalf("serve = %v, want the listen failure", err)
 	}
 }
+
+// A module with routes and a gate must not get one of them mounted without the check.
+func TestTheRoutesOfASwitchedModuleAreMarked(t *testing.T) {
+	routes := httpapi.DiscoveryRoutes()[:2]
+	got := moduleRoutes([]module{
+		{name: "plain", routes: routes}, {name: "trial", routes: routes, gate: trialGate(&switchStore{})},
+	})
+	for index, want := range []bool{false, false, true, true} {
+		if marked := strings.HasSuffix(got[index].String(), " module=trial"); marked != want {
+			t.Errorf("route %d is %q, marked: %t, want %t", index, got[index], marked, want)
+		}
+	}
+}
