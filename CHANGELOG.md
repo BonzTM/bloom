@@ -123,6 +123,8 @@ contracts) gets an entry here.
   of another one. Bloom sent and checked requests one after the other, so each open request
   at the manager that hung delayed all others by 10 seconds or more. Now each manager gets
   its requests on its own, and sending does not wait for the check whether titles arrived.
+- A request that was sent stays open when the download manager or the media server does not
+  answer in time. Before, one check without an answer marked it as failed for good.
 - Streams at the same time count a watch that was paused for more than two days and then
   played again. Migration `00040_played_intervals_index` adds indexes on playing
   intervals, so the chart stays quick on a long history.
