@@ -119,6 +119,10 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A request through a profile from the settings page reaches Radarr or Sonarr. The page stores
+  the names of the quality profile and the tags, and Bloom sent these names where both apps
+  take numbers, so every such request failed. Existing profiles work without a change. Approve
+  a failed request again to send it.
 - A link to a title that is no longer in the library opens a page that says so
   and shows who watched it, instead of an error. Its history route returns the
   watches recorded for it.
