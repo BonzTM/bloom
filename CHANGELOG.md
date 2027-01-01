@@ -162,6 +162,8 @@ contracts) gets an entry here.
   after Bloom gave up waiting, or when Bloom stops during a signup. The use stays reserved
   until Bloom knows whether the person exists: two minutes, and then the next retry of
   unfinished signups. A signup also finishes when the person closes the browser.
+- A signup no longer fails, and no longer deletes its new user, when an administrator
+  changes that user at the same moment. It waits for the change and then finishes.
 - A download manager that accepts calls and never answers no longer holds up the requests
   of another one. Bloom sent and checked requests one after the other, so each open request
   at the manager that hung delayed all others by 10 seconds or more. Now each manager gets
