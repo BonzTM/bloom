@@ -1,9 +1,15 @@
 import type { ApiClient } from "../../../lib/api/http-client.js";
+import { setWindow } from "../../playback/api/playback-api.js";
+import {
+  statsZoneSchema,
+  type StatsParams,
+} from "../../playback/api/stats-schemas.js";
 import {
   CATALOG_PAGE,
   catalogCursorSchema,
   catalogDaysSchema,
   catalogGenresResponseSchema,
+  catalogGrowthSchema,
   catalogHistoryResponseSchema,
   catalogItemDetailSchema,
   catalogItemsResponseSchema,
@@ -17,6 +23,7 @@ import {
   mediaServerIdSchema,
   recentlyAddedResponseSchema,
   type CatalogGenreSummary,
+  type CatalogGrowth,
   type CatalogHistoryPage,
   type CatalogItem,
   type CatalogItemDetail,
@@ -178,6 +185,23 @@ export class CatalogApi {
         { signal },
       )
       .then((response) => response.items);
+  }
+
+  // How many movies and series the library had at the end of each day.
+  growth(
+    serverId: string,
+    libraryId: string,
+    params: StatsParams,
+    signal: AbortSignal,
+  ): Promise<CatalogGrowth> {
+    const query = new URLSearchParams();
+    setWindow(query, params);
+    query.set("tz", statsZoneSchema.parse(params.timeZone));
+    return this.#client.requestJson(
+      `${libraryPath(serverId, libraryId)}/growth?${query.toString()}`,
+      catalogGrowthSchema,
+      { signal },
+    );
   }
 
   // Titles nobody played in the window; a series counts as played when any

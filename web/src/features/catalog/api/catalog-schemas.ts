@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { statsWindowSchema } from "../../playback/api/stats-schemas.js";
 import { watchLinksSchema } from "../../media-servers/api/watch-links.js";
 import { watchSchema } from "../../playback/api/playback-schemas.js";
 
@@ -123,6 +124,26 @@ export type CatalogGenreSummary = z.output<typeof catalogGenreSummarySchema>;
 export const catalogGenresResponseSchema = z.object({
   items: z.array(catalogGenreSummarySchema).max(1000),
 });
+
+// How the number of movies and series in a library changed, mirroring
+// `CatalogGrowthResponse` in api/openapi.yaml. A bucket from before
+// the first completed sync that Bloom recorded has additions only.
+export const catalogGrowthSchema = z.object({
+  window: statsWindowSchema,
+  recorded_from: stamp().nullable(),
+  items: z
+    .array(
+      z.object({
+        date: z.iso.date(),
+        total: z.int().min(0).nullable(),
+        added: z.int().min(0),
+        removed: z.int().min(0).nullable(),
+      }),
+    )
+    .max(370),
+});
+
+export type CatalogGrowth = z.output<typeof catalogGrowthSchema>;
 
 export const catalogSyncResponseSchema = z.object({
   media_server_id: z.uuid(),

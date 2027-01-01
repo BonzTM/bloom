@@ -9,6 +9,7 @@ import type {
   CatalogItemsPage,
   CatalogItemsParams,
 } from "../api/catalog-schemas.js";
+import type { StatsParams } from "../../playback/api/stats-schemas.js";
 import { useCatalogApi } from "../catalog-context.js";
 
 // Keys carry the account id: what one principal may see must never be served
@@ -57,6 +58,12 @@ export const catalogKeys = {
     days: number | undefined,
   ) =>
     ["catalog", "genres", accountId, serverId, libraryId, days ?? 0] as const,
+  growth: (
+    accountId: string,
+    serverId: string,
+    libraryId: string,
+    params: StatsParams,
+  ) => ["catalog", "growth", accountId, serverId, libraryId, params] as const,
   stale: (
     accountId: string,
     serverId: string,
@@ -204,6 +211,21 @@ export function useLibraryGenres(
   return useQuery({
     queryKey: catalogKeys.genres(accountId, serverId, libraryId, days),
     queryFn: ({ signal }) => api.genres(serverId, libraryId, days, signal),
+    staleTime: STALE_MS,
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useLibraryGrowth(
+  accountId: string,
+  serverId: string,
+  libraryId: string,
+  params: StatsParams,
+) {
+  const api = useCatalogApi();
+  return useQuery({
+    queryKey: catalogKeys.growth(accountId, serverId, libraryId, params),
+    queryFn: ({ signal }) => api.growth(serverId, libraryId, params, signal),
     staleTime: STALE_MS,
     meta: { sessionScoped: true },
   });

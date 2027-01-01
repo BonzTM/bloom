@@ -7,6 +7,7 @@ import {
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
 import { ItemTiles } from "../features/catalog/components/item-tiles.js";
+import { LibraryGrowth } from "../features/catalog/components/library-growth.js";
 import {
   LibraryControls,
   SORT_LABELS,
@@ -144,6 +145,11 @@ function LibraryPage({
           </>
         )}
       </section>
+      <LibraryGrowth
+        accountId={accountId}
+        serverId={serverId}
+        libraryId={libraryId}
+      />
       <section aria-labelledby="genres-heading" className="card">
         <h2 id="genres-heading">Genres</h2>
         {genres.status === "pending" ? (

@@ -126,7 +126,7 @@ const CUSTOM = "range";
 // The rolling windows, everything, or two days of the viewer's own. Choosing
 // "Custom range" opens the days on the last thirty, so there is always a
 // valid window behind the charts.
-function WindowControl({
+export function WindowControl({
   window,
   onWindowChange,
 }: Pick<StatsControlsProps, "window" | "onWindowChange">): ReactNode {

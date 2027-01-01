@@ -322,7 +322,7 @@ export class PlaybackApi {
   }
 }
 
-function setWindow(query: URLSearchParams, params: StatsParams): void {
+export function setWindow(query: URLSearchParams, params: StatsParams): void {
   if (params.range !== undefined) {
     query.set("range", params.range);
   } else if (params.from !== undefined || params.to !== undefined) {

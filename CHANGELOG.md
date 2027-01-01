@@ -210,6 +210,8 @@ contracts) gets an entry here.
 
 ### Added
 
+- A library page shows how many movies and series the library had at the end of each day, and
+  how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.
   `GET /api/v1/media-servers/{id}/libraries/{library_id}/growth` returns the number of titles at
   the end of each day, and how many came and left, to accounts with `stats.read.all`. A change
