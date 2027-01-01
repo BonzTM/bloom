@@ -218,7 +218,7 @@ func (r *reader) setting(node *yaml.Node, d *Definition) {
 	r.object(node, map[string]read{
 		"name": r.matching(&setting.Name, settingName), "type": r.oneOf(&setting.Type, settingTypes...), "label": r.text(&setting.Label),
 		"default": r.text(&setting.Default), "options": func(node *yaml.Node) {
-			r.pairs(node, func(value string, _, label *yaml.Node) {
+			r.choices(node, func(value string, _, label *yaml.Node) {
 				setting.Options = append(setting.Options, Option{Value: value, Label: r.scalar(label)})
 			})
 		},
@@ -233,7 +233,7 @@ func (r *reader) capabilities(node *yaml.Node, c *Capabilities) {
 	r.object(node, map[string]read{
 		"allowrawsearch": r.flag(&c.AllowRawSearch), "allowtvsearchimdb": r.flag(&c.AllowTVSearchIMDb),
 		"categories": func(node *yaml.Node) {
-			r.pairs(node, func(id string, _, common *yaml.Node) {
+			r.choices(node, func(id string, _, common *yaml.Node) {
 				category := Category{ID: id}
 				r.oneOf(&category.Common, commonCategories...)(common)
 				c.Categories = append(c.Categories, category)
@@ -437,7 +437,7 @@ func (r *reader) block(b *Block, answer AnswerType) map[string]read {
 		"remove": r.remove(&b.Remove, answer), "filters": r.filters(&b.Filters, valueFilters),
 		"optional": r.flag(&b.Optional), "default": r.optionalTemplate(&b.Default),
 		"case": func(node *yaml.Node) {
-			r.pairs(node, func(match string, key, value *yaml.Node) {
+			r.choices(node, func(match string, key, value *yaml.Node) {
 				entry := Case{Match: match}
 				r.template(&entry.Value)(value)
 				if match != "*" && answer != AnswerJSON {

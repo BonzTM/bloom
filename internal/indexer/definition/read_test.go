@@ -125,7 +125,7 @@ func TestSD2UnknownPartsAreRefusedWithAReason(t *testing.T) {
 		{pages, "([a-f0-9]{40})", "([a-f0-9]{40}", "the expression"},
 		{pages, "form#login", "form##login", "login.form: the selector"},
 		{pages, `input[name="code"]`, `"input[name=\"code\""`, `login: the selector`},
-		{pages, "img.free: 0", "img..free: 0", "search.fields.downloadvolumefactor.case.img..free: the selector"},
+		{pages, "img.free: 0", "img..free: 0", "search.fields.downloadvolumefactor.case.#1: the selector"},
 		{pages, "title|append:", "title|join:", `unknown instruction "title|join"`},
 		{pages, "type: private", "type: secret", "line 6, type: the format does not know this word"},
 		{pages, "method: form", "method: magic", "login.method: the format does not know this word"},

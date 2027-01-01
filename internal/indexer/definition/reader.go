@@ -178,6 +178,16 @@ func (r *reader) within(name string, part func()) {
 
 // pairs calls each for every entry of a mapping, in the order of the file.
 func (r *reader) pairs(node *yaml.Node, each func(name string, key, value *yaml.Node)) {
+	r.entries(node, name, each)
+}
+
+// choices is pairs for a mapping whose keys are values, such as a text to compare with.
+// A reason names only their position.
+func (r *reader) choices(node *yaml.Node, each func(value string, key, result *yaml.Node)) {
+	r.entries(node, func(_ string, position int) string { return "#" + strconv.Itoa(position) }, each)
+}
+
+func (r *reader) entries(node *yaml.Node, placeOf func(key string, position int) string, each func(name string, key, value *yaml.Node)) {
 	if node.Kind != yaml.MappingNode {
 		r.fail(node, "names with values are expected here")
 		return
@@ -186,11 +196,11 @@ func (r *reader) pairs(node *yaml.Node, each func(name string, key, value *yaml.
 	for index := 0; index+1 < len(node.Content); index += 2 {
 		key, value := node.Content[index], node.Content[index+1]
 		if key.Kind != yaml.ScalarNode || seen[key.Value] {
-			r.fail(key, "the name%s is not valid or appears twice", named(key.Value))
+			r.fail(key, "the name of entry %s is not valid or appears twice", placeOf(key.Value, index/2+1))
 			return
 		}
 		seen[key.Value] = true
-		r.within(name(key.Value, index/2+1), func() { each(key.Value, key, value) })
+		r.within(placeOf(key.Value, index/2+1), func() { each(key.Value, key, value) })
 	}
 }
 

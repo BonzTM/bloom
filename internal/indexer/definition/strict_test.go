@@ -172,6 +172,13 @@ func TestReasonsShowNoValue(t *testing.T) {
 		{pages, `    input[name="code"]: `, `    "input[name='` + secret + `' x": `},
 		{pages, "description: \"A site with web pages\"", "\"pass word " + secret + "\": x"},
 		{pages, "    $raw: \"{{ range .Categories }}", "    \"a " + secret + "\": \"{{ range .Keywords }}"},
+		// The names of these are values: what to compare with, and what a site calls its things.
+		{api, `        "True": 0`, "        " + secret + `: "{{ .Unknown }}"`},
+		{api, `        "False": 1`, "        " + secret + ": 1\n        " + secret + ": 2"},
+		{pages, "      4: created\n", "      " + secret + ": [a]\n"},
+		{pages, "      4: created\n", "      " + secret + ": a\n      " + secret + ": b\n"},
+		{pages, "    9: Other", "    " + secret + ": x"},
+		{pages, "    9: Other", "    " + secret + ": TV\n    " + secret + ": TV"},
 		{api, "files[0].name", "files[" + secret + "]"},
 		{api, "files[0].name", "a:is(" + secret + ")"},
 		{api, "files[0].name", secret + " x"},
