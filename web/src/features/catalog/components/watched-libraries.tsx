@@ -71,7 +71,10 @@ export function WatchedLibraries({
   windowDays: number;
 }>): ReactNode {
   const watched = libraries.filter((item) => item.library_id !== "");
-  const serverIds = [...new Set(watched.map((item) => item.media_server_id))];
+  // Both reports are needed: each one lists only the most active entries.
+  const serverIds = [
+    ...new Set([...users, ...libraries].map((item) => item.media_server_id)),
+  ];
   return (
     <>
       <p>
