@@ -99,14 +99,14 @@ func TestHostileDocumentsEndSoon(t *testing.T) {
 		t.Errorf("entities: %+v", results)
 	}
 	started := time.Now()
-	for _, unit := range []string{"<item>", "<item><title>", "<a>", "<title>", "</item>", "<!--", "<![CDATA["} {
+	for _, unit := range []string{"</item ", "</item", "<item ", "<item>", "<item><title>", "<a>", "<title>", "</item>", "<!--", "<![CDATA["} {
 		document := append([]byte("<rss><item>"), bytes.Repeat([]byte(unit), maxAnswerBytes/len(unit))...)
 		if got := len(parseFeed(document, core.IndexerNewznab, noSecret).Releases); got != 0 || rootOf(document) != "rss" {
 			t.Errorf("%s: %d releases", unit, got)
 		}
 	}
 	if took := time.Since(started); took > 20*time.Second {
-		t.Errorf("7 documents of 10 MiB took %s", took)
+		t.Errorf("10 documents of 10 MiB took %s", took)
 	}
 }
 

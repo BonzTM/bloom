@@ -2,6 +2,9 @@ package newznab
 
 import (
 	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -38,7 +41,32 @@ func notAFile(protocol core.IndexerProtocol, answer []byte) string {
 // isNZB looks at both ends, so that a file that is cut off is found.
 func isNZB(answer []byte) bool {
 	beginning, err := toUTF8(answer[:min(len(answer), maxErrorBytes)])
-	return err == nil && rootOf(beginning) == "nzb" && bytes.HasSuffix(bytes.TrimSpace(answer), []byte("</nzb>"))
+	if err != nil || rootOf(beginning) != "nzb" {
+		return false
+	}
+	_, rest, found := bytes.CutLast(answer, []byte("</nzb"))
+	return found && isEndOfDocument(rest)
+}
+
+// isEndOfDocument allows what XML allows after the last tag: comments and
+// instructions.
+func isEndOfDocument(rest []byte) bool {
+	rest, closed := bytes.CutPrefix(bytes.TrimLeft(rest, " \t\r\n"), []byte(">"))
+	decoder := newDecoder(rest)
+	for closed {
+		token, err := decoder.Token()
+		if err != nil {
+			return errors.Is(err, io.EOF)
+		}
+		switch token := token.(type) {
+		case xml.Comment, xml.ProcInst:
+		case xml.CharData:
+			closed = len(bytes.TrimSpace(token)) == 0
+		default:
+			closed = false
+		}
+	}
+	return false
 }
 
 // isTorrent reads the structure of the whole file: one dictionary with an info

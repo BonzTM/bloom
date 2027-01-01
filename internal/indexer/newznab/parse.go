@@ -204,7 +204,7 @@ func splitItems(document []byte) (items [][]byte, complete bool) {
 		case bytes.HasPrefix(tag, []byte(sectionStart)):
 			at += textLength(tag, sectionStart, "]]>")
 		case isTag(tag, "</item"):
-			closeItem(at + bytes.IndexByte(tag, '>') + 1)
+			closeItem(at + tagLength(tag))
 		case isTag(tag, "<item"):
 			closeItem(at)
 			start = at
@@ -219,6 +219,15 @@ func splitItems(document []byte) (items [][]byte, complete bool) {
 // isTag reports whether text starts with this tag and not with a longer name.
 func isTag(text []byte, tag string) bool {
 	return len(text) > len(tag) && string(text[:len(tag)]) == tag && strings.IndexByte(" \t\r\n/>", text[len(tag)]) >= 0
+}
+
+// tagLength is how long a tag is. It looks no further than the start of the next
+// one, so that tags without an end do not make it read the document again and again.
+func tagLength(tag []byte) int {
+	if next := bytes.IndexByte(tag[1:], '<'); next >= 0 {
+		tag = tag[:next+1]
+	}
+	return bytes.IndexByte(tag, '>') + 1
 }
 
 // textLength is how long a comment or CDATA section is. It is 0 when the next one
