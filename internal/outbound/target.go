@@ -1,6 +1,7 @@
 package outbound
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
@@ -32,7 +33,7 @@ func normalize(address *url.URL) (*url.URL, *Error) {
 		host = literal.Unmap().String()
 	}
 	result := *address
-	result.User, result.Fragment, result.RawFragment = nil, "", ""
+	result.User = nil
 	port := address.Port()
 	if port == defaultPort(address.Scheme) {
 		port = ""
@@ -124,24 +125,53 @@ func refusedOther(host string, address netip.Addr) *Error {
 	}
 }
 
-// holdsSecret finds a credential of the origin in text, also when it is
-// percent-encoded several times or next to an invalid encoding. Text with more
-// levels than anybody needs counts as a credential.
-func (c *Client) holdsSecret(text string) bool {
-	text = plain(text)
-	return percentEncoded.MatchString(text) ||
-		slices.ContainsFunc(c.secrets, func(secret string) bool { return strings.Contains(text, secret) })
+// secretPattern matches a credential in which each byte is plain or
+// percent-encoded, any number of times. It reads the text that byByte returns.
+func secretPattern(secret string) *regexp.Regexp {
+	var pattern strings.Builder
+	pattern.WriteString("(?i)")
+	for _, character := range byByte(secret) {
+		if character == ' ' || character == '+' { // A query can have either for the other.
+			pattern.WriteString("(?:[ +]|%(?:25)*(?:20|2b))")
+			continue
+		}
+		fmt.Fprintf(&pattern, "(?:%s|%%(?:25)*%02x)", regexp.QuoteMeta(string(character)), character)
+	}
+	return regexp.MustCompile(pattern.String())
 }
 
-func plain(text string) string {
-	for range maxEncodedLevels {
-		text = percentEncoded.ReplaceAllStringFunc(text, func(encoded string) string {
-			decoded, err := url.PathUnescape(encoded)
-			if err != nil {
-				return encoded // The expression matches valid encodings only.
-			}
-			return decoded
-		})
+// byByte makes one character of each byte, so that a letter of several bytes is
+// found when only some of them are encoded.
+func byByte(text string) string {
+	characters := make([]rune, 0, len(text))
+	for _, value := range []byte(text) {
+		characters = append(characters, rune(value))
 	}
-	return strings.ToLower(strings.ReplaceAll(text, "+", " "))
+	return string(characters)
+}
+
+// holdsSecret finds a credential of the origin in text. It looks before the first
+// and after each level of decoding, because "%" before a credential such as "abc"
+// turns its first characters into another one. Text with more levels than anybody
+// needs counts as a credential.
+func (c *Client) holdsSecret(text string) bool {
+	for range maxEncodedLevels {
+		bytes := byByte(text)
+		if slices.ContainsFunc(c.secrets, func(secret *regexp.Regexp) bool { return secret.MatchString(bytes) }) {
+			return true
+		}
+		if !percentEncoded.MatchString(text) {
+			return false
+		}
+		text = percentEncoded.ReplaceAllStringFunc(text, decodeOne)
+	}
+	return true
+}
+
+func decodeOne(encoded string) string {
+	decoded, err := url.PathUnescape(encoded)
+	if err != nil {
+		return encoded // The expression matches valid encodings only.
+	}
+	return decoded
 }

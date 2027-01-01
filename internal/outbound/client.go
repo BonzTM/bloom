@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,6 +25,8 @@ const (
 	tracerName     = "github.com/BonzTM/bloom/internal/outbound"
 	defaultTimeout = 30 * time.Second
 	maxHeaderBytes = 64 << 10
+	maxRedirects   = 5
+	maxSecretBytes = 4 << 10
 )
 
 // Policy says what the calls for one site, download client, source, or helper may
@@ -37,7 +40,7 @@ type Policy struct {
 	// Secrets are the credentials of the origin. They are removed from the query
 	// of a call to another host. Elsewhere in its address, they refuse the call.
 	Secrets []core.SecretText
-	// Redirects is how many a call may follow.
+	// Redirects is how many a call may follow, from 0 to 5.
 	Redirects int
 	// Magnet allows a redirect to a magnet link.
 	Magnet bool
@@ -70,7 +73,7 @@ type Response struct {
 type Client struct {
 	origin    *url.URL
 	hosts     []string
-	secrets   []string
+	secrets   []*regexp.Regexp
 	redirects int
 	magnet    bool
 	timeout   time.Duration
@@ -79,12 +82,37 @@ type Client struct {
 
 // New checks the address of the policy. It does not look up its name.
 func New(policy Policy) (*Client, error) {
+	if policy.Redirects < 0 || policy.Redirects > maxRedirects {
+		return nil, fmt.Errorf("outbound redirects: %w", core.ErrInvalidArgument)
+	}
+	secrets, err := secretPatterns(policy.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	origin, err := originOf(policy.Address)
+	if err != nil {
+		return nil, err
+	}
+	client := &Client{
+		origin: origin, secrets: secrets, redirects: policy.Redirects, magnet: policy.Magnet, timeout: policy.Timeout,
+	}
+	if client.timeout <= 0 {
+		client.timeout = defaultTimeout
+	}
+	for _, host := range policy.Hosts {
+		client.hosts = append(client.hosts, strings.ToLower(strings.TrimSuffix(host, ".")))
+	}
+	client.transport = newTransport(dialWithinCall(SafeDialContext(policy.Resolver, policy.Dialer, client.checkAddress)))
+	return client, nil
+}
+
+func originOf(address string) (*url.URL, error) {
 	// The error of the check does not repeat the address, which can hold a key.
-	_, err := core.ValidateMediaServerURL(policy.Address, strings.HasPrefix(policy.Address, "http:"))
+	_, err := core.ValidateMediaServerURL(address, strings.HasPrefix(address, "http:"))
 	if err != nil {
 		return nil, fmt.Errorf("outbound address: %w", core.ErrInvalidArgument)
 	}
-	parsed, err := url.Parse(policy.Address)
+	parsed, err := url.Parse(address)
 	if err != nil {
 		return nil, fmt.Errorf("outbound address: %w", core.ErrInvalidArgument)
 	}
@@ -95,22 +123,20 @@ func New(policy Policy) (*Client, error) {
 	if literal, err := netip.ParseAddr(origin.Hostname()); err == nil && reachOf(literal) == reachForbidden {
 		return nil, &Error{Reason: RefusedForbidden}
 	}
-	client := &Client{
-		origin: origin, redirects: policy.Redirects, magnet: policy.Magnet, timeout: policy.Timeout,
-	}
-	if client.timeout <= 0 {
-		client.timeout = defaultTimeout
-	}
-	for _, host := range policy.Hosts {
-		client.hosts = append(client.hosts, strings.ToLower(strings.TrimSuffix(host, ".")))
-	}
-	for _, secret := range policy.Secrets {
+	return origin, nil
+}
+
+func secretPatterns(secrets []core.SecretText) ([]*regexp.Regexp, error) {
+	var patterns []*regexp.Regexp
+	for _, secret := range secrets {
+		if len(secret) > maxSecretBytes {
+			return nil, fmt.Errorf("outbound credential: %w", core.ErrInvalidArgument)
+		}
 		if secret != "" {
-			client.secrets = append(client.secrets, plain(secret.Reveal()))
+			patterns = append(patterns, secretPattern(secret.Reveal()))
 		}
 	}
-	client.transport = newTransport(SafeDialContext(policy.Resolver, policy.Dialer, client.checkAddress))
-	return client, nil
+	return patterns, nil
 }
 
 // newTransport has no proxy, because a proxy would choose the address. It keeps
@@ -188,7 +214,7 @@ func (c *Client) follow(ctx context.Context, request Request) (Response, *Error)
 }
 
 func (c *Client) send(ctx context.Context, target *url.URL, request Request) (Response, error) {
-	call, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), http.NoBody)
+	call, err := http.NewRequestWithContext(context.WithValue(ctx, callKey{}, ctx), http.MethodGet, target.String(), http.NoBody)
 	if err != nil {
 		return Response{}, &Error{Reason: RefusedAddress}
 	}

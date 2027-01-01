@@ -56,6 +56,9 @@ func SafeDialContext(
 func dialFirst(ctx context.Context, d Dialer, network, port string, addresses []netip.Addr) (net.Conn, error) {
 	var last error
 	for _, address := range addresses {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("dial destination: %w", err)
+		}
 		connection, err := d.DialContext(ctx, network, net.JoinHostPort(address.Unmap().String(), port))
 		if err == nil {
 			return connection, nil
@@ -63,4 +66,21 @@ func dialFirst(ctx context.Context, d Dialer, network, port string, addresses []
 		last = err
 	}
 	return nil, fmt.Errorf("dial destination: %w", last)
+}
+
+// callKey finds the context of the call in the context of its dialer.
+type callKey struct{}
+
+// dialWithinCall ends the lookup and the dialing together with their call. The
+// transport gives the dialer a context that keeps the values of the call, but not
+// its cancellation and deadline.
+func dialWithinCall(
+	dial func(context.Context, string, string) (net.Conn, error),
+) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+		if call, ok := ctx.Value(callKey{}).(context.Context); ok {
+			ctx = call
+		}
+		return dial(ctx, network, endpoint)
+	}
 }
