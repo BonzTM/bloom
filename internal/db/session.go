@@ -134,10 +134,11 @@ func (s *sessionStore) Delete(token string) error {
 func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
 	defer cancel()
-	query := "SELECT data, account_id FROM sessions WHERE token = $1 AND expiry > $2"
+	query := "SELECT data, account_id, expiry FROM sessions WHERE token = $1 AND expiry > $2"
 	var data []byte
+	var expiry storedExpiry
 	var accountID sql.NullString
-	err := s.pool.QueryRowContext(ctx, query, token, s.expiryValue(s.clock.Now())).Scan(&data, &accountID)
+	err := s.pool.QueryRowContext(ctx, query, token, s.expiryValue(s.clock.Now())).Scan(&data, &accountID, &expiry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -149,7 +150,7 @@ func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool,
 			return nil, false, err
 		}
 	}
-	core.MarkSessionLoaded(ctx, token)
+	core.MarkSessionLoaded(ctx, token, expiry.Time)
 	return data, true, nil
 }
 
@@ -293,6 +294,23 @@ func (s *sessionStore) cleanupExpired(parent context.Context) error {
 		"SELECT token FROM sessions WHERE expiry < $1 ORDER BY expiry LIMIT $2)"
 	if _, err := s.pool.ExecContext(ctx, query, s.expiryValue(s.clock.Now()), sessionCleanupBatch); err != nil {
 		return fmt.Errorf("cleanup expired sessions: %w", err)
+	}
+	return nil
+}
+
+// storedExpiry reads what expiryValue wrote: microseconds from SQLite, a time from
+// PostgreSQL.
+type storedExpiry struct{ time.Time }
+
+// Scan implements sql.Scanner.
+func (e *storedExpiry) Scan(value any) error {
+	switch value := value.(type) {
+	case int64:
+		e.Time = time.UnixMicro(value).UTC()
+	case time.Time:
+		e.Time = value.UTC()
+	default:
+		return fmt.Errorf("session expiry has type %T", value)
 	}
 	return nil
 }

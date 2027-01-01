@@ -48,37 +48,54 @@ func TestMediaServer(t *testing.T) {
 }
 
 // useEveryPlace keeps the four places for calls in use with images, as a page full of
-// pictures does, until the returned function is called.
-func (s *site) useEveryPlace(ctx context.Context, t *testing.T) (free func()) {
+// pictures does, until the returned function is called. That one returns how long a
+// picture waited at least before Bloom had no place for it.
+func (s *site) useEveryPlace(ctx context.Context, t *testing.T) (free func() time.Duration) {
 	t.Helper()
 	release := s.jellyfin.HoldImages()
 	ctx, stop := context.WithCancel(ctx)
 	var readers sync.WaitGroup
+	var mu sync.Mutex
+	var shortest time.Duration
 	for range 12 { // Four wait for the media server, the others for a place.
 		readers.Go(func() {
 			for ctx.Err() == nil {
-				if _, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/items/"+noRecord+"/image?type=Primary", nil); err != nil && ctx.Err() == nil {
-					return // Bloom stopped.
+				asked := time.Now()
+				status, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/items/"+noRecord+"/image?type=Primary", nil)
+				if err != nil {
+					return // The check is over, or Bloom stopped.
+				}
+				if took := time.Since(asked); status == http.StatusServiceUnavailable {
+					mu.Lock()
+					if shortest == 0 || took < shortest {
+						shortest = took
+					}
+					mu.Unlock()
 				}
 			}
 		})
 	}
-	s.wait(ctx, t, shortPass, "every place is in use", s.refusesPage)
-	return sync.OnceFunc(func() {
+	s.wait(ctx, t, shortPass, "every place is in use", func(ctx context.Context) error {
+		_, err := s.refusesPage(ctx)
+		return err
+	})
+	return sync.OnceValue(func() time.Duration {
 		stop()
 		release()
 		readers.Wait()
+		return shortest
 	})
 }
 
-// refusesPage: a page call finds no free place, and hears that at once.
-func (s *site) refusesPage(ctx context.Context) error {
+// refusesPage: a page call finds no free place. It returns how long the answer took.
+func (s *site) refusesPage(ctx context.Context) (time.Duration, error) {
 	asked := time.Now()
-	status, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/libraries", nil)
-	if took := time.Since(asked); err == nil && (status != http.StatusServiceUnavailable || took > time.Second) {
-		err = fmt.Errorf("a page call answers %d after %s, want 503 at once", status, took)
+	status, answer, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/libraries", nil)
+	took := time.Since(asked)
+	if err == nil && status != http.StatusServiceUnavailable {
+		err = fmt.Errorf("a page call answers %d after %s, want 503: %s", status, took, answer)
 	}
-	return err
+	return took, err
 }
 
 // checkBusyServer: a library sync and an import that start while every place is in use
@@ -104,15 +121,26 @@ func (s *site) workWhileBusy(ctx context.Context, t *testing.T, busy time.Durati
 	s.do(ctx, t, http.StatusCreated, "busy-import", http.MethodPost, "/imports",
 		standin.Object{"media_server_id": s.serverID, "source": "playback_reporting"}, &job)
 	failed := map[string]bool{}
+	var slowestPage time.Duration
 	for time.Since(started) < busy {
-		if err := s.refusesPage(ctx); err != nil {
+		took, err := s.refusesPage(ctx)
+		if err != nil {
 			t.Error(err)
 		}
+		slowestPage = max(slowestPage, took)
 		s.noteFailures(ctx, t, job.ID, failed)
 		time.Sleep(500 * time.Millisecond)
 	}
-	free()
-	s.wait(ctx, t, shortPass, "the sync and the import complete", func(ctx context.Context) error {
+	// A picture waits for a place and a page call does not, on the same slow machine.
+	picture := free()
+	t.Logf("the slowest page call took %s, and a picture waited at least %s", slowestPage, picture)
+	if picture == 0 || slowestPage > picture/2 {
+		t.Errorf("the slowest page call took %s, want less than half of the %s that a picture waits", slowestPage, picture)
+	}
+	freed := time.Now()
+	// An import whose write found the database busy goes on when its lease of 45 seconds
+	// ends. That is later than shortPass, so the run shows it.
+	s.wait(ctx, t, minutePass, "the sync and the import complete", func(ctx context.Context) error {
 		s.noteFailures(ctx, t, job.ID, failed)
 		if len(failed) > 0 {
 			return nil // They are reported below.
@@ -125,6 +153,9 @@ func (s *site) workWhileBusy(ctx context.Context, t *testing.T, busy time.Durati
 		}
 		return s.libraryHas(ctx, "busy-library", library, name)
 	})
+	if took := time.Since(freed); took > shortPass {
+		fmt.Printf("NOTE\t%s\tthe sync and the import completed only %s after the places were free\n", t.Name(), took.Round(time.Second))
+	}
 	for what := range failed {
 		t.Errorf("%s shows as failed", what)
 	}

@@ -138,6 +138,14 @@ contracts) gets an entry here.
   writes keep getting in first. Writes now take turns in the order of arrival. When the
   database stays locked for too long, for example by another program, the answer is 503
   with the code `unavailable` instead of 500, and the log says why.
+- Opening a page no longer writes to the database for each request. Before, every request
+  of a signed-in person moved the end of the session, and waited for all other writes. On a
+  slow disk with SQLite, a page could therefore take seconds or answer `503`, although it
+  only reads. Bloom now moves the end only when it changes by 1 % of
+  `BLOOM_SESSION_IDLE_TIMEOUT`, so a session can end up to 1 % earlier.
+- On SQLite, a change that was stored no longer answers `503` when the disk needs longer
+  than the time limit of the request. Before, deleting a media server could fail in the
+  answer and in the audit stream although it was gone.
 - Deleting a media server that ever had an invite answers `409` with the new code
   `media_server_has_invites`, and the page says why the server stays. Before, it answered
   `500` without a reason. The audit event names the reason too.

@@ -2579,6 +2579,7 @@ func testSessionStore(
 		t.Fatalf("Find after Delete = found %v, err %v", found, err)
 	}
 	testSessionExpiryPrecision(t, pool, driver, store)
+	testLoadedSessionExpiry(t, store)
 	testSessionExpiryBoundary(t, store, clock)
 	testSessionContextCancellation(t, store)
 	testSessionCleanup(t, pool, driver, clock)
@@ -2744,6 +2745,28 @@ func testSessionExpiryPrecision(t *testing.T, pool *sql.DB, driver config.Driver
 	}
 	if !core.NormalizeTime(got).Equal(want) {
 		t.Errorf("postgres expiry = %v, want %v", got, want)
+	}
+}
+
+// The request reads the expiry, and writes the session only when it has to move.
+func testLoadedSessionExpiry(t *testing.T, store scs.CtxStore) {
+	t.Helper()
+	ctx := core.WithSessionLoadTracking(context.Background())
+	if _, found, err := store.FindCtx(ctx, "nobody"); err != nil || found {
+		t.Fatalf("FindCtx(nobody) = %v, %v", found, err)
+	}
+	if expiry, known := core.LoadedSessionExpiry(ctx); known {
+		t.Errorf("expiry without a session = %s, want none", expiry)
+	}
+	want := time.Date(2100, 1, 1, 0, 0, 0, 123456000, time.UTC)
+	if err := store.CommitCtx(ctx, "loaded-expiry", []byte("x"), want); err != nil {
+		t.Fatalf("CommitCtx: %v", err)
+	}
+	if _, found, err := store.FindCtx(ctx, "loaded-expiry"); err != nil || !found {
+		t.Fatalf("FindCtx = %v, %v", found, err)
+	}
+	if got, known := core.LoadedSessionExpiry(ctx); !known || !got.Equal(want) {
+		t.Errorf("loaded expiry = %s, %v, want %s", got, known, want)
 	}
 }
 

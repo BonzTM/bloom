@@ -50,7 +50,7 @@ variable with its default.
 |---|---|---|
 | `BLOOM_SESSION_COOKIE_SECURE` | `true` | Send the session cookie only over HTTPS. Turn it off only for local development. |
 | `BLOOM_SESSION_LIFETIME` | `720h` | Longest life of a browser session (30 days). |
-| `BLOOM_SESSION_IDLE_TIMEOUT` | `168h` | End a session after this time without a request (7 days). Cannot be longer than the lifetime. |
+| `BLOOM_SESSION_IDLE_TIMEOUT` | `168h` | End a session after this time without a request (7 days). Bloom stores the time of a request only when it moves the end by 1 %, so a session can end up to 1 % earlier. Cannot be longer than the lifetime. |
 | `BLOOM_LOGIN_RATE_REFILL_INTERVAL` | `1m` | Time until one more attempt is allowed, for each address and for each username, invite code, or reset code. |
 | `BLOOM_LOGIN_RATE_BURST` | `5` | Attempts allowed at once. |
 | `BLOOM_LOGIN_RATE_MAX_KEYS` | `10000` | Addresses, usernames, and codes to keep in memory. `2`-`100000`. |

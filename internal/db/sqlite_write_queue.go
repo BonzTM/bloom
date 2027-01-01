@@ -206,7 +206,10 @@ func (c *queuedConn) ExecContext(ctx context.Context, query string, args []drive
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		result, err := run()
+		// SQLite cannot stop a commit that writes to the disk, and the driver then
+		// reports the deadline for a stored transaction. So the end runs without one. It
+		// waits for no turn, and for a lock of another program only the busy timeout.
+		result, err := c.sqliteDriverConn.ExecContext(context.WithoutCancel(ctx), query, args)
 		if err == nil { // Otherwise it counts as open, until IsValid and Close end it.
 			c.inTx = false
 		}

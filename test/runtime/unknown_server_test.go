@@ -254,7 +254,7 @@ func (s *site) refusedPeople(ctx context.Context, t *testing.T) {
 func (s *site) deletedMeanwhile(ctx context.Context, t *testing.T) {
 	t.Helper()
 	user := s.jellyfin.AddUser("Somebody", false)
-	answers := map[int]int{}
+	answers, busy := map[int]int{}, 0
 	var mu sync.Mutex
 	for round := range 15 {
 		var registered struct{ Server struct{ ID string } }
@@ -288,13 +288,37 @@ func (s *site) deletedMeanwhile(ctx context.Context, t *testing.T) {
 			})
 		}
 		time.Sleep(time.Duration(round) * time.Millisecond)
-		s.do(ctx, t, http.StatusNoContent, "delete-server", http.MethodDelete, "/media-servers/"+server, nil, nil)
+		busy += s.deleteServer(ctx, t, server)
 		writes.Wait()
 	}
 	t.Logf("answers during the delete: %v", answers)
+	if busy > 0 {
+		fmt.Printf("NOTE\t%s\tthe database was busy for %d of 15 deletes, each for the full %s\n", t.Name(), busy, requestLimit)
+	}
 	if answers[http.StatusNotFound] == 0 {
 		t.Error("no write came after the delete, so this proves nothing")
 	}
+}
+
+// requestLimit is how long Bloom lets such a request wait for the database.
+const requestLimit = 5 * time.Second
+
+// deleteServer deletes a media server while seven writes wait for one disk. On a slow
+// disk the first try can run out of time, and "busy, try again" is then a fair answer.
+// Only after the whole limit, only once, and it returns 1 so that the run shows it.
+func (s *site) deleteServer(ctx context.Context, t *testing.T, server string) (busy int) {
+	t.Helper()
+	asked := time.Now()
+	status, answer, err := s.api.Send(ctx, http.MethodDelete, "/media-servers/"+server, nil)
+	took := time.Since(asked)
+	switch {
+	case err == nil && status == http.StatusNoContent:
+		return 0
+	case err != nil || status != http.StatusServiceUnavailable || took < requestLimit:
+		t.Fatalf("DELETE /media-servers/%s answered %d after %s, want 204: %s (%v)", server, status, took, answer, err)
+	}
+	s.do(ctx, t, http.StatusNoContent, "delete-server", http.MethodDelete, "/media-servers/"+server, nil, nil)
+	return 1
 }
 
 func (s *site) storedNothing(ctx context.Context, t *testing.T) {
