@@ -47,7 +47,7 @@ func newSelector(source Template, answer AnswerType) (Selector, error) {
 	}
 	for _, sample := range samples {
 		if len(sample) > maxSelectorBytes {
-			return selector, fmt.Errorf("the selector %s is too long", shorten(sample))
+			return selector, fmt.Errorf("the selector is longer than %d bytes", maxSelectorBytes)
 		}
 		css, path, err := parseSelector(sample, answer)
 		if err != nil {
@@ -63,21 +63,21 @@ func newSelector(source Template, answer AnswerType) (Selector, error) {
 func parseSelector(source string, answer AnswerType) (cascadia.SelectorGroup, *JSONPath, error) {
 	if answer != AnswerJSON {
 		if err := checkCSS(source); err != nil {
-			return nil, nil, fmt.Errorf("the selector %s is not valid: %w", shorten(source), err)
+			return nil, nil, fmt.Errorf("the selector is not valid: %w", err)
 		}
 		css, err := cascadia.ParseGroup(source)
 		if err != nil {
-			return nil, nil, fmt.Errorf("the selector %s is not valid: %w", shorten(source), err)
+			return nil, nil, errors.New("the selector is not valid CSS")
 		}
 		return css, nil, nil
 	}
 	parser := jsonParser{rest: strings.TrimSpace(source)}
 	path, err := parser.path(0)
 	if err == nil && parser.rest != "" {
-		err = fmt.Errorf("unexpected %s", shorten(parser.rest))
+		err = errors.New("something follows after its end")
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("the selector %s is not valid: %w", shorten(source), err)
+		return nil, nil, fmt.Errorf("the selector is not valid: %w", err)
 	}
 	return nil, path, nil
 }
@@ -110,7 +110,7 @@ func (p *jsonParser) path(level int) (*JSONPath, error) {
 		case p.take(":"):
 			step.Condition, err = p.condition(level)
 		default:
-			err = fmt.Errorf("unexpected %s", shorten(p.rest))
+			err = errors.New("a name does not end with a dot, a bracket, or a colon")
 		}
 		if err != nil {
 			return nil, err
@@ -132,7 +132,7 @@ func (p *jsonParser) name() (string, error) {
 	name := p.rest[:end]
 	p.rest = p.rest[end:]
 	if name == "" || strings.ContainsAny(name, " \t\r\n\"',>#*{}") {
-		return "", fmt.Errorf("%s is not a name", shorten(name))
+		return "", errors.New("a name is missing or has an unknown sign")
 	}
 	return name, nil
 }
@@ -141,7 +141,7 @@ func (p *jsonParser) index() (*int, error) {
 	text, rest, found := strings.Cut(p.rest, "]")
 	index, err := strconv.Atoi(text)
 	if !found || err != nil || index < 0 {
-		return nil, fmt.Errorf("%s is not a position", shorten(text))
+		return nil, errors.New("a position in a list is not a number")
 	}
 	p.rest = rest
 	return &index, nil
@@ -150,7 +150,7 @@ func (p *jsonParser) index() (*int, error) {
 func (p *jsonParser) condition(level int) (*JSONCondition, error) {
 	kind, rest, found := strings.Cut(p.rest, "(")
 	if !found || kind != "has" && kind != "not" && kind != "contains" {
-		return nil, fmt.Errorf("unknown condition %s", shorten(kind))
+		return nil, errors.New("unknown condition" + named(kind))
 	}
 	p.rest = rest
 	condition := &JSONCondition{Kind: kind}

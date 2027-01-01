@@ -80,7 +80,7 @@ func measureClass(rest string) (length, change int, err error) {
 		argument = len(textArgument.FindString(after))
 	}
 	if argument == 0 {
-		return 0, 0, fmt.Errorf("it has an unknown condition %s", shorten(":"+written))
+		return 0, 0, errors.New("it has an unknown condition" + named(written))
 	}
 	return 1 + len(name) + argument, 0, nil
 }

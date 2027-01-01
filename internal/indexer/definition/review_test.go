@@ -166,6 +166,9 @@ func TestSD2ConditionsWithSimilarTextsAreTwo(t *testing.T) {
 	if err := selectorError(`a{{ if `+first+` }}:has({{ end }}b{{ if `+second+` }}){{ end }}`, AnswerHTML); err == nil {
 		t.Error("the bracket without an end is accepted")
 	}
+	if err := selectorError(`a{{ if eq "x  )(y" "z" }}:has({{ end }}b{{ if eq "x" "y  )(z" }}){{ end }}`, AnswerHTML); err == nil {
+		t.Error("the bracket without an end is accepted with the signs of the key")
+	}
 	if err := selectorError(`a{{ if `+first+` }}:has({{ end }}b{{ if `+first+` }}){{ end }}`, AnswerHTML); err != nil {
 		t.Errorf("control: %v", err)
 	}

@@ -20,6 +20,12 @@ func TestSD2TemplateIsUnderstood(t *testing.T) {
 	condition := Term{Function: "and", Arguments: []Term{name("Config.2facode"), {Function: "ne", Arguments: []Term{name("Query.Season"), {}}}}}
 	replace := Term{Function: "re_replace", Arguments: []Term{name("Keywords"), {Text: `[\s]+"`}, {Text: "%"}}}
 	item := name(".")
+	// Two compiled expressions are never equal, so its text is compared alone.
+	compiled := got.Parts[1].Then[0].Value
+	if compiled.Expression == nil || compiled.Expression.String() != replace.Arguments[1].Text {
+		t.Errorf("expression %v", compiled.Expression)
+	}
+	compiled.Expression = nil
 	want := []Part{
 		{Text: "a"},
 		{If: &condition, Then: []Part{{Value: &replace}}, Else: []Part{{Text: "no"}}},

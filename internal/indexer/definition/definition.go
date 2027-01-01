@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/andybalholm/cascadia"
+	"golang.org/x/text/encoding"
 )
 
 // AnswerType is the format of the answer to a search.
@@ -26,6 +27,8 @@ type Definition struct {
 	Type string
 	// Encoding is the one of pages and forms, as the site names it.
 	Encoding string
+	// Charset is the same, ready to use. It is nil for UTF-8.
+	Charset encoding.Encoding
 	// Links are the addresses of the site. The first one is the default.
 	Links, LegacyLinks []string
 	// Replaces has the earlier IDs of this site.
@@ -69,11 +72,13 @@ type Category struct {
 type Input struct {
 	Name  string
 	Value Template
+	// Field finds the field of a form that Name describes. It is nil when Name is a name.
+	Field *Selector
 }
 
 // Login is how to sign in.
 type Login struct {
-	// Method is get, post, form, cookie, or oneurl.
+	// Method is get, post, form, or cookie.
 	Method           string
 	Path, SubmitPath Template
 	// Form finds the form of the page.
@@ -92,7 +97,9 @@ type Login struct {
 // Captcha is the picture that a person must read.
 type Captcha struct {
 	Selector Selector
-	Input    string
+	// Input is the field of the form for the answer, and Field finds it, as for Input.
+	Input string
+	Field *Selector
 }
 
 // LoginTest shows whether the account is signed in.
@@ -121,8 +128,10 @@ type Search struct {
 
 // Path is one request of a search.
 type Path struct {
-	Path, Method Template
-	Inputs       []Input
+	Path Template
+	// Method is get or post in each branch, in any case of letters, or empty for get.
+	Method Template
+	Inputs []Input
 	// OwnInputsOnly leaves out the inputs of the search.
 	OwnInputsOnly  bool
 	FollowRedirect bool

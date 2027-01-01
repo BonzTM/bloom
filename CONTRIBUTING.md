@@ -44,6 +44,7 @@ Keep the same `BLOOM_SECRET_KEY` while you use the same `bloom.db`. Bloom does n
 | `make verify-runtime` | the built program with an empty database; run `make web-build` first |
 | `make verify-workers` | the background work of the built program, and what every person gets from every route, on SQLite and PostgreSQL; needs `make web-build` and Docker |
 | `make verify-upgrade` | an installation of an older version after an upgrade and after the step back, on both databases; needs the same and Chrome |
+| `make definitions-report` | how many of the public site definitions Bloom reads, and why not the others; downloads the set once |
 
 Run the database tests on PostgreSQL too when you change SQL:
 

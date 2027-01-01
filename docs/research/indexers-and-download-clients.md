@@ -46,6 +46,13 @@ Jackett, in a daily sync.
 
 These numbers say what the files declare. They do not say that a site works.
 
+**Dates in JSON answers.** 91 files, all with JSON answers, read a date in the form
+`MM/dd/yyyy HH:mm:ss`, although the sites send ISO 8601. 89 of them say why in a comment, for example
+[97d.yml, line 96](https://github.com/Prowlarr/Indexers/blob/ed76c8a33982323ed26881b330c68d103a95b83d/definitions/v11/97d.yml#L96):
+`"2026-12-15T19:52:15.389850+00:00" is returned by Newtonsoft.Json.Linq as 12/15/2026 19:52:15`. So the
+app for which they were written changes such a date before the first filter sees it. Bloom must do the
+same when it reads JSON. What happens to an offset other than `+00:00` is not in the comments.
+
 Go libraries that Bloom would add: [cascadia](https://github.com/andybalholm/cascadia)
 (BSD-2-Clause) for selectors, and [regexp2](https://github.com/dlclark/regexp2) (MIT) for expressions,
 with a time limit. Both are pure Go and had changes in December 2026 or later.

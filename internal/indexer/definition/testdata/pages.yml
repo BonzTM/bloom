@@ -1,0 +1,153 @@
+# Written for the tests of Bloom. It uses each part of the format once.
+id: pages
+name: Pages
+description: "A site with web pages"
+language: en-US
+type: private
+encoding: windows-1252
+requestDelay: 2.5
+followredirect: true
+testlinktorrent: false
+links:
+  - https://pages.test/
+legacylinks:
+  - http://old.pages.test/
+replaces:
+  - older-pages
+certificates:
+  - 0123456789012345678901234567890123456789
+settings:
+  - name: username
+    type: text
+    label: Username
+  - name: 2facode
+    type: text
+    label: Code
+  - name: free
+    type: checkbox
+    label: Free only
+    default: false
+  - name: sort
+    type: select
+    label: Sort
+    default: 4
+    options:
+      4: created
+      7: seeders
+caps:
+  allowrawsearch: true
+  categories:
+    9: Other
+  categorymappings:
+    - {id: 1, cat: Movies/HD, desc: "Movies", default: true}
+  modes:
+    search: [q]
+    tv-search: [q, season, ep, imdbid]
+login:
+  method: form
+  path: login.php
+  submitpath: "take-{{ .Config.sort }}.php"
+  form: form#login
+  selectors: true
+  inputs:
+    input[name="user"]: "{{ .Config.username }}"
+    input[name="code"]: "{{ .Config.2facode }}"
+  selectorinputs:
+    token:
+      selector: input[name="token"]
+      attribute: VALUE
+  cookies: ["seen=1"]
+  headers:
+    X-Site: [one, two]
+  captcha:
+    type: image
+    selector: img#captcha
+    input: answer
+  error:
+    - selector: div.error
+      message:
+        selector: div.error > b
+        remove: span
+    - selector: div.ban
+      message:
+        text: "{{ .Config.sitelink }} says no"
+  test:
+    path: index.php
+    selector: a[href="/logout"]
+download:
+  method: post
+  headers:
+    Referer: ["{{ .Config.sitelink }}"]
+  before:
+    path: "thanks.php?id={{ .DownloadUri.Query.id }}"
+    method: post
+    inputs:
+      thanks: 1
+  selectors:
+    - selector: a[href*="{{ if .Config.free }}free{{ else }}get{{ end }}"]
+      attribute: href
+  infohash:
+    usebeforeresponse: true
+    hash:
+      selector: a[href^="magnet:"]
+      attribute: href
+      filters:
+        - name: regexp
+          args: "([a-f0-9]{40})"
+    title:
+      selector: h1
+search:
+  paths:
+    - path: "{{ if .Keywords }}search.php{{ else }}latest.php{{ end }}"
+      method: post
+      categories: [1, 9]
+      inheritinputs: false
+      followredirect: true
+      inputs:
+        page: 0
+      response:
+        type: html
+        noResultsMessage: "Nothing"
+    - path: other.php
+  keywordsfilters:
+    - name: re_replace
+      args: ["(?<=S)0(\\d)", "$1"]
+  headers:
+    X-Search: ["1"]
+  inputs:
+    $raw: "{{ range .Categories }}c{{.}}=1&{{end}}"
+    q: "{{ re_replace .Keywords \"[\\s]+\" \"%\" }}"
+    free: "{{ if and (.Config.free) (ne .Config.sort \"7\") }}1{{ else }}0{{ end }}"
+  allowEmptyInputs: true
+  error:
+    - selector: ":root:contains(\"Error\")"
+  rows:
+    selector: "table > tbody > tr:has(a){{ if .Config.free }}:has(img.free){{ else }}{{ end }}"
+    after: 1
+    filters:
+      - name: andmatch
+        args: 66
+    dateheaders:
+      selector: td.date > b
+  fields:
+    category:
+      selector: a[href^="?cat="]
+      attribute: href
+      filters:
+        - name: querystring
+          args: cat
+    title:
+      selector: a.title
+    title|append:
+      selector: a.more
+      optional: true
+      default: "{{ .Result.category }}"
+    size:
+      text: 0
+    download:
+      selector: a.file
+      attribute: href
+    downloadvolumefactor:
+      case:
+        img.free: 0
+        "*": 1

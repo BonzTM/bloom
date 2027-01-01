@@ -94,6 +94,36 @@ jobs:
       - run: make web-build # the binary embeds it
       - run: make verify-upgrade # an installation of an older version, upgraded to this one
 
+  # A report (SD-2 of spec 0007), and not a part of verify: no pull request may wait for
+  # a foreign server. The archive comes from the cache. Without it, the job downloads it.
+  # When that fails too, this job fails and says so, but neither a merge nor an image
+  # (image.yml calls this workflow) waits for it. The test checks the SHA-256 of the
+  # files, so a wrong archive is never counted or cached.
+  definitions:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEFINITIONS: ${{ github.workspace }}/.cache/definitions.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-name: definitions
+      - id: set
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/definitions.zip
+          key: definitions-${{ hashFiles('scripts/fetch-definitions.sh') }}
+      - shell: bash
+        run: make definitions-report | tee -a "${GITHUB_STEP_SUMMARY}"
+      # Pull requests can read the entry of main, but not those of each other.
+      - if: github.ref == 'refs/heads/main' && steps.set.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/definitions.zip
+          key: definitions-${{ hashFiles('scripts/fetch-definitions.sh') }}
+
   # The one required check for the jobs above. It always runs: GitHub counts a skipped
   # required check as passed, so a failed part must turn this job red, not skip it.
   verify:
