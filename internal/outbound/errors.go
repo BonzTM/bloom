@@ -22,6 +22,8 @@ const (
 	RefusedRedirects Reason = "too_many_redirects"
 	RefusedSecret    Reason = "secret_in_address" // a credential of the origin in an address elsewhere
 
+	RefusedBody Reason = "body_too_large" // more than a Post may send
+
 	FailedTooLarge    Reason = "answer_too_large"
 	FailedTimeout     Reason = "timeout"
 	FailedCanceled    Reason = "canceled"
@@ -35,6 +37,9 @@ type Error struct {
 	Reason Reason
 	// Host is the other host of a refused call. It is empty otherwise.
 	Host string
+	// Arrived says that a connection was open, so the service can have got the call and
+	// acted on it. Without it, the service never saw the call.
+	Arrived bool
 	// Err is nil, context.Canceled, or context.DeadlineExceeded.
 	Err error
 }

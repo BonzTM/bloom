@@ -1,0 +1,184 @@
+{
+  "history": {
+    "slots": [
+      {
+        "completed": 1798842261,
+        "name": "Single Film 2026 [bloom-dddddddddddddddddddddddddd]",
+        "nzb_name": "one.nzb",
+        "category": "bloom-tv",
+        "pp": "D",
+        "script": "wait.sh",
+        "report": "",
+        "url": null,
+        "status": "Running",
+        "nzo_id": "SABnzbd_nzo_a17p26ge",
+        "storage": "",
+        "path": "/config/incomplete/Single Film 2026 [bloom-dddddddddddddddddddddddddd]",
+        "script_line": "",
+        "download_time": 0,
+        "postproc_time": 0,
+        "stage_log": [
+          {
+            "name": "Source",
+            "actions": [
+              "one.nzb"
+            ]
+          },
+          {
+            "name": "Download",
+            "actions": [
+              ""
+            ]
+          },
+          {
+            "name": "Servers",
+            "actions": [
+              "stub=51 KB"
+            ]
+          },
+          {
+            "name": "Repair",
+            "actions": [
+              "Trying RAR renamer",
+              "[Single Film 2026 [bloom-dddddddddddddddddddddddddd]] No par2 sets"
+            ]
+          },
+          {
+            "name": "Deobfuscate",
+            "actions": [
+              "Deobfuscate renamed 1 file(s)"
+            ]
+          },
+          {
+            "name": "Script",
+            "actions": [
+              "Running user script wait.sh"
+            ]
+          }
+        ],
+        "downloaded": 50000,
+        "completeness": null,
+        "fail_message": "",
+        "url_info": "",
+        "bytes": 50000,
+        "size": "49 KB",
+        "meta": null,
+        "series": "",
+        "duplicate_key": null,
+        "md5sum": "",
+        "password": null,
+        "action_line": "Running script: wait.sh",
+        "loaded": true,
+        "retry": false
+      },
+      {
+        "completed": 1798842253,
+        "name": "Good Show S01E02 [bloom-bbbbbbbbbbbbbbbbbbbbbbbbbb]",
+        "nzb_name": "ok.nzb",
+        "category": "bloom-tv",
+        "pp": "D",
+        "script": "Default",
+        "report": "",
+        "url": null,
+        "status": "Completed",
+        "nzo_id": "SABnzbd_nzo_abb0cjn1",
+        "storage": "/config/complete/tv/Good Show S01E02 [bloom-bbbbbbbbbbbbbbbbbbbbbbbbbb]",
+        "path": "/config/incomplete/Good Show S01E02 [bloom-bbbbbbbbbbbbbbbbbbbbbbbbbb]",
+        "script_line": "",
+        "download_time": 0,
+        "postproc_time": 0,
+        "stage_log": [
+          {
+            "name": "Source",
+            "actions": [
+              "ok.nzb"
+            ]
+          },
+          {
+            "name": "Download",
+            "actions": [
+              ""
+            ]
+          },
+          {
+            "name": "Servers",
+            "actions": [
+              "stub=202 KB"
+            ]
+          },
+          {
+            "name": "Repair",
+            "actions": [
+              "Trying RAR renamer",
+              "[Good Show S01E02 [bloom-bbbbbbbbbbbbbbbbbbbbbbbbbb]] No par2 sets"
+            ]
+          }
+        ],
+        "downloaded": 200000,
+        "completeness": null,
+        "fail_message": "",
+        "url_info": "",
+        "bytes": 200000,
+        "meta": null,
+        "series": null,
+        "md5sum": "1da86b5a648c21123911bc395bf986a6",
+        "password": null,
+        "duplicate_key": "good show/1/2",
+        "size": "195 KB",
+        "action_line": "",
+        "loaded": false,
+        "retry": 0
+      },
+      {
+        "completed": 1798842251,
+        "name": "Broken Show S01E01 [bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa]",
+        "nzb_name": "gone.nzb",
+        "category": "bloom-tv",
+        "pp": "D",
+        "script": "Default",
+        "report": "",
+        "url": null,
+        "status": "Failed",
+        "nzo_id": "SABnzbd_nzo_pnfqv00k",
+        "storage": "/config/incomplete/Broken Show S01E01 [bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa]",
+        "path": "/config/incomplete/Broken Show S01E01 [bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa]",
+        "script_line": "",
+        "download_time": 0,
+        "postproc_time": 0,
+        "stage_log": [
+          {
+            "name": "Source",
+            "actions": [
+              "gone.nzb"
+            ]
+          },
+          {
+            "name": "Download",
+            "actions": [
+              "3 articles were missing",
+              "Download failed - Not on your server(s) - https://sabnzbd.org/not-complete"
+            ]
+          }
+        ],
+        "downloaded": 0,
+        "completeness": null,
+        "fail_message": "Download failed - Not on your server(s) - https://sabnzbd.org/not-complete",
+        "url_info": "",
+        "bytes": 0,
+        "meta": null,
+        "series": null,
+        "md5sum": "7e7289f1e7276604274c080395fceab5",
+        "password": null,
+        "duplicate_key": "broken show/1/1",
+        "size": "0 B",
+        "action_line": "",
+        "loaded": false,
+        "retry": 1
+      }
+    ],
+    "ppslots": 1,
+    "noofslots": 3,
+    "last_history_update": 21,
+    "version": "4.2.0"
+  }
+}

@@ -90,9 +90,9 @@ address for the cookies to work.
 | | SABnzbd | NZBGet | qBittorrent |
 |---|---|---|---|
 | Sign-in | API key. The "NZB key" can only add | user and password. The "restricted user" can do what Bloom needs | API key from Web API 2.14.1, before that user and password |
-| Oldest version for Bloom | 4.0, not confirmed | 16, which brought parameters for a job | 5.0 |
+| Oldest version for Bloom | 4.2.0, see [below](#sabnzbd-420-and-521) | 16, which brought parameters for a job | 5.0 |
 | ID of a job | given when it is added | a number, given when it is added | the hash, known before |
-| Files of a failed or unfinished job | deleted only on request, and then the **whole folder** | the folder of most failed jobs is deleted **with the entry**, whole | on request, **only the files of the torrent**. A folder goes only when it is empty |
+| Files of a failed or unfinished job | deleted only on request, and then the **whole folder**. Before 4.2.0, a failed job always loses it | the folder of most failed jobs is deleted **with the entry**, whole | on request, **only the files of the torrent**. A folder goes only when it is empty |
 | Files of a finished job | no deletion through the API | no deletion through the API | as above |
 
 Sources:
@@ -114,11 +114,36 @@ Sources:
 
 | State in Bloom | SABnzbd | NZBGet | qBittorrent |
 |---|---|---|---|
-| Queued | Queued, Propagating | QUEUED, FETCHING | queuedDL, checkingDL, checkingResumeData |
-| Downloading | Downloading, Fetching | DOWNLOADING | downloading, forcedDL, metaDL, forcedMetaDL, stalledDL |
-| Paused | Paused | PAUSED | stoppedDL |
-| Processing | QuickCheck, Verifying, Repairing, Extracting, Moving, Running | PP_QUEUED to PP_FINISHED | moving |
+| Queued | in the queue: Queued, Propagating, Checking, Grabbing, and each "Downloading" after the first | QUEUED, FETCHING | queuedDL, checkingDL, checkingResumeData |
+| Downloading | in the queue: the first Downloading or Fetching | DOWNLOADING | downloading, forcedDL, metaDL, forcedMetaDL, stalledDL |
+| Paused | Paused, and the jobs of a paused queue without the priority Force | PAUSED | stoppedDL |
+| Processing | in the history: Queued, QuickCheck, Verifying, Repairing, Fetching, Extracting, Moving, Running | PP_QUEUED to PP_FINISHED | moving |
 | Finished | Completed | SUCCESS/… | uploading, forcedUP, queuedUP, stalledUP, checkingUP, stoppedUP |
 | Needs attention | | WARNING/… | |
 | Failed | Failed | FAILURE/…, DELETED/… | error, missingFiles |
 | Unknown | any other | any other | any other |
+
+### SABnzbd 4.2.0 and 5.2.1
+
+Checked on 2027-01-01 with the real programs in containers, and a made-up news server. 4.0.0 and 4.1.0
+ran too, for the first point.
+
+- **Before 4.2.0, a failed job cannot be removed without its files.** The API has `del_files`, but 4.0.0
+  and 4.1.0 ignore it for one job in the history, and delete its folder with everything in it, also a
+  file of somebody else. 4.2.0 and 5.2.1 leave all files of an unfinished, a failed, and a finished job.
+- **The key can go into the body of a POST**, so it needs to be in no address.
+- **A wrong key and the NZB key get the same answer**, `403` with "API Key Incorrect". An upload without a
+  file tells them apart: the NZB key gets "expects one parameter". That adds nothing.
+- **An unknown category is no error.** The job gets the default category. `get_cats` lists the real ones, in
+  small letters.
+- **A host name that SABnzbd does not know** gets `403` with "Hostname verification failed". It is a setting
+  of SABnzbd, and no wrong key.
+- **"Downloading" is the word for each job of a queue that runs**, also for those that wait. The first one downloads, and with several news servers a later one can get
+  articles too. Only its bytes show that, from one answer to the next. In a paused
+  queue, the jobs say "Queued", and only the queue says that it is paused.
+- **A name is cut** after about 245 characters. A name with a slash, `{{`, or `password=` is cut there,
+  because SABnzbd reads a password from the rest.
+- **The place of a finished job can be a file.** That happens for a job with one file.
+- **An ID is `SABnzbd_nzo_…` in 4.2.0, and a UUID in 5.2.1.** A priority is a number or a word.
+- **From 4.3.0 on (by its source, and seen in 5.2.1), a job that is taken out of the history stays in an
+  archive**, unless the call has `archive=0`. The history shows archived jobs only with `archive=1`.
