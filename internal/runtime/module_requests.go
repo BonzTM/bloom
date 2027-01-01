@@ -38,6 +38,7 @@ func requestsModule(parts requestParts) module {
 			core.PermissionRequestsCreate,
 			core.PermissionRequestsApprove,
 			core.PermissionRequestsAutoApprove,
+			core.PermissionReportsManage,
 		},
 		workers:     []worker{{name: "fulfilment", run: parts.fulfilment.Run}},
 		connections: []core.ConnectionChecker{parts.downloadManagers},

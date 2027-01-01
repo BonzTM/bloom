@@ -45,6 +45,7 @@ func TestPermissionCatalogIsStableAndUnique(t *testing.T) {
 		{ID: "requests.create", Module: "requests"},
 		{ID: "requests.approve", Module: "requests"},
 		{ID: "requests.auto_approve", Module: "requests"},
+		{ID: "reports.manage", Module: "reports"},
 		{ID: "stats.read.own", Module: "stats"},
 		{ID: "stats.read.all", Module: "stats"},
 		{ID: "admin.settings", Module: "admin"},

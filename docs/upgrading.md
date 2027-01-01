@@ -45,6 +45,7 @@ The number is the migration that a version brings.
 | 00043 followed titles | An older version follows a movie and a series with the same TMDB number as one. See below. |
 | 00044 library growth | An older version does not record titles that leave a library. See below. |
 | 00046 personal contacts | An older version ignores the addresses and Discord IDs that people entered, and the own emails that wait. All of them are there again after the next upgrade, and the emails go out then. Messages that the older version queued go out as it queued them: one for each person who wanted the event. A down migration deletes the contacts and the waiting emails. |
+| 00047 problem reports | Only the `owner` role gets `reports.manage`. An older version ignores reports, and the rules of [automatic approval](#automatic-approval) apply to this permission too. A down migration deletes the reports. |
 
 ### Automatic approval
 

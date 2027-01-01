@@ -186,7 +186,8 @@ func (a sqliteAuthorityQueries) replaceRolePermissions(
 func (a sqliteAuthorityQueries) setRoleColumnGrants(ctx context.Context, roleID string, grants roleColumnGrants) error {
 	return a.q.SetRoleColumnGrants(ctx, sqlite.SetRoleColumnGrantsParams{
 		ID: roleID, ManageOwnAccount: boolToInt64(grants.manageOwnAccount),
-		AutoApproveRequests: boolToInt64(grants.autoApproveRequests),
+		AutoApproveRequests:  boolToInt64(grants.autoApproveRequests),
+		HandleProblemReports: boolToInt64(grants.handleProblemReports),
 	})
 }
 

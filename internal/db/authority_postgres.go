@@ -193,6 +193,7 @@ func (a postgresAuthorityQueries) replaceRolePermissions(
 func (a postgresAuthorityQueries) setRoleColumnGrants(ctx context.Context, roleID string, grants roleColumnGrants) error {
 	return a.q.SetRoleColumnGrants(ctx, postgres.SetRoleColumnGrantsParams{
 		ID: roleID, ManageOwnAccount: grants.manageOwnAccount, AutoApproveRequests: grants.autoApproveRequests,
+		HandleProblemReports: grants.handleProblemReports,
 	})
 }
 

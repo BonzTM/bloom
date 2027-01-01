@@ -21,10 +21,12 @@ type Account struct {
 }
 
 type AccountContact struct {
-	AccountID string
-	Email     string
-	DiscordID string
-	UpdatedAt string
+	AccountID       string
+	Email           string
+	DiscordID       string
+	UpdatedAt       string
+	ProblemEmails   int64
+	ProblemMentions int64
 }
 
 type AccountEmailConfirmation struct {
@@ -366,6 +368,7 @@ type NotificationChannel struct {
 	DeletedAt           sql.NullString
 	CreatedAt           string
 	UpdatedAt           string
+	ProblemReports      int64
 }
 
 type NotificationChannelSubscription struct {
@@ -438,6 +441,30 @@ type PlaybackNotificationEmission struct {
 	EmittedAt string
 }
 
+type ProblemReport struct {
+	ID            string
+	ReporterID    string
+	MediaKind     string
+	Provider      string
+	ProviderID    string
+	Title         string
+	Problem       string
+	SeasonNumber  int64
+	EpisodeNumber int64
+	Body          string
+	CreatedAt     string
+	UpdatedAt     string
+	ResolvedAt    sql.NullString
+}
+
+type ProblemReportComment struct {
+	ID        string
+	ReportID  string
+	AuthorID  sql.NullString
+	Body      string
+	CreatedAt string
+}
+
 type Request struct {
 	ID                      string
 	Kind                    string
@@ -495,13 +522,14 @@ type RequestSeason struct {
 }
 
 type Role struct {
-	ID                  string
-	Name                string
-	Description         string
-	BuiltIn             int64
-	CreatedAt           string
-	ManageOwnAccount    int64
-	AutoApproveRequests int64
+	ID                   string
+	Name                 string
+	Description          string
+	BuiltIn              int64
+	CreatedAt            string
+	ManageOwnAccount     int64
+	AutoApproveRequests  int64
+	HandleProblemReports int64
 }
 
 type RoleGrant struct {
@@ -510,6 +538,11 @@ type RoleGrant struct {
 }
 
 type RoleGrantsV2 struct {
+	RoleID     string
+	Permission string
+}
+
+type RoleGrantsV3 struct {
 	RoleID     string
 	Permission string
 }

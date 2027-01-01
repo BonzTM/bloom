@@ -51,8 +51,9 @@ func (s *authorityStore) CreateRole(
 // role, so each permission after migration 00037 is a column and never a
 // role_permissions row. Migration 00041 says how to add one.
 type roleColumnGrants struct {
-	manageOwnAccount    bool
-	autoApproveRequests bool
+	manageOwnAccount     bool
+	autoApproveRequests  bool
+	handleProblemReports bool
 }
 
 // splitRoleGrants separates the permissions stored as rows from those in columns.
@@ -64,6 +65,8 @@ func splitRoleGrants(permissions []core.Permission) ([]core.Permission, roleColu
 			columns.manageOwnAccount = true
 		case core.PermissionRequestsAutoApprove:
 			columns.autoApproveRequests = true
+		case core.PermissionReportsManage:
+			columns.handleProblemReports = true
 		default:
 			rows = append(rows, permission)
 		}

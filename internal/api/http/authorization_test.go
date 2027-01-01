@@ -151,6 +151,7 @@ func TestPermissionCatalogHandlerIsPublicStableAndCacheable(t *testing.T) {
 		{ID: "requests.create", Module: "requests", Description: "Browse titles and request them."},
 		{ID: "requests.approve", Module: "requests", Description: "See everyone's requests and approve or decline them."},
 		{ID: "requests.auto_approve", Module: "requests", Description: "Get their own requests approved at once. Their quota still applies."},
+		{ID: "reports.manage", Module: "reports", Description: "See everyone's problem reports, answer them, and resolve them."},
 		{ID: "stats.read.own", Module: "stats", Description: "See their own watch statistics."},
 		{ID: "stats.read.all", Module: "stats", Description: "See everyone's playback, history and statistics."},
 		{ID: "admin.settings", Module: "admin", Description: "Change servers, download managers, notifications and other settings."},

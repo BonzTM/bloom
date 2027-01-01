@@ -24,6 +24,7 @@ sql:
       - internal/db/queries/account_media_users.sql
       - internal/db/queries/account_contacts.sql
       - internal/db/queries/notification_messages.sql
+      - internal/db/queries/problem_reports.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/connection_health.sql
       - internal/db/queries/notifications.sql
@@ -80,6 +81,7 @@ sql:
       - internal/db/queries/account_media_users.sql
       - internal/db/queries/account_contacts.sql
       - internal/db/queries/notification_messages.sql
+      - internal/db/queries/problem_reports.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/connection_health.sql
       - internal/db/queries/notifications.sql
