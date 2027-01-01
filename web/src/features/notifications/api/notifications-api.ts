@@ -2,6 +2,7 @@ import {
   PROBE_TIMEOUT_MS,
   type ApiClient,
 } from "../../../lib/api/http-client.js";
+import { ownContactSchema, type OwnContact } from "./contact-schemas.js";
 import {
   channelIdSchema,
   channelRequestSchema,
@@ -22,6 +23,7 @@ import {
 
 const CHANNELS_PATH = "api/v1/notification-channels";
 const PREFERENCES_PATH = "api/v1/me/notification-preferences";
+const CONTACT_PATH = "api/v1/me/contact";
 const TITLES_PATH = "api/v1/titles";
 
 export class NotificationsApi {
@@ -50,6 +52,41 @@ export class NotificationsApi {
       notificationPreferencesSchema,
       { method: "PUT", body: notificationPreferencesSchema.parse(input) },
     );
+  }
+
+  // ---- where Bloom can reach the signed-in person
+
+  contact(signal: AbortSignal): Promise<OwnContact> {
+    return this.#client.requestJson(CONTACT_PATH, ownContactSchema, { signal });
+  }
+
+  // The server waits for the mail server, as a test message does.
+  enterEmail(email: string): Promise<OwnContact> {
+    return this.#client.requestJson(`${CONTACT_PATH}/email`, ownContactSchema, {
+      method: "PUT",
+      body: { email },
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
+  }
+
+  confirmEmail(code: string): Promise<OwnContact> {
+    return this.#client.requestJson(
+      `${CONTACT_PATH}/email/confirm`,
+      ownContactSchema,
+      { method: "POST", body: { code } },
+    );
+  }
+
+  removeEmail(): Promise<void> {
+    return this.#client.requestEmpty(`${CONTACT_PATH}/email`, {
+      method: "DELETE",
+    });
+  }
+
+  removeDiscordID(): Promise<void> {
+    return this.#client.requestEmpty(`${CONTACT_PATH}/discord`, {
+      method: "DELETE",
+    });
   }
 
   subscribe(providerId: string): Promise<void> {

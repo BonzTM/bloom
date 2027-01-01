@@ -203,6 +203,9 @@ contracts) gets an entry here.
   The account keeps its quota and cannot see or decide the requests of others. Migration
   00041 gives it to the built-in `owner` role only, in a way that the previous version
   ignores. `requests.approve` works as before.
+- People enter, confirm, and remove their email address under **My notifications**, and can
+  remove their Discord ID there. A person with `users.manage` sets a Discord ID on the page of
+  an account.
 - The API keeps where Bloom can reach one person. People enter an email address and confirm
   it with a link that works once, for 24 hours, and only for their account. A person with
   `users.manage` sets a Discord ID. New routes: `GET /api/v1/me/contact`, `PUT` and `DELETE

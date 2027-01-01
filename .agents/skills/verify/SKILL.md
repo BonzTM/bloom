@@ -40,6 +40,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | playback and statistics | `/admin/playback`, `/admin/statistics`, `/statistics` | the numbers match the sessions that the stub reported, also after a restart |
 | discovery and requests | `/`, `/search`, `/my-requests`, `/admin/requests` | the request reaches the download stub once, also when it is sent twice |
 | notifications | `/admin/notifications`, `/notifications` | the stub received one message with the expected text |
+| own contact | `/notifications`, then the link `/confirm-email/<code>` of the message | the address is confirmed after the link, and the code of another account gets 404 |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
 - For a screen, use the browser. Look at it at a phone width and a desktop width. Keep a screenshot before and after the action.

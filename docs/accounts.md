@@ -28,7 +28,7 @@ applies to the person's next request.
 |---|---|
 | `users.read` | see who has an account |
 | `users.invite` | create and revoke invites |
-| `users.manage` | manage accounts and the users of every media server |
+| `users.manage` | manage accounts, their Discord IDs, and the users of every media server |
 | `requests.read.own` | see their own requests |
 | `requests.create` | browse titles and request them |
 | `requests.approve` | see all requests, and approve or decline them |
