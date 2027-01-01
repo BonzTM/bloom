@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -283,7 +284,7 @@ func (s *site) deletedMeanwhile(ctx context.Context, t *testing.T) {
 				answers[status]++
 				// The media server has four places for calls, so "busy" is a fair answer.
 				if err != nil || status >= http.StatusInternalServerError && status != http.StatusServiceUnavailable {
-					t.Errorf("%s %s during the delete answers %d: %s (%v)", write.method, write.path, status, answer, err)
+					t.Errorf("%s %s during the delete answers %d: %s (%v)%s", write.method, write.path, status, answer, err, s.loggedError(answer))
 				}
 			})
 		}
@@ -315,10 +316,31 @@ func (s *site) deleteServer(ctx context.Context, t *testing.T, server string) (b
 	case err == nil && status == http.StatusNoContent:
 		return 0
 	case err != nil || status != http.StatusServiceUnavailable || took < requestLimit:
-		t.Fatalf("DELETE /media-servers/%s answered %d after %s, want 204: %s (%v)", server, status, took, answer, err)
+		t.Fatalf("DELETE /media-servers/%s answered %d after %s, want 204: %s (%v)%s", server, status, took, answer, err, s.loggedError(answer))
 	}
 	s.do(ctx, t, http.StatusNoContent, "delete-server", http.MethodDelete, "/media-servers/"+server, nil, nil)
 	return 1
+}
+
+// loggedError returns what the log of Bloom has about a failed request. The answer
+// itself only has the request ID.
+func (s *site) loggedError(answer []byte) string {
+	var failed struct {
+		ID string `json:"request_id"`
+	}
+	if json.Unmarshal(answer, &failed) != nil || failed.ID == "" {
+		return ""
+	}
+	log, err := os.ReadFile(filepath.Join(s.evidence, "server.log"))
+	if err != nil {
+		return "\n" + err.Error()
+	}
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, failed.ID) && strings.Contains(line, `"error"`) {
+			return "\n" + line
+		}
+	}
+	return "\nno error in the log"
 }
 
 func (s *site) storedNothing(ctx context.Context, t *testing.T) {

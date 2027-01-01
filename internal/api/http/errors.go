@@ -380,12 +380,13 @@ func logRequestErrorWithAttrs(r *http.Request, logger *slog.Logger, err error, e
 	status, code := errorClass(err)
 	// Log once, here at the boundary, with stable fields. 5xx is the unexpected
 	// class and gets error level; client errors are info.
-	attrs := make([]any, 0, 12)
+	attrs := make([]any, 0, 18)
 	attrs = append(attrs,
 		"method", r.Method,
 		"route", routePattern(r),
 		"status", status,
 		"code", code,
+		"request_id", requestIDFrom(r.Context()),
 	)
 	attrs = append(attrs, errorAttrs...)
 	if status >= http.StatusInternalServerError {

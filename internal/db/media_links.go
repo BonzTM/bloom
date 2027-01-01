@@ -147,7 +147,7 @@ func (s *authorityStore) MediaSessionLinked(ctx context.Context, session core.Me
 
 // DeleteMediaServer deletes a registration and its links. Invites keep their server.
 func (s *authorityStore) DeleteMediaServer(ctx context.Context, id string) error {
-	return s.run(ctx, func(q authorityQueries) error {
+	return s.runIn(ctx, s.serverTx(id), func(q authorityQueries) error {
 		invited, err := q.mediaServerHasInvites(ctx, id)
 		if err != nil {
 			return fmt.Errorf("look for invites of media server: %w", err)

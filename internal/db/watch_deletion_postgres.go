@@ -47,7 +47,10 @@ func (t postgresWatchDeletionTx) find(ctx context.Context, id string) (deletable
 	}, nil
 }
 
-func (t postgresWatchDeletionTx) lock(ctx context.Context, keys []string) error {
+func (t postgresWatchDeletionTx) lock(ctx context.Context, serverIDs, keys []string) error {
+	if err := lockPostgresServers(ctx, t.q, serverIDs...); err != nil {
+		return err
+	}
 	for _, key := range keys {
 		if err := t.q.LockWatchDedup(ctx, key); err != nil {
 			return err

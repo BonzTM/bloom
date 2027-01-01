@@ -9,6 +9,18 @@ import (
 	"context"
 )
 
+const ensureLibrarySyncRows = `-- name: EnsureLibrarySyncRows :exec
+INSERT INTO library_syncs (media_server_id, state)
+SELECT id, 'pending' FROM media_servers
+WHERE TRUE
+ON CONFLICT (media_server_id) DO NOTHING
+`
+
+func (q *Queries) EnsureLibrarySyncRows(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, ensureLibrarySyncRows)
+	return err
+}
+
 const preferSetBasedPlans = `-- name: PreferSetBasedPlans :one
 
 SELECT CAST(1 AS INTEGER)

@@ -38,6 +38,9 @@ func (s *postgresPasswordResets) ReplaceMediaUserPasswordReset(
 		return err
 	}
 	return withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		if err := keepPostgresServer(ctx, tx, reset.MediaServerID); err != nil {
+			return err
+		}
 		q := postgres.New(tx)
 		if err := q.DeleteExpiredMediaUserPasswordResets(ctx, params.CreatedAt); err != nil {
 			return fmt.Errorf("delete expired media user password resets: %w", err)

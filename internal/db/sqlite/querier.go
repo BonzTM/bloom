@@ -174,7 +174,6 @@ type Querier interface {
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
-	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	EnsureLibrarySyncRows(ctx context.Context) error
 	FailExhaustedNotificationMessages(ctx context.Context, updatedAt string) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt string) (int64, error)
@@ -479,6 +478,7 @@ type Querier interface {
 	ReopenProblemReport(ctx context.Context, arg ReopenProblemReportParams) (int64, error)
 	ReplaceEmailConfirmation(ctx context.Context, arg ReplaceEmailConfirmationParams) error
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
+	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
 	RescheduleNotificationMessage(ctx context.Context, arg RescheduleNotificationMessageParams) (int64, error)

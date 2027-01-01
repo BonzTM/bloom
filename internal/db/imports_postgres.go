@@ -167,6 +167,9 @@ func (s *postgresImportStore) CommitImportBatch(ctx context.Context, batch core.
 	}
 	defer rollbackImport(tx, &result)
 	q := s.q.WithTx(tx)
+	if lockErr := lockPostgresServers(ctx, q, batch.MediaServerID); lockErr != nil {
+		return out, importStoreError("lock import", lockErr)
+	}
 	if fenceErr := fencePostgresImport(ctx, q, batch); fenceErr != nil {
 		return out, fenceErr
 	}

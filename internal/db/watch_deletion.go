@@ -45,7 +45,7 @@ func (w deletableWatch) activeAfter(limit time.Time) bool {
 // watchDeletionTx is one engine's open transaction.
 type watchDeletionTx interface {
 	find(ctx context.Context, id string) (deletableWatch, error)
-	lock(ctx context.Context, keys []string) error
+	lock(ctx context.Context, serverIDs, keys []string) error
 	remove(ctx context.Context, id string, now time.Time) (bool, error)
 	rollups() catalogRollupQueries
 }
@@ -58,13 +58,14 @@ func deleteWatches(
 		return result, err
 	}
 	// The same locks as imports take, so none can slip a copy in between.
-	keys := make([]string, 0, len(finished))
+	servers, keys := make([]string, 0, len(finished)), make([]string, 0, len(finished))
 	for _, watch := range finished {
+		servers = append(servers, watch.serverID)
 		keys = append(keys, watchDedupKey(watch.serverID, watch.userID, watch.itemID))
 	}
 	slices.Sort(keys)
-	if err = tx.lock(ctx, slices.Compact(keys)); err != nil {
-		return result, playbackStoreError("lock watch deduplication key", err)
+	if err = tx.lock(ctx, servers, slices.Compact(keys)); err != nil {
+		return result, playbackStoreError("lock watches for deletion", err)
 	}
 	changed := make([]catalogRollupKey, 0, len(finished))
 	for _, watch := range finished {
@@ -79,8 +80,6 @@ func deleteWatches(
 		result.Deleted = append(result.Deleted, core.DeletedWatch{ID: watch.id, MediaServerID: watch.serverID})
 		changed = append(changed, catalogRollupKey{watch.serverID, watch.itemID})
 	}
-	// Last, after the deduplication locks: the order imports and the collector
-	// use, so none of them can wait for each other in a circle.
 	if err = refreshCatalogRollups(ctx, tx.rollups(), changed); err != nil {
 		return result, playbackStoreError("refresh catalog rollups", err)
 	}

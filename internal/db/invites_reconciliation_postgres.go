@@ -58,6 +58,9 @@ func (s *postgresInvites) CompleteInviteProvisioningPolicy(
 		return core.ErrInvalidArgument
 	}
 	return withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		if err := keepPostgresServer(ctx, tx, failure.MediaServerID); err != nil {
+			return err
+		}
 		q := postgres.New(tx)
 		stored, err := q.GetClaimedInviteProvisioningFailure(ctx, postgres.GetClaimedInviteProvisioningFailureParams{
 			ID: failure.ID, LeaseToken: failure.LeaseToken,

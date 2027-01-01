@@ -72,8 +72,15 @@ func (s *postgresPlaybackStore) BackfillWatchLibrary(
 	if !core.ValidID(mediaServerID) || !core.ValidLibraryID(itemID) || !library.Valid() {
 		return fmt.Errorf("backfill watch library: %w", core.ErrInvalidArgument)
 	}
-	_, err := s.q.BackfillWatchLibrary(ctx, postgres.BackfillWatchLibraryParams{
-		MediaServerID: mediaServerID, ItemID: itemID, LibraryID: library.ID, LibraryName: library.Name,
+	err := withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := lockPostgresServers(ctx, q, mediaServerID); err != nil {
+			return err
+		}
+		_, err := q.BackfillWatchLibrary(ctx, postgres.BackfillWatchLibraryParams{
+			MediaServerID: mediaServerID, ItemID: itemID, LibraryID: library.ID, LibraryName: library.Name,
+		})
+		return err
 	})
 	if err != nil {
 		return playbackStoreError("backfill watch library", err)
@@ -94,7 +101,7 @@ func (s *postgresPlaybackStore) SaveWatches(
 	}
 	defer rollbackPlayback(tx, &result)
 	queries := s.q.WithTx(tx)
-	if err := lockPostgresCollectedKeys(ctx, queries, mutations); err != nil {
+	if err := lockPostgresMutations(ctx, queries, mutations); err != nil {
 		return err
 	}
 	for _, mutation := range mutations {
@@ -193,6 +200,17 @@ func createPostgresPlaybackNotification(
 		return playbackStoreError("address playback notification", err)
 	}
 	return nil
+}
+
+func lockPostgresMutations(ctx context.Context, queries *postgres.Queries, mutations []core.PlaybackMutation) error {
+	servers := make([]string, 0, len(mutations))
+	for _, mutation := range mutations {
+		servers = append(servers, mutation.Watch.MediaServerID)
+	}
+	if err := lockPostgresServers(ctx, queries, servers...); err != nil {
+		return playbackStoreError("lock playback", err)
+	}
+	return lockPostgresCollectedKeys(ctx, queries, mutations)
 }
 
 func lockPostgresCollectedKeys(

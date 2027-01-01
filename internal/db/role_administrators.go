@@ -40,14 +40,18 @@ type informedQueries struct{ authorityQueries }
 // run executes one serialized change. The media servers are asked between two
 // attempts and never inside a transaction.
 func (s *authorityStore) run(ctx context.Context, work authorityWork) error {
-	err := s.tx(ctx, work)
+	return s.runIn(ctx, s.tx, work)
+}
+
+func (s *authorityStore) runIn(ctx context.Context, tx authorityTx, work authorityWork) error {
+	err := tx(ctx, work)
 	if !errors.Is(err, errStatusesNeeded) {
 		return err
 	}
 	if err = s.refreshAdministratorStatuses(ctx); err != nil {
 		return err
 	}
-	return s.tx(ctx, func(q authorityQueries) error { return work(informedQueries{q}) })
+	return tx(ctx, func(q authorityQueries) error { return work(informedQueries{q}) })
 }
 
 // UseMediaUserStatuses implements AuthorityStore.

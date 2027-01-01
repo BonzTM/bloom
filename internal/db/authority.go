@@ -78,13 +78,18 @@ type authorityQueries interface {
 
 type authorityWork func(q authorityQueries) error
 
+// authorityTx runs work in one serialized transaction.
+type authorityTx func(ctx context.Context, work authorityWork) error
+
 // authorityStore implements the account, role, and media sign-in changes once
 // for both engines.
 type authorityStore struct {
-	read  authorityQueries
-	tx    func(ctx context.Context, work authorityWork) error
-	oidc  OIDCState
-	clock core.Clock
+	read authorityQueries
+	tx   authorityTx
+	// serverTx also waits until nobody writes the records of a server.
+	serverTx func(serverID string) authorityTx
+	oidc     OIDCState
+	clock    core.Clock
 	// statuses asks media servers who can sign in. It is set once at startup.
 	statuses core.MediaServerStatusReader
 }
@@ -153,7 +158,8 @@ func NewAuthorityStore(
 }
 
 // lockPostgresAuthority must be the first statement of every PostgreSQL
-// transaction that changes authority, so that lock order stays the same.
+// transaction that changes authority, so that lock order stays the same. Only the
+// delete of a media server locks that server before it.
 func lockPostgresAuthority(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", authorityLockID); err != nil {
 		return fmt.Errorf("lock account authority: %w", err)

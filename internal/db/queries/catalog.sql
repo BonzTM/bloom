@@ -1,11 +1,5 @@
 -- Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 
--- name: EnsureLibrarySyncRows :exec
-INSERT INTO library_syncs (media_server_id, state)
-SELECT id, 'pending' FROM media_servers
-WHERE TRUE
-ON CONFLICT (media_server_id) DO NOTHING;
-
 -- name: RequestLibrarySync :execrows
 INSERT INTO library_syncs (media_server_id, state)
 VALUES (sqlc.arg(media_server_id), 'pending')

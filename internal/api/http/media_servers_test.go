@@ -337,6 +337,21 @@ func TestDeleteMediaServerNamesTheReasonOfARefusal(t *testing.T) {
 	}
 }
 
+// The answer to an internal error has nothing but this ID, so the log must have it too.
+func TestFailedRequestIsLoggedWithItsID(t *testing.T) {
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	h.mediaServers.err = errors.New("deadlock detected")
+	recorder := h.request(t, http.MethodDelete, "/api/v1/media-servers/33333333-3333-4333-8333-333333333333", "", cookie)
+	id := decodeEnvelope(t, recorder).RequestID
+	for line := range strings.Lines(h.logs.String()) {
+		if id != "" && strings.Contains(line, `"msg":"request failed"`) && strings.Contains(line, id) && strings.Contains(line, "deadlock detected") {
+			return
+		}
+	}
+	t.Fatalf("no error for request %q in the log: %s", id, h.logs.String())
+}
+
 func TestMediaServerPathIDsValidateBeforeService(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))

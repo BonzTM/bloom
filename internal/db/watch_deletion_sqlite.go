@@ -46,7 +46,7 @@ func (t sqliteWatchDeletionTx) find(ctx context.Context, id string) (deletableWa
 	}, nil
 }
 
-func (t sqliteWatchDeletionTx) lock(_ context.Context, _ []string) error {
+func (t sqliteWatchDeletionTx) lock(context.Context, []string, []string) error {
 	return nil // SQLite has one writer at a time.
 }
 
