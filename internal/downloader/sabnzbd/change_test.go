@@ -40,18 +40,21 @@ func TestAddSaysWhetherTheJobCanExist(t *testing.T) {
 		want     core.DownloadDelivery
 		uploads  int
 	}{
-		"an unknown category":      {category: "films", reason: core.DownloadClientUnknownCategory, want: core.DownloadNotSent},
-		"no answer before":         {setup: func(s *standin) { s.answers["get_cats"] = lost }, reason: core.DownloadClientUnreachable, want: core.DownloadNotSent},
-		"a failure before":         {setup: func(s *standin) { s.answers["get_cats"] = answers(http.StatusBadGateway, "") }, reason: core.DownloadClientUnavailable, want: core.DownloadNotSent},
-		"it refuses the file":      {setup: func(s *standin) { s.answers["addfile"] = recorded(t, "5.2.1", "add-refused") }, reason: core.DownloadClientRejected, want: core.DownloadRefused, uploads: 1},
-		"it refuses the file, 4.2": {setup: func(s *standin) { s.answers["addfile"] = recorded(t, "4.2.0", "add-refused") }, reason: core.DownloadClientRejected, want: core.DownloadRefused, uploads: 1},
-		"the key ends meanwhile":   {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusForbidden, "API Key Incorrect") }, reason: core.DownloadClientWrongKey, want: core.DownloadRefused, uploads: 1},
-		"too large for a proxy":    {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusRequestEntityTooLarge, "") }, reason: core.DownloadClientMalformed, want: core.DownloadRefused, uploads: 1},
-		"the answer is lost":       {setup: func(s *standin) { s.answers["addfile"] = lost }, reason: core.DownloadClientUnreachable, want: core.DownloadUncertain, uploads: 1},
-		"a failure inside":         {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusInternalServerError, "") }, reason: core.DownloadClientUnavailable, want: core.DownloadUncertain, uploads: 1},
-		"a web page":               {setup: func(s *standin) { s.answers["addfile"] = says("<html>") }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
-		"no ID":                    {setup: func(s *standin) { s.answers["addfile"] = says(`{"status":true,"nzo_ids":[]}`) }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
-		"two IDs":                  {setup: func(s *standin) { s.answers["addfile"] = says(`{"status":true,"nzo_ids":["a","b"]}`) }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
+		"an unknown category":           {category: "films", reason: core.DownloadClientUnknownCategory, want: core.DownloadNotSent},
+		"no answer before":              {setup: func(s *standin) { s.answers["get_cats"] = lost }, reason: core.DownloadClientUnreachable, want: core.DownloadNotSent},
+		"a failure before":              {setup: func(s *standin) { s.answers["get_cats"] = answers(http.StatusBadGateway, "") }, reason: core.DownloadClientUnavailable, want: core.DownloadNotSent},
+		"it refuses the file":           {setup: func(s *standin) { s.answers["addfile"] = recorded(t, "5.2.1", "add-refused") }, reason: core.DownloadClientRejected, want: core.DownloadRefused, uploads: 1},
+		"it refuses the file, 4.2":      {setup: func(s *standin) { s.answers["addfile"] = recorded(t, "4.2.0", "add-refused") }, reason: core.DownloadClientRejected, want: core.DownloadRefused, uploads: 1},
+		"the key ends meanwhile":        {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusForbidden, "API Key Incorrect") }, reason: core.DownloadClientWrongKey, want: core.DownloadRefused, uploads: 1},
+		"a gateway stops the upload":    {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusRequestEntityTooLarge, "") }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
+		"a gateway answers for itself":  {setup: func(s *standin) { s.answers["addfile"] = says(`{"error":"upstream timed out"}`) }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
+		"a gateway reports no success":  {setup: func(s *standin) { s.answers["addfile"] = says(`{"status":false,"error":"upstream timed out"}`) }, reason: core.DownloadClientRejected, want: core.DownloadUncertain, uploads: 1},
+		"a gateway refuses the sign-in": {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusForbidden, "<html>sign in") }, reason: core.DownloadClientAccessDenied, want: core.DownloadUncertain, uploads: 1},
+		"the answer is lost":            {setup: func(s *standin) { s.answers["addfile"] = lost }, reason: core.DownloadClientUnreachable, want: core.DownloadUncertain, uploads: 1},
+		"a failure inside":              {setup: func(s *standin) { s.answers["addfile"] = answers(http.StatusInternalServerError, "") }, reason: core.DownloadClientUnavailable, want: core.DownloadUncertain, uploads: 1},
+		"a web page":                    {setup: func(s *standin) { s.answers["addfile"] = says("<html>") }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
+		"no ID":                         {setup: func(s *standin) { s.answers["addfile"] = says(`{"status":true,"nzo_ids":[]}`) }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
+		"two IDs":                       {setup: func(s *standin) { s.answers["addfile"] = says(`{"status":true,"nzo_ids":["a","b"]}`) }, reason: core.DownloadClientMalformed, want: core.DownloadUncertain, uploads: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -89,7 +92,7 @@ func TestJobNameKeepsTheMark(t *testing.T) {
 	t.Parallel()
 	for title, want := range map[string]string{
 		"Film 2026": "Film 2026", "A / B": "A - B", `A\B`: "A-B", "A {{pw}}": "A (pw)", "A password=x": "A password x",
-		"http://x/ {{y}}": "http:--x- (y)", "tab\tand\nline": "tabandline", "": "", "Ünï 日本": "Ünï 日本", " Film ": "Film",
+		"http://x/ {{y}}": "http:--x- (y)", "tab\tand\nline": "tabandline", "Film {\n{pw}}": "Film (pw)", "Film pass\tword=x": "Film password x", "": "", "Ünï 日本": "Ünï 日本", " Film ": "Film",
 		strings.Repeat("L", 300): strings.Repeat("L", maxTitleBytes), strings.Repeat("日", 100): strings.Repeat("日", 50),
 		"Film " + string(mark("b")): "Film " + string(mark("b")),
 	} {
@@ -173,6 +176,23 @@ func TestRemoveKeepsTheFiles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Somebody goes back to an image of an older SABnzbd. It would delete the folder.
+func TestRemoveAsksForTheVersion(t *testing.T) {
+	t.Parallel()
+	s := newStandin(t)
+	s.answers["queue"] = says(list(t, "queue", nil, slot(map[string]any{"nzo_id": "id-1", "status": "Paused"})))
+	s.answers["version"] = says(`{"version":"4.1.0"}`)
+	err := s.client(testKey).Remove(t.Context(), core.DownloadJobRef{ID: "id-1", Mark: mark("a")})
+	if reasonOf(t, err) != core.DownloadClientOldVersion || !strings.Contains(err.Error(), "deletes the whole folder") {
+		t.Errorf("error %v", err)
+	}
+	for _, one := range s.received("") {
+		if one.values["name"] == "delete" {
+			t.Errorf("change %v", one.values)
+		}
 	}
 }
 

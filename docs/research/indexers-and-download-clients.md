@@ -143,6 +143,8 @@ ran too, for the first point.
   queue, the jobs say "Queued", and only the queue says that it is paused.
 - **A name is cut** after about 245 characters. A name with a slash, `{{`, or `password=` is cut there,
   because SABnzbd reads a password from the rest.
+- **"Completed" does not mean complete.** For a release without repair files, of which one of three files
+  was missing, 4.2.0 said "Completed" and 5.2.1 said "Failed".
 - **The place of a finished job can be a file.** That happens for a job with one file.
 - **An ID is `SABnzbd_nzo_…` in 4.2.0, and a UUID in 5.2.1.** A priority is a number or a word.
 - **From 4.3.0 on (by its source, and seen in 5.2.1), a job that is taken out of the history stays in an

@@ -62,13 +62,14 @@ func (c *Client) checkCategory(ctx context.Context, operation, category string) 
 // jobName puts the mark after the title. SABnzbd reads a password out of a name, after a
 // slash, "{{", or "password=", and drops the rest of the name with it.
 func jobName(title string, mark core.DownloadMark) string {
-	title = strings.NewReplacer("/", "-", `\`, "-", "{{", "(", "}}", ")", "password=", "password ").Replace(title)
 	title = strings.Map(func(character rune) rune {
 		if unicode.IsControl(character) || character == unicode.ReplacementChar {
 			return -1
 		}
 		return character
 	}, title)
+	// After the line breaks and tabs are gone, because one can stand inside such a sign.
+	title = strings.NewReplacer("/", "-", `\`, "-", "{{", "(", "}}", ")", "password=", "password ").Replace(title)
 	if len(title) > maxTitleBytes {
 		title = strings.ToValidUTF8(title[:maxTitleBytes], "")
 	}
@@ -88,6 +89,11 @@ func (c *Client) Remove(ctx context.Context, ref core.DownloadJobRef) error {
 	}
 	if core.FindDownloadMark(name) != ref.Mark {
 		return failure(operation, core.DownloadClientJobChanged)
+	}
+	// Somebody can have gone back to an older image since the test of the connection. It would
+	// take no notice of del_files, and delete the folder.
+	if _, err = c.version(ctx, operation); err != nil {
+		return err
 	}
 	// Only del_files stands between a job and its folder, so it is always there.
 	err = c.ask(ctx, operation, c.withKey(parameters{"mode": mode, "name": "delete", "value": ref.ID, "del_files": "0", "archive": "0"}), nil)

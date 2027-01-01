@@ -76,19 +76,10 @@ func New(config Config) (*Client, error) {
 // Test asks for the version first, without the key: what answers wrongly never gets it.
 func (c *Client) Test(ctx context.Context, category string) (core.DownloadClientInfo, error) {
 	const operation = "test"
-	var answer struct{ Version string }
-	if err := c.ask(ctx, operation, parameters{"mode": "version"}, &answer); err != nil {
-		return core.DownloadClientInfo{}, err
-	}
-	version, supported := readVersion(answer.Version)
-	if version == "" {
-		return core.DownloadClientInfo{}, failure(operation, core.DownloadClientMalformed)
-	}
+	version, err := c.version(ctx, operation)
 	info := core.DownloadClientInfo{Version: version}
-	if !supported {
-		old := failure(operation, core.DownloadClientOldVersion)
-		old.Detail = oldVersionDetail
-		return info, old
+	if err != nil {
+		return info, err
 	}
 	categories, err := c.categories(ctx, operation)
 	if err != nil {
@@ -99,6 +90,24 @@ func (c *Client) Test(ctx context.Context, category string) (core.DownloadClient
 		return info, failure(operation, core.DownloadClientUnknownCategory)
 	}
 	return info, nil
+}
+
+// version returns the version, and an error when it is older than Bloom needs.
+func (c *Client) version(ctx context.Context, operation string) (string, error) {
+	var answer struct{ Version string }
+	if err := c.ask(ctx, operation, parameters{"mode": "version"}, &answer); err != nil {
+		return "", err
+	}
+	version, supported := readVersion(answer.Version)
+	if version == "" {
+		return "", failure(operation, core.DownloadClientMalformed)
+	}
+	if !supported {
+		old := failure(operation, core.DownloadClientOldVersion)
+		old.Detail = oldVersionDetail
+		return version, old
+	}
+	return version, nil
 }
 
 // whichKey tells the NZB key from a wrong one. SABnzbd refuses both with the same words,
@@ -177,25 +186,48 @@ func (c *Client) call(ctx context.Context, operation string, values parameters, 
 	if err != nil {
 		return guardFailure(operation, err)
 	}
+	if failed := readAnswer(operation, response); failed != nil {
+		return failed
+	}
+	if target != nil && json.Unmarshal(response.Body, target) != nil {
+		unclear := failure(operation, core.DownloadClientMalformed)
+		unclear.Delivery = core.DownloadUncertain
+		return unclear
+	}
+	return nil
+}
+
+// readAnswer returns nothing for a good answer. Only the refusals that SABnzbd itself has
+// say that it did not take a job. A gateway before it can answer with any status and its
+// own JSON, while SABnzbd has the job, so everything else is uncertain.
+func readAnswer(operation string, response outbound.Response) *core.DownloadClientError {
 	if reason := refusal(response.Status, response.Body); reason != "" {
-		return delivered(failure(operation, reason), response.Status)
+		failed := failure(operation, reason)
+		failed.Delivery = core.DownloadUncertain
+		if reason == core.DownloadClientWrongKey || reason == core.DownloadClientHostRefused {
+			failed.Delivery = core.DownloadRefused
+		}
+		return failed
 	}
 	var outcome struct {
 		Error  string
 		Status *bool
+		IDs    *[]string `json:"nzo_ids"` // SABnzbd sends an empty list with a file that it refuses.
 	}
-	if json.Unmarshal(response.Body, &outcome) != nil {
-		return delivered(failure(operation, core.DownloadClientMalformed), response.Status)
+	failed := failure(operation, core.DownloadClientMalformed)
+	failed.Delivery = core.DownloadUncertain
+	switch err := json.Unmarshal(response.Body, &outcome); {
+	case err == nil && outcome.Status != nil && !*outcome.Status:
+		failed.Reason = core.DownloadClientRejected
+		if outcome.Error == "" && outcome.IDs != nil && len(*outcome.IDs) == 0 {
+			failed.Delivery = core.DownloadRefused
+		}
+		return failed
+	case err != nil || outcome.Error != "":
+		return failed
+	default:
+		return nil
 	}
-	if outcome.Error != "" || outcome.Status != nil && !*outcome.Status {
-		rejected := failure(operation, core.DownloadClientRejected)
-		rejected.Delivery = core.DownloadRefused
-		return rejected
-	}
-	if target != nil && json.Unmarshal(response.Body, target) != nil {
-		return delivered(failure(operation, core.DownloadClientMalformed), response.Status)
-	}
-	return nil
 }
 
 // form writes the parameters in a fixed order, and the file as SABnzbd wants it. The name
@@ -241,15 +273,6 @@ func refusal(status int, body []byte) core.DownloadClientReason {
 
 func failure(operation string, reason core.DownloadClientReason) *core.DownloadClientError {
 	return &core.DownloadClientError{Kind: core.DownloadClientSABnzbd, Operation: operation, Reason: reason}
-}
-
-// delivered says whether an answered call can have added a job: a refused one cannot.
-func delivered(failed *core.DownloadClientError, status int) *core.DownloadClientError {
-	failed.Delivery = core.DownloadUncertain
-	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
-		failed.Delivery = core.DownloadRefused
-	}
-	return failed
 }
 
 func guardFailure(operation string, err error) error {

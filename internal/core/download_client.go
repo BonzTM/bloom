@@ -182,7 +182,8 @@ type DownloadDelivery string
 const (
 	// DownloadNotSent means that the client never got the call.
 	DownloadNotSent DownloadDelivery = "not_sent"
-	// DownloadRefused means that the client clearly refused the job.
+	// DownloadRefused means that the client itself refused the job, in its own words. An error
+	// of a gateway before it is uncertain.
 	DownloadRefused DownloadDelivery = "refused"
 	// DownloadUncertain means that the client can have the job. Only its mark can tell.
 	DownloadUncertain DownloadDelivery = "uncertain"
