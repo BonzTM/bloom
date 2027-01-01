@@ -7,6 +7,8 @@ import {
   type SyntheticEvent,
 } from "react";
 import { Link } from "react-router-dom";
+import { NavIcon } from "../../../app/nav-icons.js";
+import { ModalDialog } from "../../../components/modal-dialog.js";
 import { useHeldSeasons } from "../../requests/hooks/requests-queries.js";
 import {
   MAX_REPORT_TEXT,
@@ -27,14 +29,12 @@ type ReportProblemProps = Readonly<{
   title: string;
 }>;
 
-// Opens from a button, because most visits to a title have no problem.
+// Opens in a modal overlay from an action button in the title header.
 export function ReportProblem(props: ReportProblemProps): ReactNode {
-  const id = useId();
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState<string>();
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
-  // The form had the focus and is gone, so the button that opened it gets it.
   useEffect(() => {
     if (wasOpen.current && !open) {
       button.current?.focus();
@@ -42,31 +42,21 @@ export function ReportProblem(props: ReportProblemProps): ReactNode {
     wasOpen.current = open;
   }, [open]);
   return (
-    <section aria-labelledby={`${id}-heading`} className="card">
-      <h2 id={`${id}-heading`}>Problem with this title?</h2>
-      {open ? (
-        <ReportForm
-          {...props}
-          onCancel={() => {
-            setOpen(false);
-          }}
-          onSent={(reportId) => {
-            setOpen(false);
-            setSent(reportId);
-          }}
-        />
-      ) : (
-        <button
-          type="button"
-          ref={button}
-          onClick={() => {
-            setSent(undefined);
-            setOpen(true);
-          }}
-        >
-          Report a problem
-        </button>
-      )}
+    <div className="report-problem">
+      <button
+        type="button"
+        ref={button}
+        className="btn-report"
+        aria-label="Report a problem"
+        aria-haspopup="dialog"
+        title="Report a problem"
+        onClick={() => {
+          setSent(undefined);
+          setOpen(true);
+        }}
+      >
+        <NavIcon name="alert-triangle" />
+      </button>
       <p role="status">
         {sent === undefined ? (
           ""
@@ -77,7 +67,27 @@ export function ReportProblem(props: ReportProblemProps): ReactNode {
           </>
         )}
       </p>
-    </section>
+      {open ? (
+        <ModalDialog
+          title="Report a problem"
+          closeLabel="Close problem report dialog"
+          onClose={() => {
+            setOpen(false);
+          }}
+        >
+          <ReportForm
+            {...props}
+            onCancel={() => {
+              setOpen(false);
+            }}
+            onSent={(reportId) => {
+              setOpen(false);
+              setSent(reportId);
+            }}
+          />
+        </ModalDialog>
+      ) : null}
+    </div>
   );
 }
 

@@ -187,6 +187,8 @@ func withoutClock(line string) string {
 var changedLines = map[string][]string{
 	// The upload that waited is imported now.
 	"/admin/imports": {"Waiting", "Cancel", "Bloom export from Stand-in", "0", "0"},
+	// The inline request box moved into a modal opened by the hero Request button.
+	"/requests/:kind/:id": {"What is missing is already on its way."},
 }
 
 // broken returns why the page of the older version is no baseline. Two pages that

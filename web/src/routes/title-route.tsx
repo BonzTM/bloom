@@ -1,6 +1,7 @@
-import { useRef, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AsyncStatus } from "../components/async-status.js";
+import { ModalDialog } from "../components/modal-dialog.js";
 import {
   useSession,
   useSessionRecheck,
@@ -107,7 +108,7 @@ function TitlePage({
   );
   const profiles = useAllRequestProfiles(accountId);
   const create = useCreateRequest(accountId);
-  const requestRef = useRef<HTMLDivElement>(null);
+  const [requestOpen, setRequestOpen] = useState(false);
   const inLibrary =
     title.data?.availability === "available" ||
     title.data?.availability === "partial";
@@ -142,23 +143,27 @@ function TitlePage({
       : undefined;
   const detail = title.data;
   const held = detail.availability === "available";
-  // A movie on its way is followed from the panel, where that is explained.
-  const onItsWay =
-    kind === "movie" &&
-    (detail.availability === "requested" ||
-      detail.availability === "processing");
-  // Until the profiles are known the request is assumed possible, so the
-  // header does not change under the reader.
-  const requestable =
+  const profilesFailed =
+    profiles.status === "error" || (profiles.hasNextPage && profiles.isError);
+  const allProfiles =
     profiles.data === undefined
+      ? undefined
+      : profiles.data.pages.flatMap((page) => page.items);
+  const acceptsKind =
+    allProfiles === undefined
+      ? true
+      : allProfiles.some((profile) => profile.kinds.includes(detail.kind));
+  // While profiles are loading, a non-held title assumes a request is possible
+  // to avoid layout shifts. If loading profiles fails, or no profile accepts
+  // this kind yet for an unavailable title, keep the Request button reachable
+  // so the modal can offer retry or explain why requesting is unavailable.
+  const requestable = profilesFailed
+    ? true
+    : allProfiles === undefined
       ? !held
-      : usableProfiles(
-          detail,
-          seasons,
-          profiles.data.pages.flatMap((page) => page.items),
-        ).length > 0;
-  // Following a held title only makes sense to stop. A title someone already
-  // asked for offers it in the request panel, where the form would be.
+      : (!acceptsKind && detail.availability === "none") ||
+        usableProfiles(detail, seasons, allProfiles).length > 0;
+  // Following a held title only makes sense to stop.
   const follow =
     canFollow && (!held || detail.subscribed) ? (
       <NotifyMe
@@ -169,6 +174,10 @@ function TitlePage({
         subscribed={detail.subscribed}
       />
     ) : null;
+  const closeRequestModal = (): void => {
+    setRequestOpen(false);
+    create.reset();
+  };
   return (
     <article className="title-page">
       <TitleHero
@@ -184,45 +193,80 @@ function TitlePage({
                 className={
                   detail.watch_links.length === 0 ? "btn-primary" : undefined
                 }
+                aria-haspopup="dialog"
                 onClick={() => {
-                  // Focusing the request panel also scrolls it into view.
-                  requestRef.current?.focus();
+                  create.reset();
+                  setRequestOpen(true);
                 }}
               >
                 Request<span className="visually-hidden"> {detail.title}</span>
               </button>
+            ) : seasons !== undefined && seasons.length > 0 ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setRequestOpen(true);
+                }}
+              >
+                Seasons
+                <span className="visually-hidden"> of {detail.title}</span>
+              </button>
+            ) : detail.availability === "requested" ||
+              detail.availability === "processing" ? (
+              <button type="button" disabled>
+                {detail.availability === "processing"
+                  ? "Processing"
+                  : "Already requested"}
+              </button>
             ) : null}
-            {onItsWay ? null : follow}
+            {follow}
             <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
+            {inLibrary || (specials.data ?? []).length > 0 ? (
+              <ReportProblem
+                accountId={accountId}
+                kind={kind}
+                providerId={providerId}
+                title={titleWithYear(detail)}
+              />
+            ) : null}
           </>
         }
       />
       <div className="title-content">
         <TitleSummary title={detail} details={detail.details} />
-        <TitleFacts
-          title={detail}
-          details={detail.details}
-          ratings={ratings.data}
-        />
-      </div>
-      <div className="title-body" ref={requestRef} tabIndex={-1}>
-        <RequestPanel
-          title={detail}
-          seasons={seasons}
-          accountId={accountId}
-          profiles={profiles}
-          create={create}
-          follow={follow}
-        />
-        {inLibrary || (specials.data ?? []).length > 0 ? (
-          <ReportProblem
-            accountId={accountId}
-            kind={kind}
-            providerId={providerId}
-            title={titleWithYear(detail)}
+        <div className="title-aside">
+          <CollectionLink collection={detail.details.collection} />
+          <TitleFacts
+            title={detail}
+            details={detail.details}
+            ratings={ratings.data}
           />
-        ) : null}
+        </div>
       </div>
+      {requestOpen ? (
+        <ModalDialog
+          title={
+            requestable
+              ? `Request ${titleWithYear(detail)}`
+              : `Seasons of ${titleWithYear(detail)}`
+          }
+          closeLabel={
+            requestable ? "Close request dialog" : "Close seasons dialog"
+          }
+          onClose={closeRequestModal}
+        >
+          <RequestPanel
+            title={detail}
+            seasons={seasons}
+            accountId={accountId}
+            profiles={profiles}
+            create={create}
+            follow={null}
+            onDone={closeRequestModal}
+          />
+        </ModalDialog>
+      ) : null}
       <CastRow cast={detail.details.cast} />
       <RelatedRow
         title="Recommendations"
@@ -253,7 +297,6 @@ function TitleSummary({ title, details }: TitleSummaryProps): ReactNode {
       </section>
       <CrewGrid crew={[...creators, ...details.crew]} title={title} />
       <KeywordChips kind={title.kind} details={details} />
-      <CollectionLink collection={details.collection} />
     </div>
   );
 }

@@ -12,7 +12,7 @@ import {
 } from "../hooks/requests-queries.js";
 import { MyRequestsLink } from "./my-requests-link.js";
 import { RequestForm } from "./request-form.js";
-import { kindLabel, statusLabel, titleWithYear } from "./request-format.js";
+import { statusLabel, titleWithYear } from "./request-format.js";
 import { SeasonList } from "./season-list.js";
 import { canRequest, canRequestSeason } from "./season-status.js";
 
@@ -25,6 +25,8 @@ type RequestPanelProps = Readonly<{
   create: ReturnType<typeof useCreateRequest>;
   // The control that follows a title someone already asked for.
   follow: ReactNode;
+  // Optional callback to dismiss the hosting overlay after a request succeeds.
+  onDone?: (() => void) | undefined;
 }>;
 
 // The profiles that can still do something for the title, in the same terms
@@ -59,11 +61,12 @@ export function RequestPanel({
   profiles,
   create,
   follow,
+  onDone,
 }: RequestPanelProps): ReactNode {
   const [created, setCreated] = useState<MediaRequest | null>(null);
   const allowance = useRequestAllowance(accountId);
   if (created !== null) {
-    return <Requested request={created} />;
+    return <Requested request={created} onDone={onDone} />;
   }
   if (
     profiles.status === "pending" ||
@@ -81,12 +84,7 @@ export function RequestPanel({
   const accepted = all.some((profile) => profile.kinds.includes(title.kind));
   const state = panelState(title, seasons, usable);
   return (
-    <section aria-labelledby="request-heading" className="card panel">
-      <h2 id="request-heading">
-        {state === "missing"
-          ? `Request this ${kindLabel(title.kind).toLowerCase()}`
-          : PANEL_HEADINGS[state]}
-      </h2>
+    <div className="request-modal-content">
       {state === "missing" ? null : (
         <NotNeeded
           title={title}
@@ -105,7 +103,7 @@ export function RequestPanel({
           profiles={usable}
           anime={title.details.anime ?? false}
           allowance={allowance.data}
-          primary={title.watch_links.length === 0}
+          primary
           pending={create.isPending}
           serverError={create.error}
           onSubmit={(input) => {
@@ -113,16 +111,11 @@ export function RequestPanel({
           }}
         />
       )}
-    </section>
+    </div>
   );
 }
 
 type PanelState = "missing" | "held" | "requested";
-
-const PANEL_HEADINGS: Readonly<Record<"held" | "requested", string>> = {
-  held: "In the library",
-  requested: "Already requested",
-};
 
 // What the panel leads with. A movie someone asked for stays "requested"
 // even when another profile could ask as well; a series is judged by whether
@@ -203,20 +196,31 @@ function NoForm({
 
 function Requested({
   request,
-}: Readonly<{ request: MediaRequest }>): ReactNode {
+  onDone,
+}: Readonly<{
+  request: MediaRequest;
+  onDone?: (() => void) | undefined;
+}>): ReactNode {
   const doneRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     doneRef.current?.focus();
   }, []);
   return (
-    <section aria-labelledby="requested-heading" className="card">
-      <h2 id="requested-heading" ref={doneRef} tabIndex={-1}>
+    <div className="request-modal-done">
+      <h3 ref={doneRef} tabIndex={-1}>
         Requested {titleWithYear(request)}
-      </h2>
+      </h3>
       <p>
         Status: {statusLabel(request.status)}. <MyRequestsLink />
       </p>
-    </section>
+      {onDone === undefined ? null : (
+        <div className="form-actions">
+          <button type="button" className="btn-primary" onClick={onDone}>
+            Done
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

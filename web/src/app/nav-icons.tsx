@@ -31,7 +31,8 @@ export type IconName =
   | "film"
   | "tv"
   | "filter"
-  | "close";
+  | "close"
+  | "alert-triangle";
 
 const PATHS: Readonly<Record<IconName, string>> = {
   home: "M3 11.5 12 4l9 7.5M5 10v10h5v-6h4v6h5V10",
@@ -63,6 +64,8 @@ const PATHS: Readonly<Record<IconName, string>> = {
   tv: "M4 7h16v11H4zM8 21h8M8.5 3 12 7l3.5-4",
   filter: "M4 6h16M7 12h10M10 18h4",
   close: "m6 6 12 12M18 6 6 18",
+  "alert-triangle":
+    "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01",
 };
 
 export function NavIcon({ name }: IconProps): ReactNode {

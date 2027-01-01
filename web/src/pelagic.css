@@ -8,7 +8,9 @@
    and parallel UI work stay conflict-free while inheriting every token. */
 
 :root {
-  --shell-sidebar: 15.25rem;
+  --shell-sidebar: 16.5rem;
+  --content-max: none;
+  --gutter: 1.25rem;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --motion: 180ms;
   --motion-slow: 280ms;
@@ -189,10 +191,10 @@ h2 {
   backdrop-filter: blur(20px) saturate(140%);
   background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
   border-right: 1px solid var(--divider);
-  gap: var(--space-4);
+  gap: var(--space-3);
   overscroll-behavior: contain;
-  padding: calc(var(--space-5) + env(safe-area-inset-top, 0px)) var(--space-3)
-    calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) var(--space-3)
+    calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
 }
 
 .sidebar-header {
@@ -228,19 +230,25 @@ h2 {
 }
 
 .sidebar nav ul {
-  gap: 0.2rem;
+  gap: 0.125rem;
 }
 
 .sidebar nav a {
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  font-size: 0.9rem;
-  padding: 0.58rem var(--space-3);
+  font-size: 0.975rem;
+  gap: 0.8rem;
+  padding: 0.5rem var(--space-3);
   transition:
     background var(--motion) var(--ease-out),
     border-color var(--motion) var(--ease-out),
     color var(--motion) var(--ease-out),
     transform var(--motion) var(--ease-out);
+}
+
+.sidebar nav a .nav-icon {
+  height: 1.25rem;
+  width: 1.25rem;
 }
 
 .sidebar nav a:active {
@@ -276,7 +284,7 @@ h2 {
 
 .sidebar-footer {
   border-top: 1px solid var(--divider);
-  padding-top: var(--space-3);
+  padding-top: var(--space-2);
 }
 
 /* ---------- top bar & global search ---------- */
@@ -285,8 +293,49 @@ h2 {
   backdrop-filter: blur(20px) saturate(140%);
   background: color-mix(in srgb, var(--bg) 76%, transparent);
   border-bottom: 1px solid var(--divider);
-  padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) var(--gutter)
-    var(--space-3);
+  padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) var(--gutter)
+    var(--space-2);
+}
+
+main {
+  padding: var(--space-3) var(--gutter) var(--space-6);
+}
+
+.card {
+  margin-block: var(--space-5) 0;
+}
+
+.panel {
+  padding: var(--space-4);
+}
+
+.media-row {
+  margin-bottom: var(--space-5);
+}
+
+.title-page {
+  gap: var(--space-4);
+}
+
+.title-hero {
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--gutter)) 0;
+}
+
+.title-hero-inner {
+  gap: var(--space-4);
+  padding: var(--space-5) var(--gutter) var(--space-3);
+}
+
+.title-content {
+  gap: var(--space-5);
+}
+
+.title-facts {
+  padding: var(--space-3) var(--space-4);
+}
+
+.collection-link {
+  padding: var(--space-3) var(--space-4);
 }
 
 .global-search {
@@ -382,6 +431,188 @@ h2 {
 
 .stream-totals {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- title sidebar & compact score strip ---------- */
+
+.title-aside {
+  align-content: start;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.title-aside .title-facts {
+  margin: 0;
+}
+
+.title-scores {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-1) 0;
+}
+
+.title-score-item {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.title-score-icon {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  height: 1.125rem;
+  justify-content: center;
+  width: 1.125rem;
+}
+
+.title-score-icon svg {
+  display: block;
+  height: 1.125rem;
+  width: 1.125rem;
+}
+
+.title-score-value {
+  color: var(--text);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.title-actions .report-problem {
+  display: contents;
+}
+
+.title-actions .report-problem > p {
+  color: var(--text-muted);
+  flex-basis: 100%;
+  font-size: 0.8125rem;
+  margin: 0;
+  order: 2;
+  text-align: right;
+}
+
+.title-actions .report-problem > p:empty {
+  display: none;
+}
+
+@media (max-width: 48rem) {
+  .title-actions .report-problem > p {
+    text-align: left;
+  }
+}
+
+.btn-report {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 48%, transparent);
+  color: var(--warning);
+  padding: 0.55rem 0.65rem;
+}
+
+.btn-report:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warning) 24%, transparent);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+/* ---------- centered modal overlay ---------- */
+
+.modal-dialog {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  margin: auto;
+  max-block-size: min(44rem, calc(100dvh - 2rem));
+  max-inline-size: min(34rem, calc(100vw - 2rem));
+  padding: 0;
+  width: 100%;
+}
+
+.modal-dialog::backdrop {
+  backdrop-filter: blur(6px);
+  background: var(--scrim);
+}
+
+html:has(.modal-dialog[open]) {
+  overflow: hidden;
+}
+
+.modal-panel {
+  backdrop-filter: blur(22px) saturate(145%);
+  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  max-block-size: min(44rem, calc(100dvh - 2rem));
+  overflow: hidden;
+}
+
+.modal-head {
+  align-items: center;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+}
+
+.modal-head h2 {
+  font-size: 1.125rem;
+  margin: 0;
+}
+
+.modal-head button {
+  flex: none;
+  margin-inline-start: auto;
+  padding: var(--space-2);
+}
+
+.modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+}
+
+.modal-body form {
+  max-width: none;
+}
+
+.request-modal-content,
+.request-modal-done {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.request-modal-content > p,
+.request-modal-done > p,
+.request-modal-done > h3 {
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .modal-dialog {
+    inset: auto 0 0 0;
+    margin: auto 0 0;
+    max-block-size: 88dvh;
+    max-inline-size: none;
+  }
+
+  .modal-panel {
+    border-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    max-block-size: 88dvh;
+  }
+
+  .modal-body {
+    padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .panel,
@@ -552,6 +783,10 @@ progress::-moz-progress-bar {
 /* ---------- mobile & touch ergonomics ---------- */
 
 @media (max-width: 56rem) {
+  :root {
+    --gutter: 0.875rem;
+  }
+
   html:has(.nav-open) {
     overflow: hidden;
   }

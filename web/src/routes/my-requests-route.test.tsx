@@ -56,10 +56,14 @@ async function requestDune(user: ReturnType<typeof userEvent.setup>) {
   setMockPermissions(["requests.create", "requests.read.own"]);
   signInMockSession();
   renderApp("/requests/movies/438631");
-  const form = await screen.findByRole("form", { name: "Request Dune" });
+  await user.click(await screen.findByRole("button", { name: "Request Dune" }));
+  const dialog = await screen.findByRole("dialog");
+  const form = await within(dialog).findByRole("form", {
+    name: "Request Dune",
+  });
   await user.click(within(form).getByRole("button", { name: "Request" }));
   await user.click(
-    await screen.findByRole("link", { name: "See your requests." }),
+    await within(dialog).findByRole("link", { name: "See your requests." }),
   );
   await user.click(
     await screen.findByRole("button", { name: "Cancel request Dune (2021)" }),
