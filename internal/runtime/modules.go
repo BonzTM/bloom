@@ -51,7 +51,7 @@ const (
 // listModules is the one list of what Bloom consists of. An area joins it here.
 func listModules(wiring serviceWiring) []module {
 	return []module{
-		remainderModule(wiring),
+		platformModule(wiring.platform),
 		requestsModule(wiring.requests),
 		peopleModule(wiring.people),
 		statisticsModule(wiring.statistics),

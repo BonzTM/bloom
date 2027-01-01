@@ -12,29 +12,17 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
-	"slices"
 	"time"
 
-	"github.com/alexedwards/scs/v2"
-
-	"github.com/BonzTM/bloom/internal/accountmedia"
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
 	"github.com/BonzTM/bloom/internal/api/web"
 	"github.com/BonzTM/bloom/internal/buildinfo"
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
-	"github.com/BonzTM/bloom/internal/mediaserver"
-	"github.com/BonzTM/bloom/internal/metadata"
-	"github.com/BonzTM/bloom/internal/metadata/tmdb"
-	notifyapp "github.com/BonzTM/bloom/internal/notify"
 	oidcadapter "github.com/BonzTM/bloom/internal/oidc"
 	"github.com/BonzTM/bloom/internal/playback"
-	"github.com/BonzTM/bloom/internal/ratings"
-	"github.com/BonzTM/bloom/internal/ratings/omdb"
 	requestapp "github.com/BonzTM/bloom/internal/request"
-	"github.com/BonzTM/bloom/internal/secrets"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -88,8 +76,6 @@ type playbackLifecycle interface {
 type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now() }
-
-const oidcRoleValidationTimeout = 5 * time.Second
 
 // Run wires the service and blocks until ctx is cancelled (a signal) or a
 // component fails, then performs the ordered shutdown. It returns nil on a
@@ -150,8 +136,8 @@ func runService(
 	}
 
 	serving, err := serve(
-		ctx, srv, wiring.oidcProvider, wiring.statistics.playbackManager, moduleWorkers(modules),
-		connectionGroup{wiring.mediaServers, wiring.metadata, wiring.requests.downloadManagers},
+		ctx, srv, wiring.platform.oidcProvider, wiring.statistics.playbackManager, moduleWorkers(modules),
+		connectionGroup{wiring.platform.mediaServers, wiring.platform.metadata, wiring.requests.downloadManagers},
 		pool, tracerProvider, logger, cfg.ShutdownGrace,
 		deps.ListenerReady, deps.listen,
 	)
@@ -161,67 +147,25 @@ func runService(
 	return err
 }
 
+// serviceWiring holds what each area built.
 type serviceWiring struct {
-	requests            requestParts
-	people              peopleParts
-	statistics          statisticsParts
-	accounts            core.AccountStore
-	localIdentities     core.LocalIdentityStore
-	authorizer          core.Authorizer
-	roles               core.RoleReader
-	accountAdmin        core.AccountAdminReader
-	sessions            *scs.SessionManager
-	mediaServers        *mediaserver.Service
-	metadata            *metadata.Service
-	ratings             *ratings.Service
-	notifications       *notifyapp.Service
-	notificationRouting *notifyapp.RoutingService
-	notificationWorker  *notifyapp.Worker
-	accountMediaUsers   *accountmedia.Service
-	signupHelp          core.SignupHelpStore
-	authority           db.AuthorityStore
-	accountSessions     core.AccountSessionStore
-	mediaIdentity       *core.MediaIdentityProvider
-	mediaSessions       *core.MediaSessionGuard
-	oidcProvider        oidcLifecycle
-	oidcAccounts        core.OIDCAccountStore
-	oidcFlows           core.OIDCFlowStore
+	platform   platformParts
+	requests   requestParts
+	people     peopleParts
+	statistics statisticsParts
 }
 
+// wireServiceDependencies builds the areas in the order in which they need each
+// other. The platform and requests need parts of each other, so theirs alternate.
 func wireServiceDependencies(
 	ctx context.Context, pool *sql.DB, cfg config.Config, auditSink io.Writer, logger *slog.Logger, metrics *telemetry.PromMetrics,
 	deps Dependencies, ownership *startupOwnership,
 ) (serviceWiring, error) {
-	accounts, identities, accountAdmin, authorizer, roles, sessions, err := authDependencies(pool, cfg, metrics, logger, deps.Clock)
+	platform, err := wireAccounts(ctx, pool, cfg, logger, metrics, deps, ownership)
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	authority, err := authorityDependency(ctx, pool, cfg, deps.Clock, logger)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	mediaServers, err := mediaServerDependencies(pool, cfg, metrics, deps.Clock, authority)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	ownership.media = mediaServers
-	accountMediaUsers, err := accountMediaDependencies(pool, cfg, accounts, authority, mediaServers, deps.Clock, logger, metrics)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	signupHelp, err := db.NewSignupHelpStore(pool, cfg.Database.Driver)
-	if err != nil {
-		return serviceWiring{}, fmt.Errorf("build signup help store: %w", err)
-	}
-	accountSessions, err := db.NewAccountSessionStore(pool, cfg.Database.Driver, deps.Clock)
-	if err != nil {
-		return serviceWiring{}, fmt.Errorf("build account session store: %w", err)
-	}
-	mediaIdentity, mediaSessions, err := mediaSignInDependencies(authority, mediaServers, deps.Clock, logger)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	requesterUsernames, ok := accounts.(requestapp.RequesterUsernameReader)
+	requesterUsernames, ok := platform.accounts.(requestapp.RequesterUsernameReader)
 	if !ok {
 		return serviceWiring{}, errors.New("build request service: account username reader is unavailable")
 	}
@@ -229,68 +173,37 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	metadataService, err := buildMetadataService(pool, cfg, metrics, deps.Clock, stores.metadataStates, logger)
+	platform.metadata, err = buildMetadataService(pool, cfg, metrics, deps.Clock, stores.metadataStates, logger)
 	if err != nil {
 		return serviceWiring{}, err
 	}
 	requests, err := requestDependencies(
-		pool, cfg, metrics, deps.Clock, stores, metadataService, mediaServers, requesterUsernames,
+		pool, cfg, metrics, deps.Clock, stores, platform.metadata, platform.mediaServers, requesterUsernames,
 		telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
 	)
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	notifications, notificationRouting, notificationWorker, err := notificationDependencies(
-		pool, cfg, accounts, requests.events, deps.Clock, metrics, logger,
-	)
-	if err != nil {
-		return serviceWiring{}, err
+	if platformErr := platform.addNotificationsAndRatings(pool, cfg, requests, deps.Clock, metrics, logger); platformErr != nil {
+		return serviceWiring{}, platformErr
 	}
-	// Radarr and Jellyfin answer for titles the operator holds; OMDb fills in.
-	owned := []core.OwnedRatingsSource{requests.downloadManagers, mediaServers}
-	ratingsService, err := buildRatingsService(pool, cfg, metrics, deps.Clock, owned, logger)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	ownership.media = connectionGroup{mediaServers, metadataService, ratingsService, requests.downloadManagers}
+	ownership.media = connectionGroup{platform.mediaServers, platform.metadata, platform.ratings, requests.downloadManagers}
 	people, err := wirePeople(
-		pool, cfg, mediaServers, authority, deps.Clock, metrics, telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
+		pool, cfg, platform.mediaServers, platform.authority, deps.Clock, metrics,
+		telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
 	)
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	wiring := serviceWiring{
-		requests: requests,
-		people:   people,
-		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin,
-		authorizer: authorizer, roles: roles, authority: authority, mediaIdentity: mediaIdentity, mediaSessions: mediaSessions, accountSessions: accountSessions,
-		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp,
-		metadata: metadataService, ratings: ratingsService, notifications: notifications, notificationRouting: notificationRouting,
-		notificationWorker: notificationWorker,
-	}
-	return wireStatisticsAndIdentity(ctx, pool, cfg, logger, metrics, deps, ownership, wiring)
-}
-
-func wireStatisticsAndIdentity(
-	ctx context.Context, pool *sql.DB, cfg config.Config, logger *slog.Logger,
-	metrics *telemetry.PromMetrics, deps Dependencies, ownership *startupOwnership,
-	wiring serviceWiring,
-) (serviceWiring, error) {
-	statistics, err := wireStatistics(pool, cfg, wiring.mediaServers, logger, metrics, deps, ownership)
+	statistics, err := wireStatistics(pool, cfg, platform.mediaServers, logger, metrics, deps, ownership)
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	if roleErr := validateOIDCRoles(ctx, wiring.roles, cfg.OIDC); roleErr != nil {
-		return serviceWiring{}, roleErr
+	if platformErr := platform.addSingleSignOn(ctx, pool, cfg, metrics, deps); platformErr != nil {
+		return serviceWiring{}, platformErr
 	}
-	provider, oidcAccounts, oidcFlows, err := oidcDependencies(ctx, pool, cfg, metrics, deps)
-	if err != nil {
-		return serviceWiring{}, err
-	}
-	ownership.provider = provider
-	wiring.statistics = statistics
-	wiring.oidcProvider, wiring.oidcAccounts, wiring.oidcFlows = provider, oidcAccounts, oidcFlows
-	return wiring, nil
+	ownership.provider = platform.oidcProvider
+	return serviceWiring{platform: platform, requests: requests, people: people, statistics: statistics}, nil
 }
 
 type startupOwnership struct {
@@ -385,22 +298,6 @@ func stopPlayback(manager playbackLifecycle, grace time.Duration) error {
 	return wrapShutdownError("stop playback collectors", manager.Stop(ctx))
 }
 
-func bootstrapFirstAdmin(
-	ctx context.Context,
-	cfg config.Config,
-	auditSink io.Writer,
-	pool *sql.DB,
-	logger *slog.Logger,
-	clock core.Clock,
-) error {
-	store, err := db.NewBootstrapAccountStore(pool, cfg.Database.Driver)
-	if err != nil {
-		return fmt.Errorf("build bootstrap account store: %w", err)
-	}
-	audit := telemetry.NewAuditLogger(auditSink, clock)
-	return bootstrapAdmin(ctx, cfg.Bootstrap, store, logger, audit, clock)
-}
-
 func assembleHTTPServer(
 	cfg config.Config,
 	auditSink io.Writer,
@@ -423,43 +320,14 @@ func assembleHTTPServer(
 		Readiness:           telemetry.NewReadiness(false),
 		Pinger:              pool,
 		Web:                 web.Handler(dist, logger),
-		Identity:            core.NewLocalIdentityProvider(wiring.localIdentities),
-		Accounts:            wiring.accounts,
-		AccountAdmin:        wiring.accountAdmin,
-		Authorizer:          wiring.authorizer,
-		Roles:               wiring.roles,
-		MediaServerReader:   wiring.mediaServers,
-		MediaServerManager:  wiring.mediaServers,
-		AccountMediaUsers:   wiring.accountMediaUsers,
-		SessionController:   wiring.mediaServers,
-		MetadataReader:      wiring.metadata,
-		MetadataDiscovery:   wiring.metadata,
-		MetadataManager:     wiring.metadata,
-		Ratings:             wiring.ratings,
-		NotificationReader:  wiring.notifications,
-		NotificationManager: wiring.notifications,
-		NotificationTester:  wiring.notifications,
-		NotificationRouting: wiring.notificationRouting,
-		Sessions:            wiring.sessions,
 		Audit:               audit,
 		AuditCorrelationKey: cfg.SecretKey.Bytes(),
 		Clock:               clock,
 		Auth:                cfg.Auth,
-		MediaIdentity:       wiring.mediaIdentity,
-		MediaSessions:       wiring.mediaSessions,
-		MediaSignIn:         wiring.authority,
-		SignupHelp:          wiring.signupHelp,
-		RoleManager:         wiring.authority,
-		AccountRoles:        wiring.authority,
-		AccountManager:      wiring.authority,
-		OwnAccounts:         wiring.authority,
-		OwnSessions:         wiring.accountSessions,
-		OIDC:                wiring.oidcProvider,
-		OIDCAccounts:        wiring.oidcAccounts,
-		OIDCFlows:           wiring.oidcFlows,
 		OIDCConfig:          cfg.OIDC,
 		PublicURL:           cfg.PublicURL,
 	}
+	wiring.platform.addHandlers(&deps)
 	wiring.requests.addHandlers(&deps)
 	wiring.people.addHandlers(&deps)
 	wiring.statistics.addHandlers(&deps)
@@ -474,315 +342,6 @@ func (g connectionGroup) CloseIdleConnections() {
 			closer.CloseIdleConnections()
 		}
 	}
-}
-
-func notificationDependencies(
-	pool *sql.DB, cfg config.Config, accounts core.AccountStore, events *requestapp.EventBus,
-	clock core.Clock, metrics *telemetry.PromMetrics, logger *slog.Logger,
-) (*notifyapp.Service, *notifyapp.RoutingService, *notifyapp.Worker, error) {
-	reader, writer, eventStore, deliveryStore, deliveryReader, maintenance, err := db.NewNotificationStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build notification stores: %w", err)
-	}
-	preferenceStore, titleStore, err := db.NewNotificationRoutingStore(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build notification routing stores: %w", err)
-	}
-	cipher, err := secrets.New(cfg.SecretKey.Bytes())
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build notification credential cipher: %w", err)
-	}
-	service, err := notifyapp.NewService(reader, writer, deliveryReader, cipher, notifyapp.NewRegistry(), clock)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build notification service: %w", err)
-	}
-	routing, err := notifyapp.NewRoutingService(preferenceStore, titleStore, clock)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build notification routing service: %w", err)
-	}
-	interval, retention := cfg.Notifications.WorkerInterval, cfg.Notifications.Retention
-	if interval == 0 {
-		interval = 5 * time.Second
-	}
-	if retention == 0 {
-		retention = 30 * 24 * time.Hour
-	}
-	worker, err := notifyapp.NewWorker(notifyapp.WorkerConfig{Interval: interval, Retention: retention}, notifyapp.WorkerDependencies{
-		Events: eventStore, Store: deliveryStore, Reader: deliveryReader, Maintenance: maintenance,
-		Channels: service, Accounts: accounts, Clock: clock, Metrics: metrics, Logger: logger,
-	})
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build notification worker: %w", err)
-	}
-	events.Subscribe(worker.Wake)
-	return service, routing, worker, nil
-}
-
-func buildMetadataService(
-	pool *sql.DB, cfg config.Config, metrics *telemetry.PromMetrics, clock core.Clock,
-	states metadata.TitleStates, logger *slog.Logger,
-) (*metadata.Service, error) {
-	cipher, err := secrets.New(cfg.SecretKey.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("build metadata credential cipher: %w", err)
-	}
-	reader, writer, err := db.NewMetadataProviderStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, fmt.Errorf("build metadata provider stores: %w", err)
-	}
-	registry := metadata.NewRegistry(tmdb.Dependencies{Metrics: metrics, Clock: clock, Region: cfg.Metadata.Region})
-	service, err := metadata.NewService(reader, writer, states, cipher, registry, clock, logger)
-	if err != nil {
-		return nil, fmt.Errorf("build metadata service: %w", err)
-	}
-	return service, nil
-}
-
-func buildRatingsService(
-	pool *sql.DB, cfg config.Config, metrics *telemetry.PromMetrics, clock core.Clock,
-	owned []core.OwnedRatingsSource, logger *slog.Logger,
-) (*ratings.Service, error) {
-	cipher, err := secrets.New(cfg.SecretKey.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("build ratings credential cipher: %w", err)
-	}
-	reader, writer, err := db.NewMetadataProviderStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, fmt.Errorf("build ratings provider stores: %w", err)
-	}
-	factory := ratings.NewOMDbFactory(omdb.Dependencies{Metrics: metrics, Clock: clock})
-	service, err := ratings.NewService(reader, writer, cipher, factory, owned, clock, logger)
-	if err != nil {
-		return nil, fmt.Errorf("build ratings service: %w", err)
-	}
-	return service, nil
-}
-
-func accountMediaDependencies(
-	pool *sql.DB, cfg config.Config, accounts core.AccountStore, links core.AccountMediaLinkManager, mediaServers *mediaserver.Service,
-	clock core.Clock, logger *slog.Logger, metrics *telemetry.PromMetrics,
-) (*accountmedia.Service, error) {
-	reader, matcher, err := db.NewAccountMediaUserStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, fmt.Errorf("build account media user stores: %w", err)
-	}
-	service, err := accountmedia.NewService(accountmedia.Dependencies{
-		Reader: reader, Matcher: matcher, Links: links, Accounts: accounts, Servers: mediaServers,
-		Clock: clock, Logger: logger, Metrics: metrics,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("build account media user service: %w", err)
-	}
-	return service, nil
-}
-
-func mediaServerDependencies(
-	pool *sql.DB,
-	cfg config.Config,
-	metrics *telemetry.PromMetrics,
-	clock core.Clock,
-	authority db.AuthorityStore,
-) (*mediaserver.Service, error) {
-	reader, writer, err := db.NewMediaServerStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, fmt.Errorf("build media server stores: %w", err)
-	}
-	cipher, err := secrets.New(cfg.SecretKey.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("build credential cipher: %w", err)
-	}
-	deviceID, err := secrets.DeviceID(cfg.SecretKey.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("derive Jellyfin device id: %w", err)
-	}
-	registry := mediaserver.NewRegistry(buildinfo.Version, deviceID, metrics)
-	service, err := mediaserver.NewService(reader, authorityMediaServerWriter{MediaServerWriter: writer, authority: authority}, cipher, registry, clock)
-	if err != nil {
-		return nil, fmt.Errorf("build media server service: %w", err)
-	}
-	catalogTitles, err := db.NewCatalogTitleStore(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, fmt.Errorf("build catalog title store: %w", err)
-	}
-	service.SetCatalogTitles(catalogTitles)
-	return service, nil
-}
-
-func oidcDependencies(
-	ctx context.Context,
-	pool *sql.DB,
-	cfg config.Config,
-	metrics oidcadapter.Metrics,
-	deps Dependencies,
-) (oidcLifecycle, core.OIDCAccountStore, core.OIDCFlowStore, error) {
-	if !cfg.OIDC.Enabled {
-		return nil, nil, nil, nil
-	}
-	accounts, err := db.NewOIDCAccountStore(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build OIDC account store: %w", err)
-	}
-	flows, err := db.NewOIDCFlowStore(pool)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build OIDC flow store: %w", err)
-	}
-	provider, err := deps.newOIDCProvider(ctx, cfg.OIDC, oidcadapter.Dependencies{
-		Metrics: metrics, Clock: deps.Clock, Random: deps.OIDCRandom, Wait: deps.OIDCWait,
-	})
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("initialize OIDC provider: %w", err)
-	}
-	return provider, accounts, flows, nil
-}
-
-// authorityMediaServerWriter deletes servers under the account authority lock,
-// because the deletion can remove the last way for an administrator to sign in.
-type authorityMediaServerWriter struct {
-	core.MediaServerWriter
-	authority db.AuthorityStore
-}
-
-func (w authorityMediaServerWriter) DeleteMediaServer(ctx context.Context, id string) error {
-	return w.authority.DeleteMediaServer(ctx, id)
-}
-
-func authorityDependency(
-	ctx context.Context, pool *sql.DB, cfg config.Config, clock core.Clock, logger *slog.Logger,
-) (db.AuthorityStore, error) {
-	state := db.OIDCState{Roles: configuredOIDCRoles(cfg.OIDC)}
-	if cfg.OIDC.Enabled {
-		state.Issuer = cfg.OIDC.IssuerURL
-	}
-	authority, err := db.NewAuthorityStore(pool, cfg.Database.Driver, state, clock)
-	if err != nil {
-		return nil, fmt.Errorf("build authority store: %w", err)
-	}
-	warnWithoutRoleAdministrator(ctx, authority, cfg.OIDC.Enabled, logger)
-	return authority, nil
-}
-
-type roleAdministratorCounter interface {
-	CountRoleAdministrators(ctx context.Context) (int64, error)
-}
-
-// warnWithoutRoleAdministrator covers what no request can refuse: configuration
-// that takes away the way in, such as single sign-on turned off.
-func warnWithoutRoleAdministrator(
-	ctx context.Context, counter roleAdministratorCounter, oidcEnabled bool, logger *slog.Logger,
-) {
-	countCtx, cancel := context.WithTimeout(ctx, oidcRoleValidationTimeout)
-	defer cancel()
-	administrators, err := counter.CountRoleAdministrators(countCtx)
-	if err != nil {
-		logger.WarnContext(ctx, "count role administrators at startup failed", "error", err)
-		return
-	}
-	if administrators == 0 {
-		logger.WarnContext(ctx, "no enabled account can sign in and manage roles; run the create-admin command to add one",
-			"single_sign_on_enabled", oidcEnabled)
-	}
-}
-
-func mediaSignInDependencies(
-	authority db.AuthorityStore, mediaServers *mediaserver.Service, clock core.Clock, logger *slog.Logger,
-) (*core.MediaIdentityProvider, *core.MediaSessionGuard, error) {
-	identity, err := core.NewMediaIdentityProvider(authority, authority, mediaServers, clock)
-	if err != nil {
-		return nil, nil, fmt.Errorf("build media identity provider: %w", err)
-	}
-	statuses, err := core.NewMediaStatusKeeper(mediaServers, authority, clock, logger)
-	if err != nil {
-		return nil, nil, fmt.Errorf("build media status keeper: %w", err)
-	}
-	authority.UseMediaUserStatuses(statuses)
-	sessions, err := core.NewMediaSessionGuard(authority, statuses, clock)
-	if err != nil {
-		return nil, nil, fmt.Errorf("build media session guard: %w", err)
-	}
-	return identity, sessions, nil
-}
-
-// configuredOIDCRoles lists the role names that startup validation requires.
-func configuredOIDCRoles(cfg config.OIDCConfig) []string {
-	if !cfg.Enabled {
-		return nil
-	}
-	targets := make([]string, 0, len(cfg.RoleMap)+1)
-	if cfg.DefaultRole != "" {
-		targets = append(targets, cfg.DefaultRole)
-	}
-	for _, role := range cfg.RoleMap {
-		targets = append(targets, role)
-	}
-	slices.Sort(targets)
-	return slices.Compact(targets)
-}
-
-func validateOIDCRoles(ctx context.Context, roles core.RoleReader, cfg config.OIDCConfig) error {
-	if !cfg.Enabled {
-		return nil
-	}
-	validationCtx, cancel := context.WithTimeout(ctx, oidcRoleValidationTimeout)
-	defer cancel()
-	for _, role := range configuredOIDCRoles(cfg) {
-		exists, err := roles.RoleExists(validationCtx, role)
-		if err != nil {
-			return fmt.Errorf("validate configured OIDC role %q: %w", role, err)
-		}
-		if !exists {
-			return fmt.Errorf("validate configured OIDC role %q: role does not exist", role)
-		}
-	}
-	return nil
-}
-
-func authDependencies(
-	pool *sql.DB,
-	cfg config.Config,
-	metrics db.SessionCleanupMetrics,
-	logger *slog.Logger,
-	clock core.Clock,
-) (core.AccountStore, core.LocalIdentityStore, core.AccountAdminReader, core.Authorizer, core.RoleReader, *scs.SessionManager, error) {
-	accounts, localIdentities, err := db.NewAccountStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("build account stores: %w", err)
-	}
-	accountAdmin, err := db.NewAccountAdminReader(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("build account administration reader: %w", err)
-	}
-	authorizer, roles, err := db.NewAuthorizationStores(pool, cfg.Database.Driver)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("build authorization stores: %w", err)
-	}
-	sessionStore, err := db.NewSessionStore(pool, cfg.Database.Driver, metrics, logger, clock)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("build session store: %w", err)
-	}
-	return accounts, localIdentities, accountAdmin, authorizer, roles, configureSessions(cfg.Auth, sessionStore), nil
-}
-
-func warnTrustedProxyMode(logger *slog.Logger, cfg config.AuthConfig) {
-	if len(cfg.TrustedProxyCIDRs) == 0 {
-		return
-	}
-	logger.Warn("trusted proxy mode enabled",
-		"trusted_proxy_cidr_count", len(cfg.TrustedProxyCIDRs),
-	)
-}
-
-func configureSessions(cfg config.AuthConfig, store scs.Store) *scs.SessionManager {
-	manager := scs.New()
-	manager.Store = store
-	manager.Lifetime = cfg.SessionLifetime
-	manager.IdleTimeout = cfg.SessionIdleTimeout
-	manager.HashTokenInStore = true
-	manager.Cookie.Name = "bloom_session"
-	manager.Cookie.Path = "/"
-	manager.Cookie.HttpOnly = true
-	manager.Cookie.SameSite = http.SameSiteLaxMode
-	manager.Cookie.Secure = cfg.SessionCookieSecure
-	return manager
 }
 
 // openStore opens the configured engine's pool, optionally self-migrates, and
