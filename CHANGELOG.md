@@ -261,6 +261,12 @@ contracts) gets an entry here.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
   before count for both until the person chooses in the list.
+- People can report a problem with a title in the library: video, audio, subtitles, or
+  something else, for the title, a season, or an episode. They and people with
+  `reports.manage` can comment. The latter resolve a report and can open it again.
+  Nobody else can read it. New routes under `/api/v1/problem-reports`, and the new codes
+  `problem_already_reported`, `problem_report_limit_exceeded`, and
+  `problem_report_comments_full`.
 - People enter, confirm, and remove their email address under **My notifications**, and can
   remove their Discord ID there. A person with `users.manage` sets a Discord ID on the page of
   an account.

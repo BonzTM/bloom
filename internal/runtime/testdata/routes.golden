@@ -143,6 +143,12 @@ GET /api/v1/playback/watches/{id} access=permission permission=stats.read.all al
 POST /api/v1/playback/watches/{id}/message access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/playback/watches/{id}/positions access=permission permission=stats.read.all also= any=[] authRequired
 POST /api/v1/playback/watches/{id}/stop access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/problem-reports access=permission permission=requests.create also= any=[] authRequired
+GET /api/v1/problem-reports access=permission permission= also= any=[requests.create reports.manage] authRequired
+GET /api/v1/problem-reports/{id} access=permission permission= also= any=[requests.create reports.manage] authRequired
+POST /api/v1/problem-reports/{id}/comments access=permission permission= also= any=[requests.create reports.manage] authRequired
+POST /api/v1/problem-reports/{id}/reopen access=permission permission= also= any=[requests.create reports.manage] authRequired
+POST /api/v1/problem-reports/{id}/resolve access=permission permission= also= any=[requests.create reports.manage] authRequired
 POST /api/v1/request-profiles access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/request-profiles access=permission permission= also= any=[requests.create admin.settings] authRequired
 PUT /api/v1/request-profiles/{id} access=permission permission=admin.settings also= any=[] authRequired

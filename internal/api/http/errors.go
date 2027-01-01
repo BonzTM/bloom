@@ -53,6 +53,9 @@ const (
 	codeNotificationFailure     = "notification_channel_failure"
 	codeTitleSubscriptionLimit  = "title_subscription_limit_exceeded"
 	codeEmailNotConfigured      = "email_not_configured"
+	codeProblemAlreadyReported  = "problem_already_reported"
+	codeProblemReportLimit      = "problem_report_limit_exceeded"
+	codeProblemReportFull       = "problem_report_comments_full"
 	codeMediaUserNotLinked      = "media_user_not_linked"
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
 	codeMediaUserAdministrator  = "media_user_administrator"
@@ -84,6 +87,12 @@ func errorClass(err error) (status int, code string) {
 		return status, code
 	}
 	switch {
+	case errors.Is(err, core.ErrProblemAlreadyReported):
+		return http.StatusConflict, codeProblemAlreadyReported
+	case errors.Is(err, core.ErrProblemReportFull):
+		return http.StatusConflict, codeProblemReportFull
+	case errors.Is(err, core.ErrProblemReportLimit):
+		return http.StatusUnprocessableEntity, codeProblemReportLimit
 	case errors.Is(err, core.ErrNoEmailChannel):
 		return http.StatusServiceUnavailable, codeEmailNotConfigured
 	case errors.Is(err, core.ErrEmailConfirmationUnavailable):

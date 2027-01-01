@@ -14,6 +14,7 @@ import (
 	"github.com/BonzTM/bloom/internal/downloadmanager"
 	"github.com/BonzTM/bloom/internal/fulfilment"
 	"github.com/BonzTM/bloom/internal/metadata"
+	"github.com/BonzTM/bloom/internal/report"
 	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/secrets"
 	"github.com/BonzTM/bloom/internal/telemetry"
@@ -25,10 +26,11 @@ type requestParts struct {
 	downloadManagers *downloadmanager.Service
 	fulfilment       *fulfilment.Manager
 	events           *requestapp.EventBus
+	problemReports   *report.Service
 }
 
 // requestsModule takes requests, decides them, sends them to a download manager,
-// and watches until the title is there.
+// and watches until the title is there. It also takes reports of problems with one.
 func requestsModule(parts requestParts) module {
 	return module{
 		name:   "requests",
@@ -51,6 +53,7 @@ func (p requestParts) addHandlers(deps *httpapi.Deps) {
 	deps.RequestService = p.service
 	deps.DownloadManagerReader = p.downloadManagers
 	deps.DownloadManagerManager = p.downloadManagers
+	deps.ProblemReports = p.problemReports
 }
 
 func requestDependencies(
@@ -90,9 +93,26 @@ func requestDependencies(
 	if err != nil {
 		return requestParts{}, fmt.Errorf("build request service: %w", err)
 	}
+	problemReports, err := problemReportDependencies(pool, cfg, clock)
+	if err != nil {
+		return requestParts{}, err
+	}
 	return requestParts{
 		service: service, downloadManagers: managerService, fulfilment: fulfilmentManager, events: events,
+		problemReports: problemReports,
 	}, nil
+}
+
+func problemReportDependencies(pool *sql.DB, cfg config.Config, clock core.Clock) (*report.Service, error) {
+	store, err := db.NewProblemReportStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build problem report store: %w", err)
+	}
+	service, err := report.NewService(store, clock)
+	if err != nil {
+		return nil, fmt.Errorf("build problem report service: %w", err)
+	}
+	return service, nil
 }
 
 func buildRequestStores(pool *sql.DB, cfg config.Config) (requestStores, error) {

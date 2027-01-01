@@ -185,6 +185,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		if strings.HasPrefix(route.path, "/api/v1/me/followed-titles") && s.followedTitles == nil {
 			continue
 		}
+		if strings.HasPrefix(route.path, "/api/v1/problem-reports") && s.problemReports == nil {
+			continue
+		}
 		if contactRoute(route.path) && (s.contacts == nil || s.accountDiscord == nil) {
 			continue
 		}
