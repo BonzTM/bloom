@@ -187,6 +187,7 @@ type notificationRouting interface {
 // dependencies the handlers need and the readiness flag the shutdown sequence
 // flips. It never stores a request context.
 type Server struct {
+	apiRoutes              []apiRoute
 	httpServer             *http.Server
 	handlers               handlerTracker
 	logger                 *slog.Logger
@@ -265,6 +266,8 @@ type Server struct {
 // them keeps New's signature stable as the auth layer (auth.go) grows and
 // documents each seam in one place.
 type Deps struct {
+	// Routes are the API routes of every module. Without them the API has none.
+	Routes []Route
 	// Logger is the process logger. Required.
 	Logger *slog.Logger
 	// Metrics is the request-metrics seam. Required (telemetry.NopMetrics for
@@ -458,6 +461,7 @@ func (t *handlerTracker) seal() {
 
 func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 	s := &Server{
+		apiRoutes:              deps.Routes,
 		logger:                 deps.Logger,
 		metrics:                deps.Metrics,
 		readiness:              deps.Readiness,
@@ -696,15 +700,15 @@ func (s *Server) streamingSessionHandler(handler http.Handler, accountRequired b
 
 func (s *Server) handleCSRFRejected(w http.ResponseWriter, r *http.Request) {
 	s.metrics.IncCSRFRejection()
-	s.emitAuthAudit(r, "anonymous", "auth.csrf", csrfAuditResource(r.URL.Path), telemetry.AuditFailure, "cross_origin", clientIP(r, s.trustedProxyCIDRs))
+	s.emitAuthAudit(r, "anonymous", "auth.csrf", csrfAuditResource(s.apiRoutes, r.URL.Path), telemetry.AuditFailure, "cross_origin", clientIP(r, s.trustedProxyCIDRs))
 	writeJSON(w, r, s.logger, http.StatusForbidden, httputil.ErrorResponse{
 		Code: codeCSRFRejected, Message: "cross-origin request rejected",
 		RequestID: requestIDFrom(r.Context()),
 	})
 }
 
-func csrfAuditResource(path string) string {
-	switch inventoryPattern(path) {
+func csrfAuditResource(routes []apiRoute, path string) string {
+	switch inventoryPattern(routes, path) {
 	case "/api/v1/auth/login":
 		return auditResourceAuthLogin
 	case "/api/v1/auth/media-servers/{id}/login":
@@ -767,8 +771,8 @@ func csrfAuditResource(path string) string {
 	}
 }
 
-func inventoryPattern(path string) string {
-	for _, route := range apiRouteInventory {
+func inventoryPattern(routes []apiRoute, path string) string {
+	for _, route := range routes {
 		if routePathMatches(route.path, path) {
 			return route.path
 		}

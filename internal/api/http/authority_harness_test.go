@@ -156,6 +156,7 @@ func (h *authorityHarness) deps() Deps {
 	authConfig := newAuthHarnessConfig(nil)
 	h.accounts, h.admin = accounts, admin
 	return Deps{
+		Routes: apiRouteInventory,
 		Logger: logger, Metrics: h.metrics, Readiness: telemetry.NewReadiness(true), Pinger: h.pool,
 		Identity: core.NewLocalIdentityProvider(identities), Accounts: accounts, Authorizer: authorizer, Roles: roles,
 		AccountAdmin: reader, MediaServerReader: servers, MediaServerManager: servers, AccountMediaUsers: links,
@@ -223,7 +224,7 @@ func (h *authorityHarness) assertDocumented(method, path string, recorder *httpt
 	h.t.Helper()
 	parsed, err := url.Parse(path)
 	h.must(err)
-	pattern := inventoryPattern(parsed.Path)
+	pattern := inventoryPattern(apiRouteInventory, parsed.Path)
 	if h.document.validator.Paths.Value(parsed.Path) != nil {
 		pattern = parsed.Path // a fixed path next to one with a placeholder
 	}

@@ -131,6 +131,7 @@ func newOIDCHarness(t *testing.T, mutate func(*config.AuthConfig, *config.OIDCCo
 	srv := New(config.HTTPConfig{
 		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 1 << 20,
 	}, Deps{
+		Routes: apiRouteInventory,
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Metrics: metrics,
 		Readiness: telemetry.NewReadiness(true), Pinger: &fakePinger{},
 		Identity: core.NewLocalIdentityProvider(accounts), Accounts: accounts,

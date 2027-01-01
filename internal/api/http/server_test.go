@@ -184,6 +184,7 @@ func newHarness(t *testing.T) harness {
 	metrics := &countingMetrics{}
 	cfg := config.HTTPConfig{Addr: ":0", ReadHeaderTimeout: time.Second, MaxBodyBytes: 1 << 20}
 	srv := New(cfg, Deps{
+		Routes:    apiRouteInventory,
 		Logger:    slog.New(slog.DiscardHandler),
 		Metrics:   metrics,
 		Readiness: ready,
@@ -409,7 +410,7 @@ func expectedRequestAPIRoutes() []apiRoute {
 }
 
 func TestAPIRouteInventoryIsCompleteAndDefaultDeny(t *testing.T) {
-	want := expectedAPIRoutes()
+	want := inAreaOrder(expectedAPIRoutes())
 	if len(apiRouteInventory) != len(want) {
 		t.Fatalf("route inventory length = %d, want %d", len(apiRouteInventory), len(want))
 	}
@@ -588,6 +589,7 @@ func TestProbesNotMetered(t *testing.T) {
 
 func TestMetricsMountedWithPrometheus(t *testing.T) {
 	srv := New(config.HTTPConfig{Addr: ":0", ReadHeaderTimeout: time.Second, MaxBodyBytes: 1}, Deps{
+		Routes:    apiRouteInventory,
 		Logger:    slog.New(slog.DiscardHandler),
 		Metrics:   telemetry.NewPromMetrics("bloomtest"),
 		Readiness: telemetry.NewReadiness(true),
