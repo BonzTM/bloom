@@ -110,7 +110,8 @@ func (c *Client) Send(ctx context.Context, message core.RenderedNotification) er
 	if senderErr := client.Mail(c.config.From); senderErr != nil {
 		return smtpFailure("sender", false, senderErr)
 	}
-	for _, recipient := range uniqueRecipients(c.config.Recipients) {
+	recipients := c.recipients(message)
+	for _, recipient := range uniqueRecipients(recipients) {
 		if recipientErr := client.Rcpt(recipient); recipientErr != nil {
 			return smtpFailure("recipient", false, recipientErr)
 		}
@@ -119,7 +120,7 @@ func (c *Client) Send(ctx context.Context, message core.RenderedNotification) er
 	if err != nil {
 		return smtpFailure("data", true, err)
 	}
-	if _, err := writer.Write(c.message(message)); err != nil {
+	if _, err := writer.Write(c.message(message, recipients)); err != nil {
 		_ = writer.Close()
 		return smtpFailure("write", true, err)
 	}
@@ -202,11 +203,20 @@ func (c *Client) auth() smtp.Auth {
 	return smtp.PlainAuth("", c.config.Username, c.config.Password, c.config.Host)
 }
 
-func (c *Client) message(message core.RenderedNotification) []byte {
+// recipients keeps a message to one person away from the channel's recipients,
+// and their addresses away from that person.
+func (c *Client) recipients(message core.RenderedNotification) []string {
+	if message.Recipient != "" {
+		return []string{message.Recipient}
+	}
+	return c.config.Recipients
+}
+
+func (c *Client) message(message core.RenderedNotification, recipients []string) []byte {
 	from := (&mail.Address{Name: c.config.FromName, Address: c.config.From}).String()
 	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(message.Subject)
 	headers := []string{
-		"From: " + from, "To: " + strings.Join(c.config.Recipients, ", "),
+		"From: " + from, "To: " + strings.Join(recipients, ", "),
 		"Message-ID: <" + message.Payload.DeliveryID + "@bloom>",
 		"Subject: " + subject, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8",
 		"Content-Transfer-Encoding: 8bit", "", strings.ReplaceAll(message.PlainBody, "\n", "\r\n"),

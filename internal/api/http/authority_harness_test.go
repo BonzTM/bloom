@@ -94,6 +94,7 @@ type authorityHarness struct {
 	media    *fakeMediaAuthenticator
 	logs     *strings.Builder
 	accounts core.AccountStore
+	mail     *contactMail
 	admin    core.AdminAccountStore
 	clock    *testutil.FakeClock
 	// duringLookup runs while the media server is asked about a user.
@@ -156,6 +157,7 @@ func (h *authorityHarness) deps() Deps {
 	signupHelp, err := db.NewSignupHelpStore(h.pool, driver)
 	h.must(err)
 	authConfig := newAuthHarnessConfig(nil)
+	h.mail = &contactMail{}
 	h.accounts, h.admin = accounts, admin
 	return Deps{
 		Routes: apiRouteInventory,
@@ -163,6 +165,7 @@ func (h *authorityHarness) deps() Deps {
 		Identity: core.NewLocalIdentityProvider(identities), Accounts: accounts, Authorizer: authorizer, Roles: roles,
 		AccountAdmin: reader, MediaServerReader: servers, MediaServerManager: servers, AccountMediaUsers: links,
 		MediaSessions: guard, MediaIdentity: identity, MediaSignIn: authority, SignupHelp: signupHelp, RoleManager: authority, AccountRoles: authority,
+		Contacts: newTestContacts(h), AccountDiscord: authority,
 		AccountManager: authority, OwnAccounts: authority, OwnSessions: ownSessions, Sessions: newSessionManager(authConfig, store),
 		Audit: h.audit, AuditCorrelationKey: []byte("0123456789abcdef0123456789abcdef"), Clock: h.clock, Auth: authConfig,
 	}

@@ -41,6 +41,13 @@ contracts) gets an entry here.
 
 ### Changed
 
+- A message about a request goes to each channel once. Before, a channel got one for each
+  person who wanted it, and none when nobody did. People who want the event are mentioned on
+  Discord and get their own email at their confirmed address. Someone who turned the event off
+  is not mentioned and gets no email, and the message does not say that they asked:
+  `requester_username` is then empty in webhooks, and templates show "Someone". Playback
+  messages stay as they were. The metric for deliveries has the new outcome `dropped`, for
+  an own email whose recipient removed their address.
 - Bloom has a license: the GNU Affero General Public License v3.0 (`AGPL-3.0-only`).
 - **Breaking:** the API calls the history-import source for backups of another statistics
   tool `statistics_backup`. A request with the earlier value gets `422`. Stored history
@@ -252,6 +259,16 @@ contracts) gets an entry here.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
   before count for both until the person chooses in the list.
+- People enter, confirm, and remove their email address under **My notifications**, and can
+  remove their Discord ID there. A person with `users.manage` sets a Discord ID on the page of
+  an account.
+- The API keeps where Bloom can reach one person. People enter an email address and confirm
+  it with a link that works once, for 24 hours, and only for their account. A person with
+  `users.manage` sets a Discord ID. New routes: `GET /api/v1/me/contact`, `PUT` and `DELETE
+  /api/v1/me/contact/email`, `POST /api/v1/me/contact/email/confirm`, `DELETE
+  /api/v1/me/contact/discord`, and `GET`, `PUT`, and `DELETE /api/v1/accounts/{id}/discord`.
+  Without an enabled email channel, entering an address gets `503` with the new code
+  `email_not_configured`. Migration 00046 adds the tables.
 - A library page lists its titles by default, with an item type, a name search,
   and a view of removed items, all kept in the page address. "Not played in"
   covers 30, 90, 180, or 365 days. A series page lists its seasons and a season

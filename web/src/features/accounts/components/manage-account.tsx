@@ -6,6 +6,7 @@ import { hasPermission, permissions } from "../../auth/permissions.js";
 import { RoleQuotaControls } from "../../roles/components/role-quota-controls.js";
 import type { AdminAccount } from "../api/accounts-schemas.js";
 import { useAccountChange } from "../hooks/accounts-queries.js";
+import { AccountDiscord } from "./account-discord.js";
 import { AccountLinks } from "./account-links.js";
 import { AccountRoles } from "./account-roles.js";
 
@@ -45,6 +46,7 @@ export function ManageAccount({
           />
         </section>
       ) : null}
+      <AccountDiscord viewerId={viewerId} account={account} />
       {account.is_self ? null : <AccountAccess account={account} />}
     </>
   );

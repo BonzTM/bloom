@@ -1626,6 +1626,143 @@ paths:
         "422": { $ref: "#/components/responses/TitleSubscriptionRejected" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/contact:
+    get:
+      tags: [notifications]
+      operationId: getMyContact
+      summary: Return where Bloom can reach the signed-in person.
+      description: Requires `notifications.manage.own`. No other account can read the address.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: The person's own contact., content: { application/json: { schema: { $ref: "#/components/schemas/OwnContact" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/contact/email:
+    put:
+      tags: [notifications]
+      operationId: enterMyEmail
+      summary: Send a confirmation link to a new address of the signed-in person.
+      description: >-
+        Requires `notifications.manage.own`. The link works once, for 24 hours, and only for this
+        account. A new link voids the earlier one. An address that was confirmed before stays in
+        use until the new one is confirmed. Attempts are limited per account and per address.
+        The link is sent through the first enabled email channel.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EnterEmailRequest" } } }
+      responses:
+        "200": { description: The link was sent. The address waits for its confirmation., content: { application/json: { schema: { $ref: "#/components/schemas/OwnContact" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/ContactRateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502": { $ref: "#/components/responses/NotificationChannelFailure" }
+        "503": { $ref: "#/components/responses/EmailNotConfigured" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [notifications]
+      operationId: removeMyEmail
+      summary: Remove the signed-in person's address, and any link that waits.
+      description: Requires `notifications.manage.own`. A message that still waits does not use the address.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "204": { description: Bloom has no address for this person. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/contact/email/confirm:
+    post:
+      tags: [notifications]
+      operationId: confirmMyEmail
+      summary: Confirm an address with the code of its link.
+      description: >-
+        Requires `notifications.manage.own`. A used, expired, or replaced code, and the code of
+        another account, all get the same `404`. Attempts are limited per client address and per code.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConfirmEmailRequest" } } }
+      responses:
+        "200": { description: The address is confirmed., content: { application/json: { schema: { $ref: "#/components/schemas/OwnContact" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/ContactRateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/contact/discord:
+    delete:
+      tags: [notifications]
+      operationId: removeMyDiscordID
+      summary: Remove the signed-in person's Discord ID.
+      description: Requires `notifications.manage.own`. Only a person with `users.manage` can set it.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "204": { description: Bloom has no Discord ID for this person. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/accounts/{id}/discord:
+    get:
+      tags: [accounts]
+      operationId: getAccountDiscordID
+      summary: Return the Discord ID of an account.
+      description: Requires `users.manage`. The email address of the person is never returned.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: The stored ID. Empty when there is none., content: { application/json: { schema: { $ref: "#/components/schemas/AccountDiscordID" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [accounts]
+      operationId: setAccountDiscordID
+      summary: Set the Discord ID of an account.
+      description: >-
+        Requires `users.manage`. Bloom cannot check who owns an ID. A wrong one disturbs a stranger.
+        An account that holds permissions the caller lacks is refused with `permission_not_held`.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SetAccountDiscordIDRequest" } } }
+      responses:
+        "200": { description: The stored ID., content: { application/json: { schema: { $ref: "#/components/schemas/AccountDiscordID" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [accounts]
+      operationId: removeAccountDiscordID
+      summary: Remove the Discord ID of an account.
+      description: Requires `users.manage`. An account that holds permissions the caller lacks is refused with `permission_not_held`.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "204": { description: The account has no Discord ID. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/invites:
     post:
       tags: [invites]
@@ -4211,6 +4348,19 @@ components:
         X-Request-ID: { $ref: "#/components/headers/XRequestID" }
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content: *AuthenticatedErrorContent
+    EmailNotConfigured:
+      description: No enabled email channel can send the link (`email_not_configured`).
+      headers: *AuthenticatedHeaders
+      content: *AuthenticatedErrorContent
+    ContactRateLimited:
+      description: Too many attempts for this account, address, client address, or code.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        Vary: { $ref: "#/components/headers/VaryCookie" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content: *AuthenticatedErrorContent
     QuotaExceeded:
       description: The account's rolling request quota is exhausted.
       headers: *AuthenticatedHeaders
@@ -4579,6 +4729,40 @@ components:
       properties:
         event_type: { $ref: "#/components/schemas/NotificationEventType" }
         enabled: { type: boolean }
+    OwnContact:
+      type: object
+      required: [email, pending_email, discord_id, email_available]
+      additionalProperties: false
+      properties:
+        email: { type: string, maxLength: 254, description: "The confirmed address, or empty." }
+        pending_email: { type: string, maxLength: 254, description: "An address that waits for its confirmation, or empty. Bloom sends it nothing but the link." }
+        pending_expires_at: { type: string, format: date-time, description: Present only with a waiting address. }
+        discord_id: { type: string, pattern: '^([0-9]{17,20})?$' }
+        email_available: { type: boolean, description: Whether an enabled email channel can send a confirmation link. }
+    EnterEmailRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, minLength: 3, maxLength: 254 }
+    ConfirmEmailRequest:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code: { type: string, minLength: 1, maxLength: 128 }
+    AccountDiscordID:
+      type: object
+      required: [discord_id]
+      additionalProperties: false
+      properties:
+        discord_id: { type: string, pattern: '^([0-9]{17,20})?$' }
+    SetAccountDiscordIDRequest:
+      type: object
+      required: [discord_id]
+      additionalProperties: false
+      properties:
+        discord_id: { type: string, pattern: '^[1-9][0-9]{16,19}$' }
     NotificationPreferences:
       type: array
       description: The complete account matrix, containing every supported event type exactly once.
@@ -6798,6 +6982,7 @@ components:
         - download_manager_in_use
         - notification_channel_failure
         - title_subscription_limit_exceeded
+        - email_not_configured
         - media_user_not_linked
         - invite_provisioning_failure_leased
         - media_user_administrator
