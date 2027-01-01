@@ -492,7 +492,7 @@ func checkSignupsBack(ctx context.Context, t *testing.T, s *signupSite) {
 		if s.jellyfin.HasUser("Known") {
 			return errors.New("the person of the interrupted signup is still there")
 		}
-		return nil
+		return s.storedSignups(ctx, map[string]bool{"Never": !*olderSettles, "Known": false, "Unknown": true})
 	})
 	if !*olderSettles {
 		s.dismiss(ctx, t, "Never")
@@ -506,23 +506,48 @@ func checkSignupsBack(ctx context.Context, t *testing.T, s *signupSite) {
 	s.uses(ctx, t, unknown, 0)
 }
 
+// storedSignups compares whose signup is stored as unfinished with whose should be. The
+// list for the operator leaves out a signup that no worker has taken up yet, so a person
+// who is not on it can still be waiting.
+func (s *signupSite) storedSignups(ctx context.Context, people map[string]bool) error {
+	stored, err := records.Read(ctx, s.database.Driver, s.database.DSN)
+	if err != nil {
+		return err
+	}
+	found := make(map[string]bool)
+	for _, row := range stored["invite_provisioning_failures"].Rows {
+		found[strings.Trim(row["username"], "'")] = true
+	}
+	for name, want := range people {
+		if found[name] != want {
+			return fmt.Errorf("the signup of %s is stored: %t, want %t", name, found[name], want)
+		}
+	}
+	return nil
+}
+
 // endSignupLeases moves the stored end of the signups and of the lock of the one
-// known person, so that nobody waits two minutes.
+// known person, so that nobody waits two minutes. Signups begin at different times, so
+// that of Never ends last, a few seconds after the others.
 func (s *signupSite) endSignupLeases(ctx context.Context, t *testing.T) {
 	t.Helper()
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	for table, move := range map[string]struct {
+	const ended = "2020-01-01T00:00:00.000000Z"
+	last := time.Now().UTC().Add(5 * time.Second).Format("2006-01-02T15:04:05.000000Z")
+	const signups = "UPDATE invite_provisioning_failures SET lease_expires_at = '%s' WHERE attempts = 0 AND lease_token <> '' AND username %s 'Never'"
+	for name, move := range map[string]struct {
 		statement string
 		rows      int64
 	}{
-		"signups": {"UPDATE invite_provisioning_failures SET lease_expires_at = '2020-01-01T00:00:00.000000Z' WHERE attempts = 0 AND lease_token <> ''", 3},
-		"locks":   {"UPDATE media_user_locks SET expires_at = '2020-01-01T00:00:00.000000Z'", 1},
+		"signups":     {fmt.Sprintf(signups, ended, "<>"), 2},
+		"last signup": {fmt.Sprintf(signups, last, "="), 1},
+		"locks":       {"UPDATE media_user_locks SET expires_at = '" + ended + "'", 1},
 	} {
 		moved, err := records.Exec(ctx, s.database.Driver, s.database.DSN, move.statement)
 		if err != nil || moved != move.rows {
-			t.Fatalf("moved %d %s (%v), want %d", moved, table, err, move.rows)
+			t.Fatalf("moved %d %s (%v), want %d", moved, name, err, move.rows)
 		}
 	}
 	if err := s.bloom.Start(ctx, *older); err != nil {
