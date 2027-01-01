@@ -868,3 +868,40 @@ it("keeps season status accessible from the header when no season can be request
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(seasonsBtn).toHaveFocus();
 });
+
+it("keeps profile retry reachable for a held movie when profiles fail to load", async () => {
+  const user = userEvent.setup();
+  const [movies] = mockRequestProfiles;
+  let broken = true;
+  server.use(
+    http.get("*/api/v1/request-profiles", () =>
+      broken
+        ? envelope(500, "internal", "boom")
+        : HttpResponse.json({
+            items: [
+              movies,
+              {
+                ...movies,
+                id: "9c1d2e3f-0000-4000-8000-0000000000aa",
+                name: "Movies 4K",
+                separate_copy: true,
+              },
+            ],
+            next_cursor: "",
+          }),
+    ),
+  );
+  signInMockSession();
+  renderApp(`/requests/movies/${HELD_MOVIE_ID}`);
+
+  const dialog = await openRequestModal(user, "Inception");
+  const retry = await within(dialog).findByRole("button", { name: /retry/i });
+  broken = false;
+  await user.click(retry);
+  const form = await within(dialog).findByRole("form", {
+    name: "Request Inception",
+  });
+  expect(
+    within(form).getByRole("option", { name: "Movies 4K" }),
+  ).toBeInTheDocument();
+});

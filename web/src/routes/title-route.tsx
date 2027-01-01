@@ -145,11 +145,12 @@ function TitlePage({
   const held = detail.availability === "available";
   const profilesFailed =
     profiles.status === "error" || (profiles.hasNextPage && profiles.isError);
-  // Until the profiles are known (or if loading them failed and needs retry),
-  // a non-held title keeps the Request button so the modal can show loading or
-  // retry without layout shifts.
-  const requestable =
-    profiles.data === undefined || profilesFailed
+  // While profiles are loading, a non-held title assumes a request is possible
+  // to avoid layout shifts. If loading profiles fails, keep the Request button
+  // reachable even for a held title so the user can retry for a separate copy.
+  const requestable = profilesFailed
+    ? true
+    : profiles.data === undefined
       ? !held
       : usableProfiles(
           detail,
