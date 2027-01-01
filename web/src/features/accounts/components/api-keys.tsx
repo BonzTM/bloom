@@ -3,7 +3,9 @@ import { AsyncStatus } from "../../../components/async-status.js";
 import { ConfirmPanel } from "../../../components/confirm-panel.js";
 import { When } from "../../../components/when.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
-import { ApiError } from "../../../lib/api/errors.js";
+import { accessDenial, ApiError } from "../../../lib/api/errors.js";
+import { useNow } from "../../../lib/react/use-now.js";
+import { formatSecond } from "../../../lib/when.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import { OneTimeLink } from "../../people/components/one-time-link.js";
 import {
@@ -34,22 +36,29 @@ export function OwnApiKeys({
           not know.
         </>
       }
+      value={
+        created === undefined ? null : (
+          <OneTimeLink
+            heading={`Key for ${created.api_key.name}`}
+            what="key"
+            link={created.key}
+            onDismiss={() => {
+              setCreated(undefined);
+            }}
+          >
+            <p>
+              Copy the key now. Bloom keeps no copy and cannot show it again.
+            </p>
+            <p>
+              <code>{created.key}</code>
+            </p>
+          </OneTimeLink>
+        )
+      }
+      onRevoked={(id) => {
+        setCreated((shown) => (shown?.api_key.id === id ? undefined : shown));
+      }}
     >
-      {created === undefined ? null : (
-        <OneTimeLink
-          heading={`Key for ${created.api_key.name}`}
-          what="key"
-          link={created.key}
-          onDismiss={() => {
-            setCreated(undefined);
-          }}
-        >
-          <p>Copy the key now. Bloom keeps no copy and cannot show it again.</p>
-          <p>
-            <code>{created.key}</code>
-          </p>
-        </OneTimeLink>
-      )}
       {open ? (
         <NewKeyForm
           onDone={(key) => {
@@ -102,6 +111,10 @@ type ApiKeySectionProps = Readonly<{
   accountId: string | undefined;
   intro: ReactNode;
   empty: string;
+  // The value of a new key. It stays when the list is denied, because nothing can show
+  // it again.
+  value?: ReactNode;
+  onRevoked?: (id: string) => void;
   children?: ReactNode;
 }>;
 
@@ -110,11 +123,13 @@ function ApiKeySection({
   accountId,
   intro,
   empty,
+  value = null,
+  onRevoked,
   children,
 }: ApiKeySectionProps): ReactNode {
   const id = useId();
   const keys = useApiKeys(viewerId, accountId);
-  const forbidden = describeForbidden(keys.error);
+  const denied = describeDenied(keys.error);
   return (
     <section aria-labelledby={`${id}-heading`} className="card">
       <h2 id={`${id}-heading`}>API keys</h2>
@@ -122,8 +137,8 @@ function ApiKeySection({
       {keys.status === "pending" ? (
         <AsyncStatus>Loading the API keys…</AsyncStatus>
       ) : null}
-      {forbidden === undefined ? null : <p role="alert">{forbidden}</p>}
-      {keys.status === "error" && forbidden === undefined ? (
+      {denied === undefined ? null : <p role="alert">{denied}</p>}
+      {keys.status === "error" && denied === undefined ? (
         <>
           <AsyncStatus kind="alert">
             The API keys could not be loaded.
@@ -138,26 +153,41 @@ function ApiKeySection({
           </button>
         </>
       ) : null}
-      {keys.data?.length === 0 ? <p>{empty}</p> : null}
-      <KeyList keys={keys.data ?? []} accountId={accountId} />
-      {children}
+      {denied === undefined ? (
+        <>
+          {keys.data?.length === 0 ? <p>{empty}</p> : null}
+          <KeyList
+            keys={keys.data ?? []}
+            accountId={accountId}
+            onRevoked={onRevoked}
+          />
+        </>
+      ) : null}
+      {value}
+      {denied === undefined ? children : null}
     </section>
   );
 }
 
-// Somebody with fewer permissions than the owner of the keys cannot see them.
-function describeForbidden(error: unknown): string | undefined {
-  return error instanceof ApiError && error.code === "permission_not_held"
-    ? "This account has permissions that you do not have, so you cannot see or revoke its keys."
-    : undefined;
+// Somebody with fewer permissions than the owner of the keys cannot see them. What was
+// read before must go then, also when the access is lost while the page is open.
+function describeDenied(error: unknown): string | undefined {
+  if (error instanceof ApiError && error.code === "permission_not_held") {
+    return "This account has permissions that you do not have, so you cannot see or revoke its keys.";
+  }
+  return accessDenial(error) === undefined
+    ? undefined
+    : "You may not see these keys any more.";
 }
 
 function KeyList({
   keys,
   accountId,
+  onRevoked,
 }: Readonly<{
   keys: readonly ApiKey[];
   accountId: string | undefined;
+  onRevoked: ((id: string) => void) | undefined;
 }>): ReactNode {
   const revoke = useAccountChange();
   const [asking, setAsking] = useState<ApiKey>();
@@ -177,14 +207,21 @@ function KeyList({
           setAsking(undefined);
         }}
         onConfirm={() => {
-          revoke.mutate((api) => api.revokeApiKey(accountId, asking.id), {
-            onSuccess: () => {
-              setAsking(undefined);
+          revoke.mutate(
+            async (api) => {
+              await api.revokeApiKey(accountId, asking.id);
+              onRevoked?.(asking.id);
             },
-          });
+            {
+              onSuccess: () => {
+                setAsking(undefined);
+              },
+            },
+          );
         }}
       >
-        Each script with this key stops at its next call. This cannot be undone.
+        It was created {formatSecond(asking.created_at)}. Each script with this
+        key stops at its next call. This cannot be undone.
       </ConfirmPanel>
     );
   }
@@ -194,22 +231,7 @@ function KeyList({
         <li key={key.id}>
           <span>
             {key.name}
-            {key.expired ? (
-              <>
-                {" "}
-                <span className="badge badge-danger">Expired</span>
-              </>
-            ) : null}
-            <span className="row-detail">
-              created <When at={key.created_at} />,{" "}
-              {key.expires_at === null ? (
-                "never ends"
-              ) : (
-                <>
-                  {key.expired ? "ended" : "ends"} <When at={key.expires_at} />
-                </>
-              )}
-            </span>
+            <KeyTimes apiKey={key} />
           </span>
           <button
             type="button"
@@ -217,11 +239,44 @@ function KeyList({
               setAsking(key);
             }}
           >
-            Revoke<span className="visually-hidden"> {key.name}</span>
+            Revoke
+            <span className="visually-hidden">
+              {` ${key.name}, created ${formatSecond(key.created_at)}`}
+            </span>
           </button>
         </li>
       ))}
     </ul>
+  );
+}
+
+// A key can end while the page is open. The clock of this computer can also be behind, and
+// then the server knows it first.
+function KeyTimes({ apiKey }: Readonly<{ apiKey: ApiKey }>): ReactNode {
+  const end =
+    apiKey.expires_at === null ? undefined : Date.parse(apiKey.expires_at);
+  const now = useNow(end);
+  const ended = apiKey.expired || (end !== undefined && end <= now);
+  return (
+    <>
+      {ended ? (
+        <>
+          {" "}
+          <span className="badge badge-danger">Expired</span>
+        </>
+      ) : null}
+      <span className="row-detail">
+        created <When at={apiKey.created_at} />,{" "}
+        {apiKey.expires_at === null ? (
+          "never ends"
+        ) : (
+          <>
+            {ended ? "ended" : "ends"}{" "}
+            <When at={apiKey.expires_at} past={ended} />
+          </>
+        )}
+      </span>
+    </>
   );
 }
 
@@ -259,8 +314,12 @@ function NewKeyForm({
       return;
     }
     const lifetime = apiKeyLifetimeSchema.parse(data.get("lifetime"));
-    create.mutate((api) => api.createApiKey(text, lifetime), {
-      onSuccess: onDone,
+    // The value goes on at once. Nothing can show it again, so it must not wait for the
+    // list, and not get lost with this form.
+    create.mutate(async (api) => {
+      const key = await api.createApiKey(text, lifetime);
+      onDone(key);
+      return key;
     });
   }
 
@@ -302,6 +361,7 @@ function NewKeyForm({
         <button
           type="button"
           className="btn-ghost"
+          disabled={create.isPending}
           onClick={() => {
             onDone(undefined);
           }}

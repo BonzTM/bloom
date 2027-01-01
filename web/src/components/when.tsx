@@ -9,8 +9,13 @@ import {
 
 // A moment as people say it. The exact time is on hover, and a screen reader
 // hears what the short form leaves out.
-export function When({ at }: Readonly<{ at: string }>): ReactNode {
-  const now = useNow(Date.parse(at));
+// `past` says that the moment has come, whatever the clock of this computer says.
+export function When({
+  at,
+  past = false,
+}: Readonly<{ at: string; past?: boolean }>): ReactNode {
+  const clock = useNow(Date.parse(at));
+  const now = past ? Math.max(clock, Date.parse(at)) : clock;
   const exact = formatExact(at);
   const shown = formatWhen(at, now);
   return (
