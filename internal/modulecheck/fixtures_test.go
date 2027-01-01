@@ -90,7 +90,11 @@ func TestCheckImportsFailsWithoutAProof(t *testing.T) {
 	cases := map[string]fstest.MapFS{
 		"no files":         {},
 		"no Bloom imports": {"invite/a.go": {Data: []byte("package invite\n\nimport _ \"errors\"\n")}},
-		"a broken file":    {"invite/a.go": {Data: []byte("package invite\n\nimport (\n")}},
+		// The valid file keeps the run from counting as empty.
+		"a broken file": {
+			"invite/a.go": {Data: []byte("package invite\n\nimport (\n")},
+			"invite/b.go": {Data: []byte("package invite\n\nimport _ \"" + bloomModule + "/internal/core\"\n")},
+		},
 	}
 	for name, tree := range cases {
 		t.Run(name, func(t *testing.T) {
