@@ -1,12 +1,14 @@
 package outbound
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -27,6 +29,8 @@ const (
 	maxHeaderBytes = 64 << 10
 	maxRedirects   = 5
 	maxSecretBytes = 4 << 10
+	// maxBodyBytes is above the largest file of a release that Bloom accepts.
+	maxBodyBytes = 128 << 20
 )
 
 // Policy says what the calls for one site, download client, source, or helper may
@@ -60,6 +64,16 @@ type Request struct {
 	MaxBytes int64
 }
 
+// Post is one POST to the origin.
+type Post struct {
+	URL         string
+	ContentType string
+	// Body can hold the credential. It goes to the origin and nowhere else.
+	Body []byte
+	// MaxBytes limits the answer after decompression.
+	MaxBytes int64
+}
+
 // Response is the last answer of a call.
 type Response struct {
 	Status int
@@ -67,6 +81,14 @@ type Response struct {
 	Body   []byte
 	// Magnet is the link that a redirect led to, instead of an answer.
 	Magnet core.SecretText
+}
+
+// call is what Get and Post have in common.
+type call struct {
+	method   string
+	header   http.Header
+	body     []byte
+	maxBytes int64
 }
 
 // Client makes calls under one policy.
@@ -170,12 +192,53 @@ func (c *Client) checkAddress(target string, address netip.Addr) error {
 // The span names the origin and nothing else: the address of a call can hold a key,
 // so the HTTP tracing of the other adapters, which records it, must not be used here.
 func (c *Client) Get(ctx context.Context, request Request) (Response, error) {
+	return c.traced(ctx, http.MethodGet, func(ctx context.Context) (Response, *Error) {
+		get := call{method: http.MethodGet, header: request.Header, maxBytes: request.MaxBytes}
+		return c.follow(ctx, request.URL, get)
+	})
+}
+
+// Post sends a body to the origin, once. It goes to no other host and follows no
+// redirect, because the body can hold the credential and the call can change something.
+// Error.Arrived tells whether the origin can have acted on a call that failed.
+func (c *Client) Post(ctx context.Context, post Post) (Response, error) {
+	return c.traced(ctx, http.MethodPost, func(ctx context.Context) (Response, *Error) { return c.post(ctx, post) })
+}
+
+func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
+	if len(post.Body) > maxBodyBytes {
+		return Response{}, &Error{Reason: RefusedBody}
+	}
+	target, refused := c.target(c.origin, post.URL, c.origin.Scheme == "https")
+	if refused != nil {
+		return Response{}, refused
+	}
+	if !sameOrigin(target, c.origin) {
+		return Response{}, &Error{Reason: RefusedHost, Host: target.Hostname()}
+	}
+	arrived := false
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { arrived = true }})
+	response, err := c.send(ctx, target, call{
+		method: http.MethodPost, header: http.Header{"Content-Type": {post.ContentType}}, body: post.Body, maxBytes: post.MaxBytes,
+	})
+	if err == nil && redirectOf(response) != "" {
+		err = &Error{Reason: RefusedRedirects}
+	}
+	if err != nil {
+		failed := *safeError(ctx, err)
+		failed.Arrived = arrived
+		return Response{}, &failed
+	}
+	return response, nil
+}
+
+func (c *Client) traced(ctx context.Context, method string, send func(context.Context) (Response, *Error)) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "outbound GET", trace.WithSpanKind(trace.SpanKindClient),
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "outbound "+method, trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attribute.String("server.address", c.origin.Hostname())))
 	defer span.End()
-	response, refused := c.follow(ctx, request)
+	response, refused := send(ctx)
 	if refused != nil {
 		span.SetAttributes(attribute.String("error.type", string(refused.Reason)))
 		span.SetStatus(codes.Error, string(refused.Reason))
@@ -187,8 +250,8 @@ func (c *Client) Get(ctx context.Context, request Request) (Response, error) {
 
 // follow handles redirects itself. The standard client would put the address of
 // the call, with its key, into the Referer header for the next host.
-func (c *Client) follow(ctx context.Context, request Request) (Response, *Error) {
-	base, next := c.origin, request.URL
+func (c *Client) follow(ctx context.Context, first string, get call) (Response, *Error) {
+	base, next := c.origin, first
 	afterHTTPS := c.origin.Scheme == "https"
 	for redirects := 0; ; redirects++ {
 		if c.magnet && redirects > 0 && IsMagnet(next) {
@@ -198,7 +261,7 @@ func (c *Client) follow(ctx context.Context, request Request) (Response, *Error)
 		if refused != nil {
 			return Response{}, refused
 		}
-		response, err := c.send(ctx, target, request)
+		response, err := c.send(ctx, target, get)
 		if err != nil {
 			return Response{}, safeError(ctx, err)
 		}
@@ -213,16 +276,16 @@ func (c *Client) follow(ctx context.Context, request Request) (Response, *Error)
 	}
 }
 
-func (c *Client) send(ctx context.Context, target *url.URL, request Request) (Response, error) {
-	call, err := http.NewRequestWithContext(context.WithValue(ctx, callKey{}, ctx), http.MethodGet, target.String(), http.NoBody)
+func (c *Client) send(ctx context.Context, target *url.URL, one call) (Response, error) {
+	request, err := http.NewRequestWithContext(context.WithValue(ctx, callKey{}, ctx), one.method, target.String(), bytes.NewReader(one.body))
 	if err != nil {
 		return Response{}, &Error{Reason: RefusedAddress}
 	}
-	if request.Header != nil && sameOrigin(target, c.origin) {
-		call.Header = request.Header.Clone()
+	if one.header != nil && sameOrigin(target, c.origin) {
+		request.Header = one.header.Clone()
 	}
-	call.Header.Set("User-Agent", "Bloom")
-	answer, err := c.transport.RoundTrip(call)
+	request.Header.Set("User-Agent", "Bloom")
+	answer, err := c.transport.RoundTrip(request)
 	if err != nil {
 		return Response{}, err
 	}
@@ -231,11 +294,11 @@ func (c *Client) send(ctx context.Context, target *url.URL, request Request) (Re
 	if redirectOf(response) != "" {
 		return response, nil
 	}
-	response.Body, err = io.ReadAll(io.LimitReader(answer.Body, request.MaxBytes+1))
+	response.Body, err = io.ReadAll(io.LimitReader(answer.Body, one.maxBytes+1))
 	if err != nil {
 		return Response{}, err
 	}
-	if int64(len(response.Body)) > request.MaxBytes {
+	if int64(len(response.Body)) > one.maxBytes {
 		return Response{}, &Error{Reason: FailedTooLarge}
 	}
 	return response, nil

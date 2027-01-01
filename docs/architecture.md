@@ -109,7 +109,8 @@ in the order in which the areas need each other.
 - **A call to an address that a person or a site names goes through `internal/outbound`.** It
   checks every address of a name and connects to the one that it checked. It sends credentials to
   the configured scheme, host, and port only, and keeps the address of a call out of errors and
-  traces. Media servers, Radarr, and Sonarr have their own, older check.
+  traces. An upload goes to that address only, once and without redirects, and its error says whether
+  the service can have got it. Media servers, Radarr, and Sonarr have their own, older check.
 - **Shutdown has one time limit.** Bloom finishes open requests, stops the workers, and
   then closes connections and the database.
 
