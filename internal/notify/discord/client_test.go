@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -141,4 +142,38 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 		t.Fatal(err)
 	}
 	return client
+}
+
+func TestAC3MentionsReachOnlyTheListedUsers(t *testing.T) {
+	t.Parallel()
+	many := make([]string, 0, core.MaxNotificationMentions+5)
+	for index := range cap(many) {
+		many = append(many, strconv.FormatUint(10000000000000000000-uint64(index)-1, 10))
+	}
+	for name, test := range map[string]struct {
+		ids   []string
+		users int
+	}{
+		"nobody": {nil, 0},
+		"two, one of them twice": {
+			[]string{"80351110224678912", "80351110224678913", "80351110224678912"}, 2,
+		},
+		"never a group": {[]string{"everyone", "&80351110224678912"}, 0},
+		"too many":      {many, core.MaxNotificationMentions},
+	} {
+		content, mentions := mentionUsers(test.ids)
+		if test.users == 0 {
+			if content != "" || mentions != nil {
+				t.Errorf("%s: content = %q, mentions = %+v", name, content, mentions)
+			}
+			continue
+		}
+		encoded, err := json.Marshal(mentions)
+		if err != nil || !strings.HasPrefix(string(encoded), `{"parse":[],"users":["`) || len(mentions.Users) != test.users {
+			t.Errorf("%s: allowed_mentions = %s, %v", name, encoded, err)
+		}
+		if len(content) > 2000 || strings.Count(content, "<@") != test.users {
+			t.Errorf("%s: content has %d bytes: %q", name, len(content), content)
+		}
+	}
 }

@@ -23,6 +23,9 @@ const (
 	MaxTitleSubscriptions        = 500
 	MaxNotificationAttempts      = 8
 	MaxNotificationErrorBytes    = 512
+	// MaxNotificationMentions keeps the mentions of one Discord message below
+	// its limits of 100 users and 2000 characters.
+	MaxNotificationMentions = 80
 )
 
 // ErrNotificationChannelFailure identifies an opaque adapter failure at the HTTP boundary.
@@ -82,6 +85,11 @@ type NotificationSettings struct {
 	BodyTemplate    string
 }
 
+// FixedRecipient reports whether the channel sends its own message to an address.
+func (s NotificationSettings) FixedRecipient(email string) bool {
+	return slices.ContainsFunc(s.Recipients, func(recipient string) bool { return strings.EqualFold(recipient, email) })
+}
+
 // NotificationRegistration is safe to return through the API.
 type NotificationRegistration struct {
 	ID                  string
@@ -130,6 +138,15 @@ type NotificationPayload struct {
 	DeviceName        string           `json:"device_name,omitempty"`
 }
 
+// WithoutRequester hides who asked, and the actor when it is the same person.
+func (p NotificationPayload) WithoutRequester() NotificationPayload {
+	if p.ActorUsername == p.RequesterUsername {
+		p.ActorUsername = ""
+	}
+	p.RequesterUsername = ""
+	return p
+}
+
 // PlaybackSessionStartedEvent is the bounded durable source event for one new watch.
 type PlaybackSessionStartedEvent struct {
 	WatchID       string    `json:"watch_id"`
@@ -154,6 +171,9 @@ type RenderedNotification struct {
 	// Recipient sends an email to this address alone, and not to the channel's
 	// recipients. Other kinds ignore it. It is personal data.
 	Recipient string
+	// Mentions are the Discord user IDs that a Discord message names and notifies.
+	// Other kinds ignore them. They are personal data.
+	Mentions []string
 }
 
 // NotificationChannel is the consumer-owned delivery seam.
@@ -201,10 +221,14 @@ const (
 
 // NotificationDelivery is one channel-specific durable outbox row.
 type NotificationDelivery struct {
-	ID             string
-	ChannelID      string
-	ChannelKind    NotificationKind
-	RecipientID    string
+	ID          string
+	EventID     string
+	ChannelID   string
+	ChannelKind NotificationKind
+	RecipientID string
+	// Personal marks a message to RecipientID alone. Without it, RecipientID is
+	// only the person whose choice allowed a message to the whole channel.
+	Personal       bool
 	EventType      RequestEventType
 	Payload        NotificationPayload
 	Status         NotificationStatus
@@ -289,6 +313,9 @@ type TitleSubscriptionStore interface {
 // NotificationDeliveryStore owns lease-based delivery state transitions.
 type NotificationDeliveryStore interface {
 	ClaimNotificationDelivery(ctx context.Context, lease NotificationLease, at time.Time) (NotificationDelivery, error)
+	// HoldsPersonalNotification reports whether the lease of a personal message is
+	// still live. Without it, another worker may have sent the message.
+	HoldsPersonalNotification(ctx context.Context, id, leaseToken string, at time.Time) (bool, error)
 	CompleteNotificationDelivery(ctx context.Context, id, leaseToken string, at time.Time) error
 	RescheduleNotificationDelivery(ctx context.Context, id, leaseToken, safeReason string, at, next time.Time, terminal bool) error
 }
@@ -297,6 +324,17 @@ type NotificationDeliveryStore interface {
 type NotificationDeliveryReader interface {
 	ListNotificationDeliveries(ctx context.Context, channelID string, after *NotificationDeliveryCursor, pageSize int) ([]NotificationDelivery, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
+}
+
+// NotificationAudienceReader says who a waiting message reaches now. Only people
+// who want the event and can use their account count.
+type NotificationAudienceReader interface {
+	// NotificationMentions lists Discord IDs, the requester first.
+	NotificationMentions(ctx context.Context, eventID string, limit int) ([]string, error)
+	NotificationRequesterOptedOut(ctx context.Context, eventID string) (bool, error)
+	// PersonalNotificationEmail is the confirmed address of one person. It reports
+	// ErrNotFound for a person who gets nothing.
+	PersonalNotificationEmail(ctx context.Context, accountID string, event RequestEventType) (string, error)
 }
 
 // NotificationMaintenanceStore tracks degradation, retention, and tombstone cleanup.

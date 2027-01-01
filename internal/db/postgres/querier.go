@@ -55,6 +55,7 @@ type Querier interface {
 	ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncParams) (int64, error)
 	ClaimMediaUserExpiry(ctx context.Context, arg ClaimMediaUserExpiryParams) (MediaUserExpiry, error)
 	ClaimMediaUserPasswordReset(ctx context.Context, arg ClaimMediaUserPasswordResetParams) (int64, error)
+	ClaimNotificationMessage(ctx context.Context, arg ClaimNotificationMessageParams) (NotificationMessage, error)
 	ClaimNotificationOutbox(ctx context.Context, arg ClaimNotificationOutboxParams) (ClaimNotificationOutboxRow, error)
 	ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error)
 	ClearMediaUserExpiry(ctx context.Context, arg ClearMediaUserExpiryParams) (int64, error)
@@ -65,12 +66,14 @@ type Querier interface {
 	CompleteInviteProvisioningCleanup(ctx context.Context, arg CompleteInviteProvisioningCleanupParams) (int64, error)
 	CompleteLibrarySync(ctx context.Context, arg CompleteLibrarySyncParams) (int64, error)
 	CompleteMediaUserPasswordReset(ctx context.Context, arg CompleteMediaUserPasswordResetParams) error
+	CompleteNotificationMessage(ctx context.Context, arg CompleteNotificationMessageParams) (int64, error)
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
 	ConfirmMediaUserSignIn(ctx context.Context, arg ConfirmMediaUserSignInParams) error
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
 	CountManualAccountRoles(ctx context.Context, accountID string) (int64, error)
+	CountPendingNotificationMessages(ctx context.Context) (int64, error)
 	CountRequestProfilesForDownloadManager(ctx context.Context, arg CountRequestProfilesForDownloadManagerParams) (int64, error)
 	CountRequestedMoviesSince(ctx context.Context, arg CountRequestedMoviesSinceParams) (int64, error)
 	CountRequestedSeasonsSince(ctx context.Context, arg CountRequestedSeasonsSinceParams) (int64, error)
@@ -105,6 +108,10 @@ type Querier interface {
 	// Notification channel and durable outbox queries shared by both engines.
 	CreateNotificationChannel(ctx context.Context, arg CreateNotificationChannelParams) error
 	CreateNotificationEvent(ctx context.Context, arg CreateNotificationEventParams) error
+	// The second outbox. An older version does not know it, so it holds the messages
+	// that such a version would deliver to the wrong people or refuse. In the same way,
+	// this version leaves a message without an event to the newer version that wrote it.
+	CreateNotificationMessage(ctx context.Context, arg CreateNotificationMessageParams) error
 	CreateNotificationOutbox(ctx context.Context, arg CreateNotificationOutboxParams) error
 	CreatePlaybackNotificationEmission(ctx context.Context, arg CreatePlaybackNotificationEmissionParams) (int64, error)
 	CreatePlaybackNotificationEvent(ctx context.Context, arg CreatePlaybackNotificationEventParams) (int64, error)
@@ -155,9 +162,11 @@ type Querier interface {
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
 	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	EnsureLibrarySyncRows(ctx context.Context) error
+	FailExhaustedNotificationMessages(ctx context.Context, updatedAt time.Time) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt time.Time) (int64, error)
 	FailLibrarySync(ctx context.Context, arg FailLibrarySyncParams) (int64, error)
 	FailPendingNotificationDeliveriesForChannel(ctx context.Context, arg FailPendingNotificationDeliveriesForChannelParams) (int64, error)
+	FailPendingNotificationMessages(ctx context.Context, arg FailPendingNotificationMessagesParams) error
 	FailRequestDispatch(ctx context.Context, arg FailRequestDispatchParams) (int64, error)
 	FenceImportBatch(ctx context.Context, arg FenceImportBatchParams) (string, error)
 	FenceLibrarySync(ctx context.Context, arg FenceLibrarySyncParams) (string, error)
@@ -208,6 +217,7 @@ type Querier interface {
 	GetNotificationChannel(ctx context.Context, id string) (GetNotificationChannelRow, error)
 	GetNotificationSubscriptions(ctx context.Context, channelID string) ([]string, error)
 	GetPendingAccountEmail(ctx context.Context, arg GetPendingAccountEmailParams) (GetPendingAccountEmailRow, error)
+	GetPersonalNotificationEmail(ctx context.Context, arg GetPersonalNotificationEmailParams) (string, error)
 	GetPlaybackWatch(ctx context.Context, id string) (GetPlaybackWatchRow, error)
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
@@ -219,6 +229,7 @@ type Querier interface {
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
+	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
 	InsertImportUploadChunk(ctx context.Context, arg InsertImportUploadChunkParams) error
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)
@@ -296,9 +307,12 @@ type Querier interface {
 	ListMissingLibraryItemIDs(ctx context.Context, arg ListMissingLibraryItemIDsParams) ([]string, error)
 	ListNotificationChannels(ctx context.Context, arg ListNotificationChannelsParams) ([]ListNotificationChannelsRow, error)
 	ListNotificationDeliveries(ctx context.Context, arg ListNotificationDeliveriesParams) ([]ListNotificationDeliveriesRow, error)
+	ListNotificationMentions(ctx context.Context, arg ListNotificationMentionsParams) ([]string, error)
+	ListNotificationMessages(ctx context.Context, arg ListNotificationMessagesParams) ([]NotificationMessage, error)
 	ListNotificationPreferences(ctx context.Context, accountID string) ([]ListNotificationPreferencesRow, error)
 	ListNowPlaying(ctx context.Context, arg ListNowPlayingParams) ([]ListNowPlayingRow, error)
 	ListOpenPlaybackWatches(ctx context.Context, mediaServerID string) ([]ListOpenPlaybackWatchesRow, error)
+	ListPersonalEmailRecipients(ctx context.Context, arg ListPersonalEmailRecipientsParams) ([]ListPersonalEmailRecipientsRow, error)
 	ListPlaybackHistory(ctx context.Context, arg ListPlaybackHistoryParams) ([]ListPlaybackHistoryRow, error)
 	// Seasons a profile has already filled for one title. A movie answers season 0.
 	ListProfileFulfilledSeasons(ctx context.Context, arg ListProfileFulfilledSeasonsParams) ([]int32, error)
@@ -365,6 +379,7 @@ type Querier interface {
 	MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error)
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
+	NotificationRequesterOptedOut(ctx context.Context, eventID string) (bool, error)
 	// Playback queries are portable across SQLite and PostgreSQL.
 	PlaybackWatchExists(ctx context.Context, id string) (bool, error)
 	// PostgreSQL planner settings for catalog queries.
@@ -373,6 +388,7 @@ type Querier interface {
 	// the whole server once per watch. The setting ends with the transaction.
 	PreferSetBasedPlans(ctx context.Context) error
 	PruneNotificationEvents(ctx context.Context, arg PruneNotificationEventsParams) (int64, error)
+	PruneNotificationMessages(ctx context.Context, arg PruneNotificationMessagesParams) (int64, error)
 	PruneNotificationOutbox(ctx context.Context, arg PruneNotificationOutboxParams) (int64, error)
 	// A rollup counts the watches of the item itself and, for a season or series,
 	// of every episode below it, as CatalogItemPlaySummary does. Watches carry the
@@ -399,6 +415,7 @@ type Querier interface {
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
+	RescheduleNotificationMessage(ctx context.Context, arg RescheduleNotificationMessageParams) (int64, error)
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.

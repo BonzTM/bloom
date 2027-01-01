@@ -53,7 +53,7 @@ UPDATE notification_channels SET enabled = FALSE, deleted_at = sqlc.arg(deleted_
 WHERE id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- name: ListSubscribedNotificationChannels :many
-SELECT c.id, c.kind FROM notification_channels c
+SELECT c.id, c.kind, c.settings_json FROM notification_channels c
 JOIN notification_channel_subscriptions s ON s.channel_id = c.id
 WHERE c.enabled = sqlc.arg(enabled) AND c.deleted_at IS NULL
   AND s.event_type = sqlc.arg(event_type)
@@ -250,4 +250,53 @@ WHERE notification_channels.id = sqlc.arg(id) AND notification_channels.deleted_
 	SELECT 1 FROM notification_outbox AS delivery
 	WHERE delivery.channel_id = notification_channels.id AND delivery.status = 'pending'
 	  AND delivery.lease_token <> '' AND delivery.lease_expires_at > sqlc.arg(at)
+  )
+  AND NOT EXISTS (
+	SELECT 1 FROM notification_messages AS message
+	WHERE message.channel_id = notification_channels.id AND message.status = 'pending'
+	  AND message.lease_token <> '' AND message.lease_expires_at > sqlc.arg(at)
   );
+
+-- name: ListPersonalEmailRecipients :many
+SELECT recipient.account_id, contact.email, event.requester_id
+FROM notification_event_recipients AS recipient
+JOIN notification_events AS event ON event.id = recipient.event_id
+JOIN accounts AS account ON account.id = recipient.account_id
+JOIN account_contacts AS contact ON contact.account_id = recipient.account_id
+LEFT JOIN account_notification_preferences AS preference
+  ON preference.account_id = recipient.account_id AND preference.event_type = sqlc.arg(event_type)
+WHERE recipient.event_id = sqlc.arg(event_id)
+  AND account.disabled = FALSE AND contact.email <> ''
+  AND (preference.enabled = TRUE OR preference.account_id IS NULL)
+ORDER BY recipient.account_id;
+
+-- name: GetPersonalNotificationEmail :one
+SELECT contact.email
+FROM accounts AS account
+JOIN account_contacts AS contact ON contact.account_id = account.id
+LEFT JOIN account_notification_preferences AS preference
+  ON preference.account_id = account.id AND preference.event_type = sqlc.arg(event_type)
+WHERE account.id = sqlc.arg(account_id) AND account.disabled = FALSE AND contact.email <> ''
+  AND (preference.enabled = TRUE OR preference.account_id IS NULL);
+
+-- name: ListNotificationMentions :many
+SELECT contact.discord_id
+FROM notification_events AS event
+JOIN notification_event_recipients AS recipient ON recipient.event_id = event.id
+JOIN accounts AS account ON account.id = recipient.account_id
+JOIN account_contacts AS contact ON contact.account_id = recipient.account_id
+LEFT JOIN account_notification_preferences AS preference
+  ON preference.account_id = recipient.account_id AND preference.event_type = event.event_type
+WHERE event.id = sqlc.arg(event_id)
+  AND account.disabled = FALSE AND contact.discord_id <> ''
+  AND (preference.enabled = TRUE OR preference.account_id IS NULL)
+ORDER BY CASE WHEN recipient.account_id = event.requester_id THEN 0 ELSE 1 END, recipient.account_id
+LIMIT sqlc.arg(page_size);
+
+-- name: NotificationRequesterOptedOut :one
+SELECT EXISTS (
+    SELECT 1 FROM notification_events AS event
+    JOIN account_notification_preferences AS preference
+      ON preference.account_id = event.requester_id AND preference.event_type = event.event_type
+    WHERE event.id = sqlc.arg(event_id) AND preference.enabled = FALSE
+);

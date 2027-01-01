@@ -42,7 +42,7 @@ The number is the migration that a version brings.
 | 00037 invite limits | An older version ignores an invite's limits and length of access. See below. |
 | 00038 accounts | An account that came from an invite no longer matches users on other servers by name. Link it again where needed. |
 | 00041 automatic approval | Only the `owner` role gets `requests.auto_approve`. See below. |
-| 00045 personal contacts | An older version ignores the addresses and Discord IDs that people entered. They are there again after the next upgrade. A down migration deletes them. |
+| 00045 personal contacts | An older version ignores the addresses and Discord IDs that people entered, and the own emails that wait. All of them are there again after the next upgrade, and the emails go out then. Messages that the older version queued go out as it queued them: one for each person who wanted the event. A down migration deletes the contacts and the waiting emails. |
 
 ### Automatic approval
 

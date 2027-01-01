@@ -475,6 +475,11 @@ WHERE notification_channels.id = ?1 AND notification_channels.deleted_at IS NOT 
 	WHERE delivery.channel_id = notification_channels.id AND delivery.status = 'pending'
 	  AND delivery.lease_token <> '' AND delivery.lease_expires_at > ?2
   )
+  AND NOT EXISTS (
+	SELECT 1 FROM notification_messages AS message
+	WHERE message.channel_id = notification_channels.id AND message.status = 'pending'
+	  AND message.lease_token <> '' AND message.lease_expires_at > ?2
+  )
 `
 
 type DeleteTombstonedNotificationChannelParams struct {
@@ -592,6 +597,28 @@ func (q *Queries) GetNotificationSubscriptions(ctx context.Context, channelID st
 		return nil, err
 	}
 	return items, nil
+}
+
+const getPersonalNotificationEmail = `-- name: GetPersonalNotificationEmail :one
+SELECT contact.email
+FROM accounts AS account
+JOIN account_contacts AS contact ON contact.account_id = account.id
+LEFT JOIN account_notification_preferences AS preference
+  ON preference.account_id = account.id AND preference.event_type = ?1
+WHERE account.id = ?2 AND account.disabled = FALSE AND contact.email <> ''
+  AND (preference.enabled = TRUE OR preference.account_id IS NULL)
+`
+
+type GetPersonalNotificationEmailParams struct {
+	EventType string
+	AccountID string
+}
+
+func (q *Queries) GetPersonalNotificationEmail(ctx context.Context, arg GetPersonalNotificationEmailParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getPersonalNotificationEmail, arg.EventType, arg.AccountID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
 }
 
 const getUnfannedNotificationEvent = `-- name: GetUnfannedNotificationEvent :one
@@ -746,6 +773,49 @@ func (q *Queries) ListNotificationDeliveries(ctx context.Context, arg ListNotifi
 	return items, nil
 }
 
+const listNotificationMentions = `-- name: ListNotificationMentions :many
+SELECT contact.discord_id
+FROM notification_events AS event
+JOIN notification_event_recipients AS recipient ON recipient.event_id = event.id
+JOIN accounts AS account ON account.id = recipient.account_id
+JOIN account_contacts AS contact ON contact.account_id = recipient.account_id
+LEFT JOIN account_notification_preferences AS preference
+  ON preference.account_id = recipient.account_id AND preference.event_type = event.event_type
+WHERE event.id = ?1
+  AND account.disabled = FALSE AND contact.discord_id <> ''
+  AND (preference.enabled = TRUE OR preference.account_id IS NULL)
+ORDER BY CASE WHEN recipient.account_id = event.requester_id THEN 0 ELSE 1 END, recipient.account_id
+LIMIT ?2
+`
+
+type ListNotificationMentionsParams struct {
+	EventID  string
+	PageSize int64
+}
+
+func (q *Queries) ListNotificationMentions(ctx context.Context, arg ListNotificationMentionsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listNotificationMentions, arg.EventID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var discord_id string
+		if err := rows.Scan(&discord_id); err != nil {
+			return nil, err
+		}
+		items = append(items, discord_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotificationPreferences = `-- name: ListNotificationPreferences :many
 SELECT event_type, enabled
 FROM account_notification_preferences
@@ -781,8 +851,56 @@ func (q *Queries) ListNotificationPreferences(ctx context.Context, accountID str
 	return items, nil
 }
 
+const listPersonalEmailRecipients = `-- name: ListPersonalEmailRecipients :many
+SELECT recipient.account_id, contact.email, event.requester_id
+FROM notification_event_recipients AS recipient
+JOIN notification_events AS event ON event.id = recipient.event_id
+JOIN accounts AS account ON account.id = recipient.account_id
+JOIN account_contacts AS contact ON contact.account_id = recipient.account_id
+LEFT JOIN account_notification_preferences AS preference
+  ON preference.account_id = recipient.account_id AND preference.event_type = ?1
+WHERE recipient.event_id = ?2
+  AND account.disabled = FALSE AND contact.email <> ''
+  AND (preference.enabled = TRUE OR preference.account_id IS NULL)
+ORDER BY recipient.account_id
+`
+
+type ListPersonalEmailRecipientsParams struct {
+	EventType string
+	EventID   string
+}
+
+type ListPersonalEmailRecipientsRow struct {
+	AccountID   string
+	Email       string
+	RequesterID string
+}
+
+func (q *Queries) ListPersonalEmailRecipients(ctx context.Context, arg ListPersonalEmailRecipientsParams) ([]ListPersonalEmailRecipientsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPersonalEmailRecipients, arg.EventType, arg.EventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonalEmailRecipientsRow{}
+	for rows.Next() {
+		var i ListPersonalEmailRecipientsRow
+		if err := rows.Scan(&i.AccountID, &i.Email, &i.RequesterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubscribedNotificationChannels = `-- name: ListSubscribedNotificationChannels :many
-SELECT c.id, c.kind FROM notification_channels c
+SELECT c.id, c.kind, c.settings_json FROM notification_channels c
 JOIN notification_channel_subscriptions s ON s.channel_id = c.id
 WHERE c.enabled = ?1 AND c.deleted_at IS NULL
   AND s.event_type = ?2
@@ -795,8 +913,9 @@ type ListSubscribedNotificationChannelsParams struct {
 }
 
 type ListSubscribedNotificationChannelsRow struct {
-	ID   string
-	Kind string
+	ID           string
+	Kind         string
+	SettingsJson string
 }
 
 func (q *Queries) ListSubscribedNotificationChannels(ctx context.Context, arg ListSubscribedNotificationChannelsParams) ([]ListSubscribedNotificationChannelsRow, error) {
@@ -808,7 +927,7 @@ func (q *Queries) ListSubscribedNotificationChannels(ctx context.Context, arg Li
 	items := []ListSubscribedNotificationChannelsRow{}
 	for rows.Next() {
 		var i ListSubscribedNotificationChannelsRow
-		if err := rows.Scan(&i.ID, &i.Kind); err != nil {
+		if err := rows.Scan(&i.ID, &i.Kind, &i.SettingsJson); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -849,6 +968,22 @@ func (q *Queries) NotificationOutboxDepth(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const notificationRequesterOptedOut = `-- name: NotificationRequesterOptedOut :one
+SELECT EXISTS (
+    SELECT 1 FROM notification_events AS event
+    JOIN account_notification_preferences AS preference
+      ON preference.account_id = event.requester_id AND preference.event_type = event.event_type
+    WHERE event.id = ?1 AND preference.enabled = FALSE
+)
+`
+
+func (q *Queries) NotificationRequesterOptedOut(ctx context.Context, eventID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, notificationRequesterOptedOut, eventID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const pruneNotificationEvents = `-- name: PruneNotificationEvents :execrows

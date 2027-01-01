@@ -4,19 +4,18 @@ An administrator adds channels. Each person then chooses which events they want.
 
 ```mermaid
 flowchart LR
-    event["Request or<br/>playback event"] --> choice{"Channel and<br/>person want it?"}
-    choice -- "yes" --> queue[("Stored<br/>queue")]
-    choice -- "no" --> skip["Not sent"]
-    queue --> discord["Discord"]
-    queue --> email["Email"]
-    queue --> hook["Webhook"]
+    request["Request event"] --> shared["Each channel:<br/>one message"]
+    request --> wants{"Person<br/>wants it?"}
+    wants -- "yes" --> own["Mention on Discord,<br/>own email"]
+    wants -- "no" --> skip["Not mentioned,<br/>no email"]
+    playback["Playback started"] --> allows{"The person who<br/>plays allows it?"}
+    allows -- "yes" --> channel["Each channel:<br/>one message"]
+    allows -- "no" --> nothing["No message<br/>to any channel"]
 
     classDef step fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
     classDef pick fill:#7c3aed,stroke:#c4b5fd,color:#ffffff
-    classDef store fill:#14532d,stroke:#4ade80,color:#ffffff
-    class event,discord,email,hook,skip step
-    class choice pick
-    class queue store
+    class request,playback,shared,own,skip,channel,nothing step
+    class wants,allows pick
 ```
 
 ## Add a channel
@@ -48,6 +47,24 @@ People open **My notifications** to turn events on or off. Everything is on at f
 title page, they can follow a title to hear when it becomes available, also without a
 request. A person can follow 500 titles.
 
+| Event | The channel | A person who wants it | A person who turned it off |
+|---|---|---|---|
+| about a request | gets one message in any case | is mentioned on Discord, and gets their own email | is not mentioned, gets no email, and the message does not say who asked |
+| playback started | gets a message only for people who want it | is in that message | is in no message to any channel |
+
+- A mention notifies only the people that it names. One Discord message names 80 people at
+  most, the requester first.
+- Own emails go through the first email channel that has the event. Each person gets one,
+  also when several email channels have the event. The fixed recipients get theirs as before.
+  A person whose address is a fixed recipient gets only that message. Bloom decides this
+  when it creates the messages, so a later change of the fixed recipients can give one
+  extra email, and never loses one.
+- A Discord ID works without a confirmed email address, and the reverse. A person with
+  `users.manage` set the ID, so it needs no confirmation.
+- Bloom decides who wants a message when it sends it. A contact that someone removes while
+  a message waits is not used.
+- A disabled account gets nothing.
+
 ### Your address
 
 On the same page, a person can enter an email address. Bloom sends a link to it. The
@@ -67,7 +84,8 @@ address. A person with `users.manage` can read the Discord ID.
 Bloom stores each message before it sends it, so a restart loses nothing. It tries up to
 8 times with growing delays. After 3 messages in a row fail, the channel shows
 **Degraded** until one succeeds. The channel's delivery log shows attempts and errors, and
-keeps them for 30 days.
+keeps them for 30 days. An own email that fails does not count for **Degraded**, because the
+fault can be one person's mailbox.
 
 A message can arrive twice when Bloom stops at the wrong moment.
 

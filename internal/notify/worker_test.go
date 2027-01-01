@@ -23,6 +23,28 @@ type workerStore struct {
 	next       time.Time
 	healthOK   bool
 	healthTerm bool
+	healthSeen bool
+	email      string
+	leaseLost  bool
+	mentions   []string
+	optedOut   bool
+	audience   error
+}
+
+func (s *workerStore) NotificationMentions(context.Context, string, int) ([]string, error) {
+	return s.mentions, s.audience
+}
+
+func (s *workerStore) NotificationRequesterOptedOut(context.Context, string) (bool, error) {
+	return s.optedOut, s.audience
+}
+
+func (s *workerStore) PersonalNotificationEmail(context.Context, string, core.RequestEventType) (string, error) {
+	return s.email, s.audience
+}
+
+func (s *workerStore) HoldsPersonalNotification(context.Context, string, string, time.Time) (bool, error) {
+	return !s.leaseLost, nil
 }
 
 func (s *workerStore) GetUnfannedNotificationEvent(context.Context) (core.NotificationEvent, error) {
@@ -63,7 +85,7 @@ func (s *workerStore) ListNotificationDeliveries(context.Context, string, *core.
 }
 func (s *workerStore) NotificationOutboxDepth(context.Context) (int64, error) { return 0, nil }
 func (s *workerStore) RecordNotificationChannelResult(_ context.Context, _ string, success, terminal bool, _ int, _ time.Time) error {
-	s.healthOK, s.healthTerm = success, terminal
+	s.healthOK, s.healthTerm, s.healthSeen = success, terminal, true
 	return nil
 }
 
@@ -219,7 +241,7 @@ func TestWorkerRunStartsNonFatallyAndStopsWithoutSleeping(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	waited := false
 	worker, err := NewWorker(WorkerConfig{Interval: time.Second, Retention: time.Hour}, WorkerDependencies{
-		Events: store, Store: store, Reader: store, Maintenance: store, Channels: workerResolver{channel: &workerChannel{}},
+		Events: store, Store: store, Reader: store, Audience: store, Maintenance: store, Channels: workerResolver{channel: &workerChannel{}},
 		Accounts: producerAccounts{},
 		Clock:    testutil.NewFakeClock(at), Metrics: &workerMetrics{}, Logger: slog.New(slog.DiscardHandler),
 		Wait: func(context.Context, time.Duration) error { waited = true; cancel(); return context.Canceled },
@@ -235,7 +257,7 @@ func TestWorkerRunStartsNonFatallyAndStopsWithoutSleeping(t *testing.T) {
 func newTestWorker(t *testing.T, at time.Time, store *workerStore, channel *workerChannel, metrics *workerMetrics) *Worker {
 	t.Helper()
 	worker, err := NewWorker(WorkerConfig{Interval: time.Second, Retention: time.Hour, RetryBase: 5 * time.Second}, WorkerDependencies{
-		Events: store, Store: store, Reader: store, Maintenance: store, Channels: workerResolver{channel: channel},
+		Events: store, Store: store, Reader: store, Audience: store, Maintenance: store, Channels: workerResolver{channel: channel},
 		Accounts: producerAccounts{},
 		Clock:    testutil.NewFakeClock(at), Metrics: metrics, Logger: slog.New(slog.DiscardHandler),
 	})

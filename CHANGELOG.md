@@ -41,6 +41,13 @@ contracts) gets an entry here.
 
 ### Changed
 
+- A message about a request goes to each channel once. Before, a channel got one for each
+  person who wanted it, and none when nobody did. People who want the event are mentioned on
+  Discord and get their own email at their confirmed address. Someone who turned the event off
+  is not mentioned and gets no email, and the message does not say that they asked:
+  `requester_username` is then empty in webhooks, and templates show "Someone". Playback
+  messages stay as they were. The metric for deliveries has the new outcome `dropped`, for
+  an own email whose recipient removed their address.
 - Bloom has a license: the GNU Affero General Public License v3.0 (`AGPL-3.0-only`).
 - **Breaking:** the API calls the history-import source for backups of another statistics
   tool `statistics_backup`. A request with the earlier value gets `422`. Stored history
