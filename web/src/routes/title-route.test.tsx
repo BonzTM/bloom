@@ -908,3 +908,23 @@ it("keeps profile retry reachable for a held movie when profiles fail to load", 
     within(form).getByRole("option", { name: "Movies 4K" }),
   ).toBeInTheDocument();
 });
+
+it("explains in the modal when no profile accepts movies yet", async () => {
+  const user = userEvent.setup();
+  const seriesOnly = mockRequestProfiles.filter((p) =>
+    p.kinds.includes("series"),
+  );
+  server.use(
+    http.get(
+      "*/api/v1/request-profiles",
+      jsonApi(() => HttpResponse.json({ items: seriesOnly, next_cursor: "" })),
+    ),
+  );
+  signInMockSession();
+  renderApp("/requests/movies/438631");
+
+  const dialog = await openRequestModal(user, "Dune");
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(
+    "No request profile accepts movies yet",
+  );
+});

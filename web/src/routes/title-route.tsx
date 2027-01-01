@@ -145,18 +145,24 @@ function TitlePage({
   const held = detail.availability === "available";
   const profilesFailed =
     profiles.status === "error" || (profiles.hasNextPage && profiles.isError);
+  const allProfiles =
+    profiles.data === undefined
+      ? undefined
+      : profiles.data.pages.flatMap((page) => page.items);
+  const acceptsKind =
+    allProfiles === undefined
+      ? true
+      : allProfiles.some((profile) => profile.kinds.includes(detail.kind));
   // While profiles are loading, a non-held title assumes a request is possible
-  // to avoid layout shifts. If loading profiles fails, keep the Request button
-  // reachable even for a held title so the user can retry for a separate copy.
+  // to avoid layout shifts. If loading profiles fails, or no profile accepts
+  // this kind yet for an unavailable title, keep the Request button reachable
+  // so the modal can offer retry or explain why requesting is unavailable.
   const requestable = profilesFailed
     ? true
-    : profiles.data === undefined
+    : allProfiles === undefined
       ? !held
-      : usableProfiles(
-          detail,
-          seasons,
-          profiles.data.pages.flatMap((page) => page.items),
-        ).length > 0;
+      : (!acceptsKind && detail.availability === "none") ||
+        usableProfiles(detail, seasons, allProfiles).length > 0;
   // Following a held title only makes sense to stop.
   const follow =
     canFollow && (!held || detail.subscribed) ? (
