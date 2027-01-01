@@ -8,19 +8,19 @@
 
 name: ci
 
+# No push trigger: image.yml calls this workflow for each commit on main and each tag,
+# so a trigger here would run the whole gate a second time.
 on:
-  push:
-    branches: [main] # default branch only; PR builds cover the rest
   pull_request:
-  workflow_call:
+  workflow_call: # image.yml
 
 # Least privilege. Read source; grant nothing else. Add scopes per-job only when
 # a job genuinely needs them (e.g. release publishing).
 permissions:
   contents: read
 
-# A new push to a pull request replaces the run of the old one. Every other run
-# has its own group, so a run on main or for an image is never cancelled.
+# A new push to a pull request replaces the run of the old one. A run for an image
+# has its own group, so it is never cancelled.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
