@@ -125,6 +125,8 @@ func (w *Reconciler) runOnce(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(result, ctx.Err())
 		}
+		// The work must end with the claim, also when this process stood still.
+		claimEnd := time.Now().Add(w.config.LeaseDuration)
 		failure, err := w.claim(ctx)
 		if errors.Is(err, core.ErrNotFound) {
 			break
@@ -133,7 +135,7 @@ func (w *Reconciler) runOnce(ctx context.Context) error {
 			result = errors.Join(result, err)
 			break
 		}
-		if err := w.reconcile(ctx, failure); err != nil {
+		if err := w.reconcileUntil(ctx, claimEnd, failure); err != nil {
 			result = errors.Join(result, err)
 		}
 	}
@@ -152,6 +154,12 @@ func (w *Reconciler) claim(ctx context.Context) (core.InviteProvisioningFailure,
 	return w.deps.Store.ClaimInviteProvisioningFailure(storeCtx, core.InviteProvisioningLease{
 		Token: token, ExpiresAt: now.Add(w.config.LeaseDuration),
 	}, now)
+}
+
+func (w *Reconciler) reconcileUntil(ctx context.Context, end time.Time, failure core.InviteProvisioningFailure) error {
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+	return w.reconcile(ctx, failure)
 }
 
 func (w *Reconciler) reconcile(ctx context.Context, failure core.InviteProvisioningFailure) error {

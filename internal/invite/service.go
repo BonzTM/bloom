@@ -313,12 +313,9 @@ func (s *Service) Accept(ctx context.Context, accountID, code, username, passwor
 		username: username, password: password, failureID: failureID,
 	}
 	defer state.clearPassword()
-	signup := core.InviteSignup{CodeHash: hash, Username: username, AccountID: accountID}
+	signup := core.InviteSignup{ID: failureID, CodeHash: hash, Username: username, AccountID: accountID}
 	linkCreated, err := s.store.RedeemInvite(ctx, signup, s.clock, state.redeem)
 	if err != nil {
-		if provisioningErr, ok := errors.AsType[*core.InviteProvisioningError](err); ok && provisioningErr != nil {
-			return Accepted{}, err
-		}
 		return Accepted{}, state.undo(ctx, err)
 	}
 	if accountID != "" && !linkCreated {
@@ -358,15 +355,17 @@ type acceptanceState struct {
 	invite      core.Invite
 	cleanup     bool
 	unresolved  bool
-	// unlocked means that another writer may hold the created user, so only the
-	// reconciler, which waits for the lock, may delete it.
+	// lock proves, before each delete, that this signup still owns the created user.
+	lock core.InviteUserLock
+	// unlocked means that it could not. Then only the reconciler, which takes the
+	// lock, may delete the user.
 	unlocked bool
 }
 
 func (s *acceptanceState) redeem(
 	ctx context.Context, invite core.Invite, lock core.InviteUserLock,
 ) (core.InviteRedemption, error) {
-	s.invite = invite
+	s.invite, s.lock = invite, lock
 	user, err := createMediaUser(ctx, s.provisioner, s.username, s.password)
 	s.created = user
 	if err != nil {
@@ -430,8 +429,14 @@ func (s *acceptanceState) compensate(ctx context.Context, cause error) error {
 		s.cleanup, s.unresolved = false, true
 		return cause
 	}
+	// The time limit starts before the proof, and the proof holds for longer. So a
+	// signup that stood still in between deletes nobody.
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
 	defer cancel()
+	if err := s.lock(cleanupCtx, s.created.ID); err != nil {
+		s.unlocked = true
+		return errors.Join(cause, fmt.Errorf("prove hold on created media user: %w", err))
+	}
 	if err := deleteMediaUser(cleanupCtx, s.provisioner, s.created.ID); err != nil {
 		return errors.Join(cause, fmt.Errorf("%w: %w", core.ErrInviteCompensation, err))
 	}
@@ -439,23 +444,22 @@ func (s *acceptanceState) compensate(ctx context.Context, cause error) error {
 	return cause
 }
 
-// undo removes what a failed signup left at the media server, stores what it could
-// not remove, and only then gives up the reservation of the use.
+// undo ends a failed signup. The store has settled it, or it gives the signup back
+// with what is left to do.
 func (s *acceptanceState) undo(ctx context.Context, cause error) error {
-	held, reserved := errors.AsType[*core.InviteReservationError](cause)
-	if reserved && held.Unlock != nil {
-		defer held.Unlock(ctx)
+	if settled, ok := errors.AsType[*core.InviteProvisioningError](cause); ok && settled != nil {
+		return cause
 	}
-	cause = s.compensate(ctx, cause)
-	if reason, pending := s.pendingReason(); pending {
-		recordErr := s.recordPending(ctx, reason)
-		cause = errors.Join(cause, core.ErrInviteProvisioningPending, recordErr)
-		if recordErr != nil {
+	if left, ok := errors.AsType[*core.InviteReservationError](cause); ok {
+		if left.Settle == nil {
 			return cause
 		}
+		return left.Settle(ctx, s.finishProvisioningFailure(ctx, left.Err, 1))
 	}
-	if reserved {
-		s.releaseUse(ctx, held)
+	// No reservation is left, so what stays at the media server needs a record.
+	cause = s.compensate(ctx, cause)
+	if reason, pending := s.pendingReason(); pending {
+		return errors.Join(cause, core.ErrInviteProvisioningPending, s.recordPending(ctx, reason))
 	}
 	return cause
 }
@@ -466,15 +470,6 @@ func (s *acceptanceState) recordPending(ctx context.Context, reason core.InviteP
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
 	defer cancel()
 	return s.service.store.RecordInviteProvisioningFailure(persistCtx, failure)
-}
-
-func (s *acceptanceState) releaseUse(ctx context.Context, held *core.InviteReservationError) {
-	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
-	defer cancel()
-	if err := s.service.failures.CompleteInviteProvisioningCleanup(releaseCtx, held.ID, held.Token); err != nil {
-		s.service.logger.WarnContext(ctx, "invite use stays reserved until it is reconciled",
-			"error", err, "failure_id", held.ID)
-	}
 }
 
 func (s *acceptanceState) provisioningFailure(
@@ -540,6 +535,9 @@ func deleteMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner,
 // server's complete user list proves it: a proxy that answers 404 for
 // everything must not end a rollback that still owes a deletion.
 func removeMediaUser(ctx context.Context, provisioner core.MediaUserProvisioner, userID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err := provisioner.DeleteUser(ctx, userID)
 	if !errors.Is(err, core.ErrNotFound) {
 		return err

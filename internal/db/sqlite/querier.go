@@ -178,6 +178,7 @@ type Querier interface {
 	EnsureLibrarySyncRows(ctx context.Context) error
 	FailExhaustedNotificationMessages(ctx context.Context, updatedAt string) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt string) (int64, error)
+	FailInviteReservation(ctx context.Context, arg FailInviteReservationParams) (int64, error)
 	FailLibrarySync(ctx context.Context, arg FailLibrarySyncParams) (int64, error)
 	FailPendingNotificationDeliveriesForChannel(ctx context.Context, arg FailPendingNotificationDeliveriesForChannelParams) (int64, error)
 	FailPendingNotificationMessages(ctx context.Context, arg FailPendingNotificationMessagesParams) error
@@ -264,6 +265,7 @@ type Querier interface {
 	InviteHasProvisioningFailure(ctx context.Context, inviteID string) (bool, error)
 	InviteProvisioningFailureDepth(ctx context.Context) (int64, error)
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
+	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
 	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
@@ -471,6 +473,9 @@ type Querier interface {
 	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
+	// A new token shuts out every write that still carries the old one.
+	RenewInviteReservation(ctx context.Context, arg RenewInviteReservationParams) (int64, error)
+	RenewMediaUserLock(ctx context.Context, arg RenewMediaUserLockParams) (int64, error)
 	ReopenProblemReport(ctx context.Context, arg ReopenProblemReportParams) (int64, error)
 	ReplaceEmailConfirmation(ctx context.Context, arg ReplaceEmailConfirmationParams) error
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error

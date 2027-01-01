@@ -788,9 +788,11 @@ func runInviteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, acco
 		testInviteProvisioningFailureAmbiguousCommit(t, pool, store, account.ID, server.ID, now)
 	})
 	// Earlier than every record above, so that none of those is due.
-	runInviteSignupTests(t, signupFixture{
+	signups := signupFixture{
 		pool: pool, driver: driver, reader: reader, store: store, accountID: account.ID, serverID: server.ID, now: now.Add(-time.Hour),
-	})
+	}
+	runInviteSignupTests(t, signups)
+	runInviteRecoveryTests(t, signups)
 }
 
 func testInviteRejectsUnsafeMediaUserIDs(
@@ -1324,6 +1326,8 @@ func testInviteProvisioningFailureBlocksWaiter(
 	var callbacks atomic.Int32
 	cause := errors.New("provisioning failed")
 	failureID, mediaUserID := mustID(t), mustID(t)
+	signup := inviteSignup(hash)
+	signup.ID = failureID
 	redeem := func(_ context.Context, locked core.Invite, _ core.InviteUserLock) (core.InviteRedemption, error) {
 		if callbacks.Add(1) != 1 {
 			return core.InviteRedemption{InviteID: locked.ID}, errors.New("unexpected second provisioning callback")
@@ -1339,11 +1343,11 @@ func testInviteProvisioningFailureBlocksWaiter(
 		return core.InviteRedemption{}, &core.InviteProvisioningError{Failure: failure, Err: cause}
 	}
 	clock := testutil.NewFakeClock(now.Add(5 * time.Second))
-	go func() { _, err := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, redeem); firstDone <- err }()
+	go func() { _, err := store.RedeemInvite(t.Context(), signup, clock, redeem); firstDone <- err }()
 	<-entered
 	go func() {
 		close(secondStarted)
-		_, err := store.RedeemInvite(t.Context(), inviteSignup(hash), clock, redeem)
+		_, err := store.RedeemInvite(t.Context(), signup, clock, redeem)
 		secondDone <- err
 	}()
 	<-secondStarted

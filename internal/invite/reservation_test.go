@@ -3,56 +3,44 @@ package invite_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
-	"github.com/BonzTM/bloom/internal/invite"
-	"github.com/BonzTM/bloom/internal/testutil"
 )
 
-// reservingStore fails the last write of a signup and keeps its reservation.
-type reservingStore struct {
-	*fakeStore
-	released []string
-}
-
-func (s *reservingStore) CompleteInviteProvisioningCleanup(_ context.Context, id, token string) error {
-	s.released = append(s.released, id+"/"+token)
-	return nil
-}
-
-// The use goes back only after the user is gone, or after the record of the user
-// that stays is stored.
-func TestFailedLastWriteReleasesTheUseAfterTheUndo(t *testing.T) {
+// After a failed last write, the store gives the signup back. The service undoes
+// what it may, tells the store the result, and adds no record of its own.
+func TestFailedLastWriteLeavesTheRecordToTheStore(t *testing.T) {
 	now := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
+	cause := errors.New("write failed")
 	for name, testCase := range map[string]struct {
-		deleteErr, recordErr error
-		failures, released   int
+		handsOff  bool
+		deleteErr error
+		deletes   int
+		settled   bool
+		pending   bool
 	}{
-		"user removed":          {released: 1},
-		"user stays, recorded":  {deleteErr: errors.New("refused"), failures: 1, released: 1},
-		"user stays, no record": {deleteErr: errors.New("refused"), recordErr: errors.New("database down")},
+		"user removed":           {deletes: 1, settled: true},
+		"user stays":             {deleteErr: errors.New("refused"), deletes: 1, settled: true, pending: true},
+		"reservation not proven": {handsOff: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			held := &core.InviteReservationError{ID: "reservation", Token: "token", Err: errors.New("write failed")}
-			store := &reservingStore{fakeStore: &fakeStore{invite: activeInvite(now), failCommit: held, failureErr: testCase.recordErr}}
+			var result error
+			left := &core.InviteReservationError{Err: cause}
+			if !testCase.handsOff {
+				left.Settle = func(_ context.Context, err error) error { result = err; return err }
+			}
+			store := &fakeStore{invite: activeInvite(now), failCommit: left}
 			provisioner := &fakeProvisioner{deleteErr: testCase.deleteErr}
-			service, err := invite.NewService(store, store, defaultServers(), fakeAcquirer{provisioner},
-				testutil.NewFakeClock(now), slog.New(slog.DiscardHandler))
-			if err != nil {
-				t.Fatal(err)
+			_, err := newService(t, store, defaultServers(), provisioner, now).
+				Accept(t.Context(), "", validCode(t), "new-user", "Th1s-is-a-unique-password!")
+			_, pending := errors.AsType[*core.InviteProvisioningError](result)
+			if !errors.Is(err, cause) || (result != nil) != testCase.settled || pending != testCase.pending {
+				t.Fatalf("Accept = %v, settled with %v", err, result)
 			}
-			_, err = service.Accept(t.Context(), "", validCode(t), "new-user", "Th1s-is-a-unique-password!")
-			if !errors.Is(err, held) || errors.Is(err, core.ErrInviteProvisioningPending) != (testCase.deleteErr != nil) {
-				t.Fatalf("Accept = %v", err)
-			}
-			if len(store.failures) != testCase.failures || len(store.released) != testCase.released {
-				t.Fatalf("failures = %d, released = %v; want %d and %d", len(store.failures), store.released, testCase.failures, testCase.released)
-			}
-			if testCase.released == 1 && store.released[0] != "reservation/token" {
-				t.Fatalf("released %v", store.released)
+			if provisioner.deleted != testCase.deletes || len(store.failures) != 0 || store.recordAttempts != 0 {
+				t.Fatalf("%d deletes, %d records; want %d and none", provisioner.deleted, store.recordAttempts, testCase.deletes)
 			}
 		})
 	}

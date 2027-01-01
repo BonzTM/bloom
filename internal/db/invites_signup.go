@@ -24,24 +24,31 @@ const (
 var (
 	errInviteSignupRunning   = errors.New("another signup for this invite is running")
 	errInviteReservationLost = errors.New("the reservation of the invite use is gone")
-	errForeignInviteFailure  = errors.New("the failure record belongs to another invite")
+	errForeignInviteFailure  = errors.New("the failure record belongs to another signup")
 )
 
 // inviteReservation is the stored hold of one signup on one use of an invite. Its
-// row and its user lock end at the same time.
+// row is the only record of what is still to do. Each change of it, and the last
+// write, which deletes it, carries the token. So the row exists exactly while the
+// signup is not finished, and who has the token decides what happens next.
 type inviteReservation struct {
 	id, token            string
 	createdAt, expiresAt time.Time
 }
 
-func newInviteReservation(now time.Time) (inviteReservation, error) {
-	id, err := core.NewID()
-	if err != nil {
-		return inviteReservation{}, err
-	}
+func newInviteReservation(id string, now time.Time) (inviteReservation, error) {
 	token, err := core.NewID()
 	return inviteReservation{id: id, token: token, createdAt: now, expiresAt: now.Add(inviteReservationTime)}, err
 }
+
+// signupState is what the database says about a signup after an unclear last write.
+type signupState int
+
+const (
+	signupLost   signupState = iota // Somebody else decides, or has decided.
+	signupOurs                      // The reservation is there, and has the new token.
+	signupStored                    // The redemption is there.
+)
 
 // inviteSignupStore has the short transactions of a signup in one engine.
 type inviteSignupStore interface {
@@ -50,6 +57,13 @@ type inviteSignupStore interface {
 	signupRunning(ctx context.Context, inviteID string, at time.Time) (bool, error)
 	setReservationUser(ctx context.Context, held inviteReservation, userID string, at time.Time) error
 	finishSignup(ctx context.Context, held inviteReservation, invite core.Invite, redemption core.InviteRedemption) (bool, error)
+	// renewSignup proves that held and lock are still there, and moves both ends to
+	// the one of lock.
+	renewSignup(ctx context.Context, held inviteReservation, lock core.MediaUserLock) error
+	// readSignup turns held into next if it is still there. A last write that is under
+	// way holds the row, so this waits for its outcome. A later one finds no token.
+	readSignup(ctx context.Context, held, next inviteReservation, redemptionID string) (signupState, error)
+	// failSignup turns the reservation into the failure, in place.
 	failSignup(ctx context.Context, held inviteReservation, failure core.InviteProvisioningFailure) error
 	CompleteInviteProvisioningCleanup(ctx context.Context, id, leaseToken string) error
 }
@@ -64,39 +78,30 @@ type inviteSignups struct {
 
 func (s inviteSignups) redeem(
 	ctx context.Context, signup core.InviteSignup, redeem core.InviteRedeemFunc,
-) (linked bool, retErr error) {
-	if s.clock == nil || redeem == nil {
+) (bool, error) {
+	if s.clock == nil || redeem == nil || !core.ValidID(signup.ID) {
 		return false, core.ErrInvalidArgument
 	}
 	invite, held, err := s.reserve(ctx, signup)
 	if err != nil {
 		return false, err
 	}
+	run := &runningSignup{inviteSignups: s, invite: invite, held: held, lock: core.MediaUserLock{
+		MediaServerID: invite.MediaServerID, Token: held.token,
+	}}
 	workCtx, cancelWork := uncanceled(ctx, inviteSignupTime)
 	defer cancelWork()
-	lock := core.MediaUserLock{MediaServerID: invite.MediaServerID, Token: held.token, ExpiresAt: held.expiresAt}
-	defer func() {
-		unlock := func(ctx context.Context) { s.unlockUser(ctx, lock) }
-		// The caller still has to undo the external work, so it keeps the user.
-		if left, ok := errors.AsType[*core.InviteReservationError](retErr); ok {
-			left.Unlock = unlock
-			return
-		}
-		unlock(ctx)
-	}()
-	redemption, err := redeem(workCtx, invite, func(ctx context.Context, userID string) error {
-		lock.MediaUserID = core.CanonicalMediaID(userID)
-		return s.holdUser(ctx, held, lock, userID)
-	})
+	redemption, err := redeem(workCtx, invite, run.ownUser)
+	if err != nil {
+		return false, run.settle(ctx, err)
+	}
 	storeCtx, cancelStore := context.WithTimeout(context.WithoutCancel(ctx), inviteSignupStoreTime)
 	defer cancelStore()
+	linked, err := s.store.finishSignup(storeCtx, held, invite, redemption)
 	if err != nil {
-		return false, s.abandon(storeCtx, invite, held, err)
+		return linked, run.readBack(ctx, redemption.ID, err)
 	}
-	linked, err = s.store.finishSignup(storeCtx, held, invite, redemption)
-	if err != nil {
-		return false, &core.InviteReservationError{ID: held.id, Token: held.token, Err: err}
-	}
+	run.unlockUser(ctx)
 	return linked, nil
 }
 
@@ -154,17 +159,40 @@ func inviteWaitError(ctx context.Context) error {
 	return fmt.Errorf("wait for another invite signup: %w", ctx.Err())
 }
 
-// holdUser first stores the user, so that a crash from here on removes it. Then it
+// runningSignup is one signup with its use reserved.
+type runningSignup struct {
+	inviteSignups
+	invite core.Invite
+	held   inviteReservation
+	lock   core.MediaUserLock
+	locked bool
+}
+
+// ownUser is the InviteUserLock of this signup.
+func (r *runningSignup) ownUser(ctx context.Context, userID string) error {
+	if !r.locked {
+		if err := r.lockUser(ctx, userID); err != nil {
+			return err
+		}
+		r.locked = true
+	}
+	r.lock.ExpiresAt = core.NormalizeTime(r.clock.Now()).Add(inviteReservationTime)
+	return r.store.renewSignup(ctx, r.held, r.lock)
+}
+
+// lockUser first stores the user, so that a crash from here on removes it. Then it
 // waits for another writer of that user, such as an administrator.
-func (s inviteSignups) holdUser(ctx context.Context, held inviteReservation, lock core.MediaUserLock, userID string) error {
-	now := core.NormalizeTime(s.clock.Now())
-	if err := s.store.setReservationUser(ctx, held, userID, now); err != nil {
+func (r *runningSignup) lockUser(ctx context.Context, userID string) error {
+	if err := r.store.setReservationUser(ctx, r.held, userID, core.NormalizeTime(r.clock.Now())); err != nil {
 		return err
 	}
+	r.lock.MediaUserID = core.CanonicalMediaID(userID)
 	ticker := time.NewTicker(inviteSignupPoll)
 	defer ticker.Stop()
 	for {
-		acquired, err := s.locks.AcquireMediaUserLock(ctx, lock, core.NormalizeTime(s.clock.Now()))
+		now := core.NormalizeTime(r.clock.Now())
+		r.lock.ExpiresAt = now.Add(inviteReservationTime)
+		acquired, err := r.locks.AcquireMediaUserLock(ctx, r.lock, now)
 		switch {
 		case acquired:
 			return nil
@@ -181,38 +209,68 @@ func (s inviteSignups) holdUser(ctx context.Context, held inviteReservation, loc
 }
 
 // unlockUser ends the user lock of a signup that is over. A lock that stays
-// because of an error lapses with the reservation.
-func (s inviteSignups) unlockUser(ctx context.Context, lock core.MediaUserLock) {
-	if lock.MediaUserID == "" {
+// because of an error lapses by itself.
+func (r *runningSignup) unlockUser(ctx context.Context) {
+	if r.lock.MediaUserID == "" {
 		return
 	}
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteSignupStoreTime)
 	defer cancel()
-	_ = s.locks.ReleaseMediaUserLock(releaseCtx, lock) //nolint:errcheck // It lapses by itself.
+	_ = r.locks.ReleaseMediaUserLock(releaseCtx, r.lock) //nolint:errcheck // It lapses by itself.
 }
 
-// abandon ends a failed signup: it gives the use back when no user is left, stores
-// the failure when one may be, and keeps the reservation while nobody can know.
-func (s inviteSignups) abandon(ctx context.Context, invite core.Invite, held inviteReservation, cause error) error {
+// readBack asks the database what became of a last write that returned cause. Only
+// a stored redemption is a success, and only a reservation that is still ours lets
+// the caller undo the signup. Without an answer nothing changes.
+func (r *runningSignup) readBack(ctx context.Context, redemptionID string, cause error) error {
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteSignupStoreTime)
+	defer cancel()
+	state := signupLost
+	next, err := newInviteReservation(r.held.id, core.NormalizeTime(r.clock.Now()))
+	if err == nil {
+		state, err = r.store.readSignup(readCtx, r.held, next, redemptionID)
+	}
+	if err == nil && state == signupOurs {
+		r.held = next
+		return &core.InviteReservationError{Err: cause, Settle: r.settle}
+	}
+	r.unlockUser(ctx)
+	if err == nil && state == signupStored {
+		return nil
+	}
+	return &core.InviteReservationError{Err: errors.Join(cause, core.ErrInviteProvisioningPending, err)}
+}
+
+// settle ends a failed signup: it gives the use back when no user is left, turns
+// the reservation into the failure when one may be, and leaves it as it is while
+// nobody can know. A write without a clear answer changes nothing more: whatever
+// the row says then, the reconciler does.
+func (r *runningSignup) settle(ctx context.Context, cause error) error {
+	defer r.unlockUser(ctx)
 	if errors.Is(cause, core.ErrMediaUserCreateUnsettled) {
 		return cause
 	}
-	pending, ok := errors.AsType[*core.InviteProvisioningError](cause)
-	if ok && pending != nil {
-		cause = pending.Err
-		if pending.Failure.InviteID == invite.ID && pending.Failure.MediaServerID == invite.MediaServerID {
-			err := s.store.failSignup(ctx, held, pending.Failure)
+	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteSignupStoreTime)
+	defer cancel()
+	if pending, ok := errors.AsType[*core.InviteProvisioningError](cause); ok && pending != nil {
+		if r.owns(pending.Failure) {
+			err := r.store.failSignup(storeCtx, r.held, pending.Failure)
 			if err == nil {
 				return pending
 			}
-			return &core.InviteReservationError{ID: held.id, Token: held.token, Err: errors.Join(cause, err)}
+			return &core.InviteReservationError{Err: errors.Join(pending.Err, core.ErrInviteProvisioningPending, err)}
 		}
-		cause = errors.Join(cause, provisioningFailureRecordError(errForeignInviteFailure))
+		cause = errors.Join(pending.Err, provisioningFailureRecordError(errForeignInviteFailure))
 	}
-	if err := s.store.CompleteInviteProvisioningCleanup(ctx, held.id, held.token); err != nil {
-		return &core.InviteReservationError{ID: held.id, Token: held.token, Err: cause}
+	err := r.store.CompleteInviteProvisioningCleanup(storeCtx, r.held.id, r.held.token)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return errors.Join(cause, err)
 	}
 	return cause
+}
+
+func (r *runningSignup) owns(failure core.InviteProvisioningFailure) bool {
+	return failure.ID == r.held.id && failure.InviteID == r.invite.ID && failure.MediaServerID == r.invite.MediaServerID
 }
 
 func reservationRows(operation string, rows int64, err error) error {

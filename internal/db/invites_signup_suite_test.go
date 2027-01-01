@@ -23,7 +23,11 @@ import (
 const signupLease = 2 * time.Minute
 
 func inviteSignup(hash [sha256.Size]byte) core.InviteSignup {
-	return core.InviteSignup{CodeHash: hash, Username: "invite-user"}
+	id, err := core.NewID()
+	if err != nil {
+		panic(err)
+	}
+	return core.InviteSignup{ID: id, CodeHash: hash, Username: "invite-user"}
 }
 
 type signupFixture struct {
@@ -291,11 +295,15 @@ func testSignupFailedFinish(t *testing.T, f signupFixture) {
 	if !ok || !errors.Is(held, core.ErrInvalidArgument) {
 		t.Fatalf("failed last write = %v, want the reservation", held)
 	}
-	if err := f.failures(t).DismissInviteProvisioningFailure(t.Context(), held.ID, f.now); !errors.Is(err, core.ErrInviteProvisioningFailureLeased) {
+	var id string
+	if err := f.pool.QueryRowContext(t.Context(), "SELECT id FROM invite_provisioning_failures WHERE invite_id = $1", invite.ID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.failures(t).DismissInviteProvisioningFailure(t.Context(), id, f.now); !errors.Is(err, core.ErrInviteProvisioningFailureLeased) {
 		t.Fatalf("dismiss a running signup = %v, want leased", err)
 	}
-	if err := f.failures(t).CompleteInviteProvisioningCleanup(t.Context(), held.ID, held.Token); err != nil {
-		t.Fatal(err)
+	if err := held.Settle(t.Context(), held.Err); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatalf("settle = %v, want the cause", err)
 	}
 	if err := f.redeem(t.Context(), hash, f.now, f.finished(t, nil)); err != nil {
 		t.Fatalf("signup after the undo: %v", err)

@@ -112,6 +112,23 @@ UPDATE invite_provisioning_failures SET
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
 
+-- A new token shuts out every write that still carries the old one.
+-- name: RenewInviteReservation :execrows
+UPDATE invite_provisioning_failures SET
+    lease_token = sqlc.arg(new_lease_token), lease_expires_at = sqlc.arg(lease_expires_at)
+WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
+
+-- name: FailInviteReservation :execrows
+UPDATE invite_provisioning_failures SET
+    media_user_id = sqlc.narg(media_user_id), media_user_owned = sqlc.arg(media_user_owned),
+    reason = sqlc.arg(reason), last_error = sqlc.arg(last_error), terminal = sqlc.arg(terminal),
+    next_attempt_at = sqlc.arg(next_attempt_at), lease_token = '', lease_expires_at = NULL,
+    updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
+
+-- name: InviteRedemptionExists :one
+SELECT EXISTS (SELECT 1 FROM invite_redemptions WHERE id = sqlc.arg(id));
+
 -- name: ClaimInviteProvisioningFailure :one
 UPDATE invite_provisioning_failures SET
     lease_token = sqlc.arg(lease_token), lease_expires_at = sqlc.arg(lease_expires_at),

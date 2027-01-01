@@ -68,3 +68,27 @@ func TestReconcilerSettlesASignupWithoutAKnownUser(t *testing.T) {
 		})
 	}
 }
+
+// slowClaim returns a claim only after its lease has ended.
+type slowClaim struct{ *reconcilerStore }
+
+func (s slowClaim) ClaimInviteProvisioningFailure(
+	ctx context.Context, lease core.InviteProvisioningLease, at time.Time,
+) (core.InviteProvisioningFailure, error) {
+	failure, err := s.reconcilerStore.ClaimInviteProvisioningFailure(ctx, lease, at)
+	time.Sleep(60 * time.Millisecond)
+	return failure, err
+}
+
+func TestReconcilerDeletesNobodyAfterItsClaimEnded(t *testing.T) {
+	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	store := &reconcilerStore{failure: reconciliationFixture(now, core.InviteProvisioningCleanupFailed)}
+	provisioner := &reconcilerProvisioner{}
+	worker := newTestReconcilerWithConfig(t, now, store, provisioner, &reconcilerMetrics{}, ReconcilerConfig{
+		Interval: time.Second, OperationTime: 10 * time.Millisecond, StoreTimeout: 10 * time.Millisecond, LeaseDuration: 50 * time.Millisecond,
+	})
+	worker.deps.Store = slowClaim{store}
+	if err := worker.runOnce(t.Context()); err == nil || provisioner.deleted != 0 || store.cleanupDone {
+		t.Fatalf("runOnce = %v with %d deletes, want none after the claim ended", err, provisioner.deleted)
+	}
+}

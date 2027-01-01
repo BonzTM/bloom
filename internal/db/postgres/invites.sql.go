@@ -183,6 +183,45 @@ func (q *Queries) DismissInviteProvisioningFailure(ctx context.Context, arg Dism
 	return result.RowsAffected()
 }
 
+const failInviteReservation = `-- name: FailInviteReservation :execrows
+UPDATE invite_provisioning_failures SET
+    media_user_id = $1, media_user_owned = $2,
+    reason = $3, last_error = $4, terminal = $5,
+    next_attempt_at = $6, lease_token = '', lease_expires_at = NULL,
+    updated_at = $7
+WHERE id = $8 AND lease_token = $9
+`
+
+type FailInviteReservationParams struct {
+	MediaUserID    sql.NullString
+	MediaUserOwned bool
+	Reason         string
+	LastError      string
+	Terminal       bool
+	NextAttemptAt  time.Time
+	UpdatedAt      time.Time
+	ID             string
+	LeaseToken     string
+}
+
+func (q *Queries) FailInviteReservation(ctx context.Context, arg FailInviteReservationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failInviteReservation,
+		arg.MediaUserID,
+		arg.MediaUserOwned,
+		arg.Reason,
+		arg.LastError,
+		arg.Terminal,
+		arg.NextAttemptAt,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.LeaseToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getClaimedInviteProvisioningFailure = `-- name: GetClaimedInviteProvisioningFailure :one
 SELECT id, invite_id, media_server_id, media_user_id, media_user_owned, account_id, username, reason,
        attempts, next_attempt_at, lease_token, lease_expires_at, last_error, terminal,
@@ -506,6 +545,17 @@ func (q *Queries) InviteProvisioningFailureExists(ctx context.Context, id string
 	return exists, err
 }
 
+const inviteRedemptionExists = `-- name: InviteRedemptionExists :one
+SELECT EXISTS (SELECT 1 FROM invite_redemptions WHERE id = $1)
+`
+
+func (q *Queries) InviteRedemptionExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, inviteRedemptionExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const inviteSignupRunning = `-- name: InviteSignupRunning :one
 SELECT EXISTS (
     SELECT 1 FROM invite_provisioning_failures
@@ -738,6 +788,33 @@ func (q *Queries) PostponeInviteProvisioningFailure(ctx context.Context, arg Pos
 		arg.NextAttemptAt,
 		arg.LastError,
 		arg.UpdatedAt,
+		arg.ID,
+		arg.LeaseToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renewInviteReservation = `-- name: RenewInviteReservation :execrows
+UPDATE invite_provisioning_failures SET
+    lease_token = $1, lease_expires_at = $2
+WHERE id = $3 AND lease_token = $4
+`
+
+type RenewInviteReservationParams struct {
+	NewLeaseToken  string
+	LeaseExpiresAt sql.NullTime
+	ID             string
+	LeaseToken     string
+}
+
+// A new token shuts out every write that still carries the old one.
+func (q *Queries) RenewInviteReservation(ctx context.Context, arg RenewInviteReservationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewInviteReservation,
+		arg.NewLeaseToken,
+		arg.LeaseExpiresAt,
 		arg.ID,
 		arg.LeaseToken,
 	)

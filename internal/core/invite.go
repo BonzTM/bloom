@@ -114,6 +114,8 @@ func (l InviteCodeLookup) Matches(digest [sha256.Size]byte) bool {
 
 // InviteSignup is one person's request to use an invite.
 type InviteSignup struct {
+	// ID names the stored reservation, and the failure that it can become.
+	ID       string
 	CodeHash [sha256.Size]byte
 	// Username is the media-server name the person asked for.
 	Username string
@@ -180,21 +182,20 @@ type InviteProvisioningError struct {
 	Err     error
 }
 
-// InviteReservationError reports that a signup failed while its stored
-// reservation still holds the use of the invite. The caller undoes the external
-// work and then completes the cleanup with ID and Token. A reservation that
-// nobody completes is settled by the reconciler.
+// InviteReservationError reports a signup whose last write failed while its stored
+// reservation still orders what is left to do. The reservation is the only record
+// of that: the caller adds none.
 type InviteReservationError struct {
-	ID    string
-	Token string
-	Err   error
-	// Unlock ends the signup's hold on the user it created. The caller calls it
-	// after the undo. It may be nil.
-	Unlock func(ctx context.Context)
+	Err error
+	// Settle ends the signup after the caller undid the external work. It takes the
+	// result of the undo, as the error of an InviteRedeemFunc. It is nil when the
+	// signup no longer owns the reservation, or cannot know. Then the caller changes
+	// nothing, and the reconciler decides.
+	Settle func(ctx context.Context, cause error) error
 }
 
 func (e *InviteReservationError) Error() string {
-	return "invite use is still reserved: " + e.Err.Error()
+	return "invite signup is not settled: " + e.Err.Error()
 }
 func (e *InviteReservationError) Unwrap() error { return e.Err }
 
@@ -225,8 +226,8 @@ type InviteReader interface {
 // runs redeem without an open transaction, and then replaces the reservation by the
 // redemption and use count, or by a provisioning failure supplied by redeem.
 // Signups for one invite run one after the other. A typed InviteProvisioningError
-// proves that the failure record committed; an InviteReservationError says that the
-// reservation is still there. Once the use is reserved, the signup runs to its end
+// proves that the reservation became that failure; an InviteReservationError says
+// that the reservation still orders what is left. Once the use is reserved, the signup runs to its end
 // within the deadline of ctx, also when ctx is canceled, the invite is revoked, or it
 // expires.
 type InviteStore interface {
@@ -258,6 +259,9 @@ type InviteRedeemFunc func(ctx context.Context, invite Invite, lock InviteUserLo
 // InviteUserLock stores which user a signup has created, and keeps every other
 // writer off that user until the signup ends. It waits for another writer until the
 // deadline of ctx. After an error the signup must not change or delete the user.
+// Each later call proves again that the signup owns its reservation and the user, and
+// renews both for longer than any single call to the media server. A signup calls it
+// right before it deletes the user.
 type InviteUserLock func(ctx context.Context, mediaUserID string) error
 
 // MediaUser is a stable media-server identity. Created is true only when the

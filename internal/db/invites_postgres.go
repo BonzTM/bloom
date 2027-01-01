@@ -163,7 +163,7 @@ func (s *postgresInvites) reserveUse(
 		if txErr = s.useAvailable(ctx, q, invite, now); txErr != nil {
 			return txErr
 		}
-		if held, txErr = newInviteReservation(now); txErr != nil {
+		if held, txErr = newInviteReservation(signup.ID, now); txErr != nil {
 			return txErr
 		}
 		return wrapDB("reserve invite use", q.InsertInviteReservation(ctx, postgres.InsertInviteReservationParams{
@@ -252,20 +252,60 @@ func (*postgresInvites) recordRedemption(
 	return linked, nil
 }
 
-func (s *postgresInvites) failSignup(
-	ctx context.Context, held inviteReservation, failure core.InviteProvisioningFailure,
+func (s *postgresInvites) renewSignup(
+	ctx context.Context, held inviteReservation, lock core.MediaUserLock,
 ) error {
 	return withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
 		q := postgres.New(tx)
-		// The record replaces the reservation. It is also necessary when somebody
-		// else already ended that one.
-		if _, err := q.CompleteInviteProvisioningCleanup(ctx, postgres.CompleteInviteProvisioningCleanupParams{
-			ID: held.id, LeaseToken: held.token,
-		}); err != nil {
-			return fmt.Errorf("end invite reservation: %w", err)
+		rows, err := q.RenewInviteReservation(ctx, postgres.RenewInviteReservationParams{
+			NewLeaseToken: held.token, LeaseExpiresAt: sql.NullTime{Time: lock.ExpiresAt, Valid: true}, ID: held.id, LeaseToken: held.token,
+		})
+		if err = reservationRows("renew invite reservation", rows, err); err != nil {
+			return err
 		}
-		return insertPostgresProvisioningFailure(ctx, q, failure)
+		rows, err = q.RenewMediaUserLock(ctx, postgres.RenewMediaUserLockParams{
+			ExpiresAt: lock.ExpiresAt, MediaServerID: lock.MediaServerID, MediaUserID: lock.MediaUserID, Token: lock.Token,
+		})
+		return reservationRows("renew media user lock", rows, err)
 	})
+}
+
+func (s *postgresInvites) readSignup(
+	ctx context.Context, held, next inviteReservation, redemptionID string,
+) (state signupState, err error) {
+	err = withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		q := postgres.New(tx)
+		rows, txErr := q.RenewInviteReservation(ctx, postgres.RenewInviteReservationParams{
+			NewLeaseToken: next.token, LeaseExpiresAt: sql.NullTime{Time: next.expiresAt, Valid: true}, ID: held.id, LeaseToken: held.token,
+		})
+		if txErr != nil {
+			return fmt.Errorf("take back invite reservation: %w", txErr)
+		}
+		if rows == 1 {
+			state = signupOurs
+			return nil
+		}
+		stored, txErr := q.InviteRedemptionExists(ctx, redemptionID)
+		if stored {
+			state = signupStored
+		}
+		return wrapDB("look for invite redemption", txErr)
+	})
+	return state, err
+}
+
+func (s *postgresInvites) failSignup(
+	ctx context.Context, held inviteReservation, failure core.InviteProvisioningFailure,
+) error {
+	if err := validateProvisioningFailure(failure); err != nil {
+		return provisioningFailureRecordError(err)
+	}
+	rows, err := s.q.FailInviteReservation(ctx, postgres.FailInviteReservationParams{
+		MediaUserID: nullableInviteMediaUserID(failure.MediaUserID), MediaUserOwned: failure.MediaUserOwned,
+		Reason: string(failure.Reason), LastError: failure.LastError, Terminal: failure.Terminal,
+		NextAttemptAt: failure.CreatedAt, UpdatedAt: failure.UpdatedAt, ID: held.id, LeaseToken: held.token,
+	})
+	return reservationRows("store invite provisioning failure", rows, err)
 }
 
 func insertPostgresInviteLink(
