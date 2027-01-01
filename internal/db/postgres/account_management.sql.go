@@ -471,7 +471,7 @@ func (q *Queries) ListRoleNames(ctx context.Context, pageSize int32) ([]ListRole
 
 const listRolePermissions = `-- name: ListRolePermissions :many
 SELECT permission
-FROM role_grants_v3
+FROM role_grants_v4
 WHERE role_id = $1
 ORDER BY permission
 `
@@ -557,14 +557,15 @@ func (q *Queries) SetAccountOrigin(ctx context.Context, arg SetAccountOriginPara
 const setRoleColumnGrants = `-- name: SetRoleColumnGrants :exec
 UPDATE roles
 SET manage_own_account = $1, auto_approve_requests = $2,
-    handle_problem_reports = $3
-WHERE id = $4
+    handle_problem_reports = $3, manage_own_api_keys = $4
+WHERE id = $5
 `
 
 type SetRoleColumnGrantsParams struct {
 	ManageOwnAccount     bool
 	AutoApproveRequests  bool
 	HandleProblemReports bool
+	ManageOwnApiKeys     bool
 	ID                   string
 }
 
@@ -573,6 +574,7 @@ func (q *Queries) SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGran
 		arg.ManageOwnAccount,
 		arg.AutoApproveRequests,
 		arg.HandleProblemReports,
+		arg.ManageOwnApiKeys,
 		arg.ID,
 	)
 	return err

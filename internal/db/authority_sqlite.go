@@ -190,6 +190,7 @@ func (a sqliteAuthorityQueries) setRoleColumnGrants(ctx context.Context, roleID 
 		ID: roleID, ManageOwnAccount: boolToInt64(grants.manageOwnAccount),
 		AutoApproveRequests:  boolToInt64(grants.autoApproveRequests),
 		HandleProblemReports: boolToInt64(grants.handleProblemReports),
+		ManageOwnApiKeys:     boolToInt64(grants.manageOwnAPIKeys),
 	})
 }
 

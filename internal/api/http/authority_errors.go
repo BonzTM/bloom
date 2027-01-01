@@ -22,6 +22,8 @@ const (
 	codeNoLocalPassword       = "no_local_password"
 	codeLastSignInMethod      = "last_sign_in_method"
 	codeRecentSignInRequired  = "recent_sign_in_required"
+	codeSessionRequired       = "session_required"
+	codeAPIKeyLimit           = "api_key_limit" //nolint:gosec // An error code, no credential.
 )
 
 var authorityErrorClasses = []struct {
@@ -43,6 +45,8 @@ var authorityErrorClasses = []struct {
 	{core.ErrNoLocalPassword, http.StatusConflict, codeNoLocalPassword},
 	{core.ErrLastSignInMethod, http.StatusConflict, codeLastSignInMethod},
 	{core.ErrRecentSignInRequired, http.StatusForbidden, codeRecentSignInRequired},
+	{core.ErrSessionRequired, http.StatusForbidden, codeSessionRequired},
+	{core.ErrAPIKeyLimit, http.StatusConflict, codeAPIKeyLimit},
 	{core.ErrAccountChanged, http.StatusUnauthorized, codeUnauthorized},
 }
 

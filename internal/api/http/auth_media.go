@@ -348,6 +348,8 @@ func (s *Server) authorityRouteAvailable(route apiRoute) bool {
 		return s.ownAccounts != nil && s.ownSessions != nil
 	case "/api/v1/me/media-users/{media_server_id}":
 		return s.mediaIdentity != nil && s.ownAccounts != nil
+	case "/api/v1/me/api-keys", "/api/v1/me/api-keys/{id}", "/api/v1/accounts/{id}/api-keys", "/api/v1/accounts/{id}/api-keys/{key_id}":
+		return s.apiKeys != nil
 	default:
 		return s.authorityWriteAvailable(route)
 	}
@@ -359,7 +361,8 @@ func boundedAuthorityRoute(route apiRoute) bool {
 	switch route.path {
 	case "/api/v1/roles", "/api/v1/roles/{id}", "/api/v1/accounts/{id}/roles/{role_id}",
 		"/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}",
-		"/api/v1/me/signup-help":
+		"/api/v1/me/signup-help", "/api/v1/me/api-keys", "/api/v1/me/api-keys/{id}",
+		"/api/v1/accounts/{id}/api-keys", "/api/v1/accounts/{id}/api-keys/{key_id}":
 		return true
 	case "/api/v1/accounts", "/api/v1/accounts/{id}":
 		return route.method != http.MethodGet

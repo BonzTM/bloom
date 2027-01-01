@@ -84,6 +84,8 @@ func runAuthoritySuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 		{"concurrent administrators cannot remove each other", testLastRoleAdministratorRace},
 		{"account management", testAccountManagement},
 		{"password change and session end", testOwnCredentials},
+		{"OP-8 and OP-17: who makes, sees, and revokes an API key", testAPIKeys},
+		{"OP-8: an API key of an account without a password", testAPIKeySignIn},
 		{"equal names on two servers stay two people", testEqualNamesOnTwoServers},
 		{"turning matching off stops personal data", testMatchingOffStopsData},
 		{"a proven password replaces an unproven match", testProofReplacesMatch},

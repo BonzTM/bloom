@@ -55,6 +55,7 @@ func platformModule(parts platformParts) module {
 			core.PermissionAdminRoles,
 			core.PermissionNotificationsManageOwn,
 			core.PermissionAccountManageOwn,
+			core.PermissionAPIKeysManageOwn,
 		},
 		workers: []worker{
 			{name: "notifications", run: parts.notificationWorker.Run},
@@ -100,6 +101,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.AccountManager = p.authority
 	deps.OwnAccounts = p.authority
 	deps.OwnSessions = p.accountSessions
+	deps.APIKeys = p.authority
 	deps.OIDC = p.oidcProvider
 	deps.OIDCAccounts = p.oidcAccounts
 	deps.OIDCFlows = p.oidcFlows

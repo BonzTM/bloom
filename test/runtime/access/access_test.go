@@ -213,7 +213,7 @@ func TestObserveFindsEachDifference(t *testing.T) {
 	}
 	for name, test := range tests {
 		first, second := observe(t, test.first), observe(t, test.second)
-		if SameWay(nil, "owner", "GET /a", first, second) == nil {
+		if (Matrix{}).SameWay("owner", "GET /a", first, second) == nil {
 			t.Errorf("%s: two ways of signing in look equal", name)
 		}
 		if (lines(first) != lines(second)) != test.inMatrix {
@@ -278,7 +278,7 @@ func TestObserveComparesNewValuesByTheirMeaning(t *testing.T) {
 	later := call(laterID, "ZU6YVJHZUJ4QPFXSQBBNUVXVJQ", began.Add(1234567*time.Millisecond))
 	later.Found[0], later.Found[1] = later.Found[1], later.Found[0]
 	same := observe(t, later)
-	if err := SameWay(nil, "owner", "GET /a", first, same); err != nil {
+	if err := (Matrix{}).SameWay("owner", "GET /a", first, same); err != nil {
 		t.Error(err)
 	}
 	want := []string{
@@ -290,12 +290,51 @@ func TestObserveComparesNewValuesByTheirMeaning(t *testing.T) {
 	}
 }
 
-func TestOnlyAListedDifferenceIsPermitted(t *testing.T) {
+func TestSameWayKnowsWhereAKeyIsRefused(t *testing.T) {
 	t.Parallel()
-	first, other := observe(t, answer(`{"a":1}`)), observe(t, answer(`{"a":2}`))
-	for key, permits := range map[string]bool{"GET /a": true, "owner GET /a": true, "member GET /a": false, "GET /b": false} {
-		if err := SameWay(map[string]string{key: "on purpose"}, "owner", "GET /a", first, other); (err == nil) != permits {
-			t.Errorf("the entry %q: %v", key, err)
+	matrix := Matrix{"PUT /a": {"needs: users.manage", withAKey}, "GET /a": {"needs: users.manage"}}
+	refusedWith := func(body, log string, found ...records.Difference) Outcome {
+		return observe(t, Result{Status: 403, Body: []byte(body), Found: found, Logs: []string{log}})
+	}
+	const log, message = "auth.api_key denied session_required", `"message":"an API key cannot change how people sign in; sign in to Bloom for this"`
+	refusal := func(code string, found ...records.Difference) Outcome {
+		return refusedWith(`{"code":"`+code+`",`+message+`,"request_id":"5f"}`, log, found...)
+	}
+	done, other := observe(t, answer(`{"a":1}`)), observe(t, answer(`{"a":2}`))
+	needsSession, forbidden := refusal("session_required"), refusal("forbidden")
+	current := func(text string, found ...records.Difference) Outcome {
+		result := answer(text)
+		result.Found = found
+		return observe(t, result)
+	}
+	browser := current(`{"items":[{"current":true,"name":"a"},{"current":false}]}`)
+	for name, test := range map[string]struct {
+		route        string
+		session, key Outcome
+		different    bool
+	}{
+		"both may":                            {"GET /a", done, done, false},
+		"another answer":                      {"GET /a", done, other, true},
+		"a key is refused without a rule":     {"GET /a", done, needsSession, true},
+		"a key is refused by the rule":        {"PUT /a", done, needsSession, false},
+		"a key may what the rule forbids":     {"PUT /a", done, done, true},
+		"both lack the permission":            {"PUT /a", forbidden, forbidden, false},
+		"a key lacks the permission alone":    {"PUT /a", done, forbidden, true},
+		"a refused key changes something":     {"PUT /a", done, refusal("session_required", stored("a", "1").Found...), true},
+		"a refusal with another person":       {"PUT /a", done, refusedWith(`{"code":"session_required",`+message+`,"request_id":"5f","items":[{"username":"other-person"}]}`, log), true},
+		"a refusal with another message":      {"PUT /a", done, refusedWith(`{"code":"session_required","message":"other-person","request_id":"5f"}`, log), true},
+		"a refusal without a request":         {"PUT /a", done, refusedWith(`{"code":"session_required",`+message+`}`, log), true},
+		"a refusal with data as the request":  {"PUT /a", done, refusedWith(`{"code":"session_required",`+message+`,"request_id":{"username":"other-person"}}`, log), true},
+		"a refusal with another log":          {"PUT /a", done, refusedWith(`{"code":"session_required",`+message+`,"request_id":"5f"}`, "auth.login success"), true},
+		"no current session":                  {"GET /me/sessions", browser, current(`{"items":[{"current":false,"name":"a"},{"current":false}]}`), false},
+		"a current session with a key":        {"GET /me/sessions", browser, browser, true},
+		"no current session and another name": {"GET /me/sessions", browser, current(`{"items":[{"current":false,"name":"b"},{"current":false}]}`), true},
+		"no current session and a change":     {"GET /me/sessions", browser, current(`{"items":[{"current":false,"name":"a"},{"current":false}]}`, stored("a", "1").Found...), true},
+		"no current session and a refusal":    {"GET /me/sessions", browser, forbidden, true},
+		"that difference on another route":    {"GET /a", browser, current(`{"items":[{"current":false,"name":"a"},{"current":false}]}`), true},
+	} {
+		if err := matrix.SameWay("owner", test.route, test.session, test.key); (err != nil) != test.different {
+			t.Errorf("%s: %v, want a difference: %t", name, err, test.different)
 		}
 	}
 }

@@ -260,6 +260,9 @@ type Server struct {
 	accountManager         core.AccountManager
 	ownAccounts            core.OwnAccountManager
 	ownSessions            core.AccountSessionStore
+	apiKeys                core.APIKeyStore
+	apiKeyCalls            *callWindows
+	wrongAPIKeys           *loginLimiter
 	mediaSignIn            core.MediaSignInSettings
 	signupHelp             core.SignupHelpStore
 	mediaSignIns           chan struct{}
@@ -384,6 +387,8 @@ type Deps struct {
 	OwnAccounts core.OwnAccountManager
 	// OwnSessions lists and ends the signed-in account's sessions. Optional.
 	OwnSessions core.AccountSessionStore
+	// APIKeys keeps the keys that act as an account. Optional.
+	APIKeys core.APIKeyStore
 	// MediaIdentity signs people in with media-server credentials. Optional.
 	MediaIdentity mediaIdentity
 	// MediaSignIn reads and changes per-server sign-in settings. Optional.
@@ -543,6 +548,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		accountManager:         deps.AccountManager,
 		ownAccounts:            deps.OwnAccounts,
 		ownSessions:            deps.OwnSessions,
+		apiKeys:                deps.APIKeys,
 		mediaSignIn:            deps.MediaSignIn,
 		signupHelp:             deps.SignupHelp,
 		mediaSessions:          deps.MediaSessions,
@@ -565,6 +571,11 @@ func (s *Server) configureAuthentication(writeTimeout time.Duration, deps Deps) 
 			deps.Clock, deps.Auth.LoginRateRefillInterval,
 			deps.Auth.LoginRateBurst, deps.Auth.LoginRateMaxKeys,
 		)
+		s.wrongAPIKeys = newLoginLimiter(
+			deps.Clock, deps.Auth.LoginRateRefillInterval,
+			deps.Auth.LoginRateBurst, deps.Auth.LoginRateMaxKeys,
+		)
+		s.apiKeyCalls = newCallWindows(deps.Clock, time.Minute, apiKeyCallsPerMin)
 		s.passwordVerifications = make(chan struct{}, deps.Auth.LoginMaxConcurrent)
 		s.mediaSignIns = make(chan struct{}, deps.Auth.LoginMaxConcurrent)
 		s.oidcExchanges = make(chan struct{}, oidcMaxConcurrentExchanges)

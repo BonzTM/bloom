@@ -75,6 +75,7 @@ type Querier interface {
 	CompleteNotificationMessage(ctx context.Context, arg CompleteNotificationMessageParams) (int64, error)
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
 	ConfirmMediaUserSignIn(ctx context.Context, arg ConfirmMediaUserSignInParams) error
+	CountAccountIdentities(ctx context.Context, arg CountAccountIdentitiesParams) (int64, error)
 	CountAccounts(ctx context.Context) (int64, error)
 	CountActiveRequestMovie(ctx context.Context, arg CountActiveRequestMovieParams) (int64, error)
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
@@ -98,6 +99,8 @@ type Querier interface {
 	CountTitleSubscriptions(ctx context.Context, accountID string) (int64, error)
 	// One when the account has a credential that can sign it in now, else zero.
 	CountUsableSignIns(ctx context.Context, arg CountUsableSignInsParams) (int64, error)
+	// API keys (ADR 0017). internal/db/api_keys.go checks who may change them.
+	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) error
 	// accounts.sql is the sqlc source of truth for the account store. It is SHARED
 	// by both engines (ADR 0004 item 3): sqlc.yaml compiles it once against the
 	// SQLite schema into internal/db/sqlite and once against the PostgreSQL schema
@@ -139,6 +142,7 @@ type Querier interface {
 	CreateRole(ctx context.Context, arg CreateRoleParams) error
 	CreateTitleSubscription(ctx context.Context, arg CreateTitleSubscriptionParams) error
 	CreateWatchSegment(ctx context.Context, arg CreateWatchSegmentParams) error
+	DeleteAPIKey(ctx context.Context, arg DeleteAPIKeyParams) (int64, error)
 	DeleteAccount(ctx context.Context, id string) (int64, error)
 	DeleteAccountRequestQuota(ctx context.Context, accountID string) (int64, error)
 	DeleteAccountSessions(ctx context.Context, accountID sql.NullString) error
@@ -215,6 +219,7 @@ type Querier interface {
 	ForgetConnection(ctx context.Context, arg ForgetConnectionParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
+	GetAPIKeyByHash(ctx context.Context, keyHash []byte) (GetAPIKeyByHashRow, error)
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)
 	GetAccountByUsername(ctx context.Context, usernameKey string) (GetAccountByUsernameRow, error)
 	GetAccountContact(ctx context.Context, accountID string) (GetAccountContactRow, error)
@@ -288,11 +293,14 @@ type Querier interface {
 	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
 	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
+	ListAccountAPIKeys(ctx context.Context, arg ListAccountAPIKeysParams) ([]ListAccountAPIKeysRow, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
 	ListAccountMediaUsers(ctx context.Context, arg ListAccountMediaUsersParams) ([]ListAccountMediaUsersRow, error)
 	// Authorization queries are shared by SQLite and PostgreSQL. Effective
 	// permissions are computed from current database state for every request.
 	ListAccountPermissions(ctx context.Context, accountID string) ([]string, error)
+	// The media users that may sign in as the account, also one that its server refused.
+	ListAccountSignInLinks(ctx context.Context, arg ListAccountSignInLinksParams) ([]ListAccountSignInLinksRow, error)
 	// PostgreSQL activity queries. strpos() treats q as a literal substring.
 	// Separate statements keep each ordered-index prefix seekable.
 	ListActivityWatches(ctx context.Context, arg ListActivityWatchesParams) ([]ListActivityWatchesRow, error)

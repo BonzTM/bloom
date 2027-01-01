@@ -40,7 +40,10 @@ type apiRoute struct {
 	// passiveSession loads the session without extending its idle expiry, so
 	// the request never writes the session back.
 	passiveSession bool
-	handler        apiHandler
+	// sessionOnly refuses an API key. It belongs on each route that ends a session or
+	// changes how or whether somebody signs in, also on a public one (ADR 0017).
+	sessionOnly bool
+	handler     apiHandler
 }
 
 // Route is one API route with its access rule. Its fields are private, so only
@@ -71,6 +74,7 @@ func (r apiRoute) String() string {
 		{"optionalAccount", r.optionalAccount},
 		{"streaming", r.streaming},
 		{"passiveSession", r.passiveSession},
+		{"sessionOnly", r.sessionOnly},
 	} {
 		if flag.set {
 			parts = append(parts, flag.name)
@@ -300,6 +304,10 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route.handler(s, w, r)
 	})
+	if route.sessionOnly {
+		// Last, so that somebody without the permission gets the same answer with a key.
+		handler = s.requireSession(handler)
+	}
 	if route.access == routePermission {
 		if len(route.anyPermissions) > 0 {
 			handler = s.RequireAnyPermission(route.anyPermissions)(handler)
@@ -320,18 +328,7 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	if route.snapshot {
 		handler = s.authorizationSnapshotMiddleware(handler)
 	}
-	if route.usesSessionAccount() {
-		if route.streaming {
-			handler = s.streamingSessionHandler(handler, true)
-		} else {
-			handler = s.sessionHandler(handler, true)
-		}
-	} else if route.sessions {
-		if route.optionalAccount {
-			handler = s.optionalSessionAccountMiddleware(handler)
-		}
-		handler = s.sessionHandler(handler, false)
-	}
+	handler = s.identifyCaller(route, handler)
 	if route.passiveSession {
 		handler = passiveSessionMiddleware(handler)
 	}
@@ -370,6 +367,27 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
 	return handler, nil
+}
+
+// identifyCaller loads the account of a request for the routes that want one. A public
+// route wants none, and looks for a key only to refuse it.
+func (s *Server) identifyCaller(route apiRoute, handler http.Handler) http.Handler {
+	switch {
+	case route.usesSessionAccount() && route.streaming:
+		return s.callerHandler(s.streamingSessionHandler(handler, true), handler)
+	case route.usesSessionAccount():
+		return s.callerHandler(s.sessionHandler(handler, true), handler)
+	case route.sessions && route.optionalAccount:
+		return s.callerHandler(s.sessionHandler(s.optionalSessionAccountMiddleware(handler), false), handler)
+	case route.sessions && route.sessionOnly:
+		return s.callerHandler(s.sessionHandler(handler, false), handler)
+	case route.sessions:
+		return s.sessionHandler(handler, false)
+	case route.sessionOnly:
+		return s.callerHandler(handler, handler)
+	default:
+		return handler
+	}
 }
 
 func contactRoute(pattern string) bool {

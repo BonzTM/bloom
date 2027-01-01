@@ -41,9 +41,9 @@ type signedIn struct {
 
 // addedPermissions are the ones that a migration gives on purpose, by role.
 var addedPermissions = map[string][]string{
-	// 00041 and 00047 give them to the owner role, which has every permission
+	// 00041, 00047 and 00049 give them to the owner role, which has every permission
 	// (docs/upgrading.md).
-	"owner": {"requests.auto_approve", "reports.manage"},
+	"owner": {"requests.auto_approve", "reports.manage", "api_keys.manage.own"},
 }
 
 // upgraded is what an identity becomes: the same, and the added permissions. A newer
@@ -311,6 +311,7 @@ var placeholder = regexp.MustCompile(`\{(\w+)\}`)
 var queries = map[string]string{
 	"/media-servers/{id}/items/{item_id}/image": "?type=Primary",
 	"/metadata/search":                          "?q=film", "/metadata/genres": "?kind=movie", "/metadata/watch-providers": "?kind=movie", "/stats/titles": "?kind=movie",
+	"/calendar": "?from=" + inDays(0) + "&to=" + inDays(30),
 }
 
 // realPath gives a route that reads the identifiers of records that exist. A

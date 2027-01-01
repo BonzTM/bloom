@@ -114,7 +114,7 @@ func assertSQLiteSchema(t *testing.T, pool *sql.DB) {
 var (
 	expectedAccountColumns                   = []string{"created_at", "created_by_media_sign_in", "disabled", "id", "never_match_username", "password_hash", "session_generation", "username", "username_key"}
 	expectedSessionColumns                   = []string{"account_id", "data", "expiry", "media_server_id", "media_user_id", "token"}
-	expectedRoleColumns                      = []string{"auto_approve_requests", "built_in", "created_at", "description", "handle_problem_reports", "id", "manage_own_account", "name"}
+	expectedRoleColumns                      = []string{"auto_approve_requests", "built_in", "created_at", "description", "handle_problem_reports", "id", "manage_own_account", "manage_own_api_keys", "name"}
 	expectedRolePermissionColumns            = []string{"permission", "role_id"}
 	expectedAccountRoleColumns               = []string{"account_id", "role_id", "source"}
 	expectedMediaServerColumns               = []string{"allow_insecure", "base_url", "created_at", "credential_ciphertext", "id", "kind", "match_usernames", "name", "name_key", "public_url", "sign_in_default_role_id", "sign_in_enabled", "sign_in_epoch", "signup_help", "updated_at"}

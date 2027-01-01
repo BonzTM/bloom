@@ -22,6 +22,16 @@ info:
     - Field names are `snake_case`. Timestamps are RFC 3339 in UTC.
     - Browser authentication uses a server-side session. The cookie contains
       only an opaque session token and is never an API credential.
+    - A script uses an API key, in `X-Api-Key` or as `Authorization: Bearer`. A
+      key has every permission of its account. With a key, the session cookie
+      does not count. Two different keys in one request answer 401.
+    - A key cannot end a session, and cannot change how or whether somebody
+      signs in. It gets 403 with the code `session_required` from each
+      operation that lists only `sessionCookie`, and from the public ones that
+      sign somebody in, accept an invite, or set a password.
+    - Every operation that accepts a key can answer 429 with `rate_limited` and
+      `Retry-After`: after 600 calls of one key in a minute, and after too many
+      unknown keys from one address.
     - Permission identifiers are stable API contract values. The catalog may
       grow additively; published identifiers are never renamed or removed.
 servers:
@@ -525,6 +535,8 @@ paths:
       summary: Return the account for the current browser session.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "200":
           description: Current account.
@@ -577,6 +589,8 @@ paths:
       summary: List roles and their effective permission sets.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: cursor
           in: query
@@ -649,7 +663,7 @@ paths:
       summary: Create a custom role.
       description: >-
         Requires `admin.roles`. Permissions that the caller does not hold are refused with `permission_not_held`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } } }
       responses:
         "201":
@@ -669,7 +683,7 @@ paths:
       summary: Replace the name, description and permissions of a custom role.
       description: >-
         Requires `admin.roles`. Built-in roles cannot be changed. Every holder gets the new permissions at the next request.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } } }
@@ -691,7 +705,7 @@ paths:
       summary: Delete a custom role and every assignment of it.
       description: >-
         Requires `admin.roles`. A role that sign-in settings use is refused with `role_in_use`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
       responses:
@@ -711,6 +725,8 @@ paths:
       description: Requires `users.manage`. Password hashes and OIDC identity fields are never returned.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: limit
           in: query
@@ -771,6 +787,8 @@ paths:
       description: Requires `users.manage`. Password hashes and OIDC identity fields are never returned.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: id
           in: path
@@ -842,7 +860,7 @@ paths:
       summary: Assign a role to an account.
       description: >-
         Requires `admin.roles`. The role applies at the next request of the account.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: role_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -861,7 +879,7 @@ paths:
       summary: Remove a role from an account.
       description: >-
         Requires `admin.roles`. A role that single sign-on claims assign is refused with `role_managed_externally`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: role_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -881,6 +899,8 @@ paths:
       summary: Probe and register a media server.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       requestBody:
         required: true
         content:
@@ -905,6 +925,8 @@ paths:
       summary: List registered media servers.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: cursor
           in: query
@@ -926,7 +948,7 @@ paths:
       operationId: setMediaServerPublicURL
       summary: Set or remove the address people open in a browser.
       parameters: [{ $ref: "#/components/parameters/MediaServerID" }]
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MediaServerPublicURLInput" } } } }
       responses:
         "200": { $ref: "#/components/responses/MediaServerReturned" }
@@ -946,6 +968,8 @@ paths:
         - $ref: "#/components/parameters/MediaServerID"
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "200":
           $ref: "#/components/responses/MediaServerReturned"
@@ -985,6 +1009,8 @@ paths:
         - $ref: "#/components/parameters/MediaServerID"
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "200":
           $ref: "#/components/responses/MediaServerProbed"
@@ -1005,6 +1031,8 @@ paths:
         - $ref: "#/components/parameters/MediaServerID"
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "200":
           $ref: "#/components/responses/MediaServerLibrariesListed"
@@ -1023,7 +1051,7 @@ paths:
       summary: Return whether people can sign in with this media server.
       description: >-
         Requires `admin.settings`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
       responses:
@@ -1067,7 +1095,7 @@ paths:
       summary: Return the help text for people who sign up on this media server.
       description: >-
         Requires `admin.settings`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
       responses:
@@ -1089,7 +1117,7 @@ paths:
         surrounding whitespace. An empty text then removes the help. The limit of 10,000
         characters counts what is left after that. A longer text, and one with control characters
         other than line breaks and tabs, gets `422`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SignupHelpInput" } } } }
@@ -1112,7 +1140,7 @@ paths:
       description: >-
         Needs any one permission. Only servers with an active link to the caller and a help text
         are listed. Without one, the list is empty, whether another server has a text or not.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200":
           description: Help for each linked media server that has a text.
@@ -1130,6 +1158,8 @@ paths:
         - $ref: "#/components/parameters/MediaServerID"
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "200":
           $ref: "#/components/responses/MediaServerUsersListed"
@@ -1146,7 +1176,7 @@ paths:
       tags: [media-servers]
       operationId: getMediaServerItemImage
       summary: Stream bounded artwork from a registered media server.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/MediaItemID" }
@@ -1169,7 +1199,7 @@ paths:
       tags: [catalog]
       operationId: syncLibraryCatalog
       summary: Schedule an immediate full catalog walk.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/MediaServerID" }]
       responses:
         "202": { description: Sync accepted., content: { application/json: { schema: { $ref: "#/components/schemas/CatalogSyncResponse" } } } }
@@ -1185,7 +1215,7 @@ paths:
       tags: [catalog]
       operationId: listCatalogLibraries
       summary: Return active catalog counts and optional-window play totals by library and item type.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogDays" }
@@ -1202,7 +1232,7 @@ paths:
       operationId: listCatalogItems
       summary: Return one bounded, sortable catalog item page.
       description: Activity sorts use indexed all-time item rollups. The optional days window limits returned play totals without changing item order.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogLibraryID" }
@@ -1227,7 +1257,7 @@ paths:
       tags: [catalog]
       operationId: getCatalogItem
       summary: Return one catalog item with descendant and play summaries.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogItemID" }
@@ -1245,7 +1275,7 @@ paths:
       operationId: listCatalogItemChildren
       summary: Return a series' seasons or a season's episodes, in order, with their play totals.
       description: Any other item answers with an empty page. The children of an item that left the media server are the ones that left with it.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogItemID" }
@@ -1264,7 +1294,7 @@ paths:
       tags: [catalog]
       operationId: listCatalogItemHistory
       summary: Return watches for an item or descendants of a series or season.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogItemID" }
@@ -1282,7 +1312,7 @@ paths:
       tags: [catalog]
       operationId: listRecentCatalogItems
       summary: Return recently added active catalog items.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogLibraryID" }
@@ -1299,7 +1329,7 @@ paths:
       tags: [catalog]
       operationId: listCatalogGenres
       summary: Return active item and optional-window play totals by genre.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogLibraryID" }
@@ -1317,7 +1347,7 @@ paths:
       operationId: listStaleCatalogItems
       summary: Return items never played or not played within the requested number of days.
       description: A series or season counts as played when any of its episodes was played.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogLibraryID" }
@@ -1343,7 +1373,7 @@ paths:
         first completed sync of a library finds is in `total` and not in `added`. A bucket that ended
         before `recorded_from` has no `total` and no `removed`, and its `added` is approximate: it
         counts first sightings of titles. An excluded library has no items.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/MediaServerID" }
         - { $ref: "#/components/parameters/CatalogLibraryID" }
@@ -1371,7 +1401,7 @@ paths:
         from that copy. Everybody sees the series in the library. A followed title is only for
         the people who follow it, and a requested one for its requesters and for people with
         `requests.approve`. Bloom keeps days of the last 62 days.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: from, in: query, required: true, description: "First day.", schema: { type: string, format: date } }
         - { name: to, in: query, required: true, description: "Last day, included. The range has at most 62 days.", schema: { type: string, format: date } }
@@ -1392,7 +1422,7 @@ paths:
         A connection fails after two failed checks in a row, and works again after one
         answer. The list is not paged. Notification channels and metadata providers are
         not in it, because Bloom does not check them.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: "Download managers and media servers, by name within each kind.", content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionsResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1404,7 +1434,7 @@ paths:
       tags: [download-managers]
       operationId: createDownloadManager
       summary: Probe and register a Radarr or Sonarr instance.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CreateDownloadManagerRequest" } } }
@@ -1422,7 +1452,7 @@ paths:
     get:
       tags: [download-managers]
       operationId: listDownloadManagers
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -1437,7 +1467,7 @@ paths:
     delete:
       tags: [download-managers]
       operationId: deleteDownloadManager
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "204": { description: Manager deleted. }
@@ -1452,7 +1482,7 @@ paths:
     get:
       tags: [download-managers]
       operationId: getDownloadManagerOptions
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: "Current quality profiles, root folders, and tags.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadManagerOptions" } } } }
@@ -1470,7 +1500,7 @@ paths:
       operationId: createNotificationChannel
       summary: Probe and register a webhook, Discord, or email channel.
       description: Requires `admin.settings`. A channel that subscribes to `playback.session_started` also needs `stats.read.all`, or the answer is `permission_not_held`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/NotificationChannelCreateRequest" } } }
@@ -1487,7 +1517,7 @@ paths:
     get:
       tags: [notifications]
       operationId: listNotificationChannels
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -1502,7 +1532,7 @@ paths:
     get:
       tags: [notifications]
       operationId: getNotificationChannel
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Channel settings with credential-presence flags only., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationChannel" } } } }
@@ -1517,7 +1547,7 @@ paths:
       operationId: updateNotificationChannel
       summary: Replace channel settings; enabled channels are probed and omitted credentials are retained.
       description: Requires `admin.settings`. A channel that subscribes to `playback.session_started` also needs `stats.read.all`, or the answer is `permission_not_held`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody:
         required: true
@@ -1536,7 +1566,7 @@ paths:
     delete:
       tags: [notifications]
       operationId: deleteNotificationChannel
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "204": { description: Channel hidden and disabled immediately; its rows are removed after any live delivery lease finishes or expires. }
@@ -1551,7 +1581,7 @@ paths:
       tags: [notifications]
       operationId: testNotificationChannel
       summary: Send one test message immediately.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Test send outcome., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationTestResponse" } } } }
@@ -1567,7 +1597,7 @@ paths:
       tags: [notifications]
       operationId: listNotificationDeliveries
       summary: List recent durable delivery attempts for one channel.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: cursor, in: query, schema: { type: string, maxLength: 256 } }
@@ -1585,7 +1615,7 @@ paths:
       tags: [notifications]
       operationId: getMyNotificationPreferences
       summary: Return the signed-in account's complete event preference matrix.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: Every supported event kind exactly once; absent stored preferences default to enabled., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationPreferences" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1597,7 +1627,7 @@ paths:
       operationId: updateMyNotificationPreferences
       summary: Replace the signed-in account's complete event preference matrix.
       description: The array must contain every supported event type exactly once. Omitted or duplicate event types are rejected.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/NotificationPreferences" } } }
@@ -1617,7 +1647,7 @@ paths:
       description: >-
         An entry with kind null is from a version or a client that did not say which title it meant. It counts for the
         movie and for the series with this number until the account chooses.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, description: next_cursor of the previous page., schema: { type: string, maxLength: 200 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
@@ -1634,7 +1664,7 @@ paths:
       operationId: chooseMyFollowedTitleKinds
       summary: Say which titles a followed number means.
       description: The account then follows exactly these kinds. It answers 404 when the account does not follow the number.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
         - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
@@ -1664,7 +1694,7 @@ paths:
       summary: Report a problem with a title in the library.
       description: >-
         Requires `requests.create`, as the page of a title does. When the same problem is already open for the same title, season and episode, and is not `other`, the answer is `409` with `problem_already_reported`, without anything from that report. An account can send 20 reports in 24 hours; after that it gets `422` with `problem_report_limit_exceeded`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateProblemReportRequest" } } } }
       responses:
         "201": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
@@ -1681,7 +1711,7 @@ paths:
       summary: List problem reports, newest first.
       description: >-
         Requires `requests.create` or `reports.manage`. With `reports.manage`, the list has the reports of everyone. Otherwise it has only those of the signed-in person.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: 
         - { name: state, in: query, schema: { type: string, enum: [open, all], default: open } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, default: 50 }, description: Values above 100 use 100. }
@@ -1700,7 +1730,7 @@ paths:
       summary: Return one report with its comments.
       description: >-
         Requires `requests.create` or `reports.manage`. The report of another person gets `404`, as one that does not exist, without `reports.manage`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
@@ -1717,7 +1747,7 @@ paths:
       summary: Add a comment.
       description: >-
         For the reporter and people with `reports.manage`. Anyone else gets `404`. An account can write 100 comments in 24 hours; after that it gets `422` with `problem_report_limit_exceeded`. When a report has 200 comments, only people with `reports.manage` can still comment; the reporter gets `409` with `problem_report_comments_full`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProblemCommentRequest" } } } }
       responses:
@@ -1737,7 +1767,7 @@ paths:
       summary: Resolve a report.
       description: >-
         Needs `reports.manage`. The reporter without it gets `403`, and anyone else `404`. Repeating it changes nothing.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
@@ -1754,7 +1784,7 @@ paths:
       summary: Open a resolved report again.
       description: >-
         Needs `reports.manage`. The reporter without it gets `403`, and anyone else `404`. Repeating it changes nothing. When the same problem was reported again since, the answer is `409` with `problem_already_reported`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: The report., content: { application/json: { schema: { $ref: "#/components/schemas/ProblemReportDetail" } } } }
@@ -1771,7 +1801,7 @@ paths:
       operationId: getMyContact
       summary: Return where Bloom can reach the signed-in person.
       description: Requires `notifications.manage.own`. No other account can read the address.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: The person's own contact., content: { application/json: { schema: { $ref: "#/components/schemas/OwnContact" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1788,7 +1818,7 @@ paths:
         account. A new link voids the earlier one. An address that was confirmed before stays in
         use until the new one is confirmed. Attempts are limited per account and per address.
         The link is sent through the first enabled email channel.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/EnterEmailRequest" } } }
@@ -1808,7 +1838,7 @@ paths:
       operationId: removeMyEmail
       summary: Remove the signed-in person's address, and any link that waits.
       description: Requires `notifications.manage.own`. A message that still waits does not use the address.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "204": { description: Bloom has no address for this person. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1823,7 +1853,7 @@ paths:
       description: >-
         Requires `notifications.manage.own`. A used, expired, or replaced code, and the code of
         another account, all get the same `404`. Attempts are limited per client address and per code.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/ConfirmEmailRequest" } } }
@@ -1843,7 +1873,7 @@ paths:
       operationId: removeMyDiscordID
       summary: Remove the signed-in person's Discord ID.
       description: Requires `notifications.manage.own`. Only a person with `users.manage` can set it.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "204": { description: Bloom has no Discord ID for this person. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1857,7 +1887,7 @@ paths:
       summary: Choose how the signed-in person hears that their problem report is resolved.
       description: >-
         Requires `notifications.manage.own`. The body needs both choices. `problem_emails` is on at first, and needs a confirmed address. `problem_mentions` is off at first, and needs a Discord ID: the shared channel then gets a message that mentions the person, so everybody there sees who reported the problem. Messages about requests do not depend on this.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProblemContactsRequest" } } } }
       responses:
         "200": { description: The contact after the change., content: { application/json: { schema: { $ref: "#/components/schemas/OwnContact" } } } }
@@ -1873,7 +1903,7 @@ paths:
       operationId: getAccountDiscordID
       summary: Return the Discord ID of an account.
       description: Requires `users.manage`. The email address of the person is never returned.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: The stored ID. Empty when there is none., content: { application/json: { schema: { $ref: "#/components/schemas/AccountDiscordID" } } } }
@@ -1890,7 +1920,7 @@ paths:
       description: >-
         Requires `users.manage`. Bloom cannot check who owns an ID. A wrong one disturbs a stranger.
         An account that holds permissions the caller lacks is refused with `permission_not_held`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody:
         required: true
@@ -1909,7 +1939,7 @@ paths:
       operationId: removeAccountDiscordID
       summary: Remove the Discord ID of an account.
       description: Requires `users.manage`. An account that holds permissions the caller lacks is refused with `permission_not_held`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "204": { description: The account has no Discord ID. }
@@ -1926,6 +1956,8 @@ paths:
       summary: Create an invite for one registered media server.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       requestBody:
         required: true
         content:
@@ -1949,6 +1981,8 @@ paths:
       summary: List invites newest first.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: cursor
           in: query
@@ -1972,6 +2006,8 @@ paths:
         - $ref: "#/components/parameters/InviteID"
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "200": { $ref: "#/components/responses/InviteReturned" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1988,6 +2024,8 @@ paths:
         - $ref: "#/components/parameters/InviteID"
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       responses:
         "204": { $ref: "#/components/responses/InviteRevoked" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2002,7 +2040,7 @@ paths:
       operationId: listInviteServers
       summary: List media server identifiers and names for invite creation.
       description: Requires `users.invite`; this view omits settings, credentials, and capabilities.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, minLength: 1, maxLength: 400 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -2019,7 +2057,7 @@ paths:
       operationId: listInviteLibraries
       summary: List library choices for invite creation.
       description: Requires `users.invite`; this view omits everything but identifiers and names.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
       responses:
@@ -2038,7 +2076,7 @@ paths:
       operationId: listInviteProvisioningFailures
       summary: List unresolved invite provisioning failures.
       description: Requires `admin.settings`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, minLength: 1, maxLength: 128 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -2055,7 +2093,7 @@ paths:
       operationId: dismissInviteProvisioningFailure
       summary: Dismiss one unresolved invite provisioning failure.
       description: Requires `admin.settings`; the dismissal is audited.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - $ref: "#/components/parameters/EntityID"
       responses:
@@ -2113,7 +2151,7 @@ paths:
       operationId: listPeopleServers
       summary: List media servers whose users can be managed.
       description: Requires `users.manage`; this view omits settings and credentials.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, minLength: 1, maxLength: 400 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -2130,7 +2168,7 @@ paths:
       operationId: listPeopleLibraries
       summary: List library choices for one media server's users.
       description: Requires `users.manage`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
       responses:
@@ -2149,7 +2187,7 @@ paths:
       operationId: listPeople
       summary: List one media server's users with their access.
       description: Requires `users.manage`. Each server is read on its own, so an unreachable server fails alone.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
       responses:
@@ -2168,8 +2206,8 @@ paths:
       tags: [people]
       operationId: updatePerson
       summary: Enable, disable, or limit one media-server user.
-      description: Requires `users.manage`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited. For a disable, the answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
-      security: [{ sessionCookie: [] }]
+      description: Requires `users.manage`. An API key gets 403 with `session_required` when the body has `disabled`. Omitted values are untouched, and policy fields Bloom does not manage are kept. An administrator is refused with `media_user_administrator`. Every effect is audited. For a disable, the answer is `permission_not_held` when the user can sign in to a Bloom account that holds permissions the operator lacks, and `last_role_administrator` when it is the last way in to the last account that can administer roles.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - $ref: "#/components/parameters/AccountMediaServerID"
         - $ref: "#/components/parameters/PersonID"
@@ -2315,6 +2353,8 @@ paths:
       summary: List open watches across registered media servers, newest first.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: cursor
           in: query
@@ -2334,7 +2374,7 @@ paths:
       tags: [activity]
       operationId: listActivity
       summary: List visible watches across users in newest-first keyset order.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: media_server_id, in: query, schema: { type: string, format: uuid } }
         - { name: media_user_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
@@ -2364,7 +2404,7 @@ paths:
       operationId: getMediaUserTimeline
       summary: Group one user's adjacent plays of the same item.
       description: Each page groups at most 500 watches. A group that crosses that fetch boundary continues on the next page.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: media_user_id, in: path, required: true, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
@@ -2382,7 +2422,7 @@ paths:
     get:
       tags: [media-servers]
       operationId: getMediaServerExclusions
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Current exclusion replacement., content: { application/json: { schema: { $ref: "#/components/schemas/MediaServerExclusions" } } } }
@@ -2396,7 +2436,7 @@ paths:
       tags: [media-servers]
       operationId: replaceMediaServerExclusions
       summary: Atomically replace all user and library collection exclusions.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody:
         required: true
@@ -2419,7 +2459,7 @@ paths:
         Active catalog movies and series across every media server, newest first by the media
         server's creation time. Libraries an operator excluded are left out. Artwork comes from
         the media-server item image route.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: limit, in: query, description: "Titles to return; defaults to 20.", schema: { type: integer, minimum: 1, maximum: 40 } }
       responses:
@@ -2433,7 +2473,7 @@ paths:
     get:
       tags: [metadata]
       operationId: discoverTrending
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/MetadataCursor" }]
       responses:
         "200": { description: Weekly trending movies and series with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
@@ -2448,7 +2488,7 @@ paths:
     get:
       tags: [metadata]
       operationId: discoverPopularMovies
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/MetadataCursor" }]
       responses:
         "200": { description: Popular movies with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
@@ -2463,7 +2503,7 @@ paths:
     get:
       tags: [metadata]
       operationId: discoverPopularSeries
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/MetadataCursor" }]
       responses:
         "200": { description: Popular series with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
@@ -2478,7 +2518,7 @@ paths:
     get:
       tags: [metadata]
       operationId: discoverUpcomingMovies
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/MetadataCursor" }]
       responses:
         "200": { description: Upcoming movies with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
@@ -2494,7 +2534,7 @@ paths:
       tags: [metadata]
       operationId: discoverUpcomingSeries
       description: Uses TMDB's on-the-air series list, the closest TMDB equivalent to upcoming series.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/MetadataCursor" }]
       responses:
         "200": { description: On-the-air series with the caller's request state., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataDiscoverResponse" } } } }
@@ -2510,7 +2550,7 @@ paths:
       tags: [metadata]
       operationId: discoverMoviesByGenre
       description: Popular movies in one TMDB genre, from TMDB's movie discovery sorted by popularity without adult titles.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB genre identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
         - { $ref: "#/components/parameters/MetadataCursor" }
@@ -2528,7 +2568,7 @@ paths:
       tags: [metadata]
       operationId: discoverSeriesByGenre
       description: Popular series in one TMDB genre, from TMDB's TV discovery sorted by popularity without adult titles.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB genre identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
         - { $ref: "#/components/parameters/MetadataCursor" }
@@ -2546,7 +2586,7 @@ paths:
       tags: [metadata]
       operationId: discoverMoviesByStudio
       description: Popular movies from one TMDB production company, sorted by popularity without adult titles.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB production company identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
         - { $ref: "#/components/parameters/MetadataCursor" }
@@ -2564,7 +2604,7 @@ paths:
       tags: [metadata]
       operationId: discoverSeriesByNetwork
       description: Popular series from one TMDB network, sorted by popularity without adult titles.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB network identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
         - { $ref: "#/components/parameters/MetadataCursor" }
@@ -2582,7 +2622,7 @@ paths:
       tags: [metadata]
       operationId: browseMovies
       description: Movies from TMDB's movie discovery without adult titles, narrowed by every given filter.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: genres, in: query, description: "Up to 10 comma-separated TMDB genre identifiers. A title matches every one.", schema: { type: string, pattern: "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$" } }
         - { name: year_from, in: query, description: "Earliest release year.", schema: { type: integer, minimum: 1870, maximum: 2100 } }
@@ -2611,7 +2651,7 @@ paths:
       tags: [metadata]
       operationId: browseSeries
       description: Series from TMDB's TV discovery without adult titles, narrowed by every given filter.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: genres, in: query, description: "Up to 10 comma-separated TMDB genre identifiers. A title matches every one.", schema: { type: string, pattern: "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$" } }
         - { name: year_from, in: query, description: "Earliest first air year.", schema: { type: integer, minimum: 1870, maximum: 2100 } }
@@ -2639,7 +2679,7 @@ paths:
     get:
       tags: [metadata]
       operationId: listMetadataWatchRegions
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: Countries with streaming data by name and the default one., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataWatchRegionsResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2653,7 +2693,7 @@ paths:
       tags: [metadata]
       operationId: listMetadataWatchProviders
       description: Streaming providers in a region in display order. The data comes from JustWatch through TMDB.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: kind, in: query, required: true, schema: { $ref: "#/components/schemas/MediaKind" } }
         - { name: region, in: query, description: "ISO 3166-1 country. Defaults to BLOOM_METADATA_REGION.", schema: { type: string, pattern: "^[A-Z]{2}$" } }
@@ -2670,7 +2710,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataStudio
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB production company identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
       responses:
@@ -2687,7 +2727,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataNetwork
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB network identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
       responses:
@@ -2704,7 +2744,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataKeyword
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB keyword identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
       responses:
@@ -2722,7 +2762,7 @@ paths:
       tags: [metadata]
       operationId: getMetadataPerson
       description: A person with their biography and filmography. Each title appears once with every role, newest first and undated titles last. Guest appearances on news and talk shows are left out, and at most the 200 most popular titles are returned.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB person identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
       responses:
@@ -2740,7 +2780,7 @@ paths:
       tags: [metadata]
       operationId: getMetadataCollection
       description: A collection with its films in release order, undated films last.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, description: Canonical decimal TMDB collection identifier., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
       responses:
@@ -2757,7 +2797,7 @@ paths:
     get:
       tags: [metadata]
       operationId: listMetadataGenres
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: kind, in: query, required: true, schema: { $ref: "#/components/schemas/MediaKind" } }
       responses:
@@ -2773,7 +2813,7 @@ paths:
     get:
       tags: [metadata]
       operationId: searchMetadata
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
         - { name: kind, in: query, description: "Search one kind only. Without it movies, series, and people are searched together.", schema: { type: string, enum: [movie, series, person] } }
@@ -2791,7 +2831,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataMovie
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/ProviderID" }]
       responses:
         "200": { description: Movie details with the signed-in account's subscription state and rich detail., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataTitleDetail" } } } }
@@ -2807,7 +2847,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataSeries
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/ProviderID" }
         - { name: include_specials, in: query, schema: { type: boolean, default: false } }
@@ -2825,7 +2865,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataMovieRatings
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/ProviderID" }]
       responses:
         "200": { description: "Outside scores for the movie: Radarr's and Jellyfin's for a movie they hold, then OMDb for any score still missing. Empty when no source knows the movie.", content: { application/json: { schema: { $ref: "#/components/schemas/TitleRatings" } } } }
@@ -2841,7 +2881,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getMetadataSeriesRatings
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/ProviderID" }]
       responses:
         "200": { description: "Outside scores for the series: Jellyfin's critics score for a series it holds, then OMDb for any score still missing. Empty when no source knows the series.", content: { application/json: { schema: { $ref: "#/components/schemas/TitleRatings" } } } }
@@ -2858,7 +2898,7 @@ paths:
       tags: [notifications]
       operationId: subscribeToTitleAvailability
       summary: Idempotently subscribe the signed-in account to title availability.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
         - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
@@ -2874,7 +2914,7 @@ paths:
       tags: [notifications]
       operationId: unsubscribeFromTitleAvailability
       summary: Idempotently remove the signed-in account's title subscription.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
         - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
@@ -2890,7 +2930,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getTMDBKeyPresence
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: Valid Read Access Token presence only., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataKeyPresence" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2900,7 +2940,7 @@ paths:
     put:
       tags: [metadata]
       operationId: setTMDBKey
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MetadataKeyRequest" } } } }
       responses:
         "200": { description: Credential stored encrypted., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataKeyPresence" } } } }
@@ -2915,7 +2955,7 @@ paths:
     delete:
       tags: [metadata]
       operationId: deleteTMDBKey
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "204": { description: Credential removed. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2927,7 +2967,7 @@ paths:
     get:
       tags: [metadata]
       operationId: getOMDbKeyPresence
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: Valid OMDb key presence only., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataKeyPresence" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2937,7 +2977,7 @@ paths:
     put:
       tags: [metadata]
       operationId: setOMDbKey
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/OMDbKeyRequest" } } } }
       responses:
         "200": { description: Key checked against OMDb and stored encrypted., content: { application/json: { schema: { $ref: "#/components/schemas/MetadataKeyPresence" } } } }
@@ -2952,7 +2992,7 @@ paths:
     delete:
       tags: [metadata]
       operationId: deleteOMDbKey
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "204": { description: Key removed. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2964,7 +3004,7 @@ paths:
     post:
       tags: [requests]
       operationId: createRequestProfile
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RequestProfileInput" } } } }
       responses:
         "201": { description: Profile created., content: { application/json: { schema: { $ref: "#/components/schemas/RequestProfile" } } } }
@@ -2978,7 +3018,7 @@ paths:
     get:
       tags: [requests]
       operationId: listRequestProfiles
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, maxLength: 100 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -2992,7 +3032,7 @@ paths:
     put:
       tags: [requests]
       operationId: updateRequestProfile
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RequestProfileInput" } } } }
       responses:
@@ -3008,7 +3048,7 @@ paths:
     delete:
       tags: [requests]
       operationId: deleteRequestProfile
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "204": { description: Profile deleted. }
@@ -3026,7 +3066,7 @@ paths:
         Fails with 409 and title_already_available when the library already holds the movie, or every aired episode of a
         requested season. A profile with separate_copy ignores copies it did not deliver. The request is approved at once
         for an account with `requests.approve`, which has no quota, or with `requests.auto_approve`, which keeps its quota.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateMediaRequest" } } } }
       responses:
         "201": { description: Request created., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequest" } } } }
@@ -3043,7 +3083,7 @@ paths:
     get:
       tags: [requests]
       operationId: listMediaRequests
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/RequestStatus" } }
         - { name: requester_id, in: query, schema: { type: string, format: uuid } }
@@ -3063,7 +3103,7 @@ paths:
       tags: [requests]
       operationId: listRequesters
       description: Accounts with at least one request, by username. Needs requests.approve.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: Requesters., content: { application/json: { schema: { $ref: "#/components/schemas/RequestersResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -3075,7 +3115,7 @@ paths:
       tags: [requests]
       operationId: getOwnRequestAllowance
       description: What the signed-in account may still request. Approvers have no limit.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: Remaining quota., content: { application/json: { schema: { $ref: "#/components/schemas/RequestAllowance" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -3086,7 +3126,7 @@ paths:
     get:
       tags: [requests]
       operationId: getMediaRequest
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Request detail., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequest" } } } }
@@ -3101,7 +3141,7 @@ paths:
       description: >-
         Removes the record of an available, declined, cancelled, or failed request. The library and the download manager
         keep what they have. Needs requests.approve.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "204": { description: Request record removed. }
@@ -3118,7 +3158,7 @@ paths:
       description: >-
         Takes back a pending request. The requester may cancel their own; an approver may cancel any. Nothing has reached
         the download manager, so nothing is removed there. A cancelled request does not count against a quota.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Request cancelled., content: { application/json: { schema: { $ref: "#/components/schemas/MediaRequest" } } } }
@@ -3136,7 +3176,7 @@ paths:
         Gives up on an approved or processing request that will not arrive. It becomes declined with the given reason,
         stops blocking the title, and does not count against the quota; the requester is told. The download manager keeps
         what it has. Needs requests.approve.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RequestDecision" } } } }
       responses:
@@ -3153,7 +3193,7 @@ paths:
     get:
       tags: [requests]
       operationId: getMediaRequestProgress
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Live download-manager queue state., content: { application/json: { schema: { $ref: "#/components/schemas/RequestProgress" } } } }
@@ -3168,7 +3208,7 @@ paths:
     post:
       tags: [requests]
       operationId: approveMediaRequest
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RequestDecision" } } } }
       responses: &DecisionResponses
@@ -3185,7 +3225,7 @@ paths:
     post:
       tags: [requests]
       operationId: declineMediaRequest
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RequestDecision" } } } }
       responses: *DecisionResponses
@@ -3193,20 +3233,20 @@ paths:
     get: &GetQuotaOperation
       tags: [requests]
       operationId: getRoleRequestQuota
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses: { "200": { description: Request quota., content: { application/json: { schema: { $ref: "#/components/schemas/RequestQuota" } } } }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { $ref: "#/components/responses/NotFound" }, "500": { $ref: "#/components/responses/InternalError" }, "405": { $ref: "#/components/responses/MethodNotAllowed" } }
     put: &SetQuotaOperation
       tags: [requests]
       operationId: setRoleRequestQuota
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RequestQuotaInput" } } } }
       responses: { "200": { description: Request quota stored., content: { application/json: { schema: { $ref: "#/components/schemas/RequestQuota" } } } }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "422": { $ref: "#/components/responses/ValidationFailed" }, "500": { $ref: "#/components/responses/InternalError" }, "405": { $ref: "#/components/responses/MethodNotAllowed" } }
     delete: &DeleteQuotaOperation
       tags: [requests]
       operationId: deleteRoleRequestQuota
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses: { "204": { description: Request quota removed. }, "401": { $ref: "#/components/responses/Unauthorized" }, "403": { $ref: "#/components/responses/Forbidden" }, "404": { $ref: "#/components/responses/NotFound" }, "500": { $ref: "#/components/responses/InternalError" }, "405": { $ref: "#/components/responses/MethodNotAllowed" } }
   /api/v1/accounts/{id}/request-quota:
@@ -3226,6 +3266,8 @@ paths:
       summary: List closed watches across registered media servers, newest first.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - name: media_server_id
           in: query
@@ -3250,6 +3292,8 @@ paths:
       summary: Return one visible open or finished watch.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
       responses:
@@ -3268,6 +3312,8 @@ paths:
       description: Pause, play-method, and stream transitions are retained ahead of position-only samples.
       security:
         - sessionCookie: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
       responses:
@@ -3287,7 +3333,7 @@ paths:
         Requires `admin.settings`. Statistics and catalog totals are recomputed at once, and a later
         import does not bring the watches back. A collected watch that is open, or that ended so recently
         that it may still resume, is left alone and listed in `still_active`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content:
@@ -3316,7 +3362,7 @@ paths:
         something the player started since. The watch closes when collection confirms it. Answers
         `409 session_ended` when the playback is over and `409 session_not_controllable` when the
         player takes no commands.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses: &SessionCommandResponses
         "204": { $ref: "#/components/responses/SessionCommandSent" }
@@ -3335,7 +3381,7 @@ paths:
       operationId: messagePlaybackWatch
       summary: Show a short message on the device behind an open watch.
       description: Requires `admin.settings`. The message text is never written to the audit stream or the log.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody:
         required: true
@@ -3353,7 +3399,7 @@ paths:
         could run as a formula starts with an apostrophe. The download holds at most 100,000 watches; one
         that reaches the limit says so in its last row. A connection that ends early means the file is
         incomplete.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: media_server_id, in: query, schema: { type: string, format: uuid } }
         - { name: media_user_id, in: query, schema: { type: string, minLength: 1, x-max-bytes: 128, pattern: '^[^\x00-\x1F\x7F-\x9F]+$' } }
@@ -3392,7 +3438,7 @@ paths:
       operationId: exportWatches
       summary: Stream all matching watches and import provenance as one ZIP archive.
       description: Requires `admin.settings` and `stats.read.all`. The archive contains Deflate-compressed `manifest.json`, newest-first `watches.jsonl`, newest-first `imports.jsonl`, and trailing `summary.json`. The summary reports record counts and uncompressed JSONL entry sizes. The response is streamed directly from bounded database pages and must be retried if the connection ends before a complete ZIP central directory is received.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: media_server_id, in: query, schema: { type: string, format: uuid } }
       responses:
@@ -3419,7 +3465,7 @@ paths:
       tags: [imports]
       operationId: createImport
       summary: Create a Playback Reporting, Jellyfin user-data, statistics-backup JSONL, or compressed Bloom ZIP import job.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody:
         required: true
         content:
@@ -3447,7 +3493,7 @@ paths:
       tags: [imports]
       operationId: listImports
       summary: List import jobs newest first.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: cursor, in: query, schema: { type: string, maxLength: 256 } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -3463,7 +3509,7 @@ paths:
       tags: [imports]
       operationId: getImport
       summary: Return one import job.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Import job., content: { application/json: { schema: { $ref: "#/components/schemas/ImportJob" } } } }
@@ -3478,7 +3524,7 @@ paths:
       tags: [imports]
       operationId: cancelImport
       summary: Request cancellation of a pending or running import.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: Cancelled import job., content: { application/json: { schema: { $ref: "#/components/schemas/ImportJob" } } } }
@@ -3494,7 +3540,7 @@ paths:
       tags: [stats]
       operationId: getStatsOverview
       summary: Return totals, top-five title and user rankings, and playback breakdowns.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: &StatsWindowParameters
         - { $ref: "#/components/parameters/StatsDays" }
         - { $ref: "#/components/parameters/StatsFrom" }
@@ -3515,7 +3561,7 @@ paths:
       tags: [stats]
       operationId: getStatsDaily
       summary: Return plays and recorded watch seconds by local calendar day.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: *StatsWindowParameters
       responses:
         <<: *StatsOverviewResponses
@@ -3528,7 +3574,7 @@ paths:
       description: >-
         Counts recorded playing intervals, so a paused stream does not count. Imported history has no
         intervals; `unmeasured_plays` says how many watches in the window are missing for that reason.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: *StatsWindowParameters
       responses:
         <<: *StatsOverviewResponses
@@ -3538,7 +3584,7 @@ paths:
       tags: [stats]
       operationId: getStatsPatterns
       summary: Return play counts by local weekday and hour of day.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: *StatsWindowParameters
       responses:
         <<: *StatsOverviewResponses
@@ -3548,7 +3594,7 @@ paths:
       tags: [stats]
       operationId: listStatsTitles
       summary: Return the top 50 titles under one title grouping rule.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/StatsDays" }
         - { $ref: "#/components/parameters/StatsMediaServerID" }
@@ -3564,7 +3610,7 @@ paths:
       tags: [stats]
       operationId: listStatsUsers
       summary: Return up to 500 media-server users ranked by plays, each with their latest visible watch.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: *StatsWindowParameters
       responses:
         <<: *StatsOverviewResponses
@@ -3574,7 +3620,7 @@ paths:
       tags: [stats]
       operationId: listStatsLibraries
       summary: Return up to 50 libraries ranked by plays and recorded watch seconds.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: *StatsWindowParameters
       responses:
         <<: *StatsOverviewResponses
@@ -3584,7 +3630,7 @@ paths:
       tags: [stats]
       operationId: getStatsUser
       summary: Return one media-server user's dashboard and latest 20 watches.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/StatsPathMediaServerID" }
         - { $ref: "#/components/parameters/StatsMediaUserID" }
@@ -3600,7 +3646,7 @@ paths:
       tags: [stats]
       operationId: getOwnStats
       summary: Return the caller's linked media-user dashboard.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: *StatsWindowParameters
       responses:
         <<: *StatsOverviewResponses
@@ -3612,7 +3658,7 @@ paths:
       operationId: getOwnAccount
       summary: Return the signed-in account.
       description: Requires `account.manage.own`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200":
           description: The signed-in account.
@@ -3651,7 +3697,7 @@ paths:
       operationId: listOwnSessions
       summary: List the live sessions of the signed-in account.
       description: Requires `account.manage.own`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200":
           description: At most 100 sessions.
@@ -3683,6 +3729,56 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{32}$' } }
       responses:
         "204": { description: Session ended. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/api-keys:
+    get:
+      tags: [auth]
+      operationId: listOwnAPIKeys
+      summary: List the API keys of the signed-in account.
+      description: Requires `api_keys.manage.own`. No answer has a key itself.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200":
+          description: At most 25 keys, the newest first.
+          content: { application/json: { schema: { $ref: "#/components/schemas/APIKeysResponse" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [auth]
+      operationId: createOwnAPIKey
+      summary: Create an API key that acts as the signed-in account.
+      description: Requires `api_keys.manage.own` and a session. The answer is the only one that has the key.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateAPIKeyRequest" } } } }
+      responses:
+        "201":
+          description: Key created.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CreatedAPIKeyResponse" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: The code is `api_key_limit`., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/me/api-keys/{id}:
+    delete:
+      tags: [auth]
+      operationId: revokeOwnAPIKey
+      summary: Revoke an API key of the signed-in account.
+      description: Requires `api_keys.manage.own`. The next call with the key answers 401.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      responses:
+        "204": { description: Key revoked. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -3747,19 +3843,56 @@ paths:
       tags: [stats]
       operationId: listOwnMediaUsers
       summary: Return the caller's links after bounded on-demand username matching.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/AccountMediaUsersReturned" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/accounts/{id}/api-keys:
+    get:
+      tags: [accounts]
+      operationId: listAccountAPIKeys
+      summary: List the API keys of an account.
+      description: Requires `users.manage`, and every permission of that account. Otherwise the code is `permission_not_held`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      responses:
+        "200":
+          description: At most 25 keys, the newest first.
+          content: { application/json: { schema: { $ref: "#/components/schemas/APIKeysResponse" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/accounts/{id}/api-keys/{key_id}:
+    delete:
+      tags: [accounts]
+      operationId: revokeAccountAPIKey
+      summary: Revoke an API key of an account.
+      description: Requires `users.manage`, and every permission of that account. Otherwise the code is `permission_not_held`.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - { name: key_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Key revoked. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/accounts/{id}/media-users:
     get:
       tags: [admin]
       operationId: listAccountMediaUsers
       summary: Return one account's media-user links.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
         - name: include_suppressed
@@ -4652,6 +4785,15 @@ components:
       type: apiKey
       in: cookie
       name: bloom_session
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: An API key of the account. It begins with `bloom_`.
+    apiKeyBearer:
+      type: http
+      scheme: bearer
+      description: The same key. A token without the prefix `bloom_` is ignored.
   schemas:
     MediaKind:
       type: string
@@ -6923,6 +7065,36 @@ components:
               started_at: { type: string, format: date-time }
               expires_at: { type: string, format: date-time }
               current: { type: boolean }
+    CreateAPIKeyRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, x-max-bytes: 100 }
+        lifetime: { type: string, enum: [30d, 90d, 1y, never], default: 1y }
+    APIKey:
+      type: object
+      required: [id, name, created_at, expires_at, expired]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, x-max-bytes: 100 }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: [string, "null"], format: date-time, description: Null for a key without an end. }
+        expired: { type: boolean }
+    APIKeysResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 25, items: { $ref: "#/components/schemas/APIKey" } }
+    CreatedAPIKeyResponse:
+      type: object
+      required: [key, api_key]
+      additionalProperties: false
+      properties:
+        key: { type: string, pattern: '^bloom_[A-Za-z0-9_-]{43}$', description: The key itself. No later answer has it. }
+        api_key: { $ref: "#/components/schemas/APIKey" }
     LoginRequest:
       type: object
       required: [username, password]
@@ -7074,6 +7246,7 @@ components:
         - admin.roles
         - notifications.manage.own
         - account.manage.own
+        - api_keys.manage.own
     PermissionCatalogEntry:
       type: object
       required: [id, module, description]
@@ -7295,6 +7468,8 @@ components:
         - no_local_password
         - last_sign_in_method
         - recent_sign_in_required
+        - session_required
+        - api_key_limit
     OIDCCallbackErrorCode:
       type: string
       description: Closed browser-facing OIDC callback failure code set.

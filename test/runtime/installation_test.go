@@ -47,6 +47,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	s.fillUpload(ctx, t)
 	s.fillRequests(ctx, t)
 	s.fillReports(ctx, t)
+	if olderHas(t, "/me/api-keys") {
+		s.do(ctx, t, http.StatusCreated, "old-key", http.MethodPost, "/me/api-keys", object{"name": "Old key"}, nil)
+	}
 	state.people = s.signInEverybody(ctx, t)
 	state.routes = s.probeOlder(ctx, t)
 	state.everybody = s.identities(ctx, t)
@@ -253,11 +256,21 @@ func (s *site) fillUpload(ctx context.Context, t *testing.T) {
 	}
 }
 
-// fillRequests leaves a request in each status but approved.
+// fillRequests leaves a request in each status but approved. A version with a calendar
+// also has the release date of the first one.
 func (s *site) fillRequests(ctx context.Context, t *testing.T) {
 	t.Helper()
 	const waits, declined, cancelled, closed, failed, sent, arrived, season = 3001, 3002, 3003, 3004, 3005, 3006, 3007, 4001
+	s.tmdb.Release(waits, map[int]string{digital: inDays(20)})
 	s.ask(ctx, t, "movie", waits)
+	if olderHas(t, "/calendar") {
+		s.wait(ctx, t, minutePass, "the release date is stored", func(ctx context.Context) error {
+			if len(s.snapshot(ctx, t)["calendar_dates"].Rows) == 0 {
+				return errors.New("no date yet")
+			}
+			return nil
+		})
+	}
 	s.do(ctx, t, http.StatusOK, "old-declined", http.MethodPost, "/requests/"+s.ask(ctx, t, "movie", declined)+"/decline", object{"reason": "Not now"}, nil)
 	if err := s.member.Expect(ctx, http.StatusOK, "old-cancelled", http.MethodPost, "/requests/"+s.ask(ctx, t, "movie", cancelled)+"/cancel", nil, nil); err != nil {
 		t.Fatal(err)

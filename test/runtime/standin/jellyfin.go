@@ -242,6 +242,18 @@ func (j *Jellyfin) Disabled(id string) bool {
 	return j.policy(id)["IsDisabled"] == true
 }
 
+// Enabled tells for each person whether they can sign in.
+func (j *Jellyfin) Enabled() map[string]bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	enabled := make(map[string]bool, len(j.users))
+	for _, user := range j.users {
+		id := text(user["Id"])
+		enabled[id] = j.policy(id)["IsDisabled"] != true
+	}
+	return enabled
+}
+
 // RefuseChanges makes each change to the person with this name fail, or work again.
 // The person can still be created, so a signup stops halfway.
 func (j *Jellyfin) RefuseChanges(name string, refuse bool) {

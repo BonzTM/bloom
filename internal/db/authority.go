@@ -75,6 +75,8 @@ type authorityQueries interface {
 	blockOtherMatches(ctx context.Context, link core.AccountMediaUser) error
 	mediaServerHasInvites(ctx context.Context, id string) (bool, error)
 	deleteMediaServer(ctx context.Context, id string) (int64, error)
+
+	apiKeyQueries
 }
 
 type authorityWork func(q authorityQueries) error
@@ -130,6 +132,7 @@ type AuthorityStore interface {
 	core.MediaUserAccountGuard
 	core.MediaUserSignInRecorder
 	core.MediaUserStatusRecorder
+	core.APIKeyStore
 	// UseMediaUserStatuses sets the source of upstream user states. Call it before
 	// the store serves requests.
 	UseMediaUserStatuses(statuses core.MediaServerStatusReader)

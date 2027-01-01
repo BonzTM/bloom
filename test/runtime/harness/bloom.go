@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -68,6 +69,10 @@ func NewBloom(ctx context.Context, database *Database, evidence string, settings
 	}, settings...)}, nil
 }
 
+// taken has each address that an installation of this run got. One that has not
+// started yet does not listen, so its port still looks free.
+var taken sync.Map
+
 // freeAddress returns an address that is free and stays free while Bloom is stopped:
 // the kernel never gives a port below its own range to somebody who asks for any.
 func freeAddress(ctx context.Context) (string, error) {
@@ -77,6 +82,9 @@ func freeAddress(ctx context.Context) (string, error) {
 		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
 		if err == nil {
 			err = listener.Close()
+		}
+		if _, used := taken.LoadOrStore(address, true); used && err == nil {
+			err = fmt.Errorf("%s belongs to another installation", address)
 		}
 		if err == nil {
 			return address, nil

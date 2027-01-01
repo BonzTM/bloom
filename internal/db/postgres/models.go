@@ -95,6 +95,15 @@ type AccountUsernameMigrationBackup struct {
 	OriginalUsername string
 }
 
+type ApiKey struct {
+	ID        string
+	AccountID string
+	Name      string
+	KeyHash   []byte
+	CreatedAt time.Time
+	ExpiresAt sql.NullTime
+}
+
 type CalendarDate struct {
 	Kind          string
 	Provider      string
@@ -577,6 +586,7 @@ type Role struct {
 	ManageOwnAccount     bool
 	AutoApproveRequests  bool
 	HandleProblemReports bool
+	ManageOwnApiKeys     bool
 }
 
 type RoleGrant struct {
@@ -590,6 +600,11 @@ type RoleGrantsV2 struct {
 }
 
 type RoleGrantsV3 struct {
+	RoleID     string
+	Permission string
+}
+
+type RoleGrantsV4 struct {
 	RoleID     string
 	Permission string
 }

@@ -50,7 +50,8 @@ func (s *authorityStore) CreateManagedAccount(
 }
 
 // SetAccountDisabled disables or enables an account. Both directions end every
-// session the account had, so enabling never revives an old browser.
+// session the account had, so enabling never revives an old browser. Its API keys
+// stay: like the password, they are refused only while the account is disabled.
 func (s *authorityStore) SetAccountDisabled(ctx context.Context, actorID, accountID string, disabled bool) error {
 	return s.changeAccount(ctx, actorID, accountID, func(q authorityQueries) error {
 		rows, err := q.setAccountDisabled(ctx, accountID, disabled)

@@ -21,7 +21,7 @@ var People = map[string][]string{
 }
 
 var everything = append(slices.Clone(member), "users.read", "users.invite", "users.manage", "requests.approve",
-	"requests.auto_approve", "reports.manage", "stats.read.all", "admin.settings", "admin.roles")
+	"requests.auto_approve", "reports.manage", "stats.read.all", "admin.settings", "admin.roles", "api_keys.manage.own")
 
 func without(all []string, one string) []string {
 	return slices.DeleteFunc(slices.Clone(all), func(permission string) bool { return permission == one })
@@ -33,6 +33,7 @@ func without(all []string, one string) []string {
 //	needs: <permissions>                                who may call it
 //	<record> needs: <permissions>, else <decision>      who may do it with that record
 //	the records of others need: <permissions>           who finds them in the answer
+//	with a key: 403 session_required                    a change that only a session may make
 //
 // Permissions are "nothing", "a session", "nobody", "every permission", "a and b", or
 // "a or b".
@@ -40,6 +41,7 @@ const (
 	needs       = "needs: "
 	recordNeeds = " needs: "
 	othersNeed  = "the records of others need: "
+	withAKey    = "with a key: 403 session_required"
 )
 
 // Rules returns the rules of a route, as the matrix has them.

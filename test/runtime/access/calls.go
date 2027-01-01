@@ -50,6 +50,9 @@ const (
 // Calls has every route that changes something, also one without a body, and each
 // route that reads and needs a query. The other routes that read need no entry here.
 var Calls = map[string]Call{
+	"POST /me/api-keys":                                                     {Body: `{"name":"Another key","lifetime":"30d"}`},
+	"DELETE /me/api-keys/{id}":                                              {},
+	"DELETE /accounts/{id}/api-keys/{key_id}":                               {},
 	"GET /auth/oidc/callback":                                               {Elsewhere: true},
 	"POST /accounts":                                                        {Body: `{"username":"another-person","password":"` + password + `","role_ids":["{member role}"]}`, Stronger: &Call{Body: `{"username":"another-person","password":"` + password + `","role_ids":["{strong role}"]}`}},
 	"PATCH /accounts/{id}":                                                  {Body: `{"disabled":true}`},
@@ -152,6 +155,8 @@ func preferences() string {
 // match counts.
 var parameterRecords = [][2]string{
 	{"/accounts/{role_id}", "{custom role}"},
+	{"/accounts/{key_id}", "{key}"},
+	{"/me/api-keys/{id}", "{key}"},
 	{"/accounts/{id}", "{account}"},
 	{"/auth/media-servers/{id}", "{server}"},
 	{"/download-managers/{id}", "{manager}"},

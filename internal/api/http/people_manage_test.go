@@ -1,7 +1,9 @@
 package http
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -127,5 +129,41 @@ func TestUpdatePersonRejectsInvalidBodies(t *testing.T) {
 	status, body := h.sendPerson(t, http.MethodPatch, peopleUser, `{"library_access":{"all":false,"library_ids":["a"]}}`)
 	if status != http.StatusUnprocessableEntity || !strings.Contains(body, `"field":"library_access"`) {
 		t.Fatalf("unknown library = %d: %s", status, body)
+	}
+}
+
+// An ordinary change of the policy is open to a key. Whether the person can sign in is not.
+func TestOP9AKeyCannotEnableOrDisableAMediaUser(t *testing.T) {
+	for body, want := range map[string]int{
+		`{"disabled":true}`:                          http.StatusForbidden,
+		`{"disabled":false}`:                         http.StatusForbidden,
+		`{"disabled":false,"max_active_sessions":2}`: http.StatusForbidden,
+		`{"max_active_sessions":2}`:                  http.StatusNoContent,
+		`{"library_access":{"all":true}}`:            http.StatusNoContent,
+	} {
+		h := newAuthHarness(t, nil)
+		for _, byKey := range []bool{true, false} {
+			ctx := context.WithValue(t.Context(), accountKey, h.store.accounts["alice"])
+			if byKey {
+				ctx = context.WithValue(ctx, apiKeyCallKey, apiKeyCall{})
+			}
+			request := httptest.NewRequestWithContext(ctx, http.MethodPatch, peopleUser, strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			request.SetPathValue("media_server_id", peopleServerID)
+			request.SetPathValue("media_user_id", peopleUserID)
+			recorder := httptest.NewRecorder()
+			h.server.handleUpdatePerson(recorder, request)
+			status, changes := http.StatusNoContent, 1
+			if byKey && want == http.StatusForbidden {
+				status, changes = want, 0
+				if code := decodeEnvelope(t, recorder).Code; code != codeSessionRequired {
+					t.Errorf("%s: the code is %q", body, code)
+				}
+			}
+			if recorder.Code != status || len(h.people.changes) != changes {
+				t.Errorf("%s with a key %t: %d and %d changes, want %d and %d", body, byKey, recorder.Code, len(h.people.changes), status, changes)
+			}
+			h.people.changes = nil
+		}
 	}
 }
