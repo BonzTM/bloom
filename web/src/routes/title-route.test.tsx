@@ -811,3 +811,60 @@ it("asks to retry when a later page of profiles fails", async () => {
     within(form).getByRole("option", { name: "Z Series" }),
   ).toBeInTheDocument();
 });
+
+it("keeps season status accessible from the header when no season can be requested", async () => {
+  const user = userEvent.setup();
+  const seriesProfile = mockRequestProfiles.find((p) =>
+    p.kinds.includes("series"),
+  );
+  signInMockSession();
+  const { queryClient } = renderApp("/requests/series/1396");
+  await screen.findByRole("heading", { name: "The Arrival (2021)", level: 1 });
+  const key = ["requests", "title", mockSession.account.id, "series", "1396"];
+  act(() => {
+    queryClient.setQueryData<MetadataSeries>(key, (series) =>
+      series === undefined
+        ? undefined
+        : {
+            ...series,
+            availability: "partial",
+            seasons: series.seasons.map((season) =>
+              season.number >= 1
+                ? {
+                    ...season,
+                    requested:
+                      season.availability === "available"
+                        ? "none"
+                        : "processing",
+                    claimed_profile_ids:
+                      seriesProfile === undefined ? [] : [seriesProfile.id],
+                  }
+                : season,
+            ),
+          },
+    );
+  });
+
+  const seasonsBtn = await screen.findByRole("button", {
+    name: "Seasons of The Arrival",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Request The Arrival" }),
+  ).not.toBeInTheDocument();
+  await user.click(seasonsBtn);
+
+  const dialog = await screen.findByRole("dialog", {
+    name: "Seasons of The Arrival (2021)",
+  });
+  const list = within(dialog).getByRole("list", { name: "Seasons" });
+  expect(within(list).getByText(/Season 1/)).toBeVisible();
+  expect(within(list).getByText(/8 of 8 episodes/)).toBeVisible();
+  expect(within(list).getByText(/Season 3/)).toBeVisible();
+  expect(within(list).getAllByText("Processing").length).toBeGreaterThan(0);
+
+  await user.click(
+    within(dialog).getByRole("button", { name: "Close seasons dialog" }),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(seasonsBtn).toHaveFocus();
+});

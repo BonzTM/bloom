@@ -194,6 +194,17 @@ function TitlePage({
               >
                 Request<span className="visually-hidden"> {detail.title}</span>
               </button>
+            ) : seasons !== undefined && seasons.length > 0 ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setRequestOpen(true);
+                }}
+              >
+                Seasons
+                <span className="visually-hidden"> of {detail.title}</span>
+              </button>
             ) : null}
             {follow}
             <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
@@ -221,8 +232,14 @@ function TitlePage({
       </div>
       {requestOpen ? (
         <ModalDialog
-          title={`Request ${titleWithYear(detail)}`}
-          closeLabel="Close request dialog"
+          title={
+            requestable
+              ? `Request ${titleWithYear(detail)}`
+              : `Seasons of ${titleWithYear(detail)}`
+          }
+          closeLabel={
+            requestable ? "Close request dialog" : "Close seasons dialog"
+          }
           onClose={closeRequestModal}
         >
           <RequestPanel
