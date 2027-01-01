@@ -6,7 +6,8 @@
 //	checksums.json         how many records each entry has, and its SHA-256: Checksums
 //
 // It is written and can be read from start to end, without a seek or a temporary file.
-// Without its last entry it is not complete.
+// Without its last entry it is not complete. The comment of the zip is a checksum of the
+// whole file.
 package backup
 
 import (
@@ -19,6 +20,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -94,9 +96,13 @@ func Write(
 			return err
 		}
 		buffer := bufio.NewWriterSize(interruptible{ctx: ctx, out: out}, outputBuffer)
-		file := &writer{zip: zip.NewWriter(buffer), modified: core.NormalizeTime(clock.Now())}
+		whole := newSeal(buffer)
+		file := &writer{zip: zip.NewWriter(whole), modified: core.NormalizeTime(clock.Now())}
 		header := Header{Format: Format, CreatedAt: file.modified, Identity: identity, BackupSchema: snapshot.Schema()}
 		if err := file.writeAll(ctx, snapshot, header); err != nil {
+			return err
+		}
+		if err := whole.close(); err != nil {
 			return err
 		}
 		written = Written{Records: file.checksums.Records(), Unreadable: unreadable}
@@ -124,6 +130,9 @@ func (w *writer) writeAll(ctx context.Context, snapshot core.BackupSnapshot, hea
 		}
 	}
 	if err := w.writeOne(ChecksumsEntry, w.checksums); err != nil {
+		return err
+	}
+	if err := w.zip.SetComment(strings.Repeat("0", sealSize)); err != nil { // The seal replaces it.
 		return err
 	}
 	return w.zip.Close()

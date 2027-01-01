@@ -26,6 +26,7 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
 
 1. **It is written and read from start to end.** Nothing needs a temporary file. A restore can refuse
    a wrong key or a later version after the first entry. A file without the last entry is not complete.
+   The comment of the zip is the SHA-256 of every byte before it, so each changed byte shows.
 2. **Both databases give the same values.** A truth value is 0 or 1. A time is a text in UTC with
    microseconds. Bytes are base64. Text that is not valid UTF-8, which only SQLite can hold, is
    `{"bytes": "<base64>"}`. So no value changes on the way. PostgreSQL cannot hold such a text, or

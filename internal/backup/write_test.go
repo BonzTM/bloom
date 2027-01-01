@@ -94,6 +94,10 @@ func TestWriteKeepsEveryValue(t *testing.T) {
 		t.Errorf("records = %s\nwant      %s", got, wantRecords)
 	}
 	checkSums(t, entries, []int64{0, 4, 0})
+	end := file.Len() - 64
+	if want := sha256.Sum256(file.Bytes()[:end]); string(file.Bytes()[end:]) != hex.EncodeToString(want[:]) {
+		t.Errorf("the file ends with %q, want the SHA-256 of what is before it", file.Bytes()[end:])
+	}
 	if written.Records != 4 {
 		t.Errorf("records = %d, want 4", written.Records)
 	}

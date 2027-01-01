@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"strings"
 )
@@ -41,7 +42,8 @@ type checksum struct {
 // ReadBackup reads a backup once from start to end, as from a pipe. It checks each
 // count and checksum. each gets every record, with its values as in Digest.
 func ReadBackup(from io.Reader, each func(table string, row Row)) (*Backup, error) {
-	in := bufio.NewReaderSize(from, 1<<16)
+	whole := &lastKept{sum: sha256.New()}
+	in := bufio.NewReaderSize(io.TeeReader(from, whole), 1<<16)
 	backup := &Backup{Digests: map[string]Digest{}}
 	var found []checksum
 	for {
@@ -52,7 +54,7 @@ func ReadBackup(from io.Reader, each func(table string, row Row)) (*Backup, erro
 		hash := sha256.New()
 		content := io.TeeReader(flate.NewReader(in), hash)
 		if name == "checksums.json" {
-			return backup, errors.Join(compareChecksums(content, found), checkEnd(in, len(found)+1))
+			return backup, errors.Join(compareChecksums(content, found), checkEnd(in, len(found)+1), whole.check())
 		}
 		records, err := backup.readEntry(name, content, each)
 		if err == nil {
@@ -100,6 +102,29 @@ func endEntry(in *bufio.Reader) error {
 	return errors.New("no entry follows")
 }
 
+// lastKept hashes everything but the last 64 bytes, which are the checksum of the rest.
+type lastKept struct {
+	sum  hash.Hash
+	last []byte
+}
+
+func (l *lastKept) Write(data []byte) (int, error) {
+	all := append(l.last, data...) //nolint:gocritic // The rest becomes the new last part.
+	keep := max(0, len(all)-64)
+	l.last = bytes.Clone(all[keep:])
+	if _, err := l.sum.Write(all[:keep]); err != nil {
+		return 0, err
+	}
+	return len(data), nil
+}
+
+func (l *lastKept) check() error {
+	if got := hex.EncodeToString(l.sum.Sum(nil)); got != string(l.last) {
+		return fmt.Errorf("the file has the checksum %s and says %q", got, l.last)
+	}
+	return nil
+}
+
 // checkEnd reads the directory of the zip, which must have each entry and end with
 // the file. It comes after the sizes of the last entry.
 func checkEnd(in io.Reader, entries int) error {
@@ -131,7 +156,7 @@ func checkEnd(in io.Reader, entries int) error {
 	if bytes.HasPrefix(directory, []byte("PK\x06\x06")) && len(directory) > 76 {
 		directory = directory[76:]
 	}
-	if len(directory) != 22 || !bytes.HasPrefix(directory, []byte("PK\x05\x06")) || int(binary.LittleEndian.Uint16(directory[10:])) != entries {
+	if len(directory) != 22+64 || !bytes.HasPrefix(directory, []byte("PK\x05\x06")) || int(binary.LittleEndian.Uint16(directory[10:])) != entries {
 		return errors.New("the file is cut, or something follows its end")
 	}
 	return nil
