@@ -182,3 +182,17 @@ func TestSD2OnePathWithoutAList(t *testing.T) {
 		t.Fatalf("%+v, %v", d, err)
 	}
 }
+
+// SD-2: YAML 1.2 allows "\\/" in a text with double quotation marks.
+func TestSD2EscapedSlash(t *testing.T) {
+	t.Parallel()
+	pages := fixture(t, "pages")
+	for after, want := range map[string]string{
+		`description: "a\/b \" \\\/"`: `a/b " \/`, `description: "a\\/b\/c"`: `a\/b/c`, `description: 'a\/b'`: `a\/b`, `description: a\/b`: `a\/b`, `description: "a\/b" # "x"`: "",
+	} {
+		d, err := Read([]byte(change(t, pages, `description: "A site with web pages"`, after)))
+		if (err == nil) != (want != "") || err == nil && d.Description != want {
+			t.Errorf("%s: %+v, %v", after, d, err)
+		}
+	}
+}

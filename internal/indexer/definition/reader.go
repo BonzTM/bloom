@@ -46,7 +46,7 @@ func readTree(data []byte) (*yaml.Node, *Error) {
 	if problem := checkBytes(data); problem != nil {
 		return nil, problem
 	}
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder := yaml.NewDecoder(bytes.NewReader(withoutEscapedSlashes(data)))
 	var document, next yaml.Node
 	if err := decoder.Decode(&document); err != nil {
 		return nil, notYAML(err)
@@ -85,6 +85,30 @@ func notYAML(err error) *Error {
 	}
 	return problem
 }
+
+// withoutEscapedSlashes writes "\/" in a text with double quotation marks as "/". YAML
+// 1.2 allows both, and the library only the second. Other texts can mean the
+// backslash, so a line with another kind of them stays, and the library decides.
+func withoutEscapedSlashes(data []byte) []byte {
+	lines := bytes.Split(data, []byte("\n"))
+	for index, line := range lines {
+		if quotedSlash.Match(line) {
+			lines[index] = escapedPair.ReplaceAllFunc(line, func(pair []byte) []byte {
+				if pair[1] == '/' {
+					return pair[1:]
+				}
+				return pair
+			})
+		}
+	}
+	return bytes.Join(lines, []byte("\n"))
+}
+
+// escapedPair is a backslash with the character that it belongs to.
+var escapedPair = regexp.MustCompile(`\\.`)
+
+// quotedSlash is a line that ends in one text with double quotation marks, with "\/" in it.
+var quotedSlash = regexp.MustCompile(`^[^"'#]*"(?:[^"\\]|\\.)*\\/(?:[^"\\]|\\.)*"\s*$`)
 
 // checkTree goes at most one level deeper than allowed, whatever is in the file. It
 // refuses all that would change or lose a value without a word.
