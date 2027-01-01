@@ -176,6 +176,11 @@ func TestAMagnetLinkFindsTheHybridTorrent(t *testing.T) {
 	if id, err := s.client().Add(t.Context(), link); err != nil || id != two {
 		t.Errorf("ours: %q, %v", id, err)
 	}
+	twice := link // Some sites write the hash in both of its forms.
+	twice.Magnet = core.NewSecretText(link.Magnet.Reveal() + "&xt=urn:btih:" + strings.ToUpper(one))
+	if id, err := s.client().Add(t.Context(), twice); err != nil || id != two {
+		t.Errorf("the same hash twice: %q, %v", id, err)
+	}
 	s.torrents = []map[string]any{record(), hybrid("b")}
 	if id, err := s.client().Add(t.Context(), link); downloader.ReasonOf(err) != core.DownloadClientAlreadyThere {
 		t.Errorf("somebody else's: %q, %v", id, err)

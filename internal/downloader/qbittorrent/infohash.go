@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,7 +53,7 @@ func magnetHashes(magnet string) ([]string, error) {
 		if isTwo && len(two) == 64 {
 			one = two[:40]
 		}
-		if (isOne || isTwo) && isHash(one) {
+		if (isOne || isTwo) && isHash(one) && !slices.Contains(found, one) {
 			found = append(found, one)
 		}
 	}
