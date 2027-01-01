@@ -12,13 +12,12 @@ import (
 	"maps"
 	"mime/multipart"
 	"net/http"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/downloader"
 	"github.com/BonzTM/bloom/internal/outbound"
 )
 
@@ -98,7 +97,7 @@ func (c *Client) version(ctx context.Context, operation string) (string, error) 
 	if err := c.ask(ctx, operation, parameters{"mode": "version"}, &answer); err != nil {
 		return "", err
 	}
-	version, supported := readVersion(answer.Version)
+	version, supported := downloader.ReadVersion(answer.Version, oldest)
 	if version == "" {
 		return "", failure(operation, core.DownloadClientMalformed)
 	}
@@ -118,8 +117,7 @@ func (c *Client) whichKey(ctx context.Context, err error) error {
 	if !ok || failed.Reason != core.DownloadClientWrongKey {
 		return err
 	}
-	rejected, ok := errors.AsType[*core.DownloadClientError](c.ask(ctx, failed.Operation, c.withKey(parameters{"mode": "addfile"}), nil))
-	if ok && rejected.Reason == core.DownloadClientRejected {
+	if downloader.ReasonOf(c.ask(ctx, failed.Operation, c.withKey(parameters{"mode": "addfile"}), nil)) == core.DownloadClientRejected {
 		return failure(failed.Operation, core.DownloadClientAddOnlyKey)
 	}
 	return err
@@ -139,27 +137,6 @@ func (c *Client) categories(ctx context.Context, operation string) ([]string, er
 // known is the name of a category at SABnzbd, which has small letters only.
 func known(category string) string { return cmp.Or(strings.ToLower(category), defaultCategory) }
 
-var versionNumber = regexp.MustCompile(`^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(.{0,20})$`)
-
-// readVersion returns the three numbers, and whether Bloom supports them. A test version
-// of the oldest one comes before it.
-func readVersion(text string) (version string, supported bool) {
-	parts := versionNumber.FindStringSubmatch(text)
-	if parts == nil {
-		return "", false
-	}
-	var numbers [3]int
-	for index := range numbers {
-		number, err := strconv.Atoi(parts[index+1])
-		if err != nil {
-			return "", false
-		}
-		numbers[index] = number
-	}
-	order := slices.Compare(numbers[:], oldest[:])
-	return strings.Join(parts[1:4], "."), order > 0 || order == 0 && parts[4] == ""
-}
-
 type parameters map[string]string
 
 func (c *Client) withKey(values parameters) parameters {
@@ -169,11 +146,7 @@ func (c *Client) withKey(values parameters) parameters {
 
 // ask makes a call that adds nothing, and reads its answer into target, if there is one.
 func (c *Client) ask(ctx context.Context, operation string, values parameters, target any) error {
-	err := c.call(ctx, operation, values, nil, target)
-	if failed, ok := errors.AsType[*core.DownloadClientError](err); ok {
-		failed.Delivery = ""
-	}
-	return err
+	return downloader.WithDelivery(c.call(ctx, operation, values, nil, target), "")
 }
 
 // call says with the Delivery of its error whether SABnzbd can have acted on it.
@@ -184,7 +157,7 @@ func (c *Client) call(ctx context.Context, operation string, values parameters, 
 	}
 	response, err := c.guard.Post(ctx, outbound.Post{URL: c.endpoint, ContentType: contentType, Body: body, MaxBytes: maxAnswerBytes})
 	if err != nil {
-		return guardFailure(operation, err)
+		return downloader.CallFailure(core.DownloadClientSABnzbd, operation, err)
 	}
 	if failed := readAnswer(operation, response); failed != nil {
 		return failed
@@ -272,28 +245,5 @@ func refusal(status int, body []byte) core.DownloadClientReason {
 }
 
 func failure(operation string, reason core.DownloadClientReason) *core.DownloadClientError {
-	return &core.DownloadClientError{Kind: core.DownloadClientSABnzbd, Operation: operation, Reason: reason}
-}
-
-func guardFailure(operation string, err error) error {
-	failed := failure(operation, core.DownloadClientUnreachable)
-	failed.Delivery, failed.Err = core.DownloadNotSent, err
-	refused, ok := errors.AsType[*outbound.Error](err)
-	if !ok {
-		return failed
-	}
-	failed.Detail = string(refused.Reason)
-	if refused.Arrived {
-		failed.Delivery = core.DownloadUncertain
-	}
-	switch refused.Reason {
-	case outbound.FailedTimeout:
-		failed.Reason = core.DownloadClientTimeout
-	case outbound.FailedCanceled, outbound.FailedCertificate, outbound.FailedUnreachable:
-	case outbound.FailedTooLarge, outbound.RefusedRedirects:
-		failed.Reason = core.DownloadClientMalformed
-	default: // Every other reason is a refused address or body.
-		failed.Reason = core.DownloadClientBlocked
-	}
-	return failed
+	return downloader.Failure(core.DownloadClientSABnzbd, operation, reason)
 }
