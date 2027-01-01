@@ -269,6 +269,7 @@ export const errorCodeSchema = z.enum([
   "problem_already_reported",
   "problem_report_limit_exceeded",
   "problem_report_comments_full",
+  "media_server_has_invites",
   "media_user_not_linked",
   "media_user_administrator",
   "media_user_unsupported",

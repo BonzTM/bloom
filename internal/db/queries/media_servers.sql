@@ -20,6 +20,15 @@ LIMIT sqlc.arg(page_size);
 DELETE FROM media_servers
 WHERE id = sqlc.arg(id);
 
+-- name: MediaServerHasInvites :one
+SELECT EXISTS (
+    SELECT 1 FROM invites WHERE invites.media_server_id = sqlc.arg(id)
+    UNION ALL
+    SELECT 1 FROM invite_redemptions WHERE invite_redemptions.media_server_id = sqlc.arg(id)
+    UNION ALL
+    SELECT 1 FROM invite_provisioning_failures WHERE invite_provisioning_failures.media_server_id = sqlc.arg(id)
+);
+
 -- name: UpdateMediaServerPublicURL :execrows
 UPDATE media_servers SET public_url = sqlc.arg(public_url), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);

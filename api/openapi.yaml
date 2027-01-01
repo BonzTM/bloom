@@ -959,6 +959,10 @@ paths:
       tags: [media-servers]
       operationId: deleteMediaServer
       summary: Delete a registered media server.
+      description: |
+        A server that ever had an invite stays, also when the invite was used,
+        revoked, or has expired. The answer is then `409` with the code
+        `media_server_has_invites`, and nothing changes.
       parameters:
         - $ref: "#/components/parameters/MediaServerID"
       security:
@@ -7203,6 +7207,7 @@ components:
         - problem_already_reported
         - problem_report_limit_exceeded
         - problem_report_comments_full
+        - media_server_has_invites
         - media_user_not_linked
         - invite_provisioning_failure_leased
         - media_user_administrator

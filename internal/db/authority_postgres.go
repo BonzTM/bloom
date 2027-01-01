@@ -411,6 +411,30 @@ func (a postgresAuthorityQueries) blockOtherMatches(ctx context.Context, link co
 	})
 }
 
+func (a postgresAuthorityQueries) mediaServerHasInvites(ctx context.Context, id string) (bool, error) {
+	return a.q.MediaServerHasInvites(ctx, id)
+}
+
+// deleteMediaServer also names an invite that was committed after the look for
+// invites: creating one does not take the authority lock.
 func (a postgresAuthorityQueries) deleteMediaServer(ctx context.Context, id string) (int64, error) {
-	return a.q.DeleteMediaServer(ctx, id)
+	rows, err := a.q.DeleteMediaServer(ctx, id)
+	if isPostgresInviteReference(err) {
+		return 0, core.ErrMediaServerHasInvites
+	}
+	return rows, err
+}
+
+func isPostgresInviteReference(err error) bool {
+	refused, ok := errors.AsType[*pgconn.PgError](err)
+	if !ok || !isPostgresRestricted(err) {
+		return false
+	}
+	switch refused.ConstraintName {
+	case "invites_media_server_id_fkey", "invite_redemptions_media_server_id_fkey",
+		"invite_provisioning_failures_media_server_id_fkey":
+		return true
+	default:
+		return false
+	}
 }

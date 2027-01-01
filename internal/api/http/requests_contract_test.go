@@ -131,6 +131,7 @@ func TestRequestSliceErrorCodes(t *testing.T) {
 		{err: core.ErrNotFound, status: http.StatusNotFound, code: codeNotFound},
 		{err: core.ErrAlreadyExists, status: http.StatusConflict, code: codeAlreadyExists},
 		{err: core.ErrProfileInUse, status: http.StatusConflict, code: codeProfileInUse},
+		{err: core.ErrMediaServerHasInvites, status: http.StatusConflict, code: codeMediaServerHasInvites},
 		{err: core.ErrInvalidTransition, status: http.StatusConflict, code: codeInvalidTransition},
 		{err: core.ErrQuotaExceeded, status: http.StatusUnprocessableEntity, code: codeQuotaExceeded},
 		{err: core.ErrMetadataNotConfigured, status: http.StatusServiceUnavailable, code: codeMetadataNotConfigured},

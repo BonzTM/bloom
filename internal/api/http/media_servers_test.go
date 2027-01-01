@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -303,6 +304,36 @@ func TestMediaServerPermissionDenied(t *testing.T) {
 	recorder := h.request(t, http.MethodGet, "/api/v1/media-servers", "", cookie)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", recorder.Code)
+	}
+}
+
+func TestDeleteMediaServerNamesTheReasonOfARefusal(t *testing.T) {
+	for name, test := range map[string]struct {
+		err          error
+		status       int
+		code, reason string
+		result       telemetry.AuditResult
+	}{
+		"invites":    {core.ErrMediaServerHasInvites, http.StatusConflict, "media_server_has_invites", "media_server_has_invites", telemetry.AuditDenied},
+		"unexpected": {errors.New("FOREIGN KEY constraint failed"), http.StatusInternalServerError, codeInternal, "failed", telemetry.AuditFailure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAuthHarness(t, nil)
+			cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+			h.mediaServers.err = fmt.Errorf("delete media server: %w", test.err)
+			recorder := h.request(t, http.MethodDelete, "/api/v1/media-servers/33333333-3333-4333-8333-333333333333", "", cookie)
+			envelope := decodeEnvelope(t, recorder)
+			if recorder.Code != test.status || envelope.Code != test.code {
+				t.Fatalf("response = %d %+v", recorder.Code, envelope)
+			}
+			if told := strings.Contains(envelope.Message, "invites still refer to this media server"); told != (name == "invites") {
+				t.Fatalf("message = %q", envelope.Message)
+			}
+			event := h.audit.last(t)
+			if event.Action != "media_server.delete" || event.Result != test.result || event.Reason != test.reason {
+				t.Fatalf("audit = %+v", event)
+			}
+		})
 	}
 }
 

@@ -413,6 +413,7 @@ type Querier interface {
 	LockTombstonedNotificationChannels(ctx context.Context, arg LockTombstonedNotificationChannelsParams) ([]string, error)
 	LockWatchDedup(ctx context.Context, lockKey string) error
 	MarkNotificationEventFanned(ctx context.Context, arg MarkNotificationEventFannedParams) (int64, error)
+	MediaServerHasInvites(ctx context.Context, id string) (bool, error)
 	MediaUserExpiryExists(ctx context.Context, arg MediaUserExpiryExistsParams) (bool, error)
 	// True while an operation that changes the media user is still running.
 	MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error)
