@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+
+	"github.com/BonzTM/bloom/internal/core"
 )
 
-// The helpers below run one pass and wait for its work, as Run does not.
+// The helpers below run one pass and wait for its work, as Run does not. Run
+// also checks a request as soon as it is sent. Here pollAvailability does that.
 
 func (m *Manager) runOnce(ctx context.Context) (bool, error) {
 	dispatchErr := m.dispatchBatch(ctx)
@@ -15,10 +18,11 @@ func (m *Manager) runOnce(ctx context.Context) (bool, error) {
 }
 
 func (m *Manager) dispatchBatch(ctx context.Context) error {
+	m.sent = func(context.Context, core.MediaRequest) {}
 	failures := collect(m.dispatching)
 	err := m.startDispatch(ctx)
 	m.dispatching.wait()
-	return errors.Join(err, failures())
+	return errors.Join(err, failures(), ctx.Err())
 }
 
 func (m *Manager) pollAvailability(ctx context.Context) (bool, error) {

@@ -2,86 +2,81 @@ package fulfilment
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// lanes works on the requests of each download manager separately, with at most
-// one batch for each manager at a time. A manager that hangs then holds up its
-// own requests and no others. Only one goroutine may start batches.
+// lanes works on the requests of each download manager one after the other, and
+// on the managers side by side. A manager that hangs then holds up its own
+// requests and no others.
 type lanes struct {
-	// again asks for another pass, for requests that found their lane busy.
-	again func()
-	// report receives what went wrong in a batch.
+	work func(context.Context, core.MediaRequest) error
+	// report receives what went wrong with a request.
 	report func(context.Context, error)
 
 	mu sync.Mutex
-	// busy has an entry for each running lane. It is true when a pass left
-	// requests behind for it.
-	busy    map[string]bool
+	// queues has an entry for each manager with work. The first request of a
+	// queue is the one in progress.
+	queues  map[string][]core.MediaRequest
 	running sync.WaitGroup
 }
 
-func newLanes(again func(), report func(context.Context, error)) *lanes {
-	return &lanes{again: again, report: report, busy: make(map[string]bool)}
+func newLanes(work func(context.Context, core.MediaRequest) error, report func(context.Context, error)) *lanes {
+	return &lanes{work: work, report: report, queues: make(map[string][]core.MediaRequest)}
 }
 
-// working returns the managers that have a batch now. Take it before reading
-// requests: a batch that ends after the read leaves outdated requests in it.
-func (l *lanes) working() map[string]bool {
+// add queues a request and does not wait for the work. A request that is in the
+// queue already stays there once, so a queue is never longer than the number of
+// open requests at its manager.
+func (l *lanes) add(ctx context.Context, managerID string, request core.MediaRequest) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	managers := make(map[string]bool, len(l.busy))
-	for id := range l.busy {
-		managers[id] = true
+	queue, running := l.queues[managerID]
+	if slices.ContainsFunc(queue, func(queued core.MediaRequest) bool { return queued.ID == request.ID }) {
+		return
 	}
-	return managers
+	l.queues[managerID] = append(queue, request)
+	if !running {
+		l.running.Go(func() { l.run(ctx, managerID) })
+	}
 }
 
-// start gives each manager its batch and does not wait for the work. A manager
-// that was working before the requests were read gets them in a later pass.
-func (l *lanes) start(
-	ctx context.Context, working map[string]bool, batches map[string][]core.MediaRequest,
-	work func([]core.MediaRequest) error,
-) {
-	for id, batch := range batches {
-		if working[id] {
-			l.postpone(id)
+// run works until the queue is empty. After ctx ends it only empties the queue.
+func (l *lanes) run(ctx context.Context, managerID string) {
+	for request, ok := l.first(managerID); ok; request, ok = l.next(managerID) {
+		if ctx.Err() != nil {
 			continue
 		}
-		l.mu.Lock()
-		l.busy[id] = false
-		l.mu.Unlock()
-		l.running.Go(func() {
-			defer l.finish(id)
-			if err := work(batch); err != nil {
-				l.report(ctx, err)
-			}
-		})
+		if err := l.work(ctx, request); err != nil {
+			l.report(ctx, err)
+		}
 	}
 }
 
-func (l *lanes) postpone(id string) {
+func (l *lanes) first(managerID string) (core.MediaRequest, bool) {
 	l.mu.Lock()
-	_, working := l.busy[id]
-	if working {
-		l.busy[id] = true
+	defer l.mu.Unlock()
+	queue := l.queues[managerID]
+	if len(queue) == 0 {
+		return core.MediaRequest{}, false
 	}
-	l.mu.Unlock()
-	if !working {
-		l.again()
-	}
+	return queue[0], true
 }
 
-func (l *lanes) finish(id string) {
+// next removes the finished request and returns the one after it. A queue that
+// is then empty ends together with its goroutine, so that add starts a new one.
+func (l *lanes) next(managerID string) (core.MediaRequest, bool) {
 	l.mu.Lock()
-	postponed := l.busy[id]
-	delete(l.busy, id)
-	l.mu.Unlock()
-	if postponed {
-		l.again()
+	defer l.mu.Unlock()
+	queue := l.queues[managerID][1:]
+	if len(queue) == 0 {
+		delete(l.queues, managerID)
+		return core.MediaRequest{}, false
 	}
+	l.queues[managerID] = queue
+	return queue[0], true
 }
 
 func (l *lanes) wait() { l.running.Wait() }
