@@ -307,7 +307,7 @@ func TestServePropagatesPlaybackStartupFailure(t *testing.T) {
 		Readiness: telemetry.NewReadiness(true), Pinger: pool,
 	})
 	serving, err := serve(
-		t.Context(), srv, nil, manager, media, pool, tracer,
+		t.Context(), srv, nil, manager, []worker{playbackWorker(manager)}, media, pool, tracer,
 		slog.New(slog.DiscardHandler), time.Second, nil,
 		func(ctx context.Context, network, address string) (net.Listener, error) {
 			return (&net.ListenConfig{}).Listen(ctx, network, address)

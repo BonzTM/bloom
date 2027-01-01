@@ -1021,6 +1021,7 @@ func TestInviteAcceptanceSecretsNeverReachResponseLogsAuditOrMetrics(t *testing.
 	server := New(config.HTTPConfig{
 		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 8192,
 	}, Deps{
+		Routes: apiRouteInventory,
 		Logger: applicationLogger, Metrics: metrics,
 		Readiness: telemetry.NewReadiness(true), Pinger: &fakePinger{},
 		Identity: core.NewLocalIdentityProvider(base.store), Accounts: base.store,

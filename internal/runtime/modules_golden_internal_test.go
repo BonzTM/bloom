@@ -23,7 +23,7 @@ var updateRouteTable = flag.Bool("update", false, "write the route table instead
 // The table is sorted by path, so a route can move between modules. The methods
 // of one path keep their order, because the Allow header lists them in it.
 func TestRouteTableIsUnchanged(t *testing.T) {
-	got := describeRoutes(httpapi.Routes())
+	got := describeRoutes(moduleRoutes(listModules(serviceWiring{})))
 	if *updateRouteTable {
 		if err := os.WriteFile(routeTable, []byte(strings.Join(got, "\n")+"\n"), 0o600); err != nil {
 			t.Fatal(err)

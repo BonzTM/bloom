@@ -1,0 +1,141 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	httpapi "github.com/BonzTM/bloom/internal/api/http"
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// module is how one area of Bloom describes itself (ADR 0012).
+type module struct {
+	name string
+	// routes come from internal/api/http, which defines each with its access rule.
+	routes []httpapi.Route
+	// permissions are the ones that the module owns. Its routes can ask for others.
+	permissions []core.Permission
+	workers     []worker
+	// provides and needs name the capabilities that modules share through
+	// interfaces in internal/core.
+	provides, needs []capability
+}
+
+// worker is one background job. It runs from the moment the server answers until
+// its context ends. An error stops Bloom.
+type worker struct {
+	name string
+	run  func(context.Context) error
+}
+
+type capability string
+
+const (
+	capabilityMetadata capability = "metadata"
+	capabilityRatings  capability = "ratings"
+)
+
+// listModules is the one list of what Bloom consists of. An area joins it here.
+func listModules(wiring serviceWiring) []module {
+	return []module{
+		remainderModule(wiring),
+		discoveryModule(),
+	}
+}
+
+func moduleRoutes(modules []module) []httpapi.Route {
+	var routes []httpapi.Route
+	for _, module := range modules {
+		routes = append(routes, module.routes...)
+	}
+	return routes
+}
+
+func moduleWorkers(modules []module) []worker {
+	var workers []worker
+	for _, module := range modules {
+		workers = append(workers, module.workers...)
+	}
+	return workers
+}
+
+// validateModules reports every contradiction in the list, so that Bloom does not
+// start with a route, a permission, or a capability that nobody answers for.
+func validateModules(modules []module) error {
+	err := errors.Join(
+		validateUnique(modules),
+		validatePermissionOwners(modules),
+		validateNeeds(modules),
+	)
+	if err != nil {
+		return fmt.Errorf("check the module list: %w", err)
+	}
+	return nil
+}
+
+func validateUnique(modules []module) error {
+	names, routes, workers := make(owners), make(owners), make(owners)
+	var errs []error
+	for _, module := range modules {
+		errs = append(errs, names.claim("module", module.name, module.name))
+		for _, route := range module.routes {
+			errs = append(errs, routes.claim("route", route.Key(), module.name))
+		}
+		for _, worker := range module.workers {
+			errs = append(errs, workers.claim("worker", worker.name, module.name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func validatePermissionOwners(modules []module) error {
+	permissions := make(owners)
+	var errs []error
+	for _, module := range modules {
+		for _, permission := range module.permissions {
+			errs = append(errs, permissions.claim("permission", string(permission), module.name))
+			if !permission.Valid() {
+				errs = append(errs, fmt.Errorf("module %q owns the unknown permission %q", module.name, permission))
+			}
+		}
+	}
+	for _, entry := range core.PermissionCatalog() {
+		if _, owned := permissions[string(entry.ID)]; !owned {
+			errs = append(errs, fmt.Errorf("permission %q has no module", entry.ID))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func validateNeeds(modules []module) error {
+	provided := make(map[capability]bool)
+	for _, module := range modules {
+		for _, name := range module.provides {
+			provided[name] = true
+		}
+	}
+	var errs []error
+	for _, module := range modules {
+		for _, name := range module.needs {
+			if !provided[name] {
+				errs = append(errs, fmt.Errorf("module %q needs %q, which no module provides", module.name, name))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// owners maps a name to the module that has it.
+type owners map[string]string
+
+func (o owners) claim(kind, name, module string) error {
+	if name == "" {
+		return fmt.Errorf("module %q has a %s without a name", module, kind)
+	}
+	if owner, taken := o[name]; taken {
+		return fmt.Errorf("%s %q is listed twice, by module %q and module %q", kind, name, owner, module)
+	}
+	o[name] = module
+	return nil
+}

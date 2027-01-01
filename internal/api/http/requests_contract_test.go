@@ -194,7 +194,7 @@ func TestRequestStateChangingRoutesHaveCSRFAuditResources(t *testing.T) {
 	}
 	for _, pattern := range patterns {
 		path := strings.TrimPrefix(concreteRequestPath(pattern), "https://bloom.test")
-		if got := csrfAuditResource(path); got == auditResourceRouteUnmatched {
+		if got := csrfAuditResource(apiRouteInventory, path); got == auditResourceRouteUnmatched {
 			t.Errorf("csrfAuditResource(%q) = %q", path, got)
 		}
 	}

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/alexedwards/scs/v2"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/BonzTM/bloom/internal/accountmedia"
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
@@ -71,6 +70,7 @@ type Dependencies struct {
 	listen             func(context.Context, string, string) (net.Listener, error)
 	newOIDCProvider    func(context.Context, config.OIDCConfig, oidcadapter.Dependencies) (oidcLifecycle, error)
 	newPlaybackManager func(playbackManagerDependencies) (*playback.Manager, error)
+	listModules        func(serviceWiring) []module
 }
 
 type tracerLifecycle interface {
@@ -147,20 +147,19 @@ func runService(
 	if err != nil {
 		return err
 	}
+	modules := deps.listModules(wiring)
+	if moduleErr := validateModules(modules); moduleErr != nil {
+		return moduleErr
+	}
 	srv, err := assembleHTTPServer(
-		cfg, auditSink, logger, metrics, pool, wiring, clock,
+		cfg, auditSink, logger, metrics, pool, wiring, moduleRoutes(modules), clock,
 	)
 	if err != nil {
 		return err
 	}
 
-	serving, err := serveWithFulfilment(
-		ctx, srv, wiring.oidcProvider, wiring.playbackManager, wiring.fulfilment,
-		wiring.notificationWorker,
-		wiring.inviteReconciler,
-		wiring.accessExpirer,
-		wiring.importWorker,
-		wiring.catalogWorker,
+	serving, err := serve(
+		ctx, srv, wiring.oidcProvider, wiring.playbackManager, moduleWorkers(modules),
 		connectionGroup{wiring.mediaServers, wiring.metadata, wiring.downloadManagers},
 		pool, tracerProvider, logger, cfg.ShutdownGrace,
 		deps.ListenerReady, deps.listen,
@@ -543,6 +542,9 @@ func runtimeDependencies(supplied []Dependencies) Dependencies {
 			)
 		}
 	}
+	if deps.listModules == nil {
+		deps.listModules = listModules
+	}
 	return deps
 }
 
@@ -599,6 +601,7 @@ func assembleHTTPServer(
 	metrics *telemetry.PromMetrics,
 	pool *sql.DB,
 	wiring serviceWiring,
+	routes []httpapi.Route,
 	clock core.Clock,
 ) (*httpapi.Server, error) {
 	dist, err := web.Dist()
@@ -607,6 +610,7 @@ func assembleHTTPServer(
 	}
 	audit := telemetry.NewAuditLogger(auditSink, clock)
 	return httpapi.New(cfg.HTTP, httpapi.Deps{
+		Routes:                 routes,
 		Logger:                 logger,
 		Metrics:                metrics,
 		Readiness:              telemetry.NewReadiness(false),
@@ -1239,161 +1243,6 @@ func openStore(ctx context.Context, cfg config.Config, logger *slog.Logger, metr
 	logger.Info("database opened", "driver", cfg.Database.Driver, "migrate_on_startup", cfg.Database.MigrateOnStartup)
 	return pool, nil
 }
-
-// serve runs the listener and the shutdown supervisor under one errgroup bound
-// to the root context: if either returns, the other observes the cancellation.
-func serve(
-	ctx context.Context,
-	srv *httpapi.Server,
-	oidcProvider oidcLifecycle,
-	playbackManager playbackLifecycle,
-	media mediaConnectionCloser,
-	pool *sql.DB,
-	tp tracerLifecycle,
-	logger *slog.Logger,
-	grace time.Duration,
-	listenerReady func(net.Addr),
-	listen func(context.Context, string, string) (net.Listener, error),
-) (bool, error) {
-	return serveWithFulfilment(
-		ctx, srv, oidcProvider, playbackManager, nil, nil, nil, nil, nil, nil, media, pool, tp, logger, grace, listenerReady, listen,
-	)
-}
-
-func serveWithFulfilment(
-	ctx context.Context,
-	srv *httpapi.Server,
-	oidcProvider oidcLifecycle,
-	playbackManager playbackLifecycle,
-	fulfilmentManager *fulfilment.Manager,
-	notificationWorker *notifyapp.Worker,
-	inviteReconciler *inviteapp.Reconciler,
-	accessExpirer *mediauser.Expirer,
-	importWorker *importapp.Worker,
-	catalogWorker *catalogapp.Worker,
-	media mediaConnectionCloser,
-	pool *sql.DB,
-	tp tracerLifecycle,
-	logger *slog.Logger,
-	grace time.Duration,
-	listenerReady func(net.Addr),
-	listen func(context.Context, string, string) (net.Listener, error),
-) (bool, error) {
-	listener, err := listen(ctx, "tcp", srv.Addr())
-	if err != nil {
-		return false, fmt.Errorf("listen HTTP: %w", err)
-	}
-	listenerOwned := true
-	defer func() {
-		if listenerOwned {
-			_ = listener.Close()
-		}
-	}()
-	g, gctx := errgroup.WithContext(ctx)
-	serving := make(chan struct{})
-	startRuntimeWorkers(
-		gctx, g, serving, listener, srv, oidcProvider, playbackManager,
-		fulfilmentManager, notificationWorker, inviteReconciler, accessExpirer, importWorker, catalogWorker,
-		media, pool, tp, logger, grace, listenerReady,
-	)
-	<-serving
-	listenerOwned = false
-	if err := g.Wait(); err != nil {
-		return true, fmt.Errorf("run: %w", err)
-	}
-	logger.Info("stopped")
-	return true, nil
-}
-
-func startRuntimeWorkers(
-	ctx context.Context, g *errgroup.Group, serving chan struct{}, listener net.Listener,
-	srv *httpapi.Server, oidcProvider oidcLifecycle, playbackManager playbackLifecycle,
-	fulfilmentManager *fulfilment.Manager, notificationWorker *notifyapp.Worker,
-	inviteReconciler *inviteapp.Reconciler,
-	accessExpirer *mediauser.Expirer,
-	importWorker *importapp.Worker,
-	catalogWorker *catalogapp.Worker,
-	media mediaConnectionCloser, pool *sql.DB,
-	tp tracerLifecycle, logger *slog.Logger, grace time.Duration, listenerReady func(net.Addr),
-) {
-	g.Go(func() error {
-		srv.SetReady(true)
-		logger.Info("http listening", "addr", listener.Addr().String())
-		if listenerReady != nil {
-			listenerReady(listener.Addr())
-		}
-		close(serving)
-		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("http serve: %w", err)
-		}
-		return nil
-	})
-	g.Go(func() error {
-		<-ctx.Done()
-		return shutdown(srv, oidcProvider, playbackManager, media, pool, tp, logger, grace)
-	})
-	g.Go(func() error {
-		return supervisePlayback(ctx, serving, playbackManager)
-	})
-	if fulfilmentManager != nil {
-		g.Go(func() error {
-			<-serving
-			return fulfilmentManager.Run(ctx)
-		})
-	}
-	if notificationWorker != nil {
-		g.Go(func() error {
-			<-serving
-			return notificationWorker.Run(ctx)
-		})
-	}
-	if inviteReconciler != nil {
-		g.Go(func() error {
-			<-serving
-			return inviteReconciler.Run(ctx)
-		})
-	}
-	if accessExpirer != nil {
-		g.Go(func() error {
-			<-serving
-			return accessExpirer.Run(ctx)
-		})
-	}
-	if importWorker != nil {
-		g.Go(func() error {
-			<-serving
-			return importWorker.Run(ctx)
-		})
-	}
-	if catalogWorker != nil {
-		g.Go(func() error {
-			<-serving
-			return catalogWorker.Run(ctx)
-		})
-	}
-}
-
-func supervisePlayback(
-	ctx context.Context,
-	serving <-chan struct{},
-	manager playbackLifecycle,
-) error {
-	<-serving
-	if err := manager.Start(ctx); err != nil {
-		if playbackStartWasCanceled(ctx) {
-			return nil
-		}
-		return fmt.Errorf("start playback manager: %w", err)
-	}
-	select {
-	case err := <-manager.Errors():
-		return err
-	case <-ctx.Done():
-		return nil
-	}
-}
-
-func playbackStartWasCanceled(ctx context.Context) bool { return ctx.Err() != nil }
 
 // Migrate is the one-shot -migrate mode: open the pool, apply all pending
 // embedded goose migrations for the configured engine, close the pool. main
