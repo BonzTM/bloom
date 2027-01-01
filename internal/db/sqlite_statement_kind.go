@@ -34,6 +34,8 @@ var (
 	writesInside = regexp.MustCompile(`(?i)\b(` + strings.Join(writeWords, "|") + `)\b`)
 )
 
+// statementKindOf looks at the first word. A semicolon inside a text literal also makes a
+// statement unknown, and a single write then commits under the deadline of its caller.
 func statementKindOf(query string) statementKind {
 	query = strings.TrimRight(skipSQLComments(query), ";"+sqlSpace)
 	word := query

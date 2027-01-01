@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"reflect"
@@ -147,8 +148,8 @@ func twoNotes(t *testing.T) (pool, observer *sql.DB, queue writeQueue) {
 }
 
 // The time of the caller ends while the disk stores the write. The write is stored, so
-// the caller hears that. For rows, database/sql can very rarely report the end of the
-// time all the same, as queryInTurn says: such a write is tried again.
+// the caller hears that. For rows, database/sql can rarely report the end of the time all
+// the same, as queryInTurn says: such a write is tried again.
 func TestStoredSingleWriteIsNotAFailure(t *testing.T) {
 	for name, write := range singleWrites() {
 		t.Run(name, func(t *testing.T) {
@@ -261,7 +262,7 @@ func TestReportedSuccessIsStoredAtAnyDeadline(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			successes, failures, lost := 0, 0, 0
+			successes, failures, lost, storedFailures := 0, 0, 0, 0
 			usual := time.Duration(0) // How long a write takes here. The time ends around that.
 			for try := 1; try <= 30000; try++ {
 				limit := time.Minute
@@ -275,26 +276,114 @@ func TestReportedSuccessIsStoredAtAnyDeadline(t *testing.T) {
 					usual = took
 				}
 				cancel()
-				if err != nil {
+				var found string
+				if scanErr := observer.QueryRowContext(t.Context(), test.read).Scan(&found); scanErr != nil {
+					t.Fatalf("read as the observer: %v", scanErr)
+				}
+				stored := found == test.want(try)
+				switch {
+				case err != nil && stored:
+					storedFailures++ // As queryInTurn says, database/sql can do this.
+				case err != nil:
 					failures++
-					continue
-				}
-				successes++
-				var stored string
-				if err := observer.QueryRowContext(t.Context(), test.read).Scan(&stored); err != nil {
-					t.Fatalf("read as the observer: %v", err)
-				}
-				if stored != test.want(try) {
+				case stored:
+					successes++
+				default:
 					lost++
 				}
 			}
-			t.Logf("%d successes, %d failures", successes, failures)
+			t.Logf("%d successes, %d failures, and %d failures whose write is stored", successes, failures, storedFailures)
 			if lost > 0 {
 				t.Errorf("%d writes report success and are not stored", lost)
 			}
 			if successes == 0 || failures == 0 {
 				t.Error("without both results, this proves nothing")
 			}
+		})
+	}
+}
+
+// leavingCaller is a driver connection whose caller leaves at a chosen moment: after a
+// statement has run, or while its rows are read.
+type leavingCaller struct {
+	sqliteDriverConn
+	leave context.CancelFunc
+	reads *int
+}
+
+func (c leavingCaller) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	result, err := c.sqliteDriverConn.ExecContext(ctx, query, args)
+	if statementKindOf(query) == statementWrites {
+		c.leave()
+	}
+	return result, err
+}
+
+func (c leavingCaller) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	rows, err := c.sqliteDriverConn.QueryContext(ctx, query, args)
+	return leavingReader{rows, c}, err
+}
+
+type leavingReader struct {
+	driver.Rows
+	caller leavingCaller
+}
+
+func (r leavingReader) Next(row []driver.Value) error {
+	*r.caller.reads++
+	if *r.caller.reads == 3 {
+		r.caller.leave()
+	}
+	return r.Rows.Next(row)
+}
+
+// A caller who leaves before the commit gets an error, and nothing is stored. The rows of
+// a large write are not read to the end for nobody.
+func TestSingleWriteOfACallerWhoLeftIsNotStored(t *testing.T) {
+	pool, queue := queuedFile(t, "1000")
+	mustExec(t, pool, `INSERT INTO notes (body)
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT 'old' FROM n`)
+	observer := observe(t, pool)
+	for name, write := range map[string]func(context.Context, *queuedConn) error{
+		"Exec": func(ctx context.Context, conn *queuedConn) error {
+			_, err := conn.ExecContext(ctx, "DELETE FROM notes", nil)
+			return err
+		},
+		"Query": func(ctx context.Context, conn *queuedConn) error {
+			_, err := conn.QueryContext(ctx, "DELETE FROM notes RETURNING id", nil)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, err := pool.Conn(t.Context())
+			if err != nil {
+				t.Fatalf("Conn: %v", err)
+			}
+			defer func() { _ = conn.Close() }()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			reads := 0
+			err = conn.Raw(func(raw any) error {
+				queued, ok := raw.(*queuedConn)
+				if !ok {
+					return fmt.Errorf("connection has type %T", raw)
+				}
+				real := queued.sqliteDriverConn
+				queued.sqliteDriverConn = leavingCaller{real, cancel, &reads}
+				defer func() { queued.sqliteDriverConn = real }()
+				return write(ctx, queued)
+			})
+			var left int
+			if scanErr := observer.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM notes").Scan(&left); scanErr != nil {
+				t.Fatalf("read as the observer: %v", scanErr)
+			}
+			if !errors.Is(err, context.Canceled) || left != 1000 {
+				t.Errorf("the write reports %v, and %d of 1000 notes are left", err, left)
+			}
+			if reads > 3 {
+				t.Errorf("read %d rows, want none after the caller left", reads)
+			}
+			requireFree(t, queue)
 		})
 	}
 }

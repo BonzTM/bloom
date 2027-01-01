@@ -24,6 +24,9 @@ func writeInTurn[T any](ctx context.Context, c *queuedConn, kind statementKind, 
 			result, err = run()
 		}
 		if single && err == nil {
+			err = ctx.Err() // Store nothing for a caller who left.
+		}
+		if single && err == nil {
 			_, err = c.sqliteDriverConn.ExecContext(context.Background(), "COMMIT", nil)
 		}
 		if err != nil {
@@ -39,15 +42,16 @@ func writeInTurn[T any](ctx context.Context, c *queuedConn, kind statementKind, 
 // gets a row without an error knows that the write is stored. Each of Bloom's writes with
 // RETURNING changes at most one row; one that changes many would need a limit.
 //
-// One case is left, and it cannot be excluded here: when the time of the caller ends
-// during the commit, database/sql can close the finished list before Scan reads it. The
-// caller then hears of the deadline, and the write is stored. That happened in about 1 of
-// 10,000 such commits. Success for a write that is not stored cannot happen.
+// One case is left, and it cannot be excluded here: the time of the caller ends during
+// the commit, or after it and before Scan has read the list. database/sql can then close
+// the list, and the caller hears of the deadline although the write is stored. With short
+// deadlines on purpose, that was 18 of 60,000 writes. Success for a write that is not
+// stored cannot happen.
 func queryInTurn(
 	ctx context.Context, c *queuedConn, kind statementKind, run func() (driver.Rows, error),
 ) (driver.Rows, error) {
 	if kind != statementReads {
-		return writeInTurn(ctx, c, kind, func() (driver.Rows, error) { return readAll(run) })
+		return writeInTurn(ctx, c, kind, func() (driver.Rows, error) { return readAll(ctx, run) })
 	}
 	return inTurn(ctx, c, kind, func() (driver.Rows, error) {
 		rows, err := run()
@@ -74,8 +78,8 @@ type rowList struct {
 	rows    [][]driver.Value
 }
 
-// readAll runs a statement to its end and closes it.
-func readAll(run func() (driver.Rows, error)) (driver.Rows, error) {
+// readAll runs a statement to its end and closes it. It stops when the caller leaves.
+func readAll(ctx context.Context, run func() (driver.Rows, error)) (driver.Rows, error) {
 	rows, err := run()
 	if err != nil {
 		return nil, err
@@ -85,6 +89,7 @@ func readAll(run func() (driver.Rows, error)) (driver.Rows, error) {
 		row := make([]driver.Value, len(list.columns))
 		if err = rows.Next(row); err == nil {
 			list.rows = append(list.rows, cloneBytes(row))
+			err = ctx.Err()
 		}
 	}
 	if errors.Is(err, io.EOF) {
