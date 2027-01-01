@@ -26,21 +26,28 @@ func TestCreateUserTellsWhetherTheCreateMayStillRun(t *testing.T) {
 	for name, testCase := range map[string]struct {
 		answer    func() (*http.Response, error)
 		unsettled bool
+		// lookup answers the list of people. Nil means a list without the name.
+		lookup func() (*http.Response, error)
 	}{
-		"timeout":             {fails(context.DeadlineExceeded), true},
-		"lost response":       {fails(io.ErrUnexpectedEOF), true},
-		"gateway timeout":     {status(http.StatusGatewayTimeout), true},
-		"bad gateway":         {status(http.StatusBadGateway), true},
-		"refused connection":  {fails(&net.OpError{Op: "dial", Err: errors.New("refused")}), false},
-		"overloaded":          {status(http.StatusServiceUnavailable), false},
-		"server error":        {status(http.StatusInternalServerError), false},
-		"refused name":        {status(http.StatusBadRequest), false},
-		"refused credentials": {status(http.StatusUnauthorized), false},
+		"timeout, lookup fails":      {answer: fails(context.DeadlineExceeded), lookup: status(http.StatusInternalServerError), unsettled: true},
+		"server error, lookup fails": {answer: status(http.StatusInternalServerError), lookup: fails(io.ErrUnexpectedEOF), unsettled: true},
+		"timeout":                    {answer: fails(context.DeadlineExceeded), unsettled: true},
+		"lost response":              {answer: fails(io.ErrUnexpectedEOF), unsettled: true},
+		"gateway timeout":            {answer: status(http.StatusGatewayTimeout), unsettled: true},
+		"bad gateway":                {answer: status(http.StatusBadGateway), unsettled: true},
+		"refused connection":         {answer: fails(&net.OpError{Op: "dial", Err: errors.New("refused")}), unsettled: false},
+		"overloaded":                 {answer: status(http.StatusServiceUnavailable), unsettled: false},
+		"server error":               {answer: status(http.StatusInternalServerError), unsettled: false},
+		"refused name":               {answer: status(http.StatusBadRequest), unsettled: false},
+		"refused credentials":        {answer: status(http.StatusUnauthorized), unsettled: false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := newTransportClient(t, roundTripFunc(func(request *http.Request) (*http.Response, error) {
 				if request.Method == http.MethodPost {
 					return testCase.answer()
+				}
+				if testCase.lookup != nil {
+					return testCase.lookup()
 				}
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("[]"))}, nil
 			}))

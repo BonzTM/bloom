@@ -210,8 +210,12 @@ func (c *Client) reconcileAmbiguousCreate(ctx context.Context, name string, crea
 	lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.callTimeout)
 	defer cancel()
 	user, found, err := c.FindUserByName(lookupCtx, name)
-	if err != nil {
+	if errors.Is(err, core.ErrMediaUserAmbiguous) {
 		return core.MediaUser{}, errors.Join(core.ErrMediaUserCreateAmbiguous, createErr, err)
+	}
+	if err != nil {
+		// Nobody knows yet whether the user exists. A later look at the list can tell.
+		return core.MediaUser{}, errors.Join(createErr, core.ErrMediaUserCreateUnsettled, err)
 	}
 	if found {
 		return user, errors.Join(core.ErrMediaUserCreateAmbiguous, createErr)

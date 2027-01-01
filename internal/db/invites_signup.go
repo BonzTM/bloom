@@ -230,12 +230,14 @@ func (r *runningSignup) readBack(ctx context.Context, redemptionID string, cause
 	if err == nil {
 		state, err = r.store.readSignup(readCtx, r.held, next, redemptionID)
 	}
+	// The new token counts only when its commit is confirmed.
 	if err == nil && state == signupOurs {
 		r.held = next
 		return &core.InviteReservationError{Err: cause, Settle: r.settle}
 	}
 	r.unlockUser(ctx)
-	if err == nil && state == signupStored {
+	// A redemption that was read is stored, whatever becomes of the read itself.
+	if state == signupStored {
 		return nil
 	}
 	return &core.InviteReservationError{Err: errors.Join(cause, core.ErrInviteProvisioningPending, err)}

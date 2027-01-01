@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	inviteapp "github.com/BonzTM/bloom/internal/invite"
+	"github.com/BonzTM/bloom/internal/mediaserver/jellyfin"
 	"github.com/BonzTM/bloom/internal/testutil"
 	"github.com/BonzTM/bloom/internal/userlock"
 )
@@ -74,6 +77,32 @@ type peopleServer struct {
 	people                     []core.ManagedMediaUser
 	refusePolicy, refuseDelete bool
 	onPolicy                   func()
+	// silent is the client of a server that gives no answer to a create, nor to the
+	// lookup after it.
+	silent *jellyfin.Client
+	asked  bool
+}
+
+// noAnswer fails each request as a server does that is too slow or gone.
+type noAnswer struct{}
+
+func (noAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPost {
+		return nil, context.DeadlineExceeded
+	}
+	return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+}
+
+func silentClient(t *testing.T) *jellyfin.Client {
+	t.Helper()
+	client, err := jellyfin.New(jellyfin.Config{
+		BaseURL: "https://media.example.test", APIKey: "test-key", DeviceID: mustID(t), CallTimeout: time.Second,
+		HTTPClient: &http.Client{Transport: noAnswer{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 func newPeopleServer(t *testing.T, f signupFixture) *peopleServer {
@@ -87,9 +116,13 @@ func (m *peopleServer) AcquireUserProvisioner(context.Context, string) (core.Med
 	return m, func() {}, nil
 }
 
-func (m *peopleServer) CreateUser(_ context.Context, name, _ string) (core.MediaUser, error) {
+func (m *peopleServer) CreateUser(ctx context.Context, name, password string) (core.MediaUser, error) {
 	if m.plan.dead() {
 		return core.MediaUser{}, errProcessStopped
+	}
+	if m.silent != nil {
+		m.asked = true
+		return m.silent.CreateUser(ctx, name, password)
 	}
 	m.people = append(m.people, core.ManagedMediaUser{ID: m.userID, Name: name})
 	return core.MediaUser{ID: m.userID, Name: name, Created: true}, nil
@@ -220,15 +253,21 @@ func (f signupFixture) entries(t *testing.T, inviteID string) int {
 // and that nothing is open.
 func (f signupFixture) agree(t *testing.T, media *peopleServer, inviteID string) (redemptions int) {
 	t.Helper()
+	return f.agreeWith(t, media, inviteID, 0)
+}
+
+// agreeWith expects entries for people that only the operator can judge.
+func (f signupFixture) agreeWith(t *testing.T, media *peopleServer, inviteID string, want int) (redemptions int) {
+	t.Helper()
 	invite, err := f.reader.GetInvite(t.Context(), inviteID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	redemptions = f.count(t, "SELECT COUNT(*) FROM invite_redemptions WHERE invite_id = $1", inviteID)
 	people, entries := len(media.people)-1, f.entries(t, inviteID)
-	if invite.UseCount != redemptions || redemptions != people || entries != 0 {
-		t.Errorf("%d uses, %d redemptions, %d people, %d open entries; want equal numbers and no entry",
-			invite.UseCount, redemptions, people, entries)
+	if invite.UseCount != redemptions || redemptions+entries != people || entries != want {
+		t.Errorf("%d uses, %d redemptions, %d people, %d open entries; want equal numbers and %d entries",
+			invite.UseCount, redemptions, people, entries, want)
 	}
 	return redemptions
 }
@@ -242,17 +281,35 @@ func (f signupFixture) recover(t *testing.T, media *peopleServer, from time.Time
 	}
 }
 
+// hidden checks that the operator cannot judge a signup that nobody can know yet.
+func (f signupFixture) hidden(t *testing.T, inviteID string) {
+	t.Helper()
+	listed, err := f.failures(t).ListInviteProvisioningFailures(t.Context(), nil, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(listed, func(entry core.InviteProvisioningFailure) bool { return entry.InviteID == inviteID }) {
+		t.Error("the operator can dismiss a signup whose create may still run")
+	}
+}
+
 var signupScenarios = []struct {
 	name                       string
 	refusePolicy, refuseDelete bool
-	// breakFinish loses the last write of the signup first.
-	breakFinish bool
+	// breakFinish breaks the last write of the signup first.
+	breakFinish dbFault
+	// silent means no answer to the create and to the lookup after it. The person
+	// then appears later, or never.
+	silent, appears bool
 }{
 	{name: "success"},
 	{name: "policy refused", refusePolicy: true},
 	{name: "policy and delete refused", refusePolicy: true, refuseDelete: true},
-	{name: "last write lost", breakFinish: true},
-	{name: "last write lost, delete refused", breakFinish: true, refuseDelete: true},
+	{name: "last write lost", breakFinish: faultNever},
+	{name: "last write lost, delete refused", breakFinish: faultNever, refuseDelete: true},
+	{name: "last write stored without an answer", breakFinish: faultLost},
+	{name: "no answer to the create, nobody appears", silent: true},
+	{name: "no answer to the create, somebody appears", silent: true, appears: true},
 }
 
 // testBrokenSignupWrites breaks each single write of each way through a signup.
@@ -263,12 +320,15 @@ func testBrokenSignupWrites(t *testing.T, f signupFixture) {
 		for _, fault := range []dbFault{faultStop, faultLost, faultNever} {
 			for write := 1; ; write++ {
 				plan := &faultPlan{fault: fault, at: write}
-				if scenario.breakFinish {
-					plan = &faultPlan{fault: faultNever, match: "INSERT INTO invite_redemptions", next: plan}
+				if scenario.breakFinish != "" {
+					plan = &faultPlan{fault: scenario.breakFinish, match: "INSERT INTO invite_redemptions", next: plan}
 				}
 				ran := t.Run(fmt.Sprintf("%s/%s write %d", scenario.name, fault, write), func(t *testing.T) {
 					media := newPeopleServer(t, f)
 					media.plan, media.refusePolicy, media.refuseDelete = plan, scenario.refusePolicy, scenario.refuseDelete
+					if scenario.silent {
+						media.silent = silentClient(t)
+					}
 					invite, code := f.oneUseInvite(t)
 					var err error
 					onFaultyPool(t, f.pool, plan, func(pool *sql.DB) {
@@ -277,8 +337,16 @@ func testBrokenSignupWrites(t *testing.T, f signupFixture) {
 					if entries := f.entries(t, invite.ID); entries > 1 {
 						t.Errorf("%d entries for one signup", entries)
 					}
+					unjudged := 0
+					if media.asked {
+						f.hidden(t, invite.ID)
+						if scenario.appears {
+							media.people = append(media.people, core.ManagedMediaUser{ID: media.userID, Name: "Guest"})
+							unjudged = 1
+						}
+					}
 					f.recover(t, media, f.now)
-					redemptions := f.agree(t, media, invite.ID)
+					redemptions := f.agreeWith(t, media, invite.ID, unjudged)
 					if fault != faultStop && (err == nil) != (redemptions == 1) {
 						t.Errorf("the guest got %v with %d redemptions", err, redemptions)
 					}

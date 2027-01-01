@@ -297,8 +297,9 @@ var (
 	ErrInviteProvisioningFailureLeased = errors.New("invite provisioning failure is being reconciled")
 	// ErrMediaUserCreateAmbiguous reports that an upstream create may have succeeded.
 	ErrMediaUserCreateAmbiguous = errors.New("media user creation outcome is ambiguous")
-	// ErrMediaUserCreateUnsettled reports a create request without an answer whose
-	// user does not exist yet. The media server may still create that user.
+	// ErrMediaUserCreateUnsettled reports a create request whose outcome nobody can
+	// know yet: the media server may still create the user, or it did not answer the
+	// lookup after the request.
 	ErrMediaUserCreateUnsettled = errors.New("media user creation may still be running")
 )
 
