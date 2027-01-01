@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -246,7 +245,7 @@ func definitionEntries(entries []*zip.File) (found []definitionEntry, unknownFor
 			found = append(found, definitionEntry{entry: entry, name: parts[2], format: format})
 			continue
 		}
-		if parts := plainPath.FindStringSubmatch(entry.Name); parts != nil && !strings.Contains("/"+path.Dir(entry.Name), "/.") {
+		if parts := plainPath.FindStringSubmatch(entry.Name); parts != nil && !strings.Contains("/"+entry.Name, "/.") {
 			plain = append(plain, definitionEntry{entry: entry, name: parts[1], format: oldestFormat})
 		}
 	}

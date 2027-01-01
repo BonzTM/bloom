@@ -228,3 +228,14 @@ func FuzzReadSet(f *testing.F) {
 		}
 	})
 }
+
+// SD-1: an operator selects some files and compresses them, so they are at the top.
+func TestSD1FilesAtTheTopOfAnArchive(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"alpha.yml", "alpha.yaml", "mine/alpha.yml"} {
+		set, err := ReadSet(t.Context(), pack(t, "", name, site(t, "alpha"), ".hidden.yml", "a: b", ".git/x.yml", "a: b"))
+		if err != nil || ids(set) != "alpha/11/true" {
+			t.Errorf("%s: %+v, %v", name, set, err)
+		}
+	}
+}
