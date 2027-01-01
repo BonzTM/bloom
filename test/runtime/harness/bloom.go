@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,12 +12,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
 
 // OwnerPassword signs in the first administrator, "admin".
 const OwnerPassword = "plum-orbit-lantern-42-quiet" //nolint:gosec // Fixed value for throwaway databases.
+
+// SecretKey is the BLOOM_SECRET_KEY of each installation.
+const SecretKey = "runtime-check-only-0123456789abcdef"
 
 // Bloom is one installation: an address, a database and settings that stay the
 // same while different binaries run on them, one after the other.
@@ -57,7 +63,7 @@ func NewBloom(ctx context.Context, database *Database, evidence string, settings
 	return &Bloom{URL: "http://" + address, evidence: evidence, settings: append([]string{
 		"BLOOM_HTTP_ADDR=" + address, "BLOOM_PUBLIC_URL=http://" + address,
 		"BLOOM_OIDC_REDIRECT_URL=http://" + address + "/api/v1/auth/oidc/callback", "BLOOM_SESSION_COOKIE_SECURE=false",
-		"BLOOM_SECRET_KEY=runtime-check-only-0123456789abcdef", "BLOOM_BOOTSTRAP_PASSWORD=" + OwnerPassword,
+		"BLOOM_SECRET_KEY=" + SecretKey, "BLOOM_BOOTSTRAP_PASSWORD=" + OwnerPassword,
 		"BLOOM_DB_DRIVER=" + database.Driver, "BLOOM_DB_DSN=" + database.DSN,
 	}, settings...)}, nil
 }
@@ -90,6 +96,56 @@ func (b *Bloom) Migrate(ctx context.Context, binary string) error {
 		return fmt.Errorf("the migration failed, see migrate.log: %w", err)
 	}
 	return nil
+}
+
+// Backup writes a backup to a file, as an operator does, and returns how much memory
+// the command needed. It may leave nothing in its temporary folder.
+func (b *Bloom) Backup(ctx context.Context, binary, file, temporary string) (peak int64, err error) {
+	out, err := os.Create(file)
+	if err != nil {
+		return 0, fmt.Errorf("create the backup: %w", err)
+	}
+	defer func() { err = errors.Join(err, out.Close()) }()
+	backup := exec.CommandContext(ctx, binary, "backup")
+	log := new(bytes.Buffer)
+	backup.Env = slices.Concat(b.settings, []string{"TMPDIR=" + temporary, "SQLITE_TMPDIR=" + temporary})
+	backup.Stdout, backup.Stderr = out, log
+	if err = backup.Start(); err != nil {
+		return 0, fmt.Errorf("start the backup: %w", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- backup.Wait() }()
+	peak, err = watchMemory(backup.Process.Pid, done)
+	err = errors.Join(err, os.WriteFile(filepath.Join(b.evidence, "backup.log"), log.Bytes(), 0o600))
+	if err != nil {
+		return 0, fmt.Errorf("the backup failed, see backup.log: %w", err)
+	}
+	if peak == 0 {
+		return 0, errors.New("the memory of the backup is unknown, because it ended too early or this is not Linux")
+	}
+	return peak, nil
+}
+
+// watchMemory reads the highest use of memory until the process ends. The resource
+// usage of an ended process is no help: in Linux it begins with the one of its parent.
+func watchMemory(process int, done <-chan error) (peak int64, err error) {
+	for {
+		select {
+		case err := <-done:
+			return peak, err
+		case <-time.After(5 * time.Millisecond):
+		}
+		status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", process))
+		if err != nil {
+			continue // It has just ended, and done says how.
+		}
+		_, rest, found := strings.Cut(string(status), "VmHWM:")
+		if fields := strings.Fields(rest); found && len(fields) > 0 {
+			if kib, err := strconv.ParseInt(fields[0], 10, 64); err == nil {
+				peak = max(peak, kib*1024)
+			}
+		}
+	}
 }
 
 // Start applies the migrations of a binary, runs it and waits until it is ready.

@@ -1,0 +1,181 @@
+package records
+
+import (
+	"bufio"
+	"compress/flate"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// Backup is what a backup file says. This reader shares no code with Bloom.
+type Backup struct {
+	Header struct {
+		Format       int
+		Version      int64  `json:"schema_version"`
+		CreatedAt    string `json:"created_at"`
+		Installation string `json:"installation_id"`
+		SecretKey    string `json:"secret_key_id"`
+		Tables       []struct {
+			Name    string
+			Columns []struct{ Name, Kind string }
+		}
+	}
+	Digests map[string]Digest
+}
+
+// checksum is one line about an entry in checksums.json.
+type checksum struct {
+	Entry   string
+	Records int64
+	SHA256  string
+}
+
+// ReadBackup reads a backup once from start to end, as from a pipe. It checks each
+// count and checksum. each gets every record, with its values as in Digest.
+func ReadBackup(from io.Reader, each func(table string, row Row)) (*Backup, error) {
+	in := bufio.NewReaderSize(from, 1<<16)
+	backup := &Backup{Digests: map[string]Digest{}}
+	var found []checksum
+	for {
+		name, err := beginEntry(in)
+		if err != nil {
+			return nil, fmt.Errorf("after %d entries: %w", len(found), err)
+		}
+		hash := sha256.New()
+		content := io.TeeReader(flate.NewReader(in), hash)
+		if name == "checksums.json" {
+			return backup, compareChecksums(content, found)
+		}
+		records, err := backup.readEntry(name, content, each)
+		if err == nil {
+			err = endEntry(in)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("entry %s: %w", name, err)
+		}
+		found = append(found, checksum{name, records, hex.EncodeToString(hash.Sum(nil))})
+	}
+}
+
+// beginEntry reads the header of an entry in a zip, up to its content.
+func beginEntry(in io.Reader) (string, error) {
+	var header struct {
+		Signature             uint32
+		_                     [22]byte // Versions, times, and sizes that come later.
+		NameLength, ExtraSize uint16
+	}
+	if err := binary.Read(in, binary.LittleEndian, &header); err != nil {
+		return "", fmt.Errorf("the file is cut: %w", err)
+	}
+	if header.Signature != 0x04034b50 {
+		return "", errors.New("no checksums before the end of the entries")
+	}
+	rest := make([]byte, int(header.NameLength)+int(header.ExtraSize))
+	if _, err := io.ReadFull(in, rest); err != nil {
+		return "", fmt.Errorf("the file is cut: %w", err)
+	}
+	return string(rest[:header.NameLength]), nil
+}
+
+// endEntry skips the sizes behind the content. They have 8 bytes each in a large entry.
+func endEntry(in *bufio.Reader) error {
+	for _, size := range []int{16, 24} {
+		next, err := in.Peek(size + 4)
+		if err != nil {
+			return fmt.Errorf("the file is cut: %w", err)
+		}
+		if binary.LittleEndian.Uint32(next[size:]) == 0x04034b50 {
+			_, err = in.Discard(size)
+			return err
+		}
+	}
+	return errors.New("no entry follows")
+}
+
+func compareChecksums(content io.Reader, found []checksum) error {
+	var sums struct{ Entries []checksum }
+	if err := json.NewDecoder(content).Decode(&sums); err != nil {
+		return fmt.Errorf("read the checksums: %w", err)
+	}
+	if len(sums.Entries) != len(found) {
+		return fmt.Errorf("%d entries, but %d checksums", len(found), len(sums.Entries))
+	}
+	for index, want := range sums.Entries {
+		if found[index] != want {
+			return fmt.Errorf("entry %+v has the checksum %+v", found[index], want)
+		}
+	}
+	return nil
+}
+
+func (b *Backup) readEntry(name string, content io.Reader, each func(string, Row)) (int64, error) {
+	lines := json.NewDecoder(content)
+	lines.UseNumber()
+	if name == "backup.json" {
+		if err := lines.Decode(&b.Header); err != nil {
+			return 0, err
+		}
+		return 0, atEnd(lines)
+	}
+	for _, table := range b.Header.Tables {
+		if name != "records/"+table.Name+".jsonl" {
+			continue
+		}
+		var digest Digest
+		for lines.More() {
+			var values []any
+			if err := lines.Decode(&values); err != nil {
+				return 0, err
+			}
+			if len(values) != len(table.Columns) {
+				return 0, fmt.Errorf("%d values for %d columns", len(values), len(table.Columns))
+			}
+			row := make(Row, len(values))
+			for index, column := range table.Columns {
+				value, err := fileLiteral(column.Kind, values[index])
+				if err != nil {
+					return 0, fmt.Errorf("column %s: %w", column.Name, err)
+				}
+				row[column.Name] = value
+			}
+			digest.add(row)
+			each(table.Name, row)
+		}
+		b.Digests[table.Name] = digest
+		return digest.Records, atEnd(lines)
+	}
+	return 0, errors.New("no such table in the header")
+}
+
+func atEnd(lines *json.Decoder) error {
+	if _, err := lines.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("more content than expected: %w", err)
+	}
+	return nil
+}
+
+func fileLiteral(kind string, value any) (string, error) {
+	switch typed := value.(type) {
+	case nil:
+		return "null", nil
+	case json.Number:
+		if kind == "real" {
+			return realLiteral(typed.String())
+		}
+		return "n" + typed.String(), nil
+	case string:
+		if kind == "bytes" {
+			data, err := base64.StdEncoding.DecodeString(typed)
+			return "b" + strings.ToUpper(hex.EncodeToString(data)), err
+		}
+		return "t" + typed, nil
+	}
+	return "", fmt.Errorf("a %T for %s", value, kind)
+}

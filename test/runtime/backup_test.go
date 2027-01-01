@@ -1,0 +1,414 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/harness"
+	"github.com/BonzTM/bloom/test/runtime/records"
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+// These limits are in OP-11, and the busy timeout of SQLite is 5 seconds.
+const (
+	maxBackupMemory = 128 << 20
+	maxWriteWait    = 2 * time.Second
+)
+
+// A writer adds one record with the same number to both tables in each transaction. A
+// backup reads the first one at its begin and the other one near its end.
+const (
+	earlyTable = "account_username_migration_backup"
+	lateTable  = "import_uploads"
+	writerID   = "writer"
+)
+
+var backupChecks = []struct {
+	name string
+	run  func(context.Context, *testing.T, *site)
+}{
+	{"backup-of-one-moment", checkBackup},
+	{"backup-beside-bloom", checkLiveBackup},
+}
+
+// TestBackup proves OP-11 of spec 0006 on an installation with a record in every table.
+func TestBackup(t *testing.T) {
+	if *older == "" {
+		return // TestWorkers is the one that runs.
+	}
+	t.Parallel()
+	ctx := expect(t, len(backupChecks)*len(strings.Split(*engines, ",")), 15*time.Minute)
+	for engine := range strings.SplitSeq(*engines, ",") {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(ctx, t, engine, engine+"-backup", *older)
+			s.fill(ctx, t, &upgrade{}, time.Hour)
+			s.fillLaterTables(ctx, t)
+			s.grow(ctx, t, *backupSize*1_000_000)
+			for _, check := range backupChecks {
+				t.Run(check.name, func(t *testing.T) {
+					t.Cleanup(func() { record(t, s.evidence) })
+					check.run(ctx, t, s)
+				})
+			}
+		})
+	}
+}
+
+// laterRecords fill the tables that the older version does not have. A new table needs
+// a line here, or the check says that it is empty. Workers can have filled some.
+var laterRecords = []string{
+	`INSERT INTO account_contacts (account_id, email, updated_at) SELECT id, 'reader@example.org', '2026-03-04T05:06:07.000089Z' FROM accounts LIMIT 1`,
+	`INSERT INTO connection_health (kind, connection_id, checked_at) VALUES ('radarr', 'gone', '2026-03-04T05:06:07.100000Z')`,
+	`INSERT INTO library_title_records (media_server_id, library_id, walked_at) SELECT id, 'gone', '2026-03-04T05:06:07.000000Z' FROM media_servers LIMIT 1`,
+	`INSERT INTO library_title_stays (media_server_id, item_id, library_id, began_at, stock)
+		SELECT id, 'gone', 'gone', '2026-03-04T05:06:07.000000Z', FALSE FROM media_servers LIMIT 1`,
+	`INSERT INTO notification_messages (id, channel_id, channel_kind, event_type, payload_json, status, next_attempt_at, created_at, updated_at)
+		SELECT '00000000-0000-4000-8000-0000000000aa', id, kind, 'created', '{}', 'failed', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'
+		FROM notification_channels LIMIT 1`,
+	`INSERT INTO problem_reports (id, reporter_id, media_kind, provider, provider_id, title, problem, body, created_at, updated_at)
+		SELECT '00000000-0000-4000-8000-0000000000bb', id, 'movie', 'tmdb', '1', 'A "title"', 'audio', 'Line 1' || chr(10) || 'Zoë', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'
+		FROM accounts LIMIT 1`,
+	`INSERT INTO problem_report_comments (id, report_id, body, created_at) SELECT '00000000-0000-4000-8000-0000000000cc', id, 'Seen', created_at FROM problem_reports LIMIT 1`,
+	`INSERT INTO title_subscription_kinds (account_id, provider, provider_id, kind, created_at)
+		SELECT account_id, provider, provider_id, 'series', created_at FROM title_availability_subscriptions LIMIT 1`,
+}
+
+// fillLaterTables runs the newer version once and then adds what its tables miss.
+func (s *site) fillLaterTables(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if err := errors.Join(s.bloom.Start(ctx, *binary), s.bloom.Stop()); err != nil {
+		t.Fatal(err)
+	}
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	for _, statement := range laterRecords {
+		if s.database.Driver == "sqlite" {
+			statement = strings.NewReplacer("chr(", "char(").Replace(statement)
+		}
+		if _, err := pool.ExecContext(ctx, statement+" ON CONFLICT DO NOTHING"); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	_, err := pool.ExecContext(ctx, `INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)
+		SELECT id, 'reader@example.org', $1, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1 ON CONFLICT DO NOTHING`,
+		make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkNoneEmpty: a backup of an empty table proves nothing.
+func checkNoneEmpty(t *testing.T, digests map[string]records.Digest) {
+	t.Helper()
+	for name, digest := range digests {
+		if digest.Records == 0 {
+			t.Errorf("table %s is empty; add a record to laterRecords", name)
+		}
+	}
+}
+
+func (s *site) open(t *testing.T) *sql.DB {
+	t.Helper()
+	driver := map[string]string{"sqlite": "sqlite", "postgres": "pgx"}[s.database.Driver]
+	pool, err := sql.Open(driver, s.database.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	return pool
+}
+
+// grow copies one watch and adds upload parts, half of the size each.
+func (s *site) grow(ctx context.Context, t *testing.T, size int64) {
+	t.Helper()
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	part := make([]byte, 1<<20)
+	for index := range size / 2 / int64(len(part)) {
+		if _, err := rand.Read(part); err != nil {
+			t.Fatal(err)
+		}
+		_, err := pool.ExecContext(ctx, `INSERT INTO import_uploads (id, chunk_index, bytes, created_at) VALUES ('bulk', $1, $2, $3)`,
+			index, part, time.Now().UTC().Format("2006-01-02T15:04:05.000000Z"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := s.snapshot(ctx, t)["watches"]
+	columns := make([]string, 0, len(snapshot.Columns))
+	for _, column := range snapshot.Columns {
+		if column == "id" {
+			column = "'bulk-' || n || '-' || id"
+		}
+		columns = append(columns, column)
+	}
+	const copies = 10_000
+	for first := int64(0); databaseSize(ctx, t, pool, s.database.Driver) < size; first += copies {
+		statement := fmt.Sprintf(`WITH RECURSIVE numbers(n) AS (SELECT %d UNION ALL SELECT n + 1 FROM numbers WHERE n < %d)
+			INSERT INTO watches (%s) SELECT %s FROM numbers
+			CROSS JOIN (SELECT * FROM watches WHERE import_record_id IS NULL AND id NOT LIKE 'bulk-%%' ORDER BY id LIMIT 1) w`,
+			first, first+copies-1, strings.Join(snapshot.Columns, ", "), strings.Join(columns, ", "))
+		if _, err := pool.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func databaseSize(ctx context.Context, t *testing.T, pool *sql.DB, engine string) (size int64) {
+	t.Helper()
+	query := "SELECT pg_database_size(current_database())"
+	if engine == "sqlite" {
+		query = "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()"
+	}
+	if err := pool.QueryRowContext(ctx, query).Scan(&size); err != nil {
+		t.Fatal(err)
+	}
+	return size
+}
+
+// checkBackup compares every record with the database, while others write.
+func checkBackup(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	size := databaseSize(ctx, t, pool, s.database.Driver)
+	writing, stop := context.WithCancel(ctx)
+	writer := &writer{begun: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- writer.run(writing, pool) }()
+	select {
+	case <-writer.begun:
+	case err := <-done:
+		t.Fatalf("write before the backup: %v", err)
+	}
+	file, peak, took := s.backup(ctx, t)
+	stop()
+	if err := <-done; err != nil {
+		t.Fatalf("write during the backup: %v", err)
+	}
+	early, late, found := s.readBackup(t, file)
+	undoLater(ctx, t, pool, len(early), writer.written)
+	want, err := records.Digests(ctx, s.database.Driver, s.database.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkNoneEmpty(t, want)
+	compareDigests(t, found, want)
+	if !slices.Equal(early, late) || len(early) < 20 || len(early) >= writer.written {
+		t.Errorf("one table has %d records of the writer and the other %d, of %d: not one moment during the writes", len(early), len(late), writer.written)
+	}
+	for index, number := range early {
+		if number != index {
+			t.Errorf("record %d of the writer is missing", index)
+			break
+		}
+	}
+	if writer.slowest > maxWriteWait {
+		t.Errorf("a write waited %s", writer.slowest)
+	}
+	s.measure(t, "database %d MB, backup %d MB in %s, memory %d MiB, %d writes, %d of them in the backup, the slowest took %s",
+		size/1_000_000, fileSize(t, file)/1_000_000, took.Round(time.Millisecond), peak>>20, writer.written, len(early), writer.slowest.Round(time.Millisecond))
+}
+
+// undoLater removes what the writer added after the moment of the backup, so that
+// every table of the database must be equal to the backup.
+func undoLater(ctx context.Context, t *testing.T, pool *sql.DB, first, written int) {
+	t.Helper()
+	for number := first; number < written; number++ {
+		_, earlyErr := pool.ExecContext(ctx, "DELETE FROM "+earlyTable+" WHERE account_id = $1", writerID+strconv.Itoa(number))
+		_, lateErr := pool.ExecContext(ctx, "DELETE FROM "+lateTable+" WHERE id = $1 AND chunk_index = $2", writerID, number)
+		if err := errors.Join(earlyErr, lateErr); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func compareDigests(t *testing.T, found, want map[string]records.Digest) {
+	t.Helper()
+	if len(found) != len(want) {
+		t.Errorf("%d tables in the backup, %d in the database", len(found), len(want))
+	}
+	for name, digest := range want {
+		if found[name] != digest {
+			t.Errorf("table %s has %d records in the backup and %d in the database, or other values", name, found[name].Records, digest.Records)
+		}
+	}
+}
+
+type writer struct {
+	begun   chan struct{} // Closed after the first 20 records.
+	written int
+	slowest time.Duration
+}
+
+func (w *writer) run(ctx context.Context, pool *sql.DB) error {
+	for ctx.Err() == nil {
+		begun := time.Now()
+		if err := w.write(context.WithoutCancel(ctx), pool); err != nil {
+			return err
+		}
+		w.slowest = max(w.slowest, time.Since(begun))
+		if w.written++; w.written == 20 {
+			close(w.begun)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return nil
+}
+
+func (w *writer) write(ctx context.Context, pool *sql.DB) error {
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	_, earlyErr := tx.ExecContext(ctx, "INSERT INTO "+earlyTable+" VALUES ($1, $2)", writerID+strconv.Itoa(w.written), writerID)
+	_, lateErr := tx.ExecContext(ctx, "INSERT INTO "+lateTable+" (id, chunk_index, bytes, created_at) VALUES ($1, $2, $3, $4)",
+		writerID, w.written, []byte{1}, time.Now().UTC().Format("2006-01-02T15:04:05.000000Z"))
+	if err := errors.Join(earlyErr, lateErr); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	return tx.Commit()
+}
+
+// backup runs the command and checks its memory and what it leaves behind.
+func (s *site) backup(ctx context.Context, t *testing.T) (file string, peak int64, took time.Duration) {
+	t.Helper()
+	temporary := t.TempDir()
+	file = filepath.Join(t.TempDir(), "backup.zip")
+	begun := time.Now()
+	peak, err := s.bloom.Backup(ctx, *binary, file, temporary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(temporary); err != nil || len(left) > 0 {
+		t.Errorf("the temporary folder has %v, %v", left, err)
+	}
+	if peak > maxBackupMemory {
+		t.Errorf("the backup needed %d MiB of memory", peak>>20)
+	}
+	return file, peak, time.Since(begun)
+}
+
+// readBackup returns the numbers of the writer, and the sums of all tables. It fails for
+// a secret that can be read. The name of the owner must be found in the same way.
+func (s *site) readBackup(t *testing.T, name string) (early, late []int, found map[string]records.Digest) {
+	t.Helper()
+	file, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeIt(t, file.Close) }()
+	secrets := []string{harness.SecretKey, harness.OwnerPassword, standin.JellyfinKey, standin.ManagerKey}
+	control := false
+	backup, err := records.ReadBackup(file, func(table string, row records.Row) {
+		for column, value := range row {
+			for _, secret := range secrets {
+				if strings.Contains(value, secret) || strings.Contains(value, strings.ToUpper(hex.EncodeToString([]byte(secret)))) {
+					t.Errorf("%s.%s has a secret that can be read", table, column)
+				}
+			}
+			control = control || value == "tadmin"
+		}
+		if name, mine := strings.CutPrefix(row["account_id"], "t"+writerID); mine && table == earlyTable {
+			early = append(early, numberOf(t, name))
+		}
+		if table == lateTable && row["id"] == "t"+writerID {
+			late = append(late, numberOf(t, strings.TrimPrefix(row["chunk_index"], "n")))
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !control {
+		t.Error("the search for secrets did not find the name of the owner either")
+	}
+	if strings.Contains(fmt.Sprint(backup.Header), harness.SecretKey) || backup.Header.SecretKey == "" || backup.Header.Installation == "" {
+		t.Errorf("the header has the secret key, or no ID: %+v", backup.Header)
+	}
+	slices.Sort(early)
+	slices.Sort(late)
+	return early, late, backup.Digests
+}
+
+func numberOf(t *testing.T, text string) int {
+	t.Helper()
+	number, err := strconv.Atoi(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return number
+}
+
+// checkLiveBackup uses Bloom through its API while the backup runs.
+func checkLiveBackup(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	file, temporary := filepath.Join(t.TempDir(), "backup.zip"), t.TempDir()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.bloom.Backup(ctx, *binary, file, temporary)
+		done <- err
+	}()
+	writes, slowest := 0, time.Duration(0)
+	for running := true; running; {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			running = false
+		default:
+			begun := time.Now()
+			s.do(ctx, t, http.StatusCreated, "role", http.MethodPost, "/roles",
+				object{"name": fmt.Sprintf("during-%d", writes), "description": "", "permissions": []string{"stats.read.own"}}, nil)
+			slowest = max(slowest, time.Since(begun))
+			writes++
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	s.readBackup(t, file)
+	if slowest > maxWriteWait || writes < 2 {
+		t.Errorf("%d writes through the API, and the slowest took %s", writes, slowest)
+	}
+	s.measure(t, "%d writes through the API during a backup, the slowest took %s", writes, slowest.Round(time.Millisecond))
+}
+
+func fileSize(t *testing.T, name string) int64 {
+	t.Helper()
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Size()
+}
+
+func (s *site) measure(t *testing.T, format string, values ...any) {
+	t.Helper()
+	line := s.database.Driver + ": " + fmt.Sprintf(format, values...) + "\n"
+	fmt.Print("NOTE\t" + line)
+	file, err := os.OpenFile(filepath.Join(s.evidence, "backup-measurements.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = file.WriteString(line)
+		err = errors.Join(err, file.Close())
+	}
+	if err != nil {
+		t.Error(err)
+	}
+}

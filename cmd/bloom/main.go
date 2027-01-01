@@ -43,11 +43,21 @@ func run(ctx context.Context) error {
 type bootstrapPasswordReader func(io.Writer) ([]byte, error)
 
 func runCommand(ctx context.Context, args []string, readPassword bootstrapPasswordReader) error {
-	streams := runtime.Streams{Log: os.Stdout, Audit: os.Stderr, Console: os.Stdout}
+	streams := commandStreams(args)
 	input := runtime.CommandInput{ReadPassword: func() ([]byte, error) {
 		return readPassword(streams.Console)
 	}}
 	return runtime.Execute(ctx, args, streams, input)
+}
+
+// commandStreams keeps the log of a command out of the file that it writes to
+// standard output.
+func commandStreams(args []string) runtime.Streams {
+	streams := runtime.Streams{Log: os.Stdout, Audit: os.Stderr, Console: os.Stdout, Output: os.Stdout}
+	if len(args) > 0 && args[0] == runtime.BackupCommand {
+		streams.Log, streams.Console = os.Stderr, os.Stderr
+	}
+	return streams
 }
 
 func resolveBootstrapPassword(console io.Writer) ([]byte, error) {

@@ -40,6 +40,7 @@ var (
 	repeatSync = flag.Bool("repeat-sync", false, "ask for the library sync again when it fails")
 	outageTime = flag.Duration("outage", 0, "how long an outage lasts at least; it ends when every check is done")
 	repository = flag.String("repo", ".", "checkout of Bloom, for its route table and the router of its web app")
+	backupSize = flag.Int64("backup-size", 64, "how large the database of the backup check is at least, in MB")
 	engines    = flag.String("engines", "sqlite,postgres", "databases to check")
 )
 
@@ -146,7 +147,7 @@ func record(t *testing.T, folder string) {
 	defer results.Unlock()
 	results.finished++
 	name := t.Name()
-	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "Test"} {
+	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "Test"} {
 		name = strings.TrimPrefix(name, suite)
 	}
 	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, name, folder)

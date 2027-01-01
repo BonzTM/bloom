@@ -8,10 +8,12 @@
 #
 # Another installation shows who can do what: every person calls every route.
 #
-# Usage: scripts/verify-workers.sh [--outage | --access | --upgrade [--real-lease]] [--sqlite | --postgres]
+# Usage: scripts/verify-workers.sh [--outage | --access | --upgrade [--real-lease] | --backup] [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   --access                  check only who can do what (OP-7 in spec 0006)
 #   --upgrade                 check the upgrade from an older version, not the workers
+#   --backup                  check only the backup (OP-11 in spec 0006), with a database
+#                             of 1 GB. --upgrade checks it too, with a small one
 #   --real-lease              after the step back, wait the ten minutes of a dispatch
 #                             lease, and do not move its stored end
 #   --sqlite, --postgres      check only that database
@@ -43,6 +45,7 @@ die() { echo "verify-workers: $*" >&2; exit 2; }
 for argument in "$@"; do
   case "$argument" in
     --upgrade) mode=upgrade ;;
+    --backup) mode=backup ;;
     --real-lease) options+=(-real-lease) ;;
     --sqlite) engines=sqlite ;;
     --postgres) engines=postgres ;;
@@ -111,7 +114,8 @@ build_base() {
 # The checks share the stand-ins with the calls of Bloom, so find races where a C
 # compiler allows it. The SQLite library is too slow with it, as in `make race`.
 race=()
-if command -v "${CC:-gcc}" >/dev/null; then race=(-race "-gcflags=modernc.org/sqlite/lib=-race=false"); fi
+# A gigabyte of records is too slow with it. --upgrade checks the same code with it.
+if [ "$mode" != backup ] && command -v "${CC:-gcc}" >/dev/null; then race=(-race "-gcflags=modernc.org/sqlite/lib=-race=false"); fi
 (cd "$repo" && go test -c -tags=runtime "${race[@]}" -o "$work/driver" ./test/runtime) || die "the driver did not build"
 
 address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')}"
@@ -123,7 +127,8 @@ case "$mode" in
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
   access) options+=(-test.run=TestAccess) ;;
 esac
-if [ "$mode" = upgrade ]; then
+if [ "$mode" = backup ]; then options+=(-backup-size=1000 -test.run=TestBackup); fi
+if [ "$mode" = upgrade ] || [ "$mode" = backup ]; then
   base="${BASE_BIN:-}"
   if [ -n "$base" ]; then
     base="$(realpath -e -- "$base")" || die "BASE_BIN does not exist"

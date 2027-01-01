@@ -57,6 +57,16 @@ In a third installation, a visitor, an account without permissions, a member, an
 - The metadata service has no address setting. Bloom reaches its stand-in through `HTTPS_PROXY` and `SSL_CERT_FILE`, and that proxy refuses each other address.
 - For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
 
+### Backup
+
+For a change to `internal/backup`, `internal/db/backup*.go` or the snapshot of a database, run this too:
+
+```bash
+EVIDENCE_DIR="$(mktemp -d)" scripts/verify-workers.sh --backup   # both databases, 1 GB each, about 2 minutes
+```
+
+It fills every table, backs up while others write, and compares every record with the database through a reader that shares no code with Bloom. `backup-measurements.txt` has the time, the memory and the slowest write. `make verify-upgrade` runs the same checks with 64 MB. A new table needs a record in `laterRecords` in `test/runtime/backup_test.go`.
+
 ### Upgrade
 
 For a migration, or a change to what Bloom does when it starts, run this too:

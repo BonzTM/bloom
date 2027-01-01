@@ -26,6 +26,8 @@ func Execute(ctx context.Context, args []string, streams Streams, input CommandI
 			return executeCreateAdmin(ctx, args[1:], streams, input)
 		case "grant-role":
 			return executeGrantRole(ctx, args[1:], streams)
+		case BackupCommand:
+			return executeBackup(ctx, args[1:], streams)
 		}
 	}
 	cfg, err := config.Load(args)
