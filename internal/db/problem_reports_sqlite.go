@@ -13,7 +13,7 @@ type sqliteProblemReportQueries struct{ q *sqlite.Queries }
 
 func newSQLiteProblemReports(pool *sql.DB) *problemReports {
 	return &problemReports{
-		problemReportQueries: sqliteProblemReportQueries{sqlite.New(pool)},
+		problemReportQueries: sqliteProblemReportQueries{sqliteQueries(pool)},
 		write: func(ctx context.Context, work func(problemReportQueries) error) error {
 			return withSQLiteWriteTransaction(ctx, pool, func(conn *sql.Conn) error {
 				return work(sqliteProblemReportQueries{sqlite.New(conn)})

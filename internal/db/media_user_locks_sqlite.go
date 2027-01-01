@@ -14,7 +14,9 @@ type sqliteUserLocks struct{ q *sqlite.Queries }
 
 var _ core.MediaUserLockStore = (*sqliteUserLocks)(nil)
 
-func newSqliteUserLocks(pool *sql.DB) *sqliteUserLocks { return &sqliteUserLocks{q: sqlite.New(pool)} }
+func newSqliteUserLocks(pool *sql.DB) *sqliteUserLocks {
+	return &sqliteUserLocks{q: sqliteQueries(pool)}
+}
 
 func (s *sqliteUserLocks) AcquireMediaUserLock(ctx context.Context, lock core.MediaUserLock, at time.Time) (bool, error) {
 	if err := lock.Validate(at); err != nil {

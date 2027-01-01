@@ -24,7 +24,7 @@ func NewExclusionStore(pool *sql.DB, driver config.Driver) (core.ExclusionStore,
 	}
 	switch driver {
 	case config.DriverSQLite:
-		return &sqliteExclusionStore{pool: pool, q: sqlite.New(pool)}, nil
+		return &sqliteExclusionStore{pool: pool, q: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
 		return &postgresExclusionStore{pool: pool, q: postgres.New(pool)}, nil
 	default:

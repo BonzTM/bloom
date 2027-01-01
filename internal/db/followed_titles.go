@@ -58,7 +58,7 @@ func newFollowedTitles(pool *sql.DB, driver config.Driver) (*followedTitles, err
 	switch driver {
 	case config.DriverSQLite:
 		return &followedTitles{
-			queries: sqliteTitleFollows{sqlite.New(pool)},
+			queries: sqliteTitleFollows{sqliteQueries(pool)},
 			write: func(ctx context.Context, work func(titleFollowQueries) error) error {
 				return withSQLiteWriteTransaction(ctx, pool, func(conn *sql.Conn) error {
 					return work(sqliteTitleFollows{sqlite.New(conn)})

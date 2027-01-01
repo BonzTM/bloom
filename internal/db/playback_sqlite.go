@@ -25,7 +25,7 @@ var (
 )
 
 func newSQLitePlaybackStore(pool *sql.DB, resumeWindow time.Duration) *sqlitePlaybackStore {
-	return &sqlitePlaybackStore{pool: pool, q: sqlite.New(pool), resumeWindow: resumeWindow}
+	return &sqlitePlaybackStore{pool: pool, q: sqliteQueries(pool), resumeWindow: resumeWindow}
 }
 
 func (s *sqlitePlaybackStore) LoadOpenWatches(

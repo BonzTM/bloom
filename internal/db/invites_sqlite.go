@@ -24,7 +24,7 @@ var (
 )
 
 func newSQLiteInvites(pool *sql.DB) *sqliteInvites {
-	return &sqliteInvites{pool: pool, q: sqlite.New(pool)}
+	return &sqliteInvites{pool: pool, q: sqliteQueries(pool)}
 }
 
 func (s *sqliteInvites) CreateInvite(ctx context.Context, invite core.Invite, hash [sha256.Size]byte) error {

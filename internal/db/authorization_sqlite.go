@@ -24,7 +24,7 @@ var (
 )
 
 func newSQLiteAuthorization(pool *sql.DB) *sqliteAuthorization {
-	return &sqliteAuthorization{pool: pool, q: sqlite.New(pool)}
+	return &sqliteAuthorization{pool: pool, q: sqliteQueries(pool)}
 }
 
 func (s *sqliteAuthorization) Permissions(ctx context.Context, accountID string) ([]core.Permission, error) {

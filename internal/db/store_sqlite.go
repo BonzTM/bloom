@@ -33,7 +33,7 @@ var (
 )
 
 func newSQLiteAccounts(pool *sql.DB) *sqliteAccounts {
-	return &sqliteAccounts{q: sqlite.New(pool)}
+	return &sqliteAccounts{q: sqliteQueries(pool)}
 }
 
 // CreateAccount inserts an account. A primary-key or unique collision surfaces

@@ -15,7 +15,7 @@ type sqliteAccountAdminReader struct{ q *sqlite.Queries }
 var _ core.AccountAdminReader = (*sqliteAccountAdminReader)(nil)
 
 func newSQLiteAccountAdminReader(pool *sql.DB) *sqliteAccountAdminReader {
-	return &sqliteAccountAdminReader{q: sqlite.New(pool)}
+	return &sqliteAccountAdminReader{q: sqliteQueries(pool)}
 }
 
 func (s *sqliteAccountAdminReader) ListAccounts(

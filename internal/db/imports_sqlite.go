@@ -18,7 +18,7 @@ type sqliteImportStore struct {
 }
 
 func newSQLiteImportStore(pool *sql.DB) *sqliteImportStore {
-	return &sqliteImportStore{pool: pool, q: sqlite.New(pool)}
+	return &sqliteImportStore{pool: pool, q: sqliteQueries(pool)}
 }
 
 func (s *sqliteImportStore) CreateImport(ctx context.Context, job core.ImportJob) error {

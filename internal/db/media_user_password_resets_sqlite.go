@@ -19,7 +19,7 @@ type sqlitePasswordResets struct {
 var _ MediaUserPasswordResetStore = (*sqlitePasswordResets)(nil)
 
 func newSQLitePasswordResets(pool *sql.DB) *sqlitePasswordResets {
-	return &sqlitePasswordResets{pool: pool, q: sqlite.New(pool)}
+	return &sqlitePasswordResets{pool: pool, q: sqliteQueries(pool)}
 }
 
 func (s *sqlitePasswordResets) FindMediaUserPasswordReset(

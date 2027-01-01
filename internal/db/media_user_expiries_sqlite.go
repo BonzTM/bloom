@@ -18,7 +18,7 @@ type sqliteMediaUserExpiries struct {
 var _ MediaUserExpiryStore = (*sqliteMediaUserExpiries)(nil)
 
 func newSQLiteMediaUserExpiries(pool *sql.DB) *sqliteMediaUserExpiries {
-	return &sqliteMediaUserExpiries{pool: pool, q: sqlite.New(pool)}
+	return &sqliteMediaUserExpiries{pool: pool, q: sqliteQueries(pool)}
 }
 
 func (s *sqliteMediaUserExpiries) ListMediaUserExpiries(

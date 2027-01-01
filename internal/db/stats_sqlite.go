@@ -12,7 +12,7 @@ import (
 type sqliteStatsBackend struct{ q *sqlite.Queries }
 
 func newSQLiteStatsBackend(pool *sql.DB) *sqliteStatsBackend {
-	return &sqliteStatsBackend{q: sqlite.New(pool)}
+	return &sqliteStatsBackend{q: sqliteQueries(pool)}
 }
 
 func (s *sqliteStatsBackend) totals(ctx context.Context, query core.StatsQuery) (core.StatsTotals, error) {
