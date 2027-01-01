@@ -171,3 +171,13 @@ func TestSD2UnknownPartsAreRefusedWithAReason(t *testing.T) {
 		}
 	}
 }
+
+// SD-2: one path without a list says the format of the answer too.
+func TestSD2OnePathWithoutAList(t *testing.T) {
+	t.Parallel()
+	source := change(t, fixture(t, "api"), "  paths:\n    - path: api/more\n      response:\n        type: json\n", "  paths: {path: api/more, response: {type: json}}\n")
+	d, err := Read([]byte(source))
+	if err != nil || d.Search.Answer != AnswerJSON || len(d.Search.Paths) != 2 || d.Search.Fields[0].Block.Selector.JSON == nil {
+		t.Fatalf("%+v, %v", d, err)
+	}
+}

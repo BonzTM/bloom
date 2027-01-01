@@ -148,11 +148,17 @@ func child(node *yaml.Node, name string) *yaml.Node {
 	return nil
 }
 
+// children returns the entries of a list. A single value counts as a list of one, as
+// for reader.list.
 func children(node *yaml.Node, name string) []*yaml.Node {
-	if list := child(node, name); list != nil && list.Kind == yaml.SequenceNode {
+	switch list := child(node, name); {
+	case list == nil:
+		return nil
+	case list.Kind == yaml.SequenceNode:
 		return list.Content
+	default:
+		return []*yaml.Node{list}
 	}
-	return nil
 }
 
 func (r *reader) encoding(target *string) read {
