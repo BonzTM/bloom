@@ -41,6 +41,11 @@ it("opens a library without admin.settings", async () => {
   expect(within(newest).getAllByRole("listitem")).not.toHaveLength(0);
 });
 
+it("shows the growth of a library without admin.settings", async () => {
+  renderApp(`/admin/libraries/${CABIN}/lib-movies`);
+  expect(await screen.findByRole("heading", { name: "Growth" })).toBeVisible();
+});
+
 it("opens a library that nobody has watched, whose name is unknown", async () => {
   serveNoWatchedLibrary();
   renderApp(`/admin/libraries/${CABIN}/lib-movies`);
