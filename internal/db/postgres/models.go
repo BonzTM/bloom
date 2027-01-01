@@ -260,6 +260,7 @@ type MediaServer struct {
 	SignInDefaultRoleID  sql.NullString
 	MatchUsernames       bool
 	SignInEpoch          int64
+	SignupHelp           string
 }
 
 type MediaServerExclusion struct {

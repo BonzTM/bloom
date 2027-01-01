@@ -210,6 +210,7 @@ type Querier interface {
 	GetRole(ctx context.Context, id string) (GetRoleRow, error)
 	GetRoleIDByName(ctx context.Context, roleName string) (string, error)
 	GetRoleRequestQuota(ctx context.Context, roleID string) (RoleRequestQuota, error)
+	GetSignupHelp(ctx context.Context, id string) (GetSignupHelpRow, error)
 	GetUnfannedNotificationEvent(ctx context.Context) (GetUnfannedNotificationEventRow, error)
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
@@ -403,6 +404,7 @@ type Querier interface {
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
+	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)

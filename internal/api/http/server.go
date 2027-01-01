@@ -252,6 +252,7 @@ type Server struct {
 	ownAccounts            core.OwnAccountManager
 	ownSessions            core.AccountSessionStore
 	mediaSignIn            core.MediaSignInSettings
+	signupHelp             core.SignupHelpStore
 	mediaSignIns           chan struct{}
 	mediaSessions          mediaSessionGuard
 	oidcProvider           core.OIDCProvider
@@ -364,6 +365,8 @@ type Deps struct {
 	MediaIdentity mediaIdentity
 	// MediaSignIn reads and changes per-server sign-in settings. Optional.
 	MediaSignIn core.MediaSignInSettings
+	// SignupHelp keeps the help text of each media server. Optional.
+	SignupHelp core.SignupHelpStore
 	// MediaSessions rechecks sessions that began with a media-server sign-in. Optional.
 	MediaSessions mediaSessionGuard
 	// OIDC is the optional generic OpenID Connect protocol adapter.
@@ -511,6 +514,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		ownAccounts:            deps.OwnAccounts,
 		ownSessions:            deps.OwnSessions,
 		mediaSignIn:            deps.MediaSignIn,
+		signupHelp:             deps.SignupHelp,
 		mediaSessions:          deps.MediaSessions,
 		oidcProvider:           deps.OIDC,
 		oidcAccounts:           deps.OIDCAccounts,

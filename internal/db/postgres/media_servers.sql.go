@@ -96,6 +96,25 @@ func (q *Queries) GetMediaServer(ctx context.Context, id string) (GetMediaServer
 	return i, err
 }
 
+const getSignupHelp = `-- name: GetSignupHelp :one
+SELECT name, public_url, signup_help
+FROM media_servers
+WHERE id = $1
+`
+
+type GetSignupHelpRow struct {
+	Name       string
+	PublicUrl  string
+	SignupHelp string
+}
+
+func (q *Queries) GetSignupHelp(ctx context.Context, id string) (GetSignupHelpRow, error) {
+	row := q.db.QueryRowContext(ctx, getSignupHelp, id)
+	var i GetSignupHelpRow
+	err := row.Scan(&i.Name, &i.PublicUrl, &i.SignupHelp)
+	return i, err
+}
+
 const listMediaServers = `-- name: ListMediaServers :many
 SELECT id, kind, name, base_url, allow_insecure, created_at, updated_at, public_url, match_usernames
 FROM media_servers
@@ -152,6 +171,25 @@ func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const setSignupHelp = `-- name: SetSignupHelp :execrows
+UPDATE media_servers SET signup_help = $1, updated_at = $2
+WHERE id = $3
+`
+
+type SetSignupHelpParams struct {
+	SignupHelp string
+	UpdatedAt  time.Time
+	ID         string
+}
+
+func (q *Queries) SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSignupHelp, arg.SignupHelp, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateMediaServerPublicURL = `-- name: UpdateMediaServerPublicURL :execrows

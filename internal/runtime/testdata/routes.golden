@@ -51,6 +51,7 @@ PUT /api/v1/me/password access=permission permission=account.manage.own also= an
 GET /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired
 DELETE /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired
 DELETE /api/v1/me/sessions/{id} access=permission permission=account.manage.own also= any=[] authRequired
+GET /api/v1/me/signup-help access=permission permission= also= any=[users.read users.invite users.manage requests.read.own requests.create requests.approve requests.auto_approve stats.read.own stats.read.all admin.settings admin.roles notifications.manage.own account.manage.own] authRequired
 POST /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id} access=permission permission=admin.settings also= any=[] authRequired
@@ -72,6 +73,8 @@ POST /api/v1/media-servers/{id}/probe access=permission permission=admin.setting
 PUT /api/v1/media-servers/{id}/public-url access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id}/sign-in access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/media-servers/{id}/sign-in access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/media-servers/{id}/signup-help access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/media-servers/{id}/signup-help access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id}/users access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id}/users/{media_user_id}/timeline access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/metadata/collections/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
