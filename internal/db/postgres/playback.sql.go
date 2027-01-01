@@ -77,33 +77,40 @@ func (q *Queries) CreateWatchSegment(ctx context.Context, arg CreateWatchSegment
 
 const deleteJellyfinUserDataDuplicate = `-- name: DeleteJellyfinUserDataDuplicate :exec
 DELETE FROM watches
-WHERE id IN (
-    SELECT marked.id FROM watches AS marked
-    WHERE marked.media_server_id = $1
-      AND marked.media_user_id = $2
-      AND marked.item_id = $3
-      AND marked.source = 'import' AND marked.import_source = 'jellyfin_userdata'
-      AND marked.import_record_id IS NOT NULL
-    UNION ALL
-    SELECT moved.id FROM watches AS moved
-    WHERE moved.media_server_id = $1
-      AND moved.import_origin_record_id = 'jellyfin_userdata:' || $3
-      AND moved.media_user_id = $2
-      AND moved.item_id = $3
-      AND moved.import_source = 'bloom_export'
-)
+WHERE media_server_id = $1
+  AND item_id IN ($2, $3, $4)
+  AND (media_user_id || '' = $5 OR media_user_id || '' = $6
+       OR media_user_id || '' = $7)
+  AND source = 'import'
+  AND (import_source = 'jellyfin_userdata'
+       OR (import_source = 'bloom_export' AND active_seconds = 0
+           AND import_origin_record_id = $8))
 `
 
 type DeleteJellyfinUserDataDuplicateParams struct {
 	MediaServerID string
-	MediaUserID   string
 	ItemID        string
+	ItemCompact   string
+	ItemCanonical string
+	MediaUserID   string
+	UserCompact   string
+	UserCanonical string
+	MarkOrigin    sql.NullString
 }
 
-// The second part finds the played marks that a Bloom export brought. Two parts let
-// each one use its index.
+// Played marks, also those that a Bloom export brought. One with a playing time is a
+// real watch, whatever its origin says. ListStoredPlays explains the || ”.
 func (q *Queries) DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error {
-	_, err := q.db.ExecContext(ctx, deleteJellyfinUserDataDuplicate, arg.MediaServerID, arg.MediaUserID, arg.ItemID)
+	_, err := q.db.ExecContext(ctx, deleteJellyfinUserDataDuplicate,
+		arg.MediaServerID,
+		arg.ItemID,
+		arg.ItemCompact,
+		arg.ItemCanonical,
+		arg.MediaUserID,
+		arg.UserCompact,
+		arg.UserCanonical,
+		arg.MarkOrigin,
+	)
 	return err
 }
 

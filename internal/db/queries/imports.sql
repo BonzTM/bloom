@@ -97,14 +97,6 @@ SELECT EXISTS (
       AND started_at <= sqlc.arg(start_before)
 );
 
--- name: FindAnyWatchForUserItem :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = sqlc.arg(media_server_id)
-      AND media_user_id = sqlc.arg(media_user_id)
-      AND item_id = sqlc.arg(item_id)
-);
-
 -- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches
@@ -121,55 +113,17 @@ SELECT EXISTS (
       AND import_origin_record_id = sqlc.arg(import_origin_record_id)
 );
 
--- name: FindKnownImport :one
--- The same play under any ID that it can have here. The person and the item are part
--- of each match, because another media server can use the same record IDs. The start
--- time decides only when one side has no source record. Each part has its own index.
--- SQLite needs help for two of them: the || '' keeps it from reading every watch of
--- the person, and the index of the record IDs needs its condition repeated.
-SELECT EXISTS (
-    SELECT 1 FROM watches AS same
-    WHERE same.id IN (sqlc.arg(watch_id), sqlc.arg(prior_watch_id), sqlc.arg(root_watch_id))
-      AND same.media_server_id || '' = sqlc.arg(media_server_id)
-      AND same.media_user_id || '' = sqlc.arg(media_user_id) AND same.item_id = sqlc.arg(item_id)
-    UNION ALL
-    SELECT 1 FROM watches AS exported
-    WHERE exported.media_server_id = sqlc.arg(media_server_id)
-      AND exported.import_source = 'bloom_export' AND exported.import_source <> 'jellyfin_userdata'
-      AND exported.import_record_id IN (sqlc.arg(watch_id), sqlc.arg(prior_watch_id), sqlc.arg(root_watch_id))
-      AND exported.media_user_id = sqlc.arg(media_user_id) AND exported.item_id = sqlc.arg(item_id)
-    UNION ALL
-    SELECT 1 FROM watches AS reported
-    WHERE reported.media_server_id = sqlc.arg(media_server_id)
-      AND reported.import_source = 'playback_reporting' AND reported.import_source <> 'jellyfin_userdata'
-      AND reported.import_record_id = sqlc.arg(reporting_id)
-      AND reported.media_user_id = sqlc.arg(media_user_id) AND reported.item_id = sqlc.arg(item_id)
-    UNION ALL
-    SELECT 1 FROM watches AS backup
-    WHERE backup.media_server_id = sqlc.arg(media_server_id)
-      AND backup.import_source = 'jellystat' AND backup.import_source <> 'jellyfin_userdata'
-      AND backup.import_record_id = sqlc.arg(backup_id)
-      AND backup.media_user_id = sqlc.arg(media_user_id) AND backup.item_id = sqlc.arg(item_id)
-    UNION ALL
-    SELECT 1 FROM watches AS origin
-    WHERE origin.media_server_id = sqlc.arg(media_server_id)
-      AND origin.import_origin_record_id IN (
-          sqlc.arg(reporting_id), sqlc.arg(backup_origin), sqlc.arg(watch_origin),
-          sqlc.arg(prior_watch_origin), sqlc.arg(root_watch_origin))
-      AND origin.media_user_id = sqlc.arg(media_user_id) AND origin.item_id = sqlc.arg(item_id)
-    UNION ALL
-    SELECT 1 FROM watches AS play
-    WHERE play.media_server_id = sqlc.arg(media_server_id)
-      AND play.media_user_id = sqlc.arg(media_user_id) AND play.started_at = sqlc.arg(started_at)
-      AND play.item_id = sqlc.arg(item_id)
-      AND (
-        (CAST(sqlc.arg(plays) AS TEXT) = 'unidentified' AND play.import_source = 'bloom_export'
-         AND (play.import_origin_record_id IS NULL OR play.import_origin_record_id LIKE 'bloom_export:%'))
-        OR (CAST(sqlc.arg(plays) AS TEXT) = 'identified' AND (
-            play.import_source IN ('playback_reporting', 'jellystat')
-            OR (play.import_source = 'bloom_export' AND play.import_origin_record_id NOT LIKE 'bloom_export:%')))
-      )
-);
+-- name: ListStoredPlays :many
+-- What one person played of one item, in each form of the two identifiers. Go decides
+-- which of them is the same play. The || '' keeps both engines on the index of the
+-- item: a person can have a hundred times more watches than an item.
+SELECT id, import_source, import_record_id, import_origin_record_id, started_at, ended_at,
+       active_seconds, device_id, device_name, client, play_method
+FROM watches
+WHERE media_server_id = sqlc.arg(media_server_id)
+  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_canonical))
+  AND (media_user_id || '' = sqlc.arg(media_user_id) OR media_user_id || '' = sqlc.arg(user_compact)
+       OR media_user_id || '' = sqlc.arg(user_canonical));
 
 -- name: InsertImportedWatch :execrows
 INSERT INTO watches (

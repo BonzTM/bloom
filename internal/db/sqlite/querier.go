@@ -144,8 +144,8 @@ type Querier interface {
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt string) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
-	// The second part finds the played marks that a Bloom export brought. Two parts let
-	// each one use its index.
+	// Played marks, also those that a Bloom export brought. One with a playing time is a
+	// real watch, whatever its origin says. ListStoredPlays explains the || ''.
 	DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error
 	DeleteLibraryEpisodeFile(ctx context.Context, arg DeleteLibraryEpisodeFileParams) error
 	DeleteLibraryItemGenres(ctx context.Context, arg DeleteLibraryItemGenresParams) error
@@ -184,20 +184,11 @@ type Querier interface {
 	FailRequestDispatch(ctx context.Context, arg FailRequestDispatchParams) (int64, error)
 	FenceImportBatch(ctx context.Context, arg FenceImportBatchParams) (int64, error)
 	FenceLibrarySync(ctx context.Context, arg FenceLibrarySyncParams) (string, error)
-	FindAnyWatchForUserItem(ctx context.Context, arg FindAnyWatchForUserItemParams) (bool, error)
 	FindCollectedImportDuplicate(ctx context.Context, arg FindCollectedImportDuplicateParams) (bool, error)
 	FindDeletedOrigin(ctx context.Context, arg FindDeletedOriginParams) (bool, error)
-	// The same person and item at the same time, whichever source tells of it.
-	FindDeletedPlay(ctx context.Context, arg FindDeletedPlayParams) (bool, error)
 	// The same upstream record. A record ID names one person's item in user data, so
 	// the person is part of the match there.
 	FindDeletedRecord(ctx context.Context, arg FindDeletedRecordParams) (bool, error)
-	// The same play under any ID that it can have here. The person and the item are part
-	// of each match, because another media server can use the same record IDs. The start
-	// time decides only when one side has no source record. Each part has its own index.
-	// SQLite needs help for two of them: the || '' keeps it from reading every watch of
-	// the person, and the index of the record IDs needs its condition repeated.
-	FindKnownImport(ctx context.Context, arg FindKnownImportParams) (bool, error)
 	FindMediaUserPasswordReset(ctx context.Context, arg FindMediaUserPasswordResetParams) (MediaUserPasswordReset, error)
 	FindPlaybackReportingImportDuplicate(ctx context.Context, arg FindPlaybackReportingImportDuplicateParams) (bool, error)
 	FindRecentPlaybackWatch(ctx context.Context, arg FindRecentPlaybackWatchParams) (FindRecentPlaybackWatchRow, error)
@@ -323,6 +314,8 @@ type Querier interface {
 	// only, to ask the media server for its own score of the title.
 	ListCatalogTitleItemIDs(ctx context.Context, arg ListCatalogTitleItemIDsParams) ([]string, error)
 	ListConnectionHealth(ctx context.Context) ([]ConnectionHealth, error)
+	// What an operator deleted of one person and item, as ListStoredPlays.
+	ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysParams) ([]ListDeletedPlaysRow, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
@@ -381,6 +374,10 @@ type Querier interface {
 	ListServerSignInLinks(ctx context.Context, arg ListServerSignInLinksParams) ([]ListServerSignInLinksRow, error)
 	ListServerUserActivityWatches(ctx context.Context, arg ListServerUserActivityWatchesParams) ([]ListServerUserActivityWatchesRow, error)
 	ListStaleCatalogItems(ctx context.Context, arg ListStaleCatalogItemsParams) ([]LibraryItem, error)
+	// What one person played of one item, in each form of the two identifiers. Go decides
+	// which of them is the same play. The || '' keeps both engines on the index of the
+	// item: a person can have a hundred times more watches than an item.
+	ListStoredPlays(ctx context.Context, arg ListStoredPlaysParams) ([]ListStoredPlaysRow, error)
 	ListSubscribedNotificationChannels(ctx context.Context, arg ListSubscribedNotificationChannelsParams) ([]ListSubscribedNotificationChannelsRow, error)
 	// Per-user timeline query shared by SQLite and PostgreSQL. Activity title
 	// matching is engine-specific so q remains a literal substring.

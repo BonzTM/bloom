@@ -110,7 +110,7 @@ func sortDeletions(
 
 // deletedLookup reads the tombstones of one media server.
 type deletedLookup struct {
-	play   func(after, before time.Time) (bool, error)
+	plays  func() ([]storedPlay, error) // of the same person and item
 	record func(source core.ImportSource, recordID string) (bool, error)
 	origin func(source core.ImportSource, originID string) (bool, error)
 	watch  func(watchID string) (bool, error)
@@ -119,14 +119,14 @@ type deletedLookup struct {
 // importWasDeleted reports whether an operator deleted the play this record
 // describes, under whichever identity it was known.
 func importWasDeleted(batch core.ImportBatch, record core.ImportedWatch, lookup deletedLookup) (bool, error) {
-	after, before := record.StartedAt.Add(-batch.ResumeWindow), record.StartedAt.Add(batch.ResumeWindow)
-	if batch.Source == core.ImportSourceJellyfinUserData {
-		// A played mark only repeats what other sources said about the item.
-		after = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
-		before = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	plays, err := lookup.plays()
+	if err != nil {
+		return false, importStoreError("list deleted watches", err)
+	}
+	if deletedPlay(batch, record, plays) {
+		return true, nil
 	}
 	checks := []func() (bool, error){
-		func() (bool, error) { return lookup.play(after, before) },
 		func() (bool, error) { return lookup.record(batch.Source, record.RecordID) },
 	}
 	switch batch.Source {
@@ -150,4 +150,16 @@ func importWasDeleted(batch core.ImportBatch, record core.ImportedWatch, lookup 
 		}
 	}
 	return false, nil
+}
+
+// deletedPlay compares the record with the deleted plays of the same person and item.
+func deletedPlay(batch core.ImportBatch, record core.ImportedWatch, plays []storedPlay) bool {
+	identity := recordIdentity(batch.Source, record)
+	if batch.Source == core.ImportSourceJellyfinUserData || identity.playedMark() {
+		return len(plays) > 0 // A played mark only repeats what other sources said about the item.
+	}
+	return slices.ContainsFunc(plays, func(play storedPlay) bool {
+		apart := identity.facts.started.Sub(play.facts.started).Abs()
+		return apart <= batch.ResumeWindow || identity.sharesRecord(play.identity())
+	})
 }

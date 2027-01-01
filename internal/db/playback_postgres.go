@@ -220,9 +220,7 @@ func (s *postgresPlaybackStore) deletePostgresImportDuplicates(
 	if watch.Source == core.WatchSourceImport {
 		return nil
 	}
-	if err := queries.DeleteJellyfinUserDataDuplicate(ctx, postgres.DeleteJellyfinUserDataDuplicateParams{
-		MediaServerID: watch.MediaServerID, MediaUserID: watch.MediaUserID, ItemID: watch.ItemID,
-	}); err != nil {
+	if err := queries.DeleteJellyfinUserDataDuplicate(ctx, postgresMarkDeletion(watch.MediaServerID, newPlayKey(watch.MediaUserID, watch.ItemID))); err != nil {
 		return playbackStoreError("delete Jellyfin user-data duplicate", err)
 	}
 	err := queries.DeleteOverlappingImportedWatches(ctx, postgres.DeleteOverlappingImportedWatchesParams{

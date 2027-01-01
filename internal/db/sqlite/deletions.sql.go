@@ -64,39 +64,6 @@ func (q *Queries) FindDeletedOrigin(ctx context.Context, arg FindDeletedOriginPa
 	return exists, err
 }
 
-const findDeletedPlay = `-- name: FindDeletedPlay :one
-SELECT EXISTS (
-    SELECT 1 FROM deleted_watches
-    WHERE media_server_id = ?1
-      AND media_user_id = ?2
-      AND item_id = ?3
-      AND started_at >= ?4
-      AND started_at <= ?5
-)
-`
-
-type FindDeletedPlayParams struct {
-	MediaServerID string
-	MediaUserID   string
-	ItemID        string
-	StartAfter    string
-	StartBefore   string
-}
-
-// The same person and item at the same time, whichever source tells of it.
-func (q *Queries) FindDeletedPlay(ctx context.Context, arg FindDeletedPlayParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, findDeletedPlay,
-		arg.MediaServerID,
-		arg.MediaUserID,
-		arg.ItemID,
-		arg.StartAfter,
-		arg.StartBefore,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const findDeletedRecord = `-- name: FindDeletedRecord :one
 SELECT EXISTS (
     SELECT 1 FROM deleted_watches
@@ -158,6 +125,70 @@ func (q *Queries) GetWatchForDeletion(ctx context.Context, id string) (GetWatchF
 		&i.EndedAt,
 	)
 	return i, err
+}
+
+const listDeletedPlays = `-- name: ListDeletedPlays :many
+SELECT watch_id, started_at, import_source, import_record_id, import_origin_record_id
+FROM deleted_watches
+WHERE media_server_id = ?1
+  AND media_user_id IN (?2, ?3, ?4)
+  AND item_id IN (?5, ?6, ?7)
+`
+
+type ListDeletedPlaysParams struct {
+	MediaServerID string
+	MediaUserID   string
+	UserCompact   string
+	UserCanonical string
+	ItemID        string
+	ItemCompact   string
+	ItemCanonical string
+}
+
+type ListDeletedPlaysRow struct {
+	WatchID              string
+	StartedAt            string
+	ImportSource         string
+	ImportRecordID       string
+	ImportOriginRecordID string
+}
+
+// What an operator deleted of one person and item, as ListStoredPlays.
+func (q *Queries) ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysParams) ([]ListDeletedPlaysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeletedPlays,
+		arg.MediaServerID,
+		arg.MediaUserID,
+		arg.UserCompact,
+		arg.UserCanonical,
+		arg.ItemID,
+		arg.ItemCompact,
+		arg.ItemCanonical,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeletedPlaysRow{}
+	for rows.Next() {
+		var i ListDeletedPlaysRow
+		if err := rows.Scan(
+			&i.WatchID,
+			&i.StartedAt,
+			&i.ImportSource,
+			&i.ImportRecordID,
+			&i.ImportOriginRecordID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordDeletedWatch = `-- name: RecordDeletedWatch :exec

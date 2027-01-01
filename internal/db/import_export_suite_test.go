@@ -60,13 +60,11 @@ type firstSource struct {
 func firstSources(site bloomSite) []firstSource {
 	copied := importedRecord("activity-77", "backup-copied", site.now.Add(-20*time.Hour))
 	copied.OriginRecordID = "77"
-	mark := userDataRecord("media-user", "played-mark", site.now.Add(-15*time.Hour))
-	mark.LibraryID = "library-1" // The catalog gives a mark its library without the name.
 	return []firstSource{
 		{"Playback Reporting", core.ImportSourcePlaybackReporting, importedRecord("12", "reported", site.now.Add(-30*time.Hour))},
 		{"statistics backup", core.ImportSourceStatisticsBackup, importedRecord("activity-1", "backup-native", site.now.Add(-25*time.Hour))},
 		{"statistics backup of a plugin row", core.ImportSourceStatisticsBackup, copied},
-		{"Jellyfin user data", core.ImportSourceJellyfinUserData, mark},
+		{"Jellyfin user data", core.ImportSourceJellyfinUserData, playedMark("played-mark", site.now.Add(-15*time.Hour))},
 	}
 }
 
@@ -230,7 +228,7 @@ func testMovedMarkYields(t *testing.T, origin, target bloomSite) {
 	t.Helper()
 	started := origin.now.Add(-20 * time.Hour)
 	for _, item := range []string{"imported-later", "collected-later"} {
-		importOnce(t, origin.importFixture, core.ImportSourceJellyfinUserData, userDataRecord("media-user", item, started))
+		importOnce(t, origin.importFixture, core.ImportSourceJellyfinUserData, playedMark(item, started))
 	}
 	file := origin.export(t)
 	target.load(t, "empty site", file, 2)

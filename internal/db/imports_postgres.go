@@ -289,18 +289,22 @@ func supersedePostgresUserData(
 	if batch.Source == core.ImportSourceJellyfinUserData {
 		return nil
 	}
-	return q.DeleteJellyfinUserDataDuplicate(ctx, postgres.DeleteJellyfinUserDataDuplicateParams{
-		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-	})
+	return q.DeleteJellyfinUserDataDuplicate(ctx, postgresMarkDeletion(batch.MediaServerID, newPlayKey(record.MediaUserID, record.ItemID)))
+}
+
+func postgresMarkDeletion(serverID string, key playKey) postgres.DeleteJellyfinUserDataDuplicateParams {
+	return postgres.DeleteJellyfinUserDataDuplicateParams{
+		MediaServerID: serverID, MediaUserID: key.userID, UserCompact: key.userCompact, UserCanonical: key.userCanonical,
+		ItemID: key.itemID, ItemCompact: key.itemCompact, ItemCanonical: key.itemCanonical,
+		MarkOrigin: optionalStreamString(key.markOrigin()),
+	}
 }
 
 func postgresImportDuplicate(
 	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch,
 ) (bool, error) {
 	if batch.Source == core.ImportSourceJellyfinUserData {
-		return q.FindAnyWatchForUserItem(ctx, postgres.FindAnyWatchForUserItemParams{
-			MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		})
+		return false, nil // KnownImport compared it with every watch of the item.
 	}
 	return q.FindCollectedImportDuplicate(ctx, postgres.FindCollectedImportDuplicateParams{
 		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
@@ -341,26 +345,29 @@ func postgresCrossSourceDuplicate(
 func postgresKnownImport(
 	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch,
 ) (bool, error) {
-	if batch.Source == core.ImportSourceJellyfinUserData {
-		return false, nil
-	}
-	identity := importIdentityOf(batch.Source, record)
-	if identity.playedMark {
-		// A played mark only repeats what any other watch of the item says.
-		return q.FindAnyWatchForUserItem(ctx, postgres.FindAnyWatchForUserItemParams{
-			MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		})
-	}
-	return q.FindKnownImport(ctx, postgres.FindKnownImportParams{
-		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		WatchID: identity.watchID, PriorWatchID: identity.priorWatchID, RootWatchID: identity.rootWatchID,
-		ReportingID: optionalStreamString(identity.reportingID), BackupID: optionalStreamString(identity.backupID),
-		BackupOrigin:     optionalStreamString(prefixedOrigin(backupOriginPrefix, identity.backupID)),
-		WatchOrigin:      optionalStreamString(prefixedOrigin(watchOriginPrefix, identity.watchID)),
-		PriorWatchOrigin: optionalStreamString(prefixedOrigin(watchOriginPrefix, identity.priorWatchID)),
-		RootWatchOrigin:  optionalStreamString(prefixedOrigin(watchOriginPrefix, identity.rootWatchID)),
-		StartedAt:        core.NormalizeTime(record.StartedAt), Plays: string(identity.plays),
+	key := newPlayKey(record.MediaUserID, record.ItemID)
+	rows, err := q.ListStoredPlays(ctx, postgres.ListStoredPlaysParams{
+		MediaServerID: batch.MediaServerID,
+		MediaUserID:   key.userID, UserCompact: key.userCompact, UserCanonical: key.userCanonical,
+		ItemID: key.itemID, ItemCompact: key.itemCompact, ItemCanonical: key.itemCanonical,
 	})
+	if err != nil {
+		return false, err
+	}
+	plays := make([]storedPlay, 0, len(rows))
+	for _, row := range rows {
+		plays = append(plays, postgresStoredPlay(row))
+	}
+	return alreadyStored(batch.Source, record, plays), nil
+}
+
+func postgresStoredPlay(row postgres.ListStoredPlaysRow) storedPlay {
+	play := storedPlay{id: row.ID, source: row.ImportSource.String, recordID: row.ImportRecordID.String, origin: row.ImportOriginRecordID.String}
+	play.facts = playFacts{
+		started: core.NormalizeTime(row.StartedAt), ended: core.NormalizeTime(row.EndedAt.Time), activeSeconds: row.ActiveSeconds,
+		deviceID: row.DeviceID, deviceName: row.DeviceName, client: row.Client, playMethod: row.PlayMethod,
+	}
+	return play
 }
 
 func postgresImportedWatchParams(

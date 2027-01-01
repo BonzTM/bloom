@@ -65,11 +65,8 @@ func sqliteDeletedLookup(
 	ctx context.Context, q *sqlite.Queries, serverID string, record core.ImportedWatch,
 ) deletedLookup {
 	return deletedLookup{
-		play: func(after, before time.Time) (bool, error) {
-			return q.FindDeletedPlay(ctx, sqlite.FindDeletedPlayParams{
-				MediaServerID: serverID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-				StartAfter: formatSQLiteTime(after), StartBefore: formatSQLiteTime(before),
-			})
+		plays: func() ([]storedPlay, error) {
+			return sqliteDeletedPlays(ctx, q, serverID, newPlayKey(record.MediaUserID, record.ItemID))
 		},
 		record: func(source core.ImportSource, recordID string) (bool, error) {
 			return q.FindDeletedRecord(ctx, sqlite.FindDeletedRecordParams{
@@ -86,4 +83,26 @@ func sqliteDeletedLookup(
 			return q.DeletedWatchExists(ctx, sqlite.DeletedWatchExistsParams{WatchID: watchID, MediaServerID: serverID})
 		},
 	}
+}
+
+func sqliteDeletedPlays(ctx context.Context, q *sqlite.Queries, serverID string, key playKey) ([]storedPlay, error) {
+	rows, err := q.ListDeletedPlays(ctx, sqlite.ListDeletedPlaysParams{
+		MediaServerID: serverID, MediaUserID: key.userID, UserCompact: key.userCompact, UserCanonical: key.userCanonical,
+		ItemID: key.itemID, ItemCompact: key.itemCompact, ItemCanonical: key.itemCanonical,
+	})
+	if err != nil {
+		return nil, err
+	}
+	plays := make([]storedPlay, 0, len(rows))
+	for _, row := range rows {
+		started, err := parseSQLiteTime(row.StartedAt)
+		if err != nil {
+			return nil, err
+		}
+		plays = append(plays, storedPlay{
+			id: row.WatchID, source: row.ImportSource, recordID: row.ImportRecordID, origin: row.ImportOriginRecordID,
+			facts: playFacts{started: started},
+		})
+	}
+	return plays, nil
 }

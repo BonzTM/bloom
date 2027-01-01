@@ -111,9 +111,10 @@ func importRowsError(operation string, rows int64, queryErr, zeroRowsErr error) 
 	return nil
 }
 
+// watchDedupKey is the same for each form of the identifiers of the person and item.
 func watchDedupKey(serverID, userID, itemID string) string {
 	var key strings.Builder
-	for _, value := range []string{serverID, userID, itemID} {
+	for _, value := range []string{serverID, core.CompactMediaID(userID), core.CompactMediaID(itemID)} {
 		key.WriteString(strconv.Itoa(len(value)))
 		key.WriteByte(':')
 		key.WriteString(value)
