@@ -119,6 +119,10 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A download manager that accepts calls and never answers no longer holds up the requests
+  of another one. Bloom sent and checked requests one after the other, so each open request
+  at the manager that hung delayed all others by 10 seconds or more. Now each manager gets
+  its requests on its own, and sending does not wait for the check whether titles arrived.
 - Streams at the same time count a watch that was paused for more than two days and then
   played again. Migration `00040_played_intervals_index` adds indexes on playing
   intervals, so the chart stays quick on a long history.
