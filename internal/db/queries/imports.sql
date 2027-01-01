@@ -86,25 +86,6 @@ SET cursor = sqlc.arg(cursor), read_count = read_count + sqlc.arg(read_delta),
     lease_expires_at = sqlc.arg(expires_at), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id) AND state = 'running' AND lease_token = sqlc.arg(token);
 
--- name: FindCollectedImportDuplicate :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = sqlc.arg(media_server_id)
-      AND media_user_id = sqlc.arg(media_user_id)
-      AND item_id = sqlc.arg(item_id)
-      AND source <> 'import'
-      AND started_at >= sqlc.arg(start_after)
-      AND started_at <= sqlc.arg(start_before)
-);
-
--- name: FindAnyWatchForUserItem :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = sqlc.arg(media_server_id)
-      AND media_user_id = sqlc.arg(media_user_id)
-      AND item_id = sqlc.arg(item_id)
-);
-
 -- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches
@@ -120,6 +101,22 @@ SELECT EXISTS (
       AND import_source = sqlc.arg(import_source)
       AND import_origin_record_id = sqlc.arg(import_origin_record_id)
 );
+
+-- name: ListStoredPlays :many
+-- What one person played of one item, in each form of the two identifiers. Go decides
+-- which of them is the same play. The || '' keeps both engines on the index of the
+-- item: a person can have a hundred times more watches than an item.
+SELECT id, import_source, import_record_id, import_origin_record_id, started_at, ended_at,
+       active_seconds, device_id, device_name, client, play_method
+FROM watches
+WHERE media_server_id = sqlc.arg(media_server_id)
+  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_hyphenated),
+      sqlc.arg(item_upper_compact), sqlc.arg(item_upper_hyphenated))
+  AND (media_user_id || '' = sqlc.arg(media_user_id)
+       OR media_user_id || '' = sqlc.arg(user_compact)
+       OR media_user_id || '' = sqlc.arg(user_hyphenated)
+       OR media_user_id || '' = sqlc.arg(user_upper_compact)
+       OR media_user_id || '' = sqlc.arg(user_upper_hyphenated));
 
 -- name: InsertImportedWatch :execrows
 INSERT INTO watches (

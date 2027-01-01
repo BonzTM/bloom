@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -213,22 +214,22 @@ func insertSQLiteImportRecords(ctx context.Context, q *sqlite.Queries, batch cor
 			duplicate++
 			continue
 		}
+		plays, err := sqliteStoredPlays(ctx, q, batch.MediaServerID, newPlayKey(record.MediaUserID, record.ItemID))
+		if err != nil {
+			return 0, 0, importStoreError("list stored plays", err)
+		}
 		crossDuplicate, err := sqliteCrossSourceDuplicate(ctx, q, batch, record)
 		if err != nil {
 			return 0, 0, err
 		}
-		if crossDuplicate {
+		if crossDuplicate || alreadyStored(batch.Source, record, plays) {
 			duplicate++
 			continue
 		}
-		if supersedeErr := supersedeSQLiteUserData(ctx, q, batch, record); supersedeErr != nil {
+		if supersedeErr := supersedeSQLiteUserData(ctx, q, batch, record, plays); supersedeErr != nil {
 			return 0, 0, importStoreError("supersede Jellyfin user-data watch", supersedeErr)
 		}
-		dupe, err := sqliteImportDuplicate(ctx, q, batch, record)
-		if err != nil {
-			return 0, 0, importStoreError("find collected import duplicate", err)
-		}
-		if dupe {
+		if recordedByBloom(batch, record, plays) {
 			duplicate++
 			continue
 		}
@@ -254,29 +255,22 @@ func insertSQLiteImportRecords(ctx context.Context, q *sqlite.Queries, batch cor
 }
 
 func supersedeSQLiteUserData(
-	ctx context.Context, q *sqlite.Queries, batch core.ImportBatch, record core.ImportedWatch,
+	ctx context.Context, q *sqlite.Queries, batch core.ImportBatch, record core.ImportedWatch, plays []storedPlay,
 ) error {
-	if batch.Source == core.ImportSourceJellyfinUserData {
+	if !slices.ContainsFunc(plays, storedPlay.playedMark) {
 		return nil
 	}
-	return q.DeleteJellyfinUserDataDuplicate(ctx, sqlite.DeleteJellyfinUserDataDuplicateParams{
-		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-	})
+	return q.DeleteJellyfinUserDataDuplicate(ctx, sqliteMarkDeletion(batch.MediaServerID, newPlayKey(record.MediaUserID, record.ItemID)))
 }
 
-func sqliteImportDuplicate(
-	ctx context.Context, q *sqlite.Queries, batch core.ImportBatch, record core.ImportedWatch,
-) (bool, error) {
-	if batch.Source == core.ImportSourceJellyfinUserData {
-		return q.FindAnyWatchForUserItem(ctx, sqlite.FindAnyWatchForUserItemParams{
-			MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		})
+func sqliteMarkDeletion(serverID string, key playKey) sqlite.DeleteJellyfinUserDataDuplicateParams {
+	return sqlite.DeleteJellyfinUserDataDuplicateParams{
+		MediaServerID: serverID, MediaUserID: key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
+		MarkOrigin: optionalStreamString(key.markOrigin()),
 	}
-	return q.FindCollectedImportDuplicate(ctx, sqlite.FindCollectedImportDuplicateParams{
-		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		StartAfter:  formatSQLiteTime(record.StartedAt.Add(-batch.ResumeWindow)),
-		StartBefore: formatSQLiteTime(record.StartedAt.Add(batch.ResumeWindow)),
-	})
 }
 
 func sqliteCrossSourceDuplicate(
@@ -305,6 +299,48 @@ func sqliteCrossSourceDuplicate(
 	return duplicate, importStoreError("find cross-source import duplicate", err)
 }
 
+func sqliteStoredPlays(ctx context.Context, q *sqlite.Queries, serverID string, key playKey) ([]storedPlay, error) {
+	rows, err := q.ListStoredPlays(ctx, sqlite.ListStoredPlaysParams{
+		MediaServerID: serverID,
+		MediaUserID:   key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
+	})
+	if err != nil {
+		return nil, err
+	}
+	plays := make([]storedPlay, 0, len(rows))
+	for _, row := range rows {
+		play, err := sqliteStoredPlay(row)
+		if err != nil {
+			return nil, err
+		}
+		plays = append(plays, play)
+	}
+	return plays, nil
+}
+
+func sqliteStoredPlay(row sqlite.ListStoredPlaysRow) (storedPlay, error) {
+	started, err := parseSQLiteTime(row.StartedAt)
+	if err != nil {
+		return storedPlay{}, err
+	}
+	ended, err := sqliteOptionalTime(row.EndedAt)
+	if err != nil {
+		return storedPlay{}, err
+	}
+	play := storedPlay{id: row.ID, source: row.ImportSource.String, recordID: row.ImportRecordID.String, origin: row.ImportOriginRecordID.String}
+	play.facts = playFacts{
+		started: started, activeSeconds: row.ActiveSeconds,
+		deviceID: row.DeviceID, deviceName: row.DeviceName, client: row.Client, playMethod: row.PlayMethod,
+	}
+	if ended != nil {
+		play.facts.ended = *ended
+	}
+	return play, nil
+}
+
 func sqliteImportedWatchParams(
 	id string, batch core.ImportBatch, record core.ImportedWatch,
 ) (sqlite.InsertImportedWatchParams, error) {
@@ -329,7 +365,7 @@ func sqliteImportedWatchParams(
 		StreamIsVideoDirect: sqliteNullBool(stream.videoDirect), StreamIsAudioDirect: sqliteNullBool(stream.audioDirect),
 		StreamTranscodeReasons: stream.reasons, ImportSource: sql.NullString{String: batch.Source.Stored(), Valid: true},
 		ImportRecordID:       sql.NullString{String: record.RecordID, Valid: true},
-		ImportOriginRecordID: optionalStreamString(record.OriginRecordID),
+		ImportOriginRecordID: optionalStreamString(importOrigin(batch.Source, record)),
 	}, nil
 }
 

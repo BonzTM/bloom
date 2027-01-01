@@ -192,9 +192,7 @@ func (s *sqlitePlaybackStore) deleteSQLiteImportDuplicates(
 	if watch.Source == core.WatchSourceImport {
 		return nil
 	}
-	if err := queries.DeleteJellyfinUserDataDuplicate(ctx, sqlite.DeleteJellyfinUserDataDuplicateParams{
-		MediaServerID: watch.MediaServerID, MediaUserID: watch.MediaUserID, ItemID: watch.ItemID,
-	}); err != nil {
+	if err := queries.DeleteJellyfinUserDataDuplicate(ctx, sqliteMarkDeletion(watch.MediaServerID, newPlayKey(watch.MediaUserID, watch.ItemID))); err != nil {
 		return playbackStoreError("delete Jellyfin user-data duplicate", err)
 	}
 	err := queries.DeleteOverlappingImportedWatches(ctx, sqlite.DeleteOverlappingImportedWatchesParams{

@@ -71,11 +71,8 @@ func postgresDeletedLookup(
 	ctx context.Context, q *postgres.Queries, serverID string, record core.ImportedWatch,
 ) deletedLookup {
 	return deletedLookup{
-		play: func(after, before time.Time) (bool, error) {
-			return q.FindDeletedPlay(ctx, postgres.FindDeletedPlayParams{
-				MediaServerID: serverID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-				StartAfter: after, StartBefore: before,
-			})
+		plays: func() ([]storedPlay, error) {
+			return postgresDeletedPlays(ctx, q, serverID, newPlayKey(record.MediaUserID, record.ItemID))
 		},
 		record: func(source core.ImportSource, recordID string) (bool, error) {
 			return q.FindDeletedRecord(ctx, postgres.FindDeletedRecordParams{
@@ -92,4 +89,24 @@ func postgresDeletedLookup(
 			return q.DeletedWatchExists(ctx, postgres.DeletedWatchExistsParams{WatchID: watchID, MediaServerID: serverID})
 		},
 	}
+}
+
+func postgresDeletedPlays(ctx context.Context, q *postgres.Queries, serverID string, key playKey) ([]storedPlay, error) {
+	rows, err := q.ListDeletedPlays(ctx, postgres.ListDeletedPlaysParams{
+		MediaServerID: serverID, MediaUserID: key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
+	})
+	if err != nil {
+		return nil, err
+	}
+	plays := make([]storedPlay, 0, len(rows))
+	for _, row := range rows {
+		plays = append(plays, storedPlay{
+			id: row.WatchID, source: row.ImportSource, recordID: row.ImportRecordID, origin: row.ImportOriginRecordID,
+			facts: playFacts{started: core.NormalizeTime(row.StartedAt)},
+		})
+	}
+	return plays, nil
 }

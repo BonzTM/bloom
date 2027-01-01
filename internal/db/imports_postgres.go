@@ -193,6 +193,9 @@ func (s *postgresImportStore) CommitImportBatch(ctx context.Context, batch core.
 	if err != nil {
 		return out, importStoreError("read import checkpoint", err)
 	}
+	if analyzeErr := analyzeGrownWatches(ctx, tx, checkpoint.ImportedCount-imported, checkpoint.ImportedCount); analyzeErr != nil {
+		return out, analyzeErr
+	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return out, importStoreError("commit import batch", commitErr)
 	}
@@ -201,6 +204,29 @@ func (s *postgresImportStore) CommitImportBatch(ctx context.Context, batch core.
 		return out, importStoreError("map import checkpoint", err)
 	}
 	return importCounters(outJob), nil
+}
+
+// analyzeGrownWatches collects new statistics each time an import has doubled. Until
+// autovacuum does, PostgreSQL expects almost no watches of a new server, and reads all
+// of them for each record. https://www.postgresql.org/docs/16/populate.html asks for it
+// after a bulk load. It comes last in the transaction and skips a locked table, so
+// nothing waits for it.
+func analyzeGrownWatches(ctx context.Context, tx *sql.Tx, before, after int64) error {
+	if !hasDoubled(before, after) {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "ANALYZE (SKIP_LOCKED) watches")
+	return importStoreError("analyze watches", err)
+}
+
+// hasDoubled reports whether the count has passed 1000, 2000, 4000, and so on.
+func hasDoubled(before, after int64) bool {
+	for step := int64(1000); step > 0 && step <= after; step *= 2 {
+		if before < step {
+			return true
+		}
+	}
+	return false
 }
 
 func fencePostgresImport(ctx context.Context, q *postgres.Queries, batch core.ImportBatch) error {
@@ -243,22 +269,22 @@ func insertPostgresImportRecords(ctx context.Context, q *postgres.Queries, batch
 			duplicate++
 			continue
 		}
+		plays, err := postgresStoredPlays(ctx, q, batch.MediaServerID, newPlayKey(record.MediaUserID, record.ItemID))
+		if err != nil {
+			return 0, 0, importStoreError("list stored plays", err)
+		}
 		crossDuplicate, err := postgresCrossSourceDuplicate(ctx, q, batch, record)
 		if err != nil {
 			return 0, 0, err
 		}
-		if crossDuplicate {
+		if crossDuplicate || alreadyStored(batch.Source, record, plays) {
 			duplicate++
 			continue
 		}
-		if supersedeErr := supersedePostgresUserData(ctx, q, batch, record); supersedeErr != nil {
+		if supersedeErr := supersedePostgresUserData(ctx, q, batch, record, plays); supersedeErr != nil {
 			return 0, 0, importStoreError("supersede Jellyfin user-data watch", supersedeErr)
 		}
-		dupe, err := postgresImportDuplicate(ctx, q, batch, record)
-		if err != nil {
-			return 0, 0, importStoreError("find collected import duplicate", err)
-		}
-		if dupe {
+		if recordedByBloom(batch, record, plays) {
 			duplicate++
 			continue
 		}
@@ -284,28 +310,22 @@ func insertPostgresImportRecords(ctx context.Context, q *postgres.Queries, batch
 }
 
 func supersedePostgresUserData(
-	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch,
+	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch, plays []storedPlay,
 ) error {
-	if batch.Source == core.ImportSourceJellyfinUserData {
+	if !slices.ContainsFunc(plays, storedPlay.playedMark) {
 		return nil
 	}
-	return q.DeleteJellyfinUserDataDuplicate(ctx, postgres.DeleteJellyfinUserDataDuplicateParams{
-		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-	})
+	return q.DeleteJellyfinUserDataDuplicate(ctx, postgresMarkDeletion(batch.MediaServerID, newPlayKey(record.MediaUserID, record.ItemID)))
 }
 
-func postgresImportDuplicate(
-	ctx context.Context, q *postgres.Queries, batch core.ImportBatch, record core.ImportedWatch,
-) (bool, error) {
-	if batch.Source == core.ImportSourceJellyfinUserData {
-		return q.FindAnyWatchForUserItem(ctx, postgres.FindAnyWatchForUserItemParams{
-			MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		})
+func postgresMarkDeletion(serverID string, key playKey) postgres.DeleteJellyfinUserDataDuplicateParams {
+	return postgres.DeleteJellyfinUserDataDuplicateParams{
+		MediaServerID: serverID, MediaUserID: key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
+		MarkOrigin: optionalStreamString(key.markOrigin()),
 	}
-	return q.FindCollectedImportDuplicate(ctx, postgres.FindCollectedImportDuplicateParams{
-		MediaServerID: batch.MediaServerID, MediaUserID: record.MediaUserID, ItemID: record.ItemID,
-		StartAfter: record.StartedAt.Add(-batch.ResumeWindow), StartBefore: record.StartedAt.Add(batch.ResumeWindow),
-	})
 }
 
 func postgresCrossSourceDuplicate(
@@ -334,6 +354,33 @@ func postgresCrossSourceDuplicate(
 	return duplicate, importStoreError("find cross-source import duplicate", err)
 }
 
+func postgresStoredPlays(ctx context.Context, q *postgres.Queries, serverID string, key playKey) ([]storedPlay, error) {
+	rows, err := q.ListStoredPlays(ctx, postgres.ListStoredPlaysParams{
+		MediaServerID: serverID,
+		MediaUserID:   key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
+	})
+	if err != nil {
+		return nil, err
+	}
+	plays := make([]storedPlay, 0, len(rows))
+	for _, row := range rows {
+		plays = append(plays, postgresStoredPlay(row))
+	}
+	return plays, nil
+}
+
+func postgresStoredPlay(row postgres.ListStoredPlaysRow) storedPlay {
+	play := storedPlay{id: row.ID, source: row.ImportSource.String, recordID: row.ImportRecordID.String, origin: row.ImportOriginRecordID.String}
+	play.facts = playFacts{
+		started: core.NormalizeTime(row.StartedAt), ended: core.NormalizeTime(row.EndedAt.Time), activeSeconds: row.ActiveSeconds,
+		deviceID: row.DeviceID, deviceName: row.DeviceName, client: row.Client, playMethod: row.PlayMethod,
+	}
+	return play
+}
+
 func postgresImportedWatchParams(
 	id string, batch core.ImportBatch, record core.ImportedWatch,
 ) (postgres.InsertImportedWatchParams, error) {
@@ -359,7 +406,7 @@ func postgresImportedWatchParams(
 		StreamIsAudioDirect: stream.audioDirect, StreamTranscodeReasons: stream.reasons,
 		ImportSource:         sql.NullString{String: batch.Source.Stored(), Valid: true},
 		ImportRecordID:       sql.NullString{String: record.RecordID, Valid: true},
-		ImportOriginRecordID: optionalStreamString(record.OriginRecordID),
+		ImportOriginRecordID: optionalStreamString(importOrigin(batch.Source, record)),
 	}, nil
 }
 

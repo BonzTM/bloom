@@ -915,6 +915,9 @@ func DecodeWatchJSONL(line []byte) (core.ImportedWatch, error) {
 		Duration:     time.Duration(wire.ActiveSeconds) * time.Second,
 		LastPosition: time.Duration(wire.PositionMS) * time.Millisecond,
 	}
+	if wire.Source == core.WatchSourceImport {
+		record.PriorSource, record.PriorRecordID = wire.ImportSource, wire.ImportRecordID
+	}
 	if !record.Valid() {
 		return core.ImportedWatch{}, fmt.Errorf("validate imported watch: %w", core.ErrInvalidArgument)
 	}
@@ -937,10 +940,6 @@ func validWatchWire(wire bloomExportRecord) bool {
 		return false
 	}
 	if wire.RuntimeMS != nil && (*wire.RuntimeMS < 0 || *wire.RuntimeMS > math.MaxInt64/int64(time.Millisecond)) {
-		return false
-	}
-	if (wire.LibraryID == "") != (wire.LibraryName == "") ||
-		(wire.LibraryID != "" && !(core.Library{ID: wire.LibraryID, Name: wire.LibraryName}).Valid()) {
 		return false
 	}
 	if wire.EndedAt != nil && wire.EndedAt.Before(wire.StartedAt) {

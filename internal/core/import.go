@@ -189,7 +189,11 @@ type ImportLease struct {
 
 // ImportedWatch is a source record normalized for atomic persistence.
 type ImportedWatch struct {
-	RecordID, OriginRecordID     string
+	RecordID, OriginRecordID string
+	// PriorSource and PriorRecordID name the record that the exporting Bloom had
+	// imported. They are empty for a watch that it recorded itself.
+	PriorSource                  ImportSource
+	PriorRecordID                string
 	MediaUserID, Username        string
 	DeviceID, DeviceName, Client string
 	ItemID, ItemName, ItemType   string
@@ -208,6 +212,8 @@ type ImportedWatch struct {
 func (w ImportedWatch) Valid() bool {
 	if !validImportText(w.RecordID, MaxImportRecordIDBytes) || w.RecordID == "" ||
 		!validImportText(w.OriginRecordID, MaxImportOriginRecordIDBytes) ||
+		(w.PriorSource != "" && !w.PriorSource.Valid()) || (w.PriorSource == "") != (w.PriorRecordID == "") ||
+		!validImportText(w.PriorRecordID, MaxImportRecordIDBytes) ||
 		!validImportIdentity(w.MediaUserID) || !validImportIdentity(w.ItemID) ||
 		!validImportText(w.DeviceID, 256) || !validImportValue(w.Username) ||
 		!validImportValue(w.DeviceName) || !validImportValue(w.Client) ||

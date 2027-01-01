@@ -187,61 +187,6 @@ func (q *Queries) DeleteOrphanImportUploadChunks(ctx context.Context, arg Delete
 	return result.RowsAffected()
 }
 
-const findAnyWatchForUserItem = `-- name: FindAnyWatchForUserItem :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = $1
-      AND media_user_id = $2
-      AND item_id = $3
-)
-`
-
-type FindAnyWatchForUserItemParams struct {
-	MediaServerID string
-	MediaUserID   string
-	ItemID        string
-}
-
-func (q *Queries) FindAnyWatchForUserItem(ctx context.Context, arg FindAnyWatchForUserItemParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, findAnyWatchForUserItem, arg.MediaServerID, arg.MediaUserID, arg.ItemID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const findCollectedImportDuplicate = `-- name: FindCollectedImportDuplicate :one
-SELECT EXISTS (
-    SELECT 1 FROM watches
-    WHERE media_server_id = $1
-      AND media_user_id = $2
-      AND item_id = $3
-      AND source <> 'import'
-      AND started_at >= $4
-      AND started_at <= $5
-)
-`
-
-type FindCollectedImportDuplicateParams struct {
-	MediaServerID string
-	MediaUserID   string
-	ItemID        string
-	StartAfter    time.Time
-	StartBefore   time.Time
-}
-
-func (q *Queries) FindCollectedImportDuplicate(ctx context.Context, arg FindCollectedImportDuplicateParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, findCollectedImportDuplicate,
-		arg.MediaServerID,
-		arg.MediaUserID,
-		arg.ItemID,
-		arg.StartAfter,
-		arg.StartBefore,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const findPlaybackReportingImportDuplicate = `-- name: FindPlaybackReportingImportDuplicate :one
 SELECT EXISTS (
     SELECT 1 FROM watches
@@ -504,6 +449,98 @@ func (q *Queries) LinkImportUpload(ctx context.Context, arg LinkImportUploadPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listStoredPlays = `-- name: ListStoredPlays :many
+SELECT id, import_source, import_record_id, import_origin_record_id, started_at, ended_at,
+       active_seconds, device_id, device_name, client, play_method
+FROM watches
+WHERE media_server_id = $1
+  AND item_id IN ($2, $3, $4,
+      $5, $6)
+  AND (media_user_id || '' = $7
+       OR media_user_id || '' = $8
+       OR media_user_id || '' = $9
+       OR media_user_id || '' = $10
+       OR media_user_id || '' = $11)
+`
+
+type ListStoredPlaysParams struct {
+	MediaServerID       string
+	ItemID              string
+	ItemCompact         string
+	ItemHyphenated      string
+	ItemUpperCompact    string
+	ItemUpperHyphenated string
+	MediaUserID         string
+	UserCompact         string
+	UserHyphenated      string
+	UserUpperCompact    string
+	UserUpperHyphenated string
+}
+
+type ListStoredPlaysRow struct {
+	ID                   string
+	ImportSource         sql.NullString
+	ImportRecordID       sql.NullString
+	ImportOriginRecordID sql.NullString
+	StartedAt            time.Time
+	EndedAt              sql.NullTime
+	ActiveSeconds        int64
+	DeviceID             string
+	DeviceName           string
+	Client               string
+	PlayMethod           string
+}
+
+// What one person played of one item, in each form of the two identifiers. Go decides
+// which of them is the same play. The || ” keeps both engines on the index of the
+// item: a person can have a hundred times more watches than an item.
+func (q *Queries) ListStoredPlays(ctx context.Context, arg ListStoredPlaysParams) ([]ListStoredPlaysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStoredPlays,
+		arg.MediaServerID,
+		arg.ItemID,
+		arg.ItemCompact,
+		arg.ItemHyphenated,
+		arg.ItemUpperCompact,
+		arg.ItemUpperHyphenated,
+		arg.MediaUserID,
+		arg.UserCompact,
+		arg.UserHyphenated,
+		arg.UserUpperCompact,
+		arg.UserUpperHyphenated,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoredPlaysRow{}
+	for rows.Next() {
+		var i ListStoredPlaysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ImportSource,
+			&i.ImportRecordID,
+			&i.ImportOriginRecordID,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.ActiveSeconds,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.Client,
+			&i.PlayMethod,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const renewImportLease = `-- name: RenewImportLease :execrows

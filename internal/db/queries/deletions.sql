@@ -20,16 +20,15 @@ ON CONFLICT (watch_id) DO NOTHING;
 -- name: DeleteWatch :execrows
 DELETE FROM watches WHERE id = sqlc.arg(id);
 
--- name: FindDeletedPlay :one
--- The same person and item at the same time, whichever source tells of it.
-SELECT EXISTS (
-    SELECT 1 FROM deleted_watches
-    WHERE media_server_id = sqlc.arg(media_server_id)
-      AND media_user_id = sqlc.arg(media_user_id)
-      AND item_id = sqlc.arg(item_id)
-      AND started_at >= sqlc.arg(start_after)
-      AND started_at <= sqlc.arg(start_before)
-);
+-- name: ListDeletedPlays :many
+-- What an operator deleted of one person and item, as ListStoredPlays.
+SELECT watch_id, started_at, import_source, import_record_id, import_origin_record_id
+FROM deleted_watches
+WHERE media_server_id = sqlc.arg(media_server_id)
+  AND media_user_id IN (sqlc.arg(media_user_id), sqlc.arg(user_compact), sqlc.arg(user_hyphenated),
+      sqlc.arg(user_upper_compact), sqlc.arg(user_upper_hyphenated))
+  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_hyphenated),
+      sqlc.arg(item_upper_compact), sqlc.arg(item_upper_hyphenated));
 
 -- name: FindDeletedRecord :one
 -- The same upstream record. A record ID names one person's item in user data, so

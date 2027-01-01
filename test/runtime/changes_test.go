@@ -25,14 +25,15 @@ func migrationChanges(before records.Snapshot) []records.Expected {
 }
 
 // importChanges: the older version left an uploaded export that no worker had read.
-// It has one watch, which the database has already.
+// It has one watch of its own and two from the history plugin. The database has two
+// of them already, and the third one was deleted.
 var importChanges = []records.Expected{
 	{
 		Table: "imports", What: records.Changed, Reason: "the uploaded export is imported", Times: 1,
 		Columns: []string{"state", "cursor", "read_count", "duplicate_count", "started_at", "finished_at", "updated_at"},
 		Only: func(before, after records.Row) bool {
 			return text(before["source"]) == "bloom_export" && text(before["state"]) == "pending" && text(after["state"]) == "completed" &&
-				number(after["read_count"]) == 1 && number(after["duplicate_count"]) == 1 &&
+				number(after["read_count"]) == 3 && number(after["duplicate_count"]) == 3 &&
 				number(after["imported_count"]) == 0 && number(after["skipped_count"]) == 0
 		},
 	},

@@ -77,19 +77,51 @@ func (q *Queries) CreateWatchSegment(ctx context.Context, arg CreateWatchSegment
 const deleteJellyfinUserDataDuplicate = `-- name: DeleteJellyfinUserDataDuplicate :exec
 DELETE FROM watches
 WHERE media_server_id = ?1
-  AND media_user_id = ?2
-  AND item_id = ?3
-  AND source = 'import' AND import_source = 'jellyfin_userdata'
+  AND item_id IN (?2, ?3, ?4,
+      ?5, ?6)
+  AND (media_user_id || '' = ?7
+       OR media_user_id || '' = ?8
+       OR media_user_id || '' = ?9
+       OR media_user_id || '' = ?10
+       OR media_user_id || '' = ?11)
+  AND source = 'import'
+  AND (import_source = 'jellyfin_userdata'
+       OR (import_source = 'bloom_export' AND active_seconds = 0
+           AND import_origin_record_id = ?12))
 `
 
 type DeleteJellyfinUserDataDuplicateParams struct {
-	MediaServerID string
-	MediaUserID   string
-	ItemID        string
+	MediaServerID       string
+	ItemID              string
+	ItemCompact         string
+	ItemHyphenated      string
+	ItemUpperCompact    string
+	ItemUpperHyphenated string
+	MediaUserID         string
+	UserCompact         string
+	UserHyphenated      string
+	UserUpperCompact    string
+	UserUpperHyphenated string
+	MarkOrigin          sql.NullString
 }
 
+// Played marks, also those that a Bloom export brought. One with a playing time is a
+// real watch, whatever its origin says. ListStoredPlays explains the || ”.
 func (q *Queries) DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error {
-	_, err := q.db.ExecContext(ctx, deleteJellyfinUserDataDuplicate, arg.MediaServerID, arg.MediaUserID, arg.ItemID)
+	_, err := q.db.ExecContext(ctx, deleteJellyfinUserDataDuplicate,
+		arg.MediaServerID,
+		arg.ItemID,
+		arg.ItemCompact,
+		arg.ItemHyphenated,
+		arg.ItemUpperCompact,
+		arg.ItemUpperHyphenated,
+		arg.MediaUserID,
+		arg.UserCompact,
+		arg.UserHyphenated,
+		arg.UserUpperCompact,
+		arg.UserUpperHyphenated,
+		arg.MarkOrigin,
+	)
 	return err
 }
 
