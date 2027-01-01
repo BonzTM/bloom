@@ -47,6 +47,8 @@ flowchart TB
 
 - **Other services are replaceable.** Each one sits behind a small interface in
   `internal/core`. `internal/runtime` connects the implementations by hand.
+- **Modules do not import each other.** They meet through interfaces in `internal/core`, and
+  `make verify` checks it ([ADR 0012](../decisions/0012-modules-in-one-binary.md)).
 - **Both databases are equal.** Every migration exists twice, and one test suite runs on
   both ([ADR 0004](../decisions/0004-sqlite-default-postgres-parity.md)).
 - **Workers survive restarts and replicas.** They claim work in the database with a lease
