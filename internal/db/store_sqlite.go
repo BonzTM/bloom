@@ -68,7 +68,7 @@ func (s *sqliteAccounts) CreateAccount(ctx context.Context, a core.Account) erro
 // GetAccount loads an account by id, mapping sql.ErrNoRows to core.ErrNotFound.
 func (s *sqliteAccounts) GetAccount(ctx context.Context, id string) (core.Account, error) {
 	row, err := s.q.GetAccount(ctx, id)
-	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, sqliteDeadlineError(err), "select account")
+	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, busyError(err), "select account")
 }
 
 // GetAccountByUsername loads an account by username, mapping sql.ErrNoRows to
@@ -79,7 +79,7 @@ func (s *sqliteAccounts) GetAccountByUsername(ctx context.Context, username stri
 		return core.Account{}, fmt.Errorf("select account by username: %w", errors.Join(core.ErrInvalidArgument, err))
 	}
 	row, err := s.q.GetAccountByUsername(ctx, key)
-	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, sqliteDeadlineError(err), "select account by username")
+	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, busyError(err), "select account by username")
 }
 
 // UsernamesByAccountIDs resolves current display usernames for one bounded request page.

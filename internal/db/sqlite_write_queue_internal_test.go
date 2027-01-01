@@ -247,18 +247,27 @@ func requireFree(t *testing.T, queue writeQueue) {
 
 func TestStatementKindOf(t *testing.T) {
 	for query, want := range map[string]statementKind{
-		"":                                     statementWrites,
-		"-- only a comment":                    statementWrites,
+		"":                                     statementUnknown,
+		"-- only a comment":                    statementUnknown,
+		"/*/ SELECT 1":                         statementUnknown,
 		"/* a */ -- b\n select 1 ; ":           statementReads,
-		"SELECT 1; DELETE FROM a":              statementWrites,
+		"\f\r\n\tSELECT\f1":                    statementReads,
+		"SELECT 1; DELETE FROM a":              statementUnknown,
+		"SELECT/**/1":                          statementUnknown,
 		"WITH a AS (SELECT 1) SELECT * FROM a": statementReads,
 		"WITH a AS (SELECT 1) DELETE FROM b":   statementWrites,
-		"with a as (select 1) replace into b select * from a": statementWrites,
-		"PRAGMA user_version = 1":                             statementWrites,
-		"begin immediate":                                     statementBegins,
-		"COMMIT;":                                             statementEnds,
-		"ROLLBACK TRANSACTION":                                statementEnds,
-		"ROLLBACK TO a":                                       statementWrites,
+		"WITH a AS (SELECT 1) SELECT replace(b, c) FROM a": statementWrites,
+		"insert into a values (1);":                        statementWrites,
+		"INSERT INTO a VALUES (1); SAVEPOINT b":            statementUnknown,
+		"PRAGMA user_version = 1":                          statementUnknown,
+		"SAVEPOINT a":                                      statementUnknown,
+		"begin immediate":                                  statementBegins,
+		"\fBEGIN\fTRANSACTION":                             statementBegins,
+		"BEGIN /* now */":                                  statementUnknown,
+		"BEGIN; SELECT 1":                                  statementUnknown,
+		"COMMIT;":                                          statementEnds,
+		"ROLLBACK TRANSACTION":                             statementEnds,
+		"ROLLBACK TO a":                                    statementUnknown,
 	} {
 		if got := statementKindOf(query); got != want {
 			t.Errorf("statementKindOf(%q) = %d, want %d", query, got, want)
@@ -266,7 +275,21 @@ func TestStatementKindOf(t *testing.T) {
 	}
 }
 
-// SQLite itself tells for each query of Bloom whether it takes the write lock.
+// trickyQueries hide a write from a reader who looks only at the start.
+var trickyQueries = []string{
+	"WITH s AS (SELECT ?) REPLACE /*upsert*/ INTO notes(body) SELECT * FROM s RETURNING id",
+	"WITH s AS (SELECT 1) replace\finto notes(body) SELECT * FROM s",
+	"WITH s AS (SELECT 1)INSERT INTO notes(body)SELECT*FROM s",
+	"WITH s AS (SELECT 1)/**/DELETE FROM notes",
+	"WITH s AS (SELECT 'x')UPDATE notes SET body = 'a'",
+	"/* SELECT */ DELETE FROM notes",
+	"-- SELECT\nDELETE FROM notes",
+	"\fDELETE\fFROM notes",
+	"\ufeffDELETE FROM notes",
+}
+
+// SQLite itself tells for each query whether it takes the write lock. A write that
+// counts as a read would go around the queue.
 func TestStatementKindMatchesSQLiteForEveryQuery(t *testing.T) {
 	pool, err := Open(t.Context(), config.DatabaseConfig{
 		Driver: config.DriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "bloom.db"), MaxOpenConns: 2, MaxIdleConns: 2,
@@ -278,11 +301,17 @@ func TestStatementKindMatchesSQLiteForEveryQuery(t *testing.T) {
 	if err := Migrate(t.Context(), pool, config.DriverSQLite); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
+	mustExec(t, pool, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
+	for _, query := range trickyQueries {
+		if !takesWriteLock(t, pool, query) || statementKindOf(query) == statementReads {
+			t.Errorf("this write counts as a read: %q", query)
+		}
+	}
 	reads, writes := 0, 0
 	for _, query := range generatedSQLiteQueries(t) {
-		kind, takesLock := statementKindOf(query), takesWriteLock(t, pool, query)
-		if takesLock != (kind == statementWrites) {
-			t.Errorf("SQLite takes the write lock: %t, but the kind is %d for\n%s", takesLock, kind, query)
+		isRead, takesLock := statementKindOf(query) == statementReads, takesWriteLock(t, pool, query)
+		if takesLock == isRead {
+			t.Errorf("SQLite takes the write lock: %t, but it counts as a read: %t, for\n%s", takesLock, isRead, query)
 		}
 		if takesLock {
 			writes++
@@ -299,7 +328,7 @@ func TestStatementKindMatchesSQLiteForEveryQuery(t *testing.T) {
 // second operand when it writes.
 func takesWriteLock(t *testing.T, pool *sql.DB, query string) bool {
 	t.Helper()
-	rows, err := pool.QueryContext(t.Context(), "EXPLAIN "+skipSQLComments(query), make([]any, strings.Count(query, "?"))...)
+	rows, err := pool.QueryContext(t.Context(), "EXPLAIN "+query, make([]any, strings.Count(query, "?"))...)
 	if err != nil {
 		t.Fatalf("explain %s: %v", query, err)
 	}

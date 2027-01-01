@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	sqlitelib "modernc.org/sqlite"
@@ -32,9 +33,6 @@ func newWriteQueue() writeQueue { return make(writeQueue, 1) }
 
 // enter waits for a turn, at most for the limit.
 func (q writeQueue) enter(ctx context.Context, limit time.Duration) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	select {
 	case q <- struct{}{}:
 		return nil
@@ -75,7 +73,7 @@ func newQueuedConnector(dsn string) (driver.Connector, error) {
 func (c *queuedConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	opened, err := c.Connector.Connect(ctx)
 	if err != nil {
-		return nil, err
+		return nil, busyError(err)
 	}
 	conn, ok := opened.(sqliteDriverConn)
 	if !ok {
@@ -83,7 +81,7 @@ func (c *queuedConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	}
 	limit, err := busyTimeout(ctx, conn)
 	if err != nil {
-		return nil, errors.Join(err, conn.Close())
+		return nil, busyError(errors.Join(err, conn.Close()))
 	}
 	return &queuedConn{sqliteDriverConn: conn, queue: c.queue, limit: limit}, nil
 }
@@ -125,16 +123,22 @@ type queuedConn struct {
 	queue writeQueue
 	limit time.Duration
 
-	hasTurn bool
-	inTx    bool
-	reading bool // The rows of a write are open, and SQLite keeps the lock for them.
+	hasTurn    bool
+	inTx       bool
+	openWrites int  // SQLite keeps the lock while the rows of a write are open.
+	unchecked  bool // A statement may have opened a transaction.
+	broken     bool // Nobody knows whether a transaction is open.
 }
 
 // Unwrap returns the connection of the driver, as the driver asks wrappers to do.
 func (c *queuedConn) Unwrap() driver.Conn { return c.sqliteDriverConn }
 
-// start waits for a turn when the statement needs one.
+// start waits for a turn when the statement needs one. A caller that comes after its
+// deadline gets only that error, because the database is not the cause.
 func (c *queuedConn) start(ctx context.Context, kind statementKind) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if c.hasTurn || kind == statementReads || kind == statementEnds {
 		return nil
 	}
@@ -145,21 +149,51 @@ func (c *queuedConn) start(ctx context.Context, kind statementKind) error {
 	return nil
 }
 
-// finish follows the transaction, and gives the turn back when none is open. After
-// a failed end the transaction counts as open, until IsValid and Close end it.
+// finish follows the transaction, and gives the turn back when nothing that took
+// it is open. After a failed end the transaction counts as open, until IsValid and
+// Close end it.
 func (c *queuedConn) finish(kind statementKind, err error) error {
-	waited := c.hasTurn && !c.inTx
-	if err == nil && (kind == statementBegins || kind == statementEnds) {
-		c.inTx = kind == statementBegins
+	switch {
+	case err == nil && kind == statementBegins:
+		c.inTx = true
+	case err == nil && kind == statementEnds:
+		c.inTx, c.unchecked = false, false
+	case kind == statementBegins || kind == statementUnknown:
+		c.unchecked = true
 	}
+	err = c.endLeftTransaction(err)
 	c.release()
-	return lockError(err, waited)
+	return busyError(err)
 }
 
 func (c *queuedConn) release() {
-	if c.hasTurn && !c.inTx && !c.reading {
+	if c.hasTurn && !c.inTx && c.openWrites == 0 && !c.broken {
 		c.hasTurn = false
 		c.queue.leave()
+	}
+}
+
+var errTransactionLeftOpen = errors.New("the statement left a transaction open, which was rolled back; use BeginTx")
+
+// endLeftTransaction rolls back what a statement opened without being known to do
+// so. SQLite refuses a ROLLBACK when no transaction is open, which is the usual case.
+func (c *queuedConn) endLeftTransaction(err error) error {
+	if !c.unchecked || c.inTx || c.openWrites > 0 {
+		return err
+	}
+	c.unchecked = false
+	_, rollbackErr := c.sqliteDriverConn.ExecContext(context.Background(), "ROLLBACK", nil)
+	var failure *sqlitelib.Error
+	switch {
+	case rollbackErr == nil && err == nil:
+		return errTransactionLeftOpen
+	case rollbackErr == nil:
+		return err
+	case errors.As(rollbackErr, &failure) && strings.Contains(failure.Error(), "no transaction is active"):
+		return err
+	default:
+		c.broken = true
+		return errors.Join(err, fmt.Errorf("look for an open transaction: %w", rollbackErr))
 	}
 }
 
@@ -189,40 +223,65 @@ func execInTurn(
 
 func queryInTurn(
 	ctx context.Context, c *queuedConn, kind statementKind, run func() (driver.Rows, error),
-) (rows driver.Rows, err error) {
-	if err = c.start(ctx, kind); err != nil {
+) (driver.Rows, error) {
+	if err := c.start(ctx, kind); err != nil {
 		return nil, err
 	}
-	defer func() { err = c.finish(kind, err) }()
-	rows, err = run()
-	if err == nil && c.hasTurn && !c.inTx {
-		c.reading = true
-		rows = &turnRows{Rows: rows, conn: c}
+	keepsTurn := kind != statementReads && !c.inTx
+	if keepsTurn {
+		c.openWrites++
 	}
-	return rows, err
+	rows := &queuedRows{conn: c, kind: kind, keepsTurn: keepsTurn}
+	inner, err := run()
+	if err != nil {
+		rows.endTurn()
+		return nil, c.finish(kind, err)
+	}
+	rows.Rows = inner
+	return rows, nil
 }
 
-// turnRows keeps the turn of a write until its rows are closed.
-type turnRows struct {
+// queuedRows are the rows of one statement. Those of a write keep its turn until
+// they are closed, because SQLite keeps the lock for them. Bloom does not ask for
+// column types, so the methods for them are not passed on.
+type queuedRows struct {
 	driver.Rows
-	conn *queuedConn
+	conn      *queuedConn
+	kind      statementKind
+	keepsTurn bool
+	closed    bool
 }
 
-// Close ends the write and gives the turn back.
-func (r *turnRows) Close() error {
+func (r *queuedRows) endTurn() {
+	if r.keepsTurn {
+		r.keepsTurn = false
+		r.conn.openWrites--
+	}
+}
+
+// Next reads a row. The last one of a write commits it, which can wait for a lock.
+func (r *queuedRows) Next(row []driver.Value) error { return busyError(r.Rows.Next(row)) }
+
+// Close ends the statement, and the turn that it took.
+func (r *queuedRows) Close() error {
+	if r.closed {
+		return nil
+	}
+	r.closed = true
 	err := r.Rows.Close()
-	r.conn.reading = false
-	r.conn.release()
-	return err
+	r.endTurn()
+	return r.conn.finish(r.kind, err)
 }
 
 // BeginTx starts a transaction. One that is not read-only takes the write lock
 // at once, so it waits for its turn first.
 func (c *queuedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (tx driver.Tx, err error) {
-	if !opts.ReadOnly {
-		if err = c.start(ctx, statementBegins); err != nil {
-			return nil, err
-		}
+	kind := statementBegins
+	if opts.ReadOnly {
+		kind = statementReads
+	}
+	if err = c.start(ctx, kind); err != nil {
+		return nil, err
 	}
 	defer func() { err = c.finish(statementBegins, err) }()
 	tx, err = c.sqliteDriverConn.BeginTx(ctx, opts)
@@ -245,9 +304,10 @@ type queuedTx struct {
 // Commit ends the transaction. The driver rolls it back when the commit fails.
 func (t *queuedTx) Commit() error {
 	err := t.tx.Commit()
-	t.conn.inTx = false
+	t.conn.inTx, t.conn.unchecked = false, err != nil
+	err = t.conn.endLeftTransaction(err)
 	t.conn.release()
-	return lockError(err, false)
+	return busyError(err)
 }
 
 func (t *queuedTx) Rollback() error { return t.conn.finish(statementEnds, t.tx.Rollback()) }
@@ -256,7 +316,7 @@ func (t *queuedTx) Rollback() error { return t.conn.finish(statementEnds, t.tx.R
 func (c *queuedConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	prepared, err := c.sqliteDriverConn.PrepareContext(ctx, query)
 	if err != nil {
-		return nil, lockError(err, false)
+		return nil, busyError(err)
 	}
 	stmt, ok := prepared.(sqliteDriverStmt)
 	if !ok {
@@ -292,50 +352,47 @@ func (s *queuedStmt) QueryContext(ctx context.Context, args []driver.NamedValue)
 	return queryInTurn(ctx, s.conn, s.kind, func() (driver.Rows, error) { return s.sqliteDriverStmt.QueryContext(ctx, args) })
 }
 
+// Ping asks SQLite for an answer.
+func (c *queuedConn) Ping(ctx context.Context) error { return busyError(c.sqliteDriverConn.Ping(ctx)) }
+
 // IsValid keeps a connection out of the pool when its transaction is still open,
 // for example after a panic. The pool then closes it, which frees the lock.
 func (c *queuedConn) IsValid() bool {
-	return !c.hasTurn && !c.inTx && c.sqliteDriverConn.IsValid()
+	return !c.hasTurn && !c.inTx && !c.broken && c.sqliteDriverConn.IsValid()
 }
 
 // Close closes the connection, which ends its transaction, and gives the turn back.
 func (c *queuedConn) Close() error {
 	err := c.sqliteDriverConn.Close()
-	c.inTx, c.reading = false, false
+	c.inTx, c.openWrites, c.broken = false, 0, false
 	c.release()
 	return err
 }
 
-// lockError marks an error that only says that the database was locked for too
-// long. A write that had its turn and ran out of time waited for the lock of
-// another program, because no other write of Bloom can hold it.
-func lockError(err error, waited bool) error {
+// busyError is the one place that decides whether an error of SQLite is temporary.
+// Every error of the driver passes here. SQLITE_BUSY says that a lock was in the way.
+// A deadline says only that the time was over: the statement may have waited for a
+// lock, or have been slow.
+func busyError(err error) error {
 	var failure *sqlitelib.Error
 	switch {
-	case err == nil:
-		return nil
+	case err == nil || errors.Is(err, core.ErrDatabaseBusy):
+		return err
 	case errors.As(err, &failure) && failure.Code()&0xff == sqlite3.SQLITE_BUSY:
-		return fmt.Errorf("%w: another program kept the database file locked: %w", core.ErrDatabaseBusy, err)
-	case waited && errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("%w: the write lock was not free in time: %w", core.ErrDatabaseBusy, err)
+		return fmt.Errorf("%w: another connection kept the database file locked: %w", core.ErrDatabaseBusy, err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: it did not finish in time: %w", core.ErrDatabaseBusy, err)
 	default:
 		return err
 	}
 }
 
-// poolError marks a deadline that ended before SQLite answered. Writes that wait
-// keep their connections, so a long lock also lets others wait for a connection,
-// which the queue cannot see. Errors of PostgreSQL stay as they are.
+// poolError marks a deadline that ended before the driver saw the statement, which
+// happens when no connection was free. Writes that wait keep their connections, so
+// a long lock leads to this too. Errors of PostgreSQL stay as they are.
 func poolError(pool *sql.DB, err error) error {
 	if _, ok := pool.Driver().(*sqlitelib.Driver); !ok {
 		return err
 	}
-	return sqliteDeadlineError(err)
-}
-
-func sqliteDeadlineError(err error) error {
-	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrDatabaseBusy) {
-		return err
-	}
-	return fmt.Errorf("%w: no connection was free, or the statement did not end, in time: %w", core.ErrDatabaseBusy, err)
+	return busyError(err)
 }

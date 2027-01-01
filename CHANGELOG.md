@@ -129,7 +129,7 @@ contracts) gets an entry here.
 - On SQLite, a sign-in or another request no longer fails after 5 seconds because other
   writes keep getting in first. Writes now take turns in the order of arrival. When the
   database stays locked for too long, for example by another program, the answer is 503
-  with the code `unavailable` instead of 500, and the log says what the request waited for.
+  with the code `unavailable` instead of 500, and the log says why.
 - A download manager that accepts calls and never answers no longer holds up the requests
   of another one. Bloom sent and checked requests one after the other, so each open request
   at the manager that hung delayed all others by 10 seconds or more. Now each manager gets
