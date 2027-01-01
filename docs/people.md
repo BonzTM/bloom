@@ -45,7 +45,7 @@ need your attention are listed under **Unfinished signups** for people with
 Write what a new user needs to know, such as which app to install.
 
 1. Open **Settings → Media servers**. This needs `admin.settings`.
-2. Choose **Signup help** in the row of the server.
+2. Choose **Sign-in** in the row of the server. **Signup help** is the second part.
 3. Write the text, and choose **Save help**. An empty text removes it.
 
 | To get | Write |
@@ -55,7 +55,8 @@ Write what a new user needs to know, such as which app to install.
 | *emphasis* or **strong** text | `*emphasis*` or `**strong**` |
 | a link | `[label](https://example.com)` |
 
-- A text holds up to 10,000 characters. Everything else, such as HTML, shows as you
+- A text holds up to 10,000 characters. Empty lines at its start and end do not count.
+  Everything else, such as HTML, shows as you
   typed it.
 - A link needs a full `http://` or `https://` address. Write `%28` and `%29` for
   parentheses in an address.

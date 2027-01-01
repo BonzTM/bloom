@@ -1,4 +1,11 @@
-import { useId, useState, type ReactNode, type SyntheticEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import type { MediaServer } from "../api/media-servers-schemas.js";
@@ -7,17 +14,43 @@ import {
   useMediaServerSignIn,
   useSetMediaServerSignIn,
 } from "../hooks/media-servers-queries.js";
+import { SignupHelpSettings } from "./signup-help-settings.js";
 
 type SignInSettingsProps = Readonly<{
   accountId: string;
   server: Pick<MediaServer, "id" | "name">;
 }>;
 
-// Sign-in with one server's accounts.
+// How people get into one server: sign-in with its accounts, and the help after
+// signup. Each part loads and saves on its own. Focus moves here when it opens, because
+// it sits below the table whose button opened it.
 export function SignInSettings({
   accountId,
   server,
-}: SignInSettingsProps): ReactNode {
+  onClose,
+}: SignInSettingsProps & Readonly<{ onClose: () => void }>): ReactNode {
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  return (
+    <section aria-labelledby={headingId} className="panel sign-in-settings">
+      <div className="section-head">
+        <h3 id={headingId} ref={heading} tabIndex={-1}>
+          Sign-in with {server.name}
+        </h3>
+        <button type="button" className="btn-ghost" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <OpenSettings accountId={accountId} server={server} />
+      <SignupHelpSettings accountId={accountId} server={server} />
+    </section>
+  );
+}
+
+function OpenSettings({ accountId, server }: SignInSettingsProps): ReactNode {
   const settings = useMediaServerSignIn(accountId, server.id);
   if (settings.status === "pending") {
     return <AsyncStatus>Loading sign-in settings…</AsyncStatus>;

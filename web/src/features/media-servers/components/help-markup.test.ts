@@ -136,3 +136,21 @@ it("reads the longest text with unfinished markup quickly", () => {
   parseHelp(`-${" ".repeat(9_999)}`);
   expect(performance.now() - started).toBeLessThan(2_000);
 });
+
+it.each([" ", "\t", "\u00a0", "\u200b", "\u200b \u2060"])(
+  "leaves a link with the blank label %j as it was typed",
+  (label) => {
+    const text = `a[${label}](https://example.com)b`;
+    expect(parseHelp(text)).toEqual([
+      { kind: "paragraph", content: [{ kind: "text", text }] },
+    ]);
+  },
+);
+
+it("keeps a link whose label is only a symbol", () => {
+  for (const label of ["→", "🌸", "*", "1"]) {
+    expect(
+      JSON.stringify(parseHelp(`[${label}](https://a.example)`)),
+    ).toContain('"link"');
+  }
+});

@@ -25,6 +25,9 @@ const LIST_ITEM = /^\s*(?:[-*]|(\d{1,9})[.)])\s+(\S.*)$/u;
 const INLINE =
   /\*\*([^\s*](?:[^*]*[^\s*])?)\*\*|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(([^()\s]+)\)/gu;
 
+// A link that nobody can see is a trap, so its label needs something that shows.
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+
 export function parseHelp(text: string): readonly HelpBlock[] {
   const drafts: Draft[] = [];
   let open: Draft | undefined;
@@ -84,7 +87,7 @@ function parseInline(text: string): readonly HelpInline[] {
   let end = 0;
   for (const match of text.matchAll(INLINE)) {
     const part = inlinePart(match);
-    // A refused address leaves the whole link as the operator typed it.
+    // A refused address or a blank label leaves the whole link as the operator typed it.
     if (part === undefined) {
       continue;
     }
@@ -109,7 +112,7 @@ function inlinePart(match: RegExpExecArray): HelpInline | undefined {
     return { kind: "emphasis", content: parseInline(emphasis) };
   }
   const href = safeWebAddress(address);
-  return href === undefined
+  return href === undefined || !VISIBLE.test(label)
     ? undefined
     : { kind: "link", href, content: parseInline(label) };
 }

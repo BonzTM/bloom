@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { NavIcon } from "../../../app/nav-icons.js";
+import { accessDenial } from "../../../lib/api/errors.js";
 import { useOwnSignupHelp } from "../../media-servers/hooks/signup-help-queries.js";
 import type { KnownPermission, Permission } from "../api/auth-schemas.js";
 import { useLogout, useSession } from "../hooks/auth-queries.js";
@@ -189,7 +190,10 @@ function AccountLinks({
   // The server answers only accounts with a permission. Without a text for this
   // person there is no page to offer.
   const help = useOwnSignupHelp(granted.length > 0 ? accountId : undefined);
-  const hasHelp = help.data !== undefined && help.data.length > 0;
+  const hasHelp =
+    help.data !== undefined &&
+    help.data.length > 0 &&
+    accessDenial(help.error) === undefined;
   return (
     <ul>
       {links.map((link) => (

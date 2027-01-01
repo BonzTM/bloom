@@ -25,6 +25,16 @@ export function SignupHelpSettings({
   accountId,
   server,
 }: SignupHelpSettingsProps): ReactNode {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="card">
+      <h4 id={headingId}>Signup help</h4>
+      <OpenHelp accountId={accountId} server={server} />
+    </section>
+  );
+}
+
+function OpenHelp({ accountId, server }: SignupHelpSettingsProps): ReactNode {
   const help = useSignupHelp(accountId, server.id);
   if (help.data !== undefined) {
     return (
@@ -73,7 +83,7 @@ function HelpForm({
     const parsed = helpTextSchema.safeParse(input.current?.value.trim() ?? "");
     setInvalid(parsed.error?.issues[0]?.message);
     if (parsed.success) {
-      save.mutate(parsed.data);
+      save.save(parsed.data);
     } else {
       save.reset();
       input.current?.focus();
