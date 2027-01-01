@@ -611,7 +611,7 @@ func TestWatchExportFullRouteRejectsMissingPermissionBeforeStreaming(t *testing.
 	assertExportSecurityHeaders(t, response)
 }
 
-func TestWatchExportFullRouteReturnsJSONWhenSessionCommitFails(t *testing.T) {
+func TestWatchExportFullRouteAnswersWhenOnlyTheSessionRenewalFails(t *testing.T) {
 	harness := newAuthHarness(t, nil)
 	cookie := sessionCookie(t, harness.login(t, "alice", "secret-password"))
 	harness.sessionStore.mu.Lock()
@@ -620,15 +620,19 @@ func TestWatchExportFullRouteReturnsJSONWhenSessionCommitFails(t *testing.T) {
 	request := exportRouteRequest(cookie)
 	recorder := httptest.NewRecorder()
 	recovered := capturePanic(func() { harness.h.ServeHTTP(recorder, request) })
-	if recovered != nil || recorder.Code != http.StatusInternalServerError ||
-		!strings.HasPrefix(recorder.Header().Get("Content-Type"), "application/json") {
-		t.Fatalf("session commit failure = panic %v status %d type %q body %s",
-			recovered, recorder.Code, recorder.Header().Get("Content-Type"), recorder.Body.String())
+	if recovered != nil || recorder.Code != http.StatusOK || recorder.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("session renewal failure = panic %v status %d type %q",
+			recovered, recorder.Code, recorder.Header().Get("Content-Type"))
 	}
-	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/ErrorResponse")
+	if _, err := zip.NewReader(bytes.NewReader(recorder.Body.Bytes()), int64(recorder.Body.Len())); err != nil {
+		t.Fatalf("export after a session renewal failure is not a readable ZIP archive: %v", err)
+	}
 	assertExportSecurityHeaders(t, recorder)
-	if event := harness.audit.last(t); event.Action != "watch.export" || event.Result != telemetry.AuditFailure {
-		t.Fatalf("session commit failure audit = %+v", event)
+	if event := harness.audit.last(t); event.Action != "watch.export" || event.Result != telemetry.AuditSuccess {
+		t.Fatalf("session renewal failure audit = %+v", event)
+	}
+	if !strings.Contains(harness.logs.String(), "renew session idle expiry failed") {
+		t.Fatalf("the failed renewal is not in the log: %q", harness.logs.String())
 	}
 }
 

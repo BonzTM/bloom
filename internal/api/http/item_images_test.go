@@ -61,8 +61,8 @@ func TestItemImageDoesNotWriteTheSession(t *testing.T) {
 		t.Fatalf("image Set-Cookie = %v, want none", setCookie)
 	}
 	me := h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie)
-	if me.Code != http.StatusInternalServerError {
-		t.Fatalf("auth/me with failing session commits = %d, want 500 from the idle-expiry write", me.Code)
+	if me.Code != http.StatusOK || !strings.Contains(h.logs.String(), "renew session idle expiry failed") {
+		t.Fatalf("auth/me with failing session commits = %d, want 200 and the failed idle-expiry write in the log", me.Code)
 	}
 }
 

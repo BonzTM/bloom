@@ -159,6 +159,10 @@ contracts) gets an entry here.
 - A request that runs out of time answers `503` with the code `unavailable` instead of `500`,
   on SQLite and PostgreSQL. This covers a slow database, a slow password check and a slow
   identity provider. The log line of the failure now has `"status":503`.
+- When only the new end of a session cannot be saved, the person gets the page that they asked
+  for. Before, a finished answer became an error. The log has the warning `renew session idle
+  expiry failed`, and the next request tries again. A failed sign-in, sign-out or password
+  change is still an error.
 - On SQLite, a change that was stored no longer answers `503` when the disk needs longer
   than the time limit of the request. Before, deleting a media server could fail in the
   answer and in the audit stream although it was gone.

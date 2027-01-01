@@ -4,16 +4,25 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// expiryStore tells when a session ends, as the store of Bloom does.
+// expiryStore tells when a session ends, as the store of Bloom does, and counts
+// the attempts to save one.
 type expiryStore struct {
 	*controllableSessionStore
 	expiry time.Time
+	saves  int
+}
+
+func (s *expiryStore) CommitCtx(ctx context.Context, token string, data []byte, expiry time.Time) error {
+	s.saves++
+	return s.controllableSessionStore.CommitCtx(ctx, token, data, expiry)
 }
 
 func (s *expiryStore) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
@@ -25,7 +34,7 @@ func (s *expiryStore) FindCtx(ctx context.Context, token string) ([]byte, bool, 
 }
 
 // A request that only reads must not wait for a write, unless the idle expiry has
-// moved far enough. The failing store shows whether the request writes.
+// moved far enough. The person gets the answer also when that write fails.
 func TestReadWritesTheSessionOnlyWhenItsIdleExpiryMoved(t *testing.T) {
 	const idle = 15 * time.Minute // As in newAuthHarnessConfig, with a lifetime of one hour.
 	tests := []struct {
@@ -47,15 +56,19 @@ func TestReadWritesTheSessionOnlyWhenItsIdleExpiryMoved(t *testing.T) {
 			h.sessionStore.mu.Lock()
 			h.sessionStore.commitErr = errors.Join(core.ErrSessionStore, core.ErrDatabaseBusy)
 			h.sessionStore.mu.Unlock()
-			h.server.sessions.Store = &expiryStore{h.sessionStore, time.Now().Add(test.left)}
+			store := &expiryStore{controllableSessionStore: h.sessionStore, expiry: time.Now().Add(test.left)}
+			h.server.sessions.Store = store
 
 			answer := h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie)
-			want := http.StatusOK
-			if test.writes {
-				want = http.StatusServiceUnavailable
+			if answer.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", answer.Code, answer.Body.String())
 			}
-			if answer.Code != want {
-				t.Fatalf("status = %d, want %d: %s", answer.Code, want, answer.Body.String())
+			want := 0
+			if test.writes {
+				want = 1
+			}
+			if store.saves != want {
+				t.Errorf("attempts to save the session = %d, want %d", store.saves, want)
 			}
 			if got := answer.Header().Values("Set-Cookie"); len(got) != 0 {
 				t.Errorf("Set-Cookie = %v without a write, want none", got)
@@ -68,7 +81,7 @@ func TestReadWritesTheSessionOnlyWhenItsIdleExpiryMoved(t *testing.T) {
 func TestRenewedIdleExpiryReachesTheCookie(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
-	h.server.sessions.Store = &expiryStore{h.sessionStore, time.Now().Add(time.Minute)}
+	h.server.sessions.Store = &expiryStore{controllableSessionStore: h.sessionStore, expiry: time.Now().Add(time.Minute)}
 	renewed := sessionCookie(t, h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie))
 	if left := time.Until(renewed.Expires); renewed.Value != cookie.Value || left < 14*time.Minute {
 		t.Fatalf("the cookie ends in %s, want about 15 minutes for the same session", left)
@@ -83,5 +96,69 @@ func TestIdleExpiryNeverPassesTheLifetime(t *testing.T) {
 	}
 	if !idleExpiryMoved(now.Add(10*time.Second), deadline, now, time.Hour) {
 		t.Error("a session that can still be extended to its lifetime is not written")
+	}
+}
+
+// The database is locked during one request and free again at the next one.
+func TestFailedIdleRenewalIsLoggedAndTriedAgain(t *testing.T) {
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	h.server.sessions.Store = &expiryStore{controllableSessionStore: h.sessionStore, expiry: time.Now().Add(time.Minute)}
+	fail := func(err error) {
+		h.sessionStore.mu.Lock()
+		defer h.sessionStore.mu.Unlock()
+		h.sessionStore.commitErr = err
+	}
+
+	fail(errors.Join(core.ErrSessionStore, core.ErrDatabaseBusy))
+	answer := h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie)
+	if answer.Code != http.StatusOK || len(answer.Header().Values("Set-Cookie")) != 0 {
+		t.Fatalf("answer = %d with Set-Cookie %v, want 200 without one", answer.Code, answer.Header().Values("Set-Cookie"))
+	}
+	for _, want := range []string{
+		`"level":"WARN","msg":"renew session idle expiry failed"`, `"route":"/api/v1/auth/me"`,
+		`"request_id":"` + answer.Header().Get("X-Request-ID") + `"`, core.ErrDatabaseBusy.Error(),
+	} {
+		if !strings.Contains(h.logs.String(), want) {
+			t.Errorf("the log lacks %s: %s", want, h.logs.String())
+		}
+	}
+
+	fail(nil)
+	if renewed := sessionCookie(t, h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie)); renewed.Value != cookie.Value {
+		t.Error("the next request did not renew the same session")
+	}
+}
+
+// A renewal is due in each case too, and must not hide that something else was lost.
+func TestLostSessionChangeStaysAnError(t *testing.T) {
+	for name, wrap := range map[string]func(*Server, http.Handler) http.Handler{
+		"buffered": (*Server).loadAndSaveSessions, "streamed": (*Server).loadAndStreamSessions,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAuthHarness(t, nil)
+			cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+			h.sessionStore.commitErr = core.ErrSessionStore
+			handler := wrap(h.server, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				h.server.sessions.Put(r.Context(), core.SessionAuthenticatedKey, int64(1))
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			request := httptest.NewRequest(http.MethodPut, "https://bloom.test/api/v1/me/password", nil)
+			request.AddCookie(cookie)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusInternalServerError || decodeEnvelope(t, recorder).Code != codeInternal {
+				t.Errorf("lost change = %d %s, want 500", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}
+
+func TestFailedSignOutStaysAnError(t *testing.T) {
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	h.sessionStore.deleteErr = core.ErrSessionStore
+	if answer := h.request(t, http.MethodPost, "/api/v1/auth/logout", "", cookie); answer.Code != http.StatusInternalServerError {
+		t.Errorf("sign-out without a write = %d, want 500", answer.Code)
 	}
 }
