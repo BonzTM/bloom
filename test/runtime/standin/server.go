@@ -35,9 +35,11 @@ type Call struct {
 type Server struct {
 	URL string
 
-	http  *http.Server
-	mu    sync.Mutex
-	calls []Call
+	http    *http.Server
+	handler http.Handler
+	mu      sync.Mutex
+	calls   []Call
+	hanging bool
 }
 
 // CheckAddress refuses what Bloom or the network must not see: Bloom rejects
@@ -63,7 +65,8 @@ func serve(ctx context.Context, host string, handler http.Handler, certificates 
 		return nil, fmt.Errorf("stand-in: %w", err)
 	}
 	s := &Server{URL: "http://" + listener.Addr().String()}
-	s.http = &http.Server{Handler: s.record(handler), ReadHeaderTimeout: 5 * time.Second}
+	s.handler = s.record(handler)
+	s.http = &http.Server{Handler: s.handler, ReadHeaderTimeout: 5 * time.Second}
 	start := s.http.Serve
 	if len(certificates) > 0 {
 		s.URL = "https://" + listener.Addr().String()
@@ -80,6 +83,36 @@ func serve(ctx context.Context, host string, handler http.Handler, certificates 
 
 // Close stops the stand-in and drops its open connections.
 func (s *Server) Close() error { return s.http.Close() }
+
+// Hang makes the server take each call and never answer it.
+func (s *Server) Hang() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hanging = true
+}
+
+// Resume makes a server work again that hangs or that Close stopped. It keeps
+// its address. It does not work for a server with a certificate.
+func (s *Server) Resume(ctx context.Context) error {
+	s.mu.Lock()
+	wasHanging := s.hanging
+	s.hanging = false
+	s.mu.Unlock()
+	if wasHanging {
+		return nil
+	}
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", strings.TrimPrefix(s.URL, "http://"))
+	if err != nil {
+		return fmt.Errorf("stand-in: %w", err)
+	}
+	s.http = &http.Server{Handler: s.handler, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			panic(err) // The listener is ours, so nothing else can end it.
+		}
+	}()
+	return nil
+}
 
 // Calls returns the recorded calls with this method and path prefix, oldest first.
 // An empty method matches each one.
@@ -109,7 +142,12 @@ func (s *Server) record(next http.Handler) http.Handler {
 		s.calls = append(s.calls, Call{
 			At: time.Now(), Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Body: string(body),
 		})
+		hanging := s.hanging
 		s.mu.Unlock()
+		if hanging {
+			<-r.Context().Done()
+			return
+		}
 		answer := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(answer, r)
 		s.mu.Lock()

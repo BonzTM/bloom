@@ -50,8 +50,8 @@ func checkPlayback(ctx context.Context, t *testing.T, s *site) {
 	item := s.jellyfin.AddItem(library, "Movie", "The Watched Film")
 	s.jellyfin.Connect(idle, "idle-phone")
 	s.jellyfin.Play(viewer, "viewer-tv", item)
-	one := func(list string, ended bool) func() error {
-		return func() error {
+	one := func(list string, ended bool) func(context.Context) error {
+		return func(ctx context.Context) error {
 			found, err := s.watches(ctx, list, "playback-"+list, viewer)
 			if err != nil {
 				return err
@@ -84,7 +84,7 @@ func checkCatalog(ctx context.Context, t *testing.T, s *site) {
 	sync := "/media-servers/" + s.serverID + "/catalog/sync"
 	s.do(ctx, t, http.StatusAccepted, "catalog-sync", http.MethodPost, sync, nil, nil)
 	repeated := 0
-	s.wait(ctx, t, shortPass, "the items of the libraries appear", func() error {
+	s.wait(ctx, t, shortPass, "the items of the libraries appear", func(ctx context.Context) error {
 		err := errors.Join(
 			s.libraryHas(ctx, "catalog-films", films, "First Film", "Second Film"), s.libraryHas(ctx, "catalog-shows", shows, "First Show"))
 		// Bloom accepts a new sync only when none waits or runs.
@@ -146,7 +146,7 @@ func (s *site) runImport(ctx context.Context, t *testing.T, name string, want im
 	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/imports",
 		standin.Object{"media_server_id": s.serverID, "source": "playback_reporting"}, &job)
 	want.ID = job.ID
-	s.wait(ctx, t, shortPass, "the import finishes", func() error {
+	s.wait(ctx, t, shortPass, "the import finishes", func(ctx context.Context) error {
 		err := s.api.Expect(ctx, http.StatusOK, name, http.MethodGet, "/imports/"+want.ID, nil, &job)
 		if err == nil && job != want {
 			err = fmt.Errorf("the import is %+v, want %+v", job, want)
@@ -171,7 +171,7 @@ func checkAccessExpirer(ctx context.Context, t *testing.T, s *site) {
 		t.Fatal("the setup took too long; the promotion must come before the end date")
 	}
 	want := map[string]string{leaver: "applied", promoted: "skipped", stayer: "scheduled", administrator: ""}
-	s.wait(ctx, t, time.Until(due)+minutePass, "the end dates are settled", func() error { return s.expiryStates(ctx, want) })
+	s.wait(ctx, t, time.Until(due)+minutePass, "the end dates are settled", func(ctx context.Context) error { return s.expiryStates(ctx, want) })
 
 	changes := s.jellyfin.Calls(http.MethodPost, "/Users/"+leaver)
 	if !s.jellyfin.Disabled(leaver) || len(changes) != 1 || changes[0].At.Before(due) || changes[0].At.After(due.Add(minutePass)) {
@@ -239,7 +239,7 @@ func checkInviteReconciler(ctx context.Context, t *testing.T, s *site) {
 		t.Fatalf("unfinished signups: %d (%v), want one with its person still on the server", left, err)
 	}
 	s.jellyfin.RefuseChanges("Halfway", false)
-	s.wait(ctx, t, shortPass, "the unfinished signup is cleaned up", func() error {
+	s.wait(ctx, t, shortPass, "the unfinished signup is cleaned up", func(ctx context.Context) error {
 		left, err := s.unfinishedSignups(ctx)
 		if err == nil && (left != 0 || s.jellyfin.HasUser("Halfway")) {
 			err = errors.New("the person of the unfinished signup is still there")

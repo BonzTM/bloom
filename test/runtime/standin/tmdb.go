@@ -46,10 +46,18 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 	})
 	mux.HandleFunc("GET /3/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if !isNumber(id) { // A list, such as the popular ones.
+			answerAnything(w, r)
+			return
+		}
 		writeJSON(w, Object{"id": json.Number(id), "title": "Title " + id, "release_date": "2020-01-01"})
 	})
 	mux.HandleFunc("GET /3/tv/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if !isNumber(id) { // A list, such as the popular ones.
+			answerAnything(w, r)
+			return
+		}
 		season := func(number int) Object {
 			return Object{"season_number": number, "name": fmt.Sprint("Season ", number), "episode_count": 2, "air_date": "2020-01-01"}
 		}
@@ -57,6 +65,7 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 			"id": json.Number(id), "name": "Title " + id, "first_air_date": "2020-01-01", "seasons": []Object{season(1), season(2)},
 		})
 	})
+	mux.HandleFunc("GET /3/", answerAnything)
 	t := &TMDB{Authority: authority}
 	if t.Server, err = serve(ctx, host, mux, certificate); err != nil {
 		return nil, err
@@ -65,6 +74,28 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 		return nil, errors.Join(err, t.Server.Close())
 	}
 	return t, nil
+}
+
+func isNumber(id string) bool { return id != "" && strings.Trim(id, "0123456789") == "" }
+
+// answerAnything serves each list and each named thing with one answer that has
+// the fields of all of them: one title, one genre, and the number that was asked for.
+func answerAnything(w http.ResponseWriter, r *http.Request) {
+	page, id := r.URL.Query().Get("page"), r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	if page == "" {
+		page = "1"
+	}
+	if !isNumber(id) {
+		id = "1"
+	}
+	writeJSON(w, Object{
+		"page": json.Number(page), "total_pages": 1, "total_results": 1, "id": json.Number(id), "name": "Name " + id,
+		"genres": []Object{{"id": 28, "name": "Genre"}}, "parts": []Object{},
+		"results": []Object{{
+			"id": 1001, "media_type": "movie", "title": "Title 1001", "name": "Title 1001",
+			"release_date": "2020-01-01", "first_air_date": "2020-01-01",
+		}},
+	})
 }
 
 // Close stops the service and the proxy.
@@ -82,18 +113,19 @@ func (t *TMDB) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	client, _, err := http.NewResponseController(w).Hijack()
+	client, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		_ = upstream.Close()
 		return
 	}
-	go pipe(upstream, client)
-	go pipe(client, upstream)
+	// The client can already have sent more, and the server has read it.
+	go pipe(upstream, client, buffered)
+	go pipe(client, upstream, upstream)
 }
 
-// pipe copies until one side ends, then ends both.
-func pipe(to, from net.Conn) {
-	_, _ = io.Copy(to, from) //nolint:errcheck // An end and a break both end the tunnel.
+// pipe copies what comes from one side until either ends, then ends both.
+func pipe(to, from net.Conn, source io.Reader) {
+	_, _ = io.Copy(to, source) //nolint:errcheck // An end and a break both end the tunnel.
 	_ = to.Close()
 	_ = from.Close()
 }

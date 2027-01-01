@@ -58,7 +58,8 @@ in the order in which the areas need each other.
 - **A route:** add it, with its access rule, to the list of its area in
   `internal/api/http`, such as `routes_discovery.go`. Then run
   `go test ./internal/runtime -run TestRouteTableIsUnchanged -update` and commit the
-  changed line of the route table.
+  changed line of the route table. A GET route also needs an entry in
+  `test/runtime/pages/pages.go`, which the outage check reads.
 - **A worker:** give it a `Run` method that ends with its context. Add it with a name to
   the entry of its area, and to `TestRunStartsEveryWorker`. It starts when the server
   answers. If it returns an error, Bloom stops and names the worker.
