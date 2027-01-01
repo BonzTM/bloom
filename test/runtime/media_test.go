@@ -3,6 +3,7 @@
 package runtime_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,14 +24,14 @@ type watch struct {
 
 // watches reads the stored watches of one person: "now" has the open ones and
 // "history" the ended ones.
-func (s *site) watches(list, name, userID string) ([]watch, error) {
+func (s *site) watches(ctx context.Context, list, name, userID string) ([]watch, error) {
 	var page struct {
 		Items []struct {
 			watch
 			UserID string `json:"media_user_id"`
 		}
 	}
-	err := s.api.Expect(s.ctx, http.StatusOK, name, http.MethodGet, "/playback/"+list+"?page_size=100", nil, &page)
+	err := s.api.Expect(ctx, http.StatusOK, name, http.MethodGet, "/playback/"+list+"?page_size=100", nil, &page)
 	var found []watch
 	for _, item := range page.Items {
 		if item.UserID == userID {
@@ -42,7 +43,7 @@ func (s *site) watches(list, name, userID string) ([]watch, error) {
 
 // checkPlayback: a session of the media server becomes one watch, and the watch
 // ends with the session. An app that plays nothing makes none.
-func checkPlayback(t *testing.T, s *site) {
+func checkPlayback(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	viewer, idle := s.jellyfin.AddUser("Viewer", false), s.jellyfin.AddUser("Idle", false)
 	library := s.jellyfin.AddLibrary("Evening films", "movies")
@@ -51,7 +52,7 @@ func checkPlayback(t *testing.T, s *site) {
 	s.jellyfin.Play(viewer, "viewer-tv", item)
 	one := func(list string, ended bool) func() error {
 		return func() error {
-			found, err := s.watches(list, "playback-"+list, viewer)
+			found, err := s.watches(ctx, list, "playback-"+list, viewer)
 			if err != nil {
 				return err
 			}
@@ -62,32 +63,32 @@ func checkPlayback(t *testing.T, s *site) {
 			return nil
 		}
 	}
-	s.wait(t, minutePass, "the session becomes a watch", one("now", false))
-	if found, err := s.watches("now", "playback-idle", idle); err != nil || len(found) != 0 {
+	s.wait(ctx, t, minutePass, "the session becomes a watch", one("now", false))
+	if found, err := s.watches(ctx, "now", "playback-idle", idle); err != nil || len(found) != 0 {
 		t.Fatalf("watches of the idle person are %+v (%v), want none", found, err)
 	}
 	s.jellyfin.Stop("viewer-tv")
-	s.wait(t, shortPass, "the watch ends with the session", one("history", true))
+	s.wait(ctx, t, shortPass, "the watch ends with the session", one("history", true))
 }
 
 // checkCatalog: each library has its own items after one sync, and no others. On
 // SQLite, a binary older than 57ac91a can fail that sync when something else
 // writes at the same moment. Only -repeat-sync accepts this: the check then asks
 // again as an operator does, and prints how often.
-func checkCatalog(t *testing.T, s *site) {
+func checkCatalog(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	films, shows := s.jellyfin.AddLibrary("Films", "movies"), s.jellyfin.AddLibrary("Shows", "tvshows")
 	s.jellyfin.AddItem(films, "Movie", "First Film")
 	s.jellyfin.AddItem(films, "Movie", "Second Film")
 	s.jellyfin.AddItem(shows, "Series", "First Show")
 	sync := "/media-servers/" + s.serverID + "/catalog/sync"
-	s.do(t, http.StatusAccepted, "catalog-sync", http.MethodPost, sync, nil, nil)
+	s.do(ctx, t, http.StatusAccepted, "catalog-sync", http.MethodPost, sync, nil, nil)
 	repeated := 0
-	s.wait(t, shortPass, "the items of the libraries appear", func() error {
+	s.wait(ctx, t, shortPass, "the items of the libraries appear", func() error {
 		err := errors.Join(
-			s.libraryHas("catalog-films", films, "First Film", "Second Film"), s.libraryHas("catalog-shows", shows, "First Show"))
+			s.libraryHas(ctx, "catalog-films", films, "First Film", "Second Film"), s.libraryHas(ctx, "catalog-shows", shows, "First Show"))
 		// Bloom accepts a new sync only when none waits or runs.
-		if err != nil && *repeatSync && s.api.Expect(s.ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
+		if err != nil && *repeatSync && s.api.Expect(ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
 			repeated++
 		}
 		return err
@@ -97,10 +98,10 @@ func checkCatalog(t *testing.T, s *site) {
 	}
 }
 
-func (s *site) libraryHas(name, library string, want ...string) error {
+func (s *site) libraryHas(ctx context.Context, name, library string, want ...string) error {
 	var page struct{ Items []struct{ Name string } }
 	path := "/media-servers/" + s.serverID + "/libraries/" + library + "/items"
-	if err := s.api.Expect(s.ctx, http.StatusOK, name, http.MethodGet, path, nil, &page); err != nil {
+	if err := s.api.Expect(ctx, http.StatusOK, name, http.MethodGet, path, nil, &page); err != nil {
 		return err
 	}
 	names := make([]string, 0, len(page.Items))
@@ -122,7 +123,7 @@ type importJob struct {
 
 // checkImports: the history plugin has three good rows and a broken one. A
 // second import of the same rows adds nothing.
-func checkImports(t *testing.T, s *site) {
+func checkImports(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	person := s.jellyfin.AddUser("Historian", false)
 	library := s.jellyfin.AddLibrary("Old films", "movies")
@@ -131,22 +132,22 @@ func checkImports(t *testing.T, s *site) {
 		s.jellyfin.AddHistory(person, s.jellyfin.AddItem(library, "Movie", name), name, started.AddDate(0, 0, day), 3600)
 	}
 	s.jellyfin.AddHistory(person, s.jellyfin.AddItem(library, "Movie", "Broken"), "Broken", started, -1)
-	s.runImport(t, "import-first", importJob{State: "completed", Read: 4, Imported: 3, Skipped: 1})
-	s.runImport(t, "import-again", importJob{State: "completed", Read: 4, Skipped: 1, Duplicate: 3})
-	found, err := s.watches("history", "import-history", person)
+	s.runImport(ctx, t, "import-first", importJob{State: "completed", Read: 4, Imported: 3, Skipped: 1})
+	s.runImport(ctx, t, "import-again", importJob{State: "completed", Read: 4, Skipped: 1, Duplicate: 3})
+	found, err := s.watches(ctx, "history", "import-history", person)
 	if err != nil || len(found) != 3 || slices.ContainsFunc(found, func(w watch) bool { return w.ImportSource != "playback_reporting" }) {
 		t.Fatalf("imported watches are %+v (%v), want three from the plugin", found, err)
 	}
 }
 
-func (s *site) runImport(t *testing.T, name string, want importJob) {
+func (s *site) runImport(ctx context.Context, t *testing.T, name string, want importJob) {
 	t.Helper()
 	var job importJob
-	s.do(t, http.StatusCreated, name, http.MethodPost, "/imports",
+	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/imports",
 		standin.Object{"media_server_id": s.serverID, "source": "playback_reporting"}, &job)
 	want.ID = job.ID
-	s.wait(t, shortPass, "the import finishes", func() error {
-		err := s.api.Expect(s.ctx, http.StatusOK, name, http.MethodGet, "/imports/"+want.ID, nil, &job)
+	s.wait(ctx, t, shortPass, "the import finishes", func() error {
+		err := s.api.Expect(ctx, http.StatusOK, name, http.MethodGet, "/imports/"+want.ID, nil, &job)
 		if err == nil && job != want {
 			err = fmt.Errorf("the import is %+v, want %+v", job, want)
 		}
@@ -156,21 +157,21 @@ func (s *site) runImport(t *testing.T, name string, want importJob) {
 
 // checkAccessExpirer: a person whose end date passes is disabled, not before and
 // at most one pass later. Administrators and a person with a later date keep access.
-func checkAccessExpirer(t *testing.T, s *site) {
+func checkAccessExpirer(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	leaver, stayer := s.jellyfin.AddUser("Leaver", false), s.jellyfin.AddUser("Stayer", false)
 	promoted, administrator := s.jellyfin.AddUser("Promoted", false), s.jellyfin.AddUser("Administrator", true)
 	due := time.Now().Add(5 * time.Second).UTC()
-	s.setExpiry(t, http.StatusNoContent, leaver, due)
-	s.setExpiry(t, http.StatusNoContent, promoted, due)
-	s.setExpiry(t, http.StatusNoContent, stayer, due.Add(time.Hour))
-	s.setExpiry(t, http.StatusConflict, administrator, due)
+	s.setExpiry(ctx, t, http.StatusNoContent, leaver, due)
+	s.setExpiry(ctx, t, http.StatusNoContent, promoted, due)
+	s.setExpiry(ctx, t, http.StatusNoContent, stayer, due.Add(time.Hour))
+	s.setExpiry(ctx, t, http.StatusConflict, administrator, due)
 	s.jellyfin.Promote(promoted)
 	if time.Now().After(due) {
 		t.Fatal("the setup took too long; the promotion must come before the end date")
 	}
 	want := map[string]string{leaver: "applied", promoted: "skipped", stayer: "scheduled", administrator: ""}
-	s.wait(t, time.Until(due)+minutePass, "the end dates are settled", func() error { return s.expiryStates(want) })
+	s.wait(ctx, t, time.Until(due)+minutePass, "the end dates are settled", func() error { return s.expiryStates(ctx, want) })
 
 	changes := s.jellyfin.Calls(http.MethodPost, "/Users/"+leaver)
 	if !s.jellyfin.Disabled(leaver) || len(changes) != 1 || changes[0].At.Before(due) || changes[0].At.After(due.Add(minutePass)) {
@@ -184,22 +185,22 @@ func checkAccessExpirer(t *testing.T, s *site) {
 	}
 }
 
-func (s *site) setExpiry(t *testing.T, status int, userID string, at time.Time) {
+func (s *site) setExpiry(ctx context.Context, t *testing.T, status int, userID string, at time.Time) {
 	t.Helper()
-	s.do(t, status, "expiry-"+userID, http.MethodPut, s.people()+"/"+userID+"/expiry",
+	s.do(ctx, t, status, "expiry-"+userID, http.MethodPut, s.people()+"/"+userID+"/expiry",
 		standin.Object{"expires_at": at, "action": "disable"}, nil)
 }
 
 func (s *site) people() string { return "/people/servers/" + s.serverID + "/users" }
 
-func (s *site) expiryStates(want map[string]string) error {
+func (s *site) expiryStates(ctx context.Context, want map[string]string) error {
 	var people struct {
 		Items []struct {
 			ID     string
 			Expiry struct{ State string }
 		}
 	}
-	if err := s.api.Expect(s.ctx, http.StatusOK, "expiry-people", http.MethodGet, s.people(), nil, &people); err != nil {
+	if err := s.api.Expect(ctx, http.StatusOK, "expiry-people", http.MethodGet, s.people(), nil, &people); err != nil {
 		return err
 	}
 	seen := 0
@@ -222,24 +223,24 @@ func (s *site) expiryStates(want map[string]string) error {
 // checkInviteReconciler: the media server creates a person and then refuses each
 // change, so the signup leaves that person behind. Bloom removes them when the
 // server works again. A person whose signup worked stays.
-func checkInviteReconciler(t *testing.T, s *site) {
+func checkInviteReconciler(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	var invite struct{ Code string }
-	s.do(t, http.StatusCreated, "invite", http.MethodPost, "/invites",
+	s.do(ctx, t, http.StatusCreated, "invite", http.MethodPost, "/invites",
 		standin.Object{"media_server_id": s.serverID, "label": "Runtime check"}, &invite)
 	accept := func(status int, username string) {
-		s.do(t, status, "invite-"+username, http.MethodPost, "/invite/"+invite.Code+"/accept",
+		s.do(ctx, t, status, "invite-"+username, http.MethodPost, "/invite/"+invite.Code+"/accept",
 			standin.Object{"username": username, "password": "plum-orbit-lantern-44-quiet"}, nil)
 	}
 	accept(http.StatusCreated, "Newcomer")
 	s.jellyfin.RefuseChanges("Halfway", true)
 	accept(http.StatusBadGateway, "Halfway")
-	if left, err := s.unfinishedSignups(); err != nil || left != 1 || !s.jellyfin.HasUser("Halfway") {
+	if left, err := s.unfinishedSignups(ctx); err != nil || left != 1 || !s.jellyfin.HasUser("Halfway") {
 		t.Fatalf("unfinished signups: %d (%v), want one with its person still on the server", left, err)
 	}
 	s.jellyfin.RefuseChanges("Halfway", false)
-	s.wait(t, shortPass, "the unfinished signup is cleaned up", func() error {
-		left, err := s.unfinishedSignups()
+	s.wait(ctx, t, shortPass, "the unfinished signup is cleaned up", func() error {
+		left, err := s.unfinishedSignups(ctx)
 		if err == nil && (left != 0 || s.jellyfin.HasUser("Halfway")) {
 			err = errors.New("the person of the unfinished signup is still there")
 		}
@@ -250,8 +251,8 @@ func checkInviteReconciler(t *testing.T, s *site) {
 	}
 }
 
-func (s *site) unfinishedSignups() (int, error) {
+func (s *site) unfinishedSignups(ctx context.Context) (int, error) {
 	var failures struct{ Items []struct{ Username string } }
-	err := s.api.Expect(s.ctx, http.StatusOK, "invite-unfinished", http.MethodGet, "/invites/provisioning-failures", nil, &failures)
+	err := s.api.Expect(ctx, http.StatusOK, "invite-unfinished", http.MethodGet, "/invites/provisioning-failures", nil, &failures)
 	return len(failures.Items), err
 }
