@@ -17,7 +17,7 @@ type optionsAdapter struct {
 
 func (a *optionsAdapter) Probe(context.Context) (core.DownloadManagerInfo, error) {
 	return core.DownloadManagerInfo{Options: core.DownloadManagerOptions{
-		QualityProfiles: []core.DownloadManagerOption{{ID: "1", Name: "Any"}, {ID: "6", Name: "HD - 720p/1080p"}, {ID: "9", Name: "4"}},
+		QualityProfiles: []core.DownloadManagerOption{{ID: "1", Name: "Any"}, {ID: "6", Name: "HD - 720p/1080p"}, {ID: "9", Name: "4"}, {ID: "12", Name: "6"}},
 		RootFolders:     []core.DownloadManagerOption{{ID: "/tv", Name: "/tv"}},
 		Tags:            []core.DownloadManagerOption{{ID: "2", Name: "bloom"}, {ID: "3", Name: "kids"}},
 	}}, a.probeErr
@@ -49,9 +49,8 @@ func TestAddSendsIDsForStoredOptions(t *testing.T) {
 		wantTag []string
 	}{
 		"names":                        {quality: "HD - 720p/1080p", tags: []string{"kids", "bloom"}, want: "6", wantTag: []string{"3", "2"}},
-		"IDs":                          {quality: "6", tags: []string{"3"}, want: "6", wantTag: []string{"3"}},
+		"IDs":                          {quality: "1", tags: []string{"3"}, want: "1", wantTag: []string{"3"}},
 		"a name that looks like an ID": {quality: "4", want: "9"},
-		"an ID that is not listed":     {quality: "42", want: "42"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter := &optionsAdapter{}
@@ -67,16 +66,22 @@ func TestAddSendsIDsForStoredOptions(t *testing.T) {
 	}
 }
 
-func TestAddRefusesOptionThatManagerNoLongerHas(t *testing.T) {
-	for name, options := range map[string]core.DownloadOptions{
-		"quality profile": {QualityProfile: "Gone", RootFolder: "/tv"},
-		"tag":             {QualityProfile: "Any", RootFolder: "/tv", Tags: []string{"gone"}},
+// A wrong quality or tag is worse than a failed request, so Bloom never guesses.
+func TestAddRefusesOptionItCannotIdentify(t *testing.T) {
+	for name, test := range map[string]struct {
+		options core.DownloadOptions
+		want    core.DownloadManagerErrorKind
+	}{
+		"quality profile is gone":            {core.DownloadOptions{QualityProfile: "Gone", RootFolder: "/tv"}, core.DownloadManagerNotFound},
+		"number is neither an ID nor a name": {core.DownloadOptions{QualityProfile: "42", RootFolder: "/tv"}, core.DownloadManagerNotFound},
+		"tag is gone":                        {core.DownloadOptions{QualityProfile: "Any", RootFolder: "/tv", Tags: []string{"gone"}}, core.DownloadManagerNotFound},
+		"ID of one and name of another":      {core.DownloadOptions{QualityProfile: "6", RootFolder: "/tv"}, core.DownloadManagerMalformed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter := &optionsAdapter{}
-			err := addWithOptions(t, adapter, options)
+			err := addWithOptions(t, adapter, test.options)
 			managerErr, ok := errors.AsType[*core.DownloadManagerError](err)
-			if !ok || managerErr.Kind != core.DownloadManagerNotFound || managerErr.Retryable || len(adapter.added) != 0 {
+			if !ok || managerErr.Kind != test.want || managerErr.Retryable || len(adapter.added) != 0 {
 				t.Fatalf("Add = %v; calls %d", err, len(adapter.added))
 			}
 		})

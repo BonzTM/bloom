@@ -2,9 +2,15 @@ package downloadmanager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/BonzTM/bloom/internal/core"
+)
+
+var (
+	errUnknownOption   = errors.New("no option has the stored name or identifier")
+	errAmbiguousOption = errors.New("the stored value is the name of one option and the identifier of another")
 )
 
 // resolveOptions turns the stored choices of a profile into the identifiers
@@ -33,16 +39,22 @@ func resolveOptions(
 	return options, nil
 }
 
-// optionID looks for the name first, because a name can look like an
-// identifier. The manager itself judges an identifier that it did not list.
+// optionID finds the one option that a stored value means, by its name or its
+// identifier. A value that fits no option or two options is refused, because a
+// guess could send a title with the wrong quality.
 func optionID(choices []core.DownloadManagerOption, stored, operation string) (string, error) {
+	found := ""
 	for _, choice := range choices {
-		if choice.Name == stored {
-			return choice.ID, nil
+		if choice.Name != stored && choice.ID != stored {
+			continue
 		}
+		if found != "" && found != choice.ID {
+			return "", &core.DownloadManagerError{Kind: core.DownloadManagerMalformed, Operation: operation, Err: errAmbiguousOption}
+		}
+		found = choice.ID
 	}
-	if _, err := core.ParseDownloadOptionID(stored); err != nil {
-		return "", &core.DownloadManagerError{Kind: core.DownloadManagerNotFound, Operation: operation, Err: err}
+	if found == "" {
+		return "", &core.DownloadManagerError{Kind: core.DownloadManagerNotFound, Operation: operation, Err: errUnknownOption}
 	}
-	return stored, nil
+	return found, nil
 }
