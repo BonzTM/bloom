@@ -15,6 +15,7 @@ import (
 	"github.com/BonzTM/bloom/internal/metadata"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
 	"github.com/BonzTM/bloom/internal/ratings"
+	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -130,17 +131,18 @@ func wireAccounts(
 // addNotificationsAndRatings comes after requests, which wake the notifications
 // and answer for the titles that they hold.
 func (p *platformParts) addNotificationsAndRatings(
-	pool *sql.DB, cfg config.Config, requests requestParts, clock core.Clock, metrics *telemetry.PromMetrics, logger *slog.Logger,
+	pool *sql.DB, cfg config.Config, events *requestapp.EventBus, requested core.OwnedRatingsSource,
+	clock core.Clock, metrics *telemetry.PromMetrics, logger *slog.Logger,
 ) error {
 	var err error
 	p.notifications, p.notificationRouting, p.notificationWorker, err = notificationDependencies(
-		pool, cfg, p.accounts, requests.events, clock, metrics, logger,
+		pool, cfg, p.accounts, events, clock, metrics, logger,
 	)
 	if err != nil {
 		return err
 	}
 	// Radarr and Jellyfin answer for titles the operator holds; OMDb fills in.
-	owned := []core.OwnedRatingsSource{requests.downloadManagers, p.mediaServers}
+	owned := []core.OwnedRatingsSource{requested, p.mediaServers}
 	p.ratings, err = buildRatingsService(pool, cfg, metrics, clock, owned, logger)
 	return err
 }

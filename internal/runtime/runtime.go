@@ -184,8 +184,11 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	if platformErr := platform.addNotificationsAndRatings(pool, cfg, requests, deps.Clock, metrics, logger); platformErr != nil {
-		return serviceWiring{}, platformErr
+	err = platform.addNotificationsAndRatings(
+		pool, cfg, requests.events, requests.downloadManagers, deps.Clock, metrics, logger,
+	)
+	if err != nil {
+		return serviceWiring{}, err
 	}
 	ownership.media = connectionGroup{platform.mediaServers, platform.metadata, platform.ratings, requests.downloadManagers}
 	people, err := wirePeople(
