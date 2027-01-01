@@ -79,6 +79,8 @@ in the order in which the areas need each other.
   `make verify` checks it ([ADR 0012](../decisions/0012-modules-in-one-binary.md)).
 - **Both databases are equal.** Every migration exists twice, and one test suite runs on
   both ([ADR 0004](../decisions/0004-sqlite-default-postgres-parity.md)).
+- **SQLite writes take turns.** SQLite has one writer and no queue, so `db.Open` puts one
+  between `database/sql` and the driver. Every write waits there in the order of arrival.
 - **Workers survive restarts and replicas.** They claim work in the database with a lease
   that expires, and they save progress.
 - **Secrets are encrypted.** `BLOOM_SECRET_KEY` derives the key. The API accepts

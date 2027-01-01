@@ -1103,6 +1103,25 @@ func TestSessionStoreFailuresReturnOneOpaqueEnvelope(t *testing.T) {
 	}
 }
 
+func TestBusyDatabaseIsTemporaryForSessions(t *testing.T) {
+	store := &controllableSessionStore{base: memstore.NewWithCleanupInterval(0)}
+	h := newAuthHarnessWithSessionStore(t, nil, store)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	store.mu.Lock()
+	store.findErr = fmt.Errorf("find session: %w", errors.Join(core.ErrSessionStore, core.ErrDatabaseBusy, context.DeadlineExceeded))
+	store.mu.Unlock()
+	rec := h.request(t, http.MethodGet, "/api/v1/auth/me", "", cookie)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("busy database = %d %s, want 503", rec.Code, rec.Body.String())
+	}
+	if env := decodeEnvelope(t, rec); env.Code != codeUnavailable || strings.Contains(rec.Body.String(), "database") {
+		t.Fatalf("busy database envelope = %+v", env)
+	}
+	if rec.Header().Get("Set-Cookie") != "" {
+		t.Fatal("a busy database ended the session in the browser")
+	}
+}
+
 func TestMalformedStoredSessionIsRejectedAndCleared(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	token := "malformed-secret-token"

@@ -45,7 +45,7 @@ func withSQLiteOIDCTransaction(
 ) (retErr error) {
 	conn, err := pool.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("acquire SQLite OIDC connection: %w", err)
+		return fmt.Errorf("acquire SQLite OIDC connection: %w", sqliteDeadlineError(err))
 	}
 	defer func() { retErr = errors.Join(retErr, conn.Close()) }()
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {

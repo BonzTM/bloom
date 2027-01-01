@@ -124,7 +124,7 @@ func withTransaction(ctx context.Context, pool *sql.DB, work func(*sql.Tx) error
 	}
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin database transaction: %w", err)
+		return fmt.Errorf("begin database transaction: %w", poolError(pool, err))
 	}
 	defer func() {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {

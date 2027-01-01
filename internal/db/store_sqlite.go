@@ -68,7 +68,7 @@ func (s *sqliteAccounts) CreateAccount(ctx context.Context, a core.Account) erro
 // GetAccount loads an account by id, mapping sql.ErrNoRows to core.ErrNotFound.
 func (s *sqliteAccounts) GetAccount(ctx context.Context, id string) (core.Account, error) {
 	row, err := s.q.GetAccount(ctx, id)
-	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, err, "select account")
+	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, sqliteDeadlineError(err), "select account")
 }
 
 // GetAccountByUsername loads an account by username, mapping sql.ErrNoRows to
@@ -79,7 +79,7 @@ func (s *sqliteAccounts) GetAccountByUsername(ctx context.Context, username stri
 		return core.Account{}, fmt.Errorf("select account by username: %w", errors.Join(core.ErrInvalidArgument, err))
 	}
 	row, err := s.q.GetAccountByUsername(ctx, key)
-	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, err, "select account by username")
+	return sqliteAccountFromRow(row.ID, row.Username, row.PasswordHash, row.Disabled, row.CreatedAt, row.SessionGeneration, row.CreatedByMediaSignIn, row.NeverMatchUsername, sqliteDeadlineError(err), "select account by username")
 }
 
 // UsernamesByAccountIDs resolves current display usernames for one bounded request page.
@@ -200,10 +200,10 @@ func isSQLiteUnique(err error) bool {
 	return code == sqlite3.SQLITE_CONSTRAINT_UNIQUE || code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
 }
 
-// isSQLiteBusy reports that another connection holds the write lock.
+// isSQLiteBusy reports that other writes, of Bloom or of another program, lasted
+// longer than the busy timeout. The deadline of the caller is not that.
 func isSQLiteBusy(err error) bool {
-	var serr *sqlitelib.Error
-	return errors.As(err, &serr) && serr.Code()&0xff == sqlite3.SQLITE_BUSY
+	return errors.Is(err, core.ErrDatabaseBusy) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 func isSQLiteForeignKey(err error) bool {
