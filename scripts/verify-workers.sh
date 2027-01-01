@@ -9,15 +9,18 @@
 # Another installation shows who can do what: every person calls every route. The calendar of
 # spec 0006 has its own installation too.
 #
-# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --upgrade [--real-lease] | --backup]
+# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --upgrade [--real-lease] | --backup [--large] | --restore]
 #                                  [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   --access                  check only who can do what (OP-7 in spec 0006)
 #   --calendar                check only the calendar with 1,001 titles, for OP-3 in spec 0006
 #                             (about 6 minutes: Bloom makes at most 4 calls a second)
 #   --upgrade                 check the upgrade from an older version, not the workers
-#   --backup                  check only the backup (OP-11 in spec 0006), with a database
-#                             of 1 GB. --upgrade checks it too, with a small one
+#   --backup                  check only the backup and the restore (OP-11 and OP-14 to
+#                             OP-16 in spec 0006)
+#   --large                   with --backup, a database of 1 GB, as OP-11 asks. Without
+#                             it, 100 MB, because CI has neither the time nor the disk
+#   --restore                 check only the restore
 #   --real-lease              after the step back, wait the ten minutes of a dispatch
 #                             lease, and do not move its stored end
 #   --sqlite, --postgres      check only that database
@@ -43,6 +46,8 @@ mode=workers
 options=()
 base_commit="${BASE_COMMIT:-b0d19a3b90bd842a11369248fe9d1caebf40e85c}"
 driver=""
+only=""
+backup_size=100
 
 die() { echo "verify-workers: $*" >&2; exit 2; }
 
@@ -50,6 +55,8 @@ for argument in "$@"; do
   case "$argument" in
     --upgrade) mode=upgrade ;;
     --backup) mode=backup ;;
+    --restore) mode=backup; only=TestRestore ;;
+    --large) backup_size=1000 ;;
     --real-lease) options+=(-real-lease) ;;
     --sqlite) engines=sqlite ;;
     --postgres) engines=postgres ;;
@@ -75,6 +82,24 @@ interrupted() {
   exit 130
 }
 trap interrupted INT TERM HUP
+
+# Builds this version with one more migration. It adds a table and a column, and it
+# takes a few seconds, so that a check can stop it halfway.
+build_later() {
+  local migrations="$work/later/internal/db/migrations"
+  mkdir "$work/later" || die "cannot create a folder"
+  (cd "$repo" && git ls-files -z --cached --others --exclude-standard | tar -c --null --ignore-failed-read -T - 2>/dev/null) | tar -x -C "$work/later" || die "cannot copy this version"
+  cp -r "$repo/internal/api/web/dist" "$work/later/internal/api/web/" || die "no frontend build; run: make web-ci web-build"
+  printf '%s\n' '-- +goose Up' 'CREATE TABLE later_things (id TEXT PRIMARY KEY NOT NULL) STRICT;' 'ALTER TABLE accounts ADD COLUMN later TEXT;' \
+    "INSERT INTO later_things WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000000) SELECT 'made' FROM n WHERE i = 1;" \
+    '-- +goose Down' 'DROP TABLE later_things;' >"$migrations/sqlite/00999_later.sql"
+  printf '%s\n' '-- +goose Up' 'CREATE TABLE later_things (id TEXT PRIMARY KEY NOT NULL);' 'ALTER TABLE accounts ADD COLUMN later TEXT;' \
+    "INSERT INTO later_things SELECT 'made' FROM pg_sleep(3);" \
+    '-- +goose Down' 'DROP TABLE later_things;' >"$migrations/postgres/00999_later.sql"
+  sed -i 's/^var backupTables = \[\]string{/&\n\t"later_things",/' "$work/later/internal/db/backup.go"
+  (cd "$work/later" && CGO_ENABLED=0 go build -o "$work/bloom-later" ./cmd/bloom) || die "the later version did not build"
+  options+=(-later "$work/bloom-later")
+}
 
 need_frontend() {
   [ -f "$repo/internal/api/web/dist/index.html" ] || die "no frontend build; run: make web-ci web-build"
@@ -139,9 +164,11 @@ case "$mode" in
   access) options+=(-test.run=TestAccess) ;;
   calendar) options+=(-many-titles -test.run=TestCalendar) ;;
 esac
-if [ "$mode" = backup ]; then options+=(-backup-size=1000 -test.run=TestBackup); fi
+if [ "$mode" = backup ]; then options+=("-backup-size=$backup_size" "-test.run=${only:-TestBackup|TestRestore}"); fi
+if [ "$mode" = upgrade ]; then options+=(-test.skip=TestBackup); fi # --backup has it.
 if [ "$mode" = upgrade ] || [ "$mode" = backup ]; then
   base="${BASE_BIN:-}"
+  if [ "$mode" = backup ]; then build_later; fi
   if [ -n "$base" ]; then
     base="$(realpath -e -- "$base")" || die "BASE_BIN does not exist"
   else
@@ -165,5 +192,6 @@ driver=$!
 wait "$driver"
 status=$?
 driver=""
+only=""
 echo "evidence: $evidence"
 exit "$status"

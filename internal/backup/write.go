@@ -30,6 +30,11 @@ import (
 // Format is the version of the layout of the file. The schema has its own version.
 const Format = 1
 
+// MaxRecordBytes is the longest line for a record. The largest value that Bloom stores
+// has 1 MiB. JSON can make a text of that size six times as long, so this leaves room
+// for the other columns.
+const MaxRecordBytes = 16 << 20
+
 // The names of the entries.
 const (
 	HeaderEntry    = "backup.json"
@@ -157,7 +162,14 @@ func (w *writer) writeRecords(ctx context.Context, snapshot core.BackupSnapshot,
 	}
 	err = snapshot.ReadRecords(ctx, table, func(values []any) error {
 		entry.records++
-		return entry.json.Encode(exactValues(values))
+		before := entry.size
+		if encodeErr := entry.json.Encode(exactValues(values)); encodeErr != nil {
+			return encodeErr
+		}
+		if entry.size-before > MaxRecordBytes {
+			return fmt.Errorf("record %d has %d bytes, and a restore takes at most %d", entry.records, entry.size-before, MaxRecordBytes)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -181,8 +193,15 @@ func exactValues(values []any) []any {
 type entry struct {
 	name    string
 	records int64
+	size    int
 	sum     hash.Hash
 	json    *json.Encoder
+}
+
+// Write counts and hashes the content.
+func (e *entry) Write(data []byte) (int, error) {
+	e.size += len(data)
+	return e.sum.Write(data)
 }
 
 func (w *writer) begin(name string) (*entry, error) {
@@ -190,10 +209,10 @@ func (w *writer) begin(name string) (*entry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin %s: %w", name, err)
 	}
-	sum := sha256.New()
-	encoder := json.NewEncoder(io.MultiWriter(compressed, sum))
-	encoder.SetEscapeHTML(false)
-	return &entry{name: name, sum: sum, json: encoder}, nil
+	next := &entry{name: name, sum: sha256.New()}
+	next.json = json.NewEncoder(io.MultiWriter(compressed, next))
+	next.json.SetEscapeHTML(false)
+	return next, nil
 }
 
 func (w *writer) end(done *entry) {

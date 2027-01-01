@@ -39,7 +39,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	t.Helper()
 	s.fillLibraries(ctx, t)
 	// A new start begins to follow the media server at once, and not after a minute.
-	s.restart(ctx, t, *older)
+	s.restart(ctx, t, s.binary)
 	s.fillAccounts(ctx, t)
 	s.fillHistory(ctx, t)
 	s.fillInvites(ctx, t)
@@ -54,8 +54,10 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		s.switchModule(ctx, t, true)
 	}
 	state.people = s.signInEverybody(ctx, t)
-	state.routes = s.probeOlder(ctx, t)
-	state.everybody = s.identities(ctx, t)
+	if s.binary == *older { // The list of routes is the one of that version.
+		state.routes = s.probeOlder(ctx, t)
+		state.everybody = s.identities(ctx, t)
+	}
 	if state.withPages {
 		state.pages = s.olderPages(ctx, t)
 		// Twice each, because nothing tells whether the first one was complete.
@@ -235,7 +237,7 @@ func (s *site) crash(ctx context.Context, t *testing.T) {
 	case <-time.After(shortPass):
 		t.Error("the older version did not ask the media server for the change")
 	}
-	if err := errors.Join(s.bloom.Kill(), s.bloom.Start(ctx, *older, "BLOOM_IMPORT_WORKER_INTERVAL=1h")); err != nil {
+	if err := errors.Join(s.bloom.Kill(), s.bloom.Start(ctx, s.binary, "BLOOM_IMPORT_WORKER_INTERVAL=1h")); err != nil {
 		t.Fatal(err)
 	}
 	<-ended

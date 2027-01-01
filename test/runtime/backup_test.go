@@ -55,7 +55,7 @@ func TestBackup(t *testing.T) {
 	if *older == "" {
 		return // TestWorkers is the one that runs.
 	}
-	t.Parallel()
+	// Not beside TestRestore: both fill two installations, and a runner of CI has few CPUs.
 	ctx := expect(t, len(backupChecks)*len(strings.Split(*engines, ",")), 15*time.Minute)
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
@@ -94,6 +94,7 @@ var laterRecords = []string{
 		SELECT '00000000-0000-4000-8000-0000000000bb', id, 'movie', 'tmdb', '1', 'A "title"', 'audio', 'Line 1' || chr(10) || 'Zoë', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'
 		FROM accounts LIMIT 1`,
 	`INSERT INTO problem_report_comments (id, report_id, body, created_at) SELECT '00000000-0000-4000-8000-0000000000cc', id, 'Seen', created_at FROM problem_reports LIMIT 1`,
+	`INSERT INTO restores (id, backup_created_at, restored_at) VALUES ('00000000-0000-4000-8000-0000000000dd', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.100000Z')`,
 	`INSERT INTO title_subscription_kinds (account_id, provider, provider_id, kind, created_at)
 		SELECT account_id, provider, provider_id, 'series', created_at FROM title_availability_subscriptions LIMIT 1`,
 }
@@ -104,6 +105,11 @@ func (s *site) fillLaterTables(ctx context.Context, t *testing.T) {
 	if err := errors.Join(s.bloom.Start(ctx, *binary), s.bloom.Stop()); err != nil {
 		t.Fatal(err)
 	}
+	s.addLaterRecords(ctx, t)
+}
+
+func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
+	t.Helper()
 	pool := s.open(t)
 	defer func() { closeIt(t, pool.Close) }()
 	for _, statement := range laterRecords {
@@ -228,7 +234,7 @@ func checkBackup(ctx context.Context, t *testing.T, s *site) {
 	}
 	early, late, found := s.readBackup(t, file)
 	undoLater(ctx, t, pool, len(early), writer.written)
-	want, err := records.Digests(ctx, s.database.Driver, s.database.DSN)
+	want, err := records.Digests(ctx, s.database.Driver, s.database.DSN, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

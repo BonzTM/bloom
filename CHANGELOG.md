@@ -311,6 +311,11 @@ contracts) gets an entry here.
   its routes answer `404` with the new code `module_disabled`. Each change is in the security log
   as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first module is
   `indexers`. It has no function and no page yet.
+- `bloom backup` writes every record of one moment to one file, while Bloom goes on. `bloom
+  restore` makes a new database from it, exactly as it was, in SQLite or PostgreSQL, and in the
+  same version or a newer one. Everything that was removed after the backup comes back and works
+  again. The new database is there only when all of it is ready. See
+  [Back up](docs/install.md#back-up). Migration 00051 adds a table for the time of each restore.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.

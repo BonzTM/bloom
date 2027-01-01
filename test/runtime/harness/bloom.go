@@ -35,6 +35,27 @@ type Bloom struct {
 	done     chan error
 }
 
+// Beside returns another installation with the same settings, except for its address
+// and its database.
+func (b *Bloom) Beside(ctx context.Context, database *Database) (*Bloom, error) {
+	address, err := freeAddress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Bloom{URL: "http://" + address, evidence: b.evidence, settings: append(slices.Clone(b.settings),
+		"BLOOM_HTTP_ADDR="+address, "BLOOM_PUBLIC_URL=http://"+address, "BLOOM_BOOTSTRAP_PASSWORD=",
+		"BLOOM_OIDC_REDIRECT_URL=http://"+address+"/api/v1/auth/oidc/callback",
+		"BLOOM_DB_DRIVER="+database.Driver, "BLOOM_DB_DSN="+database.DSN)}, nil
+}
+
+// Command prepares a command of Bloom that the caller runs. It has no terminal.
+func (b *Bloom) Command(ctx context.Context, binary string, settings []string, arguments ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, binary, arguments...)
+	command.Env = slices.Concat(b.settings, settings)
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return command
+}
+
 // Running tells whether Bloom was started and not ended.
 func (b *Bloom) Running() bool { return b.process != nil }
 

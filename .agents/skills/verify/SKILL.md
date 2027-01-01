@@ -59,15 +59,19 @@ In a third installation, a visitor, an account without permissions, a member, an
 - The metadata service has no address setting. Bloom reaches its stand-in through `HTTPS_PROXY` and `SSL_CERT_FILE`, and that proxy refuses each other address.
 - For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
 
-### Backup
+### Backup and restore
 
-For a change to `internal/backup`, `internal/db/backup*.go` or the snapshot of a database, run this too:
+For a new table, or a change to `internal/backup`, `internal/db/backup*.go` or `internal/db/restore*.go`, run this too:
 
 ```bash
-EVIDENCE_DIR="$(mktemp -d)" scripts/verify-workers.sh --backup   # both databases, 1 GB each, about 2 minutes
+EVIDENCE_DIR="$(mktemp -d)" make verify-backup      # both databases, about 4 minutes
+scripts/verify-workers.sh --backup --large          # with 1 GB, as OP-11 asks; for a change to how records are read or written
+scripts/verify-workers.sh --restore                 # only the restore
 ```
 
-It fills every table, backs up while others write, and compares every record with the database through a reader that shares no code with Bloom. `backup-measurements.txt` has the time, the memory and the slowest write. `make verify-upgrade` runs the same checks with 64 MB. A new table needs a record in `laterRecords` in `test/runtime/backup_test.go`.
+It fills every table, backs up while others write, and compares every record with the database through a reader that shares no code with Bloom. `backup-measurements.txt` has the time, the memory and the slowest write. A new table needs a record in `laterRecords` in `test/runtime/backup_test.go`.
+
+The restore fills each database from a backup of each, also in a version with one more migration, and compares every record. It checks each refusal with its exit code, and kills the restore while it loads, upgrades and finishes, and starts a second one beside it. Then it goes on with the old installation, stops it, and starts two processes on the restored one: what was removed works again, and nothing is sent twice. For a new kind of thing that a backup brings back, such as an API key, add one function to `restoredParts` in `test/runtime/restored_parts_test.go`.
 
 ### Upgrade
 

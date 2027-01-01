@@ -52,8 +52,8 @@ var postgresLiterals = map[string]string{
 }
 
 // Digests reads every table of a database in one transaction, except the version
-// of the schema.
-func Digests(ctx context.Context, engine, dsn string) (_ map[string]Digest, err error) {
+// of the schema. With columns, it reads only these columns of these tables.
+func Digests(ctx context.Context, engine, dsn string, only map[string][]string) (_ map[string]Digest, err error) {
 	d, ok := dialects[engine]
 	if !ok {
 		return nil, fmt.Errorf("unknown database %q", engine)
@@ -74,20 +74,22 @@ func Digests(ctx context.Context, engine, dsn string) (_ map[string]Digest, err 
 	}
 	digests := make(map[string]Digest)
 	for _, name := range names {
-		if name == "goose_db_version" {
+		columns := only[name]
+		if name == "goose_db_version" || (only != nil && columns == nil) {
 			continue
 		}
-		if digests[name], err = d.digest(ctx, tx, engine, name); err != nil {
+		if digests[name], err = d.digest(ctx, tx, engine, name, columns); err != nil {
 			return nil, fmt.Errorf("table %s: %w", name, err)
 		}
 	}
 	return digests, nil
 }
 
-func (d dialect) digest(ctx context.Context, tx *sql.Tx, engine, name string) (digest Digest, err error) {
-	columns, err := list(ctx, tx, d.columns, name)
-	if err != nil {
-		return digest, err
+func (d dialect) digest(ctx context.Context, tx *sql.Tx, engine, name string, columns []string) (digest Digest, err error) {
+	if columns == nil {
+		if columns, err = list(ctx, tx, d.columns, name); err != nil {
+			return digest, err
+		}
 	}
 	literals := make([]string, 0, len(columns))
 	for _, column := range columns {

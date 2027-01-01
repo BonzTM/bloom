@@ -41,6 +41,7 @@ var (
 	manyTitles = flag.Bool("many-titles", false, "only the calendar, with 1,001 titles: takes about 5 minutes")
 	outageTime = flag.Duration("outage", 0, "how long an outage lasts at least; it ends when every check is done")
 	repository = flag.String("repo", ".", "checkout of Bloom, for its route table and the router of its web app")
+	later      = flag.String("later", "", "a Bloom binary with one more migration, for a restore into a later version")
 	backupSize = flag.Int64("backup-size", 64, "how large the database of the backup check is at least, in MB")
 	engines    = flag.String("engines", "sqlite,postgres", "databases to check")
 	// Without an operator, as versions since #251 do.
@@ -150,7 +151,7 @@ func record(t *testing.T, folder string) {
 	defer results.Unlock()
 	results.finished++
 	name := t.Name()
-	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "TestCalendar/", "Test"} {
+	for _, suite := range []string{"TestWorkers/", "TestUpgrade/", "TestRollback/", "TestSignup/", "TestBackup/", "TestRestore/", "TestCalendar/", "Test"} {
 		name = strings.TrimPrefix(name, suite)
 	}
 	line := fmt.Sprintf("%s\t%s\t%s\n", outcome, name, folder)
@@ -167,6 +168,8 @@ func record(t *testing.T, folder string) {
 
 // site is one installation with the outside services that it uses.
 type site struct {
+	// binary is the version that fills the installation.
+	binary   string
 	evidence string
 	database *harness.Database
 	bloom    *harness.Bloom
@@ -193,7 +196,7 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 			t.Fatal(err)
 		}
 	}
-	s := &site{evidence: filepath.Join(*evidence, name), repeatSync: *repeatSync || *older != ""}
+	s := &site{binary: binary, evidence: filepath.Join(*evidence, name), repeatSync: *repeatSync || (*older != "" && binary == *older)}
 	must(os.MkdirAll(s.evidence, 0o700))
 	var err error
 	s.database, err = harness.NewDatabase(ctx, engine, t.TempDir())

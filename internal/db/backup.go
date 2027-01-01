@@ -34,7 +34,7 @@ var backupTables = []string{
 	"module_switches", "notification_channel_subscriptions", "notification_channels", "notification_event_recipients",
 	"notification_events", "notification_messages", "notification_outbox",
 	"playback_notification_emissions", "problem_report_comments", "problem_reports",
-	"request_profile_tags", "request_profiles", "request_seasons", "requests", "role_permissions",
+	"request_profile_tags", "request_profiles", "request_seasons", "requests", "restores", "role_permissions",
 	"role_request_quotas", "roles", "sessions", "title_availability_subscriptions",
 	"title_subscription_kinds", "watch_positions", "watch_segments", "watches",
 }
@@ -54,6 +54,10 @@ type backupSource struct {
 
 // NewBackupSource returns the reader of every record of one moment.
 func NewBackupSource(pool *sql.DB, driver config.Driver, logger *slog.Logger) (core.BackupSource, error) {
+	return newBackupSource(pool, driver, logger)
+}
+
+func newBackupSource(pool *sql.DB, driver config.Driver, logger *slog.Logger) (*backupSource, error) {
 	if pool == nil || logger == nil {
 		return nil, errors.New("backup source: a database pool and a logger are required")
 	}

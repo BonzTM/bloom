@@ -16,6 +16,10 @@ import (
 // source is available.
 type CommandInput struct {
 	ReadPassword func() ([]byte, error)
+	// File is standard input, or nil when that is a terminal.
+	File io.Reader
+	// Confirm asks a person at the terminal. Nil means that there is none.
+	Confirm func(question string) (bool, error)
 }
 
 // Execute dispatches operator subcommands or starts the service.
@@ -28,6 +32,8 @@ func Execute(ctx context.Context, args []string, streams Streams, input CommandI
 			return executeGrantRole(ctx, args[1:], streams)
 		case BackupCommand:
 			return executeBackup(ctx, args[1:], streams)
+		case restoreCommand:
+			return executeRestore(ctx, args[1:], streams, input)
 		}
 	}
 	cfg, err := config.Load(args)

@@ -32,6 +32,17 @@ type Backup struct {
 	Digests map[string]Digest
 }
 
+// Columns returns the columns of each table, as Digests takes them.
+func (b *Backup) Columns() map[string][]string {
+	columns := make(map[string][]string, len(b.Header.Tables))
+	for _, table := range b.Header.Tables {
+		for _, column := range table.Columns {
+			columns[table.Name] = append(columns[table.Name], column.Name)
+		}
+	}
+	return columns
+}
+
 // checksum is one line about an entry in checksums.json.
 type checksum struct {
 	Entry   string

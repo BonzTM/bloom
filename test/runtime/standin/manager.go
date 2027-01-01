@@ -109,6 +109,18 @@ func (m *Manager) Save() func() {
 	}
 }
 
+// Forget removes a title, as a person does in the manager.
+func (m *Manager) Forget(tmdbID int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for index := range m.titles {
+		if number(m.titles[index]["tmdbId"]) == tmdbID {
+			// The others keep their numbers, which count from the length of this list.
+			m.titles[index] = Object{"id": m.titles[index]["id"]}
+		}
+	}
+}
+
 // Refuse makes the manager refuse a title for good.
 func (m *Manager) Refuse(tmdbID int) {
 	m.mu.Lock()
