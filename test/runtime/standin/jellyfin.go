@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"maps"
 	"net/http"
 	"slices"
@@ -30,6 +32,7 @@ type Jellyfin struct {
 	history   [][]any
 	refused   map[string]bool
 	nextID    int
+	nextRow   int
 }
 
 // NewJellyfin starts an empty media server on a private address.
@@ -43,6 +46,12 @@ func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
 		writeJSON(w, j.libraries)
 	}))
 	mux.HandleFunc("GET /Items", j.locked(j.listItems))
+	mux.HandleFunc("GET /Items/{id}/Images/Primary", j.locked(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		if err := png.Encode(w, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+			panic(err) // One grey dot always encodes, so the connection is gone.
+		}
+	}))
 	mux.HandleFunc("GET /Sessions", j.locked(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, slices.Collect(maps.Values(j.sessions)))
 	}))
@@ -124,6 +133,28 @@ func (j *Jellyfin) Promote(id string) {
 	j.policy(id)["IsAdministrator"] = true
 }
 
+// UserID returns the identifier of the person with this name, or nothing.
+func (j *Jellyfin) UserID(name string) string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, user := range j.users {
+		if user["Name"] == name {
+			return text(user["Id"])
+		}
+	}
+	return ""
+}
+
+// FirstItem returns a library and an item in it.
+func (j *Jellyfin) FirstItem() (library, item string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.items) == 0 {
+		return "", ""
+	}
+	return text(j.items[0]["ParentId"]), text(j.items[0]["Id"])
+}
+
 // HasUser reports whether a person with this name exists.
 func (j *Jellyfin) HasUser(name string) bool {
 	j.mu.Lock()
@@ -177,8 +208,9 @@ func (j *Jellyfin) Stop(device string) {
 func (j *Jellyfin) AddHistory(userID, itemID, name string, started time.Time, seconds int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.nextRow++ // A row number is never used again, also after ClearHistory.
 	j.history = append(j.history, []any{
-		len(j.history) + 1, started.UTC().Format(time.DateTime), userID, itemID, "Movie", name,
+		j.nextRow, started.UTC().Format(time.DateTime), userID, itemID, "Movie", name,
 		"DirectPlay", "Stand-in app", "Old device", seconds,
 	})
 }
@@ -273,7 +305,10 @@ func (j *Jellyfin) queryHistory(w http.ResponseWriter, r *http.Request) {
 			"rowid", "DateCreated", "UserId", "ItemId", "ItemType", "ItemName",
 			"PlaybackMethod", "ClientName", "DeviceName", "PlayDuration",
 		},
-		"results": j.history[min(after, len(j.history)):], "message": "",
+		"results": slices.DeleteFunc(slices.Clone(j.history), func(row []any) bool {
+			number, ok := row[0].(int)
+			return !ok || number <= after
+		}), "message": "",
 	})
 }
 

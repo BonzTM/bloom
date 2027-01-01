@@ -7,7 +7,9 @@
 #   --upgrade                 check the upgrade from an older version, not the workers
 #   --sqlite, --postgres      check only that database
 #   BASE_BIN=<path>           the older version (default: a build of BASE_COMMIT)
-#   BASE_COMMIT=<commit>      the older version to build (default: b0d19a3)
+#   BASE_COMMIT=<commit>      the older version to build, and the routes of BASE_BIN
+#                             (default: b0d19a3)
+#   CHROME=<path>             the browser for the pages (default: an installed Chrome)
 #   BLOOM_BIN=<path>          drive this binary instead of a fresh build
 #   EVIDENCE_DIR=<path>       keep the evidence here (default: a new temporary folder)
 #   REPEAT_SYNC=yes           only for a binary older than 57ac91a, whose library sync
@@ -65,6 +67,15 @@ else
   (cd "$repo" && CGO_ENABLED=0 go build -o "$bin" ./cmd/bloom) || die "the build failed"
 fi
 
+# The pages need a real browser. The last one is where Playwright keeps its own.
+find_browser() {
+  local candidate
+  for candidate in "${CHROME:-}" google-chrome chromium chromium-browser \
+    "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell; do
+    if [ -n "$candidate" ] && command -v "$candidate"; then return; fi
+  done
+}
+
 # The older version gets the frontend of this checkout, because building its own takes long.
 build_base() {
   need_frontend
@@ -92,7 +103,11 @@ if [ "$upgrade" = yes ]; then
   else
     build_base
   fi
-  options+=(-older "$base" -repeat-sync) # The older version needs the repeat.
+  git -C "$repo" cat-file -e "$base_commit^{commit}" 2>/dev/null || die "no commit $base_commit for the routes of BASE_BIN"
+  git -C "$repo" show "$base_commit:internal/api/http/routes.go" >"$work/routes.txt" || die "no routes in $base_commit"
+  browser="$(find_browser)"
+  [ -n "$browser" ] || die "no Chrome for the pages; set CHROME"
+  options+=(-older "$base" -source "$repo" -routes "$work/routes.txt" -browser "$browser")
 fi
 
 : >"$evidence/results.tsv"

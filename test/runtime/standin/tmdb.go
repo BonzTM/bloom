@@ -15,6 +15,8 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,10 +48,18 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 	})
 	mux.HandleFunc("GET /3/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if _, numberErr := strconv.Atoi(id); numberErr != nil {
+			writeJSON(w, anything(id)) // "popular" and "upcoming" are lists.
+			return
+		}
 		writeJSON(w, Object{"id": json.Number(id), "title": "Title " + id, "release_date": "2020-01-01"})
 	})
 	mux.HandleFunc("GET /3/tv/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if _, numberErr := strconv.Atoi(id); numberErr != nil {
+			writeJSON(w, anything(id))
+			return
+		}
 		season := func(number int) Object {
 			return Object{"season_number": number, "name": fmt.Sprint("Season ", number), "episode_count": 2, "air_date": "2020-01-01"}
 		}
@@ -57,6 +67,7 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 			"id": json.Number(id), "name": "Title " + id, "first_air_date": "2020-01-01", "seasons": []Object{season(1), season(2)},
 		})
 	})
+	mux.HandleFunc("GET /3/", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, anything(path.Base(r.URL.Path))) })
 	t := &TMDB{Authority: authority}
 	if t.Server, err = serve(ctx, host, mux, certificate); err != nil {
 		return nil, err
@@ -65,6 +76,19 @@ func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
 		return nil, errors.Join(err, t.Server.Close())
 	}
 	return t, nil
+}
+
+// anything answers for the rest: an empty list, and a studio, person or
+// collection with this number and nothing else.
+func anything(id string) Object {
+	number, err := strconv.Atoi(id)
+	if err != nil {
+		number = 1
+	}
+	return Object{
+		"page": 1, "total_pages": 1, "total_results": 0, "results": []Object{}, "genres": []Object{}, "parts": []Object{},
+		"dates": Object{"minimum": "2020-01-01", "maximum": "2020-02-01"}, "id": number, "name": "Name " + id,
+	}
 }
 
 // Close stops the service and the proxy.

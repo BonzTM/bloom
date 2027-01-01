@@ -22,12 +22,18 @@ var upgradeChecks = []struct {
 	{"filled", checkFilled},
 	{"records-after-migration", checkMigratedRecords},
 	{"records-after-start", checkRunningRecords},
+	{"sessions-and-permissions", checkAccounts},
+	{"stored-signup", checkStoredSignup},
+	{"routes", checkRoutes},
+	{"pages", checkPages},
 }
 
 // upgrade is one installation of the older version on its way to the newer one.
 type upgrade struct {
 	old    oldInstallation
 	before records.Snapshot
+	people []*signedIn
+	routes *routeProbe
 }
 
 func TestUpgrade(t *testing.T) {
@@ -39,7 +45,8 @@ func TestUpgrade(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
 			s := newSite(ctx, t, engine, *older)
-			state := &upgrade{old: s.fill(ctx, t)}
+			state := &upgrade{}
+			s.fill(ctx, t, state)
 			if err := records.WaitUnused(ctx, s.database.Driver, s.database.DSN); err != nil {
 				t.Fatal(err)
 			}
@@ -50,6 +57,12 @@ func TestUpgrade(t *testing.T) {
 					check.run(ctx, t, s, state)
 				})
 			}
+			s.runWorkers(ctx, t)
+			t.Run("stored-end-date", func(t *testing.T) {
+				t.Parallel()
+				t.Cleanup(func() { record(t, s.evidence) })
+				checkStoredEndDate(ctx, t, s, state)
+			})
 		})
 	}
 }
@@ -169,6 +182,7 @@ func checkRunningRecords(ctx context.Context, t *testing.T, s *site, state *upgr
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
+	s.repeatSync = false // Only the older version needs it.
 	time.Sleep(10 * time.Second)
 	s.compare(ctx, t, "after-start", state.before, append(migrationChanges, workerChanges...))
 }

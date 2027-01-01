@@ -96,7 +96,7 @@ verify-runtime: ## Start the built binary on an empty database and use it (needs
 verify-workers: ## Show that all background work of the built binary goes on, on both databases (needs web-build and Docker).
 	scripts/verify-workers.sh
 
-verify-upgrade: ## Show that an installation of an older version keeps its records, on both databases (needs web-build and Docker).
+verify-upgrade: ## Show that an installation of an older version works after an upgrade, on both databases (needs web-build, Docker and Chrome).
 	scripts/verify-workers.sh --upgrade
 
 # --- Frontend (web/, ADR 0002) -----------------------------------------------

@@ -28,7 +28,7 @@ type object = standin.Object
 // fill makes an installation that people used for a while, through the API and the
 // workers. Every table of the older version gets a record, except the ones in
 // emptyTables. It leaves Bloom stopped.
-func (s *site) fill(ctx context.Context, t *testing.T) oldInstallation {
+func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade) {
 	t.Helper()
 	s.fillLibraries(ctx, t)
 	// A new start begins to follow the media server at once, and not after a minute.
@@ -37,12 +37,13 @@ func (s *site) fill(ctx context.Context, t *testing.T) oldInstallation {
 	s.fillHistory(ctx, t)
 	s.fillInvites(ctx, t)
 	s.fillRequests(ctx, t)
-	old := s.fillEndDates(ctx, t)
+	state.people = s.signInEverybody(ctx, t)
+	state.routes = s.probeOlder(ctx, t)
+	state.old = s.fillEndDates(ctx, t)
 	s.leaveApproved(ctx, t)
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	return old
 }
 
 func (s *site) restart(ctx context.Context, t *testing.T, binary string) {

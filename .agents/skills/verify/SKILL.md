@@ -46,12 +46,15 @@ It starts the binary against the stand-ins in `test/runtime/standin/`, sets ever
 For a migration, or a change to what Bloom does when it starts, run this too:
 
 ```bash
-EVIDENCE_DIR="$(mktemp -d)" make verify-upgrade      # both databases, about 40 seconds
+EVIDENCE_DIR="$(mktemp -d)" make verify-upgrade      # both databases, about two minutes
 ```
 
 An older version (`BASE_COMMIT`, or a binary in `BASE_BIN`) makes an installation through the API and its workers, with records in every table. The newer one migrates it and starts. The check compares every record of every older table, once after the migration and once after the start. `*-differences.txt` in the evidence lists each difference.
 
+On the upgraded installation it then checks that each session and permission is as before, that every route of the older version answers an owner, a member and a visitor with the same class of status (`routes.tsv`), that a browser loads every page of the menu (`pages.tsv`), and that all workers go on, also with the signup and the end dates that the older version stored. It needs Chrome, or its path in `CHROME`.
+
 - A difference on purpose needs an entry with its reason in `migrationChanges` or `workerChanges` in `test/runtime/upgrade_test.go`. Tie it to the rows that may change. Never exclude a whole table.
+- A permission that a migration gives on purpose needs an entry in `addedPermissions` in `test/runtime/access_test.go`.
 - A new table needs a record in `test/runtime/installation_test.go` when a later version becomes the older one. A table without a record proves nothing, and the check says so.
 
 ## 2. Drive the change itself

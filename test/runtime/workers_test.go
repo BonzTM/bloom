@@ -28,6 +28,9 @@ import (
 
 var (
 	binary   = flag.String("binary", "", "the Bloom binary to check")
+	source   = flag.String("source", "", "the checkout of the newer version, for its menu")
+	routes   = flag.String("routes", "", "the file with the route list of the older version")
+	browser  = flag.String("browser", "", "a Chrome binary, for the pages after an upgrade")
 	older    = flag.String("older", "", "an older Bloom binary: check the upgrade from it, not the workers")
 	address  = flag.String("address", "", "private address of this machine for the stand-ins")
 	evidence = flag.String("evidence", "", "folder for the evidence")
@@ -41,8 +44,8 @@ var workers = []struct {
 	name string
 	run  func(context.Context, *testing.T, *site)
 }{
-	{"playback", checkPlayback},
 	{"catalog", checkCatalog},
+	{"playback", checkPlayback},
 	{"imports", checkImports},
 	{"access-expirer", checkAccessExpirer},
 	{"invite-reconciler", checkInviteReconciler},
@@ -53,7 +56,7 @@ var workers = []struct {
 
 // Settings with the shortest intervals that Bloom accepts.
 var settings = []string{
-	"BLOOM_PLAYBACK_POLL_ACTIVE=1s", "BLOOM_PLAYBACK_POLL_IDLE=5s",
+	"BLOOM_LOGIN_RATE_BURST=100", "BLOOM_PLAYBACK_POLL_ACTIVE=1s", "BLOOM_PLAYBACK_POLL_IDLE=5s",
 	"BLOOM_IMPORT_WORKER_INTERVAL=1s", "BLOOM_LIBRARY_SYNC_INTERVAL=5m", "BLOOM_INVITE_RECONCILE_INTERVAL=1s",
 	"BLOOM_REQUEST_AVAILABILITY_INTERVAL=1m", "BLOOM_NOTIFY_WORKER_INTERVAL=1s",
 }
@@ -82,7 +85,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	checks := len(workers)
 	if *older != "" {
-		checks = len(upgradeChecks)
+		checks = len(upgradeChecks) + len(workers) + 1 // One more runs beside the workers.
 	}
 	expected := checks * len(strings.Split(*engines, ","))
 	fmt.Printf("%d of %d checks ran\n", results.finished, expected)
@@ -112,13 +115,23 @@ func TestWorkers(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
 			s := newSite(ctx, t, engine, *binary)
-			for _, worker := range workers {
-				t.Run(worker.name, func(t *testing.T) {
-					t.Parallel()
-					t.Cleanup(func() { record(t, s.evidence) })
-					worker.run(ctx, t, s)
-				})
+			s.runWorkers(ctx, t)
+		})
+	}
+}
+
+// runWorkers starts the library sync first and by itself. Bloom allows four calls
+// to a media server at a time, and a sync that finds all of them busy fails until
+// the next interval. The rest runs together, because most of it waits for a minute.
+func (s *site) runWorkers(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for _, worker := range workers {
+		t.Run(worker.name, func(t *testing.T) {
+			if worker.name != "catalog" {
+				t.Parallel()
 			}
+			t.Cleanup(func() { record(t, s.evidence) })
+			worker.run(ctx, t, s)
 		})
 	}
 }
@@ -152,6 +165,8 @@ type site struct {
 	api      *harness.Client
 	jellyfin *standin.Jellyfin
 	serverID string
+	// repeatSync allows a second library sync, which a binary before 57ac91a needs.
+	repeatSync bool
 	requestSite
 }
 
@@ -168,7 +183,7 @@ func newSite(ctx context.Context, t *testing.T, engine, binary string) *site {
 			t.Fatal(err)
 		}
 	}
-	s := &site{evidence: filepath.Join(*evidence, engine)}
+	s := &site{evidence: filepath.Join(*evidence, engine), repeatSync: *repeatSync || *older != ""}
 	must(os.MkdirAll(s.evidence, 0o700))
 	var err error
 	s.database, err = harness.NewDatabase(ctx, engine, t.TempDir())

@@ -96,7 +96,7 @@ func (s *site) syncLibraries(ctx context.Context, t *testing.T, want map[string]
 			err = errors.Join(err, s.libraryHas(ctx, "catalog-"+library, library, names...))
 		}
 		// Bloom accepts a new sync only when none waits or runs.
-		if err != nil && *repeatSync && s.api.Expect(ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
+		if err != nil && s.repeatSync && s.api.Expect(ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
 			repeated++
 		}
 		return err

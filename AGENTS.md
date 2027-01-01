@@ -117,7 +117,7 @@ it. For a change to a worker, to `internal/runtime` or to an outside service, ru
 `make verify-workers` too: it shows one result for each kind of background work, on
 both databases, against the stand-ins in `test/runtime/`. A new worker needs a check
 there. For a migration, run `make verify-upgrade`: it fills an installation of an older
-version, upgrades it, and compares every record. Then drive the change itself with the
+version, upgrades it, and compares every record, permission, route and page. Then drive the change itself with the
 [verify skill](.agents/skills/verify/SKILL.md), and put the claim, the evidence and
 what you did not verify into the PR.
 
