@@ -288,6 +288,7 @@ contracts) gets an entry here.
   recognises the HTML answer and says the address is not the instance.
 
 - Enabling an account that was enabled already no longer signs the person out everywhere.
+- Something that was made a few seconds ago reads "just now", and no longer "in a moment".
 
 ### Added
 

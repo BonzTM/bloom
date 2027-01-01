@@ -10,7 +10,7 @@ import {
 // A moment as people say it. The exact time is on hover, and a screen reader
 // hears what the short form leaves out.
 export function When({ at }: Readonly<{ at: string }>): ReactNode {
-  const now = useNow();
+  const now = useNow(Date.parse(at));
   const exact = formatExact(at);
   const shown = formatWhen(at, now);
   return (
