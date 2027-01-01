@@ -40,7 +40,11 @@ type JSONCondition struct {
 // newSelector checks the selector, with its template filled for the check.
 func newSelector(source Template, answer AnswerType) (Selector, error) {
 	selector := Selector{Source: source}
-	for _, sample := range source.samples() {
+	samples, err := source.samples()
+	if err != nil {
+		return selector, err
+	}
+	for _, sample := range samples {
 		if len(sample) > maxSelectorBytes || nesting(sample) > maxSelectorDepth {
 			return selector, fmt.Errorf("the selector %s is too long or too deep", shorten(sample))
 		}

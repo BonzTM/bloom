@@ -62,7 +62,11 @@ func newFilter(rules map[string]filterRule, name string, args []Template) (Filte
 	if !rule.expression {
 		return filter, nil
 	}
-	for _, sample := range args[0].samples() {
+	samples, err := args[0].samples()
+	if err != nil {
+		return filter, err
+	}
+	for _, sample := range samples {
 		expression, err := compileExpression(sample)
 		if err != nil {
 			return filter, err

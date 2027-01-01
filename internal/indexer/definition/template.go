@@ -10,6 +10,8 @@ import (
 const (
 	maxTemplateBytes  = 4 << 10
 	maxTemplateLevels = 20
+	// maxConditions limits the samples of a template to 64. Those of the public files have up to 2.
+	maxConditions = 6
 )
 
 // Template is text with values to fill in, such as "q={{ .Keywords }}".
@@ -273,27 +275,58 @@ func knownValue(name string) bool {
 	})
 }
 
-// samples fills the template twice: once as if each condition is true, and once as
-// if each is false. The text around the values can then be checked before a search.
-func (t Template) samples() []string {
+// samples fills the template once for each combination of its conditions. The text
+// around the values can then be checked before a search. A condition that appears
+// twice has the same result both times. Values that only a search knows are "x1".
+func (t Template) samples() ([]string, error) {
 	if t.Parts == nil {
-		return []string{t.Source}
+		return []string{t.Source}, nil
 	}
-	return []string{fill(t.Parts, true), fill(t.Parts, false)}
+	var conditions []string
+	collectConditions(t.Parts, &conditions)
+	if len(conditions) > maxConditions {
+		return nil, fmt.Errorf("the template %s has more than %d conditions", shorten(t.Source), maxConditions)
+	}
+	var samples []string
+	for combination := range 1 << len(conditions) {
+		sample := fill(t.Parts, func(condition *Term) bool {
+			return combination&(1<<slices.Index(conditions, condition.key())) != 0
+		})
+		if !slices.Contains(samples, sample) {
+			samples = append(samples, sample)
+		}
+	}
+	return samples, nil
 }
 
-func fill(parts []Part, condition bool) string {
+// key is the same for conditions that ask the same.
+func (t Term) key() string { return fmt.Sprintf("%+v", t) }
+
+func collectConditions(parts []Part, conditions *[]string) {
+	for _, part := range parts {
+		if part.If != nil && !slices.Contains(*conditions, part.If.key()) {
+			*conditions = append(*conditions, part.If.key())
+		}
+		for _, inside := range [][]Part{part.Then, part.Else, part.Repeat} {
+			collectConditions(inside, conditions)
+		}
+	}
+}
+
+func fill(parts []Part, holds func(condition *Term) bool) string {
 	var result strings.Builder
 	for _, part := range parts {
 		result.WriteString(part.Text)
-		result.WriteString(fill(part.Repeat, condition))
+		result.WriteString(fill(part.Repeat, holds))
 		switch {
+		case part.Value != nil && part.Value.Name == "" && part.Value.Function == "":
+			result.WriteString(part.Value.Text)
 		case part.Value != nil:
 			result.WriteString("x1")
-		case part.If != nil && condition:
-			result.WriteString(fill(part.Then, condition))
+		case part.If != nil && holds(part.If):
+			result.WriteString(fill(part.Then, holds))
 		case part.If != nil:
-			result.WriteString(fill(part.Else, condition))
+			result.WriteString(fill(part.Else, holds))
 		}
 	}
 	return result.String()

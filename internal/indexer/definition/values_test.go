@@ -2,6 +2,7 @@ package definition
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"strings"
@@ -27,8 +28,8 @@ func TestSD2TemplateIsUnderstood(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("got %+v, %v", got.Parts, err)
 	}
-	if samples := got.samples(); !reflect.DeepEqual(samples, []string{"ax1cx1", "anocx1"}) {
-		t.Errorf("samples %q", samples)
+	if samples, err := got.samples(); err != nil || !reflect.DeepEqual(samples, []string{"anocx1", "ax1cx1"}) {
+		t.Errorf("samples %q, %v", samples, err)
 	}
 	if plain, err := parseTemplate("no } value"); err != nil || plain.Parts != nil {
 		t.Errorf("plain text: %+v, %v", plain, err)
@@ -68,13 +69,45 @@ func TestSD2PathOfAJSONAnswerIsUnderstood(t *testing.T) {
 	}
 }
 
-func TestSD2SelectorWithATemplateIsCheckedInBothBranches(t *testing.T) {
+func TestSD2TextInATemplateIsCheckedAsItIs(t *testing.T) {
 	t.Parallel()
+	for source, valid := range map[string]bool{`rows[{{ "0" }}]`: true, `rows[{{ "x" }}]`: false} {
+		template, err := parseTemplate(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := newSelector(template, AnswerJSON); (err == nil) != valid {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+}
+
+func TestSD2SelectorWithATemplateIsCheckedInEachBranch(t *testing.T) {
+	t.Parallel()
+	nested := `{{ if .Config.a }}{{ if .Config.b }}a{{ else }}%s{{ end }}{{ else }}b{{ end }}`
+	many := func(count int) string {
+		var source strings.Builder
+		source.WriteString("a")
+		for index := range count {
+			fmt.Fprintf(&source, "{{ if .Config.c%d }}:has(b){{ end }}", index)
+		}
+		return source.String()
+	}
 	for source, valid := range map[string]bool{
 		`tr{{ if .Config.free }}:has(b){{ else }}{{ end }}`:     true,
 		`tr{{ if .Config.free }}:has(b{{ else }}{{ end }}`:      false,
 		`tr{{ if .Config.free }}{{ else }}:unheard-of{{ end }}`: false,
 		`a[href*="{{ .Config.link }}"]`:                         true,
+		strings.Replace(nested, "%s", "c", 1):                   true,
+		strings.Replace(nested, "%s", ":unheard-of", 1):         false,
+		// One condition is the same everywhere, so its bracket is always closed.
+		`a{{ if .Config.a }}:has({{ end }}b{{ if .Config.a }}){{ end }}`: true,
+		`a{{ if .Config.a }}:has({{ end }}b{{ if .Config.b }}){{ end }}`: false,
+		`a{{ "(" }}`:            false,
+		`a{{ ":has(b)" }}`:      true,
+		many(maxConditions):     true,
+		many(maxConditions + 1): false,
+		"a" + strings.Repeat("{{ if .Config.same }}:has(b){{ end }}", maxConditions+1): true,
 	} {
 		template, err := parseTemplate(source)
 		if err != nil {
@@ -114,6 +147,8 @@ func TestSD2FilterIsUnderstood(t *testing.T) {
 		{valueFilters, "re_replace", []string{`(`, "$1"}, false},
 		{valueFilters, "regexp", []string{"{{ if .True }}({{ else }}{{ end }}"}, false},
 		{valueFilters, "regexp", []string{"{{ .Config.sort }}"}, true},
+		{valueFilters, "regexp", []string{`{{ "(" }}`}, false},
+		{valueFilters, "regexp", []string{`{{ "(" }}a{{ ")" }}`}, true},
 	}
 	for _, row := range rows {
 		arguments := make([]Template, 0, len(row.arguments))
