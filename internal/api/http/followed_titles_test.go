@@ -20,6 +20,8 @@ import (
 const (
 	followedPath     = "/api/v1/me/followed-titles"
 	subscriptionPath = "/api/v1/titles/tmdb/550/subscription"
+	// unreadNumber is a title whose name the provider does not tell.
+	unreadNumber = "999"
 )
 
 // followedTitleReader stands in for the metadata provider: every number is a
@@ -28,14 +30,17 @@ type followedTitleReader struct{}
 
 func (followedTitleReader) LookUpTitles(
 	_ context.Context, keys []core.MetadataTitleKey,
-) map[core.MetadataTitleKey]core.MetadataTitle {
+) (map[core.MetadataTitleKey]core.MetadataTitle, map[core.MetadataTitleKey]bool) {
 	titles := map[core.MetadataTitleKey]core.MetadataTitle{}
 	for _, key := range keys {
+		if key.ProviderID == unreadNumber {
+			continue
+		}
 		titles[key] = core.MetadataTitle{
 			Kind: key.Kind, Provider: key.Provider, ProviderID: key.ProviderID, Title: "The " + string(key.Kind), Year: 1999,
 		}
 	}
-	return titles
+	return titles, nil
 }
 
 func (followedTitleReader) TitleStates(
@@ -161,6 +166,15 @@ func TestAC9AnEntryWithoutAKindAsksWhichOneIsMeant(t *testing.T) {
 	h.wantKinds(h.member, "")
 }
 
+func TestFollowedTitlesKeepTheStateWithoutAName(t *testing.T) {
+	h := newFollowHarness(t)
+	h.send(http.MethodPost, "/api/v1/titles/tmdb/"+unreadNumber+"/subscription?kind=movie", nil, h.member)
+	titles := h.list(h.member, "").Items[0].Titles
+	if len(titles) != 1 || titles[0].Title != "" || titles[0].Availability != core.TitleAvailable {
+		t.Fatalf("titles = %+v, want one without a name that is available", titles)
+	}
+}
+
 func TestFollowedTitlesRejectWrongInput(t *testing.T) {
 	h := newFollowHarness(t)
 	h.send(http.MethodPost, subscriptionPath, nil, h.member)
@@ -168,6 +182,13 @@ func TestFollowedTitlesRejectWrongInput(t *testing.T) {
 		for _, method := range []string{http.MethodPost, http.MethodDelete} {
 			h.want(h.call(method, subscriptionPath+kind, nil, h.member), http.StatusUnprocessableEntity, "validation_failed")
 		}
+	}
+	// Each of these has a part that does not parse. It must not read as "no kind", which removes both.
+	for _, query := range []string{"?kind=movie%ZZ", "?kind=movie;other=x", "?x=%ZZ", "?kind=movie&x=%"} {
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			h.want(h.call(method, subscriptionPath+query, nil, h.member), http.StatusUnprocessableEntity, "validation_failed")
+		}
+		h.want(h.call(http.MethodGet, followedPath+query, nil, h.member), http.StatusUnprocessableEntity, "validation_failed")
 	}
 	for _, body := range []map[string]any{
 		{}, {"kinds": []string{}}, {"kinds": []string{"person"}}, {"kinds": []string{"movie", "movie"}}, {"kind": "movie"},

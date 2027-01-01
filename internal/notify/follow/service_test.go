@@ -3,6 +3,7 @@ package follow_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -41,13 +42,14 @@ func (s *fakeStore) SaveFollowedTitleDetails(_ context.Context, _ string, titles
 
 type fakeTitles struct {
 	known     map[core.MetadataTitleKey]core.MetadataTitle
+	absent    map[core.MetadataTitleKey]bool
 	asked     []core.MetadataTitleKey
 	statesErr error
 }
 
 func (f *fakeTitles) LookUpTitles(
 	_ context.Context, keys []core.MetadataTitleKey,
-) map[core.MetadataTitleKey]core.MetadataTitle {
+) (map[core.MetadataTitleKey]core.MetadataTitle, map[core.MetadataTitleKey]bool) {
 	f.asked = append(f.asked, keys...)
 	found := map[core.MetadataTitleKey]core.MetadataTitle{}
 	for _, key := range keys {
@@ -55,7 +57,7 @@ func (f *fakeTitles) LookUpTitles(
 			found[key] = title
 		}
 	}
-	return found
+	return found, f.absent
 }
 
 func (f *fakeTitles) TitleStates(
@@ -115,7 +117,7 @@ func TestListAsksTheProviderOnlyForMissingAndOldCopies(t *testing.T) {
 	}}
 	titles := &fakeTitles{known: providerTitles(
 		key("1", core.MediaKindMovie), key("2", core.MediaKindMovie), key("3", core.MediaKindSeries), key("4", core.MediaKindSeries),
-	)}
+	), absent: map[core.MetadataTitleKey]bool{key("4", core.MediaKindMovie): true}}
 	page, _ := list(t, store, titles, 20)
 	wantAsked := []core.MetadataTitleKey{
 		key("2", core.MediaKindMovie), key("3", core.MediaKindSeries), key("4", core.MediaKindMovie), key("4", core.MediaKindSeries),
@@ -147,25 +149,40 @@ func TestListWithFreshCopiesDoesNotAskTheProvider(t *testing.T) {
 	}
 }
 
-func TestListKeepsEntriesThatTheProviderCannotAnswer(t *testing.T) {
+func TestListKeepsTheStateOfTitlesWithoutAName(t *testing.T) {
 	store := &fakeStore{titles: []core.FollowedTitle{
 		followed("1", core.MediaKindMovie, "old", 30*24*time.Hour), followed("2", core.MediaKindSeries, "", 0),
+		followed("3", "", "", 0), followed("4", core.MediaKindMovie, "", 0),
 	}}
-	page, _ := list(t, store, &fakeTitles{}, 20)
-	if len(page.Entries) != 2 || page.Entries[0].Titles[0].Title != "old" || len(page.Entries[1].Titles) != 0 {
-		t.Fatalf("entries = %+v, want the old copy and an entry without a title", page.Entries)
+	titles := &fakeTitles{absent: map[core.MetadataTitleKey]bool{key("4", core.MediaKindMovie): true}}
+	page, _ := list(t, store, titles, 20)
+	got := make([]string, 0, 5)
+	for _, entry := range page.Entries {
+		for _, title := range entry.Titles {
+			if title.Availability != core.TitlePartial {
+				t.Errorf("%s %s has the state %q, want its own", title.Kind, title.ProviderID, title.Availability)
+			}
+			got = append(got, fmt.Sprintf("%s %s %q", title.Kind, title.ProviderID, title.Title))
+		}
+	}
+	// The last one does not exist at the provider any more, but the person still follows it.
+	want := []string{`movie 1 "old"`, `series 2 ""`, `movie 3 ""`, `series 3 ""`, `movie 4 ""`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("titles = %q, want %q", got, want)
 	}
 }
 
 func TestListWorksWhenSavingFailsAndLogsNoTitle(t *testing.T) {
+	// Ten digits in a row do not occur in the time of a log line.
+	const number = "4242424242"
 	store := &fakeStore{
-		titles: []core.FollowedTitle{followed("77", core.MediaKindMovie, "", 0)}, saveErr: errors.New("disk full"),
+		titles: []core.FollowedTitle{followed(number, core.MediaKindMovie, "", 0)}, saveErr: errors.New("disk full"),
 	}
-	page, logs := list(t, store, &fakeTitles{known: providerTitles(key("77", core.MediaKindMovie))}, 20)
-	if page.Entries[0].Titles[0].Title != "provider 77" {
+	page, logs := list(t, store, &fakeTitles{known: providerTitles(key(number, core.MediaKindMovie))}, 20)
+	if page.Entries[0].Titles[0].Title != "provider "+number {
 		t.Fatalf("entries = %+v", page.Entries)
 	}
-	if !strings.Contains(logs, "disk full") || strings.Contains(logs, "77") || strings.Contains(logs, account) {
+	if !strings.Contains(logs, "disk full") || strings.Contains(logs, number) || strings.Contains(logs, account) {
 		t.Fatalf("logs = %q, want the failure without the title or the account", logs)
 	}
 }

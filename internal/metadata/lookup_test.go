@@ -45,9 +45,12 @@ func TestLookUpTitlesReadsEachNumberOnce(t *testing.T) {
 		lookupTestKey(core.MediaKindMovie, "404"), lookupTestKey(core.MediaKindMovie, "500"),
 	}
 	for _, wantCalls := range []int32{4, 5} {
-		titles := service.LookUpTitles(t.Context(), keys)
+		titles, absent := service.LookUpTitles(t.Context(), keys)
 		if len(titles) != 2 || titles[keys[0]].Kind != core.MediaKindMovie || titles[keys[1]].Kind != core.MediaKindSeries {
 			t.Fatalf("titles = %+v, want the movie and the series", titles)
+		}
+		if len(absent) != 1 || !absent[keys[2]] {
+			t.Fatalf("absent = %v, want only 404: a failure says nothing", absent)
 		}
 		// The second time asks only for the number that failed: what does not exist is remembered.
 		if calls := provider.calls.Load(); calls != wantCalls {
@@ -76,8 +79,8 @@ func TestLookUpTitlesWithoutAProviderReturnsNothing(t *testing.T) {
 	if err := service.RemoveKey(t.Context(), core.MetadataProviderTMDB); err != nil {
 		t.Fatalf("RemoveKey: %v", err)
 	}
-	titles := service.LookUpTitles(t.Context(), []core.MetadataTitleKey{lookupTestKey(core.MediaKindMovie, "7")})
-	if len(titles) != 0 || provider.calls.Load() != 0 {
+	titles, absent := service.LookUpTitles(t.Context(), []core.MetadataTitleKey{lookupTestKey(core.MediaKindMovie, "7")})
+	if len(titles) != 0 || len(absent) != 0 || provider.calls.Load() != 0 {
 		t.Fatalf("titles = %+v after %d calls, want neither", titles, provider.calls.Load())
 	}
 }

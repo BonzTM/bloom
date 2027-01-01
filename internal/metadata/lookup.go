@@ -16,13 +16,14 @@ const (
 	lookupBudget = 3 * time.Second
 )
 
-// LookUpTitles reads titles by number, from the cache where it can. It returns
-// what it got within its time budget. A title that is missing in the answer does
-// not exist, or the provider did not say in time.
+// LookUpTitles reads titles by number, from the cache where it can. found has what
+// it got within its time budget, and absent the numbers that the provider does not
+// know. A key that is in neither could not be read.
 func (s *Service) LookUpTitles(
 	ctx context.Context, keys []core.MetadataTitleKey,
-) map[core.MetadataTitleKey]core.MetadataTitle {
-	titles := make(map[core.MetadataTitleKey]core.MetadataTitle, len(keys))
+) (found map[core.MetadataTitleKey]core.MetadataTitle, absent map[core.MetadataTitleKey]bool) {
+	found = make(map[core.MetadataTitleKey]core.MetadataTitle, len(keys))
+	absent = map[core.MetadataTitleKey]bool{}
 	var missing []core.MetadataTitleKey
 	for _, key := range keys {
 		title, exists, cached := s.cachedTitle(key)
@@ -30,29 +31,33 @@ func (s *Service) LookUpTitles(
 		case !cached:
 			missing = append(missing, key)
 		case exists:
-			titles[key] = title
+			found[key] = title
+		default:
+			absent[key] = true
 		}
 	}
 	if len(missing) == 0 {
-		return titles
+		return found, absent
 	}
 	if _, err := s.loadProvider(ctx, core.MetadataProviderTMDB); err != nil {
 		if !errors.Is(err, core.ErrMetadataNotConfigured) {
 			s.logger.WarnContext(ctx, "title lookup has no metadata provider", "error", err)
 		}
-		return titles
+		return found, absent
 	}
 	var mu sync.Mutex
 	eachWithin(ctx, lookupBudget, lookupLimit, missing, func(ctx context.Context, key core.MetadataTitleKey) {
 		title, err := s.loadTitle(ctx, key)
-		if err != nil {
-			return
-		}
 		mu.Lock()
-		titles[key] = title
-		mu.Unlock()
+		defer mu.Unlock()
+		switch {
+		case err == nil:
+			found[key] = title
+		case errors.Is(err, core.ErrNotFound):
+			absent[key] = true
+		}
 	})
-	return titles
+	return found, absent
 }
 
 // TitleStates adds the caller's request state and the availability to titles.

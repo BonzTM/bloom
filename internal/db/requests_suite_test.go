@@ -95,6 +95,12 @@ func testMetadataRequestStates(
 	}
 	assertMetadataRequestStates(t, stateReader, accountID, titles, core.RequestPending)
 	assertMetadataRequestStates(t, stateReader, otherAccount.ID, titles[:1], core.RequestDeclined)
+	// A title whose name could not be read has the same state.
+	unnamed := slices.Clone(titles)
+	for index := range unnamed {
+		unnamed[index].Title = ""
+	}
+	assertMetadataRequestStates(t, stateReader, accountID, unnamed, core.RequestPending)
 }
 
 func createMetadataRequestHistory(

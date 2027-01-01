@@ -96,7 +96,8 @@ type FollowedTitle struct {
 }
 
 // FollowedTitleEntry is a followed title with what it can mean. Titles has one
-// item for a known kind and up to two otherwise. It lacks what could not be read.
+// item for a known kind and up to two otherwise. An item without a name could not
+// be read; its state is still right.
 type FollowedTitleEntry struct {
 	FollowedTitle
 	Titles []MetadataDiscoverItem

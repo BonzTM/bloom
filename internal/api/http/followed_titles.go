@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -30,9 +31,22 @@ type followedTitleResponse struct {
 	Provider   core.MetadataProviderKind `json:"provider"`
 	ProviderID string                    `json:"provider_id"`
 	// Kind is null while it is not known which title is meant.
-	Kind       *core.MediaKind                `json:"kind"`
-	FollowedAt time.Time                      `json:"followed_at"`
-	Titles     []metadataDiscoverItemResponse `json:"titles"`
+	Kind       *core.MediaKind           `json:"kind"`
+	FollowedAt time.Time                 `json:"followed_at"`
+	Titles     []followedMeaningResponse `json:"titles"`
+}
+
+// followedMeaningResponse is a title that an entry means. Title is empty when the
+// name could not be read; the state is Bloom's own and does not need it.
+type followedMeaningResponse struct {
+	Kind         core.MediaKind            `json:"kind"`
+	Provider     core.MetadataProviderKind `json:"provider"`
+	ProviderID   string                    `json:"provider_id"`
+	Title        string                    `json:"title"`
+	Year         int                       `json:"year"`
+	PosterPath   string                    `json:"poster_path"`
+	RequestState core.MetadataRequestState `json:"request_state"`
+	Availability core.TitleAvailability    `json:"availability"`
 }
 
 type followedTitlesResponse struct {
@@ -96,9 +110,14 @@ func (s *Server) handleChooseFollowedKinds(w http.ResponseWriter, r *http.Reques
 }
 
 // titleKindParam reads the optional kind of a follow. A client from before kinds
-// sends none, which reads as an empty kind.
+// sends none, which reads as an empty kind. A query that does not parse is an
+// error: dropping its broken part could turn one kind into both.
 func titleKindParam(r *http.Request) (core.MediaKind, error) {
-	values, named := r.URL.Query()["kind"]
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", core.ErrInvalidArgument
+	}
+	values, named := query["kind"]
 	if !named {
 		return "", nil
 	}
@@ -109,7 +128,10 @@ func titleKindParam(r *http.Request) (core.MediaKind, error) {
 }
 
 func followedTitlePageParams(r *http.Request) (*core.FollowedTitleCursor, int, []httputil.FieldError) {
-	query := r.URL.Query()
+	query, parseErr := url.ParseQuery(r.URL.RawQuery)
+	if parseErr != nil {
+		return nil, 0, []httputil.FieldError{{Field: "query", Code: "invalid", Message: "must be a valid query string"}}
+	}
 	var fields []httputil.FieldError
 	size := defaultFollowedTitlePageSize
 	if raw := query.Get("page_size"); raw != "" {
@@ -165,10 +187,17 @@ func decodeFollowedTitleCursor(raw string) (*core.FollowedTitleCursor, error) {
 func followedTitleDTO(entry core.FollowedTitleEntry) followedTitleResponse {
 	response := followedTitleResponse{
 		Provider: entry.Provider, ProviderID: entry.ProviderID, FollowedAt: entry.FollowedAt,
-		Titles: mapDTOs(entry.Titles, metadataDiscoverItemDTO),
+		Titles: mapDTOs(entry.Titles, followedMeaningDTO),
 	}
 	if entry.Kind != "" {
 		response.Kind = &entry.Kind
 	}
 	return response
+}
+
+func followedMeaningDTO(item core.MetadataDiscoverItem) followedMeaningResponse {
+	return followedMeaningResponse{
+		Kind: item.Kind, Provider: item.Provider, ProviderID: item.ProviderID, Title: item.Title, Year: item.Year,
+		PosterPath: item.PosterPath, RequestState: item.RequestState, Availability: item.Availability,
+	}
 }

@@ -55,3 +55,18 @@ single sign-on. Everybody who gets the role has the permission after the next up
   `requests.auto_approve` to that role.
 - An older version does not show the permission, and these requests wait for approval
   there. Roles keep the permission for the next upgrade.
+
+### Invites with limits or a length of access
+
+1. Upgrade every replica before you create such an invite.
+2. Before you roll back, revoke every such invite.
+3. Before you roll back, disable or delete people whose access ends soon.
+
+### Followed titles after a roll back
+
+Nothing is lost when you go back one version and upgrade again. In between, the older version
+works as it did before:
+
+- It sends messages for the movie and for the series of a followed number.
+- Stopping removes both.
+- A title that someone starts to follow has no kind. It counts for both.

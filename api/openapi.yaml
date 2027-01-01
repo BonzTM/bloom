@@ -4691,11 +4691,25 @@ components:
         followed_at: { type: string, format: date-time }
         titles:
           type: array
+          minItems: 1
           maxItems: 2
           description: >-
-            The title, or each title that an entry without a kind can mean. A title is missing when the metadata provider
-            does not know it, or did not answer and Bloom has no copy. overview and backdrop_path are empty.
-          items: { $ref: "#/components/schemas/MetadataDiscoverTitle" }
+            The title, or each title that an entry without a kind can mean. A title that the metadata provider does not
+            know is left out when the other one exists.
+          items: { $ref: "#/components/schemas/FollowedTitleMeaning" }
+    FollowedTitleMeaning:
+      type: object
+      required: [kind, provider, provider_id, title, year, poster_path, request_state, availability]
+      additionalProperties: false
+      properties:
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        provider: { type: string, enum: [tmdb] }
+        provider_id: { type: string, pattern: "^[1-9][0-9]{0,19}$" }
+        title: { type: string, x-max-bytes: 500, description: Empty when the name could not be read. The state is right also then. }
+        year: { type: integer, minimum: 0, maximum: 9999 }
+        poster_path: { type: string, x-max-bytes: 500 }
+        request_state: { $ref: "#/components/schemas/MetadataRequestState" }
+        availability: { $ref: "#/components/schemas/TitleAvailability" }
     MetadataDiscoverResponse:
       type: object
       required: [items, next_cursor]

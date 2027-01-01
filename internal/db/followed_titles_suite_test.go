@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,8 +23,9 @@ const (
 		WHERE account_id = $1 AND provider = $2 AND provider_id = $3`
 	olderExists = `SELECT EXISTS (SELECT 1 FROM title_availability_subscriptions
 		WHERE account_id = $1 AND provider = $2 AND provider_id = $3)`
-	olderRecipients = `SELECT COUNT(*) FROM title_availability_subscriptions AS subscription
-		WHERE subscription.provider = $1 AND subscription.provider_id = $2 AND subscription.account_id = $3`
+	olderRecipients = `INSERT INTO notification_event_recipients (event_id, account_id)
+		SELECT $1, subscription.account_id FROM title_availability_subscriptions AS subscription
+		WHERE subscription.provider = $2 AND subscription.provider_id = $3 ON CONFLICT DO NOTHING`
 )
 
 type followStore interface {
@@ -48,7 +50,8 @@ func runFollowedTitleEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 	t.Run("AC-9 each kind is followed and told on its own", func(t *testing.T) { testFollowEachKind(t, f) })
 	t.Run("AC-9 a follow without a kind counts for both", func(t *testing.T) { testFollowWithoutKind(t, f) })
 	t.Run("AC-9 a choice settles the kind", func(t *testing.T) { testChooseFollowedKinds(t, f) })
-	t.Run("AC-14 the older version keeps working", func(t *testing.T) { testOlderVersionFollows(t, f) })
+	t.Run("AC-14 the older version follows and stops, and nothing is lost", func(t *testing.T) { testOlderVersionFollows(t, f) })
+	t.Run("AC-14 the older version chooses followers of a number", func(t *testing.T) { testOlderVersionRecipients(t, f) })
 	t.Run("two kinds of one number use two of the limit", func(t *testing.T) { testFollowLimitCountsKinds(t, f) })
 	t.Run("pages are stable and belong to one account", func(t *testing.T) { testFollowedTitlePages(t, f) })
 	t.Run("stored details", func(t *testing.T) { testFollowedTitleDetails(t, f) })
@@ -136,6 +139,20 @@ func (f followFixture) wantKinds(t *testing.T, accountID, providerID string, wan
 	}
 }
 
+// recipients counts how often the message about a request names an account.
+func (f followFixture) recipients(t *testing.T, requestID, accountID string) int {
+	t.Helper()
+	var count int
+	err := f.pool.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM notification_event_recipients AS recipient
+		JOIN notification_events AS event ON event.id = recipient.event_id
+		WHERE event.request_id = $1 AND event.event_type = 'available' AND recipient.account_id = $2`,
+		requestID, accountID).Scan(&count)
+	if err != nil {
+		t.Fatalf("read recipients: %v", err)
+	}
+	return count
+}
+
 // told makes both titles of a number available and reports which of the two
 // messages names the account.
 func (f followFixture) told(t *testing.T, accountID, providerID string) (movie, series int) {
@@ -147,13 +164,7 @@ func (f followFixture) told(t *testing.T, accountID, providerID string) (movie, 
 	counts := make([]int, len(requests))
 	for index, request := range requests {
 		fulfilRequestForNotification(t, f.requests, request, f.requester, f.at)
-		err := f.pool.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM notification_event_recipients AS recipient
-			JOIN notification_events AS event ON event.id = recipient.event_id
-			WHERE event.request_id = $1 AND event.event_type = 'available' AND recipient.account_id = $2`,
-			request.ID, accountID).Scan(&counts[index])
-		if err != nil {
-			t.Fatalf("read recipients: %v", err)
-		}
+		counts[index] = f.recipients(t, request.ID, accountID)
 	}
 	return counts[0], counts[1]
 }
@@ -257,12 +268,8 @@ func testOlderVersionFollows(t *testing.T, f followFixture) {
 	f.follow(t, account, "41032", core.MediaKindMovie, f.at)
 	for _, number := range []string{"41030", "41031", "41032"} {
 		var exists bool
-		var recipients int
 		if err := f.pool.QueryRowContext(t.Context(), olderExists, account, "tmdb", number).Scan(&exists); err != nil || !exists {
 			t.Fatalf("the older version sees %s = %t, %v", number, exists, err)
-		}
-		if err := f.pool.QueryRowContext(t.Context(), olderRecipients, "tmdb", number, account).Scan(&recipients); err != nil || recipients != 1 {
-			t.Fatalf("the older version tells %d people about %s, %v; want 1", recipients, number, err)
 		}
 	}
 	f.older(t, olderFollow, account, "41031")
@@ -276,6 +283,44 @@ func testOlderVersionFollows(t *testing.T, f followFixture) {
 	f.wantKinds(t, account, "41033", "")
 	f.wantKinds(t, account, "41030", "")
 	f.wantTold(t, account, "41033", 1, 1)
+}
+
+// The lookup of the older version, on events of a movie and of a series. It knows
+// no kinds, so it chooses everybody who follows the number. That the older version
+// then sends the messages needs its binary, which the proof of the change ran.
+func testOlderVersionRecipients(t *testing.T, f followFixture) {
+	t.Helper()
+	const number = "41035"
+	accounts := map[string]string{"none": f.account(t, "older-told-none")}
+	for name, kind := range map[string]core.MediaKind{
+		"movie": core.MediaKindMovie, "series": core.MediaKindSeries, "no kind": "",
+	} {
+		accounts[name] = f.account(t, "older-told-"+strings.ReplaceAll(name, " ", "-"))
+		f.follow(t, accounts[name], number, kind, f.at)
+	}
+	for _, request := range []core.MediaRequest{
+		requestFixture(t, f.requester, f.profileID, number, f.at),
+		seriesRequestFixture(t, f.requester, f.profileID, number, []int{1}, f.at),
+	} {
+		fulfilRequestForNotification(t, f.requests, request, f.requester, f.at)
+		var eventID string
+		if err := f.pool.QueryRowContext(t.Context(), `SELECT id FROM notification_events
+			WHERE request_id = $1 AND event_type = 'available'`, request.ID).Scan(&eventID); err != nil {
+			t.Fatalf("read the available event: %v", err)
+		}
+		// Only the older lookup below may choose anybody.
+		execTestSQL(t, f.pool, "DELETE FROM notification_event_recipients WHERE event_id = $1", eventID)
+		execTestSQL(t, f.pool, olderRecipients, eventID, "tmdb", number)
+		for name, accountID := range accounts {
+			want := 1
+			if name == "none" {
+				want = 0
+			}
+			if got := f.recipients(t, request.ID, accountID); got != want {
+				t.Errorf("the older version chooses the follower of %q %d times for the %s, want %d", name, got, request.Kind, want)
+			}
+		}
+	}
 }
 
 func testFollowLimitCountsKinds(t *testing.T, f followFixture) {

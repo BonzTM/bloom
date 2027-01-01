@@ -21,8 +21,10 @@ const (
 
 // TitleReader reads what a title number means and the state of titles.
 type TitleReader interface {
-	// LookUpTitles returns the titles that it could read within its time budget.
-	LookUpTitles(ctx context.Context, keys []core.MetadataTitleKey) map[core.MetadataTitleKey]core.MetadataTitle
+	// LookUpTitles returns the titles that it could read within its time budget, and
+	// the numbers that do not exist.
+	LookUpTitles(ctx context.Context, keys []core.MetadataTitleKey) (
+		found map[core.MetadataTitleKey]core.MetadataTitle, absent map[core.MetadataTitleKey]bool)
 	TitleStates(ctx context.Context, accountID string, titles []core.MetadataTitle) ([]core.MetadataDiscoverItem, error)
 }
 
@@ -63,8 +65,8 @@ func (s *Service) List(
 		return core.FollowedTitlePage{}, err
 	}
 	followed, next := trimPage(followed, pageSize)
-	known := s.knownTitles(ctx, accountID, followed)
-	entries, err := s.withStates(ctx, accountID, followed, known)
+	known, absent := s.knownTitles(ctx, accountID, followed)
+	entries, err := s.withStates(ctx, accountID, followed, known, absent)
 	if err != nil {
 		return core.FollowedTitlePage{}, err
 	}
@@ -84,9 +86,9 @@ func trimPage(followed []core.FollowedTitle, size int) ([]core.FollowedTitle, *c
 // without a fresh one. An old copy serves when the provider does not answer.
 func (s *Service) knownTitles(
 	ctx context.Context, accountID string, followed []core.FollowedTitle,
-) map[core.MetadataTitleKey]core.MetadataTitle {
+) (known map[core.MetadataTitleKey]core.MetadataTitle, absent map[core.MetadataTitleKey]bool) {
 	now := s.clock.Now()
-	known := make(map[core.MetadataTitleKey]core.MetadataTitle, len(followed))
+	known = make(map[core.MetadataTitleKey]core.MetadataTitle, len(followed))
 	var wanted []core.MetadataTitleKey
 	for _, entry := range followed {
 		if entry.Title != "" {
@@ -97,14 +99,14 @@ func (s *Service) knownTitles(
 		}
 	}
 	if len(wanted) == 0 {
-		return known
+		return known, nil
 	}
-	read := s.titles.LookUpTitles(ctx, wanted)
+	read, absent := s.titles.LookUpTitles(ctx, wanted)
 	for key, title := range read {
 		known[key] = listedTitle(title)
 	}
 	s.saveDetails(ctx, accountID, followed, read, now)
-	return known
+	return known, absent
 }
 
 // saveDetails keeps what was read for the next view. The list works without it,
@@ -127,16 +129,15 @@ func (s *Service) saveDetails(
 	}
 }
 
+// withStates adds the state to every title that an entry means, with a name or not.
 func (s *Service) withStates(
 	ctx context.Context, accountID string, followed []core.FollowedTitle,
-	known map[core.MetadataTitleKey]core.MetadataTitle,
+	known map[core.MetadataTitleKey]core.MetadataTitle, absent map[core.MetadataTitleKey]bool,
 ) ([]core.FollowedTitleEntry, error) {
 	titles := make([]core.MetadataTitle, 0, len(followed))
 	for _, entry := range followed {
-		for _, key := range meanings(entry) {
-			if title, ok := known[key]; ok {
-				titles = append(titles, title)
-			}
+		for _, key := range existingMeanings(entry, absent) {
+			titles = append(titles, namedOrBare(key, known))
 		}
 	}
 	items, err := s.titles.TitleStates(ctx, accountID, titles)
@@ -150,14 +151,36 @@ func (s *Service) withStates(
 	entries := make([]core.FollowedTitleEntry, 0, len(followed))
 	for _, entry := range followed {
 		result := core.FollowedTitleEntry{FollowedTitle: entry}
-		for _, key := range meanings(entry) {
-			if item, ok := states[key]; ok {
-				result.Titles = append(result.Titles, item)
-			}
+		for _, key := range existingMeanings(entry, absent) {
+			result.Titles = append(result.Titles, states[key])
 		}
 		entries = append(entries, result)
 	}
 	return entries, nil
+}
+
+func namedOrBare(
+	key core.MetadataTitleKey, known map[core.MetadataTitleKey]core.MetadataTitle,
+) core.MetadataTitle {
+	if title, ok := known[key]; ok {
+		return title
+	}
+	return core.MetadataTitle{Kind: key.Kind, Provider: key.Provider, ProviderID: key.ProviderID}
+}
+
+// existingMeanings leaves out a title that does not exist when the other one does.
+func existingMeanings(entry core.FollowedTitle, absent map[core.MetadataTitleKey]bool) []core.MetadataTitleKey {
+	all := meanings(entry)
+	existing := make([]core.MetadataTitleKey, 0, len(all))
+	for _, key := range all {
+		if !absent[key] {
+			existing = append(existing, key)
+		}
+	}
+	if len(existing) == 0 {
+		return all
+	}
+	return existing
 }
 
 // meanings are the titles that an entry can be: one, or both without a kind.
