@@ -172,6 +172,23 @@ func (q *Queries) ListMediaServers(ctx context.Context, arg ListMediaServersPara
 	return items, nil
 }
 
+const mediaServerHasInvites = `-- name: MediaServerHasInvites :one
+SELECT EXISTS (
+    SELECT 1 FROM invites WHERE invites.media_server_id = ?1
+    UNION ALL
+    SELECT 1 FROM invite_redemptions WHERE invite_redemptions.media_server_id = ?1
+    UNION ALL
+    SELECT 1 FROM invite_provisioning_failures WHERE invite_provisioning_failures.media_server_id = ?1
+)
+`
+
+func (q *Queries) MediaServerHasInvites(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, mediaServerHasInvites, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const setSignupHelp = `-- name: SetSignupHelp :execrows
 UPDATE media_servers SET signup_help = ?1, updated_at = ?2
 WHERE id = ?3

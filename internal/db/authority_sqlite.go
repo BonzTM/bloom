@@ -420,6 +420,10 @@ func (a sqliteAuthorityQueries) blockOtherMatches(ctx context.Context, link core
 	})
 }
 
+func (a sqliteAuthorityQueries) mediaServerHasInvites(ctx context.Context, id string) (bool, error) {
+	return a.q.MediaServerHasInvites(ctx, id)
+}
+
 func (a sqliteAuthorityQueries) deleteMediaServer(ctx context.Context, id string) (int64, error) {
 	return a.q.DeleteMediaServer(ctx, id)
 }

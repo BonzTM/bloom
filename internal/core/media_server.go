@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -220,6 +221,10 @@ type MediaServerWriter interface {
 	UpdateMediaServerPublicURL(ctx context.Context, id, publicURL string, at time.Time) error
 	DeleteMediaServer(ctx context.Context, id string) error
 }
+
+// ErrMediaServerHasInvites reports a server that an invite, a used invite, or an
+// unfinished signup refers to.
+var ErrMediaServerHasInvites = errors.New("invites still refer to this media server")
 
 // MediaServerErrorKind is a closed classification for adapter failures.
 type MediaServerErrorKind string

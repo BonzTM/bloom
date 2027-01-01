@@ -56,6 +56,7 @@ const (
 	codeProblemAlreadyReported  = "problem_already_reported"
 	codeProblemReportLimit      = "problem_report_limit_exceeded"
 	codeProblemReportFull       = "problem_report_comments_full"
+	codeMediaServerHasInvites   = "media_server_has_invites"
 	codeMediaUserNotLinked      = "media_user_not_linked"
 	codeInviteFailureLeased     = "invite_provisioning_failure_leased"
 	codeMediaUserAdministrator  = "media_user_administrator"
@@ -198,6 +199,8 @@ func inviteErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeUsernameUnavailable, true
 	case errors.Is(err, core.ErrInviteUnavailable):
 		return http.StatusNotFound, codeNotFound, true
+	case errors.Is(err, core.ErrMediaServerHasInvites):
+		return http.StatusConflict, codeMediaServerHasInvites, true
 	default:
 		return 0, "", false
 	}

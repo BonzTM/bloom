@@ -260,7 +260,11 @@ func (s *Server) handleDeleteMediaServer(w http.ResponseWriter, r *http.Request)
 	}
 	server, err := s.mediaServerManager.Delete(r.Context(), id)
 	if err != nil {
-		s.emitMediaServerAudit(r, "media_server.delete", mediaServerResource(id), "", false, telemetry.AuditFailure, "failed")
+		result, reason := telemetry.AuditFailure, "failed"
+		if errors.Is(err, core.ErrMediaServerHasInvites) {
+			result, reason = telemetry.AuditDenied, codeMediaServerHasInvites
+		}
+		s.emitMediaServerAudit(r, "media_server.delete", mediaServerResource(id), "", false, result, reason)
 		writeError(w, r, s.logger, err)
 		return
 	}

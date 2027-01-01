@@ -140,7 +140,9 @@ check TMDB and OMDb either.
 WARNING: This deletes the watch history, library catalog, and account links of that
 server. [Export the history](statistics.md#export-history) first.
 
-Bloom refuses to delete a server that ever had an invite.
+Bloom refuses to delete a server that ever had an invite, also when the invite was used,
+revoked, or has expired. The page says so, and nothing is deleted. To stop new signups,
+[revoke the invites](people.md#invite-someone) of that server.
 
 ## Back up
 

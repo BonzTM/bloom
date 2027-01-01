@@ -245,6 +245,29 @@ it("removes a server after an in-row confirmation", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("says why a server with invites stays, and what to do instead", async () => {
+  const user = userEvent.setup();
+  const { table } = await openMediaServers();
+  server.use(
+    http.delete(
+      "*/api/v1/media-servers/:id",
+      jsonApi(() =>
+        envelope(409, "media_server_has_invites", "invites still refer to it"),
+      ),
+    ),
+  );
+
+  await user.click(within(table).getByRole("button", { name: "Remove Cabin" }));
+  await user.click(
+    within(table).getByRole("button", { name: "Confirm removing Cabin" }),
+  );
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Bloom keeps a server that ever had an invite, also when the invite was used, revoked, or has expired. Nothing was removed. To stop new signups, revoke the invites of this server.",
+  );
+  expect(within(table).getByRole("rowheader", { name: "Cabin" })).toBeVisible();
+});
+
 it("re-reads the session and denies the page when a registration is forbidden", async () => {
   const user = userEvent.setup();
   await openMediaServers();

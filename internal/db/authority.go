@@ -72,6 +72,7 @@ type authorityQueries interface {
 	setAccountOrigin(ctx context.Context, account core.Account) error
 	blockMatch(ctx context.Context, accountID, serverID string) error
 	blockOtherMatches(ctx context.Context, link core.AccountMediaUser) error
+	mediaServerHasInvites(ctx context.Context, id string) (bool, error)
 	deleteMediaServer(ctx context.Context, id string) (int64, error)
 }
 

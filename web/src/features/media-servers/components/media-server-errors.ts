@@ -8,6 +8,8 @@ const GENERIC_REGISTER_FAILURE =
   "The server could not be registered. Please try again.";
 const GENERIC_REMOVE_FAILURE =
   "The server could not be removed. Please try again.";
+const HAS_INVITES =
+  "Bloom keeps a server that ever had an invite, also when the invite was used, revoked, or has expired. Nothing was removed. To stop new signups, revoke the invites of this server.";
 const UNREACHABLE =
   "Bloom could not be reached. Check your connection and try again.";
 // The server keeps working after the browser stops waiting, so the outcome
@@ -50,6 +52,9 @@ export function describeRegisterError(error: unknown): string | undefined {
 }
 
 export function describeRemoveError(error: unknown): string | undefined {
+  if (error instanceof ApiError && error.code === "media_server_has_invites") {
+    return HAS_INVITES;
+  }
   return describe(error, removeMessagesByStatus, GENERIC_REMOVE_FAILURE);
 }
 
