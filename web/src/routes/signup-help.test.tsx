@@ -112,8 +112,11 @@ it("AC-10: offers no help to an account without one", async () => {
   signInMockSession();
   renderApp("/sign-in-help");
   expect(
-    await screen.findByRole("heading", { name: "Access denied" }),
+    await screen.findByText("There is no help text for you to read."),
   ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Access denied" }),
+  ).not.toBeInTheDocument();
   await openAccountMenu(user);
   expect(
     screen.queryByRole("link", { name: "Sign-in help" }),
@@ -147,11 +150,13 @@ async function reopenAfter(lose: () => void): Promise<void> {
   expect(shown.filter((text) => text.includes("the app"))).toEqual([]);
 }
 
-it("AC-10: denies a reader whose link or text is gone", async () => {
+it("AC-10: shows nothing to a reader whose link or text is gone", async () => {
   await reopenAfter(() => {
     setMockOwnSignupHelp([]);
   });
-  expect(screen.getByRole("heading", { name: "Access denied" })).toBeVisible();
+  expect(
+    screen.getByText("There is no help text for you to read."),
+  ).toBeVisible();
   expect(
     screen.queryByRole("link", { name: "Sign-in help" }),
   ).not.toBeInTheDocument();

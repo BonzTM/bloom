@@ -40,9 +40,18 @@ function OwnHelp({ accountId }: Readonly<{ accountId: string }>): ReactNode {
       </>
     );
   }
-  // No text and no permission look the same, as they do in the API.
-  if (help.isError || help.data === undefined || help.data.length === 0) {
+  if (help.isError || help.data === undefined) {
     return <AccessDeniedRoute />;
+  }
+  // The same words with and without a link to a server, so that the page does
+  // not say if a text exists.
+  if (help.data.length === 0) {
+    return (
+      <>
+        <Head />
+        <p>There is no help text for you to read.</p>
+      </>
+    );
   }
   return <HelpList items={help.data} />;
 }

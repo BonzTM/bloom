@@ -112,9 +112,17 @@ function inlinePart(match: RegExpExecArray): HelpInline | undefined {
     return { kind: "emphasis", content: parseInline(emphasis) };
   }
   const href = safeWebAddress(address);
-  return href === undefined || !VISIBLE.test(label)
+  const content = parseInline(label);
+  return href === undefined || !VISIBLE.test(shownText(content))
     ? undefined
-    : { kind: "link", href, content: parseInline(label) };
+    : { kind: "link", href, content };
+}
+
+// What a reader sees of the parts, without the markup around them.
+function shownText(parts: readonly HelpInline[]): string {
+  return parts
+    .map((part) => (part.kind === "text" ? part.text : shownText(part.content)))
+    .join("");
 }
 
 // Only a complete http or https address without a password. It is compared as it

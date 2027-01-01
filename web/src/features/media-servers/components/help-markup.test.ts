@@ -147,6 +147,14 @@ it.each([" ", "\t", "\u00a0", "\u200b", "\u200b \u2060"])(
   },
 );
 
+it("leaves a link whose emphasis holds nothing to see", () => {
+  for (const label of ["*\u200b*", "**\u200b**"]) {
+    expect(
+      JSON.stringify(parseHelp(`[${label}](https://a.example)`)),
+    ).not.toContain('"link"');
+  }
+});
+
 it("keeps a link whose label is only a symbol", () => {
   for (const label of ["→", "🌸", "*", "1"]) {
     expect(
