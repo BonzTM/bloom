@@ -150,26 +150,26 @@ function AccountMenu({
 type AccountLink = Readonly<{
   to: string;
   label: string;
-  permission: KnownPermission;
+  anyOf: readonly KnownPermission[];
 }>;
 
-// The pages that belong to the signed-in person, each behind the permission
-// its page requires.
+// The pages that belong to the signed-in person, each behind one of the
+// permissions its page requires.
 const ACCOUNT_LINKS: readonly AccountLink[] = [
   {
     to: "/account",
     label: "My account",
-    permission: permissions.accountManageOwn,
+    anyOf: [permissions.accountManageOwn, permissions.apiKeysManageOwn],
   },
   {
     to: "/statistics",
     label: "My statistics",
-    permission: permissions.statsReadOwn,
+    anyOf: [permissions.statsReadOwn],
   },
   {
     to: "/notifications",
     label: "My notifications",
-    permission: permissions.notificationsManageOwn,
+    anyOf: [permissions.notificationsManageOwn],
   },
 ];
 
@@ -185,7 +185,7 @@ function AccountLinks({
   onNavigate: () => void;
 }>): ReactNode {
   const links = ACCOUNT_LINKS.filter((link) =>
-    hasPermission(granted, link.permission),
+    link.anyOf.some((permission) => hasPermission(granted, permission)),
   );
   // The server answers only accounts with a permission. Without a text for this
   // person there is no page to offer.

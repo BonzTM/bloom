@@ -20,6 +20,8 @@ export const accountKeys = {
     ["accounts", "discord", viewerId, accountId] as const,
   own: (viewerId: string) => ["accounts", "own", viewerId] as const,
   sessions: (viewerId: string) => ["accounts", "sessions", viewerId] as const,
+  apiKeys: (viewerId: string, accountId: string | undefined) =>
+    ["accounts", "api-keys", viewerId, accountId ?? "own"] as const,
 };
 
 const STALE_MS = 30_000;
@@ -76,6 +78,15 @@ export function useOwnSessions(viewerId: string) {
   return useQuery({
     queryKey: accountKeys.sessions(viewerId),
     queryFn: ({ signal }) => api.sessions(signal),
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useApiKeys(viewerId: string, accountId: string | undefined) {
+  const api = useAccountsApi();
+  return useQuery({
+    queryKey: accountKeys.apiKeys(viewerId, accountId),
+    queryFn: ({ signal }) => api.apiKeys(accountId, signal),
     meta: { sessionScoped: true },
   });
 }

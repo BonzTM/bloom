@@ -108,6 +108,37 @@ export const ownSessionsSchema = z.object({
 
 export type OwnSession = z.output<typeof ownSessionsSchema>["items"][number];
 
+// How long a new key works, in the words of the page.
+export const API_KEY_LIFETIMES = {
+  "30d": "After 30 days",
+  "90d": "After 90 days",
+  "1y": "After a year",
+  never: "Never",
+} as const;
+
+export const apiKeyLifetimeSchema = z.enum(["30d", "90d", "1y", "never"]);
+
+export type ApiKeyLifetime = z.output<typeof apiKeyLifetimeSchema>;
+
+export const apiKeySchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  created_at: z.string(),
+  expires_at: z.string().nullable(),
+  expired: z.boolean(),
+});
+
+export type ApiKey = z.output<typeof apiKeySchema>;
+
+export const apiKeysSchema = z.object({ items: z.array(apiKeySchema).max(25) });
+
+export const createdApiKeySchema = z.object({
+  key: z.string().min(1),
+  api_key: apiKeySchema,
+});
+
+export type CreatedApiKey = z.output<typeof createdApiKeySchema>;
+
 export type ChangePasswordInput = Readonly<{
   current_password: string;
   new_password: string;

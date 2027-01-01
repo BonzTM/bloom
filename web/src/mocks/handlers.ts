@@ -291,6 +291,7 @@ export const errorCodeSchema = z.enum([
   "no_local_password",
   "last_sign_in_method",
   "recent_sign_in_required",
+  "api_key_limit",
 ]);
 
 export type ErrorCode = z.output<typeof errorCodeSchema>;
@@ -5338,6 +5339,7 @@ export const handlers = [
   ...authority.roleHandlers(),
   ...authority.accountHandlers(),
   ...authority.ownHandlers(),
+  ...authority.apiKeyHandlers(),
   ...signupHelpHandlers({
     envelope,
     denial: () => mediaServerDenial(),

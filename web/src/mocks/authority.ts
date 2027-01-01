@@ -1,8 +1,10 @@
 import { http, HttpResponse } from "msw";
 import { z } from "zod/v4";
 import {
+  apiKeyLifetimeSchema,
   createAccountInputSchema,
   type AdminAccount,
+  type ApiKey,
   type OwnSession,
 } from "../features/accounts/api/accounts-schemas.js";
 import {
@@ -96,12 +98,28 @@ const initialSessions: readonly OwnSession[] = [
   },
 ];
 
+// What the mock server answers once for a new key.
+export const mockApiKey = `bloom_${"k".repeat(43)}`;
+
+const ALICE_KEY: ApiKey = {
+  id: "7c1d2e3f-0000-4000-8000-000000000001",
+  name: "Nightly report",
+  created_at: "2026-11-01T08:00:00Z",
+  expires_at: "2027-11-01T08:00:00Z",
+  expired: false,
+};
+
+function initialApiKeys(): Map<string, readonly ApiKey[]> {
+  return new Map([["alice", [ALICE_KEY]]]);
+}
+
 // The mutable accounts, roles, quotas, and sessions of the mock server.
 export class AuthorityMock {
   readonly #context: AuthorityMockContext;
   #accounts: readonly StoredAccount[];
   #roles: readonly Role[];
   #sessions: readonly OwnSession[] = initialSessions;
+  #apiKeys = initialApiKeys();
   #quotas = new Map<string, RequestQuota>();
 
   constructor(context: AuthorityMockContext) {
@@ -114,6 +132,7 @@ export class AuthorityMock {
     this.#accounts = this.#context.initialAccounts;
     this.#roles = this.#context.initialRoles;
     this.#sessions = initialSessions;
+    this.#apiKeys = initialApiKeys();
     this.#quotas = new Map();
   }
 
@@ -413,6 +432,78 @@ export class AuthorityMock {
           this.#quotas.delete(account.id);
           return new HttpResponse(null, { status: 204 });
         }),
+      ),
+    ];
+  }
+
+  // Keys by username. The paths without an account are those of the signed-in person.
+  apiKeyHandlers() {
+    const { envelope, denial, selfId } = this.#context;
+    const ownDenial = () => denial("api_keys.manage.own");
+    const nameOf = (id: string): string =>
+      this.#accounts.find((item) => item.id === id)?.username ?? "";
+    const list = (username: string) =>
+      HttpResponse.json({ items: this.#apiKeys.get(username) ?? [] });
+    const revoke = (username: string, id: unknown) => {
+      const keys = this.#apiKeys.get(username) ?? [];
+      if (!keys.some((key) => key.id === id)) {
+        return envelope(404, "not_found", "not found");
+      }
+      this.#apiKeys.set(
+        username,
+        keys.filter((key) => key.id !== id),
+      );
+      return new HttpResponse(null, { status: 204 });
+    };
+    return [
+      http.get(
+        "*/api/v1/me/api-keys",
+        () => ownDenial() ?? list(nameOf(selfId)),
+      ),
+      http.post("*/api/v1/me/api-keys", async ({ request }) => {
+        const denied = ownDenial();
+        if (denied !== undefined) {
+          return denied;
+        }
+        const input = z
+          .strictObject({
+            name: z.string().min(1).max(100),
+            lifetime: apiKeyLifetimeSchema,
+          })
+          .parse(await request.json());
+        const keys = this.#apiKeys.get(nameOf(selfId)) ?? [];
+        if (input.name === "One too many") {
+          return envelope(409, "api_key_limit", "too many API keys");
+        }
+        const key: ApiKey = {
+          id: crypto.randomUUID(),
+          name: input.name,
+          created_at: "2026-12-01T12:00:00Z",
+          expires_at:
+            input.lifetime === "never" ? null : "2027-12-01T12:00:00Z",
+          expired: false,
+        };
+        this.#apiKeys.set(nameOf(selfId), [key, ...keys]);
+        return HttpResponse.json(
+          { key: mockApiKey, api_key: key },
+          { status: 201 },
+        );
+      }),
+      http.delete(
+        "*/api/v1/me/api-keys/:id",
+        ({ params }) => ownDenial() ?? revoke(nameOf(selfId), params.id),
+      ),
+      http.get("*/api/v1/accounts/:id/api-keys", ({ params }) =>
+        this.#withAccount(params.id, "users.manage", (account) =>
+          account.username === "member-07"
+            ? envelope(403, "permission_not_held", "more permissions")
+            : list(account.username),
+        ),
+      ),
+      http.delete("*/api/v1/accounts/:id/api-keys/:keyId", ({ params }) =>
+        this.#withAccount(params.id, "users.manage", (account) =>
+          revoke(account.username, params.keyId),
+        ),
       ),
     ];
   }

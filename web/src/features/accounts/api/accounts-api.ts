@@ -10,11 +10,16 @@ import {
   accountSearchSchema,
   adminAccountSchema,
   adminAccountsResponseSchema,
+  apiKeysSchema,
   createAccountInputSchema,
+  createdApiKeySchema,
   ownSessionsSchema,
   type AdminAccount,
+  type ApiKey,
+  type ApiKeyLifetime,
   type ChangePasswordInput,
   type CreateAccountInput,
+  type CreatedApiKey,
   type OwnLinkInput,
   type OwnSession,
   type AdminAccountsPage,
@@ -24,6 +29,13 @@ const ACCOUNTS_PATH = "api/v1/accounts";
 
 function accountPath(accountId: string): string {
   return `${ACCOUNTS_PATH}/${encodeURIComponent(accountIdSchema.parse(accountId))}`;
+}
+
+// Without an account these are the keys of whoever is signed in.
+function apiKeysPath(accountId: string | undefined): string {
+  return accountId === undefined
+    ? "api/v1/me/api-keys"
+    : `${accountPath(accountId)}/api-keys`;
 }
 
 const discordIDSchema = z.object({ discord_id: z.string().max(20) });
@@ -181,6 +193,33 @@ export class AccountsApi {
       sessionId === undefined
         ? "api/v1/me/sessions"
         : `api/v1/me/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  async apiKeys(
+    accountId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<readonly ApiKey[]> {
+    const page = await this.#client.requestJson(
+      apiKeysPath(accountId),
+      apiKeysSchema,
+      { signal },
+    );
+    return page.items;
+  }
+
+  createApiKey(name: string, lifetime: ApiKeyLifetime): Promise<CreatedApiKey> {
+    return this.#client.requestJson(
+      apiKeysPath(undefined),
+      createdApiKeySchema,
+      { method: "POST", body: { name, lifetime } },
+    );
+  }
+
+  revokeApiKey(accountId: string | undefined, keyId: string): Promise<void> {
+    return this.#client.requestEmpty(
+      `${apiKeysPath(accountId)}/${encodeURIComponent(keyId)}`,
       { method: "DELETE" },
     );
   }

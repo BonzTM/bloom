@@ -9,6 +9,7 @@ import { useAccountChange } from "../hooks/accounts-queries.js";
 import { AccountDiscord } from "./account-discord.js";
 import { AccountLinks } from "./account-links.js";
 import { AccountRoles } from "./account-roles.js";
+import { AccountApiKeys } from "./api-keys.js";
 
 type ManageAccountProps = Readonly<{
   viewerId: string;
@@ -47,6 +48,7 @@ export function ManageAccount({
         </section>
       ) : null}
       <AccountDiscord viewerId={viewerId} account={account} />
+      <AccountApiKeys viewerId={viewerId} account={account} />
       {account.is_self ? null : <AccountAccess account={account} />}
     </>
   );
@@ -122,8 +124,9 @@ function AccountAccess({
             });
           }}
         >
-          They are signed out everywhere and cannot sign in again until you
-          enable the account. Nothing is deleted.
+          They are signed out everywhere, and their API keys stop. They cannot
+          sign in, and no key works, until you enable the account. Nothing is
+          deleted.
         </ConfirmPanel>
       ) : null}
       {asking === "delete" ? (
