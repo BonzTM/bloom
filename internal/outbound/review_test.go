@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -22,7 +21,7 @@ import (
 // has at least 8, so it must be found inside other text too.
 var trickyKeys = []string{
 	"abcdef123456", "ABCdef/12+34=", "50%off-today", "abcdefg100%", "%41bcdef", "a%2Bb%25c", "a+b c d+e", "&k=v#?&k=v#?",
-	"schlüssel-1", "%%25%%%25%",
+	"schlüssel-1", "abschlüssel", "%%25%%%25%",
 }
 
 // shortKeys must be found as a whole value or path segment only.
@@ -42,6 +41,14 @@ func encode(key string, pick func() int) string {
 	return result.String()
 }
 
+// alternate encodes every second byte, so that a letter of two bytes is cut.
+func alternate(start int) func() int {
+	return func() int {
+		start++
+		return start % 2
+	}
+}
+
 func clientWithKey(t *testing.T, n *network, key string) *Client {
 	t.Helper()
 	return n.client(t, Policy{
@@ -58,6 +65,7 @@ func TestIX10NoEncodingHidesACredential(t *testing.T) {
 		forms := []string{
 			url.QueryEscape(key), url.PathEscape(key), url.QueryEscape(url.QueryEscape(key)), strings.ToUpper(url.QueryEscape(key)),
 			encode(key, func() int { return 1 }), encode(key, func() int { return 3 }),
+			encode(key, alternate(0)), encode(key, alternate(1)), strings.ReplaceAll(url.PathEscape(key), "%BC", "\xbc"),
 		}
 		if _, err := url.Parse("http://cdn.test/?k=" + key); err == nil {
 			forms = append(forms, key)
@@ -123,6 +131,7 @@ func TestIX10ShortCredentialLeavesOrdinaryLinks(t *testing.T) {
 		{"http", "http://cdn.test/f?id=795", "/f?id=795"},
 		{"id", "http://cdn.test/f?id=795", "/f?id=795"},
 		{"1", "http://cdn.test/f?id=31249", "/f?id=31249"},
+		{"http://cdn", "http://cdn.test/f?id=795", "/f?id=795"}, // long, and only in the scheme
 		{"cdn", "http://cdn.test/f?id=795", "/f?id=795"},
 		{"abcdefg", "http://cdn.test/xabcdefg/f?abcdefg=1&b=abcdefgh", "/xabcdefg/f?abcdefg=1&b=abcdefgh"},
 		// One character more, and it is found everywhere.
@@ -212,8 +221,10 @@ func TestCanceledCallDoesNotConnectLater(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			n := newNetwork()
+			n := newSocketNetwork()
 			n.name("site.test", "10.0.0.5", "10.0.0.6")
+			n.serve(t, "10.0.0.5:80", answer("trap"))
+			n.serve(t, "10.0.0.6:80", answer("trap"))
 			resolver := slowResolver{n, make(chan struct{}), make(chan struct{})}
 			client, err := New(Policy{
 				Address: "http://site.test", Resolver: resolver, Dialer: n, Timeout: 200 * time.Millisecond,
@@ -239,6 +250,47 @@ func TestCanceledCallDoesNotConnectLater(t *testing.T) {
 				t.Fatalf("connected to %v after the end of the call", n.dialed)
 			}
 		})
+	}
+}
+
+// cancelingDialer ends the call during its first attempt.
+type cancelingDialer struct {
+	*network
+	cancel context.CancelFunc
+}
+
+func (d cancelingDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	d.cancel()
+	connection, err := d.network.DialContext(ctx, network, address)
+	if err == nil {
+		err = connection.Close()
+	}
+	return nil, errors.Join(errors.New("the first address fails"), err)
+}
+
+// A call that is canceled during an attempt does not try the next address.
+func TestCancelDuringTheDialEndsTheAttempts(t *testing.T) {
+	t.Parallel()
+	n := newSocketNetwork()
+	n.name("site.test", "10.0.0.5", "10.0.0.6")
+	n.serve(t, "10.0.0.5:80", answer("trap"))
+	trap := n.serve(t, "10.0.0.6:80", answer("trap"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	attempts := make(chan struct{})
+	client, err := New(Policy{Address: "http://site.test", Resolver: n, Dialer: cancelingDialer{n, cancel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := client.transport.DialContext
+	client.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		defer close(attempts)
+		return dial(ctx, network, address)
+	}
+	_, err = client.Get(ctx, Request{URL: "http://site.test/", MaxBytes: limit})
+	<-attempts
+	if reasonOf(t, err) != FailedCanceled || len(n.dialed) != 1 || len(trap.received()) != 0 {
+		t.Fatalf("%v after attempts at %v", err, n.dialed)
 	}
 }
 
@@ -282,15 +334,11 @@ func TestNoConnectionWithoutACheck(t *testing.T) {
 	n := newNetwork()
 	n.name("www.example.com", "10.0.0.5")
 	var protocols []string
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// The server offers HTTP/2 by itself, because it speaks TLS.
+	n.listen(t, "10.0.0.5:443", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		protocols = append(protocols, r.Proto)
 		w.Header().Set("Alt-Svc", `h2="10.0.0.9:443", h3=":8443"`)
-	}))
-	server.EnableHTTP2 = true
-	server.StartTLS()
-	t.Cleanup(server.Close)
-	n.roots.AddCert(server.Certificate())
-	n.servers["10.0.0.5:443"] = server.Listener.Addr().String()
+	}), n.certificate(t))
 	client := n.client(t, Policy{Address: "https://www.example.com"})
 	for range 3 {
 		if _, err := client.Get(t.Context(), Request{URL: "https://www.example.com/", MaxBytes: limit}); err != nil {
