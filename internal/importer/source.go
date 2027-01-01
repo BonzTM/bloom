@@ -54,6 +54,8 @@ type sourceFactory struct {
 	leaseDuration time.Duration
 	storeTimeout  time.Duration
 	openWatch     watchOpener
+	// renew keeps a job owned. One batch can take longer than a lease.
+	renew func(context.Context, core.ImportJob) error
 }
 
 type jobSource interface {
@@ -70,7 +72,7 @@ func (f sourceFactory) reader(source core.ImportSource) (jobSource, error) {
 			staging: f.staging, storeTimeout: f.storeTimeout, openWatch: f.openWatch,
 		}, nil
 	case core.ImportSourceJellyfinUserData:
-		return userDataSource{service: f.userData}, nil
+		return userDataSource{service: f.userData, renew: f.renew}, nil
 	case core.ImportSourceStatisticsBackup:
 		return &statisticsBackupReader{
 			staging: f.staging, store: f.store, clock: f.clock,
@@ -81,7 +83,12 @@ func (f sourceFactory) reader(source core.ImportSource) (jobSource, error) {
 	}
 }
 
-type userDataSource struct{ service UserDataService }
+// userDataSource asks the media server several times for one batch, and each call can
+// wait for its place. So it renews the lease before each one.
+type userDataSource struct {
+	service UserDataService
+	renew   func(context.Context, core.ImportJob) error
+}
 
 func (userDataSource) Close() error { return nil }
 
@@ -100,7 +107,7 @@ func (s userDataSource) ReadImportBatch(
 	var skipped int64
 	for range core.ImportBatchSize / core.CatalogUserDataBatchSize {
 		if cursor.UserID == "" {
-			cursor, err = s.nextUser(ctx, job.MediaServerID, cursor.UserID)
+			cursor, err = s.nextUser(ctx, job, cursor.UserID)
 			if errors.Is(err, core.ErrNotFound) {
 				return finishUserDataBatch(records, cursor, skipped)
 			}
@@ -116,7 +123,7 @@ func (s userDataSource) ReadImportBatch(
 		}
 		if len(items) == 0 {
 			previous := cursor.UserID
-			next, nextErr := s.nextUser(ctx, job.MediaServerID, previous)
+			next, nextErr := s.nextUser(ctx, job, previous)
 			err = nextErr
 			if errors.Is(err, core.ErrNotFound) {
 				return finishUserDataBatch(records, cursor, skipped)
@@ -127,7 +134,7 @@ func (s userDataSource) ReadImportBatch(
 			cursor = next
 			continue
 		}
-		mapped, batchSkipped, readErr := s.readItems(ctx, job.MediaServerID, cursor, items)
+		mapped, batchSkipped, readErr := s.readItems(ctx, job, cursor, items)
 		if readErr != nil {
 			return nil, "", 0, readErr
 		}
@@ -147,9 +154,12 @@ func finishUserDataBatch(
 }
 
 func (s userDataSource) nextUser(
-	ctx context.Context, serverID, afterUserID string,
+	ctx context.Context, job core.ImportJob, afterUserID string,
 ) (userDataCursor, error) {
-	user, err := s.service.NextCatalogUser(ctx, serverID, afterUserID)
+	if err := s.renew(ctx, job); err != nil {
+		return userDataCursor{}, err
+	}
+	user, err := s.service.NextCatalogUser(ctx, job.MediaServerID, afterUserID)
 	if err != nil {
 		return userDataCursor{}, err
 	}
@@ -157,13 +167,16 @@ func (s userDataSource) nextUser(
 }
 
 func (s userDataSource) readItems(
-	ctx context.Context, serverID string, cursor userDataCursor, items []core.CatalogImportItem,
+	ctx context.Context, job core.ImportJob, cursor userDataCursor, items []core.CatalogImportItem,
 ) ([]core.ImportedWatch, int64, error) {
+	if err := s.renew(ctx, job); err != nil {
+		return nil, 0, err
+	}
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		ids = append(ids, item.ItemID)
 	}
-	userData, err := s.service.CatalogUserData(ctx, serverID, cursor.UserID, ids)
+	userData, err := s.service.CatalogUserData(ctx, job.MediaServerID, cursor.UserID, ids)
 	if err != nil {
 		return nil, 0, err
 	}

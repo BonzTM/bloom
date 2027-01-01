@@ -111,6 +111,14 @@ UPDATE invite_provisioning_failures SET
     last_error = sqlc.arg(last_error), terminal = sqlc.arg(terminal), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token);
 
+-- Gives the attempt of the claim back: nobody asked the media server.
+-- name: PostponeInviteProvisioningFailure :execrows
+UPDATE invite_provisioning_failures SET
+    next_attempt_at = sqlc.arg(next_attempt_at), lease_token = '', lease_expires_at = NULL,
+    last_error = sqlc.arg(last_error), terminal = FALSE, attempts = attempts - 1,
+    updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id) AND lease_token = sqlc.arg(lease_token) AND attempts > 0;
+
 -- name: ListInviteProvisioningFailures :many
 SELECT failure.id, failure.invite_id, failure.media_server_id, server.name AS media_server_name,
        failure.media_user_owned, failure.username, failure.reason, failure.attempts, failure.next_attempt_at,

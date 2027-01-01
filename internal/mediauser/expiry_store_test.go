@@ -82,7 +82,10 @@ func (m *memoryExpiries) ClaimMediaUserExpiry(
 	return core.MediaUserExpiry{}, core.ErrNotFound
 }
 
-func (m *memoryExpiries) SettleMediaUserExpiry(_ context.Context, settlement core.MediaUserExpirySettlement) error {
+func (m *memoryExpiries) SettleMediaUserExpiry(ctx context.Context, settlement core.MediaUserExpirySettlement) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if m.settleErr != nil {
 		return m.settleErr
 	}
@@ -101,6 +104,9 @@ func (m *memoryExpiries) SettleMediaUserExpiry(_ context.Context, settlement cor
 		case core.MediaUserExpiryOutcomeSkipped:
 			expiry.State = core.MediaUserExpirySkipped
 		case core.MediaUserExpiryOutcomeRetry:
+			if settlement.NotAsked {
+				expiry.Attempts--
+			}
 		}
 		m.rows[userID] = expiry
 		return nil

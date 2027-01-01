@@ -46,7 +46,7 @@ func (l *Locker) Do(ctx context.Context, serverID, userID string, work func(cont
 	}
 	lock := core.MediaUserLock{MediaServerID: serverID, MediaUserID: core.CanonicalMediaID(userID), Token: token}
 	if err := l.acquire(ctx, &lock); err != nil {
-		return err
+		return core.NotAsked(err)
 	}
 	defer func() {
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)

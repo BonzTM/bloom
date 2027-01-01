@@ -15,7 +15,7 @@ import (
 
 const (
 	credentialPurpose  = "media-server-api-key"
-	dependencyCallTime = 5 * time.Second
+	dependencyCallTime = core.MediaCallLimit
 	// imageSlotWait leaves room in the HTTP operation budget for the image
 	// call itself once a slot frees.
 	imageSlotWait = 3 * time.Second
@@ -91,8 +91,10 @@ type Service struct {
 	adapters          *adapterCache
 	registrationSlots chan struct{}
 	imageSlotWait     time.Duration
-	playback          PlaybackLifecycle
-	catalogTitles     core.CatalogTitleItems
+	// backgroundSlotWait is how long the calls of workers wait for a slot.
+	backgroundSlotWait time.Duration
+	playback           PlaybackLifecycle
+	catalogTitles      core.CatalogTitleItems
 }
 
 // SetPlaybackLifecycle wires the optional collector lifecycle after construction.
@@ -121,7 +123,7 @@ func NewService(
 		reader: reader, writer: writer, cipher: cipher, factory: factory, clock: clock,
 		adapters:          newAdapterCache(clock, adapterCacheCapacity, adapterCacheTTL),
 		registrationSlots: make(chan struct{}, maxConcurrentRegistrations),
-		imageSlotWait:     imageSlotWait,
+		imageSlotWait:     imageSlotWait, backgroundSlotWait: core.BackgroundSlotWait,
 	}, nil
 }
 
@@ -299,7 +301,14 @@ func (s *Service) Probe(ctx context.Context, id string) (core.ServerInfo, error)
 
 // Libraries lists libraries through the configured adapter.
 func (s *Service) Libraries(ctx context.Context, id string) ([]core.Library, error) {
-	call, err := s.adapter(ctx, id, "list_libraries")
+	return s.libraries(ctx, id, s.adapter)
+}
+
+// adapterResolver gets the adapter of one server for one call, with its slot.
+type adapterResolver func(ctx context.Context, id, operation string) (*adapterCall, error)
+
+func (s *Service) libraries(ctx context.Context, id string, resolve adapterResolver) ([]core.Library, error) {
+	call, err := resolve(ctx, id, "list_libraries")
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +324,11 @@ func (s *Service) Libraries(ctx context.Context, id string) ([]core.Library, err
 
 // Users lists linkable media-server users in binary name and identifier order.
 func (s *Service) Users(ctx context.Context, id string) ([]core.MediaUser, error) {
-	call, err := s.adapter(ctx, id, "list_users")
+	return s.users(ctx, id, s.adapter)
+}
+
+func (s *Service) users(ctx context.Context, id string, resolve adapterResolver) ([]core.MediaUser, error) {
+	call, err := resolve(ctx, id, "list_users")
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +359,13 @@ func compareMediaUsers(left, right core.MediaUser) int {
 func (s *Service) AcquireUserProvisioner(
 	ctx context.Context, id string,
 ) (core.MediaUserProvisioner, func(), error) {
-	call, err := s.adapter(ctx, id, "provision_user")
+	return s.acquireUserProvisioner(ctx, id, s.adapter)
+}
+
+func (s *Service) acquireUserProvisioner(
+	ctx context.Context, id string, resolve adapterResolver,
+) (core.MediaUserProvisioner, func(), error) {
+	call, err := resolve(ctx, id, "provision_user")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -398,7 +417,7 @@ func (s *Service) FindUserByID(
 
 // ListSessions returns active playback through the configured adapter.
 func (s *Service) ListSessions(ctx context.Context, id string) ([]core.PlaybackSession, error) {
-	call, err := s.adapter(ctx, id, "list_sessions")
+	call, err := s.backgroundAdapter(ctx, id, "list_sessions")
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +439,7 @@ func (s *Service) ListSessions(ctx context.Context, id string) ([]core.PlaybackS
 func (s *Service) PlaybackReporting(
 	ctx context.Context, id string, cursor int64, limit int,
 ) (core.PlaybackReportingPage, error) {
-	call, err := s.adapter(ctx, id, "playback_reporting")
+	call, err := s.backgroundAdapter(ctx, id, "playback_reporting")
 	if err != nil {
 		return core.PlaybackReportingPage{}, err
 	}
@@ -442,7 +461,7 @@ func (s *Service) PlaybackReporting(
 func (s *Service) CatalogItems(
 	ctx context.Context, id, libraryID string, start, limit int,
 ) (core.LibraryCatalogPage, error) {
-	call, err := s.adapter(ctx, id, "catalog_items")
+	call, err := s.backgroundAdapter(ctx, id, "catalog_items")
 	if err != nil {
 		return core.LibraryCatalogPage{}, err
 	}
@@ -462,7 +481,7 @@ func (s *Service) CatalogItems(
 
 // CatalogItemIDs returns the requested IDs that still exist upstream.
 func (s *Service) CatalogItemIDs(ctx context.Context, id string, itemIDs []string) ([]string, error) {
-	call, err := s.adapter(ctx, id, "catalog_item_ids")
+	call, err := s.backgroundAdapter(ctx, id, "catalog_item_ids")
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +503,7 @@ func (s *Service) CatalogItemIDs(ctx context.Context, id string, itemIDs []strin
 func (s *Service) CatalogUserData(
 	ctx context.Context, id, userID string, itemIDs []string,
 ) ([]core.LibraryUserData, error) {
-	call, err := s.adapter(ctx, id, "catalog_user_data")
+	call, err := s.backgroundAdapter(ctx, id, "catalog_user_data")
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +525,7 @@ func (s *Service) CatalogUserData(
 func (s *Service) ResolveLibrary(
 	ctx context.Context, id, itemID string,
 ) (core.Library, bool, error) {
-	call, err := s.adapter(ctx, id, "resolve_library")
+	call, err := s.backgroundAdapter(ctx, id, "resolve_library")
 	if err != nil {
 		return core.Library{}, false, err
 	}
@@ -555,7 +574,7 @@ func (s *Service) serverTitlePresence(
 	if err != nil || !capabilities.ProviderIDLookup {
 		return core.TitlePresence{}, err
 	}
-	call, err := s.adapter(ctx, server.ID, "provider_id_lookup")
+	call, err := s.backgroundAdapter(ctx, server.ID, "provider_id_lookup")
 	if err != nil {
 		return core.TitlePresence{}, err
 	}
@@ -590,17 +609,17 @@ func (s *Service) adapterWithin(
 	ctx context.Context, id, operation string, wait time.Duration,
 ) (*adapterCall, error) {
 	call, err := s.resolveAdapter(ctx, s.adapters.begin(id, operation, wait))
-	if err != nil {
-		return nil, err
+	if err == nil {
+		call, err = s.adapters.await(ctx, call, operation, wait)
 	}
-	return s.adapters.await(ctx, call, operation, wait)
+	return call, core.NotAsked(err)
 }
 
 // adapterWithoutSlot resolves a call that is not counted against the limit of
 // the server. It is for the health check, which makes one call at a time.
 func (s *Service) adapterWithoutSlot(ctx context.Context, id, operation string) (*adapterCall, error) {
 	build := s.adapters.begin(id, operation, 0)
-	build.slotless = true
+	build.class = slotlessCall
 	return s.resolveAdapter(ctx, build)
 }
 

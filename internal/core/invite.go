@@ -212,6 +212,9 @@ type InviteProvisioningFailureStore interface {
 	ClaimInviteProvisioningFailure(ctx context.Context, lease InviteProvisioningLease, at time.Time) (InviteProvisioningFailure, error)
 	CompleteInviteProvisioningCleanup(ctx context.Context, id, leaseToken string) error
 	CompleteInviteProvisioningPolicy(ctx context.Context, failure InviteProvisioningFailure, redemption InviteRedemption, at time.Time) error
+	// PostponeInviteProvisioningFailure is for a claim that never reached the media
+	// server. It does not count as an attempt.
+	PostponeInviteProvisioningFailure(ctx context.Context, id, leaseToken, safeError string, at, next time.Time) error
 	RescheduleInviteProvisioningFailure(ctx context.Context, id, leaseToken, safeError string, at, next time.Time, terminal bool) error
 	ListInviteProvisioningFailures(ctx context.Context, after *InviteProvisioningFailureCursor, pageSize int) ([]InviteProvisioningFailure, error)
 	DismissInviteProvisioningFailure(ctx context.Context, id string, at time.Time) error

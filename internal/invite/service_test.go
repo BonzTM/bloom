@@ -116,6 +116,10 @@ func (*fakeStore) CompleteInviteProvisioningPolicy(context.Context, core.InviteP
 	return nil
 }
 
+func (*fakeStore) PostponeInviteProvisioningFailure(context.Context, string, string, string, time.Time, time.Time) error {
+	return nil
+}
+
 func (*fakeStore) RescheduleInviteProvisioningFailure(context.Context, string, string, string, time.Time, time.Time, bool) error {
 	return nil
 }

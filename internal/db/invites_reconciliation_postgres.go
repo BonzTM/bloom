@@ -99,6 +99,18 @@ func (s *postgresInvites) completePostgresPolicy(
 		})
 }
 
+func (s *postgresInvites) PostponeInviteProvisioningFailure(
+	ctx context.Context, id, token, safeError string, at, next time.Time,
+) error {
+	if len(safeError) > core.MaxInviteProvisioningErrorBytes || at.IsZero() || next.IsZero() {
+		return core.ErrInvalidArgument
+	}
+	rows, err := s.q.PostponeInviteProvisioningFailure(ctx, postgres.PostponeInviteProvisioningFailureParams{
+		NextAttemptAt: core.NormalizeTime(next), LastError: safeError, UpdatedAt: core.NormalizeTime(at), ID: id, LeaseToken: token,
+	})
+	return provisioningRows("postpone invite provisioning failure", rows, err)
+}
+
 func (s *postgresInvites) RescheduleInviteProvisioningFailure(
 	ctx context.Context, id, token, safeError string, at, next time.Time, terminal bool,
 ) error {

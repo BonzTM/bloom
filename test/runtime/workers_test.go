@@ -124,16 +124,12 @@ func TestWorkers(t *testing.T) {
 	}
 }
 
-// runWorkers starts the library sync first and by itself. Bloom allows four calls
-// to a media server at a time, and a sync that finds all of them busy fails until
-// the next interval. The rest runs together, because most of it waits for a minute.
+// runWorkers checks all of them together, because most of them wait for a minute.
 func (s *site) runWorkers(ctx context.Context, t *testing.T) {
 	t.Helper()
 	for _, worker := range workers {
 		t.Run(worker.name, func(t *testing.T) {
-			if worker.name != "catalog" {
-				t.Parallel()
-			}
+			t.Parallel()
 			t.Cleanup(func() { record(t, s.evidence) })
 			worker.run(ctx, t, s)
 		})

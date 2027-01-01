@@ -651,6 +651,37 @@ func (q *Queries) ListInvites(ctx context.Context, arg ListInvitesParams) ([]Lis
 	return items, nil
 }
 
+const postponeInviteProvisioningFailure = `-- name: PostponeInviteProvisioningFailure :execrows
+UPDATE invite_provisioning_failures SET
+    next_attempt_at = ?1, lease_token = '', lease_expires_at = NULL,
+    last_error = ?2, terminal = FALSE, attempts = attempts - 1,
+    updated_at = ?3
+WHERE id = ?4 AND lease_token = ?5 AND attempts > 0
+`
+
+type PostponeInviteProvisioningFailureParams struct {
+	NextAttemptAt string
+	LastError     string
+	UpdatedAt     string
+	ID            string
+	LeaseToken    string
+}
+
+// Gives the attempt of the claim back: nobody asked the media server.
+func (q *Queries) PostponeInviteProvisioningFailure(ctx context.Context, arg PostponeInviteProvisioningFailureParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, postponeInviteProvisioningFailure,
+		arg.NextAttemptAt,
+		arg.LastError,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.LeaseToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const rescheduleInviteProvisioningFailure = `-- name: RescheduleInviteProvisioningFailure :execrows
 UPDATE invite_provisioning_failures SET
     next_attempt_at = ?1, lease_token = '', lease_expires_at = NULL,

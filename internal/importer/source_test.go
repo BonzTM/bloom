@@ -74,7 +74,10 @@ func TestPlaybackReportingSourceRejectsNonAdvancingPage(t *testing.T) {
 
 func TestUserDataSourceCreatesOneSyntheticWatchAndThenCompletes(t *testing.T) {
 	playedAt := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
-	source := userDataSource{service: userDataSourceStub{playedAt: playedAt}}
+	source := userDataSource{
+		service: userDataSourceStub{playedAt: playedAt},
+		renew:   func(context.Context, core.ImportJob) error { return nil },
+	}
 	job := core.ImportJob{
 		MediaServerID: "93000000-0000-4000-8000-000000000001", Cursor: "{}",
 	}

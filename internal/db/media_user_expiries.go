@@ -47,8 +47,17 @@ func validateExpiryLease(lease core.MediaUserExpiryLease, at time.Time) error {
 }
 
 // settledExpiryState maps an outcome that keeps the record to its next state.
+// givenBack is the attempt of a claim that never reached the media server.
+func givenBack(settlement core.MediaUserExpirySettlement) int32 {
+	if settlement.NotAsked {
+		return 1
+	}
+	return 0
+}
+
 func settledExpiryState(settlement core.MediaUserExpirySettlement) (core.MediaUserExpiryState, error) {
 	if !core.ValidID(settlement.ID) || !core.ValidID(settlement.LeaseToken) || settlement.At.IsZero() ||
+		settlement.NotAsked && settlement.Outcome != core.MediaUserExpiryOutcomeRetry ||
 		settlement.NextAttemptAt.IsZero() || len(settlement.LastError) > core.MaxMediaUserExpiryErrorBytes {
 		return "", core.ErrInvalidArgument
 	}

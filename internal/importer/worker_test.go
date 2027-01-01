@@ -620,7 +620,7 @@ func TestEveryImportSourceSkipsExcludedRecords(t *testing.T) {
 				{MediaUserID: "user", ItemID: "catalog-item"},
 				{MediaUserID: "user", LibraryID: "library"},
 			}
-			filtered, skipped, unresolved, err := worker.filterExcluded(t.Context(), job.MediaServerID, records)
+			filtered, skipped, unresolved, err := worker.filterExcluded(t.Context(), job, records)
 			if err != nil || skipped != 3 || unresolved != 0 || len(filtered) != 1 || filtered[0].MediaUserID != "user" {
 				t.Fatalf("filterExcluded = %+v, skipped %d unresolved %d, %v", filtered, skipped, unresolved, err)
 			}
@@ -672,7 +672,7 @@ func TestImportLibraryFallsBackToMediaServerAndCachesBatchResolution(t *testing.
 		{MediaUserID: "user", ItemID: "blank-library-item"},
 		{MediaUserID: "user", ItemID: "blank-library-item"},
 	}
-	filtered, skipped, unresolved, err := worker.filterExcluded(t.Context(), job.MediaServerID, records)
+	filtered, skipped, unresolved, err := worker.filterExcluded(t.Context(), job, records)
 	if err != nil || len(filtered) != 0 || skipped != 2 || unresolved != 0 {
 		t.Fatalf("filterExcluded = %+v, skipped %d unresolved %d, %v", filtered, skipped, unresolved, err)
 	}
@@ -715,7 +715,7 @@ func TestImportLibraryMissIsKeptWhenNoLibrariesAreExcluded(t *testing.T) {
 	worker.deps.Libraries, worker.deps.Items = catalog, items
 	records := []core.ImportedWatch{{MediaUserID: "user", ItemID: "unknown-item"}}
 
-	filtered, skipped, unresolved, err := worker.filterExcluded(t.Context(), job.MediaServerID, records)
+	filtered, skipped, unresolved, err := worker.filterExcluded(t.Context(), job, records)
 	if err != nil || len(filtered) != 1 || skipped != 0 || unresolved != 0 {
 		t.Fatalf("filterExcluded = %+v, skipped %d unresolved %d, %v", filtered, skipped, unresolved, err)
 	}

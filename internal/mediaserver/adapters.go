@@ -24,6 +24,22 @@ const (
 // instead of failing at once: one page asks for dozens of images together.
 const maxQueuedCallsPerServer = 64
 
+// maxQueuedBackgroundCallsPerServer bounds the background calls that wait. They
+// have their own queue, so they never take a place in the one of the people.
+const maxQueuedBackgroundCallsPerServer = 16
+
+// callClass says how a call gets its slot.
+type callClass int
+
+const (
+	// interactiveCall serves somebody who waits for the answer.
+	interactiveCall callClass = iota
+	// backgroundCall gives way: see background.go.
+	backgroundCall
+	// slotlessCall is outside the limit: it neither waits for a slot nor takes one.
+	slotlessCall
+)
+
 type adapterEntry struct {
 	adapter core.MediaServerAdapter
 	config  [sha256.Size]byte
@@ -39,6 +55,7 @@ func newAdapterEntry(adapter core.MediaServerAdapter, config [sha256.Size]byte) 
 type serverLimiter struct {
 	slots      chan struct{}
 	queued     int
+	background []*adapterCall
 	references uint64
 	committed  bool
 	deleted    bool
@@ -50,8 +67,9 @@ type adapterCall struct {
 	limiter *serverLimiter
 	id      string
 	queued  bool
-	// slotless marks a call that holds no slot.
-	slotless bool
+	class   callClass
+	// granted closes when a waiting background call got its slot.
+	granted chan struct{}
 }
 
 func (c *adapterCall) release() { c.cache.release(c) }
@@ -78,8 +96,7 @@ type adapterBuild struct {
 	generation uint64
 	limiter    *serverLimiter
 	wait       time.Duration
-	// slotless calls are outside the limit: they neither wait for a slot nor take one.
-	slotless bool
+	class      callClass
 }
 
 type adapterBuildState struct {
@@ -118,7 +135,9 @@ func (c *adapterCache) begin(id, operation string, wait time.Duration) adapterBu
 	c.builds[id] = state
 	limiter := c.limiterLocked(id)
 	limiter.references++
-	return adapterBuild{id: id, operation: operation, generation: state.generation, limiter: limiter, wait: wait}
+	return adapterBuild{
+		id: id, operation: operation, generation: state.generation, limiter: limiter, wait: wait, class: interactiveCall,
+	}
 }
 
 func (c *adapterCache) limiterLocked(id string) *serverLimiter {
@@ -250,16 +269,17 @@ func (c *adapterCache) admitLocked(build adapterBuild, entry *adapterEntry) (*ad
 		return nil, core.ErrNotFound
 	}
 	build.limiter.committed = true
-	call := &adapterCall{cache: c, entry: entry, limiter: build.limiter, id: build.id, slotless: build.slotless}
-	if build.slotless {
+	call := &adapterCall{cache: c, entry: entry, limiter: build.limiter, id: build.id, class: build.class}
+	if build.class == slotlessCall {
 		entry.active++
 		return call, nil
 	}
-	select {
-	case build.limiter.slots <- struct{}{}:
+	if build.limiter.takeSlot(build.class) {
 		entry.active++
 		return call, nil
-	default:
+	}
+	if build.class == backgroundCall {
+		return c.queueBackgroundLocked(build, call)
 	}
 	if build.wait <= 0 || build.limiter.queued >= maxQueuedCallsPerServer {
 		c.releaseLimiterLocked(build.id, build.limiter)
@@ -277,6 +297,11 @@ func (c *adapterCache) admitLocked(build adapterBuild, entry *adapterEntry) (*ad
 func (c *adapterCache) await(
 	ctx context.Context, call *adapterCall, operation string, wait time.Duration,
 ) (*adapterCall, error) {
+	// A grant changes queued at any time, so a waiting background call is known by
+	// its channel, which never changes.
+	if call.granted != nil {
+		return c.awaitBackground(ctx, call, operation, wait)
+	}
 	if !call.queued {
 		return call, nil
 	}
@@ -290,17 +315,31 @@ func (c *adapterCache) await(
 		return nil, saturationError(operation)
 	case <-ctx.Done():
 		c.abandon(call)
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, saturationError(operation)
-		}
-		return nil, fmt.Errorf("wait for media server slot: %w", ctx.Err())
+		return nil, waitError(ctx, operation)
 	}
+}
+
+// waitError says why a wait ended with its caller. A deadline that passed while
+// the call waited says that Bloom was busy, and nothing about the server.
+func waitError(ctx context.Context, operation string) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return saturationError(operation)
+	}
+	return fmt.Errorf("wait for media server slot: %w", ctx.Err())
 }
 
 func (c *adapterCache) claim(call *adapterCall) (*adapterCall, error) {
 	c.mu.Lock()
 	call.limiter.queued--
 	call.queued = false
+	call.limiter.grantBackground()
+	c.mu.Unlock()
+	return c.refuseDeleted(call)
+}
+
+// refuseDeleted gives the slot back when the server was deleted during the wait.
+func (c *adapterCache) refuseDeleted(call *adapterCall) (*adapterCall, error) {
+	c.mu.Lock()
 	deleted := call.limiter.deleted
 	c.mu.Unlock()
 	if deleted {
@@ -313,6 +352,7 @@ func (c *adapterCache) claim(call *adapterCall) (*adapterCall, error) {
 func (c *adapterCache) abandon(call *adapterCall) {
 	c.mu.Lock()
 	call.limiter.queued--
+	call.limiter.grantBackground()
 	toClose := c.unpinLocked(call)
 	c.mu.Unlock()
 	closeRetired(toClose)
@@ -320,8 +360,9 @@ func (c *adapterCache) abandon(call *adapterCall) {
 
 func (c *adapterCache) release(call *adapterCall) {
 	c.mu.Lock()
-	if !call.slotless {
+	if call.class != slotlessCall {
 		<-call.limiter.slots
+		call.limiter.grantBackground()
 	}
 	toClose := c.unpinLocked(call)
 	c.mu.Unlock()

@@ -126,6 +126,11 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A library sync or a history import that starts while Bloom is at its limit of four calls
+  to a media server waits and then goes on. Before, the sync showed as failed until the next
+  interval, and the import for good. Pages and pictures come first. A signup cleanup or an
+  end date that finds Bloom busy, or that a shutdown stops while it waits, is tried again in
+  the next pass. That counts as an attempt only when a change had already begun.
 - On SQLite, a sign-in or another request no longer fails after 5 seconds because other
   writes keep getting in first. Writes now take turns in the order of arrival. When the
   database stays locked for too long, for example by another program, the answer is 503

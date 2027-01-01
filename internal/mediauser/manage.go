@@ -30,7 +30,7 @@ func (s *Service) Update(ctx context.Context, actorID string, ref Ref, change co
 		return err
 	}
 	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
-		return s.updateLocked(ctx, actorID, ref, change)
+		return s.updateLocked(ctx, actorID, ref, change, &serverWrites{})
 	})
 }
 
@@ -60,8 +60,26 @@ func (s *Service) endSignIn(ctx context.Context, ref Ref, refused bool) error {
 	return nil
 }
 
+// serverWrites says whether an operation began a call that changes something at the
+// media server. The operation sets it itself, because its last error does not tell.
+type serverWrites struct{ began bool }
+
+// do sets began before the call, so it also holds when the call panics. A call that
+// got no place at the media server did not begin.
+func (w *serverWrites) do(call func() error) error {
+	before := w.began
+	w.began = true
+	err := call()
+	if core.WasNotAsked(err) {
+		w.began = before
+	}
+	return err
+}
+
 // updateLocked runs under the user's lock. An empty actor is Bloom itself.
-func (s *Service) updateLocked(ctx context.Context, actorID string, ref Ref, change core.MediaUserPolicyChange) error {
+func (s *Service) updateLocked(
+	ctx context.Context, actorID string, ref Ref, change core.MediaUserPolicyChange, writes *serverWrites,
+) error {
 	user, err := s.changeable(ctx, ref)
 	if err != nil {
 		return err
@@ -77,7 +95,9 @@ func (s *Service) updateLocked(ctx context.Context, actorID string, ref Ref, cha
 			return err
 		}
 	}
-	if err := s.deps.Servers.UpdateUserPolicy(ctx, ref.ServerID, ref.UserID, change); err != nil {
+	if err := writes.do(func() error {
+		return s.deps.Servers.UpdateUserPolicy(ctx, ref.ServerID, ref.UserID, change)
+	}); err != nil {
 		return fmt.Errorf("update media user policy: %w", err)
 	}
 	if disables(change) {
@@ -106,20 +126,20 @@ func (s *Service) Delete(ctx context.Context, actorID string, ref Ref) error {
 		return core.ErrInvalidArgument
 	}
 	return s.deps.Locks.Do(ctx, ref.ServerID, ref.UserID, func(ctx context.Context) error {
-		_, err := s.deleteLocked(ctx, actorID, ref)
+		_, err := s.deleteLocked(ctx, actorID, ref, &serverWrites{})
 		return err
 	})
 }
 
 // deleteLocked reports whether the user still existed.
-func (s *Service) deleteLocked(ctx context.Context, actorID string, ref Ref) (bool, error) {
+func (s *Service) deleteLocked(ctx context.Context, actorID string, ref Ref, writes *serverWrites) (bool, error) {
 	existed := true
 	_, err := s.changeable(ctx, ref)
 	if err == nil {
 		if err = s.beginRemoval(ctx, actorID, ref); err != nil {
 			return true, err
 		}
-		err = s.deps.Servers.DeleteUser(ctx, ref.ServerID, ref.UserID)
+		err = writes.do(func() error { return s.deps.Servers.DeleteUser(ctx, ref.ServerID, ref.UserID) })
 	} else {
 		existed = false
 	}

@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	defaultLeaseDuration = 30 * time.Second
-	defaultStoreTimeout  = 5 * time.Second
+	defaultStoreTimeout = 5 * time.Second
+	// defaultLeaseDuration covers the slowest steps between two renewals: the
+	// renewal, one call to the media server, and the three store calls around it.
+	defaultLeaseDuration = core.MaxBackgroundMediaCall + 5*defaultStoreTimeout
 )
 
 // Metrics observes finite import worker outcomes.
@@ -52,6 +54,8 @@ type Worker struct {
 	config  WorkerConfig
 	deps    WorkerDependencies
 	sources sourceFactory
+	// leasedUntil belongs to the one job that runs.
+	leasedUntil time.Time
 }
 
 // NewWorker validates and constructs a supervised import worker.
@@ -71,14 +75,16 @@ func NewWorker(config WorkerConfig, deps WorkerDependencies) (*Worker, error) {
 	if deps.Wait == nil {
 		deps.Wait = waitContext
 	}
-	return &Worker{
+	worker := &Worker{
 		config: config, deps: deps,
 		sources: sourceFactory{
 			reporting: deps.Reporting, userData: deps.UserData, staging: deps.Staging,
 			store: deps.Store, clock: deps.Clock,
 			leaseDuration: config.LeaseDuration, storeTimeout: config.StoreTimeout, openWatch: openWatchUpload,
 		},
-	}, nil
+	}
+	worker.sources.renew = worker.keepJob
+	return worker, nil
 }
 
 // Run claims and drains jobs until cancellation.
@@ -122,6 +128,7 @@ func (w *Worker) runOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("claim import: %w", err)
 	}
+	w.leasedUntil = now.Add(w.config.LeaseDuration)
 	w.deps.Metrics.SetRunningImports(1)
 	defer w.deps.Metrics.SetRunningImports(0)
 	return w.process(ctx, job)
@@ -134,7 +141,7 @@ func (w *Worker) process(ctx context.Context, job core.ImportJob) (result error)
 	}
 	defer func() { result = errors.Join(result, reader.Close()) }()
 	for {
-		records, cursor, skipped, readErr := reader.ReadImportBatch(ctx, job)
+		records, cursor, skipped, readErr := w.readBatch(ctx, reader, job)
 		if readErr != nil {
 			if errors.Is(readErr, core.ErrImportLeaseLost) {
 				return w.handleLeaseLoss(ctx, job)
@@ -150,7 +157,7 @@ func (w *Worker) process(ctx context.Context, job core.ImportJob) (result error)
 		if len(records) == 0 && skipped == 0 {
 			return w.complete(ctx, job)
 		}
-		records, exclusionSkipped, unresolved, exclusionErr := w.filterExcluded(ctx, job.MediaServerID, records)
+		records, exclusionSkipped, unresolved, exclusionErr := w.filterExcluded(ctx, job, records)
 		if exclusionErr != nil {
 			return w.fail(ctx, job, exclusionErr)
 		}
@@ -175,13 +182,62 @@ func (w *Worker) process(ctx context.Context, job core.ImportJob) (result error)
 	}
 }
 
+// readBatch reads the next records. The sources that ask a media server keep no
+// state between two calls, so a batch that Bloom was too busy for can be read again.
+func (w *Worker) readBatch(
+	ctx context.Context, reader core.ImportSourceReader, job core.ImportJob,
+) (records []core.ImportedWatch, cursor string, skipped int64, err error) {
+	err = w.whileBusy(ctx, job, func(ctx context.Context) (callErr error) {
+		records, cursor, skipped, callErr = reader.ReadImportBatch(ctx, job)
+		return callErr
+	})
+	return records, cursor, skipped, err
+}
+
+// whileBusy makes one call, and repeats it while Bloom is at its own limit of calls to
+// the media server. The job stays owned.
+func (w *Worker) whileBusy(ctx context.Context, job core.ImportJob, call func(context.Context) error) error {
+	if err := w.keepJob(ctx, job); err != nil {
+		return err
+	}
+	return core.MediaBusyRetry{
+		Wait: w.deps.Wait,
+		Renew: func(ctx context.Context) error {
+			_, err := w.renewLease(ctx, job, core.NormalizeTime(w.deps.Clock.Now()))
+			return err
+		},
+	}.Do(ctx, call)
+}
+
+// keepJob renews a lease that could end before the steps that follow: one call to the
+// media server, which can wait for its place, and the store calls after it.
+func (w *Worker) keepJob(ctx context.Context, job core.ImportJob) error {
+	now := core.NormalizeTime(w.deps.Clock.Now())
+	if w.leasedUntil.Sub(now) >= core.MaxBackgroundMediaCall+4*w.config.StoreTimeout {
+		return nil
+	}
+	_, err := w.renewLease(ctx, job, now)
+	return err
+}
+
+func (w *Worker) renewLease(ctx context.Context, job core.ImportJob, now time.Time) (core.ImportLease, error) {
+	lease := core.ImportLease{Token: job.LeaseToken, ExpiresAt: now.Add(w.config.LeaseDuration)}
+	storeCtx, cancel := w.storeContext(ctx)
+	defer cancel()
+	err := w.deps.Store.RenewImportLease(storeCtx, job.ID, lease, now)
+	if err == nil {
+		w.leasedUntil = lease.ExpiresAt
+	}
+	return lease, err
+}
+
 func (w *Worker) filterExcluded(
-	ctx context.Context, serverID string, records []core.ImportedWatch,
+	ctx context.Context, job core.ImportJob, records []core.ImportedWatch,
 ) ([]core.ImportedWatch, int64, int64, error) {
 	if w.deps.Exclusions == nil || len(records) == 0 {
 		return records, 0, 0, nil
 	}
-	exclusions, err := w.deps.Exclusions.GetExclusions(ctx, serverID)
+	exclusions, err := w.deps.Exclusions.GetExclusions(ctx, job.MediaServerID)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("load import exclusions: %w", err)
 	}
@@ -193,7 +249,7 @@ func (w *Worker) filterExcluded(
 			skipped++
 			continue
 		}
-		resolution, resolveErr := w.importLibrary(ctx, serverID, record, exclusions, resolutions)
+		resolution, resolveErr := w.importLibrary(ctx, job, record, exclusions, resolutions)
 		if resolveErr != nil {
 			return nil, 0, 0, resolveErr
 		}
@@ -220,7 +276,7 @@ type importLibraryResolution struct {
 }
 
 func (w *Worker) importLibrary(
-	ctx context.Context, serverID string, record core.ImportedWatch,
+	ctx context.Context, job core.ImportJob, record core.ImportedWatch,
 	exclusions core.MediaServerExclusions, known map[string]importLibraryResolution,
 ) (importLibraryResolution, error) {
 	if record.LibraryID != "" {
@@ -232,7 +288,7 @@ func (w *Worker) importLibrary(
 	if resolution, ok := known[record.ItemID]; ok {
 		return resolution, nil
 	}
-	resolution, err := w.resolveImportLibrary(ctx, serverID, record.ItemID)
+	resolution, err := w.resolveImportLibrary(ctx, job, record.ItemID)
 	if err != nil {
 		return importLibraryResolution{}, err
 	}
@@ -241,10 +297,14 @@ func (w *Worker) importLibrary(
 }
 
 func (w *Worker) resolveImportLibrary(
-	ctx context.Context, serverID, itemID string,
+	ctx context.Context, job core.ImportJob, itemID string,
 ) (importLibraryResolution, error) {
+	// A batch can ask for many items.
+	if err := w.keepJob(ctx, job); err != nil {
+		return importLibraryResolution{}, err
+	}
 	if w.deps.Libraries != nil {
-		libraryID, found, err := w.deps.Libraries.ResolveImportLibrary(ctx, serverID, itemID)
+		libraryID, found, err := w.deps.Libraries.ResolveImportLibrary(ctx, job.MediaServerID, itemID)
 		if err != nil {
 			return importLibraryResolution{}, fmt.Errorf("resolve import catalog library: %w", err)
 		}
@@ -255,11 +315,15 @@ func (w *Worker) resolveImportLibrary(
 	if w.deps.Items == nil {
 		return importLibraryResolution{}, nil
 	}
-	library, found, err := w.deps.Items.ResolveLibrary(ctx, serverID, itemID)
+	var resolution importLibraryResolution
+	err := w.whileBusy(ctx, job, func(ctx context.Context) (callErr error) {
+		resolution.library, resolution.found, callErr = w.deps.Items.ResolveLibrary(ctx, job.MediaServerID, itemID)
+		return callErr
+	})
 	if err != nil {
 		return importLibraryResolution{}, fmt.Errorf("resolve import media library: %w", err)
 	}
-	return importLibraryResolution{library: library, found: found}, nil
+	return resolution, nil
 }
 
 func (w *Worker) handleLeaseLoss(ctx context.Context, job core.ImportJob) error {
@@ -279,10 +343,7 @@ func (w *Worker) commit(
 	ctx context.Context, job core.ImportJob, records []core.ImportedWatch, cursor string, skipped, unresolved int64,
 ) (core.ImportBatchResult, error) {
 	now := core.NormalizeTime(w.deps.Clock.Now())
-	lease := core.ImportLease{Token: job.LeaseToken, ExpiresAt: now.Add(w.config.LeaseDuration)}
-	renewCtx, cancelRenew := w.storeContext(ctx)
-	err := w.deps.Store.RenewImportLease(renewCtx, job.ID, lease, now)
-	cancelRenew()
+	lease, err := w.renewLease(ctx, job, now)
 	if err != nil {
 		return core.ImportBatchResult{}, err
 	}
@@ -307,6 +368,13 @@ func (w *Worker) complete(ctx context.Context, job core.ImportJob) error {
 }
 
 func (w *Worker) fail(ctx context.Context, job core.ImportJob, cause error) error {
+	if errors.Is(cause, core.ErrImportLeaseLost) {
+		return w.handleLeaseLoss(ctx, job)
+	}
+	if errors.Is(cause, core.ErrImportStore) {
+		// The database is no reason to give the import up. Another pass goes on with it.
+		return fmt.Errorf("process import: %w", cause)
+	}
 	now := core.NormalizeTime(w.deps.Clock.Now())
 	reason := core.SafeImportError(cause)
 	storeCtx, cancel := w.storeContext(ctx)

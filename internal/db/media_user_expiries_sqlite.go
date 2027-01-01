@@ -138,7 +138,7 @@ func (s *sqliteMediaUserExpiries) SettleMediaUserExpiry(
 	}
 	return expirySettleResult(s.q.SettleMediaUserExpiry(ctx, sqlite.SettleMediaUserExpiryParams{
 		State: string(state), NextAttemptAt: formatSQLiteTime(settlement.NextAttemptAt),
-		LastError: settlement.LastError, UpdatedAt: formatSQLiteTime(settlement.At),
+		GivenBack: int64(givenBack(settlement)), LastError: settlement.LastError, UpdatedAt: formatSQLiteTime(settlement.At),
 		ID: settlement.ID, LeaseToken: settlement.LeaseToken,
 	}))
 }

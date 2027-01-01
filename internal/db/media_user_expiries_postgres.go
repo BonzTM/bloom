@@ -134,7 +134,7 @@ func (s *postgresMediaUserExpiries) SettleMediaUserExpiry(
 	}
 	return expirySettleResult(s.q.SettleMediaUserExpiry(ctx, postgres.SettleMediaUserExpiryParams{
 		State: string(state), NextAttemptAt: core.NormalizeTime(settlement.NextAttemptAt),
-		LastError: settlement.LastError, UpdatedAt: core.NormalizeTime(settlement.At),
+		GivenBack: givenBack(settlement), LastError: settlement.LastError, UpdatedAt: core.NormalizeTime(settlement.At),
 		ID: settlement.ID, LeaseToken: settlement.LeaseToken,
 	}))
 }

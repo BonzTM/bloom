@@ -113,6 +113,9 @@ type MediaUserExpirySettlement struct {
 	LastError     string
 	At            time.Time
 	NextAttemptAt time.Time
+	// NotAsked says that the media server was never asked. Then the claim does not
+	// count as an attempt. It is only for a retry.
+	NotAsked bool
 }
 
 // MediaUserExpiryLease grants one worker temporary ownership of an expiry.

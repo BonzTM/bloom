@@ -272,13 +272,15 @@ const settleMediaUserExpiry = `-- name: SettleMediaUserExpiry :execrows
 UPDATE media_user_expiries SET
     state = $1, next_attempt_at = $2,
     lease_token = '', lease_expires_at = NULL,
-    last_error = $3, updated_at = $4
-WHERE id = $5 AND lease_token = $6
+    attempts = attempts - $3,
+    last_error = $4, updated_at = $5
+WHERE id = $6 AND lease_token = $7
 `
 
 type SettleMediaUserExpiryParams struct {
 	State         string
 	NextAttemptAt time.Time
+	GivenBack     int32
 	LastError     string
 	UpdatedAt     time.Time
 	ID            string
@@ -289,6 +291,7 @@ func (q *Queries) SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUser
 	result, err := q.db.ExecContext(ctx, settleMediaUserExpiry,
 		arg.State,
 		arg.NextAttemptAt,
+		arg.GivenBack,
 		arg.LastError,
 		arg.UpdatedAt,
 		arg.ID,
