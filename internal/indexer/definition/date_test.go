@@ -30,13 +30,17 @@ func TestSD3DateForms(t *testing.T) {
 		// Without a year: the last such day. One day ahead can be the zone of the site.
 		{"d MMMM HH:mm zzz", "5 December 23:30 +03:00", "2026-12-05T20:30:00Z"},
 		{"MM/dd HH:mm", "01/01 12:00", "2027-01-01T12:00:00Z"},
-		{"MM.dd", "01.02", "2027-01-02T00:00:00Z"},
+		{"MM.dd", "01.02", "2027-01-01T12:30:00Z"},                             // tomorrow here, and today in the unknown zone of the site
+		{"MM/dd HH:mm", "01/01 15:29", "2027-01-01T12:30:00Z"},                 // btetree: a minute old, and the site is 3 hours ahead
+		{"d MMMM HH:mm zzz", "2 January 12:30 +03:00", "2026-01-02T09:30:00Z"}, // bluebird: a year old, and not of tomorrow
+		{"d MMMM HH:mm zzz", "1 January 15:31 +03:00", "2027-01-01T12:30:00Z"}, // the clock of the site is a minute ahead
 		{"MM.dd", "01.03", "2026-01-03T00:00:00Z"},
 		{"MM.dd", "02.29", "2024-02-29T00:00:00Z"},
 		{"htt MMM. d", "3am Apr. 18", "2026-04-18T03:00:00Z"},
 		// Without a day: today, in the zone of the value.
 		{"HH:mm zzz", "00:35 +08:00", "2026-12-31T16:35:00Z"},
-		{"HH:mm zzz", "23:35 +13:00", "2027-01-02T10:35:00Z"},
+		{"HH:mm zzz", "00:10 +13:00", "2027-01-01T11:10:00Z"},
+		{"HH:mm zzz", "23:35 +13:00", "2027-01-01T10:35:00Z"}, // there it is 01:30 of the next day
 	} {
 		got, err := testRun().Apply(t.Context(), row.value, filters(t, []string{"dateparse", row.form}))
 		if err != nil || got != row.want {
@@ -67,6 +71,8 @@ func TestSD3UnreadableDateStays(t *testing.T) {
 		{"yyyy zzz", "2026 +03:7"},
 		{"yyyy", ""},
 		{"MM/dd", "02/30"},
+		{"yyyy-MM-dd", "2026-00-00"}, // what a page shows for a date that it does not have
+		{"yyyy-MM-dd", "2026-01-00"},
 		{"yyyy", "0000"},
 	} {
 		if got, err := testRun().Apply(t.Context(), row.value, filters(t, []string{"dateparse", row.form})); err != nil || got != row.value {
@@ -115,9 +121,9 @@ func TestSD3TimeAgo(t *testing.T) {
 func TestSD3FuzzyTime(t *testing.T) {
 	t.Parallel()
 	for value, want := range map[string]string{
-		"Today 10:20": "2027-01-01T10:20:00Z", "Today at 00:48": "2027-01-01T00:48:00Z", "Yesterday": "2026-12-31T00:00:00Z",
+		"Today 10:20": "2027-01-01T10:20:00Z", "Today at 00:48": "2027-01-01T00:48:00Z", "Yesterday": "2026-12-31T12:30:00Z", "Today": "2027-01-01T12:30:00Z", "yesterday +03:00": "2026-12-31T12:30:00Z", "Today 15:29": "2027-01-01T12:30:00Z",
 		"Yesterday 6:00 AM": "2026-12-31T06:00:00Z", "Yesterday6:00 PM": "2026-12-31T18:00:00Z", "Today, 06:46:17": "2027-01-01T06:46:17Z", "Tomorrow at 01:00": "2027-01-02T01:00:00Z",
-		"12:25am": "2027-01-01T00:25:00Z", "now": "2027-01-01T12:30:00Z",
+		"12:25am": "2027-01-01T00:25:00Z", "23:00 +03:00": "2026-12-31T20:00:00Z", "now": "2027-01-01T12:30:00Z",
 		// The day is the one of the zone: there, it is already past 20:00 or still the day before.
 		"Today 20:30 +08:00": "2027-01-01T12:30:00Z", "Today 00:10 +13:00": "2027-01-01T11:10:00Z", "Yesterday 23:00 -1300": "2026-12-31T12:00:00Z",
 		// A weekday is the last one: today is Friday, 12:30.

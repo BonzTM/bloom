@@ -144,7 +144,15 @@ func parseFuzzy(text string, now time.Time) (time.Time, bool) {
 	}
 	if parts := dayAtTime.FindStringSubmatch(strings.ToLower(text)); parts != nil && text != "" {
 		if day, ok := namedDay(parts[1], now); ok {
-			return atTime(day, parts[1], parts[2], parts[3], now)
+			date, ok := atTime(day, parts[1], parts[2], parts[3], now)
+			if parts[1] == "tomorrow" {
+				return date, ok
+			}
+			past, near := notAhead(date, now, zone != "")
+			if !near { // a time alone that was yesterday
+				past = date.AddDate(0, 0, -1)
+			}
+			return past, ok
 		}
 	}
 	for _, date := range fuzzyDates {
@@ -179,11 +187,14 @@ func namedDay(name string, now time.Time) (time.Time, bool) {
 }
 
 func atTime(day time.Time, name, clock, half string, now time.Time) (time.Time, bool) {
-	if name == "now" {
+	isWeekday := name != "" && name != "today" && name != "yesterday" && name != "tomorrow"
+	switch {
+	case name == "now":
 		return now.UTC(), clock == ""
-	}
-	if clock == "" {
+	case clock == "" && isWeekday:
 		clock = "00:00"
+	case clock == "":
+		return day.UTC(), true // "Yesterday" is 24 hours ago.
 	}
 	form := "H:mm"
 	if strings.Count(clock, ":") == 2 {
@@ -199,7 +210,6 @@ func atTime(day time.Time, name, clock, half string, now time.Time) (time.Time, 
 		return time.Time{}, false
 	}
 	date := day.Add(time.Duration(result.hour*3600+result.minute*60+result.second) * time.Second)
-	isWeekday := name != "" && name != "today" && name != "yesterday" && name != "tomorrow"
 	if isWeekday && date.After(now) {
 		date = date.AddDate(0, 0, -7)
 	}
@@ -213,11 +223,12 @@ type dateParts struct {
 	hour, minute, second int
 	afternoon            string // am, pm, or empty
 	zone                 *time.Location
+	hasZone              bool
 }
 
 // parseForm reads text in a form of .NET, such as "dd MMM yyyy HH:mm zzz". Without a
 // zone the time is in UTC. Without a year it is the last such day, and without a day
-// it is today.
+// the last such time.
 func parseForm(text, form string, now time.Time) (time.Time, bool) {
 	parts, ok := parseParts(text, form)
 	if !ok {
@@ -225,20 +236,59 @@ func parseForm(text, form string, now time.Time) (time.Time, bool) {
 	}
 	now = now.In(parts.zone)
 	if parts.month < 0 && parts.day < 0 && parts.year < 0 {
-		parts.year, parts.month, parts.day = now.Year(), int(now.Month()), now.Day()
+		return parts.lastTime(now)
 	}
-	parts.month, parts.day = max(parts.month, 1), max(parts.day, 1)
+	if parts.month < 0 {
+		parts.month = 1
+	}
+	if parts.day < 0 {
+		parts.day = 1
+	}
 	if parts.year >= 0 {
 		return parts.date(parts.year)
 	}
-	// One day more, because the site can be in a zone that it does not name. A 29
-	// February can be 8 years ago.
+	// A 29 February can be 8 years ago.
 	for year := now.Year() + 1; year > now.Year()-9; year-- {
-		if date, ok := parts.date(year); ok && !date.After(now.AddDate(0, 0, 1)) {
-			return date, true
+		if date, ok := parts.date(year); ok {
+			if past, near := notAhead(date, now, parts.hasZone); near {
+				return past, true
+			}
 		}
 	}
 	return time.Time{}, false
+}
+
+// lastTime is for a time without a date: it was today, or yesterday when it is not
+// that late yet.
+func (p *dateParts) lastTime(now time.Time) (time.Time, bool) {
+	date := time.Date(now.Year(), now.Month(), now.Day(), p.hour, p.minute, p.second, 0, p.zone)
+	if past, near := notAhead(date, now, p.hasZone); near {
+		return past, true
+	}
+	return date.AddDate(0, 0, -1).UTC(), true
+}
+
+const (
+	// farthestZone is how far a site can be ahead of UTC, when it does not name its zone.
+	farthestZone = 14 * time.Hour
+	// clockSkew is for a site that names it, and has a clock that is ahead.
+	clockSkew = time.Hour
+)
+
+// notAhead decides about a date that the text says only in part, so that it can be in the
+// future. Within the limit it is new, and then it is now. Beyond that it is an older one.
+func notAhead(date, now time.Time, hasZone bool) (past time.Time, near bool) {
+	limit := farthestZone
+	if hasZone {
+		limit = clockSkew
+	}
+	if date.After(now.Add(limit)) {
+		return time.Time{}, false
+	}
+	if date.After(now) {
+		date = now
+	}
+	return date.UTC(), true
 }
 
 // date refuses a day such as 31 February, which time.Date would move to March.
@@ -325,6 +375,7 @@ func (p *dateParts) read(token, text string) (length int, ok bool) {
 		return 2, p.afternoon == "am" || p.afternoon == "pm"
 	case "zzz":
 		p.zone, length, ok = readZone(text)
+		p.hasZone = true
 		return length, ok
 	}
 	targets := map[byte]*int{'M': &p.month, 'd': &p.day, 'H': &p.hour, 'h': &p.hour, 'm': &p.minute, 's': &p.second}
