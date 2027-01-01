@@ -71,6 +71,9 @@ const LazyPasswordResetRoute = lazy(
 const LazyOwnAccountRoute = lazy(
   () => import("../routes/own-account-route.js"),
 );
+const LazySignInHelpRoute = lazy(
+  () => import("../routes/sign-in-help-route.js"),
+);
 const LazyAccountsRoute = lazy(() => import("../routes/accounts-route.js"));
 const LazyAccountRoute = lazy(() => import("../routes/account-route.js"));
 const LazyLibraryRoute = lazy(() => import("../routes/library-route.js"));
@@ -145,6 +148,16 @@ const routes: RouteObject[] = [
           <RequirePermission>
             <LazyPage loading="Loading your account…">
               <LazyOwnAccountRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "sign-in-help",
+        element: (
+          <RequirePermission>
+            <LazyPage loading="Loading the help…">
+              <LazySignInHelpRoute />
             </LazyPage>
           </RequirePermission>
         ),

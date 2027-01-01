@@ -14,13 +14,15 @@ import {
   useMediaServerSignIn,
   useSetMediaServerSignIn,
 } from "../hooks/media-servers-queries.js";
+import { SignupHelpSettings } from "./signup-help-settings.js";
 
 type SignInSettingsProps = Readonly<{
   accountId: string;
   server: Pick<MediaServer, "id" | "name">;
 }>;
 
-// Sign-in with one server's accounts. Focus moves here when it opens, because
+// How people get into one server: sign-in with its accounts, and the help after
+// signup. Each part loads and saves on its own. Focus moves here when it opens, because
 // it sits below the table whose button opened it.
 export function SignInSettings({
   accountId,
@@ -43,6 +45,7 @@ export function SignInSettings({
         </button>
       </div>
       <OpenSettings accountId={accountId} server={server} />
+      <SignupHelpSettings accountId={accountId} server={server} />
     </section>
   );
 }

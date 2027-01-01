@@ -14,6 +14,7 @@ import {
   resetMockSession,
 } from "../mocks/handlers.js";
 import { resetMockPeople } from "../mocks/people-handlers.js";
+import { resetMockSignupHelp } from "../mocks/signup-help.js";
 import { server } from "./server.js";
 
 beforeAll(() => {
@@ -34,6 +35,7 @@ afterEach(() => {
   resetMockCatalog();
   resetMockOwnLinks();
   resetMockPeople();
+  resetMockSignupHelp();
 });
 
 afterAll(() => {

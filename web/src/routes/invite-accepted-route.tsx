@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { acceptedInviteSchema } from "../features/invites/api/invites-schemas.js";
-import { OpenServer } from "../features/media-servers/components/open-server.js";
+import { HelpText } from "../features/media-servers/components/help-text.js";
+import { ServerSignInHelp } from "../features/media-servers/components/server-sign-in-help.js";
 import { mediaSignInPath } from "./media-sign-in-path.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
@@ -22,15 +23,11 @@ export default function InviteAcceptedRoute(): ReactNode {
           Sign in to your media server with the username and password you chose.
         </p>
       ) : (
-        <p role="status">
-          Sign in to {accepted.media_server_name} as{" "}
-          <strong>{accepted.username}</strong> with the password you chose.
-        </p>
-      )}
-      {accepted === undefined ? null : (
-        <OpenServer
+        <ServerSignInHelp
           name={accepted.media_server_name}
+          username={accepted.username}
           url={accepted.media_server_url}
+          announce
         />
       )}
       {accepted?.sign_in_media_server_id === undefined ? (
@@ -45,6 +42,9 @@ export default function InviteAcceptedRoute(): ReactNode {
           </Link>
           .
         </p>
+      )}
+      {accepted?.signup_help === undefined ? null : (
+        <HelpText text={accepted.signup_help} />
       )}
     </div>
   );

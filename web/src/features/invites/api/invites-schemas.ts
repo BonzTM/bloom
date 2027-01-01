@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { publicUrlSchema } from "../../media-servers/api/media-servers-schemas.js";
+import { helpTextSchema } from "../../media-servers/api/signup-help-schemas.js";
 import { limitsSchema } from "../../people/api/people-schemas.js";
 
 // Wire contract for `/api/v1/invites` and the public `/api/v1/invite/{code}`
@@ -167,6 +168,8 @@ export const acceptedInviteSchema = z.object({
     .refine((value) => utf8Length(value) <= MAX_USERNAME_BYTES),
   // The server through which the new user can sign in to Bloom, when it may.
   sign_in_media_server_id: z.uuid().optional(),
+  // What the operator tells new users, in the markup of `parseHelp`.
+  signup_help: helpTextSchema.optional(),
 });
 
 export type AcceptedInvite = z.output<typeof acceptedInviteSchema>;

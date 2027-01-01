@@ -3682,6 +3682,19 @@ form.library-search[role="search"]:not(.global-search) {
   min-width: 16rem;
 }
 
+/* Help that an operator wrote: single line breaks stay, long addresses wrap. */
+.help-text {
+  border-top: 1px solid var(--divider);
+  margin-top: var(--space-5);
+  overflow-wrap: anywhere;
+  padding-top: var(--space-4);
+}
+
+.help-text p,
+.help-text li {
+  white-space: pre-line;
+}
+
 /* Three actions wrap instead of squeezing the title beside them. */
 @media (min-width: 48.01rem) {
   .title-hero-inner > .title-actions {
