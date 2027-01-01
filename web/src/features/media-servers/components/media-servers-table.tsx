@@ -12,7 +12,9 @@ import type {
 import type { useMediaServers } from "../hooks/media-servers-queries.js";
 import { describeRemoveError } from "./media-server-errors.js";
 import { PublicAddress } from "./public-address.js";
+import { ServerPanel } from "./server-panel.js";
 import { SignInSettings } from "./sign-in-settings.js";
+import { SignupHelpSettings } from "./signup-help-settings.js";
 
 type MediaServersQuery = ReturnType<typeof useMediaServers>;
 
@@ -78,6 +80,14 @@ export function MediaServersTable({
   );
 }
 
+type PanelKind = "sign-in" | "signup-help";
+type OpenPanel = Readonly<{ serverId: string; kind: PanelKind }>;
+
+const PANEL_TITLES: Readonly<Record<PanelKind, string>> = {
+  "sign-in": "Sign-in with",
+  "signup-help": "Signup help of",
+};
+
 type TableProps = Readonly<{
   accountId: string;
   servers: readonly MediaServer[];
@@ -92,8 +102,11 @@ function Table({
   onRemove,
 }: TableProps): ReactNode {
   // The settings open below the table: a row is too narrow for a form.
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = servers.find((server) => server.id === openId);
+  const [panel, setPanel] = useState<OpenPanel | null>(null);
+  const open = servers.find((server) => server.id === panel?.serverId);
+  const close = (): void => {
+    setPanel(null);
+  };
   return (
     <>
       <div
@@ -118,9 +131,13 @@ function Table({
             {servers.map((server) => (
               <ServerRow
                 key={server.id}
-                signInOpen={openId === server.id}
-                onSignIn={() => {
-                  setOpenId(openId === server.id ? null : server.id);
+                openPanel={
+                  panel?.serverId === server.id ? panel.kind : undefined
+                }
+                onPanel={(kind) => {
+                  const same =
+                    panel?.serverId === server.id && panel.kind === kind;
+                  setPanel(same ? null : { serverId: server.id, kind });
                 }}
                 server={server}
                 accountId={accountId}
@@ -131,23 +148,26 @@ function Table({
           </tbody>
         </table>
       </div>
-      {open === undefined ? null : (
-        <SignInSettings
-          key={open.id}
-          accountId={accountId}
-          server={open}
-          onClose={() => {
-            setOpenId(null);
-          }}
-        />
+      {open === undefined || panel === null ? null : (
+        <ServerPanel
+          key={`${panel.kind}-${open.id}`}
+          title={`${PANEL_TITLES[panel.kind]} ${open.name}`}
+          onClose={close}
+        >
+          {panel.kind === "sign-in" ? (
+            <SignInSettings accountId={accountId} server={open} />
+          ) : (
+            <SignupHelpSettings accountId={accountId} server={open} />
+          )}
+        </ServerPanel>
       )}
     </>
   );
 }
 
 type ServerRowProps = Readonly<{
-  signInOpen: boolean;
-  onSignIn: () => void;
+  openPanel: PanelKind | undefined;
+  onPanel: (kind: PanelKind) => void;
   server: MediaServer;
   accountId: string;
   removing: boolean;
@@ -155,8 +175,8 @@ type ServerRowProps = Readonly<{
 }>;
 
 function ServerRow({
-  signInOpen,
-  onSignIn,
+  openPanel,
+  onPanel,
   server,
   accountId,
   removing,
@@ -192,9 +212,25 @@ function ServerRow({
             Exclusions
             <span className="visually-hidden"> of {server.name}</span>
           </Link>
-          <button type="button" aria-expanded={signInOpen} onClick={onSignIn}>
+          <button
+            type="button"
+            aria-expanded={openPanel === "sign-in"}
+            onClick={() => {
+              onPanel("sign-in");
+            }}
+          >
             Sign-in
             <span className="visually-hidden"> with {server.name}</span>
+          </button>
+          <button
+            type="button"
+            aria-expanded={openPanel === "signup-help"}
+            onClick={() => {
+              onPanel("signup-help");
+            }}
+          >
+            Signup help
+            <span className="visually-hidden"> of {server.name}</span>
           </button>
           <ConfirmControls
             action="Remove"

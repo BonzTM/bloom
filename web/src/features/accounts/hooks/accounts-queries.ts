@@ -83,6 +83,8 @@ export function useAccountChange<Result = void>() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: accountKeys.all }),
         queryClient.invalidateQueries({ queryKey: ["auth", "session"] }),
+        // The help of a media server follows the link to it.
+        queryClient.invalidateQueries({ queryKey: ["signup-help"] }),
       ]),
   });
 }

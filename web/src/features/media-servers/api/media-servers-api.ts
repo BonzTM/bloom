@@ -25,6 +25,12 @@ import {
   type MediaServerSignIn,
   type MediaServerSignInInput,
 } from "./sign-in-schemas.js";
+import {
+  ownSignupHelpSchema,
+  signupHelpSchema,
+  type OwnSignupHelp,
+  type SignupHelp,
+} from "./signup-help-schemas.js";
 
 const BASE_PATH = "api/v1/media-servers";
 
@@ -87,6 +93,32 @@ export class MediaServersApi {
       mediaServerSignInSchema,
       { method: "PUT", body: mediaServerSignInInputSchema.parse(input) },
     );
+  }
+
+  signupHelp(id: string, signal: AbortSignal): Promise<SignupHelp> {
+    return this.#client.requestJson(
+      `${serverPath(id)}/signup-help`,
+      signupHelpSchema,
+      { signal },
+    );
+  }
+
+  // An empty text removes the stored one.
+  setSignupHelp(id: string, text: string): Promise<SignupHelp> {
+    return this.#client.requestJson(
+      `${serverPath(id)}/signup-help`,
+      signupHelpSchema,
+      { method: "PUT", body: signupHelpSchema.parse({ text }) },
+    );
+  }
+
+  async ownSignupHelp(signal: AbortSignal): Promise<readonly OwnSignupHelp[]> {
+    const page = await this.#client.requestJson(
+      "api/v1/me/signup-help",
+      ownSignupHelpSchema,
+      { signal },
+    );
+    return page.items;
   }
 
   exclusions(id: string, signal: AbortSignal): Promise<MediaServerExclusions> {

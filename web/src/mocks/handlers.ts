@@ -97,6 +97,7 @@ import {
   resetMockSignIn,
   signInHandlers,
 } from "./sign-in.js";
+import { signupHelpForGuests, signupHelpHandlers } from "./signup-help.js";
 import type { VersionInfo } from "../features/system/api/system-schemas.js";
 
 export const mockVersion: VersionInfo = {
@@ -923,6 +924,7 @@ async function acceptInvite(
         ? {}
         : { media_server_url: found.server.public_url }),
       ...(signedIn ? undefined : mediaSignInForNewUsers(found.server.id)),
+      ...signupHelpForGuests(found.server.id),
     },
     { status: 201 },
   );
@@ -5129,6 +5131,12 @@ export const handlers = [
   ...authority.roleHandlers(),
   ...authority.accountHandlers(),
   ...authority.ownHandlers(),
+  ...signupHelpHandlers({
+    envelope,
+    denial: () => mediaServerDenial(),
+    signedIn: () => signedIn,
+    servers: () => mediaServers,
+  }),
   ...signInHandlers({
     envelope,
     denial: () => mediaServerDenial(),

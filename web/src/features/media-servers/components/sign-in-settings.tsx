@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type SyntheticEvent,
-} from "react";
+import { useId, useState, type ReactNode, type SyntheticEvent } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import type { MediaServer } from "../api/media-servers-schemas.js";
@@ -20,34 +13,11 @@ type SignInSettingsProps = Readonly<{
   server: Pick<MediaServer, "id" | "name">;
 }>;
 
-// Sign-in with one server's accounts. Focus moves here when it opens, because
-// it sits below the table whose button opened it.
+// Sign-in with one server's accounts.
 export function SignInSettings({
   accountId,
   server,
-  onClose,
-}: SignInSettingsProps & Readonly<{ onClose: () => void }>): ReactNode {
-  const headingId = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
-  return (
-    <section aria-labelledby={headingId} className="panel sign-in-settings">
-      <div className="section-head">
-        <h3 id={headingId} ref={heading} tabIndex={-1}>
-          Sign-in with {server.name}
-        </h3>
-        <button type="button" className="btn-ghost" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      <OpenSettings accountId={accountId} server={server} />
-    </section>
-  );
-}
-
-function OpenSettings({ accountId, server }: SignInSettingsProps): ReactNode {
+}: SignInSettingsProps): ReactNode {
   const settings = useMediaServerSignIn(accountId, server.id);
   if (settings.status === "pending") {
     return <AsyncStatus>Loading sign-in settings…</AsyncStatus>;

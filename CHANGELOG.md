@@ -203,6 +203,10 @@ contracts) gets an entry here.
   The account keeps its quota and cannot see or decide the requests of others. Migration
   00041 gives it to the built-in `owner` role only, in a way that the previous version
   ignores. `requests.approve` works as before.
+- An operator writes help for new users under **Signup help** on the media servers
+  page. A guest sees it after signup, below the sign-in details. An account that is
+  linked to the server finds it later under **Sign-in help** in the account menu. The
+  text allows paragraphs, lists, emphasis, and web links.
 - Each media server can have one help text for the people who sign up on it, up to
   10,000 characters. `GET` and `PUT /api/v1/media-servers/{id}/signup-help` read and
   change it with `admin.settings`. The answer to an accepted invite gains an optional

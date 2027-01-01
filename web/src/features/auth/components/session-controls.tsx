@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { NavIcon } from "../../../app/nav-icons.js";
+import { useOwnSignupHelp } from "../../media-servers/hooks/signup-help-queries.js";
 import type { KnownPermission, Permission } from "../api/auth-schemas.js";
 import { useLogout, useSession } from "../hooks/auth-queries.js";
 import { hasPermission, permissions } from "../permissions.js";
@@ -49,6 +50,7 @@ export function SessionControls(): ReactNode {
   return (
     <>
       <AccountMenu
+        accountId={session.data.account.id}
         username={session.data.account.username}
         granted={session.data.permissions}
         signingOut={logout.isPending}
@@ -65,6 +67,7 @@ export function SessionControls(): ReactNode {
 }
 
 type AccountMenuProps = Readonly<{
+  accountId: string;
   username: string;
   granted: readonly Permission[];
   signingOut: boolean;
@@ -76,6 +79,7 @@ type AccountMenuProps = Readonly<{
 // menu, so Tab moves through it like any other content. Escape, a click
 // elsewhere, or a new page closes it.
 function AccountMenu({
+  accountId,
   username,
   granted,
   signingOut,
@@ -123,7 +127,11 @@ function AccountMenu({
           </span>
           {username}
         </p>
-        <AccountLinks granted={granted} onNavigate={close} />
+        <AccountLinks
+          accountId={accountId}
+          granted={granted}
+          onNavigate={close}
+        />
         <button
           type="button"
           className="btn-ghost account-sign-out"
@@ -167,15 +175,21 @@ const ACCOUNT_LINKS: readonly AccountLink[] = [
 // A link closes the panel itself: following it to the page already open
 // changes no path, so the path alone would leave the panel open.
 function AccountLinks({
+  accountId,
   granted,
   onNavigate,
 }: Readonly<{
+  accountId: string;
   granted: readonly Permission[];
   onNavigate: () => void;
 }>): ReactNode {
   const links = ACCOUNT_LINKS.filter((link) =>
     hasPermission(granted, link.permission),
   );
+  // The server answers only accounts with a permission. Without a text for this
+  // person there is no page to offer.
+  const help = useOwnSignupHelp(granted.length > 0 ? accountId : undefined);
+  const hasHelp = help.data !== undefined && help.data.length > 0;
   return (
     <ul>
       {links.map((link) => (
@@ -185,6 +199,13 @@ function AccountLinks({
           </Link>
         </li>
       ))}
+      {hasHelp ? (
+        <li>
+          <Link to="/sign-in-help" onClick={onNavigate}>
+            Sign-in help
+          </Link>
+        </li>
+      ) : null}
     </ul>
   );
 }

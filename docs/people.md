@@ -40,6 +40,29 @@ When Jellyfin fails in the middle of a signup, Bloom retries the cleanup. Signup
 need your attention are listed under **Unfinished signups** for people with
 `admin.settings`.
 
+### Help after signup
+
+Write what a new user needs to know, such as which app to install.
+
+1. Open **Settings → Media servers**. This needs `admin.settings`.
+2. Choose **Signup help** in the row of the server.
+3. Write the text, and choose **Save help**. An empty text removes it.
+
+| To get | Write |
+|---|---|
+| a new paragraph | an empty line |
+| a list | lines that start with `- ` or `1. ` |
+| *emphasis* or **strong** text | `*emphasis*` or `**strong**` |
+| a link | `[label](https://example.com)` |
+
+- A text holds up to 10,000 characters. Everything else, such as HTML, shows as you
+  typed it.
+- A link needs a full `http://` or `https://` address. Write `%28` and `%29` for
+  parentheses in an address.
+- Guests see the text when their signup succeeds, below the sign-in details.
+- Later, they find it under **Sign-in help** in the account menu. Their Bloom account
+  needs a link to that server and at least one permission.
+
 ## Manage people
 
 **Users → People** lists every user of every media server. Open a person to:
