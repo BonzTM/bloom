@@ -244,6 +244,9 @@ type Server struct {
 	notificationManager    notificationManager
 	notificationTester     notificationTester
 	notificationRouting    notificationRouting
+	contacts               accountContacts
+	accountDiscord         core.AccountDiscordManager
+	contactLimiter         *loginLimiter
 	clock                  core.Clock
 	mediaIdentity          mediaIdentity
 	roleManager            core.RoleManager
@@ -339,6 +342,10 @@ type Deps struct {
 	NotificationTester notificationTester
 	// NotificationRouting supplies account preferences and title subscriptions.
 	NotificationRouting notificationRouting
+	// AccountDiscord changes the Discord ID of an account for an operator.
+	AccountDiscord core.AccountDiscordManager
+	// Contacts supplies where Bloom can reach each person.
+	Contacts accountContacts
 	// Sessions holds server-side session state.
 	Sessions *scs.SessionManager
 	// Audit receives security events on the dedicated audit stream.
@@ -502,6 +509,8 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		notificationManager:    deps.NotificationManager,
 		notificationTester:     deps.NotificationTester,
 		notificationRouting:    deps.NotificationRouting,
+		contacts:               deps.Contacts,
+		accountDiscord:         deps.AccountDiscord,
 		mediaOperationTimeout:  derivedAuthOperationTimeout(cfg.WriteTimeout),
 		clock:                  deps.Clock,
 		mediaIdentity:          deps.MediaIdentity,
@@ -542,6 +551,12 @@ func (s *Server) configureAuthentication(writeTimeout time.Duration, deps Deps) 
 			deps.Auth.LoginRateBurst, deps.Auth.LoginRateMaxKeys,
 		)
 		s.resetSlots = make(chan struct{}, deps.Auth.LoginMaxConcurrent)
+	}
+	if deps.Contacts != nil && deps.Clock != nil {
+		s.contactLimiter = newLoginLimiter(
+			deps.Clock, deps.Auth.LoginRateRefillInterval,
+			deps.Auth.LoginRateBurst, deps.Auth.LoginRateMaxKeys,
+		)
 	}
 	if deps.InviteReader != nil && deps.InviteManager != nil && deps.Clock != nil {
 		s.inviteLimiter = newLoginLimiter(
@@ -669,15 +684,18 @@ func (s *Server) requestBodyLimit(next http.Handler) http.Handler {
 	})
 }
 
-// oneTimeCodePrefixes are the paths whose next segment is a secret. The first
-// two are API routes with their own sanitized spans; the last two are the
-// pages those links open.
-var oneTimeCodePrefixes = []string{"/api/v1/invite/", "/api/v1/password-reset/", "/invite/", "/reset/"}
+// oneTimeCodeSegments come right before a secret in a path. The API routes among them
+// have their own sanitized spans; the others are the pages that one-time links open.
+var oneTimeCodeSegments = []string{"/invite/", "/password-reset/", "/reset/", "/confirm-email/"}
 
-func traceGeneralAPIRequest(r *http.Request) bool {
-	return !slices.ContainsFunc(oneTimeCodePrefixes, func(prefix string) bool {
-		return strings.HasPrefix(r.URL.Path, prefix)
-	})
+func traceGeneralAPIRequest(r *http.Request) bool { return !carriesOneTimeCodePath(r.URL.Path) }
+
+// carriesOneTimeCodePath looks for them anywhere and in any case. The web router
+// opens /Reset/<code> too, and a path such as /reset/<code>/../../x still has the
+// code in its URL. A trace that is missing by mistake is harmless.
+func carriesOneTimeCodePath(urlPath string) bool {
+	lower := strings.ToLower(urlPath)
+	return slices.ContainsFunc(oneTimeCodeSegments, func(segment string) bool { return strings.Contains(lower, segment) })
 }
 
 func (s *Server) sessionHandler(handler http.Handler, accountRequired bool) http.Handler {
@@ -719,7 +737,8 @@ func csrfAuditResource(path string) string {
 		return auditResourceAuthOIDCStart
 	case "/api/v1/roles", "/api/v1/roles/{id}":
 		return auditResourceRoles
-	case "/api/v1/accounts", "/api/v1/accounts/{id}", "/api/v1/accounts/{id}/roles/{role_id}":
+	case "/api/v1/accounts", "/api/v1/accounts/{id}", "/api/v1/accounts/{id}/roles/{role_id}",
+		"/api/v1/accounts/{id}/discord":
 		return auditResourceAccounts
 	case "/api/v1/me/account", "/api/v1/me/password", "/api/v1/me/sessions", "/api/v1/me/sessions/{id}",
 		"/api/v1/me/media-users/{media_server_id}":
@@ -733,7 +752,8 @@ func csrfAuditResource(path string) string {
 		return auditResourceDownloadManagers
 	case "/api/v1/notification-channels", "/api/v1/notification-channels/{id}",
 		"/api/v1/notification-channels/{id}/test", "/api/v1/notification-channels/{id}/deliveries",
-		"/api/v1/me/notification-preferences":
+		"/api/v1/me/notification-preferences", "/api/v1/me/contact", "/api/v1/me/contact/email",
+		"/api/v1/me/contact/email/confirm", "/api/v1/me/contact/discord":
 		return auditResourceNotifications
 	case "/api/v1/invites", "/api/v1/invites/{id}", "/api/v1/invites/servers",
 		"/api/v1/invites/servers/{media_server_id}/libraries",

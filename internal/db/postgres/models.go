@@ -21,6 +21,21 @@ type Account struct {
 	NeverMatchUsername   bool
 }
 
+type AccountContact struct {
+	AccountID string
+	Email     string
+	DiscordID string
+	UpdatedAt time.Time
+}
+
+type AccountEmailConfirmation struct {
+	AccountID string
+	Email     string
+	CodeHash  []byte
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type AccountIdentity struct {
 	AccountID     string
 	Provider      string
@@ -353,6 +368,25 @@ type NotificationEvent struct {
 type NotificationEventRecipient struct {
 	EventID   string
 	AccountID string
+}
+
+type NotificationMessage struct {
+	ID                 string
+	ChannelID          string
+	EventID            sql.NullString
+	RecipientAccountID sql.NullString
+	ChannelKind        string
+	EventType          string
+	PayloadJson        string
+	Status             string
+	Attempts           int32
+	NextAttemptAt      time.Time
+	LeaseToken         string
+	LeaseExpiresAt     sql.NullTime
+	LastError          string
+	SentAt             sql.NullTime
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type NotificationOutbox struct {

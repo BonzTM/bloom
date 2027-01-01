@@ -203,6 +203,13 @@ contracts) gets an entry here.
   The account keeps its quota and cannot see or decide the requests of others. Migration
   00041 gives it to the built-in `owner` role only, in a way that the previous version
   ignores. `requests.approve` works as before.
+- The API keeps where Bloom can reach one person. People enter an email address and confirm
+  it with a link that works once, for 24 hours, and only for their account. A person with
+  `users.manage` sets a Discord ID. New routes: `GET /api/v1/me/contact`, `PUT` and `DELETE
+  /api/v1/me/contact/email`, `POST /api/v1/me/contact/email/confirm`, `DELETE
+  /api/v1/me/contact/discord`, and `GET`, `PUT`, and `DELETE /api/v1/accounts/{id}/discord`.
+  Without an enabled email channel, entering an address gets `503` with the new code
+  `email_not_configured`. Migration 00045 adds the tables.
 - A library page lists its titles by default, with an item type, a name search,
   and a view of removed items, all kept in the page address. "Not played in"
   covers 30, 90, 180, or 365 days. A series page lists its seasons and a season

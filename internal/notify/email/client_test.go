@@ -445,3 +445,26 @@ func newPolicyClient(host string, allowPrivate bool, resolver smtpResolver, dial
 		Resolver: resolver, Dialer: dialer,
 	})
 }
+
+// AC-3 and AC-5: a message to one person reaches nobody else and names nobody else.
+func TestAC3MessageToOnePersonReplacesTheChannelRecipients(t *testing.T) {
+	t.Parallel()
+	fixture := newSMTPFixture(t, false)
+	client := fixtureClient(t, fixture, core.NotificationTLSStartTLS, core.NotificationAuthPlain)
+	client.config.Recipients = []string{"team@example.com", "leo@example.com"}
+	message := testMessage()
+	message.Recipient = "mia@example.com"
+	if err := client.Send(t.Context(), message); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	sent, recipients := <-fixture.messages, <-fixture.rcpts
+	if len(recipients) != 1 || !strings.HasPrefix(recipients[0], "RCPT TO:<mia@example.com>") {
+		t.Fatalf("RCPT commands = %v", recipients)
+	}
+	if !strings.Contains(sent, "To: mia@example.com") || strings.Contains(sent, "team@") || strings.Contains(sent, "leo@") {
+		t.Fatalf("message = %q", sent)
+	}
+	if err := <-fixture.done; err != nil {
+		t.Fatalf("SMTP server: %v", err)
+	}
+}

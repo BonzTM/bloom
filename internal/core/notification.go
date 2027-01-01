@@ -151,6 +151,9 @@ type RenderedNotification struct {
 	PlainBody    string
 	MarkdownBody string
 	Payload      NotificationPayload
+	// Recipient sends an email to this address alone, and not to the channel's
+	// recipients. Other kinds ignore it. It is personal data.
+	Recipient string
 }
 
 // NotificationChannel is the consumer-owned delivery seam.

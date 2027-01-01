@@ -3,6 +3,9 @@ POST /api/v1/accounts access=permission permission=users.manage also= any=[] aut
 GET /api/v1/accounts/{id} access=permission permission=users.manage also= any=[] authRequired
 PATCH /api/v1/accounts/{id} access=permission permission=users.manage also= any=[] authRequired
 DELETE /api/v1/accounts/{id} access=permission permission=users.manage also= any=[] authRequired
+GET /api/v1/accounts/{id}/discord access=permission permission=users.manage also= any=[] authRequired
+PUT /api/v1/accounts/{id}/discord access=permission permission=users.manage also= any=[] authRequired
+DELETE /api/v1/accounts/{id}/discord access=permission permission=users.manage also= any=[] authRequired
 GET /api/v1/accounts/{id}/media-users access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/accounts/{id}/media-users/{media_server_id} access=permission permission=admin.settings also= any=[] authRequired
 DELETE /api/v1/accounts/{id}/media-users/{media_server_id} access=permission permission=admin.settings also= any=[] authRequired
@@ -42,6 +45,11 @@ GET /api/v1/invites/{id} access=permission permission=users.invite also= any=[] 
 DELETE /api/v1/invites/{id} access=permission permission=users.invite also= any=[] authRequired
 GET /api/v1/library/recently-added access=permission permission= also= any=[requests.create requests.read.own] authRequired
 GET /api/v1/me/account access=permission permission=account.manage.own also= any=[] authRequired
+GET /api/v1/me/contact access=permission permission=notifications.manage.own also= any=[] authRequired
+DELETE /api/v1/me/contact/discord access=permission permission=notifications.manage.own also= any=[] authRequired
+PUT /api/v1/me/contact/email access=permission permission=notifications.manage.own also= any=[] authRequired
+DELETE /api/v1/me/contact/email access=permission permission=notifications.manage.own also= any=[] authRequired
+POST /api/v1/me/contact/email/confirm access=permission permission=notifications.manage.own also= any=[] authRequired
 GET /api/v1/me/media-users access=permission permission=stats.read.own also= any=[] authRequired
 PUT /api/v1/me/media-users/{media_server_id} access=permission permission=account.manage.own also= any=[] authRequired
 DELETE /api/v1/me/media-users/{media_server_id} access=permission permission=account.manage.own also= any=[] authRequired

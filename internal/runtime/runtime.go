@@ -186,6 +186,7 @@ type serviceWiring struct {
 	fulfilment          *fulfilment.Manager
 	notifications       *notifyapp.Service
 	notificationRouting *notifyapp.RoutingService
+	contacts            *notifyapp.ContactService
 	notificationWorker  *notifyapp.Worker
 	inviteReconciler    *inviteapp.Reconciler
 	invites             *inviteapp.Service
@@ -261,6 +262,10 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
+	contacts, err := contactDependencies(pool, cfg, notifications, deps.Clock)
+	if err != nil {
+		return serviceWiring{}, err
+	}
 	// Radarr and Jellyfin answer for titles the operator holds; OMDb fills in.
 	owned := []core.OwnedRatingsSource{downloadManagers, mediaServers}
 	ratingsService, err := buildRatingsService(pool, cfg, metrics, deps.Clock, owned, logger)
@@ -289,8 +294,8 @@ func wireServiceDependencies(
 		sessions: sessions, mediaServers: mediaServers, accountMediaUsers: accountMediaUsers,
 		metadata: metadataService, ratings: ratingsService, requests: requestService, downloadManagers: downloadManagers,
 		fulfilment: fulfilmentManager, notifications: notifications, notificationRouting: notificationRouting,
-		notificationWorker: notificationWorker,
-		invites:            invites, inviteReconciler: inviteReconciler,
+		notificationWorker: notificationWorker, contacts: contacts,
+		invites: invites, inviteReconciler: inviteReconciler,
 	}
 	return wirePlaybackAndIdentity(ctx, pool, cfg, logger, metrics, deps, ownership, wiring)
 }
@@ -638,6 +643,8 @@ func assembleHTTPServer(
 		NotificationManager:    wiring.notifications,
 		NotificationTester:     wiring.notifications,
 		NotificationRouting:    wiring.notificationRouting,
+		Contacts:               wiring.contacts,
+		AccountDiscord:         wiring.authority,
 		Sessions:               wiring.sessions,
 		Audit:                  audit,
 		AuditCorrelationKey:    cfg.SecretKey.Bytes(),
@@ -757,6 +764,26 @@ func notificationDependencies(
 	}
 	events.Subscribe(worker.Wake)
 	return service, routing, worker, nil
+}
+
+func contactDependencies(
+	pool *sql.DB, cfg config.Config, channels *notifyapp.Service, clock core.Clock,
+) (*notifyapp.ContactService, error) {
+	contacts, err := db.NewAccountContactStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build account contact store: %w", err)
+	}
+	reader, _, _, _, _, _, err := db.NewNotificationStores(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build contact channel reader: %w", err)
+	}
+	service, err := notifyapp.NewContactService(notifyapp.ContactDependencies{
+		Contacts: contacts, Channels: reader, Resolver: channels, Clock: clock, PublicURL: cfg.PublicURL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build contact service: %w", err)
+	}
+	return service, nil
 }
 
 // requestClosing is what the request store offers beyond reads and writes.

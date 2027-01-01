@@ -75,6 +75,10 @@ func authorityFailureReason(err error) string {
 		return "already_exists"
 	case errors.Is(err, core.ErrInvalidArgument):
 		return "invalid_input"
+	case errors.Is(err, errRateLimited):
+		return "rate_limited"
+	case errors.Is(err, core.ErrEmailConfirmationUnavailable), errors.Is(err, core.ErrNoEmailChannel):
+		return "unavailable"
 	default:
 		return "internal_error"
 	}

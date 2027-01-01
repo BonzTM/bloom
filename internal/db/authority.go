@@ -46,6 +46,7 @@ type authorityQueries interface {
 	mappedRoles(ctx context.Context, accountID, issuer string) ([]string, error)
 
 	setAccountDisabled(ctx context.Context, id string, disabled bool) (int64, error)
+	setDiscordID(ctx context.Context, accountID, discordID string, at time.Time) (int64, error)
 	deleteAccount(ctx context.Context, id string) (int64, error)
 	deleteAccountSessions(ctx context.Context, accountID string) error
 	changePassword(ctx context.Context, account core.Account, hash string) (int64, error)
@@ -113,6 +114,7 @@ type AuthorityStore interface {
 	core.RoleManager
 	core.AccountRoleManager
 	core.AccountManager
+	core.AccountDiscordManager
 	core.OwnAccountManager
 	core.MediaSignInSettings
 	core.MediaUserAccountStore

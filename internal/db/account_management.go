@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -57,6 +58,27 @@ func (s *authorityStore) SetAccountDisabled(ctx context.Context, actorID, accoun
 			return err
 		}
 		return q.deleteAccountSessions(ctx, accountID)
+	})
+}
+
+// SetAccountDiscordID changes where the shared Discord channel can mention an
+// account. An operator may set their own, and nobody's who holds more permissions.
+func (s *authorityStore) SetAccountDiscordID(
+	ctx context.Context, actorID, accountID, discordID string, at time.Time,
+) error {
+	if !core.ValidID(accountID) || at.IsZero() || (discordID != "" && !core.ValidDiscordID(discordID)) {
+		return core.ErrInvalidArgument
+	}
+	return s.run(ctx, func(q authorityQueries) error {
+		actor, err := loadActor(ctx, q, actorID, core.PermissionUsersManage)
+		if err != nil {
+			return err
+		}
+		if err = authorizeTarget(ctx, q, actor, accountID); err != nil {
+			return err
+		}
+		rows, err := q.setDiscordID(ctx, accountID, discordID, at)
+		return requireOneRow(rows, err, "set account Discord ID")
 	})
 }
 

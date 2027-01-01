@@ -143,6 +143,14 @@ var apiRouteInventory = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/notification-channels/{id}/deliveries", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListNotificationDeliveries},
 	{method: http.MethodGet, path: "/api/v1/me/notification-preferences", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleGetNotificationPreferences},
 	{method: http.MethodPut, path: "/api/v1/me/notification-preferences", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleUpdateNotificationPreferences},
+	{method: http.MethodGet, path: "/api/v1/me/contact", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleGetOwnContact},
+	{method: http.MethodPut, path: "/api/v1/me/contact/email", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleEnterOwnEmail},
+	{method: http.MethodDelete, path: "/api/v1/me/contact/email", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleRemoveOwnEmail},
+	{method: http.MethodPost, path: "/api/v1/me/contact/email/confirm", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleConfirmOwnEmail},
+	{method: http.MethodDelete, path: "/api/v1/me/contact/discord", access: routePermission, permission: core.PermissionNotificationsManageOwn, authRequired: true, handler: (*Server).handleRemoveOwnDiscordID},
+	{method: http.MethodGet, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleGetAccountDiscordID},
+	{method: http.MethodPut, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleSetAccountDiscordID},
+	{method: http.MethodDelete, path: "/api/v1/accounts/{id}/discord", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleRemoveAccountDiscordID},
 	{method: http.MethodPost, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleCreateInvite},
 	{method: http.MethodGet, path: "/api/v1/invites", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInvites},
 	{method: http.MethodGet, path: "/api/v1/invites/servers", access: routePermission, permission: core.PermissionUsersInvite, authRequired: true, handler: (*Server).handleListInviteServers},
@@ -349,6 +357,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 			s.notificationRouting == nil {
 			continue
 		}
+		if contactRoute(route.path) && (s.contacts == nil || s.accountDiscord == nil) {
+			continue
+		}
 		if strings.HasPrefix(route.path, "/api/v1/invite") &&
 			(s.inviteReader == nil || s.inviteManager == nil) {
 			continue
@@ -481,6 +492,9 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 	if strings.HasPrefix(route.path, "/api/v1/notification-channels") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
+	if contactRoute(route.path) {
+		handler = s.mediaServerOperationMiddleware(handler)
+	}
 	if strings.HasPrefix(route.path, "/api/v1/invite") {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
@@ -501,6 +515,10 @@ func (s *Server) routeHandler(route apiRoute) (http.Handler, error) {
 		handler = s.mediaServerOperationMiddleware(handler)
 	}
 	return handler, nil
+}
+
+func contactRoute(pattern string) bool {
+	return strings.HasPrefix(pattern, "/api/v1/me/contact") || pattern == "/api/v1/accounts/{id}/discord"
 }
 
 func carriesOneTimeCode(pattern string) bool {

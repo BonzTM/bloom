@@ -121,6 +121,8 @@ type Querier interface {
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
+	DeleteEmailConfirmations(ctx context.Context, accountID string) error
+	DeleteExpiredEmailConfirmations(ctx context.Context, expiredAt time.Time) error
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt time.Time) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
@@ -150,6 +152,7 @@ type Querier interface {
 	DeleteWatch(ctx context.Context, id string) (int64, error)
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
+	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
 	// Type-agnostic library catalog queries shared by SQLite and PostgreSQL.
 	EnsureLibrarySyncRows(ctx context.Context) error
 	FailExpiredExhaustedNotificationOutbox(ctx context.Context, updatedAt time.Time) (int64, error)
@@ -176,6 +179,7 @@ type Querier interface {
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)
 	GetAccountByUsername(ctx context.Context, usernameKey string) (GetAccountByUsernameRow, error)
+	GetAccountContact(ctx context.Context, accountID string) (GetAccountContactRow, error)
 	// OIDC identity queries are shared by SQLite and PostgreSQL.
 	GetAccountIdentity(ctx context.Context, arg GetAccountIdentityParams) (GetAccountIdentityRow, error)
 	GetAccountMediaUser(ctx context.Context, arg GetAccountMediaUserParams) (GetAccountMediaUserRow, error)
@@ -203,6 +207,7 @@ type Querier interface {
 	GetMetadataProvider(ctx context.Context, kind string) (MetadataProvider, error)
 	GetNotificationChannel(ctx context.Context, id string) (GetNotificationChannelRow, error)
 	GetNotificationSubscriptions(ctx context.Context, channelID string) ([]string, error)
+	GetPendingAccountEmail(ctx context.Context, arg GetPendingAccountEmailParams) (GetPendingAccountEmailRow, error)
 	GetPlaybackWatch(ctx context.Context, id string) (GetPlaybackWatchRow, error)
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
@@ -390,6 +395,7 @@ type Querier interface {
 	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewImportLease(ctx context.Context, arg RenewImportLeaseParams) (int64, error)
+	ReplaceEmailConfirmation(ctx context.Context, arg ReplaceEmailConfirmationParams) error
 	ReplaceMediaUserPasswordReset(ctx context.Context, arg ReplaceMediaUserPasswordResetParams) error
 	RequestLibrarySync(ctx context.Context, mediaServerID string) (int64, error)
 	RescheduleInviteProvisioningFailure(ctx context.Context, arg RescheduleInviteProvisioningFailureParams) (int64, error)
@@ -399,6 +405,8 @@ type Querier interface {
 	SelectClaimableImport(ctx context.Context, now sql.NullTime) (Import, error)
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)
 	SetAccountDisabled(ctx context.Context, arg SetAccountDisabledParams) (int64, error)
+	SetAccountDiscordID(ctx context.Context, arg SetAccountDiscordIDParams) (int64, error)
+	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) (int64, error)
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
@@ -446,6 +454,7 @@ type Querier interface {
 	// is then one seek on watches_server_user_started_idx.
 	StatsUsers(ctx context.Context, arg StatsUsersParams) ([]StatsUsersRow, error)
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
+	TakeEmailConfirmation(ctx context.Context, arg TakeEmailConfirmationParams) (string, error)
 	TitleSubscriptionExists(ctx context.Context, arg TitleSubscriptionExistsParams) (bool, error)
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)
 	TransitionRequestSeasons(ctx context.Context, arg TransitionRequestSeasonsParams) error
