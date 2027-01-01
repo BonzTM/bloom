@@ -1,0 +1,39 @@
+# Written for the tests of Bloom.
+id: api
+name: Api
+type: public
+encoding: UTF-8
+links: [https://api.test/]
+settings:
+  - {name: free, type: checkbox, label: Free only}
+caps:
+  categorymappings:
+    - {id: film, cat: Movies}
+  modes:
+    search: [q]
+login:
+  error:
+    - selector: ":root:contains(\"banned\")"
+search:
+  path: api/torrents
+  rows:
+    selector: "data.torrents{{ if .Config.free }}:has(promo.free):not(name:contains(\"Old One\")){{ else }}{{ end }}"
+    attribute: torrents
+    multiple: true
+    missingAttributeEqualsNoResults: true
+    count:
+      selector: $.total
+  paths:
+    - path: api/more
+      response:
+        type: json
+  fields:
+    title:
+      selector: files[0].name
+    category:
+      selector: ..category
+    free:
+      selector: promo.free
+      case:
+        "True": 0
+        "False": 1

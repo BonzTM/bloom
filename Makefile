@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade definitions-report web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -98,6 +98,12 @@ verify-workers: ## Show that all background work of the built binary goes on, on
 
 verify-upgrade: ## Show that an installation of an older version works after an upgrade and after the step back, on both databases (needs web-build, Docker and Chrome).
 	scripts/verify-workers.sh --upgrade
+
+DEFINITIONS ?= $(HOME)/.cache/bloom/definitions-ed76c8a3.zip
+
+definitions-report: ## Count how many of the public site definitions Bloom reads, and say why not the others (downloads the set once).
+	scripts/fetch-definitions.sh "$(DEFINITIONS)"
+	BLOOM_DEFINITIONS="$(DEFINITIONS)" go test -tags=definitions -count=1 -run=TestSD2CountTheRealSet -v ./internal/indexer/definition
 
 # --- Frontend (web/, ADR 0002) -----------------------------------------------
 # The SPA has its own toolchain and its own gate (`npm run verify` in web/).

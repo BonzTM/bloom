@@ -1,0 +1,315 @@
+package definition
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	maxFileBytes = 256 << 10
+	maxLevels    = 20
+)
+
+// Error says why a file cannot be used, for the operator. Text is a whole sentence
+// without its first capital letter. It can quote a short part of the file.
+type Error struct {
+	// Line is 0 when the whole file is meant.
+	Line int
+	// Place names the part of the file, such as search.fields.title.
+	Place string
+	Text  string
+}
+
+func (e *Error) Error() string {
+	if e.Line == 0 {
+		return e.Text
+	}
+	return fmt.Sprintf("line %d, %s: %s", e.Line, e.Place, e.Text)
+}
+
+// readTree turns the file into a tree. It checks the size before anything else,
+// and the tree before anything uses it. An alias is refused and never followed, so
+// a small file stays small.
+func readTree(data []byte) (*yaml.Node, *Error) {
+	if len(data) > maxFileBytes {
+		return nil, &Error{Text: fmt.Sprintf("the file is larger than %d KB", maxFileBytes>>10)}
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var document, next yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return nil, &Error{Text: "the file is not valid YAML: " + shorten(strings.TrimPrefix(err.Error(), "yaml: "))}
+	}
+	if err := decoder.Decode(&next); !errors.Is(err, io.EOF) {
+		return nil, &Error{Text: "the file has more than one document"}
+	}
+	return document.Content[0], checkTree(document.Content[0], 1)
+}
+
+// checkTree goes at most one level deeper than allowed, whatever is in the file.
+func checkTree(node *yaml.Node, level int) *Error {
+	refused := func(text string) *Error { return &Error{Line: node.Line, Place: "file", Text: text} }
+	switch {
+	case level > maxLevels:
+		return refused(fmt.Sprintf("the file has more than %d levels", maxLevels))
+	case node.Kind == yaml.AliasNode || node.Anchor != "":
+		return refused("the file uses an alias, which is not allowed")
+	}
+	for _, child := range node.Content {
+		if err := checkTree(child, level+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reader copies a tree into typed values. It keeps the first problem and then
+// reads on without effect, so that the code for each part stays plain.
+type reader struct {
+	problem *Error
+	place   []string
+	answer  AnswerType
+	used    []usedValue
+}
+
+// usedValue is a name in a template, such as Config.username, and the first place that
+// has it. The setting or field can stand later in the file.
+type usedValue struct {
+	name  string
+	node  *yaml.Node
+	place []string
+}
+
+func (r *reader) use(node *yaml.Node, parts []Part) {
+	for _, part := range parts {
+		for _, term := range []*Term{part.Value, part.If} {
+			if term != nil {
+				r.useTerm(node, *term)
+			}
+		}
+		for _, inside := range [][]Part{part.Then, part.Else, part.Repeat} {
+			r.use(node, inside)
+		}
+	}
+}
+
+func (r *reader) useTerm(node *yaml.Node, term Term) {
+	isUsed := func(value usedValue) bool { return value.name == term.Name }
+	if term.Name != "" && !slices.ContainsFunc(r.used, isUsed) {
+		r.used = append(r.used, usedValue{name: term.Name, node: node, place: slices.Clone(r.place)})
+	}
+	for _, argument := range term.Arguments {
+		r.useTerm(node, argument)
+	}
+}
+
+// read copies one node to the place that the function knows.
+type read func(node *yaml.Node)
+
+func (r *reader) fail(node *yaml.Node, format string, arguments ...any) {
+	if r.problem == nil {
+		place := strings.Join(r.place, ".")
+		if place == "" {
+			place = "file"
+		}
+		r.problem = &Error{Line: node.Line, Place: place, Text: fmt.Sprintf(format, arguments...)}
+	}
+}
+
+func (r *reader) check(node *yaml.Node, err error) {
+	if err != nil {
+		r.fail(node, "%s", err)
+	}
+}
+
+// within reads a part and names it in each problem.
+func (r *reader) within(name string, part func()) {
+	r.place = append(r.place, name)
+	part()
+	r.place = r.place[:len(r.place)-1]
+}
+
+// pairs calls each for every entry of a mapping, in the order of the file.
+func (r *reader) pairs(node *yaml.Node, each func(name string, key, value *yaml.Node)) {
+	if node.Kind != yaml.MappingNode {
+		r.fail(node, "names with values are expected here")
+		return
+	}
+	seen := map[string]bool{}
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		key, value := node.Content[index], node.Content[index+1]
+		if key.Kind != yaml.ScalarNode || seen[key.Value] {
+			r.fail(key, "the name %s is not valid or appears twice", shorten(key.Value))
+			return
+		}
+		seen[key.Value] = true
+		r.within(name(key.Value), func() { each(key.Value, key, value) })
+	}
+}
+
+// name keeps the place of a problem short.
+func name(key string) string {
+	if len(key) > 40 || strings.ContainsFunc(key, func(r rune) bool { return r < ' ' }) {
+		return shorten(key)
+	}
+	return key
+}
+
+// object reads a mapping with a closed set of names.
+func (r *reader) object(node *yaml.Node, known map[string]read) {
+	r.pairs(node, func(name string, key, value *yaml.Node) {
+		if instruction, ok := known[name]; ok {
+			instruction(value)
+			return
+		}
+		r.fail(key, "unknown instruction %s", shorten(name))
+	})
+}
+
+// list reads a sequence. A single value counts as a list of one.
+func (r *reader) list(node *yaml.Node, each read) {
+	if node.Kind != yaml.SequenceNode {
+		each(node)
+		return
+	}
+	for index, entry := range node.Content {
+		r.within(strconv.Itoa(index+1), func() { each(entry) })
+	}
+}
+
+func (r *reader) scalar(node *yaml.Node) string {
+	if node.Kind != yaml.ScalarNode {
+		r.fail(node, "one value is expected here")
+		return ""
+	}
+	if node.Tag == "!!null" {
+		return ""
+	}
+	return node.Value
+}
+
+func (r *reader) text(target *string) read {
+	return func(node *yaml.Node) { *target = r.scalar(node) }
+}
+
+func (r *reader) texts(target *[]string) read {
+	return func(node *yaml.Node) {
+		r.list(node, func(entry *yaml.Node) { *target = append(*target, r.scalar(entry)) })
+	}
+}
+
+// oneOf reads a value from a closed set.
+func (r *reader) oneOf(target *string, values ...string) read {
+	return func(node *yaml.Node) {
+		*target = r.scalar(node)
+		if !slices.Contains(values, *target) {
+			r.fail(node, "unknown value %s", shorten(*target))
+		}
+	}
+}
+
+func (r *reader) flag(target *bool) read {
+	return func(node *yaml.Node) {
+		if err := node.Decode(target); err != nil {
+			r.fail(node, "true or false is expected here")
+		}
+	}
+}
+
+func (r *reader) number(target *int) read {
+	return func(node *yaml.Node) {
+		value, err := strconv.Atoi(r.scalar(node))
+		if err != nil || value < 0 {
+			r.fail(node, "a number from 0 is expected here")
+		}
+		*target = value
+	}
+}
+
+func (r *reader) template(target *Template) read {
+	return func(node *yaml.Node) {
+		template, err := parseTemplate(r.scalar(node))
+		r.check(node, err)
+		r.use(node, template.Parts)
+		*target = template
+	}
+}
+
+func (r *reader) optionalTemplate(target **Template) read {
+	return func(node *yaml.Node) {
+		*target = new(Template)
+		r.template(*target)(node)
+	}
+}
+
+// selector reads CSS, or a path when answer is JSON.
+func (r *reader) selector(target *Selector, answer AnswerType) read {
+	return func(node *yaml.Node) {
+		var source Template
+		r.template(&source)(node)
+		if r.problem != nil {
+			return
+		}
+		selector, err := newSelector(source, answer)
+		r.check(node, err)
+		*target = selector
+	}
+}
+
+func (r *reader) optionalSelector(target **Selector, answer AnswerType) read {
+	return func(node *yaml.Node) {
+		*target = new(Selector)
+		r.selector(*target, answer)(node)
+	}
+}
+
+func (r *reader) filters(target *[]Filter, rules map[string]filterRule) read {
+	return func(node *yaml.Node) {
+		r.list(node, func(entry *yaml.Node) {
+			var name string
+			var arguments []Template
+			r.object(entry, map[string]read{"name": r.text(&name), "args": func(node *yaml.Node) {
+				r.list(node, func(argument *yaml.Node) {
+					arguments = append(arguments, Template{})
+					r.template(&arguments[len(arguments)-1])(argument)
+				})
+			}})
+			if r.problem != nil {
+				return
+			}
+			filter, err := newFilter(rules, name, arguments)
+			r.check(entry, err)
+			*target = append(*target, filter)
+		})
+	}
+}
+
+// inputs reads named values.
+func (r *reader) inputs(target *[]Input) read {
+	return func(node *yaml.Node) {
+		r.pairs(node, func(name string, _, value *yaml.Node) {
+			input := Input{Name: name}
+			r.template(&input.Value)(value)
+			*target = append(*target, input)
+		})
+	}
+}
+
+// headers reads names with a list of values each.
+func (r *reader) headers(target *[]Input) read {
+	return func(node *yaml.Node) {
+		r.pairs(node, func(name string, _, values *yaml.Node) {
+			r.list(values, func(value *yaml.Node) {
+				input := Input{Name: name}
+				r.template(&input.Value)(value)
+				*target = append(*target, input)
+			})
+		})
+	}
+}

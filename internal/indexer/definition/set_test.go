@@ -1,0 +1,120 @@
+//go:build definitions
+
+package definition
+
+import (
+	"archive/zip"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The public set of spec 0007 at the version that the count is for. Nothing of it is
+// in this repository: scripts/fetch-definitions.sh downloads it.
+const (
+	setDigest = "9ae01fcf3d7c993915160ce85636c7b44f2ec33df11ffc549d92b62308b8ec0c"
+	setFiles  = 577
+)
+
+// SD-2 as a report: how many definitions of the real set Bloom reads, and why it does
+// not read the others. The count has no lower limit yet. It gets one with number 8 of
+// the pull requests of spec 0007: at least 549.
+func TestSD2CountTheRealSet(t *testing.T) {
+	files := realSet(t)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	started := time.Now()
+	read, refused, kinds := []*Definition{}, []string{}, map[string]int{}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		definition, err := Read(files[name])
+		if err != nil {
+			refused = append(refused, strings.TrimSuffix(path.Base(name), ".yml")+": "+err.Error())
+			continue
+		}
+		read = append(read, definition)
+		kinds[kind(definition)]++
+	}
+	took := time.Since(started)
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	t.Logf("read %d of %d definitions (%.1f%%) in %s, and they keep %d MiB", len(read), len(files),
+		100*float64(len(read))/float64(len(files)), took.Round(time.Millisecond), (after.HeapAlloc-before.HeapAlloc)>>20)
+	for _, name := range slices.SortedFunc(maps.Keys(kinds), func(a, b string) int { return cmp.Or(kinds[b]-kinds[a], cmp.Compare(a, b)) }) {
+		t.Logf("read: %3d %s", kinds[name], name)
+	}
+	for _, reason := range refused {
+		t.Logf("not read: %s", reason)
+	}
+	// Control: the same files with one unknown instruction are not counted.
+	for name, data := range files {
+		if _, err := Read(append(slices.Clone(data), "\nunheard: of\n"...)); err == nil {
+			t.Errorf("%s is read with an unknown instruction", name)
+		}
+	}
+	runtime.KeepAlive(read)
+}
+
+// kind is what a site needs before it works.
+func kind(d *Definition) string {
+	login := "no login"
+	if d.Login != nil && d.Login.Method != "" {
+		login = d.Login.Method
+	}
+	kind := string(d.Search.Answer) + ", " + login
+	if d.Login != nil && d.Login.Captcha != nil {
+		kind += ", captcha"
+	}
+	if slices.ContainsFunc(d.Settings, func(s Setting) bool { return s.Type == "info_flaresolverr" }) {
+		kind += ", helper"
+	}
+	return kind
+}
+
+// realSet returns the definitions of formats 11 and 12. It fails when the set is not
+// there or is not the expected one, because a count of something else proves nothing.
+func realSet(t *testing.T) map[string][]byte {
+	t.Helper()
+	archive, err := zip.OpenReader(os.Getenv("BLOOM_DEFINITIONS"))
+	if err != nil {
+		t.Fatalf("BLOOM_DEFINITIONS must name the archive of scripts/fetch-definitions.sh: %v", err)
+	}
+	defer func() { _ = archive.Close() }()
+	files := map[string][]byte{}
+	for _, entry := range archive.File {
+		_, name, _ := strings.Cut(entry.Name, "/")
+		if directory := path.Dir(name); path.Ext(name) != ".yml" || directory != "definitions/v11" && directory != "definitions/v12" {
+			continue
+		}
+		content, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files[name], err = io.ReadAll(io.LimitReader(content, maxFileBytes+1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := content.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The digest is over the files and not the archive: GitHub packs it on demand, and
+	// does not promise the same bytes next time.
+	digest := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(digest, "%x  %s\n", sha256.Sum256(files[name]), name)
+	}
+	if got := hex.EncodeToString(digest.Sum(nil)); got != setDigest || len(files) != setFiles {
+		t.Fatalf("the set has %d files with SHA-256 %s, want %d with %s", len(files), got, setFiles, setDigest)
+	}
+	return files
+}
