@@ -363,7 +363,7 @@ func (a sqliteAuthorityQueries) authorizeLink(ctx context.Context, link core.Acc
 	if isSQLiteUnique(err) {
 		return core.ErrAlreadyExists
 	}
-	return err
+	return sqliteServerError(ctx, a.q, link.MediaServerID, err)
 }
 
 func (a sqliteAuthorityQueries) suppressLink(

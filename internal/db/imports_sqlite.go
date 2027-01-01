@@ -28,7 +28,7 @@ func (s *sqliteImportStore) CreateImport(ctx context.Context, job core.ImportJob
 	if isSQLiteUnique(err) {
 		return fmt.Errorf("create import: %w", core.ErrImportInProgress)
 	}
-	return importStoreError("create import", err)
+	return importStoreError("create import", sqliteServerError(ctx, s.q, job.MediaServerID, err))
 }
 
 func (s *sqliteImportStore) GetImport(ctx context.Context, id string) (core.ImportJob, error) {

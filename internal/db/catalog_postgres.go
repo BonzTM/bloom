@@ -25,7 +25,7 @@ func (s *postgresCatalogStore) RequestLibrarySync(ctx context.Context, serverID 
 	}
 	rows, err := s.q.RequestLibrarySync(ctx, serverID)
 	if err != nil {
-		return core.LibrarySync{}, catalogStoreError("request library sync", err)
+		return core.LibrarySync{}, catalogStoreError("request library sync", postgresServerError(err))
 	}
 	if rows == 0 {
 		return core.LibrarySync{}, core.ErrLibrarySyncInProgress

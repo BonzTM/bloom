@@ -131,6 +131,9 @@ contracts) gets an entry here.
   interval, and the import for good. Pages and pictures come first. A signup cleanup or an
   end date that finds Bloom busy, or that a shutdown stops while it waits, is tried again in
   the next pass. That counts as an attempt only when a change had already begun.
+- Changing or deleting a person, or creating their password reset link, answers `404` when no
+  media server has the ID. Before, it answered `500`. The same holds for each write that runs
+  while its media server is deleted.
 - On SQLite, a sign-in or another request no longer fails after 5 seconds because other
   writes keep getting in first. Writes now take turns in the order of arrival. When the
   database stays locked for too long, for example by another program, the answer is 503

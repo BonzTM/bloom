@@ -54,7 +54,7 @@ func setPostgresMediaUserExpiry(ctx context.Context, q *postgres.Queries, expiry
 		NextAttemptAt: core.NormalizeTime(expiry.NextAttemptAt),
 		CreatedAt:     core.NormalizeTime(expiry.CreatedAt), UpdatedAt: core.NormalizeTime(expiry.UpdatedAt),
 	})
-	return expirySetResult(rows, err)
+	return expirySetResult(rows, postgresServerError(err))
 }
 
 func (s *postgresMediaUserExpiries) ClearMediaUserExpiry(

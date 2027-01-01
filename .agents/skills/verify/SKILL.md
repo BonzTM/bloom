@@ -34,7 +34,7 @@ scripts/verify-workers.sh --sqlite                   # one database; no PostgreS
 scripts/verify-workers.sh --outage                   # only the outage below, for the full 2 minutes of AC-3
 ```
 
-It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, unfinished signups, sending requests, availability, and notifications. It also keeps every place for calls to the media server in use. The evidence has each last answer of the API, the log, and each call that a stand-in got.
+It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, unfinished signups, sending requests, availability, and notifications. It also keeps every place for calls to the media server in use, and asks each route for a media server that does not exist (`unknown-server.tsv`). The evidence has each last answer of the API, the log, and each call that a stand-in got.
 
 At the same time, one of two Radarr stand-ins stops, once by refusing connections and once by never answering, and then works again. The run shows that only its connection fails and since when, that the other one still takes requests, and that the failure clears in the same running Bloom. One of the outages also has a restart. From the stop until the recovery, it reads `/readyz`, every address of the web app and every GET route.
 

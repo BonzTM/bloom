@@ -60,6 +60,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runPasswordResetEngineTests(t, pool, driver, store)
 	runInviteEngineTests(t, pool, driver, store)
 	runMediaUserLockEngineTests(t, pool, driver, store)
+	runUnknownServerEngineTests(t, pool, driver, store)
 	runPlaybackEngineTests(t, pool, driver)
 	runActivityEngineTests(t, pool, driver)
 	runImportEngineTests(t, pool, driver)

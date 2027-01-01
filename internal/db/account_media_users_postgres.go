@@ -80,7 +80,7 @@ func (s *postgresAccountMediaUsers) CreateMatchedAccountMediaUser(
 		Username: link.Username, CreatedAt: core.NormalizeTime(link.CreatedAt), UpdatedAt: core.NormalizeTime(link.UpdatedAt), Matching: true,
 	})
 	if err != nil {
-		return false, fmt.Errorf("insert matched account media user: %w", err)
+		return false, fmt.Errorf("insert matched account media user: %w", postgresServerError(err))
 	}
 	return rows == 1, nil
 }

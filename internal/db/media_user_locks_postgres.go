@@ -26,7 +26,7 @@ func (s *postgresUserLocks) AcquireMediaUserLock(ctx context.Context, lock core.
 		MediaServerID: lock.MediaServerID, MediaUserID: lock.MediaUserID, Token: lock.Token,
 		ExpiresAt: core.NormalizeTime(lock.ExpiresAt), AcquiredAt: core.NormalizeTime(at),
 	})
-	return rows == 1 && err == nil, wrapDB("acquire media user lock", err)
+	return rows == 1 && err == nil, wrapDB("acquire media user lock", postgresServerError(err))
 }
 
 func (s *postgresUserLocks) ReleaseMediaUserLock(ctx context.Context, lock core.MediaUserLock) error {

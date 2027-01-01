@@ -58,7 +58,7 @@ func setSQLiteMediaUserExpiry(ctx context.Context, q *sqlite.Queries, expiry cor
 		NextAttemptAt: formatSQLiteTime(expiry.NextAttemptAt),
 		CreatedAt:     formatSQLiteTime(expiry.CreatedAt), UpdatedAt: formatSQLiteTime(expiry.UpdatedAt),
 	})
-	return expirySetResult(rows, err)
+	return expirySetResult(rows, sqliteServerError(ctx, q, expiry.MediaServerID, err))
 }
 
 func (s *sqliteMediaUserExpiries) ClearMediaUserExpiry(

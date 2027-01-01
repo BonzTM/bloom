@@ -23,6 +23,7 @@ var mediaServerChecks = []struct {
 	{"busy-media-server", checkBusyServer(10 * time.Second)},
 	// Longer than one call waits for a place, so the work has to try again.
 	{"very-busy-media-server", checkBusyServer(35 * time.Second)},
+	{"unknown-media-server", checkUnknownServer}, // After a sync, so the known server has records.
 	{"stop-while-busy", checkStopWhileBusy},
 }
 
