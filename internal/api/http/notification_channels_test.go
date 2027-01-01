@@ -82,6 +82,7 @@ func TestNotificationStateChangesHaveCSRFAuditResources(t *testing.T) {
 	for _, pattern := range []string{
 		"/api/v1/notification-channels", "/api/v1/notification-channels/{id}",
 		"/api/v1/notification-channels/{id}/test", "/api/v1/me/notification-preferences",
+		"/api/v1/me/contact/email", "/api/v1/me/contact/discord", "/api/v1/me/contact/problem-reports",
 		"/api/v1/titles/{provider}/{provider_id}/subscription",
 	} {
 		path := strings.TrimPrefix(concreteRequestPath(pattern), "https://bloom.test")

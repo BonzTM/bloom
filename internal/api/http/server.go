@@ -776,7 +776,8 @@ func csrfAuditResource(routes []apiRoute, path string) string {
 		"/api/v1/me/notification-preferences",
 		"/api/v1/me/followed-titles", "/api/v1/me/followed-titles/{provider}/{provider_id}",
 		"/api/v1/me/contact", "/api/v1/me/contact/email",
-		"/api/v1/me/contact/email/confirm", "/api/v1/me/contact/discord":
+		"/api/v1/me/contact/email/confirm", "/api/v1/me/contact/discord",
+		"/api/v1/me/contact/problem-reports":
 		return auditResourceNotifications
 	case "/api/v1/invites", "/api/v1/invites/{id}", "/api/v1/invites/servers",
 		"/api/v1/invites/servers/{media_server_id}/libraries",
