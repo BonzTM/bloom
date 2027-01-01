@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,12 +16,12 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/outbound"
 )
 
 const (
-	defaultTimeout       = 10 * time.Second
-	maxResponseBytes     = 64 * 1024
-	maxResolvedAddresses = 64
+	defaultTimeout   = 10 * time.Second
+	maxResponseBytes = 64 * 1024
 )
 
 // Config defines one bounded HTTP notification destination.
@@ -155,47 +154,19 @@ func DialContext(ctx context.Context, network, address string, allowPrivate bool
 }
 
 // Resolver performs bounded destination address resolution.
-type Resolver interface {
-	LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
-}
+type Resolver = outbound.Resolver
 
 // Dialer opens one validated destination address.
-type Dialer interface {
-	DialContext(context.Context, string, string) (net.Conn, error)
-}
+type Dialer = outbound.Dialer
 
 // SafeDialContext validates every resolved address immediately before dialing.
 func SafeDialContext(r Resolver, d Dialer, allowPrivate bool) func(context.Context, string, string) (net.Conn, error) {
-	if r == nil {
-		r = net.DefaultResolver
-	}
-	if d == nil {
-		d = &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-	}
-	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, fmt.Errorf("split notification destination: %w", err)
+	return outbound.SafeDialContext(r, d, func(_ string, address netip.Addr) error {
+		if !AddressAllowed(address, allowPrivate) {
+			return errors.New("resolve notification destination: denied address")
 		}
-		addresses, err := r.LookupNetIP(ctx, "ip", host)
-		if err != nil || len(addresses) == 0 || len(addresses) > maxResolvedAddresses {
-			return nil, errors.New("resolve notification destination")
-		}
-		for _, candidate := range addresses {
-			if !AddressAllowed(candidate, allowPrivate) {
-				return nil, errors.New("resolve notification destination: denied address")
-			}
-		}
-		var last error
-		for _, candidate := range addresses {
-			connection, dialErr := d.DialContext(ctx, network, net.JoinHostPort(candidate.Unmap().String(), port))
-			if dialErr == nil {
-				return connection, nil
-			}
-			last = dialErr
-		}
-		return nil, fmt.Errorf("dial notification destination: %w", last)
-	}
+		return nil
+	})
 }
 
 // AddressAllowed applies the notification destination policy to one IP address.

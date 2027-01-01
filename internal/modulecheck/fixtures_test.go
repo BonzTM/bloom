@@ -69,6 +69,7 @@ func TestCheckImportsAccepts(t *testing.T) {
 		{name: "core", file: "invite/a.go", imported: "internal/core"},
 		{name: "a new package imports core", file: "brandnew/a.go", imported: "internal/core"},
 		{name: "a shared package imports another", file: "telemetry/a.go", imported: "internal/config"},
+		{name: "the rules for outside calls", file: "notify/httpx/a.go", imported: "internal/outbound"},
 		{name: "the wiring imports a module", file: "runtime/a.go", imported: "internal/request"},
 		{name: "the transport imports a module", file: "api/http/a.go", imported: "internal/request"},
 		{name: "test helpers in a test", file: "invite/a_test.go", imported: "internal/testutil"},
