@@ -91,6 +91,10 @@ keep these records. There, Bloom compares the person, the item, the times, the d
 and the play method. When it is not certain that two records are the same play, it keeps
 both.
 
+After you delete a watch and install the Playback Reporting plugin again, Bloom refuses a
+new play if it has the same person, title, and row number in the plugin as the deleted
+watch, and starts within a day of it.
+
 Earlier versions could add plays twice when you imported an export. Bloom does not delete
 them. To find candidates, download the CSV on the Activity page and sort it by
 `person_id`, `title`, and `started_at`. Look at rows with the same three values, of which
