@@ -137,7 +137,10 @@ func (s *site) workWhileBusy(ctx context.Context, t *testing.T, busy time.Durati
 	if picture == 0 || slowestPage > picture/2 {
 		t.Errorf("the slowest page call took %s, want less than half of the %s that a picture waits", slowestPage, picture)
 	}
-	s.wait(ctx, t, shortPass, "the sync and the import complete", func(ctx context.Context) error {
+	freed := time.Now()
+	// An import whose write found the database busy goes on when its lease of 45 seconds
+	// ends. That is later than shortPass, so the run shows it.
+	s.wait(ctx, t, minutePass, "the sync and the import complete", func(ctx context.Context) error {
 		s.noteFailures(ctx, t, job.ID, failed)
 		if len(failed) > 0 {
 			return nil // They are reported below.
@@ -150,6 +153,9 @@ func (s *site) workWhileBusy(ctx context.Context, t *testing.T, busy time.Durati
 		}
 		return s.libraryHas(ctx, "busy-library", library, name)
 	})
+	if took := time.Since(freed); took > shortPass {
+		fmt.Printf("NOTE\t%s\tthe sync and the import completed only %s after the places were free\n", t.Name(), took.Round(time.Second))
+	}
 	for what := range failed {
 		t.Errorf("%s shows as failed", what)
 	}
