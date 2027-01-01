@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/text/encoding/htmlindex"
+
 	"github.com/BonzTM/bloom/internal/core"
 )
 
@@ -39,35 +41,45 @@ func notAFile(protocol core.IndexerProtocol, answer []byte) string {
 	}
 }
 
-// isNZB looks at both ends, so that a file that is cut off is found.
-func isNZB(answer []byte) bool {
-	beginning, err := toUTF8(answer[:min(len(answer), maxErrorBytes)])
-	if err != nil || rootOf(beginning) != "nzb" {
-		return false
-	}
-	_, rest, found := bytes.CutLast(answer, []byte("</nzb"))
-	return found && isEndOfDocument(rest)
-}
+// maxNZBLevels is far above the 4 levels of an NZB. The decoder remembers each open
+// element, so without a limit a file of them would take more than 1 GB of memory.
+const maxNZBLevels = 20
 
-// isEndOfDocument allows what XML allows after the last tag: comments and
-// instructions.
-func isEndOfDocument(rest []byte) bool {
-	rest, closed := bytes.CutPrefix(bytes.TrimLeft(rest, " \t\r\n"), []byte(">"))
-	decoder := newDecoder(rest)
-	for closed {
+// isNZB reads the whole document, so that a file that is cut off anywhere is found.
+// After the last tag, XML allows comments and instructions only.
+func isNZB(answer []byte) bool {
+	decoder := newDecoder(bytes.TrimPrefix(answer, []byte("\xef\xbb\xbf")))
+	decoder.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		encoding, err := htmlindex.Get(label)
+		if err != nil {
+			return nil, err
+		}
+		return encoding.NewDecoder().Reader(input), nil
+	}
+	for level, roots := 0, 0; ; {
 		token, err := decoder.Token()
 		if err != nil {
-			return errors.Is(err, io.EOF)
+			return errors.Is(err, io.EOF) && roots == 1
 		}
 		switch token := token.(type) {
-		case xml.Comment, xml.ProcInst:
+		case xml.StartElement:
+			if level == 0 {
+				roots++
+				if token.Name.Local != "nzb" {
+					return false
+				}
+			}
+			if level++; level > maxNZBLevels {
+				return false
+			}
+		case xml.EndElement:
+			level--
 		case xml.CharData:
-			closed = len(bytes.TrimSpace(token)) == 0
-		default:
-			closed = false
+			if level == 0 && len(bytes.TrimSpace(token)) > 0 {
+				return false
+			}
 		}
 	}
-	return false
 }
 
 // The parts of a torrent file that can be open.

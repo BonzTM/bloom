@@ -211,7 +211,7 @@ func splitItems(document []byte) (items [][]byte, complete bool) {
 		case isTag(tag, "<channel"):
 			hasChannel = true
 		case isTag(tag, "</rss"):
-			hasEnd = true
+			hasEnd = hasEnd || tagLength(tag) > 0
 		}
 	}
 }
