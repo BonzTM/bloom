@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 )
 
 type managerFixture struct {
+	// Each download manager has its own goroutine.
+	mu                 sync.Mutex
 	requests           []core.MediaRequest
 	profile            core.RequestProfile
 	addErrors          []error
@@ -34,6 +37,8 @@ type managerFixture struct {
 }
 
 func (f *managerFixture) GetRequest(_ context.Context, id string) (core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, request := range f.requests {
 		if request.ID == id {
 			return request, nil
@@ -43,6 +48,8 @@ func (f *managerFixture) GetRequest(_ context.Context, id string) (core.MediaReq
 }
 
 func (f *managerFixture) ListRequests(_ context.Context, filter core.RequestListFilter) ([]core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	result := make([]core.MediaRequest, 0, len(f.requests))
 	for _, request := range f.requests {
 		if filter.Status != nil && request.Status == *filter.Status {
@@ -53,16 +60,22 @@ func (f *managerFixture) ListRequests(_ context.Context, filter core.RequestList
 }
 
 func (f *managerFixture) GetRequestProfile(context.Context, string) (core.RequestProfile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.profile, nil
 }
 
 func (f *managerFixture) ListRequestProfiles(context.Context, string, int) ([]core.RequestProfile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return []core.RequestProfile{f.profile}, nil
 }
 
 func (f *managerFixture) TransitionRequest(
 	_ context.Context, id string, from, to core.RequestStatus, _, reason string, at time.Time, _ ...core.RequestEvent,
 ) (core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for index := range f.requests {
 		if f.requests[index].ID == id && f.requests[index].Status == from {
 			f.requests[index].Status = to
@@ -79,6 +92,8 @@ func (f *managerFixture) TransitionRequest(
 func (f *managerFixture) RecordRequestDispatch(
 	_ context.Context, id, leaseToken, itemID string, at time.Time, _ ...core.RequestEvent,
 ) (core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for index := range f.requests {
 		if f.requests[index].ID == id && f.requests[index].Status == core.RequestApproved &&
 			f.requests[index].DispatchLeaseToken == leaseToken {
@@ -96,6 +111,8 @@ func (f *managerFixture) RecordRequestDispatch(
 func (f *managerFixture) ClaimRequestDispatch(
 	_ context.Context, id string, snapshot core.RequestDispatchSnapshot, lease core.RequestDispatchLease, at time.Time,
 ) (core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for index := range f.requests {
 		request := &f.requests[index]
 		leaseExpired := request.DispatchLeaseExpiresAt != nil && !request.DispatchLeaseExpiresAt.After(at)
@@ -118,6 +135,8 @@ func (f *managerFixture) ClaimRequestDispatch(
 func (f *managerFixture) FailRequestDispatch(
 	_ context.Context, id, leaseToken, reason string, at time.Time, _ ...core.RequestEvent,
 ) (core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for index := range f.requests {
 		request := &f.requests[index]
 		if request.ID == id && request.Status == core.RequestApproved &&
@@ -133,6 +152,8 @@ func (f *managerFixture) FailRequestDispatch(
 func (f *managerFixture) ClaimRequestsForAvailability(
 	_ context.Context, pageSize int, at time.Time,
 ) ([]core.MediaRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	indices := make([]int, 0, len(f.requests))
 	for index := range f.requests {
 		if f.requests[index].Status == core.RequestProcessing {
@@ -167,6 +188,8 @@ func compareAvailabilityOrder(left, right core.MediaRequest) int {
 }
 
 func (f *managerFixture) Resolve(_ context.Context, name string) (core.DownloadManager, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if name == "missing" {
 		return core.DownloadManager{}, core.ErrNotFound
 	}
@@ -174,6 +197,8 @@ func (f *managerFixture) Resolve(_ context.Context, name string) (core.DownloadM
 }
 
 func (f *managerFixture) Add(_ context.Context, managerID string, _ core.DownloadTitle, options core.DownloadOptions) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	index := f.addCalls
 	f.addCalls++
 	f.addManagerIDs = append(f.addManagerIDs, managerID)
@@ -188,29 +213,39 @@ func (f *managerFixture) Add(_ context.Context, managerID string, _ core.Downloa
 }
 
 func (f *managerFixture) Progress(_ context.Context, managerID, _ string, _ []int) (core.DownloadProgress, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.progressManagerIDs = append(f.progressManagerIDs, managerID)
 	return f.progress, f.progressErr
 }
 
 func (f *managerFixture) Available(_ context.Context, request core.MediaRequest) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.availCalls++
 	f.availabilityIDs = append(f.availabilityIDs, request.ID)
 	return f.progress.HasFile, f.progressErr
 }
 
 func (f *managerFixture) Emit(_ context.Context, event telemetry.AuditEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.audits = append(f.audits, event)
 	return nil
 }
 
 func (f *managerFixture) PublishRequestEvent(_ context.Context, event core.RequestEvent) {
+	f.mu.Lock()
 	f.events = append(f.events, event)
+	f.mu.Unlock()
 	if f.eventCh != nil {
 		f.eventCh <- event
 	}
 }
 
 func (f *managerFixture) wait(_ context.Context, delay time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.waits = append(f.waits, delay)
 	return nil
 }
@@ -395,6 +430,26 @@ func TestTransientAvailabilityFailureRemainsProcessing(t *testing.T) {
 	}
 	if fixture.requests[0].Status != core.RequestProcessing || len(fixture.events) != 0 {
 		t.Fatalf("request = %+v events = %+v", fixture.requests[0], fixture.events)
+	}
+}
+
+// A call that hangs uses up its own time, so its failure is not marked as retryable.
+func TestSilentServiceKeepsRequestProcessing(t *testing.T) {
+	for name, silence := range map[string]error{
+		"download manager": &core.DownloadManagerError{Kind: core.DownloadManagerUnavailable, Err: context.DeadlineExceeded},
+		"media server":     &core.MediaServerError{Kind: core.MediaServerUnavailable, Err: context.DeadlineExceeded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newManagerFixture(t)
+			fixture.requests = processingRequests(1)
+			fixture.progressErr = silence
+			if _, err := fixture.manager(t).pollAvailability(t.Context()); !errors.Is(err, silence) {
+				t.Errorf("pollAvailability = %v, want the failure to be reported", err)
+			}
+			if fixture.requests[0].Status != core.RequestProcessing || len(fixture.events) != 0 {
+				t.Errorf("request = %+v events = %+v, want it open", fixture.requests[0], fixture.events)
+			}
+		})
 	}
 }
 

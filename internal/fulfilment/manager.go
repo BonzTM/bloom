@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -16,8 +17,15 @@ const (
 	maxBatchSize          = 100
 	maxDispatchAttempts   = 3
 	dispatchLeaseDuration = 10 * time.Minute
-	defaultScanInterval   = 30 * time.Second
-	maxFailureReason      = 1000
+	// dispatchLimit ends the calls for one request while its lease still keeps
+	// other replicas away. The rest of the lease is for recording the result.
+	dispatchLimit = dispatchLeaseDuration - time.Minute
+	// maxDispatchPages bounds the reads of one pass: 500 requests with the batch
+	// size of Bloom. Newer requests come first. An older one behind so many waits
+	// until some of them are sent or have failed.
+	maxDispatchPages    = 10
+	defaultScanInterval = 30 * time.Second
+	maxFailureReason    = 1000
 )
 
 // Downloader dispatches titles and reads their live progress.
@@ -69,11 +77,16 @@ type Dependencies struct {
 	Wait                 func(context.Context, time.Duration) error
 }
 
-// Manager supervises dispatch and availability polling.
+// Manager supervises dispatch and availability polling. The two do not wait for
+// each other, and neither waits for a download manager that hangs.
 type Manager struct {
-	config Config
-	deps   Dependencies
-	wake   chan struct{}
+	config      Config
+	deps        Dependencies
+	wake        chan struct{}
+	dispatching *lanes
+	checking    *lanes
+	// sent gets each request that was just sent. The library can have it already.
+	sent func(context.Context, core.MediaRequest)
 }
 
 // New validates config and dependencies and creates a stopped manager.
@@ -94,7 +107,13 @@ func New(config Config, deps Dependencies) (*Manager, error) {
 	if deps.Wait == nil {
 		deps.Wait = waitContext
 	}
-	return &Manager{config: config, deps: deps, wake: make(chan struct{}, 1)}, nil
+	m := &Manager{config: config, deps: deps, wake: make(chan struct{}, 1)}
+	m.dispatching = newLanes(m.dispatch, m.logFailure)
+	m.checking = newLanes(m.check, m.logFailure)
+	m.sent = func(ctx context.Context, request core.MediaRequest) {
+		m.checking.add(ctx, request.DownloadManagerID, request)
+	}
+	return m, nil
 }
 
 // Enqueue wakes the manager after a request enters approved state.
@@ -107,58 +126,117 @@ func (m *Manager) Enqueue(string) {
 
 // Run processes bounded passes until ctx is cancelled.
 func (m *Manager) Run(ctx context.Context) error {
-	for {
-		processing, err := m.runOnce(ctx)
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // root-context cancellation is a clean worker shutdown.
-		}
-		if err != nil {
-			m.deps.Logger.WarnContext(ctx, "fulfilment pass failed", "error", err)
-		}
-		delay := m.config.ScanInterval
-		if processing {
-			delay = m.config.AvailabilityInterval
-		}
-		waitErr := m.wait(ctx, delay)
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // root-context cancellation is a clean worker shutdown.
-		}
-		if waitErr != nil {
-			return fmt.Errorf("wait for fulfilment pass: %w", waitErr)
-		}
+	var loops sync.WaitGroup
+	loops.Go(func() {
+		repeat(ctx, m.wake, func() time.Duration {
+			m.logFailure(ctx, m.startDispatch(ctx))
+			return m.config.ScanInterval
+		})
+	})
+	loops.Go(func() {
+		repeat(ctx, nil, func() time.Duration {
+			processing, err := m.startAvailability(ctx)
+			m.logFailure(ctx, err)
+			if processing {
+				return m.config.AvailabilityInterval
+			}
+			return m.config.ScanInterval
+		})
+	})
+	loops.Wait()
+	m.dispatching.wait() // It can still add to the checks.
+	m.checking.wait()
+	return nil
+}
+
+func (m *Manager) logFailure(ctx context.Context, err error) {
+	if err != nil && ctx.Err() == nil {
+		m.deps.Logger.WarnContext(ctx, "fulfilment pass failed", "error", err)
 	}
 }
 
-func (m *Manager) runOnce(ctx context.Context) (bool, error) {
-	dispatchErr := m.dispatchBatch(ctx)
-	processing, availableErr := m.pollAvailability(ctx)
-	return processing, errors.Join(dispatchErr, availableErr)
-}
-
-func (m *Manager) dispatchBatch(ctx context.Context) error {
+// startDispatch queues the approved requests at their download managers. It
+// reads on after a full page, because all of it can belong to a manager that hangs.
+func (m *Manager) startDispatch(ctx context.Context) error {
 	status := core.RequestApproved
-	values, err := m.deps.Requests.ListRequests(ctx, core.RequestListFilter{Status: &status, PageSize: m.config.BatchSize})
+	filter := core.RequestListFilter{Status: &status, PageSize: m.config.BatchSize}
+	routes := managerRoutes{manager: m, known: make(map[string]string)}
+	var failures error
+	for range maxDispatchPages {
+		page, err := m.deps.Requests.ListRequests(ctx, filter)
+		if err != nil {
+			return errors.Join(failures, fmt.Errorf("list approved requests: %w", err))
+		}
+		for _, request := range page {
+			failures = errors.Join(failures, m.queueDispatch(ctx, routes, request))
+		}
+		if len(page) < m.config.BatchSize {
+			break
+		}
+		last := page[len(page)-1]
+		filter.After = &core.RequestCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return failures
+}
+
+func (m *Manager) queueDispatch(ctx context.Context, routes managerRoutes, request core.MediaRequest) error {
+	if m.leased(request) {
+		return nil
+	}
+	managerID, err := routes.find(ctx, request.ProfileID)
+	if managerID != "" {
+		m.dispatching.add(ctx, managerID, request)
+	}
+	return err
+}
+
+// leased reports that another process sends the request, or did until it stopped.
+func (m *Manager) leased(request core.MediaRequest) bool {
+	return request.DispatchLeaseToken != "" && request.DispatchLeaseExpiresAt != nil &&
+		request.DispatchLeaseExpiresAt.After(core.NormalizeTime(m.deps.Clock.Now()))
+}
+
+// managerRoutes finds the download manager of each profile once in a pass.
+type managerRoutes struct {
+	manager *Manager
+	known   map[string]string
+}
+
+// find returns an empty ID for a profile without a manager, and the reason only
+// the first time.
+func (r managerRoutes) find(ctx context.Context, profileID string) (string, error) {
+	if id, ok := r.known[profileID]; ok {
+		return id, nil
+	}
+	r.known[profileID] = ""
+	_, manager, err := r.manager.route(ctx, profileID)
 	if err != nil {
-		return fmt.Errorf("list approved requests: %w", err)
+		return "", fmt.Errorf("find the download manager of profile %s: %w", profileID, err)
 	}
-	var result error
-	for _, request := range values {
-		if ctx.Err() != nil {
-			return errors.Join(result, ctx.Err())
-		}
-		if err := m.dispatch(ctx, request); err != nil {
-			result = errors.Join(result, err)
-		}
+	r.known[profileID] = manager.ID
+	return manager.ID, nil
+}
+
+func (m *Manager) route(ctx context.Context, profileID string) (core.RequestProfile, core.DownloadManager, error) {
+	profile, err := m.deps.Profiles.GetRequestProfile(ctx, profileID)
+	if err != nil {
+		return core.RequestProfile{}, core.DownloadManager{}, err
 	}
-	return result
+	manager, err := m.deps.Download.Resolve(ctx, profile.DownloadManagerInstance)
+	return profile, manager, err
 }
 
 func (m *Manager) dispatch(ctx context.Context, request core.MediaRequest) error {
 	request, err := m.claimDispatch(ctx, request)
+	if errors.Is(err, core.ErrInvalidTransition) {
+		return nil // It was sent, closed, or claimed elsewhere while it waited in the queue.
+	}
 	if err != nil {
 		return fmt.Errorf("claim request dispatch %s: %w", request.ID, err)
 	}
-	itemID, err := m.addWithRetry(ctx, request)
+	sendCtx, cancel := context.WithTimeout(ctx, dispatchLimit)
+	itemID, err := m.addWithRetry(sendCtx, request)
+	cancel()
 	if err != nil {
 		return m.failDispatch(ctx, request, "download manager dispatch failed", err)
 	}
@@ -170,15 +248,12 @@ func (m *Manager) dispatch(ctx context.Context, request core.MediaRequest) error
 	}
 	m.deps.Events.PublishRequestEvent(ctx, event)
 	m.audit(ctx, updated, "request.dispatch", telemetry.AuditSuccess, "")
+	m.sent(ctx, updated)
 	return nil
 }
 
 func (m *Manager) claimDispatch(ctx context.Context, request core.MediaRequest) (core.MediaRequest, error) {
-	profile, err := m.deps.Profiles.GetRequestProfile(ctx, request.ProfileID)
-	if err != nil {
-		return request, err
-	}
-	manager, err := m.deps.Download.Resolve(ctx, profile.DownloadManagerInstance)
+	profile, manager, err := m.route(ctx, request.ProfileID)
 	if err != nil {
 		return request, err
 	}
@@ -226,27 +301,34 @@ func (m *Manager) addWithRetry(ctx context.Context, request core.MediaRequest) (
 	return "", last
 }
 
-func (m *Manager) pollAvailability(ctx context.Context) (bool, error) {
+// startAvailability queues the next processing requests for a check. It reports
+// whether there are any. Each one that it claims is checked, because the claim
+// also moves it to the end of the order.
+func (m *Manager) startAvailability(ctx context.Context) (bool, error) {
 	values, err := m.deps.AvailabilityRequests.ClaimRequestsForAvailability(
 		ctx, m.config.BatchSize, core.NormalizeTime(m.deps.Clock.Now()),
 	)
 	if err != nil {
 		return false, fmt.Errorf("claim processing requests: %w", err)
 	}
-	var result error
 	for _, request := range values {
-		available, availabilityErr := m.deps.Available.Available(ctx, request)
-		if availabilityErr != nil {
-			result = errors.Join(result, m.handleAvailabilityError(ctx, request, availabilityErr))
-			continue
-		}
-		if available {
-			if transitionErr := m.available(ctx, request); transitionErr != nil {
-				result = errors.Join(result, transitionErr)
-			}
-		}
+		m.checking.add(ctx, request.DownloadManagerID, request)
 	}
-	return len(values) != 0, result
+	return len(values) != 0, nil
+}
+
+func (m *Manager) check(ctx context.Context, request core.MediaRequest) error {
+	available, err := m.deps.Available.Available(ctx, request)
+	switch {
+	case err != nil:
+		err = m.handleAvailabilityError(ctx, request, err)
+	case available:
+		err = m.available(ctx, request)
+	}
+	if errors.Is(err, core.ErrInvalidTransition) {
+		return nil // Somebody closed it while it waited in the queue.
+	}
+	return err
 }
 
 func (m *Manager) handleAvailabilityError(
@@ -334,16 +416,17 @@ func (m *Manager) audit(
 	}
 }
 
-func (m *Manager) wait(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-m.wake:
-		return nil
-	case <-timer.C:
-		return nil
+// repeat runs pass until ctx ends. Each pass returns how long to wait for the
+// next one, and wake makes that wait shorter.
+func repeat(ctx context.Context, wake <-chan struct{}, pass func() time.Duration) {
+	for ctx.Err() == nil {
+		timer := time.NewTimer(pass())
+		select {
+		case <-ctx.Done():
+		case <-wake:
+		case <-timer.C:
+		}
+		timer.Stop()
 	}
 }
 
@@ -352,15 +435,18 @@ func retryable(err error) bool {
 	return errors.As(err, &classified) && classified.Retryable
 }
 
+// terminalAvailabilityError reports a failure that the next check would meet
+// again. A service that does not answer is none: a call that used up its time
+// says nothing about the request, although it is not worth an instant retry.
 func terminalAvailabilityError(err error) bool {
 	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrDownloadItemMissing) {
 		return true
 	}
 	if downloadErr, ok := errors.AsType[*core.DownloadManagerError](err); ok {
-		return !downloadErr.Retryable
+		return !downloadErr.Retryable && downloadErr.Kind != core.DownloadManagerUnavailable
 	}
 	mediaErr, ok := errors.AsType[*core.MediaServerError](err)
-	return ok && !mediaErr.Retryable
+	return ok && !mediaErr.Retryable && mediaErr.Kind != core.MediaServerUnavailable
 }
 
 func availabilityFailureReason(err error) string {
