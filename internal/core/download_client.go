@@ -136,6 +136,16 @@ type DownloadJobs struct {
 type DownloadClientInfo struct {
 	Version    string
 	Categories []string
+	// Refuses is why Add refuses every release for now, or nothing. The connection works.
+	Refuses DownloadClientReason
+}
+
+// DownloadFile is one file of a job.
+type DownloadFile struct {
+	// Path is the whole path at the client. An unfinished file can have an ending more on the
+	// disk, such as .!qB.
+	Path string
+	Size int64
 }
 
 // DownloadAddition is one release for a client: a file, or a magnet link for a client of
@@ -157,6 +167,12 @@ type DownloadClientReader interface {
 	// Jobs lists the jobs with a mark of Bloom, and nobody else's. A job can be absent from
 	// one answer while the client moves it, so absence counts only after some minutes.
 	Jobs(ctx context.Context) (DownloadJobs, error)
+}
+
+// DownloadFileLister is a client that knows which files belong to a job. Others can lie in
+// the same folder.
+type DownloadFileLister interface {
+	Files(ctx context.Context, job DownloadJobRef) ([]DownloadFile, error)
 }
 
 // DownloadClientWriter changes the jobs of Bloom.
@@ -192,17 +208,24 @@ const (
 // DownloadClientReason is why a call to a download client failed.
 type DownloadClientReason string
 
-// The reasons. The first four are the ones of DL-3 in spec 0005.
+// The reasons. The first five are the ones of DL-3 in spec 0005.
 const (
 	DownloadClientWrongKey        DownloadClientReason = "wrong_key"
+	DownloadClientWrongLogin      DownloadClientReason = "wrong_login"  // a user and a password
 	DownloadClientAddOnlyKey      DownloadClientReason = "add_only_key" // such as the NZB key of SABnzbd
 	DownloadClientOldVersion      DownloadClientReason = "old_version"
 	DownloadClientUnknownCategory DownloadClientReason = "unknown_category"
 	// DownloadClientHostRefused is a client that does not accept the host name of its address.
 	DownloadClientHostRefused  DownloadClientReason = "host_refused"
 	DownloadClientAccessDenied DownloadClientReason = "access_denied"
-	DownloadClientUnreachable  DownloadClientReason = "unreachable"
-	DownloadClientTimeout      DownloadClientReason = "timeout"
+	// DownloadClientBanned is a client that refuses Bloom for some time, after too many wrong
+	// passwords.
+	DownloadClientBanned DownloadClientReason = "banned"
+	// DownloadClientMergesTrackers is a client that would add the trackers of a release to a
+	// torrent that is there already, also to one of somebody else.
+	DownloadClientMergesTrackers DownloadClientReason = "merges_trackers"
+	DownloadClientUnreachable    DownloadClientReason = "unreachable"
+	DownloadClientTimeout        DownloadClientReason = "timeout"
 	// DownloadClientBlocked is an address that Bloom refuses. Detail has the rule.
 	DownloadClientBlocked DownloadClientReason = "blocked_address"
 	// DownloadClientMalformed is an answer that is not from this kind of client.

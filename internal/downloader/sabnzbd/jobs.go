@@ -5,19 +5,17 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/downloader"
 )
 
 const (
 	pageSize = 200
 	// maxPages bounds a list. A longer one is an error: a cut list would make jobs missing.
-	maxPages     = 50
-	maxTextRunes = 500
-	megabyte     = 1 << 20
+	maxPages = 50
+	megabyte = 1 << 20
 	// markPart is in each mark, and SABnzbd finds it anywhere in a name.
 	markPart = "bloom-"
 )
@@ -109,17 +107,7 @@ func (c *collection) skip(mark core.DownloadMark, reason core.DownloadSkip) {
 	c.Skipped = append(c.Skipped, core.SkippedDownloadJob{Mark: mark, Reason: reason})
 }
 
-// shown returns a text of SABnzbd for a page: short, and never with the key.
-func (c *collection) shown(value string) string {
-	value = strings.ToValidUTF8(strings.TrimSpace(value), "")
-	if c.secret(value) {
-		return ""
-	}
-	if utf8.RuneCountInString(value) > maxTextRunes {
-		value = string([]rune(value)[:maxTextRunes])
-	}
-	return value
-}
+func (c *collection) shown(value string) string { return downloader.Shown(value, c.secret) }
 
 // queueReader goes through the queue from its start.
 type queueReader struct {

@@ -149,3 +149,24 @@ ran too, for the first point.
 - **An ID is `SABnzbd_nzo_…` in 4.2.0, and a UUID in 5.2.1.** A priority is a number or a word.
 - **From 4.3.0 on (by its source, and seen in 5.2.1), a job that is taken out of the history stays in an
   archive**, unless the call has `archive=0`. The history shows archived jobs only with `archive=1`.
+
+### qBittorrent 5.0.0, 5.2.0, and 5.3.2
+
+Checked on 2027-01-01 with the official images in containers, without any tracker. 4.6.7 ran too: it has
+the words "paused" and not "stopped", so it is too old.
+
+- **The port of the address must be its own port**, and it must know the host name. It answers any other
+  with `401` and "Unauthorized", before it looks at the login. A container with another outside port has this.
+- **Without a login, the answer is `403` and "Forbidden".** So a call without one tells a wrong host name from
+  a wrong password, which has `401` too since 5.2. Before, a wrong password had `200` and "Fails.".
+- **Five wrong passwords ban the address for an hour**, also for the right one. A key still works then, and a
+  wrong key bans nobody.
+- **Keys exist since 5.2.0**, as `Authorization: Bearer`. An older version and a wrong key answer the same.
+- **The cookie has another name since 5.2**, with the port in it. A session ends after an hour or a restart.
+- **The states "stalledDL" and "metaDL" say little.** A paused session leaves its torrents at "stalledDL", and
+  a folder without the right to write shows it first too. A magnet link has the size 0 until its data comes.
+  Files that disappeared show as "missingFiles" only after a restart.
+- **With a folder for unfinished downloads, `save_path` is not where the files are.** `download_path` is,
+  until the torrent is finished. Afterwards it is still in the answer, so only `content_path` tells the truth.
+  With the setting `incomplete_files_ext`, an unfinished file ends in `.!qB` on the disk, but not in the list.
+- **5.0.0 counts the padding of a torrent in its size**, so the size can be more than that of the files.
