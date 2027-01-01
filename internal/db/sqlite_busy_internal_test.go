@@ -16,22 +16,24 @@ import (
 func twoPrograms(t *testing.T, journal string) (*sql.DB, *sql.Conn) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "bloom.db")
-	pools := make([]*sql.DB, 2)
-	for i := range pools {
-		connector, err := newQueuedConnector("file:" + path + "?_pragma=busy_timeout(200)&_pragma=journal_mode(" + journal + ")&_txlock=immediate")
-		if err != nil {
-			t.Fatalf("newQueuedConnector: %v", err)
-		}
-		pools[i] = sql.OpenDB(connector)
-		t.Cleanup(func() { _ = pools[i].Close() })
+	dsn := "file:" + path + "?_pragma=busy_timeout(200)&_pragma=journal_mode(" + journal + ")&_txlock=immediate"
+	pool, err := openPool("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open the pool: %v", err)
 	}
-	mustExec(t, pools[0], "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
-	other, err := pools[1].Conn(t.Context())
+	t.Cleanup(func() { _ = pool.Close() })
+	plain, err := sql.Open("sqlite", dsn) // Another program has no queue.
+	if err != nil {
+		t.Fatalf("open the other program: %v", err)
+	}
+	t.Cleanup(func() { _ = plain.Close() })
+	mustExec(t, pool, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
+	other, err := plain.Conn(t.Context())
 	if err != nil {
 		t.Fatalf("open the other program: %v", err)
 	}
 	t.Cleanup(func() { _ = other.Close() })
-	return pools[0], other
+	return pool, other
 }
 
 type execer interface {
@@ -192,6 +194,10 @@ func TestTurnBelongsToTheStatementThatTookIt(t *testing.T) {
 func TestNoTransactionStaysOpenInThePool(t *testing.T) {
 	for _, query := range []string{
 		"SAVEPOINT a",
+		"BEGIN",
+		"begin immediate",
+		"; BEGIN",
+		"\ufeffBEGIN",
 		"\f\vBEGIN",
 		"\fBEGIN IMMEDIATE",
 		"BEGIN /* now */ IMMEDIATE",
@@ -224,7 +230,7 @@ func TestNoTransactionStaysOpenInThePool(t *testing.T) {
 			t.Run(name+" "+query, func(t *testing.T) {
 				pool, queue := queuedFile(t, "1000")
 				pool.SetMaxOpenConns(1)
-				if err := run(pool); err == nil && statementKindOf(query) != statementBegins {
+				if err := run(pool); err == nil {
 					t.Error("a statement that leaves a transaction open was accepted")
 				}
 				requireFree(t, queue)
@@ -241,12 +247,11 @@ func TestNoTransactionStaysOpenInThePool(t *testing.T) {
 	}
 }
 
-// A script that ends its own transaction, a schema change and a PRAGMA stay allowed.
+// A script without a transaction, a schema change and a PRAGMA stay allowed.
 func TestCleanScriptsAreAllowed(t *testing.T) {
 	pool, queue := queuedFile(t, "1000")
 	for _, query := range []string{
-		"BEGIN; INSERT INTO notes (body) VALUES ('a'); COMMIT",
-		"SAVEPOINT a; INSERT INTO notes (body) VALUES ('a'); RELEASE a",
+		"INSERT INTO notes (body) VALUES ('a'); INSERT INTO notes (body) VALUES ('b')",
 		"CREATE TABLE more (id INTEGER)",
 		"PRAGMA user_version = 3",
 	} {
@@ -268,7 +273,7 @@ func TestNoTransactionStaysOpenBehindOpenRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	_, savepointErr := conn.ExecContext(t.Context(), "SAVEPOINT a")
+	_, savepointErr := conn.ExecContext(t.Context(), "SELECT 1; SAVEPOINT a")
 	if err := errors.Join(savepointErr, rows.Err(), rows.Close(), conn.Close()); err == nil { //nolint:sqlclosecheck // The test is about when the rows close.
 		t.Error("a transaction that stays open was accepted")
 	}
@@ -277,6 +282,41 @@ func TestNoTransactionStaysOpenBehindOpenRows(t *testing.T) {
 	if _, err := pool.ExecContext(t.Context(), "ROLLBACK"); err == nil {
 		t.Error("the next caller wrote into an open transaction")
 	}
+}
+
+// The three texts of withSQLiteWriteTransaction are the only ones that control a
+// transaction. Each other one is refused, and the transaction goes on.
+func TestOtherTransactionControlIsRefused(t *testing.T) {
+	pool, queue := queuedFile(t, "1000")
+	refused := []string{
+		"BEGIN", "COMMIT", "END", "ROLLBACK", "SAVEPOINT a", "RELEASE a", "commit", "COMMIT;", "ROLLBACK/**/",
+		"ROLLBACK" + strings.Repeat(" ", 56) + "TO x", "-- a\nCOMMIT", "COMMIT; BEGIN",
+	}
+	err := withSQLiteWriteTransaction(t.Context(), pool, func(conn *sql.Conn) error {
+		mustExec(t, conn, "INSERT INTO notes (body) VALUES ('a')")
+		for _, query := range refused {
+			if query != "COMMIT" && query != "ROLLBACK" {
+				if _, err := conn.ExecContext(t.Context(), query); err == nil || !strings.Contains(err.Error(), "BeginTx") {
+					t.Errorf("exec %q = %v, want a refusal that names BeginTx", query, err)
+				}
+			}
+			rows, err := conn.QueryContext(t.Context(), query)
+			if err == nil {
+				t.Errorf("query %q was accepted: %v", query, errors.Join(rows.Err(), rows.Close())) //nolint:sqlclosecheck // Only after a failure.
+			}
+			stmt, err := conn.PrepareContext(t.Context(), query)
+			if err == nil {
+				t.Errorf("prepare %q was accepted: %v", query, stmt.Close()) //nolint:sqlclosecheck // Only after a failure.
+			}
+		}
+		mustExec(t, conn, "INSERT INTO notes (body) VALUES ('b')")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("the transaction did not go on: %v", err)
+	}
+	requireRows(t, pool, 2)
+	requireFree(t, queue)
 }
 
 // The caller used up its time before it asked, so the database is not to blame.

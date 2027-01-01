@@ -18,59 +18,42 @@ const (
 	statementReads
 	// statementWrites is one statement that surely opens no transaction.
 	statementWrites
-	statementBegins
-	statementEnds
+	// statementControls begins or ends a transaction, or a part of one.
+	statementControls
 )
 
 // sqlSpace is what SQLite skips between words.
 const sqlSpace = " \t\n\f\r"
 
-// writeWords finds a word that a statement with common table expressions needs to
-// write. A column or a comment with such a word only makes a read wait.
-var writeWords = regexp.MustCompile(`(?i)\b(insert|update|delete|replace)\b`)
+var (
+	controlWords = []string{"BEGIN", "COMMIT", "END", "ROLLBACK", "SAVEPOINT", "RELEASE"}
+	writeWords   = []string{"INSERT", "UPDATE", "DELETE", "REPLACE"}
+	readWords    = []string{"SELECT", "VALUES", "EXPLAIN", "WITH"}
+	// writesInside finds a word that a statement with common table expressions needs
+	// to write. A column or a comment with such a word only makes a read wait.
+	writesInside = regexp.MustCompile(`(?i)\b(` + strings.Join(writeWords, "|") + `)\b`)
+)
 
 func statementKindOf(query string) statementKind {
 	query = strings.TrimRight(skipSQLComments(query), ";"+sqlSpace)
-	if strings.Contains(query, ";") {
-		return statementUnknown // Perhaps a second statement.
+	word := query
+	if end := strings.IndexFunc(query, func(r rune) bool { return (r|0x20) < 'a' || (r|0x20) > 'z' }); end >= 0 {
+		word = query[:end]
 	}
-	words := strings.FieldsFunc(strings.ToUpper(query[:min(len(query), 64)]), isSQLSpace)
-	if len(words) == 0 {
+	word = strings.ToUpper(word)
+	switch {
+	case slices.Contains(controlWords, word):
+		return statementControls
+	case strings.Contains(query, ";"): // Perhaps a second statement.
 		return statementUnknown
-	}
-	switch words[0] {
-	case "SELECT", "VALUES", "EXPLAIN":
-		return statementReads
-	case "WITH":
-		if writeWords.MatchString(query) {
-			return statementWrites
-		}
-		return statementReads
-	case "INSERT", "UPDATE", "DELETE", "REPLACE":
+	case slices.Contains(writeWords, word), word == "WITH" && writesInside.MatchString(query):
 		return statementWrites
-	case "BEGIN":
-		return wholeStatement(words, statementBegins, "DEFERRED", "IMMEDIATE", "EXCLUSIVE")
-	case "COMMIT", "END", "ROLLBACK":
-		return wholeStatement(words, statementEnds)
+	case slices.Contains(readWords, word):
+		return statementReads
 	default:
 		return statementUnknown
 	}
 }
-
-// wholeStatement returns the kind when nothing else stands after the first word
-// than one of the modes and TRANSACTION.
-func wholeStatement(words []string, kind statementKind, modes ...string) statementKind {
-	rest := words[1:]
-	if len(rest) > 0 && slices.Contains(modes, rest[0]) {
-		rest = rest[1:]
-	}
-	if len(rest) == 0 || slices.Equal(rest, []string{"TRANSACTION"}) {
-		return kind
-	}
-	return statementUnknown
-}
-
-func isSQLSpace(r rune) bool { return strings.ContainsRune(sqlSpace, r) }
 
 // skipSQLComments drops what stands before the first word, such as the name that
 // sqlc puts above each query.

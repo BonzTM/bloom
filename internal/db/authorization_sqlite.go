@@ -152,6 +152,11 @@ func createSQLiteAccountWithRole(
 	return nil
 }
 
+// withSQLiteWriteTransaction runs work in a transaction that has the write lock from
+// its start. It sends the three texts that the write queue accepts, and not BeginTx:
+// that would follow a _txlock of the operator instead of IMMEDIATE, and it rolls back
+// by itself after a cancellation, so that later statements of work on the same
+// connection would run outside the transaction.
 func withSQLiteWriteTransaction(
 	ctx context.Context, pool *sql.DB, work func(*sql.Conn) error,
 ) (retErr error) {

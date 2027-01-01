@@ -133,34 +133,29 @@ type queuedConn struct {
 // Unwrap returns the connection of the driver, as the driver asks wrappers to do.
 func (c *queuedConn) Unwrap() driver.Conn { return c.sqliteDriverConn }
 
-// start waits for a turn when the statement needs one. A caller that comes after its
-// deadline gets only that error, because the database is not the cause.
+// start waits for a turn unless the statement surely reads. A caller that comes after
+// its deadline gets only that error, because the database is not the cause.
 func (c *queuedConn) start(ctx context.Context, kind statementKind) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if c.hasTurn || kind == statementReads || kind == statementEnds {
+	switch {
+	case kind == statementControls:
+		return errTransactionControl
+	case kind == statementReads:
 		return nil
+	case !c.hasTurn:
+		if err := c.queue.enter(ctx, c.limit); err != nil {
+			return err
+		}
+		c.hasTurn = true
 	}
-	if err := c.queue.enter(ctx, c.limit); err != nil {
-		return err
-	}
-	c.hasTurn = true
+	c.unchecked = c.unchecked || kind == statementUnknown
 	return nil
 }
 
-// finish follows the transaction, and gives the turn back when nothing that took
-// it is open. After a failed end the transaction counts as open, until IsValid and
-// Close end it.
-func (c *queuedConn) finish(kind statementKind, err error) error {
-	switch {
-	case err == nil && kind == statementBegins:
-		c.inTx = true
-	case err == nil && kind == statementEnds:
-		c.inTx, c.unchecked = false, false
-	case kind == statementBegins || kind == statementUnknown:
-		c.unchecked = true
-	}
+// finish gives the turn back when nothing that took it is open.
+func (c *queuedConn) finish(err error) error {
 	err = c.endLeftTransaction(err)
 	c.release()
 	return busyError(err)
@@ -173,7 +168,10 @@ func (c *queuedConn) release() {
 	}
 }
 
-var errTransactionLeftOpen = errors.New("the statement left a transaction open, which was rolled back; use BeginTx")
+var (
+	errTransactionLeftOpen = errors.New("the statement left a transaction open, which was rolled back; use BeginTx")
+	errTransactionControl  = errors.New("a statement must not control a transaction; use BeginTx or withSQLiteWriteTransaction")
+)
 
 // endLeftTransaction rolls back what a statement opened without being known to do
 // so. SQLite refuses a ROLLBACK when no transaction is open, which is the usual case.
@@ -197,11 +195,25 @@ func (c *queuedConn) endLeftTransaction(err error) error {
 	}
 }
 
-// ExecContext runs a statement in its turn.
+// ExecContext runs a statement in its turn. The three texts of
+// withSQLiteWriteTransaction are the only ones that control a transaction.
 func (c *queuedConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	return execInTurn(ctx, c, statementKindOf(query), func() (driver.Result, error) {
-		return c.sqliteDriverConn.ExecContext(ctx, query, args)
-	})
+	run := func() (driver.Result, error) { return c.sqliteDriverConn.ExecContext(ctx, query, args) }
+	switch query {
+	case "BEGIN IMMEDIATE":
+		return inTurn(ctx, c, statementWrites, func() (driver.Result, error) { return begin(c, run) })
+	case "COMMIT", "ROLLBACK":
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result, err := run()
+		if err == nil { // Otherwise it counts as open, until IsValid and Close end it.
+			c.inTx = false
+		}
+		return result, c.finish(err)
+	default:
+		return inTurn(ctx, c, statementKindOf(query), run)
+	}
 }
 
 // QueryContext runs a query, and a write with RETURNING in its turn.
@@ -211,34 +223,36 @@ func (c *queuedConn) QueryContext(ctx context.Context, query string, args []driv
 	})
 }
 
-func execInTurn(
-	ctx context.Context, c *queuedConn, kind statementKind, run func() (driver.Result, error),
-) (result driver.Result, err error) {
+func inTurn[T any](ctx context.Context, c *queuedConn, kind statementKind, run func() (T, error)) (result T, err error) {
 	if err = c.start(ctx, kind); err != nil {
-		return nil, err
+		return result, err
 	}
-	defer func() { err = c.finish(kind, err) }()
+	defer func() { err = c.finish(err) }()
 	return run()
+}
+
+// begin follows a transaction from its start. One that failed may have begun all
+// the same, when its deadline came at the last moment.
+func begin[T any](c *queuedConn, run func() (T, error)) (T, error) {
+	result, err := run()
+	c.inTx, c.unchecked = c.inTx || err == nil, err != nil
+	return result, err
 }
 
 func queryInTurn(
 	ctx context.Context, c *queuedConn, kind statementKind, run func() (driver.Rows, error),
 ) (driver.Rows, error) {
-	if err := c.start(ctx, kind); err != nil {
-		return nil, err
-	}
-	keepsTurn := kind != statementReads && !c.inTx
-	if keepsTurn {
-		c.openWrites++
-	}
-	rows := &queuedRows{conn: c, kind: kind, keepsTurn: keepsTurn}
-	inner, err := run()
-	if err != nil {
-		rows.endTurn()
-		return nil, c.finish(kind, err)
-	}
-	rows.Rows = inner
-	return rows, nil
+	return inTurn(ctx, c, kind, func() (driver.Rows, error) {
+		rows, err := run()
+		if err != nil {
+			return nil, err
+		}
+		keepsTurn := kind != statementReads && !c.inTx
+		if keepsTurn {
+			c.openWrites++
+		}
+		return &queuedRows{Rows: rows, conn: c, keepsTurn: keepsTurn}, nil
+	})
 }
 
 // queuedRows are the rows of one statement. Those of a write keep its turn until
@@ -247,16 +261,7 @@ func queryInTurn(
 type queuedRows struct {
 	driver.Rows
 	conn      *queuedConn
-	kind      statementKind
 	keepsTurn bool
-	closed    bool
-}
-
-func (r *queuedRows) endTurn() {
-	if r.keepsTurn {
-		r.keepsTurn = false
-		r.conn.openWrites--
-	}
 }
 
 // Next reads a row. The last one of a write commits it, which can wait for a lock.
@@ -264,31 +269,25 @@ func (r *queuedRows) Next(row []driver.Value) error { return busyError(r.Rows.Ne
 
 // Close ends the statement, and the turn that it took.
 func (r *queuedRows) Close() error {
-	if r.closed {
-		return nil
-	}
-	r.closed = true
 	err := r.Rows.Close()
-	r.endTurn()
-	return r.conn.finish(r.kind, err)
+	if r.keepsTurn {
+		r.keepsTurn = false
+		r.conn.openWrites--
+	}
+	return r.conn.finish(err)
 }
 
 // BeginTx starts a transaction. One that is not read-only takes the write lock
 // at once, so it waits for its turn first.
-func (c *queuedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (tx driver.Tx, err error) {
-	kind := statementBegins
+func (c *queuedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	kind := statementWrites
 	if opts.ReadOnly {
 		kind = statementReads
 	}
-	if err = c.start(ctx, kind); err != nil {
-		return nil, err
-	}
-	defer func() { err = c.finish(statementBegins, err) }()
-	tx, err = c.sqliteDriverConn.BeginTx(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	return &queuedTx{tx: tx, conn: c}, nil
+	return inTurn(ctx, c, kind, func() (driver.Tx, error) {
+		tx, err := begin(c, func() (driver.Tx, error) { return c.sqliteDriverConn.BeginTx(ctx, opts) })
+		return &queuedTx{tx: tx, conn: c}, err
+	})
 }
 
 // Begin implements driver.Conn. database/sql calls BeginTx instead.
@@ -305,15 +304,22 @@ type queuedTx struct {
 func (t *queuedTx) Commit() error {
 	err := t.tx.Commit()
 	t.conn.inTx, t.conn.unchecked = false, err != nil
-	err = t.conn.endLeftTransaction(err)
-	t.conn.release()
-	return busyError(err)
+	return t.conn.finish(err)
 }
 
-func (t *queuedTx) Rollback() error { return t.conn.finish(statementEnds, t.tx.Rollback()) }
+// Rollback ends the transaction. When it fails, the transaction counts as open.
+func (t *queuedTx) Rollback() error {
+	err := t.tx.Rollback()
+	t.conn.inTx = err != nil
+	return t.conn.finish(err)
+}
 
 // PrepareContext prepares a statement whose writes wait for their turn.
 func (c *queuedConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	kind := statementKindOf(query)
+	if kind == statementControls {
+		return nil, errTransactionControl
+	}
 	prepared, err := c.sqliteDriverConn.PrepareContext(ctx, query)
 	if err != nil {
 		return nil, busyError(err)
@@ -322,7 +328,7 @@ func (c *queuedConn) PrepareContext(ctx context.Context, query string) (driver.S
 	if !ok {
 		return nil, errors.Join(fmt.Errorf("SQLite statement has type %T", prepared), prepared.Close())
 	}
-	return &queuedStmt{sqliteDriverStmt: stmt, conn: c, kind: statementKindOf(query)}, nil
+	return &queuedStmt{sqliteDriverStmt: stmt, conn: c, kind: kind}, nil
 }
 
 // Prepare implements driver.Conn. database/sql calls PrepareContext instead.
@@ -344,7 +350,7 @@ type queuedStmt struct {
 
 // ExecContext runs the prepared statement in its turn.
 func (s *queuedStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
-	return execInTurn(ctx, s.conn, s.kind, func() (driver.Result, error) { return s.sqliteDriverStmt.ExecContext(ctx, args) })
+	return inTurn(ctx, s.conn, s.kind, func() (driver.Result, error) { return s.sqliteDriverStmt.ExecContext(ctx, args) })
 }
 
 // QueryContext runs the prepared query, and a write with RETURNING in its turn.
