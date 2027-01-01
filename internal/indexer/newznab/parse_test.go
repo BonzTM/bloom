@@ -134,3 +134,36 @@ func FuzzParseFeed(f *testing.F) {
 		}
 	})
 }
+
+// IX-6: markers inside a description are text. They split no result, and a section
+// that never ends hides no later result.
+func TestIX6MarkersInsideTextSplitNoResult(t *testing.T) {
+	t.Parallel()
+	const link = `<link>http://site.test/1</link></item>`
+	rows := map[string]struct {
+		items             string
+		releases, skipped int
+	}{
+		"start in a CDATA section": {`<item><title>a</title><description><![CDATA[x <item> y]]></description>` + link, 1, 0},
+		"end in a CDATA section":   {`<item><title>a</title><description><![CDATA[x </item> y]]></description>` + link, 1, 0},
+		"both in a comment":        {`<item><title>a</title><!-- <item> </item> -->` + link, 1, 0},
+		"comment in a section":     {`<item><title>a</title><description><![CDATA[<!-- ]]></description>` + link + goodItem(2), 2, 0},
+		"a comment between":        {goodItem(1) + `<!-- <item><title>old</title>` + link + ` -->` + goodItem(2), 2, 0},
+		"section without an end":   {`<item><title><![CDATA[a</title>` + link + goodItem(2) + goodItem(3), 2, 1},
+		"comment without an end":   {`<item><title>a</title><!-- ` + link + goodItem(2) + goodItem(3), 2, 1},
+		"its end is in the next section": {
+			`<item><title><![CDATA[a</title>` + link + `<item><title><![CDATA[b]]></title>` + link, 1, 1,
+		},
+		"no end, then another": {`<item><title>a</title>` + goodItem(2), 1, 1},
+		"the last has no end":  {goodItem(1) + `<item><title>a`, 1, 1},
+		"a space in the end":   {`<item><title>a</title><link>http://site.test/1</link></item >` + goodItem(2), 2, 0},
+		"a longer name":        {`<items>` + goodItem(1) + `</items>`, 1, 0},
+		"too long":             {`<item><title>a</title><description>` + strings.Repeat("x", maxItemBytes) + `</description>` + link + goodItem(2), 1, 1},
+	}
+	for name, row := range rows {
+		results := parseFeed([]byte(feed(row.items)), core.IndexerNewznab)
+		if len(results.Releases) != row.releases || results.Skipped[core.IndexerSkipUnreadable] != row.skipped {
+			t.Errorf("%s: %d releases, skipped %v", name, len(results.Releases), results.Skipped)
+		}
+	}
+}

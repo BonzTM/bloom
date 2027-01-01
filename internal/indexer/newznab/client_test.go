@@ -294,6 +294,7 @@ func TestErrorKinds(t *testing.T) {
 		{403, `<error code="501"/>`, core.IndexerLimited},
 		{200, `<error code="201"/>`, core.IndexerRejected},
 		{200, `<error/>`, core.IndexerRejected},
+		{200, "<?xml version='1.0' encoding='ISO-8859-1'?><error code='100' description='cl\xe9'/>", core.IndexerUnauthorized},
 		{200, `<error code="900"/>`, core.IndexerUnavailable},
 		{401, "", core.IndexerUnauthorized},
 		{403, "", core.IndexerUnauthorized},
@@ -308,6 +309,19 @@ func TestErrorKinds(t *testing.T) {
 		if got := kindOf(t, err); got != row.want || len(site.all()) != 1 {
 			t.Errorf("%d %s: %s after %d calls, want %s after 1", row.status, row.body, got, len(site.all()), row.want)
 		}
+	}
+	// A refused download is not a file, whatever the encoding of the answer is.
+	w := newWorld()
+	w.serve(t, siteAddress, page(t, http.StatusOK, "<?xml version='1.0' encoding='ISO-8859-1'?><error description='cl\xe9' code='501'/>"))
+	if _, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), "http://site.test/nzb/1"); kindOf(t, err) != core.IndexerLimited {
+		t.Errorf("fetch: %v", err)
+	}
+	// A file keeps its bytes.
+	file := "<?xml version='1.0' encoding='ISO-8859-1'?><nzb>\xe9</nzb>"
+	w = newWorld()
+	w.serve(t, siteAddress, page(t, http.StatusOK, file))
+	if got, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), "http://site.test/nzb/1"); err != nil || string(got.Data) != file {
+		t.Errorf("file: %q, %v", got.Data, err)
 	}
 	// No connection at all.
 	_, err := newWorld().client(t, core.IndexerNewznab).Search(t.Context(), textQuery)

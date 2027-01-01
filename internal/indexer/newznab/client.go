@@ -20,6 +20,8 @@ const (
 	maxResults     = 100
 	maxAnswerBytes = 10 << 20
 	maxFileBytes   = 100 << 20
+	maxItemBytes   = 256 << 10
+	maxErrorBytes  = 64 << 10
 	maxRedirects   = 5
 	maxRetryAfter  = 24 * time.Hour
 )

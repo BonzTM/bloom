@@ -18,10 +18,11 @@ import (
 	"github.com/BonzTM/bloom/internal/outbound"
 )
 
-var (
-	declaredEncoding = regexp.MustCompile(`^\s*<\?xml[^>]*\sencoding\s*=\s*["']([A-Za-z0-9._-]+)["']`)
-	itemStart        = regexp.MustCompile(`<item[\s/>]`)
-	itemEnd          = regexp.MustCompile(`</item\s*>`)
+var declaredEncoding = regexp.MustCompile(`^\s*<\?xml[^>]*\sencoding\s*=\s*["']([A-Za-z0-9._-]+)["']`)
+
+const (
+	commentStart = "<!--"
+	sectionStart = "<![CDATA["
 )
 
 // toUTF8 changes the encoding that the document declares. It leaves UTF-8 alone,
@@ -68,8 +69,13 @@ func rootOf(document []byte) string {
 }
 
 // errorCode reads <error code="100" description="..."/>. The description is not
-// used, because it can repeat the key.
-func errorCode(document []byte) (int, bool) {
+// used, because it can repeat the key. The answer can be a large file, so only its
+// beginning is read.
+func errorCode(answer []byte) (int, bool) {
+	document, err := toUTF8(answer[:min(len(answer), maxErrorBytes)])
+	if err != nil {
+		return 0, false
+	}
 	root, ok := firstElement(document)
 	if !ok || root.Name.Local != "error" {
 		return 0, false
@@ -147,16 +153,7 @@ type item struct {
 // those behind it.
 func parseFeed(document []byte, protocol core.IndexerProtocol) core.IndexerResults {
 	results := core.IndexerResults{Skipped: map[core.IndexerSkip]int{}}
-	starts := itemStart.FindAllIndex(document, maxResults+1)
-	for index, start := range starts[:min(len(starts), maxResults)] {
-		end := len(document)
-		if index+1 < len(starts) {
-			end = starts[index+1][0]
-		}
-		source := document[start[0]:end]
-		if closing := itemEnd.FindIndex(source); closing != nil {
-			source = source[:closing[1]]
-		}
+	for _, source := range splitItems(document) {
 		release, skip := parseItem(source, protocol)
 		if skip != "" {
 			results.Skipped[skip]++
@@ -167,8 +164,67 @@ func parseFeed(document []byte, protocol core.IndexerProtocol) core.IndexerResul
 	return results
 }
 
+// splitItems returns the first 100 items. An item without an end stops where the
+// next one starts. It reads the document once, whatever is in it.
+func splitItems(document []byte) [][]byte {
+	var items [][]byte
+	start := -1 // of the open item
+	for at := 0; len(items) < maxResults; {
+		found := bytes.IndexByte(document[at:], '<')
+		if found < 0 {
+			if start >= 0 {
+				items = append(items, document[start:])
+			}
+			break
+		}
+		at += found
+		tag := document[at:]
+		switch {
+		case bytes.HasPrefix(tag, []byte(commentStart)):
+			at += textLength(tag, commentStart, "-->")
+		case bytes.HasPrefix(tag, []byte(sectionStart)):
+			at += textLength(tag, sectionStart, "]]>")
+		case isTag(tag, "</item"):
+			if start >= 0 {
+				items = append(items, document[start:at+bytes.IndexByte(tag, '>')+1])
+			}
+			start = -1
+		case isTag(tag, "<item"):
+			if start >= 0 {
+				items = append(items, document[start:at])
+			}
+			start = at
+		}
+		at++
+	}
+	return items
+}
+
+// isTag reports whether text starts with this tag and not with a longer name.
+func isTag(text []byte, tag string) bool {
+	return len(text) > len(tag) && string(text[:len(tag)]) == tag && strings.IndexByte(" \t\r\n/>", text[len(tag)]) >= 0
+}
+
+// textLength is how long a comment or CDATA section is. It is 0 when the next one
+// opens before this one ends: then the end is missing, and what follows is read as
+// usual, so that it is not lost.
+func textLength(text []byte, opening, closing string) int {
+	inside := text[len(opening):]
+	if next := bytes.Index(inside, []byte(opening)); next >= 0 {
+		inside = inside[:next]
+	}
+	length := bytes.Index(inside, []byte(closing))
+	if length < 0 {
+		return 0
+	}
+	return len(opening) + length
+}
+
 func parseItem(source []byte, protocol core.IndexerProtocol) (core.IndexerRelease, core.IndexerSkip) {
 	var found item
+	if len(source) > maxItemBytes {
+		return core.IndexerRelease{}, core.IndexerSkipUnreadable
+	}
 	if err := newDecoder(source).Decode(&found); err != nil {
 		return core.IndexerRelease{}, core.IndexerSkipUnreadable
 	}
