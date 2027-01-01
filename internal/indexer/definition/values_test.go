@@ -28,7 +28,7 @@ func TestSD2TemplateIsUnderstood(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("got %+v, %v", got.Parts, err)
 	}
-	if samples, err := got.samples(); err != nil || !reflect.DeepEqual(samples, []string{"anocx1", "ax1cx1"}) {
+	if samples, err := (Template{Source: got.Source, Parts: got.Parts[:2]}).samples(); err != nil || !reflect.DeepEqual(samples, []string{"ano", "ax1"}) {
 		t.Errorf("samples %q, %v", samples, err)
 	}
 	if plain, err := parseTemplate("no } value"); err != nil || plain.Parts != nil {
@@ -122,8 +122,11 @@ func TestSD2SelectorWithATemplateIsCheckedInEachBranch(t *testing.T) {
 		// One condition is the same everywhere, so its bracket is always closed.
 		`a{{ if .Config.a }}:has({{ end }}b{{ if .Config.a }}){{ end }}`: true,
 		`a{{ if .Config.a }}:has({{ end }}b{{ if .Config.b }}){{ end }}`: false,
-		`a{{ "(" }}`:            false,
-		`a{{ ":has(b)" }}`:      true,
+		`a{{ "(" }}`:       false,
+		`a{{ ":has(b)" }}`: true,
+		// Without a category, or with two, the brackets would not match.
+		`a{{ range .Categories }}:has({{ end }}b)`:                            false,
+		`a{{ if .Config.a }}{{ range .Categories }}:has(b){{ end }}{{ end }}`: false,
 		many(maxConditions):     true,
 		many(maxConditions + 1): false,
 		"a" + strings.Repeat("{{ if .Config.same }}:has(b){{ end }}", maxConditions+1): true,
@@ -167,6 +170,7 @@ func TestSD2FilterIsUnderstood(t *testing.T) {
 		{valueFilters, "regexp", []string{"{{ if .True }}({{ else }}{{ end }}"}, false},
 		{valueFilters, "regexp", []string{"{{ .Config.sort }}"}, true},
 		{valueFilters, "regexp", []string{`{{ "(" }}`}, false},
+		{valueFilters, "regexp", []string{`^{{ range .Categories }}({{ end }}a)$`}, false},
 		{valueFilters, "regexp", []string{`{{ "(" }}a{{ ")" }}`}, true},
 	}
 	for _, row := range rows {

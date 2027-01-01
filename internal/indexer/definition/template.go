@@ -277,10 +277,15 @@ func knownValue(name string) bool {
 
 // samples fills the template once for each combination of its conditions. The text
 // around the values can then be checked before a search. A condition that appears
-// twice has the same result both times. Values that only a search knows are "x1".
+// twice has the same result both times. Values that only a search knows are "x1". A
+// repetition is refused, because its text can be right for one category and wrong for
+// none or two.
 func (t Template) samples() ([]string, error) {
 	if t.Parts == nil {
 		return []string{t.Source}, nil
+	}
+	if hasRepetition(t.Parts) {
+		return nil, fmt.Errorf("the template %s has a repetition, which a selector or an expression cannot have", shorten(t.Source))
 	}
 	var conditions []string
 	collectConditions(t.Parts, &conditions)
@@ -302,12 +307,18 @@ func (t Template) samples() ([]string, error) {
 // key is the same for conditions that ask the same.
 func (t Term) key() string { return fmt.Sprintf("%+v", t) }
 
+func hasRepetition(parts []Part) bool {
+	return slices.ContainsFunc(parts, func(part Part) bool {
+		return part.Repeat != nil || hasRepetition(part.Then) || hasRepetition(part.Else)
+	})
+}
+
 func collectConditions(parts []Part, conditions *[]string) {
 	for _, part := range parts {
 		if part.If != nil && !slices.Contains(*conditions, part.If.key()) {
 			*conditions = append(*conditions, part.If.key())
 		}
-		for _, inside := range [][]Part{part.Then, part.Else, part.Repeat} {
+		for _, inside := range [][]Part{part.Then, part.Else} {
 			collectConditions(inside, conditions)
 		}
 	}
@@ -317,7 +328,6 @@ func fill(parts []Part, holds func(condition *Term) bool) string {
 	var result strings.Builder
 	for _, part := range parts {
 		result.WriteString(part.Text)
-		result.WriteString(fill(part.Repeat, holds))
 		switch {
 		case part.Value != nil && part.Value.Name == "" && part.Value.Function == "":
 			result.WriteString(part.Value.Text)
