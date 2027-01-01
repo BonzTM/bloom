@@ -12,9 +12,6 @@ WHERE account.id = sqlc.arg(account_id);
 SELECT email, expires_at FROM account_email_confirmations
 WHERE account_id = sqlc.arg(account_id) AND expires_at > sqlc.arg(at);
 
--- name: DeleteExpiredEmailConfirmations :exec
-DELETE FROM account_email_confirmations WHERE expires_at <= sqlc.arg(expired_at);
-
 -- name: ReplaceEmailConfirmation :exec
 INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)
 VALUES (sqlc.arg(account_id), sqlc.arg(email), sqlc.arg(code_hash), sqlc.arg(expires_at), sqlc.arg(created_at))

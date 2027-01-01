@@ -51,6 +51,7 @@ func TestPostgresServerLocks(t *testing.T) {
 	t.Run("a delete that waits stops no other account change", func(t *testing.T) { testWaitingDeleteStopsNobody(t, pool) })
 	t.Run("a cleanup of resets meets the delete of another server", func(t *testing.T) { testResetCleanupMeetsServerDelete(t, pool) })
 	t.Run("a cleanup of resets does not wait for a delete", func(t *testing.T) { testResetCleanupDoesNotWait(t, pool) })
+	t.Run("a cleanup of email confirmations does not wait", func(t *testing.T) { testConfirmationCleanupDoesNotWait(t, pool) })
 	t.Run("a cleanup of sessions does not wait", func(t *testing.T) { testSessionCleanupDoesNotWait(t, pool) })
 	t.Run("a rebuild is not compiled", func(t *testing.T) { testRebuildIsNotCompiled(t, pool) })
 	t.Run("a signup for a new invite meets the delete", func(t *testing.T) { testSignupMeetsServerDelete(t, pool) })
@@ -93,7 +94,7 @@ func (f serverLockFixture) removal(*testing.T) func(context.Context) error { ret
 
 func (f serverLockFixture) exclusion(*testing.T) func(context.Context) error { return f.exclude }
 
-// accountRemoval deletes the account that makes the password resets.
+// accountRemoval deletes the account that makes the resets and the confirmation.
 func (f serverLockFixture) accountRemoval(*testing.T) func(context.Context) error {
 	return func(ctx context.Context) error {
 		_, err := f.pool.ExecContext(ctx, "DELETE FROM accounts WHERE id = $1", f.owner.ID)
@@ -201,6 +202,10 @@ func testServerWritersTakeTurns(t *testing.T, pool *sql.DB) {
 		{"playback and delete", serverLockFixture.save, remove, "INSERT ON watches FOR EACH ROW WHEN (NEW.item_id = 'imported')"},
 		{"password reset and delete", serverLockFixture.reset, remove, "INSERT ON media_user_password_resets"},
 		{"password reset and delete of its author", serverLockFixture.reset, serverLockFixture.accountRemoval, "DELETE ON media_user_password_resets"},
+		{
+			"email confirmation and delete of its account", serverLockFixture.confirmation, serverLockFixture.accountRemoval,
+			"DELETE ON account_email_confirmations FOR EACH ROW WHEN (OLD.email = 'other@example.com')",
+		},
 		{"sync completion and exclusions", serverLockFixture.finish, exclude, "INSERT ON library_title_stays"},
 		{"sync page and playback", serverLockFixture.page, serverLockFixture.save, "INSERT ON library_item_genres"},
 	} {

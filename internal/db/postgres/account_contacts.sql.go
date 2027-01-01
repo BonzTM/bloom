@@ -19,15 +19,6 @@ func (q *Queries) DeleteEmailConfirmations(ctx context.Context, accountID string
 	return err
 }
 
-const deleteExpiredEmailConfirmations = `-- name: DeleteExpiredEmailConfirmations :exec
-DELETE FROM account_email_confirmations WHERE expires_at <= $1
-`
-
-func (q *Queries) DeleteExpiredEmailConfirmations(ctx context.Context, expiredAt time.Time) error {
-	_, err := q.db.ExecContext(ctx, deleteExpiredEmailConfirmations, expiredAt)
-	return err
-}
-
 const dropEmailConfirmation = `-- name: DropEmailConfirmation :exec
 DELETE FROM account_email_confirmations
 WHERE account_id = $1 AND code_hash = $2

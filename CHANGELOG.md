@@ -150,6 +150,8 @@ contracts) gets an entry here.
   runs no longer answers `500` because of a deadlock. The same holds for a change of its
   exclusions while a library sync ends, which could also make that sync fail. The log line of
   a failed request now has its `request_id`.
+- On PostgreSQL, asking for the confirmation of an email address while the account is deleted
+  can no longer end in a deadlock.
 - Deleting a media server also ends the sessions of people who signed in with it. They gave no
   access any more, but stayed in the list of sessions.
 - Deleting a media server that ever had an invite answers `409` with the new code
