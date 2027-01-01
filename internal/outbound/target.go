@@ -83,6 +83,9 @@ func (c *Client) otherTarget(address *url.URL, afterHTTPS bool) (*url.URL, *Erro
 	if afterHTTPS && address.Scheme == "http" {
 		return nil, &Error{Reason: RefusedDowngrade, Host: host}
 	}
+	if host == c.origin.Hostname() && address.Scheme == "https" && c.origin.Scheme == "http" {
+		return nil, &Error{Reason: RefusedUseHTTPS, Host: address.Host}
+	}
 	if host == c.origin.Hostname() {
 		return nil, &Error{Reason: RefusedPort, Host: address.Host}
 	}

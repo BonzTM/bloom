@@ -60,7 +60,7 @@ func refusedRows() []other {
 			setup: func(n *network) { n.name("files.test", "203.0.113.5", "10.0.0.9") },
 		},
 		{name: "another port of the origin", link: "http://site.test:8080/f", want: RefusedPort, target: "10.0.0.5:8080"},
-		{name: "another scheme of the origin", link: "https://site.test/f", want: RefusedPort, target: "10.0.0.5:443"},
+		{name: "HTTPS on the host of the origin", link: "https://site.test/f", want: RefusedUseHTTPS, target: "10.0.0.5:443"},
 		{name: "another port behind a final dot", link: "http://SITE.test.:8080/f", want: RefusedPort, target: "10.0.0.5:8080"},
 		{name: "loopback", link: "http://127.0.0.1/f", want: RefusedForbidden, target: "127.0.0.1:80"},
 		{
@@ -171,7 +171,7 @@ func TestIX10CredentialElsewhereInAnAddressIsRefused(t *testing.T) {
 		n.name("site.test", "10.0.0.5")
 		n.serve(t, "10.0.0.5:80", redirect(link))
 		client := n.client(t, Policy{
-			Address: "http://site.test", Hosts: []string{"cdn.test"}, Secrets: []core.SecretText{key}, Redirects: 5,
+			Address: "http://site.test", Hosts: []string{"cdn.test"}, Secrets: []core.SecretText{core.NewSecretText(key)}, Redirects: 5,
 		})
 		_, err := client.Get(t.Context(), Request{URL: "http://site.test/", MaxBytes: limit})
 		if reasonOf(t, err) != RefusedSecret || strings.Contains(err.Error(), key) {

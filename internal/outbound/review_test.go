@@ -52,7 +52,7 @@ func alternate(start int) func() int {
 func clientWithKey(t *testing.T, n *network, key string) *Client {
 	t.Helper()
 	return n.client(t, Policy{
-		Address: "http://site.test", Hosts: []string{"cdn.test"}, Secrets: []core.SecretText{core.SecretText(key)}, Redirects: 5,
+		Address: "http://site.test", Hosts: []string{"cdn.test"}, Secrets: []core.SecretText{core.NewSecretText(key)}, Redirects: 5,
 	})
 }
 
@@ -185,7 +185,7 @@ func FuzzHoldsSecret(f *testing.F) {
 		f.Add(key, uint64(index), "%", "41")
 	}
 	f.Fuzz(func(t *testing.T, key string, seed uint64, before, after string) {
-		client, err := New(Policy{Address: "http://site.test", Secrets: []core.SecretText{core.SecretText(key)}})
+		client, err := New(Policy{Address: "http://site.test", Secrets: []core.SecretText{core.NewSecretText(key)}})
 		if err != nil || key == "" || len(key) > 100 || len(before)+len(after) > maxAddressBytes {
 			return
 		}
@@ -363,7 +363,7 @@ func TestCredentialLimits(t *testing.T) {
 		"longest": {strings.Repeat("%+", maxSecretBytes/2), true}, "too long": {strings.Repeat("a", maxSecretBytes+1), false},
 		"no text": {"a\xff", true},
 	} {
-		_, err := New(Policy{Address: "http://site.test", Secrets: []core.SecretText{core.SecretText(row.key)}})
+		_, err := New(Policy{Address: "http://site.test", Secrets: []core.SecretText{core.NewSecretText(row.key)}})
 		if (err == nil) != row.valid {
 			t.Errorf("%s: %v", name, err)
 		}

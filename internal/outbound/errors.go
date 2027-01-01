@@ -15,7 +15,8 @@ const (
 	RefusedAddress   Reason = "invalid_address"      // no usable HTTP address
 	RefusedForbidden Reason = "forbidden_address"    // loopback, link-local, or cloud metadata
 	RefusedPrivate   Reason = "private_host"         // another host in a private network
-	RefusedPort      Reason = "other_port"           // another port or scheme of the origin
+	RefusedPort      Reason = "other_port"           // another port of the origin
+	RefusedUseHTTPS  Reason = "use_https_address"    // HTTPS on the host of an HTTP origin: enter that address
 	RefusedHost      Reason = "host_not_allowed"     // another host that the operator can allow
 	RefusedDowngrade Reason = "insecure_after_https" // HTTP after HTTPS
 	RefusedRedirects Reason = "too_many_redirects"

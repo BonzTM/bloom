@@ -1,0 +1,148 @@
+package core
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+)
+
+// IndexerProtocol is the API that a site speaks.
+type IndexerProtocol string
+
+const (
+	// IndexerNewznab sites have Usenet releases.
+	IndexerNewznab IndexerProtocol = "newznab"
+	// IndexerTorznab sites have torrents.
+	IndexerTorznab IndexerProtocol = "torznab"
+)
+
+// Valid reports whether p belongs to the closed protocol set.
+func (p IndexerProtocol) Valid() bool { return p == IndexerNewznab || p == IndexerTorznab }
+
+// IndexerSearchMode is one kind of search that a site can offer.
+type IndexerSearchMode string
+
+// The search modes that Bloom uses.
+const (
+	IndexerSearchText   IndexerSearchMode = "search"
+	IndexerSearchSeries IndexerSearchMode = "tv"
+	IndexerSearchMovie  IndexerSearchMode = "movie"
+)
+
+// IndexerCapabilities is what a site says about itself. Most sites say it without
+// a key, so it does not prove that the key is right. Only a search does.
+type IndexerCapabilities struct {
+	// Modes has the parameters of IndexerQuery that each offered mode takes, such as q.
+	Modes map[IndexerSearchMode][]string
+	// Categories are the numbers of the main categories, such as 2000 for movies.
+	Categories []int
+}
+
+// IndexerQuery is one search. Empty fields are not sent.
+type IndexerQuery struct {
+	Mode       IndexerSearchMode
+	Text       string
+	IMDbID     string
+	TMDBID     string
+	TVDBID     string
+	Season     *int
+	Episode    string
+	Categories []int
+}
+
+// IndexerRelease is one result.
+type IndexerRelease struct {
+	Title string
+	// ID is the name of the release at the site. Some sites use a link with a key.
+	ID SecretText
+	// Link leads to the file, or is a magnet link. It often holds a key.
+	Link SecretText
+	// Size is in bytes, and 0 when the site does not say it.
+	Size int64
+	// PublishedAt is zero when the site does not say it.
+	PublishedAt time.Time
+	Categories  []int
+	// Seeders and Peers are nil when the site does not say them.
+	Seeders, Peers *int
+}
+
+// IndexerSkip is why one result of a site could not be used.
+type IndexerSkip string
+
+// The reasons to skip a result.
+const (
+	IndexerSkipUnreadable IndexerSkip = "unreadable"
+	IndexerSkipTitle      IndexerSkip = "no_title"
+	IndexerSkipLink       IndexerSkip = "no_link"
+	IndexerSkipSize       IndexerSkip = "invalid_size"
+	// IndexerSkipSecret is a result that repeats the key of the site.
+	IndexerSkipSecret IndexerSkip = "repeats_secret"
+	// IndexerSkipCutOff says that the answer ended too early. Results can be missing.
+	IndexerSkipCutOff IndexerSkip = "cut_off"
+)
+
+// IndexerResults is the answer to one search.
+type IndexerResults struct {
+	Releases []IndexerRelease
+	// Skipped counts the results that could not be used. They never fail the others.
+	Skipped map[IndexerSkip]int
+}
+
+// IndexerFile is the file of a release, or the magnet link that a site has instead.
+type IndexerFile struct {
+	Data   []byte
+	Magnet SecretText
+}
+
+// Indexer is one site that lists releases.
+type Indexer interface {
+	Capabilities(ctx context.Context) (IndexerCapabilities, error)
+	Search(ctx context.Context, query IndexerQuery) (IndexerResults, error)
+	Fetch(ctx context.Context, link SecretText) (IndexerFile, error)
+}
+
+// IndexerErrorKind classifies the failure of a call to a site.
+type IndexerErrorKind string
+
+const (
+	// IndexerUnauthorized reports a refused credential.
+	IndexerUnauthorized IndexerErrorKind = "unauthorized"
+	// IndexerLimited reports that the site allows no more calls for now.
+	IndexerLimited IndexerErrorKind = "limited"
+	// IndexerUnavailable reports no connection, or a failure at the site.
+	IndexerUnavailable IndexerErrorKind = "unavailable"
+	// IndexerTimeout reports that no complete answer came in time.
+	IndexerTimeout IndexerErrorKind = "timeout"
+	// IndexerMalformed reports an answer that is not of the protocol, such as a web page.
+	IndexerMalformed IndexerErrorKind = "malformed"
+	// IndexerTooLarge reports an answer over the size limit.
+	IndexerTooLarge IndexerErrorKind = "too_large"
+	// IndexerRejected reports that the site understood the call and refused it.
+	IndexerRejected IndexerErrorKind = "rejected"
+	// IndexerBlocked reports that Bloom refused an address. Reason says why.
+	IndexerBlocked IndexerErrorKind = "blocked"
+)
+
+// IndexerError is safe to log and to show. It has no text from the site, because a
+// site can repeat the key in it.
+type IndexerError struct {
+	Kind      IndexerErrorKind
+	Operation string
+	// Reason is the rule that blocked an address, the cause of a failed connection, or
+	// what arrived instead of a file.
+	Reason string
+	// Host is the other host of a blocked address. It is empty otherwise.
+	Host string
+	// RetryAfter is the wait that the site asks for, or 0.
+	RetryAfter time.Duration
+	// Err has no address and no text from the site.
+	Err error
+}
+
+func (e *IndexerError) Error() string {
+	parts := []string{"indexer " + e.Operation, string(e.Kind), e.Reason, e.Host}
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), ": ")
+}
+
+func (e *IndexerError) Unwrap() error { return e.Err }

@@ -242,4 +242,4 @@ func redirect(location string) http.HandlerFunc {
 
 const testKey = "K3y+Of/The Site"
 
-func secrets() []core.SecretText { return []core.SecretText{testKey} }
+func secrets() []core.SecretText { return []core.SecretText{core.NewSecretText(testKey)} }
