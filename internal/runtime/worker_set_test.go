@@ -3,7 +3,6 @@ package runtime_test
 import (
 	"context"
 	"io"
-	"maps"
 	"net"
 	"regexp"
 	goruntime "runtime"
@@ -19,8 +18,8 @@ import (
 var runningWorker = regexp.MustCompile(`bloom/internal/(\w+\.\(\*\w+\)\.[Rr]un)\(`)
 
 // TestRunStartsEveryWorker reads the goroutines of the real wiring, so it sees a
-// worker that nobody starts, and one that starts without an entry here. It is
-// not parallel: another running Bloom would hide a missing worker.
+// worker that nobody starts, one that starts twice, and one without an entry here.
+// It is not parallel: the workers of another running Bloom would count too.
 func TestRunStartsEveryWorker(t *testing.T) {
 	want := []string{
 		"catalog.(*Worker).Run",
@@ -57,18 +56,24 @@ func TestRunStartsEveryWorker(t *testing.T) {
 }
 
 // settledWorkers waits until want runs and nothing else, for at most 5 seconds.
-// It leaves out the goroutines of earlier.
+// That must hold for 10 readings, so that a worker that starts late counts. It
+// leaves out the goroutines of earlier, and names a worker once for each that runs.
 func settledWorkers(earlier map[string]string, want []string) []string {
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		names := make(map[string]bool)
+	for matches := 0; ; {
+		var got []string
 		for id, name := range runningWorkers() {
 			if _, known := earlier[id]; !known {
-				names[name] = true
+				got = append(got, name)
 			}
 		}
-		got := slices.Sorted(maps.Keys(names))
-		if slices.Equal(got, want) || time.Now().After(deadline) {
+		slices.Sort(got)
+		if slices.Equal(got, want) {
+			matches++
+		} else {
+			matches = 0
+		}
+		if matches == 10 || time.Now().After(deadline) {
 			return got
 		}
 		time.Sleep(10 * time.Millisecond)
