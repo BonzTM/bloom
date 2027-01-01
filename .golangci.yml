@@ -6,6 +6,10 @@
 # Policy and the rationale for every enabled linter live in golang/quality/linting.md.
 version: "2"
 
+run:
+  build-tags:
+    - runtime # the checks in test/runtime
+
 linters:
   # Start from the upstream default set (errcheck, govet, ineffassign,
   # staticcheck, unused) and add high-signal correctness, error-handling,
