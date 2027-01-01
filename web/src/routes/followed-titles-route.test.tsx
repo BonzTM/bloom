@@ -220,3 +220,24 @@ it("follows only the kind of the title page", async () => {
     screen.queryByRole("heading", { name: "Heatwave (2004)" }),
   ).not.toBeInTheDocument();
 });
+
+it("shows the new state after asking for a title and coming back", async () => {
+  const user = userEvent.setup();
+  followTitle("438631", "movie");
+  renderApp("/followed-titles");
+  await user.click(
+    await screen.findByRole("link", { name: "Request Dune (2021)" }),
+  );
+  const form = await screen.findByRole("form", { name: "Request Dune" });
+  await user.click(within(form).getByRole("button", { name: "Request" }));
+  await screen.findByRole("heading", { name: "Requested Dune (2021)" });
+  await user.click(screen.getByRole("link", { name: "Requests" }));
+  await user.click(
+    await screen.findByRole("link", { name: "Followed titles" }),
+  );
+  await screen.findByRole("heading", { name: "Dune (2021)" });
+  expect(await card("Dune (2021)").findByText("Requested")).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Request Dune (2021)" }),
+  ).not.toBeInTheDocument();
+});
