@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,19 @@ func TestRunCommandDoesNotReadBootstrapPasswordForNonAdminPaths(t *testing.T) {
 				t.Fatalf("bootstrap password source consulted %d times, want 0", consulted)
 			}
 		})
+	}
+}
+
+func TestOnlyTheBackupKeepsItsLogOffStandardOutput(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{nil, {"grant-role"}, {"-migrate"}} {
+		if streams := commandStreams(args); streams.Log != os.Stdout || streams.Console != os.Stdout {
+			t.Errorf("%q does not log to standard output", args)
+		}
+	}
+	streams := commandStreams([]string{"backup"})
+	if streams.Log != os.Stderr || streams.Console != os.Stderr || streams.Output != os.Stdout {
+		t.Error("the log of a backup would be in its file")
 	}
 }
 

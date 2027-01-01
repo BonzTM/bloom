@@ -1,0 +1,113 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+
+	"golang.org/x/term"
+
+	"github.com/BonzTM/bloom/internal/backup"
+	"github.com/BonzTM/bloom/internal/buildinfo"
+	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/db"
+	"github.com/BonzTM/bloom/internal/secrets"
+	"github.com/BonzTM/bloom/internal/telemetry"
+)
+
+// BackupCommand is the name of the command that writes a backup to Streams.Output.
+const BackupCommand = "backup"
+
+const backupHelp = `Usage: bloom backup > bloom-backup.zip
+
+Writes every record of one moment to standard output. Bloom can go on meanwhile.
+The file is complete only if the command ends with exit code 0.
+
+The file has names, email addresses, watch history, sign-in sessions, and password
+hashes that anyone can read. Only stored credentials are encrypted. BLOOM_SECRET_KEY
+is not in the file. Keep both, in different places.
+
+This version of Bloom cannot restore the file yet. Do not rely on it as your only copy.
+`
+
+func executeBackup(ctx context.Context, args []string, streams Streams) error {
+	help, err := parseBackupArgs(args, consoleStream(streams))
+	if help || err != nil {
+		return err
+	}
+	if streams.Output == nil || isTerminal(streams.Output) {
+		return errors.New("backup: standard output is a terminal; write to a file: bloom backup > bloom-backup.zip")
+	}
+	cfg, err := config.Load(nil)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	return writeBackup(ctx, cfg, streams.Output, telemetry.NewLogger(streams.Log, cfg.Telemetry))
+}
+
+func parseBackupArgs(args []string, console io.Writer) (help bool, err error) {
+	flags := flag.NewFlagSet(BackupCommand, flag.ContinueOnError)
+	flags.SetOutput(console)
+	flags.Usage = func() { _, err = io.WriteString(console, backupHelp) }
+	parseErr := flags.Parse(args)
+	switch {
+	case errors.Is(parseErr, flag.ErrHelp):
+		return true, err
+	case parseErr != nil:
+		return false, fmt.Errorf("parse backup flags: %w", parseErr)
+	case flags.NArg() != 0:
+		return false, fmt.Errorf("backup: unknown argument %q", flags.Arg(0))
+	}
+	return false, nil
+}
+
+// isTerminal is also true inside a container that has one. It would change the line
+// ends in the file.
+func isTerminal(out io.Writer) bool {
+	file, ok := out.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
+
+func writeBackup(ctx context.Context, cfg config.Config, out io.Writer, logger *slog.Logger) (retErr error) {
+	identity, err := backupIdentity(cfg.SecretKey.Bytes())
+	if err != nil {
+		return err
+	}
+	pool, err := db.Open(ctx, cfg.Database, logger)
+	if err != nil {
+		return fmt.Errorf("backup: open database: %w", err)
+	}
+	defer closeCommandDatabase(&retErr, pool, logger, BackupCommand)
+	source, err := db.NewBackupSource(pool, cfg.Database.Driver, logger)
+	if err != nil {
+		return err
+	}
+	written, err := backup.Write(ctx, out, source, systemClock{}, identity)
+	if err != nil {
+		return err
+	}
+	if written.Unreadable > 0 {
+		logger.WarnContext(ctx, "some stored credentials belong to another BLOOM_SECRET_KEY; "+
+			"they are in the backup, and Bloom cannot use them", "unreadable", written.Unreadable)
+	}
+	logger.InfoContext(ctx, "backup written", "records", written.Records)
+	return nil
+}
+
+func backupIdentity(secret []byte) (backup.Identity, error) {
+	installation, err := secrets.DeviceID(secret)
+	if err != nil {
+		return backup.Identity{}, fmt.Errorf("identify the installation: %w", err)
+	}
+	cipher, err := secrets.New(secret)
+	if err != nil {
+		return backup.Identity{}, fmt.Errorf("identify the secret key: %w", err)
+	}
+	return backup.Identity{
+		BloomVersion: buildinfo.Version, Installation: installation, SecretKey: cipher.KeyID(),
+	}, nil
+}

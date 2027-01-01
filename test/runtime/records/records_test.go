@@ -1,9 +1,15 @@
 package records_test
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/BonzTM/bloom/test/runtime/records"
@@ -128,6 +134,58 @@ func TestReadRefusesATableWithoutAKey(t *testing.T) {
 	if _, err := records.Read(t.Context(), "sqlite", dsn); err == nil {
 		t.Fatal("Read accepted a table whose rows it cannot compare")
 	}
+}
+
+// A cut at the very end leaves every record and every checksum in the file.
+func TestReadBackupRefusesACutFile(t *testing.T) {
+	t.Parallel()
+	complete := smallBackup(t)
+	if _, err := records.ReadBackup(bytes.NewReader(complete), func(string, records.Row) {}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cut := range []int{1, 30, len(complete) / 2} {
+		if _, err := records.ReadBackup(bytes.NewReader(complete[:len(complete)-cut]), func(string, records.Row) {}); err == nil {
+			t.Errorf("without its last %d bytes, the file was accepted", cut)
+		}
+	}
+	if _, err := records.ReadBackup(bytes.NewReader(append(complete, 0)), func(string, records.Row) {}); err == nil {
+		t.Error("with one more byte, the file was accepted")
+	}
+	for position := range complete {
+		changed := bytes.Clone(complete)
+		changed[position] ^= 1
+		if _, err := records.ReadBackup(bytes.NewReader(changed), func(string, records.Row) {}); err == nil {
+			t.Errorf("with another byte %d, the file was accepted", position)
+		}
+	}
+}
+
+// smallBackup has one table with one record.
+func smallBackup(t *testing.T) []byte {
+	t.Helper()
+	header := `{"format":1,"tables":[{"name":"people","columns":[{"name":"name","kind":"text"}]}]}`
+	people := `["Ann"]`
+	var file bytes.Buffer
+	archive := zip.NewWriter(&file)
+	for _, entry := range [][2]string{
+		{"backup.json", header},
+		{"records/people.jsonl", people},
+		{"checksums.json", fmt.Sprintf(`{"entries":[{"entry":"backup.json","records":0,"sha256":"%x"},{"entry":"records/people.jsonl","records":1,"sha256":"%x"}]}`,
+			sha256.Sum256([]byte(header)), sha256.Sum256([]byte(people)))},
+	} {
+		content, err := archive.Create(entry[0])
+		if err == nil {
+			_, err = content.Write([]byte(entry[1]))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(archive.SetComment(strings.Repeat("0", 64)), archive.Close()); err != nil {
+		t.Fatal(err)
+	}
+	content := file.Bytes()[:file.Len()-64]
+	return fmt.Appendf(content, "%x", sha256.Sum256(content))
 }
 
 func read(t *testing.T, dsn string) records.Snapshot {

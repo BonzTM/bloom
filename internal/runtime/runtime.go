@@ -35,6 +35,8 @@ type Streams struct {
 	Audit io.Writer
 	// Console receives interactive prompts and command diagnostics.
 	Console io.Writer
+	// Output receives the file that a command produces, and nothing else.
+	Output io.Writer
 }
 
 // Dependencies are process facilities injected for deterministic startup and

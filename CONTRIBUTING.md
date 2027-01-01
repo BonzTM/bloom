@@ -60,6 +60,8 @@ BLOOM_TEST_POSTGRES_DSN='postgres://bloom:bloom@localhost:5432/bloom?sslmode=dis
    in `internal/db/migrations/postgres/`. Each has an up and a down part.
 2. Write queries in `internal/db/queries/` that work on both databases.
 3. Run `go tool sqlc generate` and commit the result.
+4. Add a new table to `backupTables` in `internal/db/backup.go`, or a backup fails
+   ([ADR 0014](decisions/0014-backup-independent-of-the-database.md)).
 
 ## Send a pull request
 
