@@ -23,11 +23,22 @@ import (
 type Client struct {
 	base, evidence string
 	http           *http.Client
+	header, value  string
 }
 
 // Visitor returns a client without a session.
 func (b *Bloom) Visitor() *Client {
 	return &Client{base: b.URL + "/api/v1", evidence: b.evidence, http: &http.Client{Timeout: 30 * time.Second}}
+}
+
+// Holder returns a client that sends one header with each request, such as the
+// Cookie of a session. It follows no redirect and keeps no cookie, so each of its
+// requests is the same. Without a name it is a visitor.
+func (b *Bloom) Holder(name, value string) *Client {
+	client := b.Visitor()
+	client.header, client.value = name, value
+	client.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client
 }
 
 // SignIn returns a client with a new session of an account.
@@ -56,6 +67,39 @@ func (b *Bloom) SignInElsewhere(ctx context.Context) (*Client, error) {
 		err = fmt.Errorf("the sign-in ended with %d: %s", status, answer)
 	}
 	return client, err
+}
+
+// FinishElsewhere signs in through the identity provider with the header of this
+// client, and returns the answer to the last step, the callback. A session of this
+// client goes along as a cookie, because Bloom replaces it in the first step.
+func (c *Client) FinishElsewhere(ctx context.Context) (int, []byte, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return 0, nil, fmt.Errorf("make a cookie jar: %w", err)
+	}
+	address, err := url.Parse(c.base)
+	if err != nil {
+		return 0, nil, err
+	}
+	browser := *c
+	if c.header == "Cookie" {
+		cookies, cookieErr := http.ParseCookie(c.value)
+		if cookieErr != nil {
+			return 0, nil, cookieErr
+		}
+		for _, cookie := range cookies {
+			cookie.Path = "/" // As Bloom set it, so that its next one replaces this one.
+		}
+		jar.SetCookies(address, cookies)
+		browser.header = ""
+	}
+	browser.http = &http.Client{Timeout: c.http.Timeout, Jar: jar, CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+		if strings.HasSuffix(via[len(via)-1].URL.Path, "/auth/oidc/callback") {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	return browser.send(ctx, http.MethodPost, "/auth/oidc/start", "application/x-www-form-urlencoded", http.NoBody)
 }
 
 // Cookie returns the session of this client as a header.
@@ -111,12 +155,20 @@ func (c *Client) Send(ctx context.Context, method, path string, input any) (int,
 	return c.send(ctx, method, path, "application/json", body)
 }
 
+// SendText sends a body as it is written, for a JSON body or a form.
+func (c *Client) SendText(ctx context.Context, method, path, contentType, body string) (int, []byte, error) {
+	return c.send(ctx, method, path, contentType, strings.NewReader(body))
+}
+
 func (c *Client) send(ctx context.Context, method, path, contentType string, body io.Reader) (int, []byte, error) {
 	request, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return 0, nil, fmt.Errorf("make the request: %w", err)
 	}
 	request.Header.Set("Content-Type", contentType)
+	if c.header != "" {
+		request.Header.Set(c.header, c.value)
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return 0, nil, fmt.Errorf("send the request: %w", err)

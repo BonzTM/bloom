@@ -51,6 +51,45 @@ func TestCompareFindsEachKindOfLoss(t *testing.T) {
 	}
 }
 
+func TestUndoBringsEachRecordBack(t *testing.T) {
+	t.Parallel()
+	dsn := "file:" + filepath.Join(t.TempDir(), "test.db") + "?_pragma=foreign_keys(1)"
+	run(t, dsn, schema+`
+		CREATE TABLE pets (id INTEGER PRIMARY KEY, name TEXT UNIQUE, owner INTEGER REFERENCES people (id) ON DELETE CASCADE);
+		INSERT INTO pets VALUES (1, 'Rex', 1), (2, 'Tom', 2);`)
+	database, err := records.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := database.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	before := read(t, dsn)
+	for name, change := range map[string]string{
+		"a value and a byte":        "UPDATE people SET name = NULL, secret = x'05' WHERE id = 1",
+		"a row and what it takes":   "DELETE FROM people WHERE id = 1",
+		"a new row":                 "INSERT INTO links VALUES (2, 1)",
+		"a unique value moves over": "DELETE FROM pets WHERE id = 1; INSERT INTO pets VALUES (3, 'Rex', 2)",
+	} {
+		run(t, dsn, change)
+		found := records.Compare(before, read(t, dsn))
+		if len(found) == 0 {
+			t.Errorf("%s: no change to undo", name)
+		}
+		if err := database.Undo(t.Context(), before, found); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if left := records.Compare(before, read(t, dsn)); len(left) != 0 {
+			t.Errorf("%s: %v is left", name, left)
+		}
+	}
+	if database.Undo(t.Context(), before, []records.Difference{{Table: "pets", What: records.LostTable}}) == nil {
+		t.Error("Undo did not refuse a lost table")
+	}
+}
+
 func TestUnexpectedKeepsWhatNoReasonCovers(t *testing.T) {
 	t.Parallel()
 	change := func(table, column, after string) records.Difference {

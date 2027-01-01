@@ -31,6 +31,7 @@ For a change to a worker, to the wiring in `internal/runtime` or to the client o
 ```bash
 EVIDENCE_DIR="$(mktemp -d)" make verify-workers      # both databases, about 2 minutes
 scripts/verify-workers.sh --sqlite                   # one database; no PostgreSQL container
+scripts/verify-workers.sh --access                   # only who can do what, about a minute
 scripts/verify-workers.sh --outage                   # only the outage below, for the full 2 minutes of AC-3
 ```
 
@@ -39,6 +40,14 @@ It starts the binary against the stand-ins in `test/runtime/standin/`, sets ever
 At the same time, one of two Radarr stand-ins stops, once by refusing connections and once by never answering, and then works again. The run shows that only its connection fails and since when, that the other one still takes requests, and that the failure clears in the same running Bloom. One of the outages also has a restart. From the stop until the recovery, it reads `/readyz`, every address of the web app and every GET route.
 
 The short outage ends when its checks are done, after about a minute. It proves each result, but not that they hold for 2 minutes. Run `--outage` after a change to `internal/connection`, `internal/fulfilment` or the client of a download manager. A new GET route needs a path or a reason in `test/runtime/pages/pages.go`, and `make verify` says so.
+
+In a third installation, a visitor, an account without permissions, a member, an approver, an owner, and an owner without `stats.read.all` call every route that the running version mounts, with a valid body. A route for a person's record is called for an own and for a foreign one. Each call starts from the same records: the check undoes every change of the call before. It compares the decision, the records, fields and list lengths of the answer, the rows of an export, every stored value, the calls to other services and the mails, and the security log with `test/runtime/access/matrix.txt`. The rules of a route in that file come from a person, and a test derives each decision from them.
+
+- For a new route, write its rules first. Never take them from a run. Then, and for a wanted difference, run `--access`. Read each changed line of `sqlite-access/matrix.txt` in the evidence, and copy it. A route that changes something also needs a valid call in `test/runtime/access/calls.go`. The call must reach its success for the owner. Otherwise a `409` or `422` hides who may do it.
+- A rule that compares what two people hold needs a second try. Calls on an account run against somebody with every permission by themselves. A call that gives something gets a `Stronger` variant in `calls.go`.
+- When the run says that it cannot tell which record changed, give those records names in `matrix_people_test.go`. Make two records of a kind when a call changes one of several.
+- Another way of signing in needs one entry in `ways` in `test/runtime/matrix_people_test.go`. Every answer, stored value and log entry is then compared with the one of a session. A difference on purpose needs its reason in `permitted` in `test/runtime/access/matrix.go`.
+- To prove the check itself, remove a permission check in a scratch copy and run it with that binary. Removing them all must name every route that has one.
 
 - It takes `BLOOM_BIN`, `EVIDENCE_DIR` and the exit codes of the first driver. It also needs Docker. Without a Docker bridge, set `STANDIN_ADDRESS` to a private address of this machine.
 - For a binary older than 57ac91a, set `REPEAT_SYNC=yes`. Its library sync can fail on SQLite. Each repeat prints a `NOTE`.

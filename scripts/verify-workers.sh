@@ -6,8 +6,11 @@
 # At the same time, a download manager stops, once by refusing connections and once by
 # never answering. The outage ends when its checks are done, after about a minute.
 #
-# Usage: scripts/verify-workers.sh [--outage | --upgrade [--real-lease]] [--sqlite | --postgres]
+# Another installation shows who can do what: every person calls every route.
+#
+# Usage: scripts/verify-workers.sh [--outage | --access | --upgrade [--real-lease]] [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
+#   --access                  check only who can do what (OP-7 in spec 0006)
 #   --upgrade                 check the upgrade from an older version, not the workers
 #   --real-lease              after the step back, wait the ten minutes of a dispatch
 #                             lease, and do not move its stored end
@@ -44,6 +47,7 @@ for argument in "$@"; do
     --sqlite) engines=sqlite ;;
     --postgres) engines=postgres ;;
     --outage) mode=outage ;;
+    --access) mode=access ;;
     *) die "unknown argument: $argument" ;;
   esac
 done
@@ -117,6 +121,7 @@ if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
 case "$mode" in
   workers) options+=(-outage=1s) ;;
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
+  access) options+=(-test.run=TestAccess) ;;
 esac
 if [ "$mode" = upgrade ]; then
   base="${BASE_BIN:-}"

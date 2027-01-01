@@ -18,6 +18,9 @@ type Object = map[string]any
 // JellyfinKey is the API key that the stand-in accepts.
 const JellyfinKey = "stand-in-jellyfin-key"
 
+// JellyfinPassword is the password of every person of the stand-in.
+const JellyfinPassword = "plum-orbit-lantern-45-quiet" //nolint:gosec // Made up.
+
 // Jellyfin is a media server with libraries, people, sessions and the history plugin.
 type Jellyfin struct {
 	*Server
@@ -60,6 +63,10 @@ func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
 	mux.HandleFunc("POST /Users/New", j.locked(j.createUser))
 	mux.HandleFunc("POST /Users/{id}/Policy", j.holding(j.locked(j.setPolicy)))
 	mux.HandleFunc("DELETE /Users/{id}", j.locked(j.deleteUser))
+	mux.HandleFunc("POST /Users/AuthenticateByName", j.authenticate)
+	for _, path := range []string{"/Users/Password", "/Sessions/Logout", "/Sessions/{id}/Playing/Stop", "/Sessions/{id}/Message"} {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	}
 	mux.HandleFunc("POST /user_usage_stats/submit_custom_query", j.locked(j.queryHistory))
 	server, err := serve(ctx, host, mux)
 	j.Server = server
@@ -239,6 +246,7 @@ func (j *Jellyfin) Connect(userID, device string) {
 	j.sessions[device] = Object{
 		"Id": device, "UserId": userID, "UserName": j.find(j.users, userID)["Name"], "DeviceId": device,
 		"DeviceName": device, "Client": "Stand-in app", "LastActivityDate": time.Now().UTC(),
+		"SupportsMediaControl": true, "SupportedCommands": []string{"DisplayMessage"},
 		"PlayState": Object{"PositionTicks": int64(time.Minute / 100), "IsPaused": false, "PlayMethod": "DirectPlay"},
 	}
 }
@@ -306,6 +314,43 @@ func (j *Jellyfin) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, j.find(j.users, j.addUser(body.Name, false)))
+}
+
+// authenticate checks the password of a person. It needs no key, as the real one.
+func (j *Jellyfin) authenticate(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Username, Pw string }
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if err := json.NewDecoder(r.Body).Decode(&body); err == nil && body.Pw == JellyfinPassword {
+		for _, user := range j.users {
+			if user["Name"] == body.Username {
+				writeJSON(w, Object{"User": user, "AccessToken": "stand-in-token"})
+				return
+			}
+		}
+	}
+	w.WriteHeader(http.StatusUnauthorized)
+}
+
+// Save returns a function that brings the people and their rights back.
+func (j *Jellyfin) Save() func() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	saved := copyAll(j.users)
+	return func() {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		j.users = copyAll(saved)
+	}
+}
+
+// copyAll copies each object, but not the objects in it. The stand-ins replace those.
+func copyAll(values []Object) []Object {
+	copies := make([]Object, 0, len(values))
+	for _, value := range values {
+		copies = append(copies, maps.Clone(value))
+	}
+	return copies
 }
 
 func (j *Jellyfin) setPolicy(w http.ResponseWriter, r *http.Request) {

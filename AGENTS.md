@@ -119,7 +119,8 @@ A green gate proves the code, not the program. For a change of behavior, also ru
 it. For a change to a worker, to `internal/runtime` or to an outside service, run
 `make verify-workers` too: it shows one result for each kind of background work, on
 both databases, against the stand-ins in `test/runtime/`. A new worker needs a check
-there. For a migration, run `make verify-upgrade`: it fills an installation of an older
+there. For a route or a permission, run `scripts/verify-workers.sh --access`: every
+kind of person calls every route, and `test/runtime/access/matrix.txt` says what each gets. For a migration, run `make verify-upgrade`: it fills an installation of an older
 version, upgrades it, and compares every record, permission, route and page. It
 also goes back one version and counts what reaches the download managers. Then drive the change itself with the
 [verify skill](.agents/skills/verify/SKILL.md), and put the claim, the evidence and

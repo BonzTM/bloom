@@ -1,0 +1,444 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/access"
+	"github.com/BonzTM/bloom/test/runtime/harness"
+	"github.com/BonzTM/bloom/test/runtime/records"
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+// matrixPeople call every route, in this order. An approver is a member who can
+// also decide about requests. Bloom has no such role, so the check makes one.
+// "almost owner" has every permission but stats.read.all: one route asks for two
+// permissions, and nobody else has only the first. "other" owns the foreign records.
+var matrixPeople = []string{visitor, "nobody", "member", "approver", "almost owner", "owner"}
+
+const (
+	visitor = "visitor"
+	other   = "other"
+	// higher holds every permission, and a deputy all but one. Both only meet in calls
+	// about the account of higher.
+	higher, deputy = "higher", "deputy"
+)
+
+// way is one way of signing in. It gives the header that a person sends.
+type way struct {
+	name   string
+	header string
+	value  func(ctx context.Context, s *matrixSite, person string) (string, error)
+}
+
+// ways are compared with each other. A second one only needs an entry here, and its
+// differences on purpose an entry in access.permitted.
+var ways = []way{{"session", "Cookie", func(ctx context.Context, s *matrixSite, person string) (string, error) {
+	client, err := s.bloom.SignIn(ctx, username(person), memberPassword)
+	return client.Cookie(), err
+}}}
+
+// matrixSite is an installation in which each person has one record of each kind.
+type matrixSite struct {
+	*site
+	// shared and own have the identifier of each record by its name. own has the
+	// records of each person.
+	shared map[string]string
+	own    map[string]map[string]string
+	known  access.Known // What the database has before each call.
+	// clients has one for each person and way, in the order of ways.
+	clients  map[string][]*harness.Client
+	records  *records.Database
+	start    records.Snapshot
+	restore  func()
+	matrix   access.Matrix
+	expected access.Matrix
+	// spare is a media server that nothing depends on, so that one can be deleted.
+	spare *standin.Jellyfin
+	// removable has accounts without records, by owner: Bloom keeps the others.
+	removable map[string]string
+	heard     map[string]int // The number of known calls of each stand-in.
+	log       *bufio.Reader  // The log of Bloom, after the last request.
+}
+
+// quietSettings let no worker begin by itself during the check. A worker that a
+// change wakes still runs.
+var quietSettings = []string{
+	"BLOOM_LOG_LEVEL=debug", "BLOOM_PLAYBACK_POLL_ACTIVE=60s", "BLOOM_PLAYBACK_POLL_IDLE=10m", "BLOOM_IMPORT_WORKER_INTERVAL=1h",
+	"BLOOM_LIBRARY_SYNC_INTERVAL=24h", "BLOOM_INVITE_RECONCILE_INTERVAL=1h", "BLOOM_REQUEST_AVAILABILITY_INTERVAL=24h",
+	"BLOOM_NOTIFY_WORKER_INTERVAL=1h",
+}
+
+func username(person string) string { return "person-" + strings.ReplaceAll(person, " ", "-") }
+
+// fillMatrix makes the records, starts Bloom again without regular work, and
+// remembers the database and the stand-ins as they are then.
+func (s *matrixSite) fillMatrix(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.fillShared(ctx, t)
+	everybody := append(slices.Clone(matrixPeople[1:]), other, higher, deputy)
+	for index, person := range everybody {
+		s.own[person] = s.fillPerson(ctx, t, person, index)
+	}
+	s.giveRoles(ctx, t)
+	for _, person := range everybody {
+		for _, way := range ways {
+			value, err := way.value(ctx, s, person)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.clients[person] = append(s.clients[person], s.bloom.Holder(way.header, value))
+			if _, token, isSession := strings.Cut(value, "bloom_session="); isSession {
+				s.own[person]["current session"] = storedToken(token)
+			}
+		}
+	}
+	s.checkPermissions(ctx, t)
+	for range ways {
+		s.clients[visitor] = append(s.clients[visitor], s.bloom.Holder("", ""))
+	}
+	s.startQuietly(ctx, t)
+}
+
+// checkPermissions: the rules of the matrix count on what each person may do.
+func (s *matrixSite) checkPermissions(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for person, want := range access.People {
+		var me struct{ Permissions []string }
+		if err := s.clients[person][0].Expect(ctx, http.StatusOK, "permissions-"+username(person), http.MethodGet, "/auth/me", nil, &me); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(slices.Sorted(slices.Values(me.Permissions)), slices.Sorted(slices.Values(want))) {
+			t.Fatalf("%s has the permissions %q, and the rules count on %q", person, me.Permissions, want)
+		}
+	}
+}
+
+// firstPasses gives each worker that begins at the start something to do, so that the
+// check can wait for its first pass. The next one comes an hour later or more. The
+// watch that still runs goes away: with it, Bloom would look for sessions each minute.
+var firstPasses = []string{
+	"DELETE FROM watches WHERE ended_at IS NULL",
+	"UPDATE imports SET state = 'pending', finished_at = NULL",
+	"UPDATE requests SET last_availability_check_at = NULL WHERE status = 'processing'",
+}
+
+// startQuietly starts Bloom, waits for the first pass of each worker, and brings back
+// the records from before it.
+func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	s.jellyfin.Stop("matrix-tv")
+	full := s.stoppedSnapshot(ctx, t)
+	var err error
+	if s.records, err = records.Open(s.database.Driver, s.database.DSN); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIt(t, s.records.Close) })
+	for _, statement := range firstPasses {
+		if changed, execErr := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); execErr != nil || changed == 0 {
+			t.Fatalf("%s changed %d records (%v)", statement, changed, execErr)
+		}
+	}
+	asked := len(s.jellyfin.Calls(http.MethodGet, "/Sessions"))
+	if err := s.bloom.Start(ctx, *binary, quietSettings...); err != nil {
+		t.Fatal(err)
+	}
+	s.wait(ctx, t, shortPass, "each worker ends its first pass", func(context.Context) error {
+		now := s.read(ctx, t)
+		if len(s.jellyfin.Calls(http.MethodGet, "/Sessions")) == asked || find(now["imports"], "state", "completed") == nil ||
+			find(now["library_syncs"], "media_server_id", s.shared["spare server"], "state", "completed") == nil ||
+			find(now["requests"], "status", "processing", "last_availability_check_at", "NULL") != nil {
+			return errors.New("a worker did nothing yet")
+		}
+		return nil
+	})
+	// The first look at the new server is part of the start, so it stays.
+	changes := slices.DeleteFunc(records.Compare(full, s.settled(ctx, t)), func(d records.Difference) bool { return strings.HasPrefix(d.Table, "library_") })
+	if err := s.records.Undo(ctx, full, changes); err != nil {
+		t.Fatal(err)
+	}
+	s.jellyfin.Play(s.shared["viewer"], "matrix-tv", s.shared["item"])
+	s.followLog(t)
+	var pending struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "pending-import", http.MethodPost, "/imports",
+		object{"media_server_id": s.shared["spare server"], "source": "playback_reporting"}, &pending)
+	s.securityLog(t)
+	s.shared["import"] = pending.ID
+	s.start = s.settled(ctx, t)
+	s.known = access.NewKnown(s.start)
+	people, movies, series := s.jellyfin.Save(), s.radarr.Save(), s.sonarr.Save()
+	s.restore = func() { people(); movies(); series() }
+}
+
+// followLog begins at the end of the log, when no request is under way.
+func (s *matrixSite) followLog(t *testing.T) {
+	t.Helper()
+	file, err := os.Open(filepath.Join(s.evidence, "server.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIt(t, file.Close) })
+	if _, err := file.Seek(0, io.SeekEnd); err != nil {
+		t.Fatal(err)
+	}
+	s.log = bufio.NewReader(file)
+}
+
+// fillShared makes the records that belong to nobody.
+func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
+	t.Helper()
+	films, item, show, viewer := s.fillLibrary(ctx, t)
+	s.shared = map[string]string{
+		"server": s.serverID, "library": films, "item": item, "series": show, "viewer": viewer, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
+		"manager": s.managers["movie"], "series manager": s.managers["series"],
+		"watch": s.firstID(ctx, t, "/playback/history"), "open watch": s.firstID(ctx, t, "/playback/now"), "channel": s.firstID(ctx, t, "/notification-channels"),
+		"jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
+		"next year": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339),
+		// Nobody may see these. They have names, so that an answer with one is noticed.
+		"jellyfin key": standin.JellyfinKey, "manager key": standin.ManagerKey, "tmdb key": standin.TMDBToken, "omdb key": "omdbstandinkey",
+		"password": memberPassword, "media password": standin.JellyfinPassword, "channel secret": "stand-in-webhook-secret",
+	}
+	s.fillInviting(ctx, t)
+	s.fillSpares(ctx, t)
+	s.do(ctx, t, http.StatusOK, "matrix-sign-in", http.MethodPut, "/media-servers/"+s.serverID+"/sign-in", object{"enabled": true, "match_usernames": false}, nil)
+	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
+	s.do(ctx, t, http.StatusOK, "matrix-omdb", http.MethodPut, "/metadata/providers/omdb/key", object{"api_key": s.shared["omdb key"]}, nil)
+	s.do(ctx, t, http.StatusCreated, "mail-channel", http.MethodPost, "/notification-channels", object{
+		"kind": "email", "name": "Matrix mail", "enabled": true, "subscriptions": []string{"failed"}, "subject_template": "", "body_template": "",
+		"email": object{
+			"smtp_host": s.mail.Host, "smtp_port": s.mail.Port, "tls_mode": "implicit", "auth_mode": "plain", "username": "bloom", "password": "stand-in",
+			"from_address": "bloom@example.test", "from_name": "Bloom", "recipients": []string{"operator@example.test"}, "allow_private": true,
+		},
+	}, nil)
+}
+
+// fillLibrary makes a library with one watch that ended, one that runs, and the
+// titles that each person reports.
+func (s *matrixSite) fillLibrary(ctx context.Context, t *testing.T) (films, item, show, viewer string) {
+	t.Helper()
+	films = s.jellyfin.AddLibrary("Matrix films", "movies")
+	viewer, item = s.jellyfin.AddUser("Matrix viewer", false), s.jellyfin.AddItem(films, "Movie", "Matrix film", object{"Genres": []string{"Drama"}})
+	show = s.jellyfin.AddItem(films, "Series", "Matrix show")
+	names := make([]string, 0, 2+3*(len(matrixPeople)+3))
+	names = append(names, "Matrix film", "Matrix show")
+	for index := range len(matrixPeople) + 3 {
+		for _, first := range []int{openTitle, resolvedTitle, freeTitle} {
+			name := fmt.Sprint("Title ", first+index)
+			s.jellyfin.AddMovie(films, name, first+index)
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	s.syncLibraries(ctx, t, map[string][]string{films: names})
+	s.jellyfin.AddHistory(viewer, item, "Matrix film", time.Now().AddDate(0, 0, -7), 3600)
+	s.runImport(ctx, t, "matrix-history", importJob{State: "completed", Read: 1, Imported: 1})
+	s.jellyfin.ClearHistory()
+	s.restart(ctx, t, *binary) // A new start begins to follow the media server at once.
+	s.jellyfin.Play(viewer, "matrix-tv", item)
+	s.waitWatches(ctx, t, "now", viewer)
+	return films, item, show, viewer
+}
+
+// fillSpares adds what nothing uses, because Bloom deletes only that.
+func (s *matrixSite) fillSpares(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var err error
+	if s.spare, err = standin.NewJellyfin(ctx, *address); err != nil {
+		t.Fatal(err)
+	}
+	s.closeLater(t, "spare-jellyfin", s.spare.Server)
+	var server struct{ Server struct{ ID string } }
+	var manager struct{ Manager struct{ ID string } }
+	var profile, account struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "spare-server", http.MethodPost, "/media-servers", object{
+		"kind": "jellyfin", "name": "Spare", "base_url": s.spare.URL, "api_key": standin.JellyfinKey, "allow_insecure": true,
+	}, &server)
+	s.do(ctx, t, http.StatusCreated, "spare-manager", http.MethodPost, "/download-managers", object{
+		"kind": "radarr", "name": "spare", "base_url": s.radarr.URL, "api_key": standin.ManagerKey, "allow_insecure": true,
+	}, &manager)
+	s.do(ctx, t, http.StatusCreated, "spare-profile", http.MethodPost, "/request-profiles", object{
+		"name": "Spare", "kinds": []string{"movie"}, "download_manager_kind": "radarr", "download_manager_instance": "radarr",
+		"quality_profile": "7", "root_folder": "/media", "tags": []string{},
+	}, &profile)
+	s.removable = map[string]string{}
+	for owner, role := range map[string]string{other: memberRole, higher: ownerRole} {
+		s.do(ctx, t, http.StatusCreated, "spare-account-"+owner, http.MethodPost, "/accounts",
+			object{"username": "without-records-" + owner, "password": memberPassword, "role_ids": []string{role}}, &account)
+		s.removable[owner] = account.ID
+	}
+	maps.Copy(s.shared, map[string]string{"spare server": server.Server.ID, "spare manager": manager.Manager.ID, "spare profile": profile.ID})
+}
+
+// fillInviting leaves an open invite, a signup that stopped halfway, and a password reset.
+func (s *matrixSite) fillInviting(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var open, halfway struct {
+		Code   string
+		Invite struct{ ID string }
+	}
+	s.do(ctx, t, http.StatusCreated, "matrix-invite", http.MethodPost, "/invites", object{"media_server_id": s.serverID, "label": "Matrix invite"}, &open)
+	s.do(ctx, t, http.StatusCreated, "matrix-halfway", http.MethodPost, "/invites", object{"media_server_id": s.serverID, "label": "Matrix halfway"}, &halfway)
+	s.jellyfin.RefuseChanges("Matrix halfway", true)
+	s.do(ctx, t, http.StatusBadGateway, "matrix-signup", http.MethodPost, "/invite/"+halfway.Code+"/accept", object{"username": "Matrix halfway", "password": memberPassword}, nil)
+	var reset struct {
+		Path string `json:"reset_path"`
+	}
+	s.do(ctx, t, http.StatusCreated, "matrix-reset", http.MethodPost, s.people()+"/"+s.shared["viewer"]+"/password-reset", nil, &reset)
+	maps.Copy(s.shared, map[string]string{
+		"invite": open.Invite.ID, "code": open.Code, "used invite": halfway.Invite.ID, "reset": reset.Path[strings.LastIndex(reset.Path, "/")+1:],
+		"failure": s.firstID(ctx, t, "/invites/provisioning-failures"), "halfway person": s.jellyfin.UserID("Matrix halfway"),
+	})
+}
+
+// Each person has a title of their own in each of these rows of numbers.
+const openTitle, resolvedTitle, freeTitle, askedTitle, sentTitle, followedTitle, closedTitle, alsoFollowedTitle = 5100, 5200, 5300, 5400, 5500, 5600, 5700, 5800
+
+// confirmation finds the code in the link of a confirmation message.
+var confirmation = regexp.MustCompile(`/confirm-email/([A-Za-z0-9_-]+)`)
+
+// fillPerson makes an account with one record of each kind. It is a member while it
+// makes them, also when it keeps no role.
+func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string, index int) map[string]string {
+	t.Helper()
+	name, media := username(person), "Media of "+person
+	var account, report, resolved struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/accounts", object{"username": name, "password": memberPassword, "role_ids": []string{memberRole}}, &account)
+	mediaID := s.jellyfin.AddUser(media, false)
+	s.do(ctx, t, http.StatusOK, name+"-link", http.MethodPut, "/accounts/"+account.ID+"/media-users/"+s.serverID, object{"media_user_id": mediaID}, nil)
+	// One of several links must be the one that goes.
+	s.do(ctx, t, http.StatusOK, name+"-link-too", http.MethodPut, "/accounts/"+account.ID+"/media-users/"+s.shared["spare server"],
+		object{"media_user_id": s.spare.AddUser(media, false)}, nil)
+	s.do(ctx, t, http.StatusOK, name+"-quota", http.MethodPut, "/accounts/"+account.ID+"/request-quota",
+		object{"movie_limit": 50, "movie_period_days": 7, "season_limit": 50, "season_period_days": 7}, nil)
+	s.setExpiry(ctx, t, http.StatusNoContent, mediaID, time.Now().AddDate(0, 6, 0))
+	removable := cmp.Or(s.removable[person], account.ID)
+	discord := strconv.Itoa(10000000000000001 + index)
+	s.do(ctx, t, http.StatusOK, name+"-discord", http.MethodPut, "/accounts/"+account.ID+"/discord", object{"discord_id": discord}, nil)
+	client, err := s.bloom.SignIn(ctx, name, memberPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.member = client // The next requests are theirs.
+	asked, sent, closed := s.ask(ctx, t, "movie", askedTitle+index), s.ask(ctx, t, "movie", sentTitle+index), s.ask(ctx, t, "movie", closedTitle+index)
+	s.do(ctx, t, http.StatusOK, name+"-closed", http.MethodPost, "/requests/"+closed+"/decline", object{"reason": "Not now"}, nil)
+	s.approve(ctx, t, sent)
+	s.waitStatus(ctx, t, sent, "processing")
+	var sessions struct{ Items []struct{ ID string } }
+	problem := func(title int) object {
+		return object{"kind": "movie", "provider_id": strconv.Itoa(title), "problem": "video", "text": "Text of " + person}
+	}
+	followed, alsoFollowed := strconv.Itoa(followedTitle+index), strconv.Itoa(alsoFollowedTitle+index)
+	err = errors.Join(
+		client.Expect(ctx, http.StatusCreated, name+"-report", http.MethodPost, "/problem-reports", problem(openTitle+index), &report),
+		client.Expect(ctx, http.StatusCreated, name+"-resolved", http.MethodPost, "/problem-reports", problem(resolvedTitle+index), &resolved),
+		s.api.Expect(ctx, http.StatusOK, name+"-resolve", http.MethodPost, "/problem-reports/"+resolved.ID+"/resolve", nil, nil),
+		client.Expect(ctx, http.StatusNoContent, name+"-subscribe", http.MethodPost, "/titles/tmdb/"+followed+"/subscription", nil, nil),
+		client.Expect(ctx, http.StatusNoContent, name+"-follow", http.MethodPut, "/me/followed-titles/tmdb/"+followed, object{"kinds": []string{"movie"}}, nil),
+		client.Expect(ctx, http.StatusNoContent, name+"-subscribe-too", http.MethodPost, "/titles/tmdb/"+alsoFollowed+"/subscription", nil, nil),
+		client.Expect(ctx, http.StatusNoContent, name+"-follow-too", http.MethodPut, "/me/followed-titles/tmdb/"+alsoFollowed, object{"kinds": []string{"movie"}}, nil),
+		client.Expect(ctx, http.StatusOK, name+"-sessions", http.MethodGet, "/me/sessions", nil, &sessions))
+	if err != nil || len(sessions.Items) != 1 {
+		t.Fatalf("%s: %d sessions, want one: %v", person, len(sessions.Items), err)
+	}
+	address := name + "@example.test"
+	s.enterEmail(ctx, t, client, address, true)
+	return map[string]string{
+		"account": account.ID, "username": name, "session record": storedToken(strings.TrimPrefix(client.Cookie(), "bloom_session=")), "media user": mediaID, "media name": media, "discord": discord, "email": address,
+		"request": asked, "sent request": sent, "closed request": closed, "asked title": strconv.Itoa(askedTitle + index), "removable account": removable,
+		"report": report.ID, "resolved report": resolved.ID, "session": sessions.Items[0].ID,
+		"followed title": followed, "also followed title": alsoFollowed, "unreported title": strconv.Itoa(freeTitle + index),
+		"email code": s.enterEmail(ctx, t, client, "new-"+address, false),
+	}
+}
+
+// enterEmail returns the code that came by mail, and uses it if it should.
+func (s *matrixSite) enterEmail(ctx context.Context, t *testing.T, client *harness.Client, email string, confirm bool) string {
+	t.Helper()
+	status, answer, err := client.Send(ctx, http.MethodPut, "/me/contact/email", object{"email": email})
+	messages := s.mail.Messages()
+	if err != nil || status >= 300 || len(messages) == 0 {
+		t.Fatalf("enter the address %s: %d %s (%v), %d messages", email, status, answer, err, len(messages))
+	}
+	match := confirmation.FindStringSubmatch(messages[len(messages)-1].Text)
+	if match == nil {
+		t.Fatalf("no link in the message %q", messages[len(messages)-1])
+	}
+	if confirm {
+		if status, answer, err = client.Send(ctx, http.MethodPost, "/me/contact/email/confirm", object{"code": match[1]}); err != nil || status >= 300 {
+			t.Fatalf("confirm the address %s: %d %s (%v)", email, status, answer, err)
+		}
+	}
+	return match[1]
+}
+
+// storedToken is how the database has a session: one of several must have its name.
+func storedToken(token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return base64.RawURLEncoding.EncodeToString(digest[:])
+}
+
+const memberRole, ownerRole = "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000001"
+
+// giveRoles makes each person what their name says. Everybody also gets a role
+// without permissions, so that one can be taken away.
+func (s *matrixSite) giveRoles(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var catalog struct{ Permissions []struct{ ID string } }
+	s.do(ctx, t, http.StatusOK, "permissions", http.MethodGet, "/auth/permissions", nil, &catalog)
+	var almost, deputies []string
+	for _, permission := range catalog.Permissions {
+		if permission.ID != "stats.read.all" {
+			almost = append(almost, permission.ID)
+		}
+		if permission.ID != "reports.manage" {
+			deputies = append(deputies, permission.ID)
+		}
+	}
+	addRole := func(name string, permissions ...string) string {
+		var role struct{ ID string }
+		s.do(ctx, t, http.StatusCreated, "role-"+name, http.MethodPost, "/roles", object{"name": "matrix " + name, "permissions": append([]string{}, permissions...)}, &role)
+		return role.ID
+	}
+	roles := map[string]string{
+		"member role": memberRole, "owner role": ownerRole, "custom role": addRole("free", "stats.read.own"), "held role": addRole("held"),
+		"approver role": addRole("approver", "requests.approve"), "almost owner role": addRole("almost owner", almost...),
+		"deputy role": addRole("deputy", deputies...), "strong role": addRole("strong", "stats.read.all"),
+	}
+	s.do(ctx, t, http.StatusOK, "role-quota", http.MethodPut, "/roles/"+roles["custom role"]+"/request-quota",
+		object{"movie_limit": 9, "movie_period_days": 7, "season_limit": 9, "season_period_days": 7}, nil)
+	for person, records := range s.own {
+		held := "/accounts/" + records["account"] + "/roles/"
+		s.do(ctx, t, http.StatusNoContent, "hold-"+person, http.MethodPut, held+roles["held role"], nil, nil)
+		if person == higher {
+			s.do(ctx, t, http.StatusNoContent, "give-"+person, http.MethodPut, held+ownerRole, nil, nil)
+		}
+		if role := roles[person+" role"]; role != "" && role != memberRole {
+			s.do(ctx, t, http.StatusNoContent, "give-"+person, http.MethodPut, held+role, nil, nil)
+		}
+		if person == "nobody" {
+			s.do(ctx, t, http.StatusNoContent, "take-"+person, http.MethodDelete, held+memberRole, nil, nil)
+		}
+	}
+	maps.Copy(s.shared, roles)
+}

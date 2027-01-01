@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ type requestSite struct {
 	resetPath      string
 	export         []byte
 	identity       *standin.Identity
+	mail           *standin.Mail
 }
 
 // startRequestServices starts the stand-ins. Bloom needs the settings that it returns.
@@ -60,12 +62,16 @@ func (s *site) startRequestServices(ctx context.Context, t *testing.T) ([]string
 		return nil, err
 	}
 	s.closeLater(t, "identity", s.identity.Server)
+	if s.mail, err = standin.NewMail(ctx, *address); err != nil {
+		return nil, err
+	}
+	t.Cleanup(func() { closeIt(t, s.mail.Close) })
 	authority := filepath.Join(t.TempDir(), "authority.pem")
 	return []string{
 		"HTTPS_PROXY=" + s.tmdb.Proxy.URL, "SSL_CERT_FILE=" + authority,
 		"BLOOM_OIDC_ENABLED=true", "BLOOM_OIDC_ALLOW_INSECURE_ISSUER=true", "BLOOM_OIDC_ISSUER_URL=" + s.identity.URL,
 		"BLOOM_OIDC_CLIENT_ID=" + standin.IdentityClient, "BLOOM_OIDC_CLIENT_SECRET=" + standin.IdentityClient, "BLOOM_OIDC_DEFAULT_ROLE=member",
-	}, os.WriteFile(authority, s.tmdb.Authority, 0o600)
+	}, os.WriteFile(authority, slices.Concat(s.tmdb.Authority, s.mail.Authority), 0o600)
 }
 
 // closeLater is called for each stand-in as soon as it listens, so a later one

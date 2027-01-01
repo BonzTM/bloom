@@ -97,6 +97,18 @@ func (m *Manager) Added(tmdbID int) []Object {
 	return matching(m.additions, "tmdbId", text(tmdbID))
 }
 
+// Save returns a function that brings the titles back.
+func (m *Manager) Save() func() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	titles := copyAll(m.titles)
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.titles = copyAll(titles)
+	}
+}
+
 // Refuse makes the manager refuse a title for good.
 func (m *Manager) Refuse(tmdbID int) {
 	m.mu.Lock()

@@ -61,6 +61,11 @@ in the order in which the areas need each other.
   `go test ./internal/runtime -run TestRouteTableIsUnchanged -update` and commit the
   changed line of the route table. A GET route also needs an entry in
   `test/runtime/pages/pages.go`, which the outage check reads.
+  Every route needs its lines in `test/runtime/access/matrix.txt`. Write its rules first:
+  the permission that it needs, and who may use the record of another person. A test derives
+  each decision from them. The results below come from `scripts/verify-workers.sh --access`.
+  Read each one before you copy it. A route that changes something also needs a valid call in
+  `calls.go` beside it.
 - **A worker:** give it a `Run` method that ends with its context. Add it with a name to
   the entry of its area, and to `TestRunStartsEveryWorker`. It starts when the server
   answers. If it returns an error, Bloom stops and names the worker.
