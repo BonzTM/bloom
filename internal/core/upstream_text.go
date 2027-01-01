@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,9 +23,21 @@ func DisplayText(value string) string {
 	if len(value) <= MaxCatalogTextBytes {
 		return value
 	}
+	if value = strings.TrimSpace(value); len(value) <= MaxCatalogTextBytes {
+		return value
+	}
 	cut := MaxCatalogTextBytes
 	for !utf8.RuneStart(value[cut]) {
 		cut--
 	}
 	return strings.TrimSpace(value[:cut])
+}
+
+// DisplayTitle returns a neutral title when nothing of it is readable, so that the play
+// stays. A title that was never there stays empty.
+func DisplayTitle(title, itemType string) string {
+	if readable := DisplayText(title); readable != "" || title == "" {
+		return readable
+	}
+	return cmp.Or(DisplayText(itemType), "Unknown title")
 }

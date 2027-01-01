@@ -95,6 +95,15 @@ func TestWatchJSONLRepairsZeroBytesOfEarlierVersions(t *testing.T) {
 	}
 }
 
+func TestWatchJSONLLeavesOutAnInvalidDeviceID(t *testing.T) {
+	for _, id := range []string{`a\tb`, `a\u0096b`, strings.Repeat("x", core.MaxPlaybackDeviceIDBytes+1)} {
+		line := strings.Replace(validJSONLFixture(), `"device_id":""`, `"device_id":"`+id+`"`, 1)
+		if record, err := DecodeWatchJSONL([]byte(line)); err != nil || record.RecordID == "" || record.DeviceID != "" {
+			t.Errorf("%.20q: device %q, %v, want the watch without a device ID", id, record.DeviceID, err)
+		}
+	}
+}
+
 // A played mark gets its library from the catalog, which has no name for it.
 func TestWatchJSONLLibraryWithoutName(t *testing.T) {
 	const pair = `"library_id":"","library_name":""`

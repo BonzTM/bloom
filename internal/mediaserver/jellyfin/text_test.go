@@ -37,23 +37,40 @@ func TestBadTextOfASessionKeepsItsPlay(t *testing.T) {
 	for text, want := range map[string]string{
 		`T\u0000V`: "TV", "T\xffV": "T\uFFFDV", `\nT\t\u0085V\u0096`: "T V", longText: longText[:500],
 		`\"` + strings.Repeat(",", maxResponseValues+1): `"` + strings.Repeat(",", 499),
-		strings.Repeat("語", 200):                        strings.Repeat("語", 166), `\u0000`: "",
-		"📺 👨‍👩‍👧": "📺 👨‍👩‍👧", "תחנת\u200f": "תחנת\u200f", "e\u0301": "e\u0301", ` Anna's \"TV\" `: ` Anna's "TV" `,
+		strings.Repeat("語", 200):                        strings.Repeat("語", 166), `\u0000`: "", `\u0096\t`: "",
+		strings.Repeat(" ", 500) + "Late": "Late",
+		"📺 👨‍👩‍👧":                         "📺 👨‍👩‍👧", "תחנת\u200f": "תחנת\u200f", "e\u0301": "e\u0301", ` Anna's \"TV\" `: ` Anna's "TV" `,
 	} {
 		for _, field := range []string{`"DeviceName":"TV"`, `"Client":"App"`, `"UserName":"alice"`, `"Type":"Episode"`, `"Name":"Pilot"`} {
 			name := field[strings.LastIndex(field[:strings.LastIndex(field, `":"`)], `"`):strings.LastIndex(field, `":"`)]
 			bad := strings.Replace(goodPlayer, field, field[:strings.LastIndex(field, `":"`)]+`":"`+text+`"`, 1)
 			listing, err := answering(t, "["+bad+","+strings.Replace(goodPlayer, `"good"`, `"other"`, 1)+"]").ListSessions(t.Context())
-			skipped := name == `"Name` && want == ""
-			if err != nil || listing.Complete() == skipped || len(listing.Present()) != 2-len(listing.Unusable()) {
+			if err != nil || !listing.Complete() || len(listing.Present()) != 2 {
 				t.Errorf("%s %.20q: %d sessions, %v", name, text, len(listing.Present()), err)
 				continue
 			}
 			s := listing.Present()[0]
-			if !skipped && !slices.Contains([]string{s.DeviceName, s.Client, s.Username, s.ItemType, s.SeriesName, s.ItemName}, want) {
+			want := want
+			if name == `"Name` && want == "" {
+				want = "Episode" // The type stands for a title without anything readable.
+			}
+			if s.ItemName == "" || !slices.Contains([]string{s.DeviceName, s.Client, s.Username, s.ItemType, s.SeriesName, s.ItemName}, want) {
 				t.Errorf("%s %.20q: session = %.300v, want %.20q", name, text, s, want)
 			}
 		}
+	}
+}
+
+func TestPlayWithoutReadableTitleAndType(t *testing.T) {
+	t.Parallel()
+	record := strings.NewReplacer(`"Pilot"`, `"\u0096"`, `"Type":"Episode"`, `"Type":"\u0000"`).Replace(goodPlayer)
+	listing, err := answering(t, "["+record+"]").ListSessions(t.Context())
+	if err != nil || len(listing.Present()) != 1 || listing.Present()[0].ItemName != "Unknown title" {
+		t.Errorf("sessions = %+v, %v, want the play with a neutral title", listing.Present(), err)
+	}
+	listing, err = answering(t, "["+strings.Replace(goodPlayer, `"Pilot"`, `""`, 1)+"]").ListSessions(t.Context())
+	if err != nil || len(listing.Present()) != 0 || listing.Complete() {
+		t.Errorf("sessions = %+v, %v, want a missing title skipped as before", listing.Present(), err)
 	}
 }
 

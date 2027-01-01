@@ -548,7 +548,7 @@ func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) 
 	if err != nil {
 		return core.PlaybackSession{}, &sessionSkipError{reason: skipInvalidStream}
 	}
-	session := core.PlaybackSession{
+	return core.PlaybackSession{
 		ServerSessionID: stringValue(value.Id), MediaUserID: value.UserId.String(),
 		Username: stringValue(value.UserName), DeviceID: *value.DeviceId,
 		DeviceName: stringValue(value.DeviceName), Client: stringValue(value.Client),
@@ -558,11 +558,7 @@ func mapSession(value jellyfinapi.SessionInfoDto) (core.PlaybackSession, error) 
 		Paused: boolValue(value.PlayState.IsPaused), PlayMethod: mapPlayMethod(value.PlayState.PlayMethod),
 		Stream:         stream,
 		LastActivityAt: core.NormalizeTime(*value.LastActivityDate),
-	}.WithDisplayText()
-	if session.ItemName == "" {
-		return core.PlaybackSession{}, &sessionSkipError{reason: skipMissingIdentity}
-	}
-	return session, nil
+	}.WithDisplayText(), nil
 }
 
 func mapStreamDetails(value jellyfinapi.SessionInfoDto) (*core.StreamDetails, error) {

@@ -142,7 +142,8 @@ type PlaybackSession struct {
 
 // WithDisplayText returns the session with every text that only describes it repaired.
 func (s PlaybackSession) WithDisplayText() PlaybackSession {
-	for _, text := range []*string{&s.Username, &s.DeviceName, &s.Client, &s.ItemName, &s.ItemType, &s.SeriesName} {
+	s.ItemName = DisplayTitle(s.ItemName, s.ItemType)
+	for _, text := range []*string{&s.Username, &s.DeviceName, &s.Client, &s.ItemType, &s.SeriesName} {
 		*text = DisplayText(*text)
 	}
 	return s
