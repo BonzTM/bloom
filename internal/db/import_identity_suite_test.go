@@ -10,6 +10,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
 )
 
 // runImportIdentityEngineTests: two records that are not certainly the same play both
@@ -42,6 +43,16 @@ func runImportIdentityEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 	})
 	t.Run("identity: each spelling of an item and a person", func(t *testing.T) { testSpellings(t, site) })
 	t.Run("identity: a play that Bloom recorded, in another spelling", func(t *testing.T) { testRecordedSpelling(t, site(t)) })
+	t.Run("identity: an import replaces a mark of another spelling in the catalog too", func(t *testing.T) {
+		testReplacedMarkTotals(t, site(t), func(site bloomSite, itemID string, started time.Time) {
+			importOnce(t, site.importFixture, core.ImportSourcePlaybackReporting, importedRecord("3", itemID, started))
+		})
+	})
+	t.Run("identity: a recorded play replaces a mark of another spelling in the catalog too", func(t *testing.T) {
+		testReplacedMarkTotals(t, site(t), func(site bloomSite, itemID string, started time.Time) {
+			site.collect(t, finishedWatch(t, site.importFixture, itemID, started, started.Add(time.Hour)))
+		})
+	})
 	t.Run("identity: a played mark of the longest item ID", func(t *testing.T) { testLongItemMark(t, site(t), site(t)) })
 	t.Run("identity: a batch beside 80,000 watches of one person", func(t *testing.T) { testLargeHistory(t, site(t)) })
 }
@@ -262,6 +273,29 @@ func testRecordedSpelling(t *testing.T, site bloomSite) {
 		if importOnce(t, site.importFixture, core.ImportSourcePlaybackReporting, record) != stored {
 			t.Errorf("a row %s after the recorded play: stored is %t, want %t", after, !stored, stored)
 		}
+	}
+}
+
+// The catalog and the mark have one spelling, the real watch has another.
+func testReplacedMarkTotals(t *testing.T, site bloomSite, watch func(bloomSite, string, time.Time)) {
+	t.Helper()
+	const canonical = "0123abcd-4567-89ab-cdef-0123456789ab"
+	compact := strings.ReplaceAll(canonical, "-", "")
+	started := site.now.Add(-48 * time.Hour)
+	seedImportCatalogItem(t, site.pool, site.driver, site.importFixture, compact)
+	importOnce(t, site.importFixture, core.ImportSourceJellyfinUserData, playedMark(compact, started))
+	assertLibraryItemRollup(t, site.pool, site.driver, site.serverID, compact, 1, 0, 1, started, started)
+	watch(site, canonical, started.Add(time.Hour))
+	site.wantWatches(t, 1)
+	store, err := db.NewLibraryCatalogStore(site.pool, site.driver)
+	if err != nil {
+		t.Fatalf("NewLibraryCatalogStore: %v", err)
+	}
+	items, err := store.ListCatalogItems(t.Context(), core.CatalogItemQuery{
+		MediaServerID: site.serverID, LibraryID: "library-1", Sort: core.CatalogSortName, Order: core.SortAscending, Limit: 10,
+	})
+	if err != nil || len(items) != 1 || items[0].Plays != 0 || items[0].UniqueUsers != 0 || items[0].LastPlayedAt != nil {
+		t.Errorf("the catalog has %+v, %v; want the item without the play of the mark", items, err)
 	}
 }
 

@@ -220,6 +220,12 @@ func spellingsOf(id string) idSpellings {
 	return spellings
 }
 
+func (s idSpellings) distinct() []string {
+	all := []string{s.asGiven, s.compact, s.hyphenated, s.upperCompact, s.upperHyphenated}
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
 func newPlayKey(userID, itemID string) playKey {
 	return playKey{user: spellingsOf(userID), item: spellingsOf(itemID)}
 }

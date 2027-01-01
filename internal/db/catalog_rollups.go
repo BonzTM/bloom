@@ -81,7 +81,7 @@ func uniqueCatalogRollupKeys(keys []catalogRollupKey) []catalogRollupKey {
 func playbackRollupKeys(mutations []core.PlaybackMutation) []catalogRollupKey {
 	keys := make([]catalogRollupKey, 0, len(mutations))
 	for _, mutation := range mutations {
-		keys = append(keys, catalogRollupKey{mutation.Watch.MediaServerID, mutation.Watch.ItemID})
+		keys = appendRollupKeys(keys, mutation.Watch.MediaServerID, mutation.Watch.ItemID)
 	}
 	return keys
 }
@@ -89,7 +89,16 @@ func playbackRollupKeys(mutations []core.PlaybackMutation) []catalogRollupKey {
 func importRollupKeys(batch core.ImportBatch) []catalogRollupKey {
 	keys := make([]catalogRollupKey, 0, len(batch.Records))
 	for _, record := range batch.Records {
-		keys = append(keys, catalogRollupKey{batch.MediaServerID, record.ItemID})
+		keys = appendRollupKeys(keys, batch.MediaServerID, record.ItemID)
+	}
+	return keys
+}
+
+// appendRollupKeys adds the item in each spelling: a new watch can replace a played mark
+// that has another one. An item outside the catalog is skipped later.
+func appendRollupKeys(keys []catalogRollupKey, serverID, itemID string) []catalogRollupKey {
+	for _, spelling := range spellingsOf(itemID).distinct() {
+		keys = append(keys, catalogRollupKey{serverID, spelling})
 	}
 	return keys
 }
