@@ -63,24 +63,44 @@ func (g *moduleGate) Do(ctx context.Context, call func(context.Context) error) e
 	if period == nil {
 		return fmt.Errorf("module %q: %w", g.name, core.ErrModuleOff)
 	}
+	asked := time.Now()
 	state, err := g.read(ctx)
+	callCtx, release := g.callContext(ctx, period, own)
+	defer release()
+	// These checks are the last step before the call.
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
+	}
+	if err == nil && time.Since(asked) > g.timings.readLimit {
+		err = errSwitchReadLate
 	}
 	period.judge(state, err)
 	if ended := period.ended(); ended != nil {
 		return fmt.Errorf("module %q: %w", g.name, errors.Join(ended, err))
 	}
-	callCtx, cancel := context.WithCancelCause(context.WithValue(context.WithoutCancel(ctx), periodKey{g}, period))
-	defer cancel(nil)
-	defer period.whenOver(cancel)()
-	defer context.AfterFunc(ctx, func() {
-		// The end of its own period leaves a call the time until the period is over.
+	return call(callCtx)
+}
+
+// callContext returns the context for a call, which ends with its caller and with its
+// period. Only the end of its own period leaves it the time until the period is over.
+func (g *moduleGate) callContext(ctx context.Context, period *modulePeriod, own bool) (callCtx context.Context, release func()) {
+	base, stopDeadline := context.WithValue(context.WithoutCancel(ctx), periodKey{g}, period), func() {}
+	if deadline, limited := ctx.Deadline(); limited {
+		base, stopDeadline = context.WithDeadline(base, deadline)
+	}
+	callCtx, cancel := context.WithCancelCause(base)
+	forgetPeriod := period.whenOver(cancel)
+	forgetCaller := context.AfterFunc(ctx, func() {
 		if cause := context.Cause(ctx); !own || !errors.Is(cause, core.ErrModuleOff) {
 			cancel(cause)
 		}
-	})()
-	return call(callCtx)
+	})
+	return callCtx, func() {
+		forgetCaller()
+		forgetPeriod()
+		cancel(nil)
+		stopDeadline()
+	}
 }
 
 // read returns only an answer that is still fresh.

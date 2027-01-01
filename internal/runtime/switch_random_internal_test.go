@@ -70,19 +70,18 @@ type randomTrial struct {
 
 func (r *randomTrial) run() {
 	r.calls = make(map[*trialCall]bool)
-	for range 4 {
-		r.runBloom(r.chance)
+	for life := range 4 {
+		r.runBloom(life%2 == 1)
 	}
-	r.locked(func() { r.calm = true; r.turn(true) })
-	r.runBloom(func(int) bool { return false })
 	if r.sent == 0 {
 		r.t.Error("nothing was sent, so this shows nothing")
 	}
 }
 
-// runBloom is one life of the process.
-func (r *randomTrial) runBloom(chance func(int) bool) {
-	r.locked(func() { r.stopped, r.fatal = false, false })
+// runBloom is one life of the process. It ends with a stop at a random moment, or with
+// a stable on, after which the workers of this same process must run again.
+func (r *randomTrial) runBloom(settles bool) {
+	r.locked(func() { r.stopped, r.fatal, r.calm = false, false, false })
 	gate := newModuleGate("trial", r, r.timings)
 	ctx, signal := context.WithCancel(r.t.Context())
 	list := []module{{name: "trial", gate: gate, workers: []worker{
@@ -94,26 +93,34 @@ func (r *randomTrial) runBloom(chance func(int) bool) {
 	for range 60 {
 		time.Sleep(r.upTo(15) * 100 * time.Millisecond)
 		r.assertCallsInTime()
-		if chance(4) {
+		if r.chance(4) {
 			r.locked(func() { r.turn(!r.state.On) })
 		}
-		if chance(3) {
+		if r.chance(3) {
 			requests.Go(func() { r.request(gate) })
 		}
 		if failed.Err() != nil {
 			break
 		}
 	}
-	if !r.calmNow() {
-		r.stop(signal, gate)
-	} else {
-		time.Sleep(r.timings.drain + 2*r.timings.settle)
-		r.assertCallsInTime()
-		r.assertWorkersRun()
-		signal()
+	if settles && failed.Err() == nil {
+		r.settle(failed)
 	}
+	r.stop(signal, gate)
 	r.assertEnd(<-done)
 	requests.Wait()
+}
+
+// settle turns the module off and on for the last time, and ends the failures.
+func (r *randomTrial) settle(failed context.Context) {
+	r.locked(func() { r.turn(false) })
+	time.Sleep(r.upTo(50) * 100 * time.Millisecond)
+	r.locked(func() { r.calm = true; r.turn(true) })
+	time.Sleep(r.timings.drain + 2*r.timings.settle)
+	r.assertCallsInTime()
+	if failed.Err() == nil { // a worker can have failed just before
+		r.assertWorkersRun()
+	}
 }
 
 // stop sends the signal, and a request at the same moment.
@@ -290,11 +297,6 @@ func (r *randomTrial) locked(do func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	do()
-}
-
-func (r *randomTrial) calmNow() (calm bool) {
-	r.locked(func() { calm = r.calm })
-	return calm
 }
 
 // chance is true once in n times.

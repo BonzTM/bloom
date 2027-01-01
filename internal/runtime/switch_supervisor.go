@@ -87,16 +87,17 @@ func (s *moduleSupervisor) runWorkers(ctx context.Context) error {
 	group, groupCtx := errgroup.WithContext(ctx)
 	for _, worker := range s.workers {
 		group.Go(func() error {
-			err := worker.runNamed(groupCtx)
-			if ctx.Err() == nil {
-				return err
+			err := worker.run(groupCtx)
+			if ctx.Err() == nil { // first, because the text of an error can take time
+				return worker.named(err)
 			}
-			s.noteLate(err)
+			s.noteLate(worker.named(err))
 			return nil
 		})
 	}
-	defer s.warnWhenOverdue(groupCtx)()
+	stopWarning := s.warnWhenOverdue(groupCtx)
 	err := group.Wait()
+	stopWarning()
 	if err == nil {
 		<-ctx.Done() // workers that end by themselves start again with the next period
 	}

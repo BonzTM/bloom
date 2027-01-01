@@ -35,9 +35,9 @@ type worker struct {
 	run  func(context.Context) error
 }
 
-// runNamed names the worker in its error.
-func (w worker) runNamed(ctx context.Context) error {
-	if err := w.run(ctx); err != nil {
+// named names the worker in its error.
+func (w worker) named(err error) error {
+	if err != nil {
 		return fmt.Errorf("worker %s: %w", w.name, err)
 	}
 	return nil

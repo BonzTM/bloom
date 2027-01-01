@@ -868,3 +868,160 @@ func TestTheRestOfAnOldWorkerCannotCallInTheNextPeriod(t *testing.T) {
 		}
 	})
 }
+
+// slowRegistration is a context that needs time to take a callback, except for the
+// first one, which belongs to the reading.
+type slowRegistration struct {
+	context.Context
+	delay time.Duration
+	taken atomic.Int32
+}
+
+func (c *slowRegistration) AfterFunc(do func()) func() bool {
+	if c.taken.Add(1) > 1 {
+		time.Sleep(c.delay)
+	}
+	return context.AfterFunc(c.Context, do)
+}
+
+// Value hides the standard context, which would take the callback without AfterFunc.
+func (*slowRegistration) Value(any) any { return nil }
+
+// Whatever happens before the call, the last step is the check of the period, the
+// caller, and the age of the reading.
+func TestTheLastStepBeforeACallIsTheCheck(t *testing.T) {
+	cases := map[string]struct {
+		delay time.Duration
+		turn  func(store *switchStore, leave context.CancelCauseFunc)
+		want  error
+	}{
+		"the module went off": {1400 * time.Millisecond, func(store *switchStore, _ context.CancelCauseFunc) { store.set(false, nil, 0) }, core.ErrModuleOff},
+		"the caller left":     {time.Second, func(_ *switchStore, leave context.CancelCauseFunc) { leave(nil) }, context.Canceled},
+		"the reading is old":  {5 * time.Second, func(*switchStore, context.CancelCauseFunc) {}, errSwitchReadLate},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := &switchStore{on: true}
+				gate := trialGate(store)
+				stop, _ := startTrial(t, gate)
+				defer stop()
+				ctx, leave := context.WithCancelCause(t.Context())
+				defer leave(nil)
+				result := make(chan error, 1)
+				go func() {
+					slow := &slowRegistration{Context: ctx, delay: test.delay}
+					result <- gate.Do(slow, func(context.Context) error { t.Error("the call ran"); return nil })
+					if slow.taken.Load() != 2 {
+						t.Errorf("%d callbacks, want the one of the reading and the one of the call", slow.taken.Load())
+					}
+				}()
+				time.Sleep(100 * time.Millisecond)
+				test.turn(store, leave)
+				if err := <-result; !errors.Is(err, test.want) {
+					t.Errorf("Do = %v, want %v", err, test.want)
+				}
+			})
+		})
+	}
+}
+
+// slowError needs time to become text.
+type slowError struct{ delay time.Duration }
+
+func (e slowError) Error() string {
+	time.Sleep(e.delay)
+	return "the store is gone"
+}
+
+func TestAFailureRightBeforeTheOffStopsBloomWhateverItsText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		failure := slowError{2 * time.Millisecond}
+		stop, failed := startTrial(t, trialGate(store), worker{name: "search", run: func(context.Context) error {
+			time.Sleep(999 * time.Millisecond)
+			return failure
+		}})
+		time.Sleep(900 * time.Millisecond)
+		store.set(false, nil, 0) // read at 1 second
+		time.Sleep(time.Minute)
+		select {
+		case err := <-failed:
+			if !errors.Is(err, failure) {
+				t.Errorf("run = %v, want the failure", err)
+			}
+		default:
+			t.Error("Bloom goes on without the failed worker")
+			stop()
+		}
+	})
+}
+
+// A module can have only requests, and a worker can end by itself.
+func TestWorkersThatHaveEndedAreNotOverdue(t *testing.T) {
+	ends := worker{name: "once", run: func(context.Context) error { return nil }}
+	for name, workers := range map[string][]worker{"no workers": nil, "a worker that ended": {ends}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				records := &messages{}
+				list := moduleWorkers([]module{{name: "trial", gate: trialGate(&switchStore{on: true}), workers: workers}}, slog.New(records))
+				ctx, cancel := context.WithCancel(t.Context())
+				_, done := startGroup(ctx, list)
+				time.Sleep(time.Hour)
+				cancel()
+				if err := <-done; err != nil {
+					t.Errorf("run = %v", err)
+				}
+				if got, want := records.snapshot(), []string{"module workers started", "module workers stopped"}; !slices.Equal(got, want) {
+					t.Errorf("log = %q, want %q", got, want)
+				}
+			})
+		})
+	}
+}
+
+func TestACallKeepsTheDeadlineOfItsWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		gate := trialGate(store)
+		took, ended := make(chan time.Duration, 1), make(chan error, 1)
+		stop, _ := startTrial(t, gate, worker{name: "send", run: func(ctx context.Context) error {
+			began := time.Now()
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			return gate.Do(ctx, func(ctx context.Context) error {
+				<-ctx.Done()
+				took <- time.Since(began)
+				ended <- ctx.Err()
+				return nil
+			})
+		}})
+		defer stop()
+		time.Sleep(time.Second)
+		store.set(false, nil, 0)
+		if got := <-took; got != 5*time.Second {
+			t.Errorf("the call ended after %s, want its 5 seconds", got)
+		}
+		if err := <-ended; !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the call ended with %v, want its deadline", err)
+		}
+	})
+}
+
+func TestALateAnswerStartsNoWorkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true, delay: defaultSwitchTimings().readLimit + time.Millisecond}
+		counter := &runCounter{}
+		stop, _ := startTrial(t, trialGate(store), worker{name: "count", run: counter.run})
+		defer stop()
+		time.Sleep(time.Minute)
+		if got := counter.starts.Load(); got != 0 {
+			t.Errorf("starts = %d, want none", got)
+		}
+		store.set(true, nil, 0)
+		time.Sleep(5 * time.Second)
+		if got := counter.running.Load(); got != 1 {
+			t.Errorf("running = %d with answers in time, want 1", got)
+		}
+	})
+}
