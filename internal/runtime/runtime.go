@@ -157,11 +157,12 @@ func runService(
 
 // serviceWiring holds what each area built.
 type serviceWiring struct {
-	platform   platformParts
-	requests   requestParts
-	people     peopleParts
-	statistics statisticsParts
-	indexers   indexersParts
+	platform    platformParts
+	requests    requestParts
+	people      peopleParts
+	statistics  statisticsParts
+	indexers    indexersParts
+	downloaders downloadersParts
 }
 
 // wireServiceDependencies builds the areas in the order in which they need each
@@ -216,8 +217,9 @@ func wireServiceDependencies(
 	}
 	ownership.provider = platform.oidcProvider
 	indexers := indexersParts{gate: newModuleGate(moduleIndexers, platform.switches, defaultSwitchTimings())}
+	downloaders := downloadersParts{gate: newModuleGate(moduleDownloaders, platform.switches, defaultSwitchTimings())}
 	return serviceWiring{
-		platform: platform, requests: requests, people: people, statistics: statistics, indexers: indexers,
+		platform: platform, requests: requests, people: people, statistics: statistics, indexers: indexers, downloaders: downloaders,
 	}, nil
 }
 

@@ -100,13 +100,13 @@ func (c *runCounter) run(ctx context.Context) error {
 func TestModuleWorkersLeavesAModuleWithoutASwitchAlone(t *testing.T) {
 	parts := indexersParts{gate: trialGate(&switchStore{})}
 	switched := []string{}
-	for _, module := range listModules(serviceWiring{indexers: parts}) {
+	for _, module := range listModules(serviceWiring{indexers: parts, downloaders: downloadersParts(parts)}) {
 		if module.gate != nil {
 			switched = append(switched, module.name)
 		}
 	}
-	if !slices.Equal(switched, []string{"indexers"}) {
-		t.Errorf("modules with a switch = %q, want only indexers", switched)
+	if !slices.Equal(switched, []string{"indexers", "downloaders"}) {
+		t.Errorf("modules with a switch = %q, want indexers and downloaders", switched)
 	}
 	failure := errors.New("the store is gone")
 	plain := module{name: "plain", workers: []worker{{name: "a", run: func(context.Context) error { return failure }}, {name: "b"}}}

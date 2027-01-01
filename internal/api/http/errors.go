@@ -69,6 +69,8 @@ const (
 	codeSessionNotControllable  = "session_not_controllable"
 	codeModuleDisabled          = "module_disabled"
 	codeModuleSwitchedAgain     = "module_switched_again"
+	codeModuleMissing           = "module_missing"
+	codeModuleInUse             = "module_in_use"
 	reasonUnreachable           = "unreachable"
 	reasonUnauthorized          = "unauthorized"
 	reasonNotFound              = "not_found"
@@ -141,6 +143,12 @@ func errorClass(err error) (status int, code string) {
 // accessErrorClass maps what is left after the domain errors: a caller that may
 // not pass, a busy or unready server, and a request that no handler reads.
 func accessErrorClass(err error) (status int, code string) {
+	if dependency, ok := errors.AsType[*core.ModuleDependencyError](err); ok {
+		if dependency.On {
+			return http.StatusConflict, codeModuleMissing
+		}
+		return http.StatusConflict, codeModuleInUse
+	}
 	switch {
 	case errors.Is(err, core.ErrModuleStateUnknown): // It comes together with ErrModuleOff.
 		return http.StatusServiceUnavailable, codeUnavailable
@@ -302,8 +310,17 @@ func writeError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err
 		Code:      code,
 		Message:   safeMessage(status, err),
 		Reason:    upstreamFailureReason(err, code),
+		Modules:   otherModules(err),
 		RequestID: requestIDFrom(r.Context()),
 	})
+}
+
+// otherModules names the modules that stand in the way of a switch.
+func otherModules(err error) []string {
+	if dependency, ok := errors.AsType[*core.ModuleDependencyError](err); ok {
+		return dependency.Modules
+	}
+	return nil
 }
 
 func upstreamFailureReason(err error, code string) string {

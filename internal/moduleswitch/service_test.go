@@ -3,6 +3,7 @@ package moduleswitch_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -21,6 +22,7 @@ type memoryStore struct {
 	mu   sync.Mutex // Two people can switch at once.
 	rows map[string]core.ModuleSwitch
 	err  error
+	last core.ModuleChange
 }
 
 func (s *memoryStore) ModuleState(_ context.Context, name string) (core.ModuleState, error) {
@@ -39,17 +41,19 @@ func (s *memoryStore) ListModuleSwitches(context.Context) ([]core.ModuleSwitch, 
 	return rows, s.err
 }
 
-func (s *memoryStore) SwitchModule(ctx context.Context, name string, on bool, at time.Time) (core.ModuleState, bool, error) {
+func (s *memoryStore) SwitchModule(ctx context.Context, change core.ModuleChange) (core.ModuleState, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.last = change
 	if err := errors.Join(s.err, ctx.Err()); err != nil {
 		return core.ModuleState{}, false, err
 	}
-	if s.rows[name].State.On == on {
-		return s.rows[name].State, false, nil
+	row := s.rows[change.Name]
+	if row.State.On == change.On {
+		return row.State, false, nil
 	}
-	s.rows[name] = core.ModuleSwitch{Name: name, State: core.ModuleState{On: on, Change: s.rows[name].State.Change + 1}, ChangedAt: at}
-	return s.rows[name].State, true, nil
+	s.rows[change.Name] = core.ModuleSwitch{Name: change.Name, State: core.ModuleState{On: change.On, Change: row.State.Change + 1}, ChangedAt: change.At}
+	return s.rows[change.Name].State, true, nil
 }
 
 var timings = moduleswitch.Timings{Settle: 4 * time.Second, Finish: 23 * time.Second}
@@ -159,6 +163,35 @@ func TestAPersonWhoLeavesDoesNotStopTheChange(t *testing.T) {
 }
 
 // F4 and F14: a stored switch of a later version is no module of this one.
+// DL-2: a module that goes on needs the ones that it names, and one that goes off must not
+// be needed any more.
+func TestTheStoreGetsTheRuleOfEachChange(t *testing.T) {
+	store := &memoryStore{rows: make(map[string]core.ModuleSwitch)}
+	idle := func() moduleswitch.Period { return moduleswitch.Period{} }
+	service, err := moduleswitch.New(store, bubbleClock{}, []moduleswitch.Module{
+		{Name: "base", Period: idle}, {Name: "first", Needs: []string{"base"}, Period: idle}, {Name: "second", Needs: []string{"base", "first"}, Period: idle},
+	}, timings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		on   bool
+		want []string
+	}{
+		{"base", true, nil},
+		{"first", true, []string{"base"}},
+		{"second", true, []string{"base", "first"}},
+		{"base", false, []string{"first", "second"}},
+		{"first", false, []string{"second"}},
+		{"second", false, nil},
+	} {
+		if _, err := service.Switch(t.Context(), test.name, test.on); err != nil || store.last.Name != test.name || store.last.On != test.on || !slices.Equal(store.last.Others, test.want) {
+			t.Errorf("%s to %t: %+v, %v; want the others %q", test.name, test.on, store.last, err, test.want)
+		}
+	}
+}
+
 func TestUnknownModules(t *testing.T) {
 	store := &memoryStore{rows: map[string]core.ModuleSwitch{"later": {Name: "later", State: core.ModuleState{On: true, Change: 1}}}}
 	service := newService(t, store, nil)

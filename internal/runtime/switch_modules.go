@@ -9,7 +9,10 @@ import (
 
 // The names of the modules with a switch. They are in the database and in the API, so
 // they never change.
-const moduleIndexers = "indexers"
+const (
+	moduleIndexers    = "indexers"
+	moduleDownloaders = "downloaders"
+)
 
 // buildModuleSwitches offers the switches of the modules that have one.
 func buildModuleSwitches(store core.ModuleSwitchStore, clock core.Clock, modules []module) (*moduleswitch.Service, error) {
@@ -17,7 +20,7 @@ func buildModuleSwitches(store core.ModuleSwitchStore, clock core.Clock, modules
 	var switched []moduleswitch.Module
 	for _, module := range modules {
 		if module.gate != nil {
-			switched = append(switched, moduleswitch.Module{Name: module.name, Period: module.gate.currentPeriod})
+			switched = append(switched, moduleswitch.Module{Name: module.name, Needs: module.needsModules, Period: module.gate.currentPeriod})
 		}
 	}
 	service, err := moduleswitch.New(store, clock, switched, moduleswitch.Timings{

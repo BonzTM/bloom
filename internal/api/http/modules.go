@@ -123,9 +123,13 @@ func (s *Server) auditModule(r *http.Request, name string, on, changed bool, err
 	if on {
 		event.Action = "module.enable"
 	}
+	_, inTheWay := errors.AsType[*core.ModuleDependencyError](err)
 	switch {
 	case errors.Is(err, core.ErrNotFound): // The name can be any text.
 		event.Resource, event.Result, event.Reason = auditResourceModules, telemetry.AuditFailure, "not_found"
+	case inTheWay:
+		_, event.Reason = errorClass(err)
+		event.Result = telemetry.AuditFailure
 	case err != nil:
 		event.Result, event.Reason = telemetry.AuditFailure, "failed"
 	case !changed:

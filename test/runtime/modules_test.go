@@ -27,13 +27,13 @@ func (s *site) modules(ctx context.Context, t *testing.T, name string) []module 
 
 // switchModule does what an operator does, and checks that the answer waits until
 // every process knows the change (ADR 0013).
-func (s *site) switchModule(ctx context.Context, t *testing.T, on bool) {
+func (s *site) switchModule(ctx context.Context, t *testing.T, name string, on bool) {
 	t.Helper()
 	began := time.Now()
 	var answer module
-	s.do(ctx, t, http.StatusOK, "module-switch", http.MethodPut, "/modules/indexers", object{"enabled": on}, &answer)
+	s.do(ctx, t, http.StatusOK, "module-switch-"+name, http.MethodPut, "/modules/"+name, object{"enabled": on}, &answer)
 	if took := time.Since(began); answer.Enabled != on || answer.ChangedAt == "" || took < 4*time.Second || took > 10*time.Second {
-		t.Errorf("the switch to %t answered %+v after %s", on, answer, took)
+		t.Errorf("the switch of %s to %t answered %+v after %s", name, on, answer, took)
 	}
 }
 
@@ -42,45 +42,48 @@ func (s *site) switchModule(ctx context.Context, t *testing.T, on bool) {
 func checkModulesOff(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
 	t.Helper()
 	if olderHas(t, "/modules/{name}") {
-		s.moduleIsOn(ctx, t, "modules-after-upgrade")
+		s.moduleIs(ctx, t, "indexers", "on")
 		return
 	}
-	if got := s.modules(ctx, t, "modules-after-upgrade"); !slices.Equal(got, []module{{Name: "indexers", Status: "off"}}) {
-		t.Errorf("the modules are %+v, want only indexers, off and never switched", got)
+	if got := s.modules(ctx, t, "modules-after-upgrade"); !slices.Equal(got, []module{{Name: "indexers", Status: "off"}, {Name: "downloaders", Status: "off"}}) {
+		t.Errorf("the modules are %+v, want indexers and downloaders, off and never switched", got)
 	}
 	if rows := s.snapshot(ctx, t)["module_switches"].Rows; len(rows) != 0 {
 		t.Errorf("the upgrade stored the switches %v", rows)
 	}
 }
 
-// checkModulesAfterReturn: the older version kept a switch that it does not know, and
-// after the next upgrade the module is on as before (spec 0004, IX-12).
+// checkModulesAfterReturn: the older version kept the switches that it does not know, and
+// after the next upgrade the modules are on as before (spec 0004, IX-12, and spec 0005).
 func checkModulesAfterReturn(ctx context.Context, t *testing.T, s *site, state *rollback) {
 	t.Helper()
-	before := find(state.before["module_switches"], "name", "indexers")
-	if before == nil {
-		t.Fatal("the newer version left no switch behind")
-	}
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
-	after := find(s.snapshot(ctx, t)["module_switches"], "name", "indexers")
-	for column, value := range before {
-		if after[column] != value {
-			t.Errorf("%s was %s, and is now %s", column, value, after[column])
+	rows := s.snapshot(ctx, t)["module_switches"]
+	for _, name := range []string{"indexers", "downloaders"} {
+		before, after := find(state.before["module_switches"], "name", name), find(rows, "name", name)
+		if before == nil {
+			t.Fatalf("the newer version left no switch of %s behind", name)
 		}
+		for column, value := range before {
+			if after[column] != value {
+				t.Errorf("%s of %s was %s, and is now %s", column, name, value, after[column])
+			}
+		}
+		s.moduleIs(ctx, t, name, "on")
 	}
-	s.moduleIsOn(ctx, t, "modules-after-return")
 }
 
-func (s *site) moduleIsOn(ctx context.Context, t *testing.T, name string) {
+func (s *site) moduleIs(ctx context.Context, t *testing.T, name, status string) {
 	t.Helper()
-	s.wait(ctx, t, shortPass, "the module is on again", func(ctx context.Context) error {
-		got := s.modules(ctx, t, name)
-		if len(got) != 1 || !got[0].Enabled || got[0].Status != "on" {
+	s.wait(ctx, t, shortPass, name+" is "+status, func(ctx context.Context) error {
+		got := s.modules(ctx, t, "modules-"+name)
+		index := slices.IndexFunc(got, func(one module) bool { return one.Name == name })
+		if index < 0 || got[index].Status != status || got[index].Enabled != (status == "on") {
 			return fmt.Errorf("the modules are %+v", got)
 		}
 		return nil

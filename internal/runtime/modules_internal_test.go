@@ -30,13 +30,14 @@ func TestValidateModulesRefuses(t *testing.T) {
 		extra module
 		want  string
 	}{
-		"a module twice":         {module{name: "discovery"}, `module "discovery" is listed twice`},
-		"a module without name":  {module{}, `has a module without a name`},
-		"a route twice":          {module{name: "extra", routes: httpapi.DiscoveryRoutes()[:1]}, `route "GET /api/v1/metadata/search" is listed twice, by module "discovery" and module "extra"`},
-		"a worker twice":         {module{name: "extra", workers: []worker{{name: "imports", run: idle}}}, `worker "imports" is listed twice`},
-		"a permission twice":     {module{name: "extra", permissions: []core.Permission{core.PermissionAdminRoles}}, `permission "admin.roles" is listed twice`},
-		"an unknown permission":  {module{name: "extra", permissions: []core.Permission{"admin.invented"}}, `module "extra" owns the unknown permission "admin.invented"`},
-		"a need without a match": {module{name: "extra", needs: []capability{"releases"}}, `module "extra" needs "releases", which no module provides`},
+		"a module twice":             {module{name: "discovery"}, `module "discovery" is listed twice`},
+		"a module without name":      {module{}, `has a module without a name`},
+		"a route twice":              {module{name: "extra", routes: httpapi.DiscoveryRoutes()[:1]}, `route "GET /api/v1/metadata/search" is listed twice, by module "discovery" and module "extra"`},
+		"a worker twice":             {module{name: "extra", workers: []worker{{name: "imports", run: idle}}}, `worker "imports" is listed twice`},
+		"a permission twice":         {module{name: "extra", permissions: []core.Permission{core.PermissionAdminRoles}}, `permission "admin.roles" is listed twice`},
+		"an unknown permission":      {module{name: "extra", permissions: []core.Permission{"admin.invented"}}, `module "extra" owns the unknown permission "admin.invented"`},
+		"a need without a match":     {module{name: "extra", needs: []capability{"releases"}}, `module "extra" needs "releases", which no module provides`},
+		"a module that is not there": {module{name: "extra", needsModules: []string{"nonsense"}}, `module "extra" needs the module "nonsense", which is not in the list`},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {

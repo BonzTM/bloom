@@ -51,7 +51,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		s.do(ctx, t, http.StatusCreated, "old-key", http.MethodPost, "/me/api-keys", object{"name": "Old key"}, nil)
 	}
 	if olderHas(t, "/modules/{name}") {
-		s.switchModule(ctx, t, true)
+		s.switchModule(ctx, t, "indexers", true)
 	}
 	state.people = s.signInEverybody(ctx, t)
 	if s.binary == *older { // The list of routes is the one of that version.

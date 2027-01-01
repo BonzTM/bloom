@@ -177,7 +177,7 @@ drive_permissions() {
 drive_modules() {
   local body='{"enabled":true}' json='Content-Type: application/json' began
   call modules owner.jar "$base/api/v1/modules"
-  check "modules: indexers starts off" modules.json body_has modules '{"items":[{"name":"indexers","enabled":false,"status":"off"}]}'
+  check "modules: each starts off" modules.json body_has modules '{"items":[{"name":"indexers","enabled":false,"status":"off"},{"name":"downloaders","enabled":false,"status":"off"}]}'
   call module-viewer viewer.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/indexers"
   check "modules: an account without a role cannot turn it on" module-viewer.status status_is module-viewer 403
   call module-nobody - -X PUT -H "$json" -d "$body" "$base/api/v1/modules/indexers"
@@ -185,14 +185,24 @@ drive_modules() {
   call module-unknown owner.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/requests"
   check "modules: a feature of today has no switch" module-unknown.status status_is module-unknown 404
   call modules-still owner.jar "$base/api/v1/modules"
-  check "modules: it is still off" modules-still.json body_has modules-still '"enabled":false,"status":"off"'
+  check "modules: it is still off" modules-still.json body_has modules-still '"name":"indexers","enabled":false,"status":"off"'
+  call module-alone owner.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/downloaders"
+  check "modules: downloaders needs indexers first" module-alone.status status_is module-alone 409
+  check "modules: the answer names indexers" module-alone.json body_has module-alone '"modules":["indexers"]'
   began=$SECONDS
   call module-on owner.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/indexers"
   echo "$((SECONDS - began))" >"$evidence/module-wait.txt"
   check "modules: the owner turns it on" module-on.json body_has module-on '"enabled":true,"status":"on"'
   check "modules: the answer waits until every process knows" module-wait.txt test "$(cat "$evidence/module-wait.txt")" -ge 3
   call modules-on owner.jar "$base/api/v1/modules"
-  check "modules: it is on" modules-on.json body_has modules-on '"enabled":true,"status":"on"'
+  check "modules: it is on" modules-on.json body_has modules-on '"name":"indexers","enabled":true,"status":"on"'
+  call module-second owner.jar -X PUT -H "$json" -d "$body" "$base/api/v1/modules/downloaders"
+  check "modules: downloaders goes on after indexers" module-second.json body_has module-second '"enabled":true,"status":"on"'
+  call module-needed owner.jar -X PUT -H "$json" -d '{"enabled":false}' "$base/api/v1/modules/indexers"
+  check "modules: indexers cannot go off before downloaders" module-needed.status status_is module-needed 409
+  check "modules: the answer names downloaders" module-needed.json body_has module-needed '"modules":["downloaders"]'
+  call modules-both owner.jar "$base/api/v1/modules"
+  check "modules: both are still on" modules-both.json body_has modules-both '"name":"downloaders","enabled":true,"status":"on"'
 }
 
 drive_sign_out() {
