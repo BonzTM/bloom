@@ -120,7 +120,7 @@ contracts) gets an entry here.
 ### Fixed
 
 - Streams at the same time count a watch that was paused for more than two days and then
-  played again. Migration `00043_played_intervals_index` adds indexes on playing
+  played again. Migration `00040_played_intervals_index` adds indexes on playing
   intervals, so the chart stays quick on a long history.
 - On SQLite, a library sync waits for another write to finish instead of failing and
   staying failed until the next interval. Starting an import and granting a role wait too.
