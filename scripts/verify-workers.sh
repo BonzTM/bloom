@@ -28,10 +28,10 @@ for argument in "$@"; do
 done
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/bloom-workers.XXXXXX")" || die "cannot create a temporary folder"
+trap 'rm -rf -- "$work"' EXIT
 evidence="${EVIDENCE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/bloom-evidence.XXXXXX")}"
 if [ -z "$evidence" ] || ! mkdir -p "$evidence"; then die "cannot create the evidence folder"; fi
 evidence="$(realpath -- "$evidence")"
-trap 'rm -rf -- "$work"' EXIT
 
 # The driver stops Bloom and the container itself when it gets the signal.
 interrupted() {
