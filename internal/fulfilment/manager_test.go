@@ -433,6 +433,26 @@ func TestTransientAvailabilityFailureRemainsProcessing(t *testing.T) {
 	}
 }
 
+// A call that hangs uses up its own time, so its failure is not marked as retryable.
+func TestSilentServiceKeepsRequestProcessing(t *testing.T) {
+	for name, silence := range map[string]error{
+		"download manager": &core.DownloadManagerError{Kind: core.DownloadManagerUnavailable, Err: context.DeadlineExceeded},
+		"media server":     &core.MediaServerError{Kind: core.MediaServerUnavailable, Err: context.DeadlineExceeded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newManagerFixture(t)
+			fixture.requests = processingRequests(1)
+			fixture.progressErr = silence
+			if _, err := fixture.manager(t).pollAvailability(t.Context()); !errors.Is(err, silence) {
+				t.Errorf("pollAvailability = %v, want the failure to be reported", err)
+			}
+			if fixture.requests[0].Status != core.RequestProcessing || len(fixture.events) != 0 {
+				t.Errorf("request = %+v events = %+v, want it open", fixture.requests[0], fixture.events)
+			}
+		})
+	}
+}
+
 func TestDispatchStopsMidBatchOnCancellation(t *testing.T) {
 	fixture := newManagerFixture(t)
 	fixture.requests = append(fixture.requests, core.MediaRequest{

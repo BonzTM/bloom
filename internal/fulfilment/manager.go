@@ -448,15 +448,18 @@ func retryable(err error) bool {
 	return errors.As(err, &classified) && classified.Retryable
 }
 
+// terminalAvailabilityError reports a failure that the next check would meet
+// again. A service that does not answer is none: a call that used up its time
+// says nothing about the request, although it is not worth an instant retry.
 func terminalAvailabilityError(err error) bool {
 	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrDownloadItemMissing) {
 		return true
 	}
 	if downloadErr, ok := errors.AsType[*core.DownloadManagerError](err); ok {
-		return !downloadErr.Retryable
+		return !downloadErr.Retryable && downloadErr.Kind != core.DownloadManagerUnavailable
 	}
 	mediaErr, ok := errors.AsType[*core.MediaServerError](err)
-	return ok && !mediaErr.Retryable
+	return ok && !mediaErr.Retryable && mediaErr.Kind != core.MediaServerUnavailable
 }
 
 func availabilityFailureReason(err error) string {
