@@ -58,6 +58,23 @@ func TestSQLiteDSNWithForeignKeys(t *testing.T) {
 	}
 }
 
+func TestSQLiteDSNWithWriteLock(t *testing.T) {
+	for _, test := range []struct{ name, dsn, want string }{
+		{"plain path", "bloom.db", "bloom.db?_txlock=immediate"},
+		{"existing query", "file:bloom.db?_pragma=foreign_keys(1)", "file:bloom.db?_pragma=foreign_keys(1)&_txlock=immediate"},
+		{"operator choice", "file:bloom.db?_txlock=deferred", "file:bloom.db?_txlock=deferred"},
+		{"encoded operator choice", "file:bloom.db?%5Ftxlock=exclusive", "file:bloom.db?%5Ftxlock=exclusive"},
+		{"text inside another value", "file:bloom.db?label=_txlock=deferred", "file:bloom.db?label=_txlock=deferred&_txlock=immediate"},
+		{"malformed query", "file:bloom.db?label=%zz", "file:bloom.db?label=%zz"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := sqliteDSNWithWriteLock(test.dsn); got != test.want {
+				t.Fatalf("sqliteDSNWithWriteLock(%q) = %q, want %q", test.dsn, got, test.want)
+			}
+		})
+	}
+}
+
 func TestOpenSQLiteLeadingQuestionMarkPathEnablesForeignKeys(t *testing.T) {
 	t.Chdir(t.TempDir())
 	pool, err := Open(t.Context(), sqliteTestConfig("?bloom.db"), discardTestLogger())
