@@ -71,6 +71,11 @@ in the order in which the areas need each other.
 - **A module:** write its spec first. Then add `routes_<name>.go` in `internal/api/http`,
   `module_<name>.go` in `internal/runtime`, and one line in `listModules`. Add the routes to
   `routeAreas` in the tests of `internal/api/http` too.
+- **A module with a switch:** set `gate` in its entry. Its workers then start and stop with
+  the switch, without a restart. They must return soon after their context ends. Send each call to an
+  outside service through `core.ModuleGate`, and record its result inside that call. The tests
+  have a small example in `internal/runtime/trial_module_internal_test.go`.
+  [ADR 0013](../decisions/0013-start-and-stop-modules-while-bloom-runs.md) has the limits and the reasons.
 
 ## Rules that shape the code
 

@@ -27,6 +27,19 @@ func TestRunSessionDurabilityAcrossRestartPostgres(t *testing.T) {
 	runSessionRestartSuite(t, cfg)
 }
 
+func TestSwitchAcrossTwoProcessesPostgres(t *testing.T) {
+	t.Parallel()
+	dsn := os.Getenv("BLOOM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("BLOOM_TEST_POSTGRES_DSN not set; skipping live PostgreSQL module switch test")
+	}
+	cfg := baseConfig(t, "127.0.0.1:0")
+	cfg.Database.Driver = config.DriverPostgres
+	cfg.Database.DSN = isolatedSessionDSN(t, dsn)
+	cfg.Database.MigrateOnStartup = true
+	runSwitchSuite(t, cfg)
+}
+
 func isolatedSessionDSN(t *testing.T, dsn string) string {
 	t.Helper()
 	schema := fmt.Sprintf("bloom_session_runtime_%d", os.Getpid())

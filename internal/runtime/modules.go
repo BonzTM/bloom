@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
 	"github.com/BonzTM/bloom/internal/core"
@@ -22,13 +23,24 @@ type module struct {
 	// provides and needs name the capabilities that modules share through
 	// interfaces in internal/core.
 	provides, needs []capability
+	// gate is the switch of the module (ADR 0013). Without one the module is always on.
+	gate *moduleGate
 }
 
 // worker is one background job. It runs from the moment the server answers until
-// its context ends. An error stops Bloom.
+// its context ends. An error stops Bloom. In a module with a switch, it runs again
+// each time the module goes on, and must return soon after its context ends.
 type worker struct {
 	name string
 	run  func(context.Context) error
+}
+
+// runNamed names the worker in its error.
+func (w worker) runNamed(ctx context.Context) error {
+	if err := w.run(ctx); err != nil {
+		return fmt.Errorf("worker %s: %w", w.name, err)
+	}
+	return nil
 }
 
 type capability string
@@ -69,9 +81,15 @@ func moduleRoutes(modules []module) []httpapi.Route {
 	return routes
 }
 
-func moduleWorkers(modules []module) []worker {
+// moduleWorkers lists what runs as long as Bloom does. For a module with a switch,
+// that is the supervisor of its workers.
+func moduleWorkers(modules []module, logger *slog.Logger) []worker {
 	var workers []worker
 	for _, module := range modules {
+		if module.gate != nil {
+			workers = append(workers, superviseModule(module, logger))
+			continue
+		}
 		workers = append(workers, module.workers...)
 	}
 	return workers
