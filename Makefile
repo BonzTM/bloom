@@ -103,7 +103,7 @@ DEFINITIONS ?= $(HOME)/.cache/bloom/definitions-ed76c8a3.zip
 
 definitions-report: ## Count how many of the public site definitions Bloom reads, and say why not the others (downloads the set once).
 	scripts/fetch-definitions.sh "$(DEFINITIONS)"
-	BLOOM_DEFINITIONS="$(DEFINITIONS)" go test -tags=definitions -count=1 -run=TestSD2CountTheRealSet -v ./internal/indexer/definition
+	BLOOM_DEFINITIONS="$(DEFINITIONS)" go test -tags=definitions -count=1 -run=RealSet$$ -v ./internal/indexer/definition
 
 verify-backup: ## Show that a backup comes back exactly, in both databases and a later version (needs web-build, Docker and Chrome). For 1 GB: scripts/verify-workers.sh --backup --large
 	scripts/verify-workers.sh --backup
