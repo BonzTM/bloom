@@ -117,7 +117,7 @@ address for the cookies to work.
 | | SABnzbd | NZBGet | qBittorrent |
 |---|---|---|---|
 | Sign-in | API key. The "NZB key" can only add | user and password. The "restricted user" can do what Bloom needs | API key from Web API 2.14.1, before that user and password |
-| Oldest version for Bloom | 4.2.0, see [below](#sabnzbd-420-and-521) | 16, which brought parameters for a job | 5.0 |
+| Oldest version for Bloom | 4.2.0, see [below](#sabnzbd-420-and-521) | 16, see [below](#nzbget-164-211-and-263) | 5.0 |
 | ID of a job | given when it is added | a number, given when it is added | the hash, known before |
 | Files of a failed or unfinished job | deleted only on request, and then the **whole folder**. Before 4.2.0, a failed job always loses it | the folder of most failed jobs is deleted **with the entry**, whole | on request, **only the files of the torrent**. A folder goes only when it is empty |
 | Files of a finished job | no deletion through the API | no deletion through the API | as above |
@@ -143,8 +143,8 @@ Sources:
 |---|---|---|---|
 | Queued | in the queue: Queued, Propagating, Checking, Grabbing, and each "Downloading" after the first | QUEUED, FETCHING | queuedDL, checkingDL, checkingResumeData |
 | Downloading | in the queue: the first Downloading or Fetching | DOWNLOADING | downloading, forcedDL, metaDL, forcedMetaDL, stalledDL |
-| Paused | Paused, and the jobs of a paused queue without the priority Force | PAUSED | stoppedDL |
-| Processing | in the history: Queued, QuickCheck, Verifying, Repairing, Fetching, Extracting, Moving, Running | PP_QUEUED to PP_FINISHED | moving |
+| Paused | Paused, and the jobs of a paused queue without the priority Force | PAUSED, and QUEUED in a paused queue with a priority below 900 | stoppedDL |
+| Processing | in the history: Queued, QuickCheck, Verifying, Repairing, Fetching, Extracting, Moving, Running | PP_QUEUED to PP_FINISHED, QS_QUEUED, QS_EXECUTING | moving |
 | Finished | Completed | SUCCESS/… | uploading, forcedUP, queuedUP, stalledUP, checkingUP, stoppedUP |
 | Needs attention | | WARNING/… | |
 | Failed | Failed | FAILURE/…, DELETED/… | error, missingFiles |
@@ -176,6 +176,36 @@ ran too, for the first point.
 - **An ID is `SABnzbd_nzo_…` in 4.2.0, and a UUID in 5.2.1.** A priority is a number or a word.
 - **From 4.3.0 on (by its source, and seen in 5.2.1), a job that is taken out of the history stays in an
   archive**, unless the call has `archive=0`. The history shows archived jobs only with `archive=1`.
+
+### NZBGet 16.4, 21.1, and 26.3
+
+Checked on 2027-01-01 with the programs of both projects in containers, and a made-up news server. 15.0
+ran too, for the oldest version.
+
+- **Before 16, a broken NZB file leaves nothing behind.** Its answer is `0`. Since 16, it has a number and a job
+  with "FAILURE/SCAN". The number `-1` is for a file that NZBGet could not store: seen with a name that
+  is too long, and by its source also with a full disk.
+- **The restricted user can do all that Bloom needs.** The user that only adds gets "Access denied" as an
+  answer with `200`. A wrong login gets `401` with nothing in it, and bans nobody.
+- **The settings have each password in plain text** for the main user, and stars for the restricted one.
+- **An escape such as `\u65e5` in a name is read wrongly.** A name with some of them loses its end. The same
+  characters as plain UTF-8 stay, except that an emoji becomes a dot.
+- **A category with an emoji cannot be used.** Its name has a dot there in each answer and in each call. The name
+  with the dot is no category, so the files would go to another folder.
+- **Only the part after the last slash counts as the name.** Characters that Windows does not take become `_`.
+- **An unknown category is no error**, as at SABnzbd. The job keeps the word.
+- **The same file twice is "DELETED/COPY"**, without a download. The mode `FORCE` prevents that for the own job.
+- **A removal deletes the folder, with files of others in it**, when the repair, the unpacking, or the password
+  failed. It depends on `ParStatus`, `UnpackStatus`, and `DeleteStatus`, not on the shown status: a failed job
+  that somebody marked as good says "SUCCESS/GOOD", and its folder is deleted too.
+- **An unfinished job loses its files** with its entry. Files of others stay there.
+- **"HistoryDelete" only hides a job.** It stays as the kind `DUP` with its name, in `history` with `true`.
+  16.4 writes the lower half of its size with a sign, so 3 GB is negative there.
+- **After a failed unpacking, `FinalDir` names the folder for finished files, and nothing is in it** (21.1 and 26.3). The files are in
+  `DestDir`.
+- **A paused queue does not show in its jobs.** They say "QUEUED", and only `status` says that it is paused.
+- **21.1 loses a pause** that comes before the first part of a job has arrived. The answer is `true`, and the
+  job goes on. A second pause after that part works. A pause while a job is unpacked says `true` and does nothing.
 
 ### qBittorrent 5.0.0, 5.2.0, and 5.3.2
 
