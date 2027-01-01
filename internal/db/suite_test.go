@@ -789,7 +789,7 @@ func runInviteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, acco
 	})
 	// Earlier than every record above, so that none of those is due.
 	runInviteSignupTests(t, signupFixture{
-		pool: pool, reader: reader, store: store, accountID: account.ID, serverID: server.ID, now: now.Add(-time.Hour),
+		pool: pool, driver: driver, reader: reader, store: store, accountID: account.ID, serverID: server.ID, now: now.Add(-time.Hour),
 	})
 }
 

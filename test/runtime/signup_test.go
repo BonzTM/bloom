@@ -38,6 +38,7 @@ var signupChecks = map[string][]signupCheck{
 		{"signup-last-use", checkLastUse},
 		{"signup-refused", checkRefusedSignup},
 		{"signup-browser-closed", checkClosedBrowser},
+		{"signup-overlap", checkOverlap},
 	},
 	"signup-stops": {
 		{"signup-late", checkLateSignup},
@@ -277,6 +278,33 @@ func checkClosedBrowser(ctx context.Context, t *testing.T, s *signupSite) {
 	if left, err := s.unfinished(ctx, "Impatient"); err != nil || left {
 		t.Errorf("the signup is listed as unfinished: %t, %v", left, err)
 	}
+}
+
+// checkOverlap: an administrator changes the new person before the signup can. The
+// signup waits for that change, and both of them work.
+func checkOverlap(ctx context.Context, t *testing.T, s *signupSite) {
+	t.Helper()
+	invite := s.invite(ctx, t, "overlap")
+	s.jellyfin.TreatSignup("Overlap", standin.Signup{After: time.Second, Policy: 1500 * time.Millisecond})
+	answer := s.start(ctx, invite, "Overlap")
+	var id string
+	s.wait(ctx, t, shortPass, "the person exists", func(context.Context) error {
+		if id = s.jellyfin.UserID("Overlap"); id == "" {
+			return errors.New("not yet")
+		}
+		return nil
+	})
+	changed, body, err := s.api.Send(ctx, http.MethodPatch, s.people()+"/"+id, object{"disabled": true})
+	if err != nil || changed >= http.StatusBadRequest {
+		t.Errorf("the administrator got %d (%v): %s", changed, err, body)
+	}
+	if status := <-answer; status != http.StatusCreated {
+		t.Errorf("the signup got %d, want 201", status)
+	}
+	if deletes := len(s.jellyfin.Calls(http.MethodDelete, "/Users/"+id)); deletes != 0 || !s.jellyfin.Disabled(id) {
+		t.Errorf("%d deletes, disabled: %t; want no delete and the change of the administrator", deletes, s.jellyfin.Disabled(id))
+	}
+	s.uses(ctx, t, invite, 1)
 }
 
 // checkLateSignup: Bloom gives up, and the media server creates the person later.

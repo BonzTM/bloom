@@ -188,6 +188,9 @@ type InviteReservationError struct {
 	ID    string
 	Token string
 	Err   error
+	// Unlock ends the signup's hold on the user it created. The caller calls it
+	// after the undo. It may be nil.
+	Unlock func(ctx context.Context)
 }
 
 func (e *InviteReservationError) Error() string {
@@ -253,7 +256,8 @@ type InviteProvisioningFailureStore interface {
 type InviteRedeemFunc func(ctx context.Context, invite Invite, lock InviteUserLock) (InviteRedemption, error)
 
 // InviteUserLock stores which user a signup has created, and keeps every other
-// writer off that user until the signup ends.
+// writer off that user until the signup ends. It waits for another writer until the
+// deadline of ctx. After an error the signup must not change or delete the user.
 type InviteUserLock func(ctx context.Context, mediaUserID string) error
 
 // MediaUser is a stable media-server identity. Created is true only when the

@@ -62,7 +62,9 @@ type inviteSignups struct {
 	clock core.Clock
 }
 
-func (s inviteSignups) redeem(ctx context.Context, signup core.InviteSignup, redeem core.InviteRedeemFunc) (bool, error) {
+func (s inviteSignups) redeem(
+	ctx context.Context, signup core.InviteSignup, redeem core.InviteRedeemFunc,
+) (linked bool, retErr error) {
 	if s.clock == nil || redeem == nil {
 		return false, core.ErrInvalidArgument
 	}
@@ -73,7 +75,15 @@ func (s inviteSignups) redeem(ctx context.Context, signup core.InviteSignup, red
 	workCtx, cancelWork := uncanceled(ctx, inviteSignupTime)
 	defer cancelWork()
 	lock := core.MediaUserLock{MediaServerID: invite.MediaServerID, Token: held.token, ExpiresAt: held.expiresAt}
-	defer func() { s.unlockUser(ctx, lock) }()
+	defer func() {
+		unlock := func(ctx context.Context) { s.unlockUser(ctx, lock) }
+		// The caller still has to undo the external work, so it keeps the user.
+		if left, ok := errors.AsType[*core.InviteReservationError](retErr); ok {
+			left.Unlock = unlock
+			return
+		}
+		unlock(ctx)
+	}()
 	redemption, err := redeem(workCtx, invite, func(ctx context.Context, userID string) error {
 		lock.MediaUserID = core.CanonicalMediaID(userID)
 		return s.holdUser(ctx, held, lock, userID)
@@ -83,7 +93,7 @@ func (s inviteSignups) redeem(ctx context.Context, signup core.InviteSignup, red
 	if err != nil {
 		return false, s.abandon(storeCtx, invite, held, err)
 	}
-	linked, err := s.store.finishSignup(storeCtx, held, invite, redemption)
+	linked, err = s.store.finishSignup(storeCtx, held, invite, redemption)
 	if err != nil {
 		return false, &core.InviteReservationError{ID: held.id, Token: held.token, Err: err}
 	}
@@ -144,20 +154,30 @@ func inviteWaitError(ctx context.Context) error {
 	return fmt.Errorf("wait for another invite signup: %w", ctx.Err())
 }
 
-// holdUser first stores the user, so that a crash from here on removes it.
+// holdUser first stores the user, so that a crash from here on removes it. Then it
+// waits for another writer of that user, such as an administrator.
 func (s inviteSignups) holdUser(ctx context.Context, held inviteReservation, lock core.MediaUserLock, userID string) error {
 	now := core.NormalizeTime(s.clock.Now())
 	if err := s.store.setReservationUser(ctx, held, userID, now); err != nil {
 		return err
 	}
-	acquired, err := s.locks.AcquireMediaUserLock(ctx, lock, now)
-	if err != nil {
-		return err
+	ticker := time.NewTicker(inviteSignupPoll)
+	defer ticker.Stop()
+	for {
+		acquired, err := s.locks.AcquireMediaUserLock(ctx, lock, core.NormalizeTime(s.clock.Now()))
+		switch {
+		case acquired:
+			return nil
+		case ctx.Err() != nil:
+			return core.NewMediaUserBusyError()
+		case err != nil:
+			return err
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
 	}
-	if !acquired {
-		return core.NewMediaUserBusyError()
-	}
-	return nil
 }
 
 // unlockUser ends the user lock of a signup that is over. A lock that stays

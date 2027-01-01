@@ -5,13 +5,17 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
+	inviteapp "github.com/BonzTM/bloom/internal/invite"
 	"github.com/BonzTM/bloom/internal/testutil"
 )
 
@@ -24,6 +28,7 @@ func inviteSignup(hash [sha256.Size]byte) core.InviteSignup {
 
 type signupFixture struct {
 	pool                *sql.DB
+	driver              config.Driver
 	reader              core.InviteReader
 	store               core.InviteStore
 	accountID, serverID string
@@ -40,6 +45,9 @@ func runInviteSignupTests(t *testing.T, f signupFixture) {
 		"an unsettled signup keeps the use until it is settled":  testSignupUnsettled,
 		"a crash after the user exists leaves a cleanup":         testSignupCrashWithUser,
 		"a failed last write keeps the use until the undo":       testSignupFailedFinish,
+		"a signup waits for another writer of its user":          testSignupWaitsForUser,
+		"a signup without the user lock deletes nobody":          testSignupWithoutUserLock,
+		"an undo after a failed last write has the user lock":    testSignupUndoHoldsUser,
 	} {
 		t.Run(name, func(t *testing.T) { test(t, f) })
 	}
@@ -293,4 +301,190 @@ func testSignupFailedFinish(t *testing.T, f signupFixture) {
 		t.Fatalf("signup after the undo: %v", err)
 	}
 	f.uses(t, invite.ID, 1)
+}
+
+// signupMedia is a media server that reports each step of a signup.
+type signupMedia struct {
+	userID             string
+	onCreate, onDelete func()
+	policies, deletes  int
+}
+
+func (*signupMedia) Get(context.Context, string) (core.MediaServerConnection, error) {
+	return core.MediaServerConnection{}, nil
+}
+
+func (*signupMedia) Libraries(context.Context, string) ([]core.Library, error) { return nil, nil }
+
+func (*signupMedia) ListInviteServers(context.Context, string, int) ([]core.InviteServer, error) {
+	return nil, nil
+}
+
+func (m *signupMedia) AcquireUserProvisioner(context.Context, string) (core.MediaUserProvisioner, func(), error) {
+	return m, func() {}, nil
+}
+
+func (m *signupMedia) CreateUser(_ context.Context, name, _ string) (core.MediaUser, error) {
+	m.onCreate()
+	return core.MediaUser{ID: m.userID, Name: name, Created: true}, nil
+}
+
+func (m *signupMedia) UpdateUserPolicy(context.Context, string, core.MediaUserPolicyChange) error {
+	m.policies++
+	return nil
+}
+
+func (m *signupMedia) DeleteUser(context.Context, string) error {
+	m.deletes++
+	if m.onDelete != nil {
+		m.onDelete()
+	}
+	return nil
+}
+
+// contested is an invite, a media server and the lock of another writer, who
+// takes the new user before the signup can.
+type contested struct {
+	signupFixture
+	invite core.Invite
+	code   string
+	media  *signupMedia
+	locks  core.MediaUserLockStore
+	other  core.MediaUserLock
+}
+
+func (f signupFixture) contest(t *testing.T) contested {
+	t.Helper()
+	locks, err := db.NewMediaUserLockStore(f.pool, f.driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, hash, err := core.NewInviteCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := contested{signupFixture: f, code: code, media: &signupMedia{userID: mustID(t)}, locks: locks}
+	c.invite = core.Invite{
+		ID: mustID(t), MediaServerID: f.serverID, CreatedBy: f.accountID, Label: "Contested",
+		MaxUses: new(1), CreatedAt: f.now, UpdatedAt: f.now,
+	}
+	if err := f.store.CreateInvite(t.Context(), c.invite, hash); err != nil {
+		t.Fatal(err)
+	}
+	c.other = core.MediaUserLock{
+		MediaServerID: f.serverID, MediaUserID: core.CanonicalMediaID(c.media.userID), Token: mustID(t), ExpiresAt: f.now.Add(time.Minute),
+	}
+	c.media.onCreate = func() {
+		if !c.otherLocks(t) {
+			t.Error("the other writer did not get the lock")
+		}
+	}
+	return c
+}
+
+func (c contested) otherLocks(t *testing.T) bool {
+	t.Helper()
+	acquired, err := c.locks.AcquireMediaUserLock(t.Context(), c.other, c.now)
+	if err != nil {
+		t.Errorf("lock of the other writer: %v", err)
+	}
+	return acquired
+}
+
+func (c contested) otherUnlocks(t *testing.T) {
+	t.Helper()
+	if err := c.locks.ReleaseMediaUserLock(context.WithoutCancel(t.Context()), c.other); err != nil {
+		t.Errorf("unlock of the other writer: %v", err)
+	}
+}
+
+func (c contested) accept(ctx context.Context, t *testing.T, store core.InviteStore) error {
+	t.Helper()
+	service, err := inviteapp.NewService(c.reader, store, c.media, c.media, testutil.NewFakeClock(c.now), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Accept(ctx, "", c.code, "Guest", "Th1s-is-a-unique-password!")
+	return err
+}
+
+func testSignupWaitsForUser(t *testing.T, f signupFixture) {
+	t.Helper()
+	c := f.contest(t)
+	created := c.media.onCreate
+	c.media.onCreate = func() {
+		created()
+		time.AfterFunc(300*time.Millisecond, func() { c.otherUnlocks(t) })
+	}
+	if err := c.accept(t.Context(), t, f.store); err != nil {
+		t.Errorf("signup = %v, want it to wait and finish", err)
+	}
+	if c.media.policies != 1 || c.media.deletes != 0 {
+		t.Errorf("%d policies and %d deletes, want 1 and 0", c.media.policies, c.media.deletes)
+	}
+	f.uses(t, c.invite.ID, 1)
+	if !c.otherLocks(t) {
+		t.Error("the signup kept the user lock")
+	}
+	c.otherUnlocks(t)
+}
+
+func testSignupWithoutUserLock(t *testing.T, f signupFixture) {
+	t.Helper()
+	c := f.contest(t)
+	defer c.otherUnlocks(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	if err := c.accept(ctx, t, f.store); !errors.Is(err, core.ErrInviteProvisioningPending) {
+		t.Errorf("signup = %v, want a pending cleanup", err)
+	}
+	if c.media.policies != 0 || c.media.deletes != 0 {
+		t.Errorf("%d policies and %d deletes without the user lock, want none", c.media.policies, c.media.deletes)
+	}
+	failure, err := f.claim(t, f.now)
+	if err != nil || failure.InviteID != c.invite.ID || failure.MediaUserID != c.media.userID || !failure.MediaUserOwned ||
+		failure.Reason != core.InviteProvisioningCleanupFailed {
+		t.Fatalf("claimed = %+v, %v; want the cleanup of the user", failure, err)
+	}
+	if err := f.failures(t).CompleteInviteProvisioningCleanup(t.Context(), failure.ID, failure.LeaseToken); err != nil {
+		t.Fatal(err)
+	}
+	f.uses(t, c.invite.ID, 0)
+}
+
+// brokenFinish gives the signup a user that the last write refuses.
+type brokenFinish struct {
+	core.InviteStore
+	core.InviteProvisioningFailureStore
+}
+
+func (s brokenFinish) RedeemInvite(
+	ctx context.Context, signup core.InviteSignup, clock core.Clock, redeem core.InviteRedeemFunc,
+) (bool, error) {
+	return s.InviteStore.RedeemInvite(ctx, signup, clock,
+		func(ctx context.Context, invite core.Invite, lock core.InviteUserLock) (core.InviteRedemption, error) {
+			_, err := redeem(ctx, invite, lock)
+			return core.InviteRedemption{ID: "invalid"}, err
+		})
+}
+
+func testSignupUndoHoldsUser(t *testing.T, f signupFixture) {
+	t.Helper()
+	c := f.contest(t)
+	c.media.onCreate = func() {}
+	c.media.onDelete = func() {
+		if c.otherLocks(t) {
+			t.Error("another writer got the user during the undo")
+		}
+	}
+	if err := c.accept(t.Context(), t, brokenFinish{f.store, f.failures(t)}); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Errorf("signup = %v, want the failed last write", err)
+	}
+	if c.media.deletes != 1 {
+		t.Errorf("%d deletes, want 1", c.media.deletes)
+	}
+	if !c.otherLocks(t) {
+		t.Error("the undo kept the user lock")
+	}
+	c.otherUnlocks(t)
 }

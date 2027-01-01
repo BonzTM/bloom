@@ -358,6 +358,9 @@ type acceptanceState struct {
 	invite      core.Invite
 	cleanup     bool
 	unresolved  bool
+	// unlocked means that another writer may hold the created user, so only the
+	// reconciler, which waits for the lock, may delete it.
+	unlocked bool
 }
 
 func (s *acceptanceState) redeem(
@@ -376,7 +379,8 @@ func (s *acceptanceState) redeem(
 	}
 	s.cleanup = true
 	if lockErr := lock(ctx, user.ID); lockErr != nil {
-		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, fmt.Errorf("lock created media user: %w", lockErr), 2)
+		s.unlocked = true
+		return core.InviteRedemption{}, s.finishProvisioningFailure(ctx, fmt.Errorf("lock created media user: %w", lockErr), 1)
 	}
 	if policyErr := applyMediaUserPolicy(ctx, s.provisioner, user.ID, invite.PolicyChange()); policyErr != nil {
 		cause := fmt.Errorf("set media user policy: %w", policyErr)
@@ -419,7 +423,7 @@ func (s *acceptanceState) finishProvisioningFailure(ctx context.Context, cause e
 }
 
 func (s *acceptanceState) compensate(ctx context.Context, cause error) error {
-	if !s.cleanup {
+	if !s.cleanup || s.unlocked {
 		return cause
 	}
 	if !s.created.Created {
@@ -438,6 +442,10 @@ func (s *acceptanceState) compensate(ctx context.Context, cause error) error {
 // undo removes what a failed signup left at the media server, stores what it could
 // not remove, and only then gives up the reservation of the use.
 func (s *acceptanceState) undo(ctx context.Context, cause error) error {
+	held, reserved := errors.AsType[*core.InviteReservationError](cause)
+	if reserved && held.Unlock != nil {
+		defer held.Unlock(ctx)
+	}
 	cause = s.compensate(ctx, cause)
 	if reason, pending := s.pendingReason(); pending {
 		recordErr := s.recordPending(ctx, reason)
@@ -446,7 +454,7 @@ func (s *acceptanceState) undo(ctx context.Context, cause error) error {
 			return cause
 		}
 	}
-	if held, ok := errors.AsType[*core.InviteReservationError](cause); ok {
+	if reserved {
 		s.releaseUse(ctx, held)
 	}
 	return cause

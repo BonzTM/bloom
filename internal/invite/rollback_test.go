@@ -47,13 +47,16 @@ func TestRollbackConfirmsANotFoundDelete(t *testing.T) {
 	}
 }
 
+// Without the lock, another writer may be changing the user. So the signup neither
+// writes nor deletes, and leaves the cleanup to the reconciler.
 func TestSignupLocksTheUserBeforeItsPolicy(t *testing.T) {
 	now := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	store := &fakeStore{invite: activeInvite(now), lockErr: core.NewMediaUserBusyError()}
 	provisioner := &fakeProvisioner{}
 	_, err := newService(t, store, defaultServers(), provisioner, now).
 		Accept(t.Context(), "", validCode(t), "new-user", "Th1s-is-a-unique-password!")
-	if err == nil || provisioner.policies != 0 || provisioner.deleted == 0 {
-		t.Fatalf("Accept = %v, %d policy writes, %d deletes; want a rollback without a policy write", err, provisioner.policies, provisioner.deleted)
+	if !errors.Is(err, core.ErrInviteProvisioningPending) || provisioner.policies != 0 || provisioner.deleted != 0 || len(store.failures) != 1 {
+		t.Fatalf("Accept = %v, %d policy writes, %d deletes, %d stored cleanups; want only the stored cleanup",
+			err, provisioner.policies, provisioner.deleted, len(store.failures))
 	}
 }
