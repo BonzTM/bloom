@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"net"
@@ -10,23 +11,36 @@ import (
 	"net/netip"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
 
 // network is a small internet: names with addresses, and servers behind them.
 // It records each connection, so that a test can count them at a target.
+//
+// Connections are in memory, because the tables open thousands, and real ones would
+// take the free ports of the machine from every other program. Only a test of the
+// dialer itself uses newSocketNetwork.
 type network struct {
 	mu      sync.Mutex
 	names   map[string][][]netip.Addr // each lookup takes the next answer, and the last one stays
-	servers map[string]string         // address and port to the real listener
+	servers map[string]func(context.Context) (net.Conn, error)
+	sockets bool
 	dialed  []string
 	lookups []string
 	roots   *x509.CertPool
 }
 
 func newNetwork() *network {
-	return &network{names: map[string][][]netip.Addr{}, servers: map[string]string{}, roots: x509.NewCertPool()}
+	return &network{names: map[string][][]netip.Addr{}, servers: map[string]func(context.Context) (net.Conn, error){}, roots: x509.NewCertPool()}
+}
+
+// newSocketNetwork has real sockets behind its addresses.
+func newSocketNetwork() *network {
+	n := newNetwork()
+	n.sockets = true
+	return n
 }
 
 // name adds the next answer of a lookup.
@@ -55,24 +69,105 @@ func (n *network) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, 
 	return answers[0], nil
 }
 
-func (n *network) DialContext(ctx context.Context, protocol, address string) (net.Conn, error) {
+func (n *network) DialContext(ctx context.Context, _, address string) (net.Conn, error) {
 	n.mu.Lock()
 	n.dialed = append(n.dialed, address)
-	listener, ok := n.servers[address]
+	connect, ok := n.servers[address]
 	n.mu.Unlock()
 	if !ok {
 		return nil, errors.New("connection refused at " + address)
 	}
-	return (&net.Dialer{}).DialContext(ctx, protocol, listener)
+	return connect(ctx)
+}
+
+// memoryListener hands the server one end of each connection that connect makes.
+type memoryListener struct {
+	connections chan net.Conn
+	closed      chan struct{}
+	once        sync.Once
+}
+
+func newMemoryListener() *memoryListener {
+	return &memoryListener{connections: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+func (l *memoryListener) connect(ctx context.Context) (net.Conn, error) {
+	client, server := net.Pipe()
+	select {
+	case l.connections <- server:
+		return client, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (l *memoryListener) Accept() (net.Conn, error) {
+	select {
+	case connection := <-l.connections:
+		return connection, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *memoryListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *memoryListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1} }
+
+// listen puts handler behind address until the test ends. With a configuration, it
+// speaks TLS.
+func (n *network) listen(t *testing.T, address string, handler http.Handler, secure *tls.Config) {
+	t.Helper()
+	listener := n.listener(t, address)
+	server := &http.Server{Handler: handler, TLSConfig: secure, ReadHeaderTimeout: time.Minute}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var err error
+		if secure == nil {
+			err = server.Serve(listener)
+		} else {
+			err = server.ServeTLS(listener, "", "")
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("the server behind %s ended: %v", address, err)
+		}
+	}()
+	t.Cleanup(func() {
+		if err := server.Close(); err != nil {
+			t.Errorf("close the server behind %s: %v", address, err)
+		}
+		<-done
+	})
+}
+
+func (n *network) listener(t *testing.T, address string) net.Listener {
+	t.Helper()
+	if !n.sockets {
+		listener := newMemoryListener()
+		n.servers[address] = listener.connect
+		return listener
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.servers[address] = func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+	}
+	return listener
 }
 
 // serve puts a server behind an address and records what arrives there.
 func (n *network) serve(t *testing.T, address string, handler http.HandlerFunc) *site {
 	t.Helper()
 	s := &site{handler: handler}
-	server := httptest.NewServer(s)
-	t.Cleanup(server.Close)
-	n.servers[address] = server.Listener.Addr().String()
+	n.listen(t, address, s, nil)
 	return s
 }
 
@@ -80,11 +175,17 @@ func (n *network) serve(t *testing.T, address string, handler http.HandlerFunc) 
 func (n *network) serveTLS(t *testing.T, address string, handler http.HandlerFunc) *site {
 	t.Helper()
 	s := &site{handler: handler}
-	server := httptest.NewTLSServer(s)
-	t.Cleanup(server.Close)
-	n.roots.AddCert(server.Certificate())
-	n.servers[address] = server.Listener.Addr().String()
+	n.listen(t, address, s, n.certificate(t))
 	return s
+}
+
+// certificate returns the test certificate of httptest, and trusts it.
+func (n *network) certificate(t *testing.T) *tls.Config {
+	t.Helper()
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	n.roots.AddCert(server.Certificate())
+	return &tls.Config{Certificates: server.TLS.Certificates, MinVersion: tls.VersionTLS12}
 }
 
 func (n *network) client(t *testing.T, policy Policy) *Client {

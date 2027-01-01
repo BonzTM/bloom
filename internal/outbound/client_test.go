@@ -81,7 +81,7 @@ func TestIX10RefusedTargetsGetNoConnection(t *testing.T) {
 		for _, way := range []string{"link", "redirect"} {
 			t.Run(row.name+"/"+way, func(t *testing.T) {
 				t.Parallel()
-				n := newNetwork()
+				n := newSocketNetwork()
 				n.name("site.test", "10.0.0.5")
 				if row.setup != nil {
 					row.setup(n)
@@ -203,7 +203,7 @@ func TestIX10AddressOfTheOrigin(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			n := newNetwork()
+			n := newSocketNetwork()
 			if row.addresses != nil {
 				n.name(row.host, row.addresses...)
 			}
@@ -225,7 +225,7 @@ func TestIX10AddressOfTheOrigin(t *testing.T) {
 // and the next call checks again.
 func TestIX10ChangedNameIsCheckedForEachConnection(t *testing.T) {
 	t.Parallel()
-	n := newNetwork()
+	n := newSocketNetwork()
 	n.name("site.test", "10.0.0.5")
 	n.name("cdn.test", "203.0.113.5")
 	n.name("cdn.test", "10.0.0.9")
