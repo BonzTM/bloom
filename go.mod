@@ -18,7 +18,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/dlclark/regexp2/v2 v2.19.0
 	github.com/getkin/kin-openapi v0.154.0
-	github.com/go-jose/go-jose/v4 v4.1.8
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/oapi-codegen/runtime v1.10.1
 	github.com/pressly/goose/v3 v3.30.2
@@ -35,7 +35,7 @@ require (
 	golang.org/x/sync v0.25.0
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
