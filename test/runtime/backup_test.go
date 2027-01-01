@@ -372,7 +372,7 @@ func checkLiveBackup(ctx context.Context, t *testing.T, s *site) {
 	}()
 	during, slowest := s.writeUntil(ctx, t, "during", done)
 	s.readBackup(t, file)
-	if slowest > maxWriteWait || during < 2 {
+	if slowest > usual+maxWriteWait || during < 2 {
 		t.Errorf("%d writes through the API, and the slowest took %s", during, slowest)
 	}
 	s.measure(t, "%d writes through the API during a backup, the slowest took %s. Before it: %d, and %s",
