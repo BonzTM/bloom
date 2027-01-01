@@ -32,6 +32,7 @@ type requestSite struct {
 	memberID       string
 	inviteCode     string
 	resetPath      string
+	emailCode      string // For an address that is not confirmed yet.
 	export         []byte
 	identity       *standin.Identity
 	mail           *standin.Mail

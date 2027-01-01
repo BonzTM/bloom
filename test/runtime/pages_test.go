@@ -54,6 +54,10 @@ func (s *site) olderPages(ctx context.Context, t *testing.T) []*page {
 		"/admin/libraries/:serverId/:libraryId":     "/admin/libraries/" + s.serverID + "/" + library,
 		"/admin/libraries/:serverId/items/:itemId":  "/admin/libraries/" + s.serverID + "/items/" + item,
 	}
+	if olderHas(t, "/problem-reports") {
+		values["/problem-reports/:reportId"] = "/problem-reports/" + s.firstID(ctx, t, "/problem-reports")
+		values["/confirm-email/:code"] = "/confirm-email/" + s.emailCode
+	}
 	matches := pagePattern.FindAllStringSubmatch(string(source), -1)
 	pages := make([]*page, 0, len(matches)+1)
 	pages = append(pages, &page{pattern: "/", path: "/"})

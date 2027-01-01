@@ -263,7 +263,7 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 		after = s.settled(ctx, t)
 	}
 	changes := records.Compare(s.start, after)
-	if err = s.records.Undo(ctx, s.start, changes); err != nil {
+	if err = s.records.Undo(ctx, s.start, slices.DeleteFunc(slices.Clone(changes), newCheck)); err != nil {
 		t.Fatal(err)
 	}
 	result.Found, result.Calls = slices.DeleteFunc(changes, unrelated), s.outsideCalls(s.heard)
@@ -273,6 +273,12 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 	}
 	s.restore()
 	return outcome
+}
+
+// newCheck is a new result for a connection. It stays: Bloom forgets one after two
+// minutes, so the ones from the start would be gone when the calls take longer.
+func newCheck(d records.Difference) bool {
+	return d.Table == "connection_health" && d.What == records.Changed
 }
 
 // unrelated changes say nothing about the call: each request of a signed-in person

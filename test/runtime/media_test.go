@@ -15,8 +15,10 @@ import (
 )
 
 type watch struct {
+	ID           string
 	Username     string
 	ItemName     string `json:"item_name"`
+	LibraryID    string `json:"library_id"`
 	Source       string
 	ImportSource string     `json:"import_source"`
 	EndedAt      *time.Time `json:"ended_at"`
