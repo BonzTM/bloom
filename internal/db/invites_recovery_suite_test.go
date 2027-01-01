@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -17,7 +15,6 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	inviteapp "github.com/BonzTM/bloom/internal/invite"
-	"github.com/BonzTM/bloom/internal/mediaserver/jellyfin"
 	"github.com/BonzTM/bloom/internal/testutil"
 	"github.com/BonzTM/bloom/internal/userlock"
 )
@@ -77,32 +74,9 @@ type peopleServer struct {
 	people                     []core.ManagedMediaUser
 	refusePolicy, refuseDelete bool
 	onPolicy                   func()
-	// silent is the client of a server that gives no answer to a create, nor to the
-	// lookup after it.
-	silent *jellyfin.Client
-	asked  bool
-}
-
-// noAnswer fails each request as a server does that is too slow or gone.
-type noAnswer struct{}
-
-func (noAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.Method == http.MethodPost {
-		return nil, context.DeadlineExceeded
-	}
-	return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
-}
-
-func silentClient(t *testing.T) *jellyfin.Client {
-	t.Helper()
-	client, err := jellyfin.New(jellyfin.Config{
-		BaseURL: "https://media.example.test", APIKey: "test-key", DeviceID: mustID(t), CallTimeout: time.Second,
-		HTTPClient: &http.Client{Transport: noAnswer{}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
+	// silent gives no answer to a create, nor to the lookup after it. The test of the
+	// Jellyfin client shows that it reports this as unsettled.
+	silent, asked bool
 }
 
 func newPeopleServer(t *testing.T, f signupFixture) *peopleServer {
@@ -116,13 +90,13 @@ func (m *peopleServer) AcquireUserProvisioner(context.Context, string) (core.Med
 	return m, func() {}, nil
 }
 
-func (m *peopleServer) CreateUser(ctx context.Context, name, password string) (core.MediaUser, error) {
+func (m *peopleServer) CreateUser(_ context.Context, name, _ string) (core.MediaUser, error) {
 	if m.plan.dead() {
 		return core.MediaUser{}, errProcessStopped
 	}
-	if m.silent != nil {
+	if m.silent {
 		m.asked = true
-		return m.silent.CreateUser(ctx, name, password)
+		return core.MediaUser{}, errors.Join(errors.New("no answer"), core.ErrMediaUserCreateUnsettled)
 	}
 	m.people = append(m.people, core.ManagedMediaUser{ID: m.userID, Name: name})
 	return core.MediaUser{ID: m.userID, Name: name, Created: true}, nil
@@ -326,9 +300,7 @@ func testBrokenSignupWrites(t *testing.T, f signupFixture) {
 				ran := t.Run(fmt.Sprintf("%s/%s write %d", scenario.name, fault, write), func(t *testing.T) {
 					media := newPeopleServer(t, f)
 					media.plan, media.refusePolicy, media.refuseDelete = plan, scenario.refusePolicy, scenario.refuseDelete
-					if scenario.silent {
-						media.silent = silentClient(t)
-					}
+					media.silent = scenario.silent
 					invite, code := f.oneUseInvite(t)
 					var err error
 					onFaultyPool(t, f.pool, plan, func(pool *sql.DB) {

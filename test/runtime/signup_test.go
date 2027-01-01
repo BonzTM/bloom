@@ -181,6 +181,10 @@ func checkSlowSignup(ctx context.Context, t *testing.T, s *signupSite) {
 	group.Wait()
 	s.jellyfin.Stop("slow-tv")
 	s.jellyfin.Stop("warm-tv")
+	// The create and the lookup after it both got no answer. Nobody can judge that yet.
+	if entries := s.entriesFor(ctx, t, "Slowpoke"); entries != 0 {
+		t.Errorf("the operator can already dismiss the slow signup: %d entries", entries)
+	}
 	if signIns < 5 {
 		t.Errorf("only %d sign-ins while the signup ran", signIns)
 	}
@@ -202,6 +206,22 @@ func (s *signupSite) signInUntil(ctx context.Context, t *testing.T, answer <-cha
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// entriesFor counts every entry of a person that the operator sees.
+func (s *signupSite) entriesFor(ctx context.Context, t *testing.T, username string) int {
+	t.Helper()
+	var failures struct {
+		Items []struct{ Username string }
+	}
+	s.do(ctx, t, http.StatusOK, "signup-entries", http.MethodGet, "/invites/provisioning-failures", nil, &failures)
+	count := 0
+	for _, failure := range failures.Items {
+		if failure.Username == username {
+			count++
+		}
+	}
+	return count
 }
 
 func (s *signupSite) timed(ctx context.Context, t *testing.T, what string, limit time.Duration, check func(context.Context) error) {
