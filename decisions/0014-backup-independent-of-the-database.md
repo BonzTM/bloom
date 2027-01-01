@@ -28,7 +28,9 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
    a wrong key or a later version after the first entry. A file without the last entry is not complete.
 2. **Both databases give the same values.** A truth value is 0 or 1. A time is a text in UTC with
    microseconds. Bytes are base64. Text that is not valid UTF-8, which only SQLite can hold, is
-   `{"bytes": "<base64>"}`. So no value changes on the way.
+   `{"bytes": "<base64>"}`. So no value changes on the way. PostgreSQL cannot hold such a text, or
+   one with a zero byte. The backup keeps it exactly. A restore into PostgreSQL then refuses the file
+   and names the record. It never changes the text. A restore into SQLite takes it.
 3. **A table comes after the tables that it refers to.** A restore can add the records in this order
    and keep the foreign keys on. Two tables that refer to each other fail the backup.
 4. **Every table is in it, from the catalog of the database.** One list in the code names the tables
@@ -43,6 +45,11 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
    also holds the lightest table lock, so that no migration rewrites a table that is not read yet.
 8. **The IDs do not reveal the key.** The ID of the key is the one in every stored credential. The ID
    of the installation is the one that Jellyfin sees. Both come from `BLOOM_SECRET_KEY` by HKDF.
+   A key that opens none of the stored credentials is refused. When only some belong to another key,
+   the backup has them as they are, and the command warns.
+9. **Memory is bounded by the largest value, not by the database.** One record at a time is in memory.
+   The largest value is a part of an upload with 1 MiB, and both databases refuse a longer one.
+   Everything else comes from an answer, a request, or a line of a file with at most that size.
 
 ## Consequences
 

@@ -29,6 +29,11 @@ const (
 	maxWriteWait    = 2 * time.Second
 )
 
+// largestValue is what one column can hold: a part of an upload. Both databases refuse
+// a longer one. Everything else comes from an answer, a request or a line of a file with
+// at most this size.
+const largestValue = 1 << 20
+
 // A writer adds one record with the same number to both tables in each transaction. A
 // backup reads the first one at its begin and the other one near its end.
 const (
@@ -138,7 +143,12 @@ func (s *site) grow(ctx context.Context, t *testing.T, size int64) {
 	t.Helper()
 	pool := s.open(t)
 	defer func() { closeIt(t, pool.Close) }()
-	part := make([]byte, 1<<20)
+	part := make([]byte, largestValue)
+	_, err := pool.ExecContext(ctx, `INSERT INTO import_uploads (id, chunk_index, bytes, created_at) VALUES ('bulk', 0, $1, '2026-03-04T05:06:07.000000Z')`,
+		make([]byte, largestValue+1))
+	if err == nil {
+		t.Fatal("the database takes a larger value, so this check does not have the largest one")
+	}
 	for index := range size / 2 / int64(len(part)) {
 		if _, err := rand.Read(part); err != nil {
 			t.Fatal(err)
@@ -166,6 +176,11 @@ func (s *site) grow(ctx context.Context, t *testing.T, size int64) {
 		if _, err := pool.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// The name of an item comes from a media server, in an answer of at most 1 MiB. As
+	// JSON, this one is six times as long.
+	if _, err := pool.ExecContext(ctx, "UPDATE watches SET item_name = $1 WHERE id NOT LIKE 'bulk-%'", strings.Repeat("\x01", largestValue)); err != nil {
+		t.Fatal(err)
 	}
 }
 

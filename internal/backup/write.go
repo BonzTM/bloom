@@ -11,6 +11,7 @@ package backup
 
 import (
 	"archive/zip"
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -73,23 +74,36 @@ func (c Checksums) Records() int64 {
 	return sum
 }
 
-// Write writes a complete backup of one moment. After an error, out has a file
-// without its last entry.
+// Written says what a backup has.
+type Written struct {
+	Records int64
+	// Unreadable counts the stored credentials that another key made. The backup has
+	// them as they are.
+	Unreadable int
+}
+
+// Write writes a complete backup of one moment. After an error or the end of ctx, out
+// has a file without its last entry, or nothing.
 func Write(
 	ctx context.Context, out io.Writer, source core.BackupSource, clock core.Clock, identity Identity,
-) (Checksums, error) {
-	var written Checksums
+) (Written, error) {
+	var written Written
 	err := source.ReadSnapshot(ctx, func(snapshot core.BackupSnapshot) error {
-		file := &writer{zip: zip.NewWriter(out), modified: core.NormalizeTime(clock.Now())}
+		unreadable, err := countUnreadable(ctx, snapshot, identity.SecretKey)
+		if err != nil {
+			return err
+		}
+		buffer := bufio.NewWriterSize(interruptible{ctx: ctx, out: out}, outputBuffer)
+		file := &writer{zip: zip.NewWriter(buffer), modified: core.NormalizeTime(clock.Now())}
 		header := Header{Format: Format, CreatedAt: file.modified, Identity: identity, BackupSchema: snapshot.Schema()}
 		if err := file.writeAll(ctx, snapshot, header); err != nil {
 			return err
 		}
-		written = file.checksums
-		return nil
+		written = Written{Records: file.checksums.Records(), Unreadable: unreadable}
+		return buffer.Flush()
 	})
 	if err != nil {
-		return Checksums{}, fmt.Errorf("write the backup: %w", err)
+		return Written{}, fmt.Errorf("write the backup: %w", err)
 	}
 	return written, nil
 }

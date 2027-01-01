@@ -92,6 +92,15 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 	return aead, nil
 }
 
+// KeyIDOf returns the KeyID of the key that made a ciphertext, or nothing when it is
+// not a ciphertext that this version can open.
+func KeyIDOf(ciphertext []byte) string {
+	if len(ciphertext) < headerSize+tagSize || ciphertext[0] != formatVersion {
+		return ""
+	}
+	return hex.EncodeToString(ciphertext[1 : 1+keyIDSize])
+}
+
 // Encrypt returns version || key-id || nonce || authenticated ciphertext.
 func (c *Cipher) Encrypt(plaintext []byte, metadata Context) ([]byte, error) {
 	if err := c.validate(metadata); err != nil {

@@ -2,6 +2,7 @@ package records
 
 import (
 	"bufio"
+	"bytes"
 	"compress/flate"
 	"crypto/sha256"
 	"encoding/base64"
@@ -51,7 +52,7 @@ func ReadBackup(from io.Reader, each func(table string, row Row)) (*Backup, erro
 		hash := sha256.New()
 		content := io.TeeReader(flate.NewReader(in), hash)
 		if name == "checksums.json" {
-			return backup, compareChecksums(content, found)
+			return backup, errors.Join(compareChecksums(content, found), checkEnd(in, len(found)+1))
 		}
 		records, err := backup.readEntry(name, content, each)
 		if err == nil {
@@ -99,10 +100,51 @@ func endEntry(in *bufio.Reader) error {
 	return errors.New("no entry follows")
 }
 
+// checkEnd reads the directory of the zip, which must have each entry and end with
+// the file. It comes after the sizes of the last entry.
+func checkEnd(in io.Reader, entries int) error {
+	end, err := io.ReadAll(in)
+	if err != nil {
+		return err
+	}
+	begin := bytes.Index(end, []byte("PK\x01\x02"))
+	if begin != 16 && begin != 24 {
+		return errors.New("the file is cut: no directory")
+	}
+	directory := end[begin:]
+	for range entries {
+		const fixed = 46
+		if len(directory) < fixed || !bytes.HasPrefix(directory, []byte("PK\x01\x02")) {
+			return errors.New("the file is cut: the directory misses an entry")
+		}
+		lengths := directory[28:34] // Of the name, the extra fields, and the comment.
+		size := fixed
+		for at := 0; at < len(lengths); at += 2 {
+			size += int(binary.LittleEndian.Uint16(lengths[at:]))
+		}
+		if len(directory) < size {
+			return errors.New("the file is cut: the directory ends early")
+		}
+		directory = directory[size:]
+	}
+	// A file above 4 GB has two more records here, of 56 and 20 bytes.
+	if bytes.HasPrefix(directory, []byte("PK\x06\x06")) && len(directory) > 76 {
+		directory = directory[76:]
+	}
+	if len(directory) != 22 || !bytes.HasPrefix(directory, []byte("PK\x05\x06")) || int(binary.LittleEndian.Uint16(directory[10:])) != entries {
+		return errors.New("the file is cut, or something follows its end")
+	}
+	return nil
+}
+
 func compareChecksums(content io.Reader, found []checksum) error {
 	var sums struct{ Entries []checksum }
-	if err := json.NewDecoder(content).Decode(&sums); err != nil {
+	lines := json.NewDecoder(content)
+	if err := lines.Decode(&sums); err != nil {
 		return fmt.Errorf("read the checksums: %w", err)
+	}
+	if err := atEnd(lines); err != nil {
+		return err
 	}
 	if len(sums.Entries) != len(found) {
 		return fmt.Errorf("%d entries, but %d checksums", len(found), len(sums.Entries))

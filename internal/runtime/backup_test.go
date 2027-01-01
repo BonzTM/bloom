@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/backup"
 	"github.com/BonzTM/bloom/internal/config"
@@ -95,6 +96,103 @@ func TestBackupRefusals(t *testing.T) {
 				t.Fatalf("backup = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+// Nobody reads the pipe, so a write waits for ever. An interrupt must end it, and the
+// file must not be complete when somebody reads it later.
+func TestBackupStopsWhileNobodyReads(t *testing.T) {
+	setAdminEnvironment(t, prepareAdminDatabase(t))
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	full := make([]byte, 1<<20)
+	if err = writer.SetWriteDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Write(full); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("fill the pipe: %v", err)
+	}
+	if err = writer.SetWriteDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, interrupt := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Execute(ctx, []string{"backup"}, Streams{Log: io.Discard, Output: writer}, CommandInput{})
+	}()
+	time.Sleep(500 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("the backup ended before the interrupt: %v", err)
+	default:
+	}
+	interrupt()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the interrupted backup = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the backup still waits 5 seconds after the interrupt")
+	}
+}
+
+func TestBackupAndForeignCredentials(t *testing.T) {
+	for name, test := range map[string]struct {
+		keys    []string
+		refused bool
+		warned  bool
+	}{
+		"no credential":     {nil, false, false},
+		"only its own":      {[]string{adminTestSecret, adminTestSecret}, false, false},
+		"one from before":   {[]string{adminTestSecret, otherTestSecret}, false, true},
+		"only from another": {[]string{otherTestSecret, otherTestSecret}, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dsn := prepareAdminDatabase(t)
+			setAdminEnvironment(t, dsn)
+			storeCredentials(t, dsn, test.keys)
+			var file, logs bytes.Buffer
+			err := Execute(t.Context(), []string{"backup"}, Streams{Log: &logs, Output: &file}, CommandInput{})
+			if refused := err != nil && strings.Contains(err.Error(), "BLOOM_SECRET_KEY"); refused != test.refused || (err != nil) != test.refused {
+				t.Errorf("backup = %v, want refused: %t", err, test.refused)
+			}
+			if test.refused && file.Len() > 0 {
+				t.Errorf("the refused backup wrote %d bytes", file.Len())
+			}
+			if warned := strings.Contains(logs.String(), `"level":"WARN"`) && strings.Contains(logs.String(), `"unreadable":1`); warned != test.warned {
+				t.Errorf("warned = %t, want %t: %s", warned, test.warned, logs.String())
+			}
+		})
+	}
+}
+
+const otherTestSecret = "another-secret-key-of-an-older-installation"
+
+func storeCredentials(t *testing.T, dsn string, keys []string) {
+	t.Helper()
+	pool, err := db.Open(t.Context(), adminDatabaseConfig(dsn), discardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pool.Close() }()
+	for index, key := range keys {
+		cipher, err := secrets.New([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kind := []string{"tmdb", "omdb"}[index]
+		sealed, err := cipher.Encrypt([]byte("credential"), secrets.Context{Purpose: "test", RecordID: kind, Kind: kind, BaseURL: "https://example.org"})
+		if err == nil {
+			_, err = pool.ExecContext(t.Context(), `INSERT INTO metadata_providers (kind, credential_ciphertext, key_id, created_at, updated_at)
+				VALUES ($1, $2, $3, '2026-01-01T00:00:00.000000Z', '2026-01-01T00:00:00.000000Z')`, kind, sealed, cipher.KeyID())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

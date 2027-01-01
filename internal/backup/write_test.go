@@ -94,8 +94,8 @@ func TestWriteKeepsEveryValue(t *testing.T) {
 		t.Errorf("records = %s\nwant      %s", got, wantRecords)
 	}
 	checkSums(t, entries, []int64{0, 4, 0})
-	if written.Records() != 4 {
-		t.Errorf("records = %d, want 4", written.Records())
+	if written.Records != 4 {
+		t.Errorf("records = %d, want 4", written.Records)
 	}
 }
 

@@ -90,7 +90,11 @@ func writeBackup(ctx context.Context, cfg config.Config, out io.Writer, logger *
 	if err != nil {
 		return err
 	}
-	logger.InfoContext(ctx, "backup written", "records", written.Records())
+	if written.Unreadable > 0 {
+		logger.WarnContext(ctx, "some stored credentials belong to another BLOOM_SECRET_KEY; "+
+			"they are in the backup, and Bloom cannot use them", "unreadable", written.Unreadable)
+	}
+	logger.InfoContext(ctx, "backup written", "records", written.Records)
 	return nil
 }
 

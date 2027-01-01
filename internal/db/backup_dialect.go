@@ -18,7 +18,7 @@ type backupDialect struct {
 
 var sqliteBackup = backupDialect{
 	tables:  `SELECT name, '' FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`,
-	columns: `SELECT name, type FROM pragma_table_info($1) ORDER BY cid`,
+	columns: `SELECT name, CASE WHEN hidden > 0 THEN 'generated ' || type ELSE type END FROM pragma_table_xinfo($1) ORDER BY cid`,
 	references: `SELECT DISTINCT m.name, f."table" FROM sqlite_master m, pragma_foreign_key_list(m.name) f
 		WHERE m.type = 'table'`,
 	kinds: map[string]core.BackupKind{

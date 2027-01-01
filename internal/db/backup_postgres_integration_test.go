@@ -81,13 +81,6 @@ func TestPostgresBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("generated values", func(t *testing.T) {
-		backupExec(t, pool, "ALTER TABLE metadata_providers ADD COLUMN number BIGINT GENERATED ALWAYS AS IDENTITY")
-		err := source.ReadSnapshot(t.Context(), nothing)
-		if err == nil || !strings.Contains(err.Error(), "metadata_providers.number") {
-			t.Errorf("backup of a generated column = %v, want its name", err)
-		}
-	})
 }
 
 // sameBackupSchemas keeps a file of one database readable for the other one.

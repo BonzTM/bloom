@@ -41,7 +41,7 @@ func runBackupSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("exact values", func(t *testing.T) { testBackupValues(t, pool, driver, source) })
 	t.Run("one moment, and writers do not wait", func(t *testing.T) { testBackupMoment(t, pool, source) })
 	t.Run("unknown table", func(t *testing.T) { testBackupUnknownTable(t, pool, source) })
-	t.Run("type without a kind", func(t *testing.T) { testBackupUnknownType(t, pool, source) })
+	t.Run("type without a kind", func(t *testing.T) { testBackupUnknownType(t, pool, driver, source) })
 }
 
 func nothing(core.BackupSnapshot) error { return nil }
@@ -168,7 +168,7 @@ func testBackupUnknownTable(t *testing.T, pool *sql.DB, source core.BackupSource
 	backupExec(t, pool, "ALTER TABLE lost RENAME TO connection_health")
 }
 
-func testBackupUnknownType(t *testing.T, pool *sql.DB, source core.BackupSource) {
+func testBackupUnknownType(t *testing.T, pool *sql.DB, driver config.Driver, source core.BackupSource) {
 	t.Helper()
 	backupExec(t, pool, "ALTER TABLE metadata_providers ADD COLUMN price NUMERIC")
 	err := source.ReadSnapshot(t.Context(), nothing)
@@ -176,6 +176,16 @@ func testBackupUnknownType(t *testing.T, pool *sql.DB, source core.BackupSource)
 		t.Fatalf("backup of an unknown type = %v, want the column", err)
 	}
 	backupExec(t, pool, "ALTER TABLE metadata_providers DROP COLUMN price")
+	generated := "BIGINT GENERATED ALWAYS AS IDENTITY"
+	if driver == config.DriverSQLite {
+		generated = "INTEGER GENERATED ALWAYS AS (length(kind)) VIRTUAL"
+	}
+	backupExec(t, pool, "ALTER TABLE metadata_providers ADD COLUMN number "+generated)
+	err = source.ReadSnapshot(t.Context(), nothing)
+	if err == nil || !strings.Contains(err.Error(), "metadata_providers.number") {
+		t.Errorf("backup of a generated column = %v, want its name", err)
+	}
+	backupExec(t, pool, "ALTER TABLE metadata_providers DROP COLUMN number")
 }
 
 func TestBackupWarnsWithoutWriteAheadLog(t *testing.T) {
