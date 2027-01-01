@@ -71,13 +71,13 @@ decides.
 | `urldecode`, `urlencode` | as in the query of an address, so a space is `+`, in the encoding of the site | description. Encoding: files of sites that are not in UTF-8, such as `p2pbg` |
 | `htmldecode` | `&amp;` and the like become characters | description |
 | `base64decode` | text from base64. Both alphabets, with or without `=` at the end | description, whose example has no `=`. Alphabets: Bloom |
-| `validfilename` | removes ``< > : " / \ | ? *`` and control characters | description: `aFile?Name>With<Invalid*Symbols` becomes `aFileNameWithInvalidSymbols`. The other characters: what Windows refuses |
+| `validfilename` | removes ``< > : " / \ \| ? *`` and control characters | description: `aFile?Name>With<Invalid*Symbols` becomes `aFileNameWithInvalidSymbols`. The other characters: what Windows refuses |
 | `diacritics` | `Ž` becomes `Z`. A letter of its own stays, such as `Đ` | description, with this example |
 | `dateparse`, `timeparse` | reads the value in a form of .NET. Without a zone it is in UTC. A value that does not fit stays, for the next filter | description for the form. The value stays: files, which try one form after the other |
 | The same, without a year or a day | the last such date or time, and never one after the search. A site that does not name its zone can be 14 hours ahead | Bloom. Files: `bluebird`, `btetree`, and `1337x` have dates without a year |
 | `timeago` | goes back by each amount with an English unit: `2 hours and 1 day` | description |
 | `fuzzytime` | `now`, `Today`, `Yesterday`, a weekday with a time, seconds since 1970, a date without a year, or what `timeago` reads. `Yesterday` alone is 24 hours before the search. The month comes before the day | description, with these examples. The argument for the British order is refused, because no public file has it |
-| `validate` | keeps the words of the list, in small letters, separated by ", ". Spaces and ``, / . ) ( ; [ ] " | :`` separate words. `_` stands for a space in a word | description, with its example. Each word once: Bloom |
+| `validate` | keeps the words of the list, in small letters, separated by ", ". Spaces and ``, / . ) ( ; [ ] " \| :`` separate words. `_` stands for a space in a word | description, with its example. Each word once: Bloom |
 | `andmatch` | keeps a row whose title has all words of the search. With a number, only that many characters of the search count | description: "contain all words from the search string". A word can be a part of a longer one, and marks such as in `é` do not count: Bloom |
 
 Go libraries that Bloom would add: [cascadia](https://github.com/andybalholm/cascadia)
