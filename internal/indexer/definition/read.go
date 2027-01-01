@@ -2,6 +2,7 @@ package definition
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,22 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/text/encoding/htmlindex"
-)
-
-var (
-	siteTypes    = []string{"public", "semi-private", "private"}
-	settingTypes = []string{
-		"text", "password", "checkbox", "select", "info", "info_cookie", "info_cloudflare", "info_flaresolverr",
-		"info_useragent", "info_category_8000", "cardigannCaptcha",
-	}
-	loginMethods = []string{"get", "post", "form", "cookie", "oneurl"}
-	searchModes  = map[string][]string{
-		"search":       {"q"},
-		"tv-search":    {"q", "season", "ep", "imdbid", "tvdbid", "tmdbid", "tvmazeid", "traktid", "doubanid", "rid", "genre", "year"},
-		"movie-search": {"q", "imdbid", "tmdbid", "traktid", "doubanid", "genre", "year"},
-		"music-search": {"q", "album", "artist", "label", "track", "year", "genre"},
-		"book-search":  {"q", "author", "title", "publisher", "year", "genre"},
-	}
+	"golang.org/x/text/encoding/unicode"
 )
 
 // Read checks a definition and returns it. The error is an *Error. Nothing of a
@@ -47,6 +33,7 @@ func Read(data []byte) (definition *Definition, err error) {
 	r.object(root, r.definition(definition))
 	r.checkWhole(root, definition)
 	r.checkUsed(definition)
+	r.checkFields(root, definition)
 	if r.problem != nil {
 		return nil, r.problem
 	}
@@ -55,9 +42,9 @@ func Read(data []byte) (definition *Definition, err error) {
 
 func (r *reader) definition(d *Definition) map[string]read {
 	return map[string]read{
-		"id": r.text(&d.ID), "name": r.text(&d.Name), "description": r.text(&d.Description), "language": r.text(&d.Language),
-		"type": r.oneOf(&d.Type, siteTypes...), "encoding": r.encoding(&d.Encoding), "replaces": r.texts(&d.Replaces),
-		"links": r.links(&d.Links), "legacylinks": r.links(&d.LegacyLinks), "certificates": r.texts(&d.Certificates),
+		"id": r.matching(&d.ID, siteID), "name": r.text(&d.Name), "description": r.text(&d.Description), "language": r.matching(&d.Language, languageCode),
+		"type": r.oneOf(&d.Type, siteTypes...), "encoding": r.encoding(d), "replaces": r.matchingTexts(&d.Replaces, siteID),
+		"links": r.links(&d.Links), "legacylinks": r.links(&d.LegacyLinks), "certificates": r.matchingTexts(&d.Certificates, fingerprint),
 		"requestDelay": r.seconds(&d.RequestDelay), "followredirect": r.flag(&d.FollowRedirect),
 		"testlinktorrent": r.flag(&d.TestLinkTorrent),
 		"settings":        func(node *yaml.Node) { r.list(node, func(entry *yaml.Node) { r.setting(entry, d) }) },
@@ -86,7 +73,8 @@ func (r *reader) checkWhole(root *yaml.Node, d *Definition) {
 		{"caps.modes", len(d.Capabilities.Modes) == 0},
 		{"search.paths", len(d.Search.Paths) == 0},
 		{"search.rows.selector", d.Search.Rows.Selector.Source.Source == ""},
-		{"search.fields", len(d.Search.Fields) == 0},
+		{"search.fields.title", !d.hasField("title")},
+		{"search.fields.download, magnet, or infohash", !d.hasField("download", "magnet", "infohash")},
 	} {
 		if part.missing {
 			r.fail(root, "%s is missing", part.name)
@@ -106,11 +94,23 @@ func (r *reader) checkUsed(d *Definition) {
 			known = name == "sitelink" || slices.ContainsFunc(d.Settings, func(setting Setting) bool { return setting.Name == name })
 		case "Result":
 			kind = "field"
-			known = slices.ContainsFunc(d.Search.Fields, func(field Field) bool { return field.Name == name })
+			known = d.hasField(name)
 		}
 		if !known {
 			r.place = value.place
-			r.fail(value.node, "the file uses the %s %s, which it does not have", kind, shorten(name))
+			r.fail(value.node, "the file uses the %s%s, which it does not have", kind, named(name))
+		}
+	}
+}
+
+// checkFields finds a field that is no value of a result and that no template uses, such
+// as a misspelled one. Its value would be lost.
+func (r *reader) checkFields(root *yaml.Node, d *Definition) {
+	for _, field := range d.Search.Fields {
+		isUsed := func(value usedValue) bool { return value.name == "Result."+field.Name }
+		if !slices.Contains(resultFields, field.Name) && !strings.HasPrefix(field.Name, "_") && !slices.ContainsFunc(r.used, isUsed) {
+			r.place = []string{"search", "fields"}
+			r.fail(child(root, "search"), "the field%s is no value of a result, and no template uses it", named(field.Name))
 		}
 	}
 }
@@ -161,12 +161,31 @@ func children(node *yaml.Node, name string) []*yaml.Node {
 	}
 }
 
-func (r *reader) encoding(target *string) read {
+func (r *reader) encoding(d *Definition) read {
 	return func(node *yaml.Node) {
-		*target = r.scalar(node)
-		if _, err := htmlindex.Get(*target); err != nil {
-			r.fail(node, "unknown encoding %s", shorten(*target))
+		d.Encoding = r.scalar(node)
+		charset, err := htmlindex.Get(d.Encoding)
+		if err != nil {
+			r.fail(node, "unknown encoding")
+			return
 		}
+		if charset != unicode.UTF8 {
+			d.Charset = charset
+		}
+	}
+}
+
+func (d *Definition) hasField(names ...string) bool {
+	return slices.ContainsFunc(d.Search.Fields, func(field Field) bool { return slices.Contains(names, field.Name) })
+}
+
+func (r *reader) matchingTexts(target *[]string, form *regexp.Regexp) read {
+	return func(node *yaml.Node) {
+		r.list(node, func(entry *yaml.Node) {
+			var text string
+			r.matching(&text, form)(entry)
+			*target = append(*target, text)
+		})
 	}
 }
 
@@ -176,7 +195,7 @@ func (r *reader) links(target *[]string) read {
 			link := r.scalar(entry)
 			address, err := url.Parse(link)
 			if err != nil || address.Host == "" || address.User != nil || address.Scheme != "http" && address.Scheme != "https" {
-				r.fail(entry, "%s is not the address of a site", shorten(link))
+				r.fail(entry, "this is not the address of a site")
 			}
 			*target = append(*target, link)
 		})
@@ -197,13 +216,16 @@ func (r *reader) seconds(target *time.Duration) read {
 func (r *reader) setting(node *yaml.Node, d *Definition) {
 	var setting Setting
 	r.object(node, map[string]read{
-		"name": r.text(&setting.Name), "type": r.oneOf(&setting.Type, settingTypes...), "label": r.text(&setting.Label),
+		"name": r.matching(&setting.Name, settingName), "type": r.oneOf(&setting.Type, settingTypes...), "label": r.text(&setting.Label),
 		"default": r.text(&setting.Default), "options": func(node *yaml.Node) {
 			r.pairs(node, func(value string, _, label *yaml.Node) {
 				setting.Options = append(setting.Options, Option{Value: value, Label: r.scalar(label)})
 			})
 		},
 	})
+	if (setting.Type == "select") != (len(setting.Options) > 0) {
+		r.fail(node, "a setting has options when its type is select, and only then")
+	}
 	d.Settings = append(d.Settings, setting)
 }
 
@@ -212,14 +234,16 @@ func (r *reader) capabilities(node *yaml.Node, c *Capabilities) {
 		"allowrawsearch": r.flag(&c.AllowRawSearch), "allowtvsearchimdb": r.flag(&c.AllowTVSearchIMDb),
 		"categories": func(node *yaml.Node) {
 			r.pairs(node, func(id string, _, common *yaml.Node) {
-				c.Categories = append(c.Categories, Category{ID: id, Common: r.scalar(common)})
+				category := Category{ID: id}
+				r.oneOf(&category.Common, commonCategories...)(common)
+				c.Categories = append(c.Categories, category)
 			})
 		},
 		"categorymappings": func(node *yaml.Node) {
 			r.list(node, func(entry *yaml.Node) {
 				var category Category
 				r.object(entry, map[string]read{
-					"id": r.text(&category.ID), "cat": r.text(&category.Common), "desc": r.text(&category.Description),
+					"id": r.text(&category.ID), "cat": r.oneOf(&category.Common, commonCategories...), "desc": r.text(&category.Description),
 					"default": r.flag(&category.Default),
 				})
 				c.Categories = append(c.Categories, category)
@@ -230,13 +254,13 @@ func (r *reader) capabilities(node *yaml.Node, c *Capabilities) {
 			r.pairs(node, func(mode string, key, value *yaml.Node) {
 				known, ok := searchModes[mode]
 				if !ok {
-					r.fail(key, "unknown kind of search %s", shorten(mode))
+					r.fail(key, "unknown kind of search%s", named(mode))
 				}
 				var parameters []string
 				r.list(value, func(entry *yaml.Node) {
 					parameter := r.scalar(entry)
 					if !slices.Contains(known, parameter) {
-						r.fail(entry, "unknown parameter %s", shorten(parameter))
+						r.fail(entry, "unknown parameter of a search")
 					}
 					parameters = append(parameters, parameter)
 				})
@@ -269,9 +293,19 @@ func (r *reader) login(node *yaml.Node, l *Login) {
 	if !l.InputsAreSelectors {
 		return
 	}
-	for _, input := range l.Inputs {
-		_, err := newSelector(Template{Source: input.Name}, AnswerHTML)
+	if l.Method != "" && l.Method != "form" {
+		r.fail(node, "only a login with a form can find its fields with selectors")
+	}
+	find := func(field string) *Selector {
+		selector, err := newSelector(Template{Source: field}, AnswerHTML)
 		r.check(node, err)
+		return &selector
+	}
+	for index := range l.Inputs {
+		l.Inputs[index].Field = find(l.Inputs[index].Name)
+	}
+	if l.Captcha != nil {
+		l.Captcha.Field = find(l.Captcha.Input)
 	}
 }
 
@@ -310,7 +344,7 @@ func (r *reader) path(node *yaml.Node, s *Search) {
 	var path Path
 	inherit := true
 	r.object(node, map[string]read{
-		"path": r.template(&path.Path), "method": r.template(&path.Method), "inputs": r.inputs(&path.Inputs),
+		"path": r.template(&path.Path), "method": r.method(&path.Method), "inputs": r.inputs(&path.Inputs),
 		"inheritinputs": r.flag(&inherit), "followredirect": r.flag(&path.FollowRedirect), "categories": r.texts(&path.Categories),
 		"response": func(node *yaml.Node) {
 			var format string
@@ -325,6 +359,23 @@ func (r *reader) path(node *yaml.Node, s *Search) {
 	})
 	path.OwnInputsOnly = !inherit
 	s.Paths = append(s.Paths, path)
+}
+
+// method reads get or post, which a condition can choose. It is checked in each branch.
+func (r *reader) method(target *Template) read {
+	return func(node *yaml.Node) {
+		r.template(target)(node)
+		if r.problem != nil {
+			return
+		}
+		methods, err := target.samples()
+		r.check(node, err)
+		for _, method := range methods {
+			if !slices.Contains(requestMethods, strings.ToLower(method)) {
+				r.fail(node, "the format does not know this word")
+			}
+		}
+	}
 }
 
 func (r *reader) rows(node *yaml.Node, rows *Rows) {
@@ -351,7 +402,7 @@ func (r *reader) fields(target *[]Field, answer AnswerType) read {
 			field.Name, modifier, _ = strings.Cut(name, "|")
 			field.Append = modifier == "append"
 			if field.Name == "" || modifier != "" && !field.Append {
-				r.fail(key, "unknown instruction %s", shorten(name))
+				r.fail(key, "unknown instruction%s", named(name))
 			}
 			r.object(value, r.block(&field.Block, answer))
 			*target = append(*target, field)
@@ -400,11 +451,11 @@ func (r *reader) block(b *Block, answer AnswerType) map[string]read {
 
 func (r *reader) download(node *yaml.Node, d *Download) {
 	r.object(node, map[string]read{
-		"method": r.oneOf(&d.Method, "get", "post"), "headers": r.headers(&d.Headers),
+		"method": r.oneOf(&d.Method, requestMethods...), "headers": r.headers(&d.Headers),
 		"before": func(node *yaml.Node) {
 			d.Before = &Before{}
 			r.object(node, map[string]read{
-				"path": r.template(&d.Before.Path), "method": r.oneOf(&d.Before.Method, "get", "post"), "inputs": r.inputs(&d.Before.Inputs),
+				"path": r.template(&d.Before.Path), "method": r.oneOf(&d.Before.Method, requestMethods...), "inputs": r.inputs(&d.Before.Inputs),
 			})
 		},
 		"selectors": func(node *yaml.Node) {

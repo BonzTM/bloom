@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -41,10 +43,13 @@ func readTree(data []byte) (*yaml.Node, *Error) {
 	if len(data) > maxFileBytes {
 		return nil, &Error{Text: fmt.Sprintf("the file is larger than %d KB", maxFileBytes>>10)}
 	}
+	if problem := checkBytes(data); problem != nil {
+		return nil, problem
+	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var document, next yaml.Node
 	if err := decoder.Decode(&document); err != nil {
-		return nil, &Error{Text: "the file is not valid YAML: " + shorten(strings.TrimPrefix(err.Error(), "yaml: "))}
+		return nil, notYAML(err)
 	}
 	if err := decoder.Decode(&next); !errors.Is(err, io.EOF) {
 		return nil, &Error{Text: "the file has more than one document"}
@@ -52,7 +57,37 @@ func readTree(data []byte) (*yaml.Node, *Error) {
 	return document.Content[0], checkTree(document.Content[0], 1)
 }
 
-// checkTree goes at most one level deeper than allowed, whatever is in the file.
+// directive is a line that starts with "%". YAML knows more line ends than \n.
+var directive = regexp.MustCompile("(?:^|[\n\r\u0085\u2028\u2029])\ufeff?%")
+
+// checkBytes refuses what must not reach the YAML library. A directive can define a long
+// beginning for tags, and the library writes it out at each tag: a file of 170 KB then
+// takes 300 MB. Another encoding than UTF-8 could hide one.
+func checkBytes(data []byte) *Error {
+	if !utf8.Valid(data) {
+		return &Error{Line: 1, Place: "file", Text: "the file is not in UTF-8"}
+	}
+	if found := directive.FindIndex(data); found != nil {
+		return &Error{Line: 1 + bytes.Count(data[:found[1]], []byte("\n")), Place: "file", Text: "the file has a directive, which is not allowed"}
+	}
+	return nil
+}
+
+var lineOfProblem = regexp.MustCompile(`line (\d+)`)
+
+// notYAML keeps the line of the library and not its words, which can repeat the file.
+func notYAML(err error) *Error {
+	problem := &Error{Line: 1, Place: "file", Text: "the file is not valid YAML"}
+	if found := lineOfProblem.FindStringSubmatch(err.Error()); found != nil {
+		if line, err := strconv.Atoi(found[1]); err == nil {
+			problem.Line = max(line, 1)
+		}
+	}
+	return problem
+}
+
+// checkTree goes at most one level deeper than allowed, whatever is in the file. It
+// refuses all that would change or lose a value without a word.
 func checkTree(node *yaml.Node, level int) *Error {
 	refused := func(text string) *Error { return &Error{Line: node.Line, Place: "file", Text: text} }
 	switch {
@@ -60,6 +95,12 @@ func checkTree(node *yaml.Node, level int) *Error {
 		return refused(fmt.Sprintf("the file has more than %d levels", maxLevels))
 	case node.Kind == yaml.AliasNode || node.Anchor != "":
 		return refused("the file uses an alias, which is not allowed")
+	case node.Style&yaml.TaggedStyle != 0:
+		return refused("the file uses a tag, which is not allowed")
+	case node.Tag == "!!merge":
+		return refused("the file uses a merge key, which is not allowed")
+	case node.Tag == "!!null":
+		return refused("a value is missing")
 	}
 	for _, child := range node.Content {
 		if err := checkTree(child, level+1); err != nil {
@@ -145,20 +186,21 @@ func (r *reader) pairs(node *yaml.Node, each func(name string, key, value *yaml.
 	for index := 0; index+1 < len(node.Content); index += 2 {
 		key, value := node.Content[index], node.Content[index+1]
 		if key.Kind != yaml.ScalarNode || seen[key.Value] {
-			r.fail(key, "the name %s is not valid or appears twice", shorten(key.Value))
+			r.fail(key, "the name%s is not valid or appears twice", named(key.Value))
 			return
 		}
 		seen[key.Value] = true
-		r.within(name(key.Value), func() { each(key.Value, key, value) })
+		r.within(name(key.Value, index/2+1), func() { each(key.Value, key, value) })
 	}
 }
 
-// name keeps the place of a problem short.
-func name(key string) string {
-	if len(key) > 40 || strings.ContainsFunc(key, func(r rune) bool { return r < ' ' }) {
-		return shorten(key)
+// name is the key in the place of a problem. One that is a selector or a text of the
+// file is replaced by its position.
+func name(key string, position int) string {
+	if plainName.MatchString(key) {
+		return key
 	}
-	return key
+	return "#" + strconv.Itoa(position)
 }
 
 // object reads a mapping with a closed set of names.
@@ -168,7 +210,7 @@ func (r *reader) object(node *yaml.Node, known map[string]read) {
 			instruction(value)
 			return
 		}
-		r.fail(key, "unknown instruction %s", shorten(name))
+		r.fail(key, "unknown instruction%s", named(name))
 	})
 }
 
@@ -186,9 +228,6 @@ func (r *reader) list(node *yaml.Node, each read) {
 func (r *reader) scalar(node *yaml.Node) string {
 	if node.Kind != yaml.ScalarNode {
 		r.fail(node, "one value is expected here")
-		return ""
-	}
-	if node.Tag == "!!null" {
 		return ""
 	}
 	return node.Value
@@ -209,7 +248,17 @@ func (r *reader) oneOf(target *string, values ...string) read {
 	return func(node *yaml.Node) {
 		*target = r.scalar(node)
 		if !slices.Contains(values, *target) {
-			r.fail(node, "unknown value %s", shorten(*target))
+			r.fail(node, "the format does not know this word")
+		}
+	}
+}
+
+// matching reads a value that has a form.
+func (r *reader) matching(target *string, form *regexp.Regexp) read {
+	return func(node *yaml.Node) {
+		*target = r.scalar(node)
+		if !form.MatchString(*target) {
+			r.fail(node, "the value does not have the expected form")
 		}
 	}
 }
@@ -304,7 +353,10 @@ func (r *reader) inputs(target *[]Input) read {
 // headers reads names with a list of values each.
 func (r *reader) headers(target *[]Input) read {
 	return func(node *yaml.Node) {
-		r.pairs(node, func(name string, _, values *yaml.Node) {
+		r.pairs(node, func(name string, key, values *yaml.Node) {
+			if !headerName.MatchString(name) {
+				r.fail(key, "the name of a header does not have the expected form")
+			}
 			r.list(values, func(value *yaml.Node) {
 				input := Input{Name: name}
 				r.template(&input.Value)(value)

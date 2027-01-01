@@ -144,6 +144,9 @@ search:
       default: "{{ .Result.category }}"
     size:
       text: 0
+    download:
+      selector: a.file
+      attribute: href
     downloadvolumefactor:
       case:
         img.free: 0

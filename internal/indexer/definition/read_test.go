@@ -44,7 +44,7 @@ func TestReadKeepsEachPartOfAPageDefinition(t *testing.T) {
 			*search.Paths[0].NoResults, search.Paths[1].NoResults == nil, search.Answer,
 		},
 		"rows":   []any{rows.After, rows.Filters[0].Name, rows.DateHeaders.Selector.CSS != nil, search.AllowEmptyInputs, search.Inputs[0].Name},
-		"fields": []any{search.Fields[2].Name, search.Fields[2].Append, search.Fields[2].Block.Optional, search.Fields[3].Block.Text.Source, search.Fields[4].Block.Case[1].Match},
+		"fields": []any{search.Fields[2].Name, search.Fields[2].Append, search.Fields[2].Block.Optional, search.Fields[3].Block.Text.Source, search.Fields[5].Block.Case[1].Match},
 	} {
 		want := map[string]any{
 			"site": []any{
@@ -83,7 +83,7 @@ func TestReadKeepsThePathsOfAnAPIDefinition(t *testing.T) {
 	want := []*JSONPath{
 		{Steps: []JSONStep{{Name: "files"}, {Index: &zero}, {Name: "name"}}},
 		{FromRow: true, Steps: []JSONStep{{Name: "category"}}},
-		{Steps: []JSONStep{{Name: "promo"}, {Name: "free"}}},
+		{Steps: []JSONStep{{Name: "promo"}, {Name: "hash"}}},
 	}
 	for index, path := range want {
 		if !reflect.DeepEqual(fields[index].Block.Selector.JSON, path) {
@@ -92,7 +92,7 @@ func TestReadKeepsThePathsOfAnAPIDefinition(t *testing.T) {
 	}
 	rows := d.Search.Rows
 	if d.Search.Answer != AnswerJSON || rows.Attribute != "torrents" || !rows.Multiple || !rows.MissingAttributeIsNoRows ||
-		!rows.Count.JSON.FromRoot || d.Login.Errors[0].Selector.CSS == nil || fields[2].Block.Case[0].Selector != nil {
+		!rows.Count.JSON.FromRoot || d.Login.Errors[0].Selector.CSS == nil || fields[3].Block.Case[0].Selector != nil {
 		t.Errorf("search %+v", d.Search)
 	}
 	got, _, err := parseSelector(`data:has(a.b):not(name:contains("Old One"))`, AnswerJSON)
@@ -127,34 +127,35 @@ func TestSD2UnknownPartsAreRefusedWithAReason(t *testing.T) {
 		{pages, `input[name="code"]`, `"input[name=\"code\""`, `login: the selector`},
 		{pages, "img.free: 0", "img..free: 0", "search.fields.downloadvolumefactor.case.img..free: the selector"},
 		{pages, "title|append:", "title|join:", `unknown instruction "title|join"`},
-		{pages, "type: private", "type: secret", `line 6, type: unknown value "secret"`},
-		{pages, "method: form", "method: magic", `login.method: unknown value "magic"`},
-		{pages, "type: checkbox", "type: slider", `settings.3.type: unknown value "slider"`},
-		{pages, "type: image", "type: sound", `unknown value "sound"`},
-		{pages, "encoding: windows-1252", "encoding: nonsense", `unknown encoding "nonsense"`},
+		{pages, "type: private", "type: secret", "line 6, type: the format does not know this word"},
+		{pages, "method: form", "method: magic", "login.method: the format does not know this word"},
+		{pages, "type: checkbox", "type: slider", "settings.3.type: the format does not know this word"},
+		{pages, "type: image", "type: sound", "login.captcha.type: the format does not know this word"},
+		{pages, "encoding: windows-1252", "encoding: nonsense", "encoding: unknown encoding"},
 		{pages, "requestDelay: 2.5", "requestDelay: NaN", "a number of seconds"},
 		{pages, "after: 1", "after: -1", "a number from 0"},
 		{pages, "optional: true", "optional: perhaps", "true or false"},
-		{pages, "https://pages.test/", "javascript:alert(1)", "is not the address of a site"},
-		{pages, "https://pages.test/", "ftp://pages.test/", "is not the address of a site"},
+		{pages, "https://pages.test/", "javascript:alert(1)", "this is not the address of a site"},
+		{pages, "https://pages.test/", "ftp://pages.test/", "this is not the address of a site"},
 		{pages, "tv-search:", "podcast-search:", `unknown kind of search "podcast-search"`},
-		{pages, "imdbid]", "mood]", `unknown parameter "mood"`},
-		{pages, ".Config.username", ".Secret.username", `unknown value ".Secret.username"`},
+		{pages, "imdbid]", "mood]", "caps.modes.tv-search.4: unknown parameter of a search"},
+		{pages, ".Config.username", ".Secret.username", "it uses an unknown value"},
 		{pages, "{{ .Config.sitelink }} says no", "{{ .Config.unheard }} says no", `the file uses the setting "unheard", which it does not have`},
 		{pages, "ne .Config.sort", "ne .Config.unheard", `search.inputs.free: the file uses the setting "unheard"`},
 		{pages, "if .Keywords }}search.php", "if .Keywords }}{{ .Config.unheard }}", `the setting "unheard"`},
 		{pages, "{{ .Result.category }}", "{{ .Result.unheard }}", `the file uses the field "unheard", which it does not have`},
 		{api, "selector: promo.free\n", "selector: promo.free\n      remove: b\n", "remove is only for pages"},
 		{pages, "range .Categories", "range .Keywords", "only .Categories can be repeated"},
-		{pages, "ne .Config.sort", "lt .Config.sort", `unknown instruction "lt"`},
-		{pages, "id: pages", "id: ''", "id is missing"},
+		{pages, "ne .Config.sort", "lt .Config.sort", "it has an unknown instruction"},
+		{pages, "id: pages", "id: ''", "id: the value does not have the expected form"},
+		{pages, "id: pages\n", "", "id is missing"},
 		{pages, "description: \"A site with web pages\"", "name: again", "appears twice"},
 		{pages, "    selector: img#captcha", "    selector: [a, b]", "one value is expected here"},
 		{pages, "caps:\n", "caps: none\nunused:\n", "names with values are expected here"},
 		{pages, "    - path: other.php", "    - path: other.php\n      response: {type: json}", "different types of answers"},
-		{api, "files[0].name", "files[x].name", `"x" is not a position`},
-		{api, "files[0].name", "files..name", "is not a name"},
-		{api, "$.total", "$.total)", `unexpected ")"`},
+		{api, "files[0].name", "files[x].name", "a position in a list is not a number"},
+		{api, "files[0].name", "files..name", "a name is missing or has an unknown sign"},
+		{api, "$.total", "$.total)", "something follows after its end"},
 		{api, ":has(promo.free)", ":is(promo.free)", `unknown condition "is"`},
 		{api, ":has(promo.free)", ":has(promo.free", "is not valid"},
 		{api, "search:\n  path: api/torrents", "search:\n  path: [api/torrents]", "one value is expected here"},

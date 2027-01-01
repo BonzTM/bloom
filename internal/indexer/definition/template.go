@@ -3,8 +3,11 @@ package definition
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dlclark/regexp2/v2"
 )
 
 const (
@@ -39,6 +42,8 @@ type Term struct {
 	Name      string
 	Function  string
 	Arguments []Term
+	// Expression is the one of re_replace, and nil otherwise.
+	Expression *regexp2.Regexp
 }
 
 // functions has the smallest and largest number of arguments of each function.
@@ -72,10 +77,10 @@ func parseTemplate(source string) (Template, error) {
 	parser := templateParser{rest: source}
 	parts, end, err := parser.parts(0, false)
 	if err == nil && end != "" {
-		err = fmt.Errorf("{{ %s }} has no beginning", end)
+		err = errors.New("an else or end has no beginning")
 	}
 	if err != nil {
-		return Template{}, fmt.Errorf("the template %s is not valid: %w", shorten(source), err)
+		return Template{}, fmt.Errorf("the template is not valid: %w", err)
 	}
 	return Template{Source: source, Parts: parts}, nil
 }
@@ -174,7 +179,7 @@ func parseTerm(source string, repeats bool) (*Term, error) {
 		err = checkText(term)
 	}
 	if err == nil && parser.rest != "" {
-		err = fmt.Errorf("unexpected %s", shorten(parser.rest))
+		err = errors.New("something follows after a value")
 	}
 	return &term, err
 }
@@ -200,7 +205,7 @@ func (p *termParser) call(level int) (Term, error) {
 	term := Term{Function: p.word()}
 	limits, known := functions[term.Function]
 	if !known {
-		return Term{}, fmt.Errorf("unknown instruction %s", shorten(term.Function))
+		return Term{}, errors.New("it has an unknown instruction")
 	}
 	for p.skipSpace(); p.rest != "" && p.rest[0] != ')'; p.skipSpace() {
 		argument, err := p.argument(level)
@@ -212,14 +217,14 @@ func (p *termParser) call(level int) (Term, error) {
 	if count := len(term.Arguments); count < limits[0] || count > limits[1] {
 		return Term{}, fmt.Errorf("%s has %d arguments", term.Function, count)
 	}
-	return term, checkArguments(term)
+	return term, term.checkArguments()
 }
 
 // checkArguments wants a fixed text as the expression of re_replace. What a value or a
 // function would make of it is only known later, when it is too late to refuse it.
-func checkArguments(term Term) error {
-	for index, argument := range term.Arguments {
-		if term.Function != "re_replace" || index != 1 {
+func (t *Term) checkArguments() error {
+	for index, argument := range t.Arguments {
+		if t.Function != "re_replace" || index != 1 {
 			if err := checkText(argument); err != nil {
 				return err
 			}
@@ -228,9 +233,11 @@ func checkArguments(term Term) error {
 		if argument.Name != "" || argument.Function != "" {
 			return errors.New("the expression of re_replace is not a fixed text")
 		}
-		if _, err := compileExpression(argument.Text); err != nil {
+		expression, err := compileExpression(argument.Text)
+		if err != nil {
 			return err
 		}
+		t.Expression = expression
 	}
 	return nil
 }
@@ -239,7 +246,7 @@ func checkArguments(term Term) error {
 // it starts a special character, such as "\n", and no public file has one.
 func checkText(term Term) error {
 	if strings.Contains(term.Text, `\`) {
-		return fmt.Errorf("unknown special character in the text %s", shorten(term.Text))
+		return errors.New("a text has an unknown special character")
 	}
 	return nil
 }
@@ -267,7 +274,7 @@ func (p *termParser) argument(level int) (Term, error) {
 	case isName && knownValue(name):
 		return Term{Name: name}, nil
 	default:
-		return Term{}, fmt.Errorf("unknown value %s", shorten(word))
+		return Term{}, errors.New("it uses an unknown value")
 	}
 }
 
@@ -324,12 +331,12 @@ func (t Template) samples() ([]string, error) {
 		return []string{t.Source}, nil
 	}
 	if !isPlain(t.Parts) {
-		return nil, fmt.Errorf("the template %s has a repetition or a function, which a selector cannot have", shorten(t.Source))
+		return nil, errors.New("the template has a repetition or a function, which is not allowed here")
 	}
 	var conditions []string
 	collectConditions(t.Parts, &conditions)
 	if len(conditions) > maxConditions {
-		return nil, fmt.Errorf("the template %s has more than %d conditions", shorten(t.Source), maxConditions)
+		return nil, fmt.Errorf("the template has more than %d conditions", maxConditions)
 	}
 	var samples []string
 	for combination := range 1 << len(conditions) {
@@ -344,8 +351,15 @@ func (t Template) samples() ([]string, error) {
 }
 
 // key is the same for conditions that ask the same. It has each text in quotation marks,
-// so that a text cannot look like the next part.
-func (t Term) key() string { return fmt.Sprintf("%#v", t) }
+// so that a text cannot look like the next part. The expression follows from the texts.
+func (t *Term) key() string {
+	var key strings.Builder
+	fmt.Fprintf(&key, "(%q %q %q", t.Text, t.Name, t.Function)
+	for _, argument := range t.Arguments {
+		key.WriteString(argument.key())
+	}
+	return key.String() + ")"
+}
 
 // isPlain reports whether the parts have only texts, values, and conditions.
 func isPlain(parts []Part) bool {
@@ -383,11 +397,14 @@ func fill(parts []Part, holds func(condition *Term) bool) string {
 	return result.String()
 }
 
-// shorten keeps text from a file readable in a message.
-func shorten(text string) string {
-	const longest = 80
-	if characters := []rune(text); len(characters) > longest {
-		text = string(characters[:longest]) + "…"
+// plainName is what a message may repeat from a file: the name of an instruction, and no
+// value. A value can be a password or an address, and messages are stored and shown.
+var plainName = regexp.MustCompile(`^[\p{L}\d_$.|-]{1,40}$`)
+
+// named adds a name to a message, or nothing when it does not look like one.
+func named(text string) string {
+	if !plainName.MatchString(text) {
+		return ""
 	}
-	return fmt.Sprintf("%q", text)
+	return ` "` + text + `"`
 }

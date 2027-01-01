@@ -1,6 +1,7 @@
 package definition
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -48,7 +49,7 @@ func newFilter(rules map[string]filterRule, name string, args []Template) (Filte
 	filter := Filter{Name: name, Args: args}
 	rule, ok := rules[name]
 	if !ok {
-		return filter, fmt.Errorf("unknown filter %s", shorten(name))
+		return filter, errors.New("unknown filter" + named(name))
 	}
 	if len(args) < rule.least || len(args) > rule.most {
 		return filter, fmt.Errorf("the filter %s has %d arguments", name, len(args))
@@ -59,7 +60,7 @@ func newFilter(rules map[string]filterRule, name string, args []Template) (Filte
 		}
 	}
 	if name == "diacritics" && args[0].Source != "replace" {
-		return filter, fmt.Errorf("the filter diacritics does not know %s", shorten(args[0].Source))
+		return filter, errors.New("the filter diacritics has an unknown argument")
 	}
 	if !rule.expression {
 		return filter, nil
@@ -83,7 +84,7 @@ func compileExpression(source string) (*regexp2.Regexp, error) {
 	}
 	expression, err := regexp2.Compile(source, regexp2.None, regexp2.OptionMaxNestingDepth(maxExpressionDepth))
 	if err != nil {
-		return nil, fmt.Errorf("the expression %s is not valid", shorten(source))
+		return nil, errors.New("the expression is not valid")
 	}
 	expression.MatchTimeout = maxMatchTime
 	return expression, nil

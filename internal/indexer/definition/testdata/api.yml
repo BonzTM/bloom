@@ -32,7 +32,9 @@ search:
       selector: files[0].name
     category:
       selector: ..category
-    free:
+    infohash:
+      selector: promo.hash
+    downloadvolumefactor:
       selector: promo.free
       case:
         "True": 0
