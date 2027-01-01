@@ -70,9 +70,10 @@ func checkPlayback(t *testing.T, s *site) {
 	s.wait(t, shortPass, "the watch ends with the session", one("history", true))
 }
 
-// checkCatalog: each library has its own items after a sync, and no others. On
-// SQLite a sync can fail when something else writes at the same moment, so the
-// check asks again as an operator does, and prints how often.
+// checkCatalog: each library has its own items after one sync, and no others. On
+// SQLite, a binary older than 57ac91a can fail that sync when something else
+// writes at the same moment. Only -repeat-sync accepts this: the check then asks
+// again as an operator does, and prints how often.
 func checkCatalog(t *testing.T, s *site) {
 	t.Helper()
 	films, shows := s.jellyfin.AddLibrary("Films", "movies"), s.jellyfin.AddLibrary("Shows", "tvshows")
@@ -86,7 +87,7 @@ func checkCatalog(t *testing.T, s *site) {
 		err := errors.Join(
 			s.libraryHas("catalog-films", films, "First Film", "Second Film"), s.libraryHas("catalog-shows", shows, "First Show"))
 		// Bloom accepts a new sync only when none waits or runs.
-		if err != nil && s.api.Expect(s.ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
+		if err != nil && *repeatSync && s.api.Expect(s.ctx, http.StatusAccepted, "catalog-sync-again", http.MethodPost, sync, nil, nil) == nil {
 			repeated++
 		}
 		return err

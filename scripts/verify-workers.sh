@@ -6,6 +6,8 @@
 # Usage: scripts/verify-workers.sh [--sqlite | --postgres]   check only that database
 #   BLOOM_BIN=<path>          drive this binary instead of a fresh build
 #   EVIDENCE_DIR=<path>       keep the evidence here (default: a new temporary folder)
+#   REPEAT_SYNC=yes           only for a binary older than 57ac91a, whose library sync
+#                             can fail on SQLite: ask again, and print a NOTE
 #   STANDIN_ADDRESS=<ip>      private address of this machine for the stand-ins
 #                             (default: the one of the Docker bridge)
 #
@@ -56,10 +58,13 @@ fi
 address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')}"
 [ -n "$address" ] || die "no Docker bridge; set STANDIN_ADDRESS to a private address of this machine"
 
+options=()
+if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
+
 : >"$evidence/results.tsv"
 # The checks mostly wait, so they all run at once. The driver has its own time limit.
 TMPDIR="$work" "$work/driver" -test.parallel=64 -test.timeout=0 -binary "$bin" -address "$address" \
-  -evidence "$evidence" -engines "$engines" &
+  -evidence "$evidence" -engines "$engines" "${options[@]}" &
 driver=$!
 wait "$driver"
 status=$?

@@ -30,7 +30,9 @@ var (
 	binary   = flag.String("binary", "", "the Bloom binary to check")
 	address  = flag.String("address", "", "private address of this machine for the stand-ins")
 	evidence = flag.String("evidence", "", "folder for the evidence")
-	engines  = flag.String("engines", "sqlite,postgres", "databases to check")
+	// Binaries before 57ac91a need it. A current one must pass without it.
+	repeatSync = flag.Bool("repeat-sync", false, "ask for the library sync again when it fails")
+	engines    = flag.String("engines", "sqlite,postgres", "databases to check")
 )
 
 // workers has one check for each kind of background work.
