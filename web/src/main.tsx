@@ -21,6 +21,7 @@ import { createAppRouter } from "./app/router.js";
 // Inter ships with the app (font-src is self only): no third-party request.
 import "@fontsource-variable/inter";
 import "./styles.css";
+import "./pelagic.css";
 
 async function start(): Promise<void> {
   const config = readPublicConfig(import.meta.env, window.location.origin);

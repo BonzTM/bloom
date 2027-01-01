@@ -346,3 +346,38 @@ it("closes the drawer when its link leads to the page already open", async () =>
 
   expect(toggle).toHaveAttribute("aria-expanded", "false");
 });
+
+it("closes the drawer from its close button and returns focus to Menu", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp();
+  const toggle = await screen.findByRole("button", { name: "Menu" });
+
+  expect(
+    screen.queryByRole("button", { name: "Close navigation" }),
+  ).not.toBeInTheDocument();
+
+  await user.click(toggle);
+  const close = screen.getByRole("button", { name: "Close navigation" });
+  await user.click(close);
+
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveFocus();
+});
+
+it("closes the drawer when the backdrop is tapped and returns focus to Menu", async () => {
+  const user = userEvent.setup();
+  signInMockSession();
+  renderApp();
+  const toggle = await screen.findByRole("button", { name: "Menu" });
+
+  await user.click(toggle);
+  const backdrop = screen.getByRole("button", { name: "Dismiss navigation" });
+  await user.click(backdrop);
+
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveFocus();
+  expect(
+    screen.queryByRole("button", { name: "Dismiss navigation" }),
+  ).not.toBeInTheDocument();
+});
