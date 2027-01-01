@@ -38,23 +38,28 @@ var (
 // workers has one check for each kind of background work.
 var workers = []struct {
 	name string
-	run  func(*testing.T, *site)
+	run  func(context.Context, *testing.T, *site)
 }{
 	{"playback", checkPlayback},
 	{"catalog", checkCatalog},
 	{"imports", checkImports},
 	{"access-expirer", checkAccessExpirer},
 	{"invite-reconciler", checkInviteReconciler},
+	{"fulfilment-dispatch", checkDispatch},
+	{"fulfilment-availability", checkAvailability},
+	{"notifications", checkNotifications},
 }
 
 // Settings with the shortest intervals that Bloom accepts.
 var settings = []string{
 	"BLOOM_PLAYBACK_POLL_ACTIVE=1s", "BLOOM_PLAYBACK_POLL_IDLE=5s",
 	"BLOOM_IMPORT_WORKER_INTERVAL=1s", "BLOOM_LIBRARY_SYNC_INTERVAL=5m", "BLOOM_INVITE_RECONCILE_INTERVAL=1s",
+	"BLOOM_REQUEST_AVAILABILITY_INTERVAL=1m", "BLOOM_NOTIFY_WORKER_INTERVAL=1s",
 }
 
 // Two intervals are fixed at one minute: the access expirer, and the search for
-// new media servers by the playback manager. The rest is time for the work itself.
+// new media servers by the playback manager. One minute is also the shortest
+// interval for availability. The rest is time for the work itself.
 const (
 	minutePass = time.Minute + 20*time.Second
 	shortPass  = 40 * time.Second
@@ -96,7 +101,7 @@ func TestWorkers(t *testing.T) {
 				t.Run(worker.name, func(t *testing.T) {
 					t.Parallel()
 					t.Cleanup(func() { record(t, s.evidence) })
-					worker.run(t, s)
+					worker.run(ctx, t, s)
 				})
 			}
 		})
@@ -126,11 +131,11 @@ func record(t *testing.T, folder string) {
 
 // site is one installation with the outside services that it uses.
 type site struct {
-	ctx      context.Context //nolint:containedctx // The limit of the whole run, shared by parallel checks.
 	evidence string
 	api      *harness.Client
 	jellyfin *standin.Jellyfin
 	serverID string
+	requestSite
 }
 
 // newSite starts everything and registers the media server. A failure here
@@ -146,7 +151,7 @@ func newSite(ctx context.Context, t *testing.T, engine string) *site {
 			t.Fatal(err)
 		}
 	}
-	s := &site{ctx: ctx, evidence: filepath.Join(*evidence, engine)}
+	s := &site{evidence: filepath.Join(*evidence, engine)}
 	must(os.MkdirAll(s.evidence, 0o700))
 	database, err := harness.NewDatabase(ctx, engine, t.TempDir())
 	t.Cleanup(func() { closeIt(t, database.Close) })
@@ -154,11 +159,13 @@ func newSite(ctx context.Context, t *testing.T, engine string) *site {
 	s.jellyfin, err = standin.NewJellyfin(ctx, *address)
 	must(err)
 	t.Cleanup(func() { closeIt(t, s.jellyfin.Close); s.keepCalls(t, "jellyfin-calls", s.jellyfin.Server) })
-	bloom, err := harness.NewBloom(ctx, database, s.evidence, settings...)
+	proxy, err := s.startRequestServices(ctx, t)
+	must(err)
+	bloom, err := harness.NewBloom(ctx, database, s.evidence, append(proxy, settings...)...)
 	must(err)
 	t.Cleanup(func() { closeIt(t, bloom.Stop) })
 	must(bloom.Start(ctx, *binary))
-	s.api, err = bloom.SignIn(ctx)
+	s.api, err = bloom.SignIn(ctx, "admin", harness.OwnerPassword)
 	must(err)
 	var registered struct{ Server struct{ ID string } }
 	must(s.api.Expect(ctx, http.StatusCreated, "media-server", http.MethodPost, "/media-servers", standin.Object{
@@ -166,6 +173,7 @@ func newSite(ctx context.Context, t *testing.T, engine string) *site {
 		"api_key": standin.JellyfinKey, "allow_insecure": true,
 	}, &registered))
 	s.serverID = registered.Server.ID
+	must(s.setUpRequests(ctx, bloom))
 	return s
 }
 
@@ -188,17 +196,17 @@ func (s *site) keepCalls(t *testing.T, name string, server *standin.Server) {
 }
 
 // do sends one request and stops the check when the answer has another status.
-func (s *site) do(t *testing.T, status int, name, method, path string, input, output any) {
+func (s *site) do(ctx context.Context, t *testing.T, status int, name, method, path string, input, output any) {
 	t.Helper()
-	if err := s.api.Expect(s.ctx, status, name, method, path, input, output); err != nil {
+	if err := s.api.Expect(ctx, status, name, method, path, input, output); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // wait stops the check when its condition does not become true in time.
-func (s *site) wait(t *testing.T, limit time.Duration, what string, check func() error) {
+func (s *site) wait(ctx context.Context, t *testing.T, limit time.Duration, what string, check func() error) {
 	t.Helper()
-	if err := harness.Eventually(s.ctx, limit, check); err != nil {
+	if err := harness.Eventually(ctx, limit, check); err != nil {
 		t.Fatalf("%s: %v", what, err)
 	}
 }
