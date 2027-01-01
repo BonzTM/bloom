@@ -224,6 +224,9 @@ func (h *authorityHarness) assertDocumented(method, path string, recorder *httpt
 	parsed, err := url.Parse(path)
 	h.must(err)
 	pattern := inventoryPattern(parsed.Path)
+	if h.document.validator.Paths.Value(parsed.Path) != nil {
+		pattern = parsed.Path // a fixed path next to one with a placeholder
+	}
 	item := h.document.validator.Paths.Find(pattern)
 	if item == nil || item.GetOperation(method) == nil {
 		h.t.Fatalf("%s %s is not documented", method, pattern)

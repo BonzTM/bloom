@@ -396,7 +396,7 @@ type Querier interface {
 	SetAccountOrigin(ctx context.Context, arg SetAccountOriginParams) error
 	SetMediaServerSignIn(ctx context.Context, arg SetMediaServerSignInParams) (int64, error)
 	SetMediaUserExpiry(ctx context.Context, arg SetMediaUserExpiryParams) (int64, error)
-	SetRoleManagesOwnAccount(ctx context.Context, arg SetRoleManagesOwnAccountParams) error
+	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)

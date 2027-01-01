@@ -46,18 +46,39 @@ func (s *authorityStore) CreateRole(
 	return role, err
 }
 
-// saveRoleGrants stores a role's permissions. account.manage.own goes to its own
-// column, because an older binary fails on a stored permission it does not know.
+// roleColumnGrants holds the permissions that are columns of roles. An older binary
+// fails on a stored permission that it does not know, for every account with the
+// role, so each permission after migration 00037 is a column and never a
+// role_permissions row. Migration 00041 says how to add one.
+type roleColumnGrants struct {
+	manageOwnAccount    bool
+	autoApproveRequests bool
+}
+
+// splitRoleGrants separates the permissions stored as rows from those in columns.
+func splitRoleGrants(permissions []core.Permission) ([]core.Permission, roleColumnGrants) {
+	rows, columns := make([]core.Permission, 0, len(permissions)), roleColumnGrants{}
+	for _, permission := range permissions {
+		switch permission {
+		case core.PermissionAccountManageOwn:
+			columns.manageOwnAccount = true
+		case core.PermissionRequestsAutoApprove:
+			columns.autoApproveRequests = true
+		default:
+			rows = append(rows, permission)
+		}
+	}
+	return rows, columns
+}
+
+// saveRoleGrants stores a role's permissions.
 func saveRoleGrants(ctx context.Context, q authorityQueries, role core.Role) error {
-	stored := slices.DeleteFunc(slices.Clone(role.Permissions), func(permission core.Permission) bool {
-		return permission == core.PermissionAccountManageOwn
-	})
-	if err := q.replaceRolePermissions(ctx, role.ID, stored); err != nil {
+	rows, columns := splitRoleGrants(role.Permissions)
+	if err := q.replaceRolePermissions(ctx, role.ID, rows); err != nil {
 		return err
 	}
-	allowed := slices.Contains(role.Permissions, core.PermissionAccountManageOwn)
-	if err := q.setRoleManagesOwnAccount(ctx, role.ID, allowed); err != nil {
-		return fmt.Errorf("store own-account permission: %w", err)
+	if err := q.setRoleColumnGrants(ctx, role.ID, columns); err != nil {
+		return fmt.Errorf("store column permissions: %w", err)
 	}
 	return nil
 }

@@ -32,6 +32,7 @@ applies to the person's next request.
 | `requests.read.own` | see their own requests |
 | `requests.create` | browse titles and request them |
 | `requests.approve` | see all requests, and approve or decline them |
+| `requests.auto_approve` | get their own requests approved at once, within their quota; needs `requests.create` |
 | `stats.read.own` | see their own statistics |
 | `stats.read.all` | see everyone's playback, history, and statistics |
 | `admin.settings` | change servers, download managers, notifications, and other settings |

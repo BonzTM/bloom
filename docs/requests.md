@@ -70,6 +70,9 @@ stateDiagram-v2
 ```
 
 - Requests from people with `requests.approve` are approved at once.
+- So are requests from people with `requests.auto_approve`. They see and decide only their
+  own requests. To trust a person this way, give them a role with this permission under
+  **Users → Roles**.
 - People can cancel their own request while it is pending.
 - **Close** ends a request that will not arrive. The person is told and can ask again.
 - Closing or deleting a request removes nothing from Radarr, Sonarr, or the library.
@@ -92,7 +95,8 @@ calendar.
 - With several roles, a request passes when one role allows it.
 - A limit on the account replaces the limits of its roles.
 - Declined, cancelled, and deleted requests do not count.
-- People with `requests.approve` have no limit.
+- People with `requests.approve` have no limit. People with only `requests.auto_approve`
+  keep theirs.
 
 ## When it does not work
 

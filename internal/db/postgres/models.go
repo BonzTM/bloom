@@ -436,15 +436,21 @@ type RequestSeason struct {
 }
 
 type Role struct {
-	ID               string
-	Name             string
-	Description      string
-	BuiltIn          bool
-	CreatedAt        time.Time
-	ManageOwnAccount bool
+	ID                  string
+	Name                string
+	Description         string
+	BuiltIn             bool
+	CreatedAt           time.Time
+	ManageOwnAccount    bool
+	AutoApproveRequests bool
 }
 
 type RoleGrant struct {
+	RoleID     string
+	Permission string
+}
+
+type RoleGrantsV2 struct {
 	RoleID     string
 	Permission string
 }
