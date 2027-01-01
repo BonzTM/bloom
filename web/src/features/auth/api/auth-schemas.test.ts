@@ -106,7 +106,7 @@ it("knows every permission the OpenAPI contract enumerates, in its order", () =>
   // Jest runs from web/; the contract lives beside it.
   const contract = readFileSync("../api/openapi.yaml", "utf8");
   const enumBlock =
-    /Permission:\n(?:.*\n)*?\s+enum:\n((?:\s+- [a-z.]+\n)+)/.exec(contract);
+    /Permission:\n(?:.*\n)*?\s+enum:\n((?:\s+- [a-z._]+\n)+)/.exec(contract);
   const fromContract = enumBlock?.[1]
     ?.trim()
     .split("\n")
