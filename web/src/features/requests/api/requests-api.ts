@@ -28,6 +28,7 @@ import {
   type WatchProvidersList,
   type WatchRegions,
 } from "./browse-schemas.js";
+import { calendarSchema, type Calendar } from "./calendar-schemas.js";
 import {
   metadataCollectionSchema,
   type MetadataCollection,
@@ -317,6 +318,16 @@ export class RequestsApi {
     return this.#client.requestJson(
       `${METADATA_PATH}/people/${String(discoverFilterIdSchema.parse(id))}`,
       metadataPersonSchema,
+      { signal },
+    );
+  }
+
+  // The release dates from one day to another, both included.
+  calendar(from: string, to: string, signal: AbortSignal): Promise<Calendar> {
+    const query = new URLSearchParams({ from, to });
+    return this.#client.requestJson(
+      `api/v1/calendar?${query.toString()}`,
+      calendarSchema,
       { signal },
     );
   }

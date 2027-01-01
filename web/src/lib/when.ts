@@ -39,23 +39,40 @@ export function formatClock(value: string | Date): string {
   return new Date(value).toLocaleTimeString(undefined);
 }
 
+// A day or a month without a time zone. It is Gregorian in every locale, because
+// the numbers of the days beside it are.
+const PLAIN: Intl.DateTimeFormatOptions = {
+  calendar: "gregory",
+  timeZone: "UTC",
+};
+
 // A calendar day that belongs to no time zone, such as a release date or a
 // chart's day: "Sep 23, 2026", or "Sep 23" where the year is plain.
 export function formatCalendarDay(day: string, withYear = true): string {
   return new Date(day).toLocaleDateString(undefined, {
+    ...PLAIN,
     day: "numeric",
     month: "short",
     ...(withYear ? { year: "numeric" } : {}),
-    timeZone: "UTC",
+  });
+}
+
+// "Monday, March 1".
+export function formatWeekday(day: string): string {
+  return new Date(day).toLocaleDateString(undefined, {
+    ...PLAIN,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
   });
 }
 
 // "Sep 2026" for "2026-09".
 export function formatMonth(month: string): string {
   return new Date(`${month}-01`).toLocaleDateString(undefined, {
+    ...PLAIN,
     month: "short",
     year: "numeric",
-    timeZone: "UTC",
   });
 }
 

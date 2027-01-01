@@ -88,8 +88,9 @@ be requested again.
 
 ## Release calendar
 
-The calendar is in the API for now: `GET /api/v1/calendar` with the days `from` and `to`, at
-most 62 days apart. The page follows.
+**Calendar** in the menu shows when titles come out, a month at a time. On a phone it is a list
+of the days with a release. It needs `requests.create` or `requests.read.own`. The same dates
+are in the API: `GET /api/v1/calendar` with the days `from` and `to`, at most 62 days apart.
 
 Once a day, Bloom reads the release dates from TMDB, for the country of
 `BLOOM_METADATA_REGION`. A new request or followed title has its dates within minutes.
@@ -104,9 +105,9 @@ Once a day, Bloom reads the release dates from TMDB, for the country of
   has each episode with a known date, from the season on air on, and its specials.
 - A date is a day without a time, so it is the same in every time zone.
 - Bloom reads at most 1,000 titles: requested ones first, then followed ones, then series in the
-  library, and the newest first in each. The answer says how many are left out.
+  library, and the newest first in each. The page says how many are left out.
 - When TMDB cannot answer for a title, Bloom skips it until the next day, counts it, and keeps
-  its last dates. While TMDB is away, all last dates stay. The answer has their age.
+  its last dates. While TMDB is away, all last dates stay. The page says so, and shows their age.
 - A series in the library needs a TMDB number from the media server. An excluded library is not
   in the calendar.
 - A followed title whose kind is not known counts for the movie and for the series with its
@@ -131,6 +132,7 @@ calendar.
 | TMDB is unreachable | Allow the Bloom server to reach `api.themoviedb.org`. |
 | "Requests do not work yet" | Add the TMDB token. |
 | "No request profile exists yet." | Create a request profile. |
+| The calendar says that there is no TMDB token, or that TMDB refuses it | Store a token under **Settings → Request settings**. |
 | A request failed | Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
 | A request failed after you renamed a quality profile or a tag in Radarr or Sonarr | Edit the request profile and choose it again. Then approve the request again. |
 | A download manager cannot be deleted | Delete the request profiles that use it first. A profile that a request used stays until those requests are deleted. |

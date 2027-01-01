@@ -41,6 +41,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     ],
   },
   {
+    label: "Calendar",
+    icon: "calendar",
+    pages: [
+      {
+        to: "/calendar",
+        label: "Calendar",
+        anyOf: [permissions.requestsCreate, permissions.requestsReadOwn],
+      },
+    ],
+  },
+  {
     label: "Requests",
     icon: "inbox",
     pages: [

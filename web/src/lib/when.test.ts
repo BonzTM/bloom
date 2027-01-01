@@ -1,9 +1,10 @@
-import { expect, it } from "@jest/globals";
+import { expect, it, jest } from "@jest/globals";
 import {
   formatCalendarDay,
   formatDate,
   formatExact,
   formatMonth,
+  formatWeekday,
   formatWhen,
 } from "./when.js";
 
@@ -31,6 +32,21 @@ it("keeps a calendar day the same day in every time zone", () => {
   expect(formatCalendarDay("2026-09-23")).toBe("Sep 23, 2026");
   expect(formatCalendarDay("2026-09-23", false)).toBe("Sep 23");
   expect(formatMonth("2026-09")).toBe("Sep 2026");
+});
+
+// A locale with another calendar would count days that do not fit the numbers.
+it("keeps plain days and months Gregorian in every locale", () => {
+  const asked = jest.spyOn(Date.prototype, "toLocaleDateString");
+  const persian = (format: () => string): string => {
+    asked.mockImplementationOnce(function (this: Date, _, options) {
+      return new Intl.DateTimeFormat("fa-IR-u-nu-latn", options).format(this);
+    });
+    return format();
+  };
+  expect(persian(() => formatMonth("2027-03"))).toContain("2027");
+  expect(persian(() => formatCalendarDay("2027-03-31"))).toContain("31");
+  expect(persian(() => formatWeekday("2027-03-31"))).toContain("31");
+  asked.mockRestore();
 });
 
 it("spells the exact moment out", () => {

@@ -3,12 +3,18 @@
 package runtime_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +40,7 @@ var calendarChecks = []struct {
 }{
 	{"dates", checkCalendarDates},
 	{"access", checkCalendarAccess},
+	{"page", checkCalendarPage},
 	{"moved-date", checkMovedDate},
 	{"two-processes", checkTwoProcesses},
 	{"tmdb-away", checkCalendarWithoutTMDB},
@@ -250,6 +257,153 @@ func checkCalendarAccess(ctx context.Context, t *testing.T, s *calendarSite) {
 	}
 }
 
+var (
+	dayPattern     = regexp.MustCompile(`(?s)<li class="calendar-day(?: calendar-today)?"[^>]*>(.*?)</li></ul>`)
+	releasePattern = regexp.MustCompile(`(?s)<a class="calendar-release[^"]*"[^>]*href="/requests/(?:movies|series)/(\d+)"[^>]*>.*?calendar-release-what">([^<]*)<`)
+	datePattern    = regexp.MustCompile(`datetime="(\d{4}-\d\d-\d\d)"`)
+)
+
+// onPage reads the calendar of a person in a browser, for each month that has one of
+// these days. It returns the lines that calendar gives for the API.
+func (s *calendarSite) onPage(ctx context.Context, t *testing.T, person *harness.Client) (lines, text []string) {
+	t.Helper()
+	months := slices.Compact([]string{inDays(0)[:7], inDays(20)[:7], inDays(30)[:7], inDays(45)[:7]})
+	kinds := map[string]string{"Theatrical": "theatrical", "Digital": "digital", "Physical": "physical"}
+	for _, month := range months {
+		document, failed, err := s.browse(ctx, t, person.Cookie(), "/calendar?month="+month, "--dump-dom")
+		if err != nil || len(failed) > 0 {
+			t.Errorf("the calendar of %s: %v, failed requests %q", month, err, failed)
+		}
+		text = append(text, visibleText(document)...)
+		for _, day := range dayPattern.FindAllStringSubmatch(document, -1) {
+			for _, release := range releasePattern.FindAllStringSubmatch(day[1], -1) {
+				what := strings.Fields(release[2])
+				line := datePattern.FindStringSubmatch(day[1])[1]
+				switch kind, isMovie := kinds[release[2]]; {
+				case isMovie:
+					line += " " + kind + " " + release[1]
+				case what[0] == "Special":
+					line += " episode " + release[1] + " S0E" + what[1]
+				default:
+					line += " episode " + release[1] + " " + what[0] + what[1]
+				}
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines, text
+}
+
+// screenshots keeps the page at the width of a phone and of a desk, in both themes.
+func (s *calendarSite) screenshots(ctx context.Context, t *testing.T, name, path string, person *harness.Client) {
+	t.Helper()
+	for width, size := range map[string]string{"phone": "390,1400", "desk": "1440,1100"} {
+		for theme, number := range map[string]string{"dark": "0", "light": "1"} {
+			file := filepath.Join(s.evidence, name+"-"+width+"-"+theme+".png")
+			_, _, err := s.browse(ctx, t, person.Cookie(), path, "--hide-scrollbars", "--window-size="+size,
+				"--blink-settings=preferredColorScheme="+number, "--screenshot="+file)
+			if err != nil {
+				t.Errorf("no picture of %s: %v", name, err)
+			}
+		}
+	}
+}
+
+// measurePage shows the calendar in a frame as wide as a window, and writes how wide
+// its content is and how many titles do not fit in their place.
+const measurePage = `<!doctype html><body><iframe width="%d" height="1400" src="/calendar?month=%s"></iframe><script>
+setInterval(() => {
+  const page = document.querySelector("iframe").contentDocument;
+  const titles = [...page.querySelectorAll(".calendar-release-title")];
+  const cut = titles.filter((title) => title.scrollWidth > title.clientWidth).length;
+  if (titles.length > 0) document.body.dataset.size = page.documentElement.scrollWidth + " wide, " + cut + " cut";
+}, 100);</script>`
+
+// sizeWithLongTitle measures the page in a window of this width, when the title of
+// the requested film is one long word.
+func (s *calendarSite) sizeWithLongTitle(ctx context.Context, t *testing.T, window int) string {
+	t.Helper()
+	target, err := url.Parse(s.bloom.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/", &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Header.Set("Cookie", s.member.Cookie())
+			r.Out.Header.Del("Accept-Encoding")
+		},
+		ModifyResponse: func(r *http.Response) error {
+			// Bloom does not allow a frame around its pages.
+			r.Header.Del("X-Frame-Options")
+			r.Header.Del("Content-Security-Policy")
+			if r.Request.URL.Path != "/api/v1/calendar" {
+				return nil
+			}
+			body, readErr := io.ReadAll(r.Body)
+			body = bytes.ReplaceAll(body, []byte(fmt.Sprint("Title ", requestedFilm)), bytes.Repeat([]byte("Long"), 60))
+			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+			r.Header.Set("Content-Length", strconv.Itoa(len(body)))
+			return readErr
+		},
+	})
+	mux.HandleFunc("/measure", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if _, writeErr := fmt.Fprintf(w, measurePage, window, inDays(5)[:7]); writeErr != nil {
+			t.Error(writeErr)
+		}
+	})
+	front := httptest.NewServer(mux)
+	defer front.Close()
+	document, err := chrome(ctx, t, front.URL+"/measure", "--window-size=1600,1500", "--dump-dom")
+	if err != nil {
+		t.Error(err)
+	}
+	size := regexp.MustCompile(`data-size="([^"]+)"`).FindStringSubmatch(document)
+	if size == nil {
+		t.Fatalf("the page did not show a release in a window of %d pixels", window)
+	}
+	return size[1]
+}
+
+// checkCalendarPage: OP-3 and OP-4 in a browser. Each person finds the same dates on
+// the page as in the API, and the page tells what is missing in it.
+func checkCalendarPage(ctx context.Context, t *testing.T, s *calendarSite) {
+	t.Helper()
+	for _, person := range []struct {
+		name   string
+		client *harness.Client
+		want   []string
+	}{
+		{"a", s.a, slices.Concat(libraryLines(), followedLines())},
+		{"b", s.member, slices.Concat(libraryLines(), requestedLines(30))},
+		{"approver", s.api, slices.Concat(libraryLines(), requestedLines(30))},
+	} {
+		got, text := s.onPage(ctx, t, person.client)
+		slices.Sort(got)
+		slices.Sort(person.want)
+		if !slices.Equal(got, person.want) {
+			t.Errorf("the page shows %s %q, want %q", person.name, got, person.want)
+		}
+		if !slices.ContainsFunc(text, func(line string) bool { return strings.HasPrefix(line, "1 title is skipped") }) {
+			t.Errorf("the page does not tell %s about the skipped title: %q", person.name, text)
+		}
+	}
+	document, _, err := s.browse(ctx, t, s.stranger.Cookie(), "/calendar", "--dump-dom")
+	if text := visibleText(document); err != nil || !slices.Contains(text, "Access denied") || strings.Contains(document, "calendar-day") {
+		t.Errorf("a person who may not browse sees %q (%v)", text, err)
+	}
+	// A phone shows the whole title. A month has no room for it, and cuts it.
+	for window, want := range map[int]string{390: "390 wide, 0 cut", 1440: "1440 wide, "} {
+		if size := s.sizeWithLongTitle(ctx, t, window); !strings.HasPrefix(size, want) {
+			t.Errorf("with a title without spaces the page is %s, want %s", size, want)
+		}
+	}
+	s.screenshots(ctx, t, "month", "/calendar?month="+inDays(5)[:7], s.api)
+	s.screenshots(ctx, t, "empty-month", "/calendar?month=2030-01", s.a)
+}
+
 // yesterday moves every stored time back by a day, so that all titles are due.
 func (s *calendarSite) yesterday(ctx context.Context, t *testing.T) time.Time {
 	t.Helper()
@@ -398,6 +552,10 @@ func checkCalendarWithoutTMDB(ctx context.Context, t *testing.T, s *calendarSite
 		}
 	}
 	s.wait(ctx, t, minutePass, "the page says that TMDB is away", state("unavailable", true))
+	if _, text := s.onPage(ctx, t, s.member); !slices.Contains(text, "TMDB does not answer. Bloom tries again within about 15 minutes. The last known dates stay.") {
+		t.Errorf("the page does not say that TMDB is away: %q", text)
+	}
+	s.screenshots(ctx, t, "tmdb-away", "/calendar?month="+inDays(5)[:7], s.member)
 	s.tmdb.SetAway(false)
 	s.pass(ctx, t, func() { s.endPause(ctx, t) })
 	s.wait(ctx, t, minutePass, "the dates are new again", state("", false))

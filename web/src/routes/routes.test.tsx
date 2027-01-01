@@ -76,6 +76,7 @@ it("shows the dashboard to a signed-in administrator", async () => {
     "Home",
     "Movies",
     "Series",
+    "Calendar",
     "Requests",
     "Playback",
     "Statistics",

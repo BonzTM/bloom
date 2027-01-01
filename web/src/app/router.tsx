@@ -53,6 +53,7 @@ const LazyMyRequestsRoute = lazy(
 const LazyFollowedTitlesRoute = lazy(
   () => import("../routes/followed-titles-route.js"),
 );
+const LazyCalendarRoute = lazy(() => import("../routes/calendar-route.js"));
 const LazyRequestsAdminRoute = lazy(
   () => import("../routes/requests-admin-route.js"),
 );
@@ -248,6 +249,18 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.notificationsManageOwn]}>
             <LazyPage loading="Loading followed titles…">
               <LazyFollowedTitlesRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "calendar",
+        element: (
+          <RequirePermission
+            anyOf={[permissions.requestsCreate, permissions.requestsReadOwn]}
+          >
+            <LazyPage loading="Loading the calendar…">
+              <LazyCalendarRoute />
             </LazyPage>
           </RequirePermission>
         ),

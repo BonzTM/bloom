@@ -1,3 +1,4 @@
+import type { Calendar } from "../features/requests/api/calendar-schemas.js";
 import { createConnectionsHandlers } from "./connections-handlers.js";
 import { createContactHandlers, resetMockContact } from "./contact-handlers.js";
 import { createReportHandlers, resetMockReports } from "./report-handlers.js";
@@ -2211,6 +2212,18 @@ function unfollowTitle(providerId: string, kind: string | null): void {
   subscriptions.set(providerId, left);
 }
 
+// A calendar without dates that was read a minute ago. A test gives it more.
+export function mockCalendar(): Calendar {
+  return {
+    items: [],
+    truncated: false,
+    read_at: new Date(Date.now() - 60_000).toISOString(),
+    failure: null,
+    left_out: 0,
+    skipped: 0,
+  };
+}
+
 // A series with the number of the movie Heat; only the followed list knows it.
 const mockSameNumber: MetadataTitle = {
   kind: "series",
@@ -2682,6 +2695,14 @@ const requestHandlers = [
       );
       return new HttpResponse(null, { status: 204 });
     }),
+  ),
+  http.get(
+    "*/api/v1/calendar",
+    jsonApi(
+      () =>
+        anyPermissionDenial(["requests.create", "requests.read.own"]) ??
+        HttpResponse.json(mockCalendar()),
+    ),
   ),
   http.get(
     "*/api/v1/me/followed-titles",
