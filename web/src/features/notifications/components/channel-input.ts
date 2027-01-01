@@ -88,6 +88,7 @@ export function readChannelInput(
       .getAll("subscriptions")
       .filter((value): value is string => typeof value === "string")
       .filter((value) => notificationEventTypeSchema.safeParse(value).success),
+    problem_reports: data.get("problem_reports") === "on",
     subject_template: text(data.get("subject_template")),
     body_template: text(data.get("body_template")),
   };

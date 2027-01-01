@@ -42,6 +42,8 @@ var defaultSubjects = map[core.RequestEventType]string{
 	core.RequestEventAvailable:                   `Request available: {{.Title}}`,
 	core.RequestEventFailed:                      `Request failed: {{.Title}}`,
 	core.NotificationEventPlaybackSessionStarted: `Playback started: {{.Item}}`,
+	core.NotificationEventProblemReported:        `Problem reported: {{.Title}}`,
+	core.NotificationEventProblemResolved:        `Problem resolved: {{.Title}}`,
 }
 
 var defaultBodies = map[core.RequestEventType]string{
@@ -52,6 +54,8 @@ var defaultBodies = map[core.RequestEventType]string{
 	core.RequestEventAvailable:                   `{{.Title}} is now available.`,
 	core.RequestEventFailed:                      `{{.Title}} could not be fulfilled. {{.Reason}}`,
 	core.NotificationEventPlaybackSessionStarted: `{{.MediaUser}} started {{.Item}} on {{.Client}} ({{.Device}}).`,
+	core.NotificationEventProblemReported:        `Somebody reported a problem with {{.Title}}.`,
+	core.NotificationEventProblemResolved:        `The problem that you reported with {{.Title}} is resolved.`,
 }
 
 // ValidateTemplates rejects functions, control flow, and unknown fields.
@@ -108,6 +112,10 @@ func RenderMessage(payload core.NotificationPayload, settings core.NotificationS
 		return core.RenderedNotification{}, err
 	}
 	subject, body := settings.SubjectTemplate, settings.BodyTemplate
+	if payload.EventType.ProblemReport() {
+		// Templates are written for requests and playback, and have no link.
+		subject, body = "", ""
+	}
 	if subject == "" {
 		subject = defaultSubjects[payload.EventType]
 	}
@@ -139,8 +147,12 @@ func RenderMessage(payload core.NotificationPayload, settings core.NotificationS
 	if err != nil {
 		return core.RenderedNotification{}, err
 	}
+	plainBody := renderedBody
+	if payload.Link != "" {
+		plainBody += "\n\n" + payload.Link
+	}
 	return core.RenderedNotification{
-		Subject: renderedSubject, PlainBody: renderedBody, MarkdownBody: renderedBody, Payload: payload,
+		Subject: renderedSubject, PlainBody: plainBody, MarkdownBody: renderedBody, Payload: payload,
 	}, nil
 }
 

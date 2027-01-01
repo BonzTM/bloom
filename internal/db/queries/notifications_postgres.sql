@@ -31,6 +31,11 @@ ORDER BY candidate.deleted_at, candidate.id
 LIMIT sqlc.arg(batch_size)
 FOR UPDATE OF candidate;
 
+-- name: LockProblemAccount :one
+-- It keeps other writers of the same account out, and lets a message or a comment
+-- refer to the account meanwhile. FOR UPDATE would wait for those, and they for it.
+SELECT id FROM accounts WHERE id = sqlc.arg(account_id) FOR NO KEY UPDATE;
+
 -- name: LockNotificationPreferenceAccount :one
 SELECT id FROM accounts WHERE id = sqlc.arg(account_id) FOR UPDATE;
 

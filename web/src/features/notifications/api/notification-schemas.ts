@@ -67,6 +67,7 @@ export const notificationChannelSchema = z.object({
   name: boundedBytes(MAX_NAME_BYTES, 1),
   enabled: z.boolean(),
   subscriptions: subscriptionsSchema,
+  problem_reports: z.boolean(),
   subject_template: boundedBytes(MAX_TEMPLATE_BYTES),
   body_template: boundedBytes(MAX_TEMPLATE_BYTES),
   allow_insecure: z.boolean(),
@@ -151,6 +152,7 @@ export const channelRequestSchema = z
     ),
     enabled: z.boolean(),
     subscriptions: subscriptionsSchema,
+    problem_reports: z.boolean().optional(),
     subject_template: templateText,
     body_template: templateText,
     webhook: webhookRequestSchema.optional(),
@@ -167,9 +169,20 @@ export const channelRequestSchema = z
 
 export type ChannelRequest = z.output<typeof channelRequestSchema>;
 
+// The delivery log also has the messages about problem reports, which are not
+// events that a channel or a person chooses in the list of events.
+export const deliveryEventTypeSchema = z.enum([
+  ...notificationEventTypeSchema.options,
+  "problem.reported",
+  "problem.resolved",
+]);
+
+export type DeliveryEventType = z.output<typeof deliveryEventTypeSchema>;
+
 export const deliverySchema = z.object({
   id: z.uuid(),
-  event_type: notificationEventTypeSchema,
+  event_type: deliveryEventTypeSchema,
+  report_id: z.uuid().optional(),
   // A request event carries the request, a playback event the watch.
   request_id: z.uuid().optional(),
   watch_id: z.uuid().optional(),

@@ -23,7 +23,7 @@ func newSQLiteProblemReports(pool *sql.DB) *problemReports {
 }
 
 func (r sqliteProblemReportQueries) lockAccount(ctx context.Context, accountID string) error {
-	_, err := r.q.LockNotificationPreferenceAccount(ctx, accountID)
+	_, err := r.q.LockProblemAccount(ctx, accountID)
 	return err
 }
 
@@ -158,4 +158,23 @@ func (r sqliteProblemReportQueries) resolve(ctx context.Context, id string, at t
 
 func (r sqliteProblemReportQueries) reopen(ctx context.Context, id string, at time.Time) (int64, error) {
 	return r.q.ReopenProblemReport(ctx, sqlite.ReopenProblemReportParams{ID: id, UpdatedAt: formatSQLiteTime(at)})
+}
+
+func (r sqliteProblemReportQueries) messageChannels(ctx context.Context) ([]core.NotificationRegistration, error) {
+	rows, err := r.q.ListProblemReportChannels(ctx)
+	channels := make([]core.NotificationRegistration, 0, len(rows))
+	for _, row := range rows {
+		channels = append(channels, core.NotificationRegistration{
+			ID: row.ID, Kind: core.NotificationKind(row.Kind), ProblemReports: row.ProblemReports != 0,
+		})
+	}
+	return channels, err
+}
+
+func (r sqliteProblemReportQueries) reporter(ctx context.Context, reportID string) (problemReporter, error) {
+	return readSQLiteReporter(ctx, r.q, reportID)
+}
+
+func (r sqliteProblemReportQueries) createMessage(ctx context.Context, row notificationOutboxRow) error {
+	return createSQLiteMessage(ctx, r.q, row)
 }

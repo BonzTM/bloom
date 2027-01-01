@@ -1,5 +1,5 @@
 import type {
-  NotificationEventType,
+  DeliveryEventType,
   NotificationKind,
 } from "../api/notification-schemas.js";
 
@@ -9,7 +9,7 @@ const KIND_LABELS: Readonly<Record<NotificationKind, string>> = {
   email: "Email",
 };
 
-const EVENT_LABELS: Readonly<Record<NotificationEventType, string>> = {
+const EVENT_LABELS: Readonly<Record<DeliveryEventType, string>> = {
   created: "Request created",
   approved: "Request approved",
   declined: "Request declined",
@@ -17,13 +17,15 @@ const EVENT_LABELS: Readonly<Record<NotificationEventType, string>> = {
   available: "Available to watch",
   failed: "Fulfilment failed",
   "playback.session_started": "Playback started",
+  "problem.reported": "Problem reported",
+  "problem.resolved": "Problem resolved",
 };
 
 export function kindLabel(kind: NotificationKind): string {
   return KIND_LABELS[kind];
 }
 
-export function eventLabel(event: NotificationEventType): string {
+export function eventLabel(event: DeliveryEventType): string {
   return EVENT_LABELS[event];
 }
 

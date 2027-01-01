@@ -94,6 +94,19 @@ func (q *Queries) LockNotificationPreferenceAccount(ctx context.Context, account
 	return id, err
 }
 
+const lockProblemAccount = `-- name: LockProblemAccount :one
+SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// It keeps other writers of the same account out, and lets a message or a comment
+// refer to the account meanwhile. FOR UPDATE would wait for those, and they for it.
+func (q *Queries) LockProblemAccount(ctx context.Context, accountID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, lockProblemAccount, accountID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockTombstonedNotificationChannels = `-- name: LockTombstonedNotificationChannels :many
 SELECT candidate.id
 FROM notification_channels AS candidate

@@ -136,7 +136,12 @@ function ChannelRow({
       <td>
         <StateBadges channel={channel} />
       </td>
-      <td>{channel.subscriptions.map(eventLabel).join(", ")}</td>
+      <td>
+        {[
+          ...channel.subscriptions.map(eventLabel),
+          ...(channel.problem_reports ? ["Problem reports"] : []),
+        ].join(", ")}
+      </td>
       <td>
         <span className="row-actions">
           <button

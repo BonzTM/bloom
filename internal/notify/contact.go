@@ -153,4 +153,10 @@ func (s *ContactService) RemoveDiscordID(ctx context.Context, accountID string) 
 	return s.deps.Contacts.SetDiscordID(ctx, accountID, "", s.now())
 }
 
+// SetProblemContacts stores where the account hears that its problem report is
+// resolved.
+func (s *ContactService) SetProblemContacts(ctx context.Context, accountID string, choice core.ProblemContacts) error {
+	return s.deps.Contacts.SetProblemContacts(ctx, accountID, choice, s.now())
+}
+
 func (s *ContactService) now() time.Time { return core.NormalizeTime(s.deps.Clock.Now()) }

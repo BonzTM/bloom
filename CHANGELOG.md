@@ -261,6 +261,14 @@ contracts) gets an entry here.
 - A movie and a series with the same TMDB number are followed separately. The subscription routes
   accept `kind`. Without it, they work as before. Migration 00043 stores the kind. Entries from
   before count for both until the person chooses in the list.
+- A notification channel can get one message for each new problem report, with the title and a
+  link. This is off at first. The channel API has the field `problem_reports`, and the
+  delivery log has the events `problem.reported` and `problem.resolved`.
+- Each time a problem report is resolved, the reporter gets one message at each contact that
+  they allow: an email at their confirmed address, on at first, and a mention in the shared
+  Discord channel, off at first. Both are under **My notifications**. The new route
+  `PUT /api/v1/me/contact/problem-reports` and the fields `problem_emails` and
+  `problem_mentions` of `GET /api/v1/me/contact` hold that choice.
 - People can report a problem with a title in the library: video, audio, subtitles, or
   something else, for the title, a season, or an episode. They and people with
   `reports.manage` can comment. The latter resolve a report and can open it again.

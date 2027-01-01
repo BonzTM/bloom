@@ -37,6 +37,9 @@ type problemReportQueries interface {
 	touch(ctx context.Context, id string, at time.Time) (int64, error)
 	resolve(ctx context.Context, id string, at time.Time) (int64, error)
 	reopen(ctx context.Context, id string, at time.Time) (int64, error)
+	messageChannels(ctx context.Context) ([]core.NotificationRegistration, error)
+	reporter(ctx context.Context, reportID string) (problemReporter, error)
+	createMessage(ctx context.Context, row notificationOutboxRow) error
 }
 
 type problemReports struct {
@@ -124,7 +127,10 @@ func (s *problemReports) CreateProblemReport(
 		if err = admitProblemReport(ctx, q, report); err != nil {
 			return err
 		}
-		return problemConflict("create problem report", q.create(ctx, report))
+		if err = q.create(ctx, report); err != nil {
+			return problemConflict("create problem report", err)
+		}
+		return enqueueProblemReported(ctx, q, report)
 	})
 	return report, err
 }
@@ -226,9 +232,17 @@ func admitProblemComment(ctx context.Context, q problemReportQueries, reportID s
 }
 
 func (s *problemReports) ResolveProblemReport(ctx context.Context, id string, at time.Time) error {
-	return s.change(ctx, id, func(q problemReportQueries) (int64, error) { return q.resolve(ctx, id, at) })
+	return s.change(ctx, id, func(q problemReportQueries) (int64, error) {
+		rows, err := q.resolve(ctx, id, at)
+		if err != nil || rows == 0 {
+			return rows, err
+		}
+		return rows, enqueueProblemResolved(ctx, q, id, at)
+	})
 }
 
+// ReopenProblemReport leaves a message about the end where it is. The worker sends
+// one only while the resolution that it names still holds.
 func (s *problemReports) ReopenProblemReport(ctx context.Context, id string, at time.Time) error {
 	return s.change(ctx, id, func(q problemReportQueries) (int64, error) { return q.reopen(ctx, id, at) })
 }

@@ -56,6 +56,7 @@ func enterEmail(t *testing.T, store core.AccountContactStore, accountID, email s
 func wantContact(t *testing.T, store core.AccountContactStore, accountID string, at time.Time, want core.AccountContact) {
 	t.Helper()
 	got, err := store.GetAccountContact(t.Context(), accountID, at)
+	got.ProblemContacts = core.ProblemContacts{} // testProblemContacts has these.
 	if err != nil || got != want {
 		t.Fatalf("contact = %+v, %v; want %+v", got, err, want)
 	}
@@ -146,6 +147,32 @@ func testContactRemoval(t *testing.T, store core.AccountContactStore, account co
 	}
 	if err := store.SetDiscordID(t.Context(), mustID(t), contactDiscordID, now); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("Discord ID of an unknown account = %v", err)
+	}
+	testProblemContacts(t, store, account.ID, now)
+}
+
+// testProblemContacts changes the choice beside the contact, in both directions.
+func testProblemContacts(t *testing.T, store core.AccountContactStore, accountID string, now time.Time) {
+	t.Helper()
+	assertChoice := func(want core.ProblemContacts) {
+		t.Helper()
+		got, err := store.GetAccountContact(t.Context(), accountID, now)
+		if err != nil || got.ProblemContacts != want {
+			t.Fatalf("choice = %+v, %v; want %+v", got.ProblemContacts, err, want)
+		}
+	}
+	assertChoice(core.ProblemContacts{Email: true})
+	for _, want := range []core.ProblemContacts{{Mention: true}, {}, {Email: true, Mention: true}} {
+		if err := store.SetProblemContacts(t.Context(), accountID, want, now); err != nil {
+			t.Fatalf("SetProblemContacts: %v", err)
+		}
+		if err := store.SetDiscordID(t.Context(), accountID, contactDiscordID, now); err != nil {
+			t.Fatalf("SetDiscordID: %v", err)
+		}
+		assertChoice(want)
+	}
+	if err := store.SetProblemContacts(t.Context(), mustID(t), core.ProblemContacts{}, now); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("choice of an unknown account = %v", err)
 	}
 }
 

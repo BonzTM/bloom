@@ -20,6 +20,7 @@ type accountContacts interface {
 	ConfirmEmail(ctx context.Context, accountID, code string) error
 	RemoveEmail(ctx context.Context, accountID string) error
 	RemoveDiscordID(ctx context.Context, accountID string) error
+	SetProblemContacts(ctx context.Context, accountID string, choice core.ProblemContacts) error
 }
 
 type ownContactResponse struct {
@@ -28,6 +29,8 @@ type ownContactResponse struct {
 	PendingExpiresAt *time.Time `json:"pending_expires_at,omitempty"`
 	DiscordID        string     `json:"discord_id"`
 	EmailAvailable   bool       `json:"email_available"`
+	ProblemEmails    bool       `json:"problem_emails"`
+	ProblemMentions  bool       `json:"problem_mentions"`
 }
 
 type enterEmailRequest struct {
@@ -36,6 +39,11 @@ type enterEmailRequest struct {
 
 type confirmEmailRequest struct {
 	Code string `json:"code"`
+}
+
+type problemContactsRequest struct {
+	Emails   *bool `json:"problem_emails"`
+	Mentions *bool `json:"problem_mentions"`
 }
 
 type discordIDBody struct {
@@ -48,6 +56,7 @@ const (
 	auditEmailRemove    = "account_contact.email_remove"
 	auditDiscordSet     = "account_contact.discord_set"
 	auditDiscordRemove  = "account_contact.discord_remove"
+	auditProblemContact = "account_contact.problem_contacts_set"
 	maxConfirmCodeBytes = 128
 )
 
@@ -65,6 +74,7 @@ func (s *Server) writeOwnContact(w http.ResponseWriter, r *http.Request, account
 	response := ownContactResponse{
 		Email: contact.Email, PendingEmail: contact.PendingEmail,
 		DiscordID: contact.DiscordID, EmailAvailable: emailAvailable,
+		ProblemEmails: contact.ProblemContacts.Email, ProblemMentions: contact.ProblemContacts.Mention,
 	}
 	if contact.PendingEmail != "" {
 		response.PendingExpiresAt = &contact.PendingExpiresAt
@@ -135,6 +145,29 @@ func (s *Server) handleRemoveOwnDiscordID(w http.ResponseWriter, r *http.Request
 	account, _ := accountFrom(r.Context())
 	err := s.contacts.RemoveDiscordID(r.Context(), account.ID)
 	s.writeContactChange(w, r, auditDiscordRemove, account.ID, err, writeNoContact)
+}
+
+// handleSetOwnProblemContacts needs both choices, so that a missing one never
+// changes what the person chose.
+func (s *Server) handleSetOwnProblemContacts(w http.ResponseWriter, r *http.Request) {
+	request, ok := decodeRequest[problemContactsRequest](s, w, r)
+	if !ok {
+		return
+	}
+	var fields []httputil.FieldError
+	if request.Emails == nil {
+		fields = append(fields, httputil.FieldError{Field: "problem_emails", Code: "required", Message: "must be true or false"})
+	}
+	if request.Mentions == nil {
+		fields = append(fields, httputil.FieldError{Field: "problem_mentions", Code: "required", Message: "must be true or false"})
+	}
+	if len(fields) > 0 {
+		s.writeValidation(w, r, fields)
+		return
+	}
+	account, _ := accountFrom(r.Context())
+	err := s.contacts.SetProblemContacts(r.Context(), account.ID, core.ProblemContacts{Email: *request.Emails, Mention: *request.Mentions})
+	s.writeContactChange(w, r, auditProblemContact, account.ID, err, s.writeOwnContact)
 }
 
 func (s *Server) handleGetAccountDiscordID(w http.ResponseWriter, r *http.Request) {
