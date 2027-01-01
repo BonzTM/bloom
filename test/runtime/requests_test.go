@@ -113,8 +113,7 @@ func (s *site) addMember(ctx context.Context, bloom *harness.Bloom) error {
 
 type mediaRequest struct {
 	ID, Status    string
-	FailureReason string    `json:"failure_reason"`
-	CheckedAt     time.Time `json:"last_availability_check_at"`
+	FailureReason string `json:"failure_reason"`
 }
 
 // ask sends a request as the member. It then waits for an approval.
@@ -136,15 +135,10 @@ func (s *site) approve(ctx context.Context, t *testing.T, id string) {
 	s.do(ctx, t, http.StatusOK, "approve-"+id, http.MethodPost, "/requests/"+id+"/approve", standin.Object{"reason": ""}, nil)
 }
 
-// request reads a request as the member, who sees the result on the web page.
-func (s *site) request(ctx context.Context, id string) (mediaRequest, error) {
+// isStatus reads a request as the member, who sees the result on the web page.
+func (s *site) isStatus(ctx context.Context, id, want string) error {
 	var request mediaRequest
 	err := s.member.Expect(ctx, http.StatusOK, "request-"+id, http.MethodGet, "/requests/"+id, nil, &request)
-	return request, err
-}
-
-func (s *site) isStatus(ctx context.Context, id, want string) error {
-	request, err := s.request(ctx, id)
 	if err == nil && request.Status != want {
 		err = fmt.Errorf("the request is %q (%s), want %q", request.Status, request.FailureReason, want)
 	}
@@ -171,7 +165,7 @@ func checkDispatch(ctx context.Context, t *testing.T, s *site) {
 	s.approve(ctx, t, season)
 	s.waitStatus(ctx, t, season, "processing")
 	s.sentOnce(t, film, show, waiting)
-	s.waitLaterPass(ctx, t, movie)
+	s.waitLaterPass(ctx, t)
 	s.sentOnce(t, film, show, waiting)
 	if err := s.isStatus(ctx, waits, "pending"); err != nil {
 		t.Errorf("the request without approval: %v", err)
@@ -201,19 +195,23 @@ func (s *site) sentOnce(t *testing.T, film, show, waiting int) {
 	}
 }
 
-// waitLaterPass waits for a pass that the timer started, half a minute or more
-// from now. A pass sends the approved requests first and then checks each sent
-// one, so the time of that check shows that it has sent what it wanted to send.
-func (s *site) waitLaterPass(ctx context.Context, t *testing.T, id string) {
+// waitLaterPass waits until the worker has ended a whole pass that began later. It
+// sends two more movies, one after the other: when the second one is sent, the
+// pass that sent the first one has ended.
+func (s *site) waitLaterPass(ctx context.Context, t *testing.T) {
 	t.Helper()
-	earliest := time.Now().Add(30 * time.Second)
-	s.wait(ctx, t, 2*time.Minute, "a later pass of the worker ends", func() error {
-		request, err := s.request(ctx, id)
-		if err == nil && request.CheckedAt.Before(earliest) {
-			err = fmt.Errorf("the last one was at %s, want one after %s", request.CheckedAt, earliest)
+	select { // Time for a duplicate that is late. The movies below show the pass.
+	case <-time.After(20 * time.Second):
+	case <-ctx.Done():
+	}
+	for _, film := range []int{1006, 1007} {
+		id := s.ask(ctx, t, "movie", film)
+		s.approve(ctx, t, id)
+		s.waitStatus(ctx, t, id, "processing")
+		if added := len(s.radarr.Added(film)); added != 1 {
+			t.Fatalf("added the later movie %d times, want once", added)
 		}
-		return err
-	})
+	}
 }
 
 func option(title standin.Object, name string) bool {
