@@ -24,9 +24,24 @@ It builds the binary, applies the migrations to an empty SQLite database, starts
 
 For a change to SQL or migrations, run `scripts/verify-runtime.sh --postgres` too. It uses its own disposable container. The driver ignores every `BLOOM_*` variable of your shell except `BLOOM_BIN`.
 
+### Background work
+
+For a change to a worker, to the wiring in `internal/runtime` or to the client of an outside service, run this too:
+
+```bash
+EVIDENCE_DIR="$(mktemp -d)" make verify-workers      # both databases, about 75 seconds
+scripts/verify-workers.sh --sqlite                   # one database; no PostgreSQL container
+```
+
+It starts the binary against the stand-ins in `test/runtime/standin/`, sets everything up through the API, and prints `PASS` or `FAIL` for each worker and database. It covers watch tracking, library sync, imports, end dates, and unfinished signups. The evidence has each last answer of the API, the log, and each call that a stand-in got.
+
+- It takes `BLOOM_BIN`, `EVIDENCE_DIR` and the exit codes of the first driver. It also needs Docker. Without a Docker bridge, set `STANDIN_ADDRESS` to a private address of this machine.
+- The access expirer and the search for new media servers run once a minute, so the run cannot be faster.
+- For a new worker, add a check to `workers` in `test/runtime/workers_test.go`. Then build a binary in which only this worker does not start, and see only this check fail.
+
 ## 2. Drive the change itself
 
-The driver covers sign-in, accounts, permissions, sessions, shutdown and the log. It does not know your change. Start an instance that stays up, and find the row of your change:
+The drivers cover sign-in, accounts, permissions, sessions, shutdown, the log and the workers. They do not know your change. Start an instance that stays up, and find the row of your change:
 
 ```bash
 scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie file
