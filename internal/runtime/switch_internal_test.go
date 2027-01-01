@@ -465,6 +465,41 @@ func TestTheEndOfBloomEndsACallUnderWay(t *testing.T) {
 	}
 }
 
+// newestFirst is a context whose end reaches first what was derived from it last. Go
+// promises no order.
+type newestFirst struct {
+	context.Context
+	derived atomic.Int32
+}
+
+func (c *newestFirst) AfterFunc(do func()) func() bool {
+	place := time.Duration(c.derived.Add(1))
+	return context.AfterFunc(c.Context, func() { time.Sleep(time.Minute - place*time.Second); do() })
+}
+
+// Value hides the standard context, which would pass on its end without AfterFunc.
+func (*newestFirst) Value(any) any { return nil }
+
+// An operator stops Bloom while a worker makes a call. The worker returns what the ended
+// call said, and that is no failure.
+func TestTheEndOfBloomIsNoFailureOfAWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := trialGate(&switchStore{on: true})
+		supervisor := superviseModule(module{name: "trial", gate: gate, workers: []worker{{name: "asks", run: func(ctx context.Context) error {
+			return gate.Do(ctx, func(ctx context.Context) error { <-ctx.Done(); return context.Cause(ctx) })
+		}}}}, discardLogger())
+		ctx, signal := context.WithCancel(t.Context())
+		ended := make(chan error, 1)
+		go func() { ended <- supervisor.run(&newestFirst{Context: ctx}) }()
+		time.Sleep(time.Second / 2)
+		signal()
+		if err := <-ended; err != nil {
+			t.Errorf("Bloom ended with %v, want no error", err)
+		}
+		time.Sleep(time.Minute) // until every context has heard of the end
+	})
+}
+
 func TestTheSupervisorNamesAWorkerSetThatDoesNotStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := &switchStore{on: true}

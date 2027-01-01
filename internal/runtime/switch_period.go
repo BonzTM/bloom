@@ -29,9 +29,16 @@ type modulePeriod struct {
 // for its workers.
 func (g *moduleGate) newPeriod(ctx context.Context, change int64) (*modulePeriod, context.Context) {
 	work, end := context.WithCancelCause(ctx)
-	calls, endCalls := context.WithCancelCause(ctx)
+	// The calls end only after work, also when Bloom stops. Two contexts that hang on
+	// ctx end in any order, and a worker that returns with its ended call before the
+	// period ended counts as failed.
+	calls, endCalls := context.WithCancelCause(context.WithoutCancel(ctx))
 	context.AfterFunc(work, func() {
-		time.AfterFunc(g.timings.drain, func() { endCalls(core.ErrModuleCallEnded) })
+		forgetBloom := context.AfterFunc(ctx, func() { endCalls(context.Cause(ctx)) })
+		time.AfterFunc(g.timings.drain, func() {
+			forgetBloom()
+			endCalls(core.ErrModuleCallEnded)
+		})
 	})
 	period := &modulePeriod{
 		change: change, end: end, finished: make(chan error, 1),
