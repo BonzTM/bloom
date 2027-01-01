@@ -168,6 +168,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		if route.path == "/api/v1/library/recently-added" && s.recentlyAdded == nil {
 			continue
 		}
+		if route.path == "/api/v1/connections" && s.connections == nil {
+			continue
+		}
 		if strings.HasPrefix(route.path, "/api/v1/download-managers") && (s.downloadManagerReader == nil || s.downloadManagerManager == nil) {
 			continue
 		}

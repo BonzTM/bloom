@@ -39,9 +39,10 @@ func requestsModule(parts requestParts) module {
 			core.PermissionRequestsApprove,
 			core.PermissionRequestsAutoApprove,
 		},
-		workers:  []worker{{name: "fulfilment", run: parts.fulfilment.Run}},
-		provides: []capability{capabilityRequestStates, capabilityOwnedRatings},
-		needs:    []capability{capabilityMetadata, capabilityMediaServers},
+		workers:     []worker{{name: "fulfilment", run: parts.fulfilment.Run}},
+		connections: []core.ConnectionChecker{parts.downloadManagers},
+		provides:    []capability{capabilityRequestStates, capabilityOwnedRatings},
+		needs:       []capability{capabilityMetadata, capabilityMediaServers},
 	}
 }
 

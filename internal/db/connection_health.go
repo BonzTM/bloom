@@ -65,7 +65,7 @@ func (s *connectionHealth) ListConnectionHealth(ctx context.Context) ([]core.Con
 func (s *connectionHealth) RecordConnectionCheck(
 	ctx context.Context, check core.ConnectionCheck,
 ) (core.ConnectionHealth, bool, error) {
-	if !check.Kind.Valid() || !core.ValidID(check.ID) || check.At.IsZero() ||
+	if !check.Kind.Valid() || !core.ValidID(check.ID) || check.At.IsZero() || check.WrittenAt.IsZero() ||
 		(check.Failure != "" && !check.Failure.Valid()) {
 		return core.ConnectionHealth{}, false, core.ErrInvalidArgument
 	}
@@ -80,7 +80,7 @@ func (s *connectionHealth) RecordConnectionCheck(
 }
 
 func (s *connectionHealth) recordCheck(ctx context.Context, check core.ConnectionCheck) (core.ConnectionHealth, error) {
-	at := core.NormalizeTime(check.At)
+	at, plausible := core.NormalizeTime(check.At), core.NormalizeTime(check.WrittenAt.Add(maxConnectionClockSkew))
 	answered, failed := &at, (*time.Time)(nil)
 	if check.Failure != "" {
 		answered, failed = nil, &at
@@ -89,7 +89,7 @@ func (s *connectionHealth) recordCheck(ctx context.Context, check core.Connectio
 		row, err := s.sqlite.RecordConnectionCheck(ctx, sqlite.RecordConnectionCheckParams{
 			Kind: string(check.Kind), ConnectionID: check.ID, CheckedAt: formatSQLiteTime(at),
 			AnsweredAt: sqliteNullableTime(answered), FailedSince: sqliteNullableTime(failed),
-			Failure: string(check.Failure), PlausibleUntil: formatSQLiteTime(at.Add(maxConnectionClockSkew)),
+			Failure: string(check.Failure), PlausibleUntil: formatSQLiteTime(plausible),
 		})
 		if err != nil {
 			return core.ConnectionHealth{}, err
@@ -99,7 +99,7 @@ func (s *connectionHealth) recordCheck(ctx context.Context, check core.Connectio
 	row, err := s.postgres.RecordConnectionCheck(ctx, postgres.RecordConnectionCheckParams{
 		Kind: string(check.Kind), ConnectionID: check.ID, CheckedAt: at,
 		AnsweredAt: nullableTime(answered), FailedSince: nullableTime(failed),
-		Failure: string(check.Failure), PlausibleUntil: at.Add(maxConnectionClockSkew),
+		Failure: string(check.Failure), PlausibleUntil: plausible,
 	})
 	if err != nil {
 		return core.ConnectionHealth{}, err

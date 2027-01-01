@@ -222,8 +222,11 @@ contracts) gets an entry here.
   counts on the day of the catalog sync that finds it. Migration 00044 adds the record. Totals
   start with the first catalog sync that completes after the upgrade. Earlier days have additions
   only.
-- Migration `00045_connection_health` adds a table for the state of each download manager
-  and media server. An older version ignores it.
+- Bloom checks each download manager and media server about every 30 seconds, and keeps
+  since when one does not answer. Its settings page shows the state, and the home page
+  lists what does not work. `GET /api/v1/connections` lists them for accounts with
+  `admin.settings`. One slow answer does not count as a failure, and `/readyz` does not
+  change. Migration `00045_connection_health` adds the table. An older version ignores it.
 - A request profile for Sonarr can be marked **For anime**. A series that TMDB marks as anime
   starts with that profile, and Sonarr gets it with anime numbering. Before, Bloom added anime
   as an ordinary series. Series that Sonarr already has keep their type. Request profiles gain

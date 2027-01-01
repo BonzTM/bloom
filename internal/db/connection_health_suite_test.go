@@ -26,8 +26,14 @@ func (h healthSteps) at(seconds int) time.Time {
 
 func (h healthSteps) record(seconds int, failure core.ConnectionFailure) (core.ConnectionHealth, bool) {
 	h.t.Helper()
+	return h.recordLate(seconds, seconds, failure)
+}
+
+// recordLate stores a check that started at one second and ended at another.
+func (h healthSteps) recordLate(started, ended int, failure core.ConnectionFailure) (core.ConnectionHealth, bool) {
+	h.t.Helper()
 	health, recorded, err := h.store.RecordConnectionCheck(h.t.Context(), core.ConnectionCheck{
-		Kind: core.ConnectionMediaServer, ID: h.id, At: h.at(seconds), Failure: failure,
+		Kind: core.ConnectionMediaServer, ID: h.id, At: h.at(started), WrittenAt: h.at(ended), Failure: failure,
 	})
 	if err != nil {
 		h.t.Fatalf("RecordConnectionCheck: %v", err)
@@ -102,6 +108,13 @@ func testOlderCheckChangesNothing(h healthSteps) {
 	if got, _ := h.stored(); got.FailedSince != nil || !got.CheckedAt.Equal(h.at(40)) {
 		h.t.Errorf("stored = %+v, want the answer at 40", got)
 	}
+	// A check that takes long ends after others that started more than a minute later.
+	h.record(90, core.ConnectionUnreachable)
+	h.record(120, core.ConnectionUnreachable)
+	if _, recorded := h.recordLate(50, 125, ""); recorded {
+		h.t.Error("a late answer from before the outage cleared the failure")
+	}
+	h.wantSince(90, core.ConnectionUnreachable)
 }
 
 func testReplicasKeepFirstFailure(h healthSteps) {
@@ -110,7 +123,7 @@ func testReplicasKeepFirstFailure(h healthSteps) {
 	for second := range 20 {
 		replicas.Go(func() {
 			_, _, err := h.store.RecordConnectionCheck(h.t.Context(), core.ConnectionCheck{
-				Kind: core.ConnectionMediaServer, ID: h.id, At: h.at(second + 1), Failure: core.ConnectionUnreachable,
+				Kind: core.ConnectionMediaServer, ID: h.id, At: h.at(second + 1), WrittenAt: h.at(second + 1), Failure: core.ConnectionUnreachable,
 			})
 			if err != nil {
 				h.t.Errorf("RecordConnectionCheck: %v", err)
@@ -159,11 +172,12 @@ func testForgottenConnection(h healthSteps) {
 }
 
 func testInvalidConnectionChecks(h healthSteps) {
-	valid := core.ConnectionCheck{Kind: core.ConnectionMediaServer, ID: h.id, At: h.start}
+	valid := core.ConnectionCheck{Kind: core.ConnectionMediaServer, ID: h.id, At: h.start, WrittenAt: h.start}
 	for name, change := range map[string]func(*core.ConnectionCheck){
 		"kind":    func(c *core.ConnectionCheck) { c.Kind = "printer" },
 		"ID":      func(c *core.ConnectionCheck) { c.ID = "1" },
 		"time":    func(c *core.ConnectionCheck) { c.At = time.Time{} },
+		"end":     func(c *core.ConnectionCheck) { c.WrittenAt = time.Time{} },
 		"failure": func(c *core.ConnectionCheck) { c.Failure = "dial tcp 10.0.0.1:7878: refused" },
 	} {
 		check := valid

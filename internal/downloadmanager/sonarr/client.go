@@ -49,7 +49,10 @@ const (
 	maxEpisodeResults = 2000
 )
 
-var _ core.DownloadManagerAdapter = (*Client)(nil)
+var (
+	_ core.DownloadManagerAdapter = (*Client)(nil)
+	_ core.ConnectionProber       = (*Client)(nil)
+)
 
 // New constructs a validated Sonarr adapter.
 func New(cfg Config) (*Client, error) {
@@ -69,8 +72,8 @@ func New(cfg Config) (*Client, error) {
 
 // Probe verifies credentials and returns instance capabilities and options.
 func (c *Client) Probe(ctx context.Context) (core.DownloadManagerInfo, error) {
-	var status sonarrapi.SystemResource
-	if err := c.http.GetJSON(ctx, "probe", "/api/v3/system/status", &status); err != nil {
+	status, err := c.status(ctx)
+	if err != nil {
 		return core.DownloadManagerInfo{}, err
 	}
 	options, err := c.options(ctx)
@@ -85,6 +88,21 @@ func (c *Client) Probe(ctx context.Context) (core.DownloadManagerInfo, error) {
 		return core.DownloadManagerInfo{}, managerError("probe", core.DownloadManagerMalformed, err)
 	}
 	return info, nil
+}
+
+// CheckAccess makes the one call of Probe that shows whether the key works.
+func (c *Client) CheckAccess(ctx context.Context) error {
+	status, err := c.status(ctx)
+	if err == nil && text(status.Version) == "" {
+		err = managerError("probe", core.DownloadManagerMalformed, errors.New("missing version"))
+	}
+	return err
+}
+
+func (c *Client) status(ctx context.Context) (sonarrapi.SystemResource, error) {
+	var status sonarrapi.SystemResource
+	err := c.http.GetJSON(ctx, "probe", "/api/v3/system/status", &status)
+	return status, err
 }
 
 func (c *Client) options(ctx context.Context) (core.DownloadManagerOptions, error) {

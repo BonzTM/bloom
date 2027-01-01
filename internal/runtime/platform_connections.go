@@ -10,6 +10,7 @@ import (
 	"github.com/BonzTM/bloom/internal/accountmedia"
 	"github.com/BonzTM/bloom/internal/buildinfo"
 	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/connection"
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/mediaserver"
@@ -54,6 +55,22 @@ func mediaServerDependencies(
 	}
 	service.SetCatalogTitles(catalogTitles)
 	return service, nil
+}
+
+// connectionMonitor keeps whether each connection answers. It learns which ones
+// there are when the module list is complete.
+func connectionMonitor(
+	pool *sql.DB, cfg config.Config, clock core.Clock, logger *slog.Logger,
+) (*connection.Monitor, error) {
+	store, err := db.NewConnectionHealthStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build connection health store: %w", err)
+	}
+	monitor, err := connection.NewMonitor(store, clock, logger)
+	if err != nil {
+		return nil, fmt.Errorf("build connection monitor: %w", err)
+	}
+	return monitor, nil
 }
 
 // authorityMediaServerWriter deletes servers under the account authority lock,

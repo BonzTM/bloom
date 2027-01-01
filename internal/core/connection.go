@@ -80,10 +80,14 @@ type ConnectionProber interface {
 
 // ConnectionCheck is one finished check. An empty failure means an answer.
 type ConnectionCheck struct {
-	Kind    ConnectionKind
-	ID      string
-	At      time.Time
-	Failure ConnectionFailure
+	Kind ConnectionKind
+	ID   string
+	// At is when the check started. It puts the checks in order.
+	At time.Time
+	// WrittenAt is when the result is stored. A stored check far after it comes
+	// from a wrong clock.
+	WrittenAt time.Time
+	Failure   ConnectionFailure
 }
 
 // ConnectionHealth is the stored result of the checks of one connection.
@@ -104,7 +108,8 @@ type ConnectionHealth struct {
 const ConnectionFailureConfirmedAfter = 20 * time.Second
 
 // Status tells a failure from one slow answer. A single failed check does not
-// show: the connection stays what it was.
+// show: the connection stays what it was. An AnsweredAt that is too old to count
+// has to be nil.
 func (h ConnectionHealth) Status() ConnectionStatus {
 	switch {
 	case h.CheckedAt.IsZero():

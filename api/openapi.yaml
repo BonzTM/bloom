@@ -38,6 +38,8 @@ tags:
     description: Administrative account reads without credential material.
   - name: media-servers
     description: Registered media-server connections. Credentials are write-only.
+  - name: connections
+    description: Whether each download manager and media server answers.
   - name: download-managers
     description: Registered Radarr and Sonarr connections. Credentials are write-only.
   - name: notifications
@@ -1349,6 +1351,23 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/connections:
+    get:
+      tags: [connections]
+      operationId: listConnections
+      summary: List each download manager and media server with its state.
+      description: |
+        Requires `admin.settings`. Bloom checks each connection about every 30 seconds.
+        A connection fails after two failed checks in a row, and works again after one
+        answer. The list is not paged. Notification channels and metadata providers are
+        not in it, because Bloom does not check them.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: "Download managers and media servers, by name within each kind.", content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionsResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/download-managers:
     post:
       tags: [download-managers]
@@ -6655,6 +6674,44 @@ components:
         commit:
           type: string
           description: VCS revision the binary was built from, or `unknown`.
+    ConnectionsResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Connection" }
+    Connection:
+      type: object
+      required: [kind, id, name, status]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [download_manager, media_server] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status:
+          type: string
+          enum: [unchecked, ok, failed]
+          description: "`unchecked` means that no check has given a result yet, or none in the last 2 minutes."
+        checked_at:
+          type: string
+          format: date-time
+          description: When the newest check started. Absent while the status is `unchecked`.
+        failed_since:
+          type: string
+          format: date-time
+          description: The first failed check after the last answer. Present only when the status is `failed`.
+        failure:
+          type: string
+          enum: [unreachable, unauthorized, not_found, malformed, check_failed]
+          description: |
+            Present only when the status is `failed`. `unreachable` means no answer in
+            time, a refused connection, or a service that is not available. `unauthorized`
+            means a rejected key. `not_found` and `malformed` mean an answer that does not
+            fit the service. `check_failed` stands for a failure that this version does
+            not know. Trouble inside Bloom, such as a stored key that it cannot decrypt, is
+            no failure of the connection.
     ErrorResponse:
       type: object
       description: The single structured error envelope returned by every endpoint.

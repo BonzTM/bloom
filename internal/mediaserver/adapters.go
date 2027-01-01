@@ -50,6 +50,8 @@ type adapterCall struct {
 	limiter *serverLimiter
 	id      string
 	queued  bool
+	// slotless marks a call that holds no slot.
+	slotless bool
 }
 
 func (c *adapterCall) release() { c.cache.release(c) }
@@ -76,6 +78,8 @@ type adapterBuild struct {
 	generation uint64
 	limiter    *serverLimiter
 	wait       time.Duration
+	// slotless calls are outside the limit: they neither wait for a slot nor take one.
+	slotless bool
 }
 
 type adapterBuildState struct {
@@ -246,7 +250,11 @@ func (c *adapterCache) admitLocked(build adapterBuild, entry *adapterEntry) (*ad
 		return nil, core.ErrNotFound
 	}
 	build.limiter.committed = true
-	call := &adapterCall{cache: c, entry: entry, limiter: build.limiter, id: build.id}
+	call := &adapterCall{cache: c, entry: entry, limiter: build.limiter, id: build.id, slotless: build.slotless}
+	if build.slotless {
+		entry.active++
+		return call, nil
+	}
 	select {
 	case build.limiter.slots <- struct{}{}:
 		entry.active++
@@ -312,7 +320,9 @@ func (c *adapterCache) abandon(call *adapterCall) {
 
 func (c *adapterCache) release(call *adapterCall) {
 	c.mu.Lock()
-	<-call.limiter.slots
+	if !call.slotless {
+		<-call.limiter.slots
+	}
 	toClose := c.unpinLocked(call)
 	c.mu.Unlock()
 	closeRetired(toClose)

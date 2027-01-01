@@ -22,6 +22,7 @@ var runningWorker = regexp.MustCompile(`bloom/internal/(\w+\.\(\*\w+\)\.[Rr]un)\
 func TestRunStartsEveryWorker(t *testing.T) {
 	want := []string{
 		"catalog.(*Worker).Run",
+		"connection.(*Monitor).Run",
 		"fulfilment.(*Manager).Run",
 		"importer.(*Worker).Run",
 		"invite.(*Reconciler).Run",
