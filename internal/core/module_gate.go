@@ -6,26 +6,35 @@ import (
 )
 
 var (
-	// ErrModuleOff is why a call did not start: the module is off. It is also the
-	// cause in the context of a worker that stops for it. A worker that returns it
-	// does not stop Bloom.
+	// ErrModuleOff is why a call did not start: the module is off, or Bloom could not
+	// find out, and then the reason is in the error too. It is also the cause in the
+	// context of a worker that stops for it. A worker that returns it does not stop
+	// Bloom. It runs again while the module is on.
 	ErrModuleOff = errors.New("the module is off")
 	// ErrModuleCallEnded is the cause in the context of a call that was still under
 	// way when the time for it ended. Nobody knows what the other side did with it.
 	ErrModuleCallEnded = errors.New("the module went off during the call")
 )
 
+// ModuleState is the switch of a module.
+type ModuleState struct {
+	On bool
+	// Change grows with each change of On, and never goes back. It shows an off that
+	// was over before a process read it.
+	Change int64
+}
+
 // ModuleStateReader answers from the store that all processes share, and never from
-// memory. Another process can turn a module off.
+// memory. Another process can turn a module off. It must return when ctx ends.
 type ModuleStateReader interface {
-	ModuleOn(ctx context.Context, name string) (bool, error)
+	ModuleState(ctx context.Context, name string) (ModuleState, error)
 }
 
 // ModuleGate is the only way to an outside service for a module with a switch
 // (ADR 0013).
 type ModuleGate interface {
-	// Do asks whether the module is on, and then runs call at once. An error that is
-	// ErrModuleOff, or that comes without a run of call, means that nothing was sent.
+	// Do asks whether the module is on, and then runs call at once. An error that comes
+	// without a run of call means that nothing was sent.
 	//
 	// The context of call outlives a stop of the module for a limited time, so call
 	// must also record the result with it. It still ends with every other reason that

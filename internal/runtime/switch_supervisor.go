@@ -25,6 +25,7 @@ type moduleSupervisor struct {
 
 // workerSet is one run of all workers of a module.
 type workerSet struct {
+	period *callPeriod
 	cancel context.CancelCauseFunc
 	// done gets one result: when a worker fails, or when all ended after a stop.
 	done chan error
@@ -43,7 +44,8 @@ func superviseModule(module module, logger *slog.Logger) worker {
 // before the next one starts, so no worker runs twice in one process.
 func (s *moduleSupervisor) run(ctx context.Context) error {
 	for {
-		s.follow(ctx, s.gate.confirm(ctx))
+		next := time.Now().Add(s.gate.timings.interval)
+		s.follow(ctx)
 		var done <-chan error
 		if s.current != nil {
 			done = s.current.done
@@ -51,51 +53,59 @@ func (s *moduleSupervisor) run(ctx context.Context) error {
 		select {
 		case err := <-done:
 			if failure := s.ended(err); failure != nil {
+				close(s.gate.bloomStops)
 				return failure
 			}
-		case <-time.After(s.gate.timings.interval):
+		case <-time.After(time.Until(next)):
 		case <-ctx.Done():
 			close(s.gate.bloomStops)
-			return s.finish()
+			if s.current == nil {
+				return nil
+			}
+			return s.ended(<-s.current.done)
 		}
 	}
 }
 
 // follow compares what runs with the answer of the store. Without an answer the
-// module counts as off, because another process may have turned it off.
-func (s *moduleSupervisor) follow(ctx context.Context, off error) {
+// module counts as off, because another process may have turned it off. A set of an
+// earlier period stops too, when the off between them was too short to be seen.
+func (s *moduleSupervisor) follow(ctx context.Context) {
+	state, err := s.gate.read(ctx)
 	if ctx.Err() != nil {
 		return
 	}
-	s.noteUnreadable(off)
+	s.noteUnreadable(err)
+	var period *callPeriod
+	if err != nil {
+		s.gate.pause()
+	} else {
+		period = s.gate.join(state)
+	}
 	switch {
-	case off != nil:
-		s.gate.endPeriod()
-		if s.current != nil && s.current.overdue == nil {
-			s.stop()
-		}
-	case s.current == nil:
-		s.start(ctx)
+	case s.current == nil && period != nil:
+		s.start(ctx, period)
+	case s.current != nil && s.current.period != period && s.current.overdue == nil:
+		s.stop()
 	}
 }
 
-func (s *moduleSupervisor) noteUnreadable(off error) {
-	unreadable := off != nil && !errors.Is(off, core.ErrModuleOff)
-	if unreadable && !s.unreadable {
-		s.logger.Warn("module pauses without an answer about its switch", "error", off)
+func (s *moduleSupervisor) noteUnreadable(err error) {
+	if err != nil && !s.unreadable {
+		s.logger.Warn("module pauses without an answer about its switch", "error", err)
 	}
-	s.unreadable = unreadable
+	s.unreadable = err != nil
 }
 
-func (s *moduleSupervisor) start(ctx context.Context) {
+func (s *moduleSupervisor) start(ctx context.Context, period *callPeriod) {
 	setCtx, cancel := context.WithCancelCause(ctx)
-	set := &workerSet{cancel: cancel, done: make(chan error, 1)}
+	set := &workerSet{period: period, cancel: cancel, done: make(chan error, 1)}
 	s.current = set
 	s.logger.Info("module workers started")
 	go func() {
 		group, groupCtx := errgroup.WithContext(setCtx)
 		for _, worker := range s.workers {
-			group.Go(func() error { return worker.runNamed(groupCtx) })
+			group.Go(func() error { return s.keepRunning(groupCtx, worker) })
 		}
 		err := group.Wait()
 		if err == nil {
@@ -103,6 +113,22 @@ func (s *moduleSupervisor) start(ctx context.Context) {
 		}
 		set.done <- err
 	}()
+}
+
+// keepRunning starts a worker again that the gate refused. The supervisor then finds
+// the reason itself, and stops the worker if it lasts.
+func (s *moduleSupervisor) keepRunning(ctx context.Context, worker worker) error {
+	for {
+		err := worker.runNamed(ctx)
+		if !errors.Is(err, core.ErrModuleOff) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(s.gate.timings.interval):
+		}
+	}
 }
 
 func (s *moduleSupervisor) stop() {
@@ -119,22 +145,14 @@ func (s *moduleSupervisor) ended(err error) error {
 	set := s.current
 	s.current = nil
 	set.cancel(nil)
-	if set.overdue != nil {
-		set.overdue.Stop()
-	} else if !errors.Is(err, core.ErrModuleOff) {
+	if set.overdue == nil {
 		return err
 	}
+	set.overdue.Stop()
 	if err != nil {
 		s.logger.Info("module workers stopped", "error", err)
 		return nil
 	}
 	s.logger.Info("module workers stopped")
 	return nil
-}
-
-func (s *moduleSupervisor) finish() error {
-	if s.current == nil {
-		return nil
-	}
-	return s.ended(<-s.current.done)
 }

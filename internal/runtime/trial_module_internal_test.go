@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"time"
 
@@ -17,18 +16,18 @@ import (
 
 // TrialSchema is the switch and the work of the trial module.
 const TrialSchema = `
-CREATE TABLE trial_switch (is_on INTEGER NOT NULL);
-INSERT INTO trial_switch (is_on) VALUES (0);
+CREATE TABLE trial_switch (is_on INTEGER NOT NULL, change BIGINT NOT NULL);
+INSERT INTO trial_switch (is_on, change) VALUES (0, 0);
 CREATE TABLE trial_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, lease_until BIGINT NOT NULL)`
 
 // TrialSettle is how long the answer to a switch waits.
 func TrialSettle() time.Duration { return defaultSwitchTimings().settle }
 
 // TrialDependencies adds the trial module to the real list of modules.
-func TrialDependencies(pool *sql.DB, address string, ready func(net.Addr)) Dependencies {
-	trial := &trialModule{pool: pool, address: address}
+func TrialDependencies(pool *sql.DB, address string, lease time.Duration) Dependencies {
+	trial := &trialModule{pool: pool, address: address, lease: lease}
 	trial.gate = newModuleGate("trial", trial, defaultSwitchTimings())
-	return Dependencies{ListenerReady: ready, listModules: func(wiring serviceWiring) []module {
+	return Dependencies{listModules: func(wiring serviceWiring) []module {
 		return append(listModules(wiring), module{
 			name: "trial", gate: trial.gate, workers: []worker{{name: "trial sender", run: trial.run}},
 		})
@@ -38,13 +37,14 @@ func TrialDependencies(pool *sql.DB, address string, ready func(net.Addr)) Depen
 type trialModule struct {
 	pool    *sql.DB
 	address string
+	lease   time.Duration
 	gate    *moduleGate
 }
 
-func (m *trialModule) ModuleOn(ctx context.Context, _ string) (bool, error) {
-	var on int
-	err := m.pool.QueryRowContext(ctx, `SELECT is_on FROM trial_switch`).Scan(&on)
-	return on == 1, err
+func (m *trialModule) ModuleState(ctx context.Context, _ string) (core.ModuleState, error) {
+	var on, change int64
+	err := m.pool.QueryRowContext(ctx, `SELECT is_on, change FROM trial_switch`).Scan(&on, &change)
+	return core.ModuleState{On: on == 1, Change: change}, err
 }
 
 func (m *trialModule) run(ctx context.Context) error {
@@ -90,7 +90,7 @@ func (m *trialModule) claim(ctx context.Context) (job int, err error) {
 	now := time.Now()
 	err = m.pool.QueryRowContext(ctx, `UPDATE trial_jobs SET state = 'running', lease_until = $2
 WHERE id = (SELECT MIN(id) FROM trial_jobs WHERE `+free+`) AND `+free+` RETURNING id`,
-		now.UnixMilli(), now.Add(time.Minute).UnixMilli()).Scan(&job)
+		now.UnixMilli(), now.Add(m.lease).UnixMilli()).Scan(&job)
 	return job, err
 }
 
@@ -102,6 +102,9 @@ func (m *trialModule) call(ctx context.Context, job int) error {
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return err
+	}
+	if response.StatusCode == http.StatusTeapot {
+		panic("the trial module panics")
 	}
 	return response.Body.Close()
 }

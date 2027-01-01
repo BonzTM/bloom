@@ -36,7 +36,6 @@ func TestSwitchAcrossTwoProcessesPostgres(t *testing.T) {
 	cfg := baseConfig(t, "127.0.0.1:0")
 	cfg.Database.Driver = config.DriverPostgres
 	cfg.Database.DSN = isolatedSessionDSN(t, dsn)
-	cfg.Database.MigrateOnStartup = true
 	runSwitchSuite(t, cfg)
 }
 
