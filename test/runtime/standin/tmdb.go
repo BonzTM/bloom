@@ -22,7 +22,11 @@ import (
 // TMDBToken has the form of a TMDB token. It is not one.
 const TMDBToken = "eyJhbGciOiJub25lIn0.c3RhbmQtaW4tc3RhbmQtaW4tc3RhbmQtaW4tc3RhbmQtaW4.c3RhbmQtaW4tc3RhbmQtaW4tc3RhbmQtaW4" //nolint:gosec // Made up.
 
-const tmdbHost = "api.themoviedb.org"
+// The stand-in answers for the service of the ratings too, behind the same proxy.
+const (
+	tmdbHost = "api.themoviedb.org"
+	omdbHost = "www.omdbapi.com"
+)
 
 // TMDB answers for the metadata service. Bloom has no setting for that address,
 // so it reaches the stand-in as it reaches the real service behind a company
@@ -51,7 +55,7 @@ func listenOn(host string) starter {
 }
 
 func newTMDB(ctx context.Context, start starter) (*TMDB, error) {
-	certificate, authority, err := selfSigned(tmdbHost)
+	certificate, authority, err := selfSigned(tmdbHost, omdbHost)
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +85,9 @@ func newTMDB(ctx context.Context, start starter) (*TMDB, error) {
 		})
 	})
 	mux.HandleFunc("GET /3/", answerAnything)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, Object{"Response": "True", "Title": "Title", "imdbID": r.URL.Query().Get("i"), "imdbRating": "8.0", "imdbVotes": "1,000", "Ratings": []Object{}})
+	})
 	t := &TMDB{Authority: authority}
 	if t.Server, err = start(ctx, mux, certificate); err != nil {
 		return nil, err
@@ -118,7 +125,7 @@ func (t *TMDB) Close() error { return errors.Join(t.Proxy.Close(), t.Server.Clos
 
 // connect is the one method that a proxy for HTTPS needs.
 func (t *TMDB) connect(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodConnect || r.Host != tmdbHost+":443" {
+	if r.Method != http.MethodConnect || (r.Host != tmdbHost+":443" && r.Host != omdbHost+":443") {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -145,13 +152,19 @@ func pipe(to, from net.Conn, source io.Reader) {
 	_ = from.Close()
 }
 
-func selfSigned(host string) (tls.Certificate, []byte, error) {
+func selfSigned(hosts ...string) (tls.Certificate, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, nil, fmt.Errorf("make a key: %w", err)
 	}
+	var addresses []net.IP
+	for _, host := range hosts {
+		if address := net.ParseIP(host); address != nil {
+			addresses = append(addresses, address)
+		}
+	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), DNSNames: []string{host}, IsCA: true, BasicConstraintsValid: true,
+		SerialNumber: big.NewInt(1), DNSNames: hosts, IPAddresses: addresses, IsCA: true, BasicConstraintsValid: true,
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

@@ -127,9 +127,9 @@ func (s *site) fillHistory(ctx context.Context, t *testing.T) {
 	t.Helper()
 	person, films := s.jellyfin.AddUser("Old viewer", false), s.jellyfin.AddLibrary("Old watched films", "movies")
 	s.jellyfin.Play(person, "old-tv", s.jellyfin.AddItem(films, "Movie", "Old ended film"))
-	s.waitWatches(ctx, t, "now", person, 1)
+	s.waitWatches(ctx, t, "now", person)
 	s.jellyfin.Stop("old-tv")
-	s.waitWatches(ctx, t, "history", person, 1)
+	s.waitWatches(ctx, t, "history", person)
 	for day, name := range []string{"Old import A", "Old import B"} {
 		s.jellyfin.AddHistory(person, s.jellyfin.AddItem(films, "Movie", name), name, time.Now().AddDate(0, 0, day-30), 3600)
 	}
@@ -137,7 +137,7 @@ func (s *site) fillHistory(ctx context.Context, t *testing.T) {
 	s.export = s.exportWatches(ctx, t)
 	s.jellyfin.ClearHistory() // The worker check counts its own rows.
 	s.jellyfin.Play(person, "old-tablet", s.jellyfin.AddItem(films, "Movie", "Old running film"))
-	s.waitWatches(ctx, t, "now", person, 1)
+	s.waitWatches(ctx, t, "now", person)
 
 	var history struct{ Items []struct{ ID string } }
 	s.do(ctx, t, http.StatusOK, "old-history", http.MethodGet, "/playback/history", nil, &history)
@@ -145,12 +145,12 @@ func (s *site) fillHistory(ctx context.Context, t *testing.T) {
 		object{"watch_ids": []string{history.Items[len(history.Items)-1].ID}}, nil)
 }
 
-func (s *site) waitWatches(ctx context.Context, t *testing.T, list, userID string, want int) {
+func (s *site) waitWatches(ctx context.Context, t *testing.T, list, userID string) {
 	t.Helper()
 	s.wait(ctx, t, shortPass, "the older version has the watches", func(ctx context.Context) error {
 		found, err := s.watches(ctx, list, "old-watches", userID)
-		if err == nil && len(found) != want {
-			err = fmt.Errorf("%d watches in %q, want %d", len(found), list, want)
+		if err == nil && len(found) != 1 {
+			err = fmt.Errorf("%d watches in %q, want one", len(found), list)
 		}
 		return err
 	})

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -60,4 +61,19 @@ func TestNewRefusesARouteWithoutAnAccessRule(t *testing.T) {
 	New(config.HTTPConfig{WriteTimeout: time.Second}, Deps{Routes: []Route{
 		{method: "GET", path: "/api/v1/open", handler: (*Server).handleVersion},
 	}})
+}
+
+// The access check of test/runtime trusts this line for what the running version
+// serves, so a route whose service is missing must not be in it.
+func TestTheDebugLogNamesEachMountedRoute(t *testing.T) {
+	logs := &strings.Builder{}
+	handler := slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})
+	New(config.HTTPConfig{WriteTimeout: time.Second}, Deps{Logger: slog.New(handler), Routes: []Route{
+		{method: "GET", path: "/api/v1/open", access: routePublic, handler: (*Server).handleVersion},
+		{method: "GET", path: "/api/v1/connections", access: routePublic, handler: (*Server).handleVersion},
+		{method: "POST", path: "/api/v1/open", access: routePublic, handler: (*Server).handleVersion},
+	}})
+	if !strings.Contains(logs.String(), `"routes":["GET /api/v1/open","POST /api/v1/open"]`) {
+		t.Errorf("the log is %q, want exactly the two routes without a missing service", logs)
+	}
 }

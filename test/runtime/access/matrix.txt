@@ -1,0 +1,1360 @@
+# Who gets what from every route of Bloom: the access matrix of OP-7 in spec 0006.
+#
+# A route has its rules first. They say who may call it, and come from a person, not from a run
+# (see rules.go). TestTheResultsFollowTheRules derives each decision from them. Then follow all
+# fields that the route answers with, and its results:
+#
+#   <whose record>: <people> | <status, error code> | sees <records> | lists <lengths>
+#     | without <fields> | changes <records and calls> | logs <entries of the security log>
+#
+# - visitor has no session. nobody has no permission. approver is a member who can also decide
+#   about requests. almost owner has every permission but stats.read.all.
+# - own and other: the person asks for a record of their own, or of a member. higher: the target is
+#   somebody with every permission, and a deputy, who lacks only reports.manage, asks too.
+# - stronger: the call gives somebody stats.read.all, which an almost owner does not hold.
+# - In the names of records, "third" is anybody else. x4 means four different records.
+# - without: fields that somebody else got from the same call.
+# - changes: + is a new record, - a lost one, and ~ a changed one, with each new value that is not
+#   empty. Each call to an outside service that is no GET is here too, and each mail.
+# - <now+7d> is a time that Bloom set, and <time> one from before the call. <new ...> is a value
+#   from this call, and the same number is the same value.
+# - logs: a refusal names the permission that was missing.
+#
+# scripts/verify-workers.sh --access compares this file with the running version. For a new route,
+# write its rules here first. For a wanted difference, read each changed line of matrix.txt in the
+# evidence, and copy it here.
+GET /accounts
+	needs: users.manage
+	fields: .items .items[].created_at .items[].disabled .items[].id .items[].is_self .items[].media_users .items[].media_users[].active .items[].media_users[].media_server_id .items[].media_users[].media_server_name .items[].media_users[].media_user_id .items[].media_users[].sign_in_authorized .items[].media_users[].source .items[].media_users[].suppressed .items[].media_users[].username .items[].roles .items[].roles[].id .items[].roles[].name .items[].roles[].source .items[].sign_in_method .items[].sign_in_methods .items[].username .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	almost owner, owner | 200 | sees «almost owner role», «approver role», «deputy role», «held role», «higher account», «higher media name», «higher media user», «higher removable account», «higher username», «item», «member role», «other account», «other media name», «other media user», «other removable account», «other username», «own account», «own media name», «own media user», «own username», «owner role», «series», «server», «spare server», «third account» x5, «third media name» x5, «third media user» x5, «third username» x5, «viewer» | lists .items 12, .items[].media_users 16, .items[].roles 24, .items[].sign_in_methods 20
+POST /accounts
+	needs: users.manage
+	stronger needs: stats.read.all, else 403 permission_not_held
+	fields: .created_at .disabled .id .is_self .media_users .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	almost owner | 201 | sees «member role» | lists .media_users 0, .roles 1, .sign_in_methods 1 | changes +account_roles(account_id=<new accounts 1> role_id=«member role» source=manual), +accounts(created_at=<now> id=<new accounts 1> never_match_username=1 password_hash=<new password 1> username=another-person username_key=another-person) | logs account.create success changed, role.assign success changed
+	owner | 201 | sees «member role» | lists .media_users 0, .roles 1, .sign_in_methods 1 | changes +account_roles(account_id=<new accounts 1> role_id=«member role» source=manual), +accounts(created_at=<now> id=<new accounts 1> password_hash=<new password 1> username=another-person username_key=another-person) | logs account.create success changed, role.assign success changed
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	stronger: almost owner | 403 permission_not_held | logs account.create failure permission_not_held
+	stronger: owner | 201 | sees «strong role» | lists .media_users 0, .roles 1, .sign_in_methods 1 | changes +account_roles(account_id=<new accounts 1> role_id=«strong role» source=manual), +accounts(created_at=<now> id=<new accounts 1> password_hash=<new password 1> username=another-person username_key=another-person) | logs account.create success changed, role.assign success changed
+DELETE /accounts/{id}
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	own needs: nobody, else 409 own_account
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 409 own_account | logs account.delete failure own_account
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes -account_roles(«member role» «other removable account»), -accounts(«other removable account») | logs account.delete success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs account.delete failure permission_not_held
+	higher: owner | 204 | changes -account_roles(«higher removable account» «owner role»), -accounts(«higher removable account») | logs account.delete success changed
+GET /accounts/{id}
+	needs: users.manage
+	fields: .created_at .disabled .id .is_self .media_users .media_users[].active .media_users[].media_server_id .media_users[].media_server_name .media_users[].media_user_id .media_users[].sign_in_authorized .media_users[].source .media_users[].suppressed .media_users[].username .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner | 200 | sees «almost owner role», «held role», «member role», «own account», «own media name», «own media user», «own username», «series», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+	own: owner | 200 | sees «held role», «member role», «own account», «own media name», «own media user», «own username», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 200 | sees «held role», «member role», «other account», «other media name», «other media user», «other username», «server», «spare server» | lists .media_users 2, .roles 2, .sign_in_methods 2
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, owner, deputy | 200 | sees «held role», «higher account», «higher media name», «higher media user», «higher username», «member role», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+PATCH /accounts/{id}
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	own needs: nobody, else 409 own_account
+	fields: .created_at .disabled .id .is_self .media_users .media_users[].active .media_users[].media_server_id .media_users[].media_server_name .media_users[].media_user_id .media_users[].sign_in_authorized .media_users[].source .media_users[].suppressed .media_users[].username .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 409 own_account | logs account.disable failure own_account
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 200 | sees «held role», «member role», «other account», «other media name», «other media user», «other username», «server», «spare server» | lists .media_users 2, .roles 2, .sign_in_methods 2 | changes -sessions(«other account» «other current session»), -sessions(«other account» «other session record»), ~accounts(«other account») disabled=1 session_generation=1 | logs account.disable success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs account.disable failure permission_not_held
+	higher: owner | 200 | sees «held role», «higher account», «higher media name», «higher media user», «higher username», «member role», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2 | changes -sessions(«higher account» «higher current session»), -sessions(«higher account» «higher session record»), ~accounts(«higher account») disabled=1 session_generation=1 | logs account.disable success changed
+DELETE /accounts/{id}/discord
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 204 | changes ~account_contacts(«own account») discord_id= updated_at=<now> | logs account_contact.discord_remove success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes ~account_contacts(«other account») discord_id= updated_at=<now> | logs account_contact.discord_remove success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs account_contact.discord_remove failure permission_not_held
+	higher: owner | 204 | changes ~account_contacts(«higher account») discord_id= updated_at=<now> | logs account_contact.discord_remove success changed
+GET /accounts/{id}/discord
+	needs: users.manage
+	fields: .discord_id
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 200 | sees «own discord»
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 200 | sees «other discord»
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, owner, deputy | 200 | sees «higher discord»
+PUT /accounts/{id}/discord
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	fields: .discord_id
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 200 | changes ~account_contacts(«own account») discord_id=20000000000000001 updated_at=<now> | logs account_contact.discord_set success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 200 | changes ~account_contacts(«other account») discord_id=20000000000000001 updated_at=<now> | logs account_contact.discord_set success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs account_contact.discord_set failure permission_not_held
+	higher: owner | 200 | changes ~account_contacts(«higher account») discord_id=20000000000000001 updated_at=<now> | logs account_contact.discord_set success changed
+GET /accounts/{id}/media-users
+	needs: admin.settings
+	fields: .items .items[].account_id .items[].active .items[].created_at .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].sign_in_authorized .items[].source .items[].updated_at .items[].username
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	own: almost owner | 200 | sees «own account», «own media name», «own media user», «series», «server», «spare server» | lists .items 2
+	own: owner | 200 | sees «own account», «own media name», «own media user», «server», «spare server» | lists .items 2
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	other: almost owner, owner | 200 | sees «other account», «other media name», «other media user», «server», «spare server» | lists .items 2
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	higher: almost owner, owner, deputy | 200 | sees «higher account», «higher media name», «higher media user», «server», «spare server» | lists .items 2
+DELETE /accounts/{id}/media-users/{media_server_id}
+	needs: admin.settings
+	higher needs: every permission, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	own: almost owner, owner | 204 | changes +account_media_match_blocks(account_id=«own account» media_server_id=«server»), ~account_media_users(«own account» «server») suppressed_at=<now> updated_at=<now> | logs account_media_user.delete success deleted
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	other: almost owner, owner | 204 | changes +account_media_match_blocks(account_id=«other account» media_server_id=«server»), ~account_media_users(«other account» «server») suppressed_at=<now> updated_at=<now> | logs account_media_user.delete success deleted
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	higher: almost owner, deputy | 403 permission_not_held | logs account_media_user.delete failure permission_not_held
+	higher: owner | 204 | changes +account_media_match_blocks(account_id=«higher account» media_server_id=«server»), ~account_media_users(«higher account» «server») suppressed_at=<now> updated_at=<now> | logs account_media_user.delete success deleted
+PUT /accounts/{id}/media-users/{media_server_id}
+	needs: admin.settings
+	higher needs: every permission, else 403 permission_not_held
+	own needs: stats.read.all, else 403 permission_not_held
+	other needs: stats.read.all, else 403 permission_not_held
+	fields: .account_id .active .created_at .media_server_id .media_server_name .media_user_id .sign_in_authorized .source .updated_at .username
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	own: almost owner | 403 permission_not_held | logs account_media_user.set failure permission_not_held
+	own: owner | 200 | sees «own account», «server», «viewer» | changes ~account_media_users(«own account» «server») media_user_id=«viewer» sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now> username=Matrix viewer | logs account_media_user.set success set
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	other: almost owner | 403 permission_not_held | logs account_media_user.set failure permission_not_held
+	other: owner | 200 | sees «other account», «server», «viewer» | changes ~account_media_users(«other account» «server») media_user_id=«viewer» sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now> username=Matrix viewer | logs account_media_user.set success set
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	higher: almost owner, deputy | 403 permission_not_held | logs account_media_user.set failure permission_not_held
+	higher: owner | 200 | sees «higher account», «server», «viewer» | changes ~account_media_users(«higher account» «server») media_user_id=«viewer» sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now> username=Matrix viewer | logs account_media_user.set success set
+DELETE /accounts/{id}/request-quota
+	needs: admin.settings
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	own: almost owner, owner | 204 | changes -account_request_quotas(«own account») | logs request_quota.account.delete success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	other: almost owner, owner | 204 | changes -account_request_quotas(«other account») | logs request_quota.account.delete success
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	higher: almost owner, owner, deputy | 204 | changes -account_request_quotas(«higher account») | logs request_quota.account.delete success
+GET /accounts/{id}/request-quota
+	needs: admin.settings
+	fields: .movie_limit .movie_period_days .scope_id .season_limit .season_period_days
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	own: almost owner, owner | 200 | sees «own account»
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	other: almost owner, owner | 200 | sees «other account»
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	higher: almost owner, owner, deputy | 200 | sees «higher account»
+PUT /accounts/{id}/request-quota
+	needs: admin.settings
+	fields: .movie_limit .movie_period_days .scope_id .season_limit .season_period_days
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	own: almost owner, owner | 200 | sees «own account» | changes ~account_request_quotas(«own account») movie_limit=3 season_limit=3 | logs request_quota.account.set success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	other: almost owner, owner | 200 | sees «other account» | changes ~account_request_quotas(«other account») movie_limit=3 season_limit=3 | logs request_quota.account.set success
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	higher: almost owner, owner, deputy | 200 | sees «higher account» | changes ~account_request_quotas(«higher account») movie_limit=3 season_limit=3 | logs request_quota.account.set success
+DELETE /accounts/{id}/roles/{role_id}
+	needs: admin.roles
+	higher needs: every permission, else 403 permission_not_held
+	stronger needs: stats.read.all, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	own: almost owner, owner | 204 | changes -account_roles(«held role» «own account») | logs role.remove success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	other: almost owner, owner | 204 | changes -account_roles(«held role» «other account») | logs role.remove success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	higher: almost owner, deputy | 403 permission_not_held | logs role.remove failure permission_not_held
+	higher: owner | 204 | changes -account_roles(«held role» «higher account») | logs role.remove success changed
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	stronger: almost owner | 403 permission_not_held | logs role.remove failure permission_not_held
+	stronger: owner | 204 | logs role.remove success changed
+PUT /accounts/{id}/roles/{role_id}
+	needs: admin.roles
+	higher needs: every permission, else 403 permission_not_held
+	stronger needs: stats.read.all, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	own: almost owner, owner | 204 | changes +account_roles(account_id=«own account» role_id=«custom role» source=manual) | logs role.assign success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	other: almost owner, owner | 204 | changes +account_roles(account_id=«other account» role_id=«custom role» source=manual) | logs role.assign success changed
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	higher: almost owner, deputy | 403 permission_not_held | logs role.assign failure permission_not_held
+	higher: owner | 204 | changes +account_roles(account_id=«higher account» role_id=«custom role» source=manual) | logs role.assign success changed
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	stronger: almost owner | 403 permission_not_held | logs role.assign failure permission_not_held
+	stronger: owner | 204 | changes +account_roles(account_id=«other account» role_id=«strong role» source=manual) | logs role.assign success changed
+GET /activity
+	needs: stats.read.all
+	fields: .items .items[].active_seconds .items[].client .items[].device_id .items[].device_name .items[].ended_at .items[].episode_number .items[].id .items[].import_record_id .items[].import_source .items[].item_id .items[].item_name .items[].item_type .items[].library_id .items[].library_name .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].paused .items[].play_method .items[].position_ms .items[].runtime_ms .items[].season_number .items[].series_id .items[].series_name .items[].source .items[].started_at .items[].username .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «open watch», «server», «viewer», «watch» | lists .items 2
+POST /auth/login
+	needs: nothing
+	fields: .account .account.id .account.username .permissions .roles
+	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 13, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>) | logs auth.login success authenticated
+	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+POST /auth/logout
+	needs: a session
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner, owner | 204 | changes -sessions(«own account» «own current session») | logs auth.logout success logged_out
+GET /auth/me
+	needs: a session
+	fields: .account .account.id .account.username .permissions .roles
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1
+	member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2
+	approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3
+	almost owner | 200 | sees «own account», «own username» | lists .permissions 13, .roles 3
+	owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3
+POST /auth/media-servers/{id}/login
+	needs: nothing
+	fields: .account .account.id .account.username .permissions .roles
+	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 13, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 14, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+GET /auth/oidc/callback
+	needs: nothing
+	no sign-in needs: nobody, else 401 oidc_rejected
+	no sign-in: visitor, nobody, member, approver, almost owner, owner | 401 oidc_rejected | logs auth.login failure state_invalid
+	valid sign-in: visitor | 303 | changes +account_identities(account_id=<new accounts 1> created_at=<now> issuer=«identity provider» last_login_at=<now> mapped_roles=[] provider=oidc subject=person-1 username_claim=single-sign-on), +account_roles(account_id=<new accounts 1> role_id=«member role» source=oidc), +accounts(created_at=<now> id=<new accounts 1> username=single-sign-on username_key=single-sign-on), +sessions(account_id=<new accounts 1> data=<new bytes 1> expiry=<now+7d> token=<new code 1>) | logs role.assign success oidc_granted, auth.login success authenticated
+	valid sign-in: nobody, member, approver, almost owner, owner | 303 | changes +account_identities(account_id=<new accounts 1> created_at=<now> issuer=«identity provider» last_login_at=<now> mapped_roles=[] provider=oidc subject=person-1 username_claim=single-sign-on), +account_roles(account_id=<new accounts 1> role_id=«member role» source=oidc), +accounts(created_at=<now> id=<new accounts 1> username=single-sign-on username_key=single-sign-on), +sessions(account_id=<new accounts 1> data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs role.assign success oidc_granted, auth.login success authenticated
+POST /auth/oidc/start
+	needs: nothing
+	visitor | 303 | changes +sessions(data=<new bytes 1> expiry=<now+7d> token=<new code 1>)
+	nobody, member, approver, almost owner, owner | 303 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session»)
+GET /auth/permissions
+	needs: nothing
+	fields: .permissions .permissions[].description .permissions[].id .permissions[].module
+	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 14
+GET /auth/providers
+	needs: nothing
+	fields: .providers .providers[].display_name .providers[].id .providers[].media_server_id
+	visitor, nobody, member, approver, almost owner, owner | 200 | sees «server» | lists .providers 3
+GET /connections
+	needs: admin.settings
+	fields: .items .items[].checked_at .items[].id .items[].kind .items[].name .items[].status
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «manager», «series manager», «server», «spare manager», «spare server» | lists .items 5
+GET /download-managers
+	needs: admin.settings
+	fields: .items .items[].allow_insecure .items[].base_url .items[].created_at .items[].id .items[].kind .items[].name .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «manager», «radarr», «series manager», «spare manager» | lists .items 3
+POST /download-managers
+	needs: admin.settings
+	fields: .info .info.capabilities .info.capabilities.kinds .info.name .info.version .manager .manager.allow_insecure .manager.base_url .manager.created_at .manager.id .manager.kind .manager.name .manager.updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 201 | sees «radarr» | lists .info.capabilities.kinds 1 | changes +download_managers(allow_insecure=1 base_url=«radarr» created_at=<now> credential_ciphertext=<new bytes 1> id=<new download_managers 1> key_id=ab21b19c523c711e kind=radarr name=Another manager name_key=another manager updated_at=<now>) | logs download_manager.create success
+DELETE /download-managers/{id}
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -download_managers(«radarr» «spare manager») | logs download_manager.delete success
+GET /download-managers/{id}/options
+	needs: admin.settings
+	fields: .quality_profiles .quality_profiles[].id .quality_profiles[].name .root_folders .root_folders[].id .root_folders[].name .tags .tags[].id .tags[].name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .quality_profiles 1, .root_folders 1, .tags 1
+GET /exports/activity
+	needs: stats.read.all
+	fields: .columns .rows .rows[].audio_codec .rows[].bitrate .rows[].client .rows[].delivery .rows[].device .rows[].ended_at .rows[].episode .rows[].height .rows[].import_source .rows[].library .rows[].person .rows[].person_id .rows[].season .rows[].series .rows[].server .rows[].source .rows[].started_at .rows[].title .rows[].transcode_reasons .rows[].type .rows[].video_codec .rows[].watch_id .rows[].watched_seconds .rows[].width
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «open watch», «viewer», «watch» | lists .rows 2 | logs activity.export success exported
+GET /exports/watches
+	needs: admin.settings and stats.read.all
+	fields: .imports.jsonl .imports.jsonl[].created_at .imports.jsonl[].duplicate .imports.jsonl[].finished_at .imports.jsonl[].id .imports.jsonl[].imported .imports.jsonl[].last_error .imports.jsonl[].media_server_id .imports.jsonl[].read .imports.jsonl[].requested_by .imports.jsonl[].skipped .imports.jsonl[].source .imports.jsonl[].started_at .imports.jsonl[].state .imports.jsonl[].unresolved_library .imports.jsonl[].updated_at .manifest.json .manifest.json.bloom_version .manifest.json.exported_at .manifest.json.format_version .manifest.json.media_server_id .summary.json .summary.json.import_records .summary.json.imports_bytes .summary.json.watch_records .summary.json.watches_bytes .watches.jsonl .watches.jsonl[].active_seconds .watches.jsonl[].client .watches.jsonl[].device_id .watches.jsonl[].device_name .watches.jsonl[].ended_at .watches.jsonl[].episode_number .watches.jsonl[].id .watches.jsonl[].import_record_id .watches.jsonl[].import_source .watches.jsonl[].item_id .watches.jsonl[].item_name .watches.jsonl[].item_type .watches.jsonl[].library_id .watches.jsonl[].library_name .watches.jsonl[].media_server_id .watches.jsonl[].media_server_name .watches.jsonl[].media_user_id .watches.jsonl[].paused .watches.jsonl[].play_method .watches.jsonl[].position_ms .watches.jsonl[].runtime_ms .watches.jsonl[].season_number .watches.jsonl[].series_id .watches.jsonl[].series_name .watches.jsonl[].source .watches.jsonl[].started_at .watches.jsonl[].username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «server», «viewer», «watch» | lists .imports.jsonl 1, .watches.jsonl 1 | logs watch.export success exported
+GET /imports
+	needs: admin.settings
+	fields: .items .items[].created_at .items[].duplicate .items[].finished_at .items[].id .items[].imported .items[].last_error .items[].media_server_id .items[].read .items[].requested_by .items[].skipped .items[].source .items[].started_at .items[].state .items[].unresolved_library .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «import», «server», «spare server» | lists .items 2
+POST /imports
+	needs: admin.settings
+	fields: .created_at .duplicate .id .imported .last_error .media_server_id .read .requested_by .skipped .source .state .unresolved_library .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 201 | sees «own account», «server» | changes +imports(created_at=<now> id=<new imports 1> media_server_id=«server» requested_by=«own account» source=playback_reporting state=pending updated_at=<now>) | logs import.create success created
+GET /imports/{id}
+	needs: admin.settings
+	fields: .created_at .duplicate .id .imported .last_error .media_server_id .read .requested_by .skipped .source .state .unresolved_library .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «import», «spare server»
+POST /imports/{id}/cancel
+	needs: admin.settings
+	fields: .created_at .duplicate .finished_at .id .imported .last_error .media_server_id .read .requested_by .skipped .source .state .unresolved_library .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «import», «spare server» | changes ~imports(«import») finished_at=<now> state=cancelled updated_at=<now> | logs import.cancel success cancelled
+GET /invite/{code}
+	needs: nothing
+	fields: .media_server_name .password_rule .username_rule
+	visitor, nobody, member, approver, almost owner, owner | 200
+POST /invite/{code}/accept
+	needs: nothing
+	fields: .media_server_name .signup_help .username
+	visitor, nobody, member, approver, almost owner, owner | 201 | changes +invite_redemptions(id=<new invite_redemptions 1> invite_id=«invite» media_server_id=«server» media_user_id=<new id 1> redeemed_at=<now> username=Newcomer), ~invites(«invite») updated_at=<now> use_count=1, jellyfin POST /Users/<new id 1>/Policy, jellyfin POST /Users/New | logs invite.accept success accepted
+GET /invites
+	needs: users.invite
+	fields: .items .items[].created_at .items[].id .items[].label .items[].library_ids .items[].media_server_id .items[].status .items[].use_count .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.invite
+	almost owner, owner | 200 | sees «invite», «server», «used invite» | lists .items 2, .items[].library_ids 0
+POST /invites
+	needs: users.invite
+	fields: .accept_path .code .invite .invite.created_at .invite.id .invite.label .invite.library_ids .invite.media_server_id .invite.status .invite.use_count
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.invite
+	almost owner, owner | 201 | sees «server» | lists .invite.library_ids 0 | changes +invites(code_hash=<new bytes 1> created_at=<now> created_by_account_id=«own account» id=<new invites 1> label=Another invite media_server_id=«server» updated_at=<now>) | logs invite.create success created
+GET /invites/provisioning-failures
+	needs: admin.settings
+	fields: .items .items[].attempts .items[].created_at .items[].id .items[].invite_id .items[].last_error .items[].media_server_id .items[].media_server_name .items[].media_user_owned .items[].next_attempt_at .items[].reason .items[].updated_at .items[].username .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «failure», «server», «used invite» | lists .items 1
+DELETE /invites/provisioning-failures/{id}
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -invite_provisioning_failures(«failure» «halfway person» «server» «used invite») | logs invite.provisioning_failure.dismiss success dismissed
+GET /invites/servers
+	needs: users.invite
+	fields: .items .items[].id .items[].name .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.invite
+	almost owner, owner | 200 | sees «server», «spare server» | lists .items 2
+GET /invites/servers/{media_server_id}/libraries
+	needs: users.invite
+	fields: .items .items[].id .items[].name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.invite
+	almost owner, owner | 200 | sees «library» | lists .items 1
+DELETE /invites/{id}
+	needs: users.invite
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.invite
+	almost owner, owner | 204 | changes ~invites(«invite») revoked_at=<now> updated_at=<now> | logs invite.revoke success revoked
+GET /invites/{id}
+	needs: users.invite
+	fields: .created_at .id .label .library_ids .media_server_id .status .use_count
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.invite
+	almost owner, owner | 200 | sees «invite», «server» | lists .library_ids 0
+GET /library/recently-added
+	needs: requests.create or requests.read.own
+	fields: .items
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 0
+GET /me/account
+	needs: account.manage.own
+	fields: .created_at .disabled .id .is_self .media_users .media_users[].active .media_users[].media_server_id .media_users[].media_server_name .media_users[].media_user_id .media_users[].sign_in_authorized .media_users[].source .media_users[].suppressed .media_users[].username .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	member | 200 | sees «held role», «member role», «own account», «own media name», «own media user», «own username», «server», «spare server», «viewer» | lists .media_users 2, .roles 2, .sign_in_methods 2
+	approver | 200 | sees «approver role», «held role», «item», «member role», «own account», «own media name», «own media user», «own username», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+	almost owner | 200 | sees «almost owner role», «held role», «member role», «own account», «own media name», «own media user», «own username», «series», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+	owner | 200 | sees «held role», «member role», «own account», «own media name», «own media user», «own username», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2
+GET /me/contact
+	needs: notifications.manage.own
+	fields: .discord_id .email .email_available .pending_email .pending_expires_at .problem_emails .problem_mentions
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 200 | sees «own discord», «own email»
+DELETE /me/contact/discord
+	needs: notifications.manage.own
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 204 | changes ~account_contacts(«own account») discord_id= updated_at=<now> | logs account_contact.discord_remove success changed
+DELETE /me/contact/email
+	needs: notifications.manage.own
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 204 | changes -account_email_confirmations(«own account» «own email»), ~account_contacts(«own account») email= updated_at=<now> | logs account_contact.email_remove success changed
+PUT /me/contact/email
+	needs: notifications.manage.own
+	fields: .discord_id .email .email_available .pending_email .pending_expires_at .problem_emails .problem_mentions
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 200 | sees «own discord», «own email» | changes ~account_email_confirmations(«own account») code_hash=<new bytes 1> created_at=<now> email=another@example.test expires_at=<now+1d>, mail to another@example.test | logs account_contact.email_enter success changed
+POST /me/contact/email/confirm
+	needs: notifications.manage.own
+	other needs: nobody, else 404 not_found
+	fields: .discord_id .email .email_available .pending_email .problem_emails .problem_mentions
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	own: member, approver, almost owner, owner | 200 | sees «own discord», «own email» | changes -account_email_confirmations(«own account» «own email»), ~account_contacts(«own account») email=new-«own email» updated_at=<now> | logs account_contact.email_confirm success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	other: member, approver, almost owner, owner | 404 not_found | logs account_contact.email_confirm failure unavailable
+PUT /me/contact/problem-reports
+	needs: notifications.manage.own
+	fields: .discord_id .email .email_available .pending_email .pending_expires_at .problem_emails .problem_mentions
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 200 | sees «own discord», «own email» | changes ~account_contacts(«own account») problem_emails=0 problem_mentions=1 updated_at=<now> | logs account_contact.problem_contacts_set success changed
+GET /me/followed-titles
+	needs: notifications.manage.own
+	fields: .items .items[].followed_at .items[].kind .items[].provider .items[].provider_id .items[].titles .items[].titles[].availability .items[].titles[].kind .items[].titles[].poster_path .items[].titles[].provider .items[].titles[].provider_id .items[].titles[].request_state .items[].titles[].title .items[].titles[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 200 | sees «own also followed title», «own followed title» | lists .items 2, .items[].titles 2 | changes ~title_subscription_kinds(«own account» «own also followed title») details_at=<now> release_year=2020 title=Title «own also followed title», ~title_subscription_kinds(«own account» «own followed title») details_at=<now> release_year=2020 title=Title «own followed title»
+PUT /me/followed-titles/{provider}/{provider_id}
+	needs: notifications.manage.own
+	other needs: nobody, else 404 not_found
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	own: member, approver, almost owner, owner | 204 | changes +title_subscription_kinds(account_id=«own account» created_at=<time> kind=series provider=tmdb provider_id=«own followed title»), -title_subscription_kinds(«own account» «own followed title») | logs title_subscription.update success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	other: member, approver, almost owner, owner | 404 not_found | logs title_subscription.update failure
+GET /me/media-users
+	needs: stats.read.own
+	fields: .items .items[].account_id .items[].active .items[].created_at .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].sign_in_authorized .items[].source .items[].updated_at .items[].username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing stats.read.own
+	member | 200 | sees «own account», «own media name», «own media user», «server», «spare server», «viewer» | lists .items 2
+	approver | 200 | sees «item», «own account», «own media name», «own media user», «server», «spare server» | lists .items 2
+	almost owner | 200 | sees «own account», «own media name», «own media user», «series», «server», «spare server» | lists .items 2
+	owner | 200 | sees «own account», «own media name», «own media user», «server», «spare server» | lists .items 2
+DELETE /me/media-users/{media_server_id}
+	needs: account.manage.own
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	member, approver, almost owner, owner | 204 | changes +account_media_match_blocks(account_id=«own account» media_server_id=«server»), ~account_media_users(«own account» «server») holder_removed_at=<now> suppressed_at=<now> updated_at=<now> | logs account_media_user.unlink success changed
+PUT /me/media-users/{media_server_id}
+	needs: account.manage.own
+	other needs: nobody, else 409 already_exists
+	fields: .created_at .disabled .id .is_self .media_users .media_users[].active .media_users[].media_server_id .media_users[].media_server_name .media_users[].media_user_id .media_users[].sign_in_authorized .media_users[].source .media_users[].suppressed .media_users[].username .roles .roles[].id .roles[].name .roles[].source .sign_in_method .sign_in_methods .username
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	own: member | 200 | sees «held role», «member role», «own account», «own media name», «own media user», «own username», «server», «spare server», «viewer» | lists .media_users 2, .roles 2, .sign_in_methods 2 | changes ~account_media_users(«own account» «server») sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs account_media_user.link success changed
+	own: approver | 200 | sees «approver role», «held role», «item», «member role», «own account», «own media name», «own media user», «own username», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2 | changes ~account_media_users(«own account» «server») sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs account_media_user.link success changed
+	own: almost owner | 200 | sees «almost owner role», «held role», «member role», «own account», «own media name», «own media user», «own username», «series», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2 | changes ~account_media_users(«own account» «server») sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs account_media_user.link success changed
+	own: owner | 200 | sees «held role», «member role», «own account», «own media name», «own media user», «own username», «owner role», «server», «spare server» | lists .media_users 2, .roles 3, .sign_in_methods 2 | changes ~account_media_users(«own account» «server») sign_in_authorized_at=<now> sign_in_confirmed_at=<now> updated_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs account_media_user.link success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	other: member, approver, almost owner, owner | 409 already_exists | changes jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs account_media_user.link failure already_exists
+GET /me/notification-preferences
+	needs: notifications.manage.own
+	fields: [].enabled [].event_type
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 200 | lists . 7
+PUT /me/notification-preferences
+	needs: notifications.manage.own
+	fields: [].enabled [].event_type
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	member, approver, almost owner, owner | 200 | lists . 7 | changes +account_notification_preferences(account_id=«own account» event_type=approved), +account_notification_preferences(account_id=«own account» event_type=available), +account_notification_preferences(account_id=«own account» event_type=created), +account_notification_preferences(account_id=«own account» event_type=declined), +account_notification_preferences(account_id=«own account» event_type=dispatched), +account_notification_preferences(account_id=«own account» event_type=failed), +account_notification_preferences(account_id=«own account» event_type=playback.session_started) | logs notification_preferences.update success
+PUT /me/password
+	needs: account.manage.own
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	member, approver, almost owner, owner | 204 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session»), -sessions(«own account» «own session record»), ~accounts(«own account») password_hash=<new password 1> session_generation=1 | logs account.password_change success changed
+DELETE /me/sessions
+	needs: account.manage.own
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	member, approver, almost owner, owner | 204 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session»), -sessions(«own account» «own session record»), ~accounts(«own account») session_generation=1 | logs account.sessions_end success changed
+GET /me/sessions
+	needs: account.manage.own
+	fields: .items .items[].current .items[].expires_at .items[].id .items[].started_at .items[].user_agent
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	member, approver, almost owner, owner | 200 | sees «own session» | lists .items 2
+DELETE /me/sessions/{id}
+	needs: account.manage.own
+	other needs: nobody, else 404 not_found
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	own: member, approver, almost owner, owner | 204 | changes -sessions(«own account» «own session record») | logs account.session_end success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing account.manage.own
+	other: member, approver, almost owner, owner | 404 not_found | logs account.session_end failure not_found
+GET /me/signup-help
+	needs: users.read or users.invite or users.manage or requests.read.own or requests.create or requests.approve or requests.auto_approve or reports.manage or stats.read.own or stats.read.all or admin.settings or admin.roles or notifications.manage.own or account.manage.own
+	fields: .items .items[].media_server_id .items[].media_server_name .items[].text .items[].username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing users.read
+	member, approver, almost owner, owner | 200 | sees «own media name», «server» | lists .items 1
+GET /media-servers
+	needs: admin.settings
+	fields: .items .items[].allow_insecure .items[].base_url .items[].capabilities .items[].capabilities.control_sessions .items[].capabilities.create_user_with_password .items[].capabilities.manage_users .items[].capabilities.provider_id_lookup .items[].capabilities.quick_connect_approval .items[].capabilities.set_password .items[].created_at .items[].id .items[].kind .items[].name .items[].public_url .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «jellyfin», «server», «spare server» | lists .items 2
+POST /media-servers
+	needs: admin.settings
+	fields: .info .info.id .info.name .info.version .server .server.allow_insecure .server.base_url .server.capabilities .server.capabilities.control_sessions .server.capabilities.create_user_with_password .server.capabilities.manage_users .server.capabilities.provider_id_lookup .server.capabilities.quick_connect_approval .server.capabilities.set_password .server.created_at .server.id .server.kind .server.name .server.public_url .server.updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 201 | sees «jellyfin» | changes +media_servers(allow_insecure=1 base_url=«jellyfin» created_at=<now> credential_ciphertext=<new bytes 1> id=<new media_servers 1> kind=jellyfin name=Another server name_key=another server updated_at=<now>) | logs media_server.create success created
+DELETE /media-servers/{id}
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner | 204 | changes -account_media_users(«higher account» «higher media name» «spare server»), -account_media_users(«item» «spare server» «third account» «third media name»), -account_media_users(«other account» «other media name» «spare server»), -account_media_users(«own account» «own media name» «series» «spare server»), -account_media_users(«spare server» «third account» «third media name» «viewer»), -account_media_users(«spare server» «third account» «third media name») x3, -imports(«import» «spare server»), -library_syncs(«spare server»), -media_servers(«spare server») | logs media_server.delete success deleted
+	owner | 204 | changes -account_media_users(«higher account» «higher media name» «spare server»), -account_media_users(«item» «spare server» «third account» «third media name»), -account_media_users(«other account» «other media name» «spare server»), -account_media_users(«own account» «own media name» «spare server»), -account_media_users(«series» «spare server» «third account» «third media name»), -account_media_users(«spare server» «third account» «third media name» «viewer»), -account_media_users(«spare server» «third account» «third media name») x2, -imports(«import» «spare server»), -library_syncs(«spare server»), -media_servers(«spare server») | logs media_server.delete success deleted
+GET /media-servers/{id}
+	needs: admin.settings
+	fields: .allow_insecure .base_url .capabilities .capabilities.control_sessions .capabilities.create_user_with_password .capabilities.manage_users .capabilities.provider_id_lookup .capabilities.quick_connect_approval .capabilities.set_password .created_at .id .kind .name .public_url .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «jellyfin», «server»
+POST /media-servers/{id}/catalog/sync
+	needs: admin.settings
+	fields: .media_server_id .state
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 202 | sees «server» | changes ~library_items(«item» «server») last_seen_at=<now> updated_at=<now>, ~library_items(«series» «server») last_seen_at=<now> updated_at=<now>, ~library_items(«server») last_seen_at=<now> updated_at=<now> x27, ~library_syncs(«server») completed_walk_started_at=<now> finished_at=<now> started_at=<now>, ~library_title_records(«library» «server») walked_at=<now>
+GET /media-servers/{id}/exclusions
+	needs: admin.settings
+	fields: .excluded_library_ids .excluded_media_user_ids .media_server_id
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «server» | lists .excluded_library_ids 0, .excluded_media_user_ids 0
+PUT /media-servers/{id}/exclusions
+	needs: admin.settings
+	fields: .excluded_library_ids .excluded_media_user_ids .media_server_id
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «server», «viewer» | lists .excluded_library_ids 0, .excluded_media_user_ids 1 | changes +media_server_exclusions(external_id=«viewer» kind=media_user media_server_id=«server»), ~library_items(«item» «server») first_played_at=NULL last_played_at=NULL plays=0 unique_users=0 watch_seconds=<seconds> | logs media_server.exclusions.replace success replaced
+GET /media-servers/{id}/items/{item_id}
+	needs: stats.read.all
+	fields: .children .item .item.archived .item.first_played_at .item.first_seen_at .item.genres .item.item_id .item.item_type .item.last_played_at .item.last_seen_at .item.library_id .item.media_server_id .item.name .item.parent_id .item.plays .item.primary_image_tag .item.runtime_ms .item.season_id .item.series_id .item.series_name .item.unique_users .item.updated_at .item.watch_seconds .watch_links .watch_links[].server_name .watch_links[].url
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «jellyfin», «library», «server» | lists .children 0, .item.genres 1, .watch_links 1
+GET /media-servers/{id}/items/{item_id}/children
+	needs: stats.read.all
+	fields: .items .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | lists .items 0
+GET /media-servers/{id}/items/{item_id}/history
+	needs: stats.read.all
+	fields: .items .items[].active_seconds .items[].client .items[].device_id .items[].device_name .items[].ended_at .items[].episode_number .items[].id .items[].import_record_id .items[].import_source .items[].item_id .items[].item_name .items[].item_type .items[].library_id .items[].library_name .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].paused .items[].play_method .items[].position_ms .items[].runtime_ms .items[].season_number .items[].series_id .items[].series_name .items[].source .items[].started_at .items[].username .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «open watch», «server», «viewer», «watch» | lists .items 2
+GET /media-servers/{id}/items/{item_id}/image
+	needs: requests.create or requests.read.own or stats.read.own or stats.read.all
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	member, approver, almost owner, owner | 200
+GET /media-servers/{id}/libraries
+	needs: admin.settings
+	fields: .items .items[].id .items[].name .items[].type
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «library» | lists .items 1
+GET /media-servers/{id}/libraries/catalog
+	needs: stats.read.all
+	fields: .items .items[].last_played_at .items[].library_id .items[].types .items[].types[].item_type .items[].types[].items .items[].types[].plays .items[].types[].watch_seconds .items[].unique_users
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «library» | lists .items 1, .items[].types 2
+GET /media-servers/{id}/libraries/{library_id}/genres
+	needs: stats.read.all
+	fields: .items .items[].genre .items[].items .items[].plays .items[].watch_seconds
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | lists .items 1
+GET /media-servers/{id}/libraries/{library_id}/growth
+	needs: stats.read.all
+	fields: .items .items[].added .items[].date .items[].removed .items[].total .recorded_from .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «server» | lists .items 30
+GET /media-servers/{id}/libraries/{library_id}/items
+	needs: stats.read.all
+	fields: .items .items[].archived .items[].first_played_at .items[].first_seen_at .items[].genres .items[].item_id .items[].item_type .items[].last_played_at .items[].last_seen_at .items[].library_id .items[].media_server_id .items[].name .items[].parent_id .items[].plays .items[].primary_image_tag .items[].runtime_ms .items[].season_id .items[].series_id .items[].series_name .items[].unique_users .items[].updated_at .items[].watch_seconds .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «higher unreported title», «item», «library», «other unreported title», «own unreported title», «series», «server», «third unreported title» x5 | lists .items 29, .items[].genres 1
+GET /media-servers/{id}/libraries/{library_id}/recent
+	needs: stats.read.all
+	fields: .items .items[].archived .items[].first_played_at .items[].first_seen_at .items[].genres .items[].item_id .items[].item_type .items[].last_played_at .items[].last_seen_at .items[].library_id .items[].media_server_id .items[].name .items[].parent_id .items[].plays .items[].primary_image_tag .items[].runtime_ms .items[].season_id .items[].series_id .items[].series_name .items[].unique_users .items[].updated_at .items[].watch_seconds .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «other unreported title», «own unreported title», «series», «server», «third unreported title» x4 | lists .items 20, .items[].genres 1
+GET /media-servers/{id}/libraries/{library_id}/stale
+	needs: stats.read.all
+	fields: .items .items[].archived .items[].first_seen_at .items[].genres .items[].item_id .items[].item_type .items[].last_seen_at .items[].library_id .items[].media_server_id .items[].name .items[].parent_id .items[].plays .items[].primary_image_tag .items[].runtime_ms .items[].season_id .items[].series_id .items[].series_name .items[].unique_users .items[].updated_at .items[].watch_seconds .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «higher unreported title», «library», «other unreported title», «own unreported title», «series», «server», «third unreported title» x5 | lists .items 28, .items[].genres 0
+POST /media-servers/{id}/probe
+	needs: admin.settings
+	fields: .info .info.id .info.name .info.version
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200
+PUT /media-servers/{id}/public-url
+	needs: admin.settings
+	fields: .allow_insecure .base_url .capabilities .capabilities.control_sessions .capabilities.create_user_with_password .capabilities.manage_users .capabilities.provider_id_lookup .capabilities.quick_connect_approval .capabilities.set_password .created_at .id .kind .name .public_url .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «jellyfin», «server» | changes ~media_servers(«server») public_url=https://media.example.test updated_at=<now> | logs media_server.public_url.set success updated
+GET /media-servers/{id}/sign-in
+	needs: admin.settings
+	fields: .available_roles .available_roles[].administrative .available_roles[].id .available_roles[].name .default_role .default_role_id .enabled .match_usernames
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner | 200 | sees «almost owner role», «approver role», «custom role», «held role», «member role» | lists .available_roles 5
+	owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .available_roles 8
+PUT /media-servers/{id}/sign-in
+	needs: admin.settings
+	stronger needs: stats.read.all, else 403 permission_not_held
+	fields: .available_roles .available_roles[].administrative .available_roles[].id .available_roles[].name .default_role .default_role_id .enabled .match_usernames
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner | 200 | sees «almost owner role», «approver role», «custom role», «held role», «member role» | lists .available_roles 5 | changes ~media_servers(«server») sign_in_enabled=0 updated_at=<now> | logs media_server.sign_in.set success disabled
+	owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .available_roles 8 | changes ~media_servers(«server») sign_in_enabled=0 updated_at=<now> | logs media_server.sign_in.set success disabled
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	stronger: almost owner | 403 permission_not_held | logs media_server.sign_in.set failure permission_not_held
+	stronger: owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .available_roles 8 | changes ~media_servers(«server») sign_in_default_role_id=«strong role» updated_at=<now> | logs media_server.sign_in.set success enabled
+GET /media-servers/{id}/signup-help
+	needs: admin.settings
+	fields: .text
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200
+PUT /media-servers/{id}/signup-help
+	needs: admin.settings
+	fields: .text
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | changes ~media_servers(«server») signup_help=Another text updated_at=<now> | logs media_server.signup_help.set success updated
+GET /media-servers/{id}/users
+	needs: admin.settings
+	fields: .items .items[].id .items[].name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «halfway person», «higher media name», «higher media user», «other media name», «other media user», «own media name», «own media user», «third media name» x5, «third media user» x5, «viewer» | lists .items 10
+GET /media-servers/{id}/users/{media_user_id}/timeline
+	needs: stats.read.all
+	fields: .gap_seconds .items .items[].active_seconds .items[].first_started_at .items[].item_id .items[].item_name .items[].item_type .items[].last_ended_at .items[].library_id .items[].library_name .items[].media_server_id .items[].media_user_id .items[].play_count .items[].series_id .items[].series_name .items[].username .limit .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «server», «viewer» | lists .items 2
+GET /metadata/collections/{id}
+	needs: requests.create or requests.read.own
+	fields: .backdrop_path .id .name .overview .parts .poster_path
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .parts 0
+GET /metadata/discover/movies
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/movies/genres/{id}
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/movies/popular
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/movies/studios/{id}
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/movies/upcoming
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/series
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/series/genres/{id}
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/series/networks/{id}
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/series/popular
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/series/upcoming
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/discover/trending
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/genres
+	needs: requests.create or requests.read.own
+	fields: .items .items[].id .items[].name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1
+GET /metadata/keywords/{id}
+	needs: requests.create or requests.read.own
+	fields: .id .name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200
+GET /metadata/movies/{id}
+	needs: requests.create or requests.read.own
+	fields: .availability .backdrop_path .claimed_profile_ids .details .details.budget .details.cast .details.certification .details.crew .details.genres .details.imdb_id .details.keywords .details.original_language .details.production_countries .details.recommendations .details.release_dates .details.revenue .details.runtime_minutes .details.similar .details.status .details.studios .details.tagline .details.trailer_youtube_key .details.vote_average .details.vote_count .details.watch_providers .details.watch_region .kind .overview .poster_path .provider .provider_id .request_state .subscribed .title .watch_links .year
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver, almost owner, owner | 200 | sees «own asked title», «profile» | lists .claimed_profile_ids 1, .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 0, .details.similar 0, .details.studios 0, .details.watch_providers 0, .watch_links 0
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver, almost owner, owner | 200 | sees «other asked title», «profile» | lists .claimed_profile_ids 1, .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 0, .details.similar 0, .details.studios 0, .details.watch_providers 0, .watch_links 0
+GET /metadata/movies/{id}/ratings
+	needs: requests.create or requests.read.own
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver, almost owner, owner | 200
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver, almost owner, owner | 200
+GET /metadata/networks/{id}
+	needs: requests.create or requests.read.own
+	fields: .id .name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200
+GET /metadata/people/{id}
+	needs: requests.create or requests.read.own
+	fields: .biography .birthplace .credits .id .imdb_id .known_for .known_for_department .name .profile_path
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .credits 0, .known_for 0
+DELETE /metadata/providers/omdb/key
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -metadata_providers(created_at=<time> credential_ciphertext=<bytes> key_id=ab21b19c523c711e kind=omdb updated_at=<time>) | logs metadata_provider.key.remove success
+GET /metadata/providers/omdb/key
+	needs: admin.settings
+	fields: .configured
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200
+PUT /metadata/providers/omdb/key
+	needs: admin.settings
+	fields: .configured
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | changes ~metadata_providers(kind=omdb) credential_ciphertext=<new bytes 1> updated_at=<now> | logs metadata_provider.key.set success
+DELETE /metadata/providers/tmdb/key
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -metadata_providers(created_at=<time> credential_ciphertext=<bytes> key_id=ab21b19c523c711e kind=tmdb updated_at=<time>) | logs metadata_provider.key.remove success
+GET /metadata/providers/tmdb/key
+	needs: admin.settings
+	fields: .configured
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200
+PUT /metadata/providers/tmdb/key
+	needs: admin.settings
+	fields: .configured
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | changes ~metadata_providers(kind=tmdb) credential_ciphertext=<new bytes 1> updated_at=<now> | logs metadata_provider.key.set success
+GET /metadata/search
+	needs: requests.create or requests.read.own
+	fields: .items .items[].availability .items[].backdrop_path .items[].kind .items[].overview .items[].poster_path .items[].provider .items[].provider_id .items[].request_state .items[].title .items[].year .next_cursor .people
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 1, .people 0
+GET /metadata/series/{id}
+	needs: requests.create or requests.read.own
+	fields: .availability .backdrop_path .details .details.budget .details.cast .details.certification .details.crew .details.genres .details.imdb_id .details.keywords .details.original_language .details.production_countries .details.recommendations .details.release_dates .details.revenue .details.runtime_minutes .details.series .details.series.creators .details.series.episode_count .details.series.first_air_date .details.series.in_production .details.series.networks .details.series.season_count .details.similar .details.status .details.studios .details.tagline .details.trailer_youtube_key .details.vote_average .details.vote_count .details.watch_providers .details.watch_region .kind .overview .poster_path .provider .provider_id .request_state .seasons .seasons[].air_date .seasons[].availability .seasons[].claimed_profile_ids .seasons[].episode_count .seasons[].episodes_aired .seasons[].episodes_available .seasons[].name .seasons[].number .seasons[].requested .subscribed .title .watch_links .year
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 0, .details.series.creators 0, .details.series.networks 0, .details.similar 0, .details.studios 0, .details.watch_providers 0, .seasons 2, .seasons[].claimed_profile_ids 0, .watch_links 0
+GET /metadata/series/{id}/ratings
+	needs: requests.create or requests.read.own
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200
+GET /metadata/studios/{id}
+	needs: requests.create or requests.read.own
+	fields: .id .name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200
+GET /metadata/watch-providers
+	needs: requests.create or requests.read.own
+	fields: .items .region
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 0
+GET /metadata/watch-regions
+	needs: requests.create or requests.read.own
+	fields: .default_region .items
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | lists .items 0
+GET /notification-channels
+	needs: admin.settings
+	fields: .items .items[].allow_insecure .items[].allow_private .items[].auth_mode .items[].body_template .items[].consecutive_failures .items[].created_at .items[].credentials .items[].credentials.password_set .items[].credentials.shared_secret_set .items[].credentials.url_set .items[].enabled .items[].from_address .items[].from_name .items[].id .items[].kind .items[].name .items[].problem_reports .items[].recipients .items[].smtp_host .items[].smtp_port .items[].subject_template .items[].subscriptions .items[].tls_mode .items[].updated_at .items[].username .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «channel» | lists .items 2, .items[].recipients 1, .items[].subscriptions 2
+POST /notification-channels
+	needs: admin.settings
+	stronger needs: stats.read.all, else 403 permission_not_held
+	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 201 | lists .subscriptions 1 | changes +notification_channel_subscriptions(channel_id=<new notification_channels 1> event_type=created), +notification_channels(created_at=<now> enabled=1 id=<new notification_channels 1> key_id=ab21b19c523c711e kind=webhook name=Another channel name_key=another channel secret_ciphertext=<new bytes 1> settings_json={"AllowInsecure":true,"AllowPrivate":true,"SMTPPort":0,"TLSMode":"","AuthMode":"","Username":"","FromAddress":"","FromName":"","Recipients":null,"SubjectTemplate":"","BodyTemplate":""} updated_at=<now>), webhook POST /other | logs notification_channel.create success
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	stronger: almost owner | 403 permission_not_held | logs notification_channel.create failure
+	stronger: owner | 201 | lists .subscriptions 1 | changes +notification_channel_subscriptions(channel_id=<new notification_channels 1> event_type=playback.session_started), +notification_channels(created_at=<now> enabled=1 id=<new notification_channels 1> key_id=ab21b19c523c711e kind=webhook name=Another channel name_key=another channel secret_ciphertext=<new bytes 1> settings_json={"AllowInsecure":true,"AllowPrivate":true,"SMTPPort":0,"TLSMode":"","AuthMode":"","Username":"","FromAddress":"","FromName":"","Recipients":null,"SubjectTemplate":"","BodyTemplate":""} updated_at=<now>), webhook POST /other | logs notification_channel.create success
+DELETE /notification-channels/{id}
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes ~notification_channels(«channel») deleted_at=<now> enabled=0 | logs notification_channel.delete success
+GET /notification-channels/{id}
+	needs: admin.settings
+	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «channel» | lists .subscriptions 1
+PUT /notification-channels/{id}
+	needs: admin.settings
+	stronger needs: stats.read.all, else 403 permission_not_held
+	fields: .allow_insecure .allow_private .body_template .consecutive_failures .created_at .credentials .credentials.password_set .credentials.shared_secret_set .credentials.url_set .enabled .id .kind .name .problem_reports .subject_template .subscriptions .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «channel» | lists .subscriptions 1 | changes ~notification_channels(«channel») name=Another channel name_key=another channel secret_ciphertext=<new bytes 1>, webhook POST /other | logs notification_channel.update success
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	stronger: almost owner | 403 permission_not_held | logs notification_channel.update failure
+	stronger: owner | 200 | sees «channel» | lists .subscriptions 1 | changes +notification_channel_subscriptions(channel_id=«channel» event_type=playback.session_started), -notification_channel_subscriptions(«channel»), ~notification_channels(«channel») name=Another channel name_key=another channel secret_ciphertext=<new bytes 1>, webhook POST /other | logs notification_channel.update success
+GET /notification-channels/{id}/deliveries
+	needs: admin.settings
+	fields: .items .items[].attempts .items[].created_at .items[].event_type .items[].id .items[].last_error .items[].next_attempt_at .items[].request_id .items[].sent_at .items[].status .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «higher closed request», «higher request», «higher sent request», «other closed request», «other request», «other sent request», «own closed request», «own request», «own sent request», «third closed request» x5, «third request» x5, «third sent request» x5 | lists .items 24
+POST /notification-channels/{id}/test
+	needs: admin.settings
+	fields: .outcome
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | changes webhook POST /message | logs notification_channel.test success
+GET /password-reset/{code}
+	needs: nothing
+	fields: .media_server_name .password_rule .username
+	visitor, nobody, member, approver, almost owner, owner | 200
+POST /password-reset/{code}
+	needs: nothing
+	visitor, nobody, member, approver, almost owner, owner | 204 | changes -media_user_password_resets(«server» «viewer»), ~media_servers(«server») sign_in_epoch=1, jellyfin POST /Users/Password?userId=«viewer» | logs media_user.password_reset.redeem success applied
+GET /people/servers
+	needs: users.manage
+	fields: .items .items[].id .items[].manage_users .items[].name .items[].set_password .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	almost owner, owner | 200 | sees «server», «spare server» | lists .items 2
+GET /people/servers/{media_server_id}/libraries
+	needs: users.manage
+	fields: .items .items[].id .items[].name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	almost owner, owner | 200 | sees «library» | lists .items 1
+GET /people/servers/{media_server_id}/users
+	needs: users.manage
+	fields: .items .items[].account .items[].account.id .items[].account.username .items[].administrator .items[].allow_downloads .items[].allow_live_tv .items[].disabled .items[].expiry .items[].expiry.action .items[].expiry.expires_at .items[].expiry.state .items[].id .items[].library_access .items[].library_access.all .items[].library_access.library_ids .items[].max_active_sessions .items[].name .items[].remote_bitrate_limit .skipped
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	almost owner, owner | 200 | sees «halfway person», «higher account», «higher media name», «higher media user», «higher username», «other account», «other media name», «other media user», «other username», «own account», «own media name», «own media user», «own username», «third account» x5, «third media name» x5, «third media user» x5, «third username» x5, «viewer» | lists .items 10, .items[].library_access.library_ids 0
+DELETE /people/servers/{media_server_id}/users/{media_user_id}
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 204 | changes -media_user_expiries(«own media name» «own media user» «server»), ~account_media_users(«own account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin DELETE /Users/«own media user» | logs media_user.delete success applied
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes -media_user_expiries(«other media name» «other media user» «server»), ~account_media_users(«other account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin DELETE /Users/«other media user» | logs media_user.delete success applied
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs media_user.delete denied permission_not_held
+	higher: owner | 204 | changes -media_user_expiries(«higher media name» «higher media user» «server»), ~account_media_users(«higher account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin DELETE /Users/«higher media user» | logs media_user.delete success applied
+PATCH /people/servers/{media_server_id}/users/{media_user_id}
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 204 | changes ~account_media_users(«own account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin POST /Users/«own media user»/Policy | logs media_user.disable success applied
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes ~account_media_users(«other account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin POST /Users/«other media user»/Policy | logs media_user.disable success applied
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs media_user.disable denied permission_not_held
+	higher: owner | 204 | changes ~account_media_users(«higher account» «server») sign_in_epoch=1 sign_in_refused_at=<now>, ~media_servers(«server») sign_in_epoch=2, jellyfin POST /Users/«higher media user»/Policy | logs media_user.disable success applied
+DELETE /people/servers/{media_server_id}/users/{media_user_id}/expiry
+	needs: users.manage
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 204 | changes -media_user_expiries(«own media name» «own media user» «server») | logs media_user.expiry.clear success applied
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes -media_user_expiries(«other media name» «other media user» «server») | logs media_user.expiry.clear success applied
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, owner, deputy | 204 | changes -media_user_expiries(«higher media name» «higher media user» «server») | logs media_user.expiry.clear success applied
+PUT /people/servers/{media_server_id}/users/{media_user_id}/expiry
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 204 | changes ~media_user_expiries(«own media name» «own media user» «server») expires_at=«next year» next_attempt_at=«next year» updated_at=<now> | logs media_user.expiry.set success applied
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner, owner | 204 | changes ~media_user_expiries(«other media name» «other media user» «server») expires_at=«next year» next_attempt_at=«next year» updated_at=<now> | logs media_user.expiry.set success applied
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs media_user.expiry.set denied permission_not_held
+	higher: owner | 204 | changes ~media_user_expiries(«higher media name» «higher media user» «server») expires_at=«next year» next_attempt_at=«next year» updated_at=<now> | logs media_user.expiry.set success applied
+POST /people/servers/{media_server_id}/users/{media_user_id}/password-reset
+	needs: users.manage
+	higher needs: every permission, else 403 permission_not_held
+	other needs: stats.read.all, else 403 permission_not_held
+	fields: .expires_at .reset_path
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	own: almost owner, owner | 201 | changes +media_user_password_resets(code_hash=<new bytes 1> created_at=<now> created_by_account_id=«own account» expires_at=<now+1d> media_server_id=«server» media_user_id=«own media user» username=«own media name») | logs media_user.password_reset.create success applied
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	other: almost owner | 403 permission_not_held | logs media_user.password_reset.create denied permission_not_held
+	other: owner | 201 | changes +media_user_password_resets(code_hash=<new bytes 1> created_at=<now> created_by_account_id=«own account» expires_at=<now+1d> media_server_id=«server» media_user_id=«other media user» username=«other media name») | logs media_user.password_reset.create success applied
+	higher: visitor | 401 unauthorized | logs auth.session failure missing_session
+	higher: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing users.manage
+	higher: almost owner, deputy | 403 permission_not_held | logs media_user.password_reset.create denied permission_not_held
+	higher: owner | 201 | changes +media_user_password_resets(code_hash=<new bytes 1> created_at=<now> created_by_account_id=«own account» expires_at=<now+1d> media_server_id=«server» media_user_id=«higher media user» username=«higher media name») | logs media_user.password_reset.create success applied
+GET /playback/history
+	needs: stats.read.all
+	fields: .items .items[].active_seconds .items[].client .items[].device_id .items[].device_name .items[].ended_at .items[].episode_number .items[].id .items[].import_record_id .items[].import_source .items[].item_id .items[].item_name .items[].item_type .items[].library_id .items[].library_name .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].paused .items[].play_method .items[].position_ms .items[].runtime_ms .items[].season_number .items[].series_id .items[].series_name .items[].source .items[].started_at .items[].username .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «server», «viewer», «watch» | lists .items 1
+GET /playback/now
+	needs: stats.read.all
+	fields: .items .items[].active_seconds .items[].client .items[].device_id .items[].device_name .items[].episode_number .items[].id .items[].item_id .items[].item_name .items[].item_type .items[].library_id .items[].library_name .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].paused .items[].play_method .items[].position_ms .items[].runtime_ms .items[].season_number .items[].series_id .items[].series_name .items[].source .items[].started_at .items[].username .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «open watch», «server», «viewer» | lists .items 1
+POST /playback/watches/delete
+	needs: admin.settings
+	fields: .deleted .not_found .still_active
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «watch» | lists .deleted 1, .not_found 0, .still_active 0 | changes +deleted_watches(deleted_at=<now> import_record_id=1 import_source=playback_reporting item_id=«item» media_server_id=«server» media_user_id=«viewer» started_at=<time> watch_id=«watch»), -watches(«item» «library» «server» «viewer» «watch»), ~library_items(«item» «server») first_played_at=<time> plays=1 watch_seconds=<seconds> | logs playback.watch.delete success deleted
+GET /playback/watches/{id}
+	needs: stats.read.all
+	fields: .active_seconds .client .device_id .device_name .episode_number .id .item_id .item_name .item_type .library_id .library_name .media_server_id .media_server_name .media_user_id .paused .play_method .position_ms .runtime_ms .season_number .series_id .series_name .source .started_at .username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «open watch», «server», «viewer»
+POST /playback/watches/{id}/message
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes jellyfin POST /Sessions/matrix-tv/Message | logs playback.session.message success sent
+GET /playback/watches/{id}/positions
+	needs: stats.read.all
+	fields: .items .items[].observed_at .items[].paused .items[].play_method .items[].position_ms
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | lists .items 1
+POST /playback/watches/{id}/stop
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes jellyfin POST /Sessions/matrix-tv/Playing/Stop | logs playback.session.stop success sent
+GET /problem-reports
+	needs: requests.create or reports.manage
+	the records of others need: reports.manage
+	fields: .items .items[].created_at .items[].id .items[].is_own .items[].kind .items[].problem .items[].provider_id .items[].reporter_username .items[].text .items[].title .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver | 200 | sees «own report», «own username» | lists .items 1
+	almost owner, owner | 200 | sees «higher report», «higher username», «other report», «other username», «own report», «own username», «third report» x5, «third username» x5 | lists .items 8
+POST /problem-reports
+	needs: requests.create
+	fields: .can_comment .comment_count .comments .created_at .id .is_own .kind .problem .provider_id .reporter_username .text .title .updated_at
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver, almost owner, owner | 201 | sees «own unreported title», «own username» | lists .comments 0 | changes +problem_reports(body=Green picture created_at=<now> episode_number=-1 id=<new problem_reports 1> media_kind=movie problem=video provider=tmdb provider_id=«own unreported title» reporter_id=«own account» season_number=-1 title=Title «own unreported title» updated_at=<now>) | logs problem_report.create success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver, almost owner, owner | 201 | sees «other unreported title», «own username» | lists .comments 0 | changes +problem_reports(body=Green picture created_at=<now> episode_number=-1 id=<new problem_reports 1> media_kind=movie problem=video provider=tmdb provider_id=«other unreported title» reporter_id=«own account» season_number=-1 title=Title «other unreported title» updated_at=<now>) | logs problem_report.create success changed
+GET /problem-reports/{id}
+	needs: requests.create or reports.manage
+	other needs: reports.manage, else 404 not_found
+	fields: .can_comment .comment_count .comments .created_at .id .is_own .kind .problem .provider_id .reporter_username .text .title .updated_at
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver, almost owner, owner | 200 | sees «own report», «own username» | lists .comments 0
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver | 404 not_found
+	other: almost owner, owner | 200 | sees «other report», «other username» | lists .comments 0
+POST /problem-reports/{id}/comments
+	needs: requests.create or reports.manage
+	other needs: reports.manage, else 404 not_found
+	fields: .can_comment .comment_count .comments .comments[].author_username .comments[].created_at .comments[].id .comments[].is_own .comments[].text .created_at .id .is_own .kind .problem .provider_id .reporter_username .text .title .updated_at
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver, almost owner, owner | 201 | sees «own report», «own username» | lists .comments 1 | changes +problem_report_comments(author_id=«own account» body=Me too created_at=<now> id=<new problem_report_comments 1> report_id=«own report»), ~problem_reports(«own report») updated_at=<now> | logs problem_report.comment success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver | 404 not_found | logs problem_report.comment failure not_found
+	other: almost owner, owner | 201 | sees «other report», «other username», «own username» | lists .comments 1 | changes +problem_report_comments(author_id=«own account» body=Me too created_at=<now> id=<new problem_report_comments 1> report_id=«other report»), ~problem_reports(«other report») updated_at=<now> | logs problem_report.comment success changed
+POST /problem-reports/{id}/reopen
+	needs: requests.create or reports.manage
+	own needs: reports.manage, else 403 forbidden
+	other needs: reports.manage, else 404 not_found
+	fields: .can_comment .comment_count .comments .created_at .id .is_own .kind .problem .provider_id .reporter_username .text .title .updated_at
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver | 403 forbidden | logs problem_report.reopen failure permission_missing
+	own: almost owner, owner | 200 | sees «own resolved report», «own username» | lists .comments 0 | changes ~problem_reports(«own resolved report») resolved_at=NULL updated_at=<now> | logs problem_report.reopen success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver | 404 not_found | logs problem_report.reopen failure not_found
+	other: almost owner, owner | 200 | sees «other resolved report», «other username» | lists .comments 0 | changes ~problem_reports(«other resolved report») resolved_at=NULL updated_at=<now> | logs problem_report.reopen success changed
+POST /problem-reports/{id}/resolve
+	needs: requests.create or reports.manage
+	own needs: reports.manage, else 403 forbidden
+	other needs: reports.manage, else 404 not_found
+	fields: .can_comment .comment_count .comments .created_at .id .is_own .kind .problem .provider_id .reporter_username .resolved_at .text .title .updated_at
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	own: member, approver | 403 forbidden | logs problem_report.resolve failure permission_missing
+	own: almost owner | 200 | sees «own report», «own username» | lists .comments 0 | changes +notification_messages(channel_id=<id> channel_kind=email created_at=<now> event_type=problem.resolved id=<new notification_messages 1> next_attempt_at=<now> payload_json={"event_type":"problem.resolved","request_id":"","title":"Title 5103","kind":"movie","status":"","requester_username":"","actor_username":"","report_id":"«own report»","occurred_at":"<now>","test":false} recipient_account_id=«own account» status=pending updated_at=<now>), ~problem_reports(«own report») resolved_at=<now> updated_at=<now> | logs problem_report.resolve success changed
+	own: owner | 200 | sees «own report», «own username» | lists .comments 0 | changes +notification_messages(channel_id=<id> channel_kind=email created_at=<now> event_type=problem.resolved id=<new notification_messages 1> next_attempt_at=<now> payload_json={"event_type":"problem.resolved","request_id":"","title":"Title 5104","kind":"movie","status":"","requester_username":"","actor_username":"","report_id":"«own report»","occurred_at":"<now>","test":false} recipient_account_id=«own account» status=pending updated_at=<now>), ~problem_reports(«own report») resolved_at=<now> updated_at=<now> | logs problem_report.resolve success changed
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	other: member, approver | 404 not_found | logs problem_report.resolve failure not_found
+	other: almost owner, owner | 200 | sees «other report», «other username» | lists .comments 0 | changes +notification_messages(channel_id=<id> channel_kind=email created_at=<now> event_type=problem.resolved id=<new notification_messages 1> next_attempt_at=<now> payload_json={"event_type":"problem.resolved","request_id":"","title":"Title 5105","kind":"movie","status":"","requester_username":"","actor_username":"","report_id":"«other report»","occurred_at":"<now>","test":false} recipient_account_id=«other account» status=pending updated_at=<now>), ~problem_reports(«other report») resolved_at=<now> updated_at=<now> | logs problem_report.resolve success changed
+GET /request-profiles
+	needs: requests.create or admin.settings
+	fields: .items .items[].anime .items[].created_at .items[].download_manager_instance .items[].download_manager_kind .items[].id .items[].kinds .items[].name .items[].quality_profile .items[].root_folder .items[].separate_copy .items[].tags .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member, approver, almost owner, owner | 200 | sees «profile», «series profile», «spare profile» | lists .items 3, .items[].kinds 3, .items[].tags 2
+POST /request-profiles
+	needs: admin.settings
+	fields: .anime .created_at .download_manager_instance .download_manager_kind .id .kinds .name .quality_profile .root_folder .separate_copy .tags .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 201 | lists .kinds 1, .tags 1 | changes +request_profile_tags(profile_id=<new request_profiles 1> tag=3), +request_profiles(accepts_movies=1 created_at=<now> download_manager_instance=radarr download_manager_kind=radarr id=<new request_profiles 1> name=Another profile quality_profile=7 root_folder=/media updated_at=<now>) | logs request_profile.create success
+DELETE /request-profiles/{id}
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -request_profiles(«spare profile») | logs request_profile.delete success
+PUT /request-profiles/{id}
+	needs: admin.settings
+	fields: .anime .created_at .download_manager_instance .download_manager_kind .id .kinds .name .quality_profile .root_folder .separate_copy .tags .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «profile» | lists .kinds 1, .tags 1 | changes ~request_profiles(«profile») name=Another profile updated_at=<now> | logs request_profile.update success
+GET /requests
+	needs: requests.read.own or requests.approve
+	the records of others need: requests.approve
+	fields: .items .items[].created_at .items[].decided_at .items[].decided_by_account_id .items[].decision_reason .items[].dispatch_quality_profile .items[].dispatch_root_folder .items[].dispatch_tags .items[].download_manager_id .items[].download_manager_item_id .items[].failure_reason .items[].id .items[].kind .items[].poster_path .items[].profile_id .items[].provider .items[].provider_id .items[].requester_account_id .items[].requester_username .items[].seasons .items[].status .items[].title .items[].updated_at .items[].year .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	member | 200 | sees «manager», «own account», «own asked title», «own closed request», «own request», «own sent request», «own username», «profile» | lists .items 3, .items[].dispatch_tags 1, .items[].seasons 0
+	approver, almost owner, owner | 200 | sees «higher account», «higher asked title», «higher closed request», «higher request», «higher sent request», «higher username», «manager», «other account», «other asked title», «other closed request», «other request», «other sent request», «other username», «own account», «own asked title», «own closed request», «own request», «own sent request», «own username», «profile», «third account» x5, «third asked title» x5, «third closed request» x5, «third request» x5, «third sent request» x5, «third username» x5 | lists .items 24, .items[].dispatch_tags 8, .items[].seasons 0
+POST /requests
+	needs: requests.create
+	fields: .created_at .decided_at .decided_by_account_id .decision_reason .dispatch_quality_profile .dispatch_root_folder .dispatch_tags .download_manager_id .download_manager_item_id .failure_reason .id .kind .poster_path .profile_id .provider .provider_id .requester_account_id .requester_username .seasons .status .title .updated_at .year
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member | 201 | sees «own account», «own username», «profile» | lists .dispatch_tags 0, .seasons 0 | without .decided_at | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=created fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> request_id=<new requests 1> request_status=pending requester_id=«own account» source_payload_json={} title=Title 5999), +notification_outbox(attempts=1 channel_id=«channel» channel_kind=webhook created_at=<now> event_id=<new notification_events 1> event_type=created id=<new notification_outbox 1> next_attempt_at=<now> payload_json={"event_type":"created","request_id":"<new requests 1>","title":"Title 5999","kind":"movie","status":"pending","requester_username":"«own username»","actor_username":"«own username»","occurred_at":"<now>","test":false} sent_at=<now> status=sent updated_at=<now>), +requests(created_at=<now> dispatch_tags=[] id=<new requests 1> kind=movie profile_id=«profile» provider=tmdb provider_id=5999 release_year=2020 requester_account_id=«own account» status=pending title=Title 5999 updated_at=<now>), webhook POST /message | logs request.create success
+	approver, almost owner, owner | 201 | sees «own account», «own username», «profile» | lists .dispatch_tags 0, .seasons 0 | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_event_recipients(account_id=«own account» event_id=<new notification_events 2>), +notification_event_recipients(account_id=«own account» event_id=<new notification_events 3>), +notification_events(actor_id=system created_at=<now> event_type=dispatched fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> request_id=<new requests 1> request_status=processing requester_id=«own account» source_payload_json={} title=Title 5999), +notification_events(actor_id=«own account» created_at=<now> event_sequence=1 event_type=approved fanned_at=<now> id=<new notification_events 2> media_kind=movie occurred_at=<now> request_id=<new requests 1> request_status=approved requester_id=«own account» source_payload_json={} title=Title 5999), +notification_events(actor_id=«own account» created_at=<now> event_type=created fanned_at=<now> id=<new notification_events 3> media_kind=movie occurred_at=<now> request_id=<new requests 1> request_status=approved requester_id=«own account» source_payload_json={} title=Title 5999), +notification_outbox(attempts=1 channel_id=«channel» channel_kind=webhook created_at=<now> event_id=<new notification_events 3> event_type=created id=<new notification_outbox 1> next_attempt_at=<now> payload_json={"event_type":"created","request_id":"<new requests 1>","title":"Title 5999","kind":"movie","status":"approved","requester_username":"«own username»","actor_username":"«own username»","occurred_at":"<now>","test":false} sent_at=<now> status=sent updated_at=<now>), +requests(created_at=<now> decided_at=<now> decided_by_account_id=«own account» dispatch_quality_profile=7 dispatch_root_folder=/media dispatch_tags=["3"] download_manager_id=«manager» download_manager_item_id=9 id=<new requests 1> kind=movie profile_id=«profile» provider=tmdb provider_id=5999 release_year=2020 requester_account_id=«own account» status=processing title=Title 5999 updated_at=<now>), radarr POST /api/v3/movie, webhook POST /message | logs request.create success, request.approve success
+GET /requests/quota
+	needs: requests.create
+	fields: .movies .movies.limit .movies.period_days .movies.remaining .movies.used .seasons .seasons.limit .seasons.period_days .seasons.remaining .seasons.used
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
+	member | 200
+	approver, almost owner, owner | 200 | without .movies.limit, .movies.period_days, .movies.remaining, .movies.used, .seasons.limit, .seasons.period_days, .seasons.remaining, .seasons.used
+GET /requests/requesters
+	needs: requests.approve
+	fields: .items .items[].account_id .items[].username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	approver, almost owner, owner | 200 | sees «higher account», «higher username», «other account», «other username», «own account», «own username», «third account» x5, «third username» x5 | lists .items 8
+DELETE /requests/{id}
+	needs: requests.approve
+	own: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	own: approver, almost owner, owner | 204 | changes -requests(«own account» «own closed request» «profile») | logs request.delete success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	other: approver, almost owner, owner | 204 | changes -requests(«other account» «other closed request» «profile») | logs request.delete success
+GET /requests/{id}
+	needs: requests.read.own or requests.approve
+	other needs: requests.approve, else 404 not_found
+	fields: .created_at .decided_by_account_id .decision_reason .dispatch_quality_profile .dispatch_root_folder .dispatch_tags .download_manager_id .download_manager_item_id .failure_reason .id .kind .poster_path .profile_id .provider .provider_id .requester_account_id .requester_username .seasons .status .title .updated_at .year
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	own: member, approver, almost owner, owner | 200 | sees «own account», «own asked title», «own request», «own username», «profile» | lists .dispatch_tags 0, .seasons 0
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	other: member | 404 not_found
+	other: approver, almost owner, owner | 200 | sees «other account», «other asked title», «other request», «other username», «profile» | lists .dispatch_tags 0, .seasons 0
+POST /requests/{id}/approve
+	needs: requests.approve
+	fields: .created_at .decided_at .decided_by_account_id .decision_reason .dispatch_quality_profile .dispatch_root_folder .dispatch_tags .download_manager_id .download_manager_item_id .failure_reason .id .kind .poster_path .profile_id .provider .provider_id .requester_account_id .requester_username .seasons .status .title .updated_at .year
+	own: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	own: approver, almost owner, owner | 200 | sees «own account», «own asked title», «own request», «own username», «profile» | lists .dispatch_tags 0, .seasons 0 | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_event_recipients(account_id=«own account» event_id=<new notification_events 2>), +notification_events(actor_id=system created_at=<now> event_type=dispatched fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> request_id=«own request» request_status=processing requester_id=«own account» source_payload_json={} title=Title «own asked title»), +notification_events(actor_id=«own account» created_at=<now> event_type=approved fanned_at=<now> id=<new notification_events 2> media_kind=movie occurred_at=<now> reason=Because request_id=«own request» request_status=approved requester_id=«own account» source_payload_json={} title=Title «own asked title»), ~requests(«own request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because dispatch_quality_profile=7 dispatch_root_folder=/media dispatch_tags=["3"] download_manager_id=«manager» download_manager_item_id=9 status=processing updated_at=<now>, radarr POST /api/v3/movie | logs request.approve success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	other: approver, almost owner, owner | 200 | sees «other account», «other asked title», «other request», «other username», «own account», «profile» | lists .dispatch_tags 0, .seasons 0 | changes +notification_event_recipients(account_id=«other account» event_id=<new notification_events 1>), +notification_event_recipients(account_id=«other account» event_id=<new notification_events 2>), +notification_events(actor_id=system created_at=<now> event_type=dispatched fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> request_id=«other request» request_status=processing requester_id=«other account» source_payload_json={} title=Title «other asked title»), +notification_events(actor_id=«own account» created_at=<now> event_type=approved fanned_at=<now> id=<new notification_events 2> media_kind=movie occurred_at=<now> reason=Because request_id=«other request» request_status=approved requester_id=«other account» source_payload_json={} title=Title «other asked title»), ~requests(«other request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because dispatch_quality_profile=7 dispatch_root_folder=/media dispatch_tags=["3"] download_manager_id=«manager» download_manager_item_id=9 status=processing updated_at=<now>, radarr POST /api/v3/movie | logs request.approve success
+POST /requests/{id}/cancel
+	needs: requests.read.own or requests.approve
+	other needs: requests.approve, else 404 not_found
+	fields: .created_at .decided_at .decided_by_account_id .decision_reason .dispatch_quality_profile .dispatch_root_folder .dispatch_tags .download_manager_id .download_manager_item_id .failure_reason .id .kind .poster_path .profile_id .provider .provider_id .requester_account_id .requester_username .seasons .status .title .updated_at .year
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	own: member, approver, almost owner, owner | 200 | sees «own account», «own asked title», «own request», «own username», «profile» | lists .dispatch_tags 0, .seasons 0 | changes ~requests(«own request») cancelled_at=<now> decided_at=<now> decided_by_account_id=«own account» status=declined updated_at=<now> | logs request.cancel success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	other: member | 404 not_found | logs request.cancel failure
+	other: approver, almost owner, owner | 200 | sees «other account», «other asked title», «other request», «other username», «own account», «profile» | lists .dispatch_tags 0, .seasons 0 | changes +notification_event_recipients(account_id=«other account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Cancelled by an approver request_id=«other request» request_status=declined requester_id=«other account» source_payload_json={} title=Title «other asked title»), ~requests(«other request») cancelled_at=<now> decided_at=<now> decided_by_account_id=«own account» status=declined updated_at=<now> | logs request.cancel success
+POST /requests/{id}/close
+	needs: requests.approve
+	fields: .created_at .decided_at .decided_by_account_id .decision_reason .dispatch_quality_profile .dispatch_root_folder .dispatch_tags .download_manager_id .download_manager_item_id .failure_reason .id .kind .poster_path .profile_id .provider .provider_id .requester_account_id .requester_username .seasons .status .title .updated_at .year
+	own: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	own: approver | 200 | sees «manager», «own account», «own sent request», «own username», «profile» | lists .dispatch_tags 1, .seasons 0 | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Because request_id=«own sent request» request_status=declined requester_id=«own account» source_payload_json={} title=Title 5502), ~requests(«own sent request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because status=declined updated_at=<now> | logs request.close success
+	own: almost owner | 200 | sees «manager», «own account», «own sent request», «own username», «profile» | lists .dispatch_tags 1, .seasons 0 | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Because request_id=«own sent request» request_status=declined requester_id=«own account» source_payload_json={} title=Title 5503), ~requests(«own sent request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because status=declined updated_at=<now> | logs request.close success
+	own: owner | 200 | sees «manager», «own account», «own sent request», «own username», «profile» | lists .dispatch_tags 1, .seasons 0 | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Because request_id=«own sent request» request_status=declined requester_id=«own account» source_payload_json={} title=Title 5504), ~requests(«own sent request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because status=declined updated_at=<now> | logs request.close success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	other: approver, almost owner, owner | 200 | sees «manager», «other account», «other sent request», «other username», «own account», «profile» | lists .dispatch_tags 1, .seasons 0 | changes +notification_event_recipients(account_id=«other account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Because request_id=«other sent request» request_status=declined requester_id=«other account» source_payload_json={} title=Title 5505), ~requests(«other sent request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because status=declined updated_at=<now> | logs request.close success
+POST /requests/{id}/decline
+	needs: requests.approve
+	fields: .created_at .decided_at .decided_by_account_id .decision_reason .dispatch_quality_profile .dispatch_root_folder .dispatch_tags .download_manager_id .download_manager_item_id .failure_reason .id .kind .poster_path .profile_id .provider .provider_id .requester_account_id .requester_username .seasons .status .title .updated_at .year
+	own: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	own: approver, almost owner, owner | 200 | sees «own account», «own asked title», «own request», «own username», «profile» | lists .dispatch_tags 0, .seasons 0 | changes +notification_event_recipients(account_id=«own account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Because request_id=«own request» request_status=declined requester_id=«own account» source_payload_json={} title=Title «own asked title»), ~requests(«own request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because status=declined updated_at=<now> | logs request.decline success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member | 403 forbidden | logs auth.permission denied permission_missing requests.approve
+	other: approver, almost owner, owner | 200 | sees «other account», «other asked title», «other request», «other username», «own account», «profile» | lists .dispatch_tags 0, .seasons 0 | changes +notification_event_recipients(account_id=«other account» event_id=<new notification_events 1>), +notification_events(actor_id=«own account» created_at=<now> event_type=declined fanned_at=<now> id=<new notification_events 1> media_kind=movie occurred_at=<now> reason=Because request_id=«other request» request_status=declined requester_id=«other account» source_payload_json={} title=Title «other asked title»), ~requests(«other request») decided_at=<now> decided_by_account_id=«own account» decision_reason=Because status=declined updated_at=<now> | logs request.decline success
+GET /requests/{id}/progress
+	needs: requests.read.own or requests.approve
+	other needs: requests.approve, else 404 not_found
+	fields: .size .size_left .status
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	own: member, approver, almost owner, owner | 200
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
+	other: member | 404 not_found
+	other: approver, almost owner, owner | 200
+GET /roles
+	needs: admin.roles
+	fields: .items .items[].built_in .items[].created_at .items[].description .items[].id .items[].name .items[].permissions .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «member role», «owner role», «strong role» | lists .items 8, .items[].permissions 48
+POST /roles
+	needs: admin.roles
+	stronger needs: stats.read.all, else 403 permission_not_held
+	fields: .built_in .created_at .description .id .name .permissions
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 201 | lists .permissions 1 | changes +role_permissions(permission=stats.read.own role_id=<new roles 1>), +roles(created_at=<now> id=<new roles 1> name=another role) | logs role.create success changed
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	stronger: almost owner | 403 permission_not_held | logs role.create failure permission_not_held
+	stronger: owner | 201 | lists .permissions 1 | changes +role_permissions(permission=stats.read.all role_id=<new roles 1>), +roles(created_at=<now> id=<new roles 1> name=another role) | logs role.create success changed
+DELETE /roles/{id}
+	needs: admin.roles
+	stronger needs: stats.read.all, else 403 permission_not_held
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 204 | changes -role_permissions(«custom role»), -role_request_quotas(«custom role»), -roles(«custom role») | logs role.delete success changed
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	stronger: almost owner | 403 permission_not_held | logs role.delete failure permission_not_held
+	stronger: owner | 204 | changes -role_permissions(«strong role»), -roles(«strong role») | logs role.delete success changed
+PUT /roles/{id}
+	needs: admin.roles
+	stronger needs: stats.read.all, else 403 permission_not_held
+	fields: .built_in .created_at .description .id .name .permissions
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 200 | sees «custom role» | lists .permissions 1 | changes ~roles(«custom role») name=another role | logs role.update success changed
+	stronger: visitor | 401 unauthorized | logs auth.session failure missing_session
+	stronger: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	stronger: almost owner | 403 permission_not_held | logs role.update failure permission_not_held
+	stronger: owner | 200 | sees «custom role» | lists .permissions 1 | changes +role_permissions(permission=stats.read.all role_id=«custom role»), -role_permissions(«custom role»), ~roles(«custom role») name=another role | logs role.update success changed
+DELETE /roles/{id}/request-quota
+	needs: admin.roles
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 204 | changes -role_request_quotas(«custom role») | logs request_quota.role.delete success
+GET /roles/{id}/request-quota
+	needs: admin.roles
+	fields: .movie_limit .movie_period_days .scope_id .season_limit .season_period_days
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 200 | sees «custom role»
+PUT /roles/{id}/request-quota
+	needs: admin.roles
+	fields: .movie_limit .movie_period_days .scope_id .season_limit .season_period_days
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
+	almost owner, owner | 200 | sees «custom role» | changes ~role_request_quotas(«custom role») movie_limit=3 season_limit=3 | logs request_quota.role.set success
+GET /stats/concurrency
+	needs: stats.read.all
+	fields: .items .items[].date .items[].peak .unmeasured_plays .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | lists .items 31
+GET /stats/daily
+	needs: stats.read.all
+	fields: .items .items[].date .items[].plays .items[].watch_seconds .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | lists .items 31
+GET /stats/libraries
+	needs: stats.read.all
+	fields: .items .items[].last_watched_at .items[].library_id .items[].library_name .items[].media_server_id .items[].plays .items[].unique_titles .items[].unique_users .items[].watch_seconds .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «library», «server» | lists .items 1
+GET /stats/me
+	needs: stats.read.own
+	fields: .clients .daily .daily[].date .daily[].plays .daily[].watch_seconds .devices .play_methods .titles .totals .totals.plays .totals.unique_titles .totals.unique_users .totals.watch_seconds .transcode_reasons .watches .window .window.bucket .window.days .window.end .window.media_server_id .window.media_user_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody | 403 forbidden | logs auth.permission denied permission_missing stats.read.own
+	member | 200 | sees «spare server», «viewer» | lists .clients 0, .daily 31, .devices 0, .play_methods 0, .titles 0, .transcode_reasons 0, .watches 0
+	approver | 200 | sees «item», «spare server» | lists .clients 0, .daily 31, .devices 0, .play_methods 0, .titles 0, .transcode_reasons 0, .watches 0
+	almost owner | 200 | sees «series», «spare server» | lists .clients 0, .daily 31, .devices 0, .play_methods 0, .titles 0, .transcode_reasons 0, .watches 0
+	owner | 200 | sees «spare server» | lists .clients 0, .daily 31, .devices 0, .play_methods 0, .titles 0, .transcode_reasons 0, .watches 0
+GET /stats/overview
+	needs: stats.read.all
+	fields: .clients .clients[].name .clients[].plays .clients[].watch_seconds .devices .devices[].name .devices[].plays .devices[].watch_seconds .play_methods .play_methods[].name .play_methods[].plays .play_methods[].watch_seconds .titles .titles[].item_id .titles[].key .titles[].kind .titles[].last_watched_at .titles[].media_server_id .titles[].name .titles[].plays .titles[].unique_users .titles[].watch_seconds .totals .totals.plays .totals.unique_titles .totals.unique_users .totals.watch_seconds .transcode_reasons .users .users[].last_client .users[].last_item_id .users[].last_item_name .users[].last_series_name .users[].last_watched_at .users[].media_server_id .users[].media_server_name .users[].media_user_id .users[].plays .users[].username .users[].watch_seconds .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «server», «viewer» | lists .clients 1, .devices 2, .play_methods 1, .titles 1, .transcode_reasons 0, .users 1
+GET /stats/patterns
+	needs: stats.read.all
+	fields: .hours .hours[].hour .hours[].plays .hours[].watch_seconds .weekdays .weekdays[].plays .weekdays[].watch_seconds .weekdays[].weekday .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | lists .hours 24, .weekdays 7
+GET /stats/titles
+	needs: stats.read.all
+	fields: .items .items[].item_id .items[].key .items[].kind .items[].last_watched_at .items[].media_server_id .items[].name .items[].plays .items[].unique_users .items[].watch_seconds .kind .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «server» | lists .items 1
+GET /stats/users
+	needs: stats.read.all
+	fields: .items .items[].last_client .items[].last_item_id .items[].last_item_name .items[].last_series_name .items[].last_watched_at .items[].media_server_id .items[].media_server_name .items[].media_user_id .items[].plays .items[].username .items[].watch_seconds .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «server», «viewer» | lists .items 1
+GET /stats/users/{media_server_id}/{media_user_id}
+	needs: stats.read.all
+	fields: .clients .clients[].name .clients[].plays .clients[].watch_seconds .daily .daily[].date .daily[].plays .daily[].watch_seconds .devices .devices[].name .devices[].plays .devices[].watch_seconds .play_methods .play_methods[].name .play_methods[].plays .play_methods[].watch_seconds .titles .titles[].item_id .titles[].key .titles[].kind .titles[].last_watched_at .titles[].media_server_id .titles[].name .titles[].plays .titles[].unique_users .titles[].watch_seconds .totals .totals.plays .totals.unique_titles .totals.unique_users .totals.watch_seconds .transcode_reasons .watches .watches[].active_seconds .watches[].client .watches[].device_id .watches[].device_name .watches[].ended_at .watches[].episode_number .watches[].id .watches[].import_record_id .watches[].import_source .watches[].item_id .watches[].item_name .watches[].item_type .watches[].library_id .watches[].library_name .watches[].media_server_id .watches[].media_server_name .watches[].media_user_id .watches[].paused .watches[].play_method .watches[].position_ms .watches[].runtime_ms .watches[].season_number .watches[].series_id .watches[].series_name .watches[].source .watches[].started_at .watches[].username .window .window.bucket .window.days .window.end .window.media_server_id .window.start .window.time_zone
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver, almost owner | 403 forbidden | logs auth.permission denied permission_missing stats.read.all
+	owner | 200 | sees «item», «library», «open watch», «server», «viewer», «watch» | lists .clients 1, .daily 31, .devices 2, .play_methods 1, .titles 1, .transcode_reasons 0, .watches 2
+DELETE /titles/{provider}/{provider_id}/subscription
+	needs: notifications.manage.own
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	own: member, approver, almost owner, owner | 204 | changes -title_availability_subscriptions(«own account» «own followed title»), -title_subscription_kinds(«own account» «own followed title») | logs title_subscription.delete success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	other: member, approver, almost owner, owner | 204 | logs title_subscription.delete success
+POST /titles/{provider}/{provider_id}/subscription
+	needs: notifications.manage.own
+	own: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	own: member, approver, almost owner, owner | 204 | changes +title_subscription_kinds(account_id=«own account» created_at=<now> kind=series provider=tmdb provider_id=«own followed title») | logs title_subscription.create success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own
+	other: member, approver, almost owner, owner | 204 | changes +title_availability_subscriptions(account_id=«own account» created_at=<now> provider=tmdb provider_id=«other followed title») | logs title_subscription.create success
+GET /version
+	needs: nothing
+	fields: .commit .name .version
+	visitor, nobody, member, approver, almost owner, owner | 200

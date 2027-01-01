@@ -152,9 +152,15 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) error {
 		}
 		handlers[route.path] = append(handlers[route.path], methodHandler{method: route.method, handler: handler})
 	}
+	mounted := make([]string, 0, len(s.apiRoutes))
 	for _, path := range paths {
 		mux.Handle(path, s.dispatchMethods(handlers[path]))
+		for _, route := range handlers[path] {
+			mounted = append(mounted, route.method+" "+path)
+		}
 	}
+	// The access check of test/runtime asks the running version for its routes here.
+	s.logger.Debug("routes mounted", "routes", mounted)
 	return nil
 }
 

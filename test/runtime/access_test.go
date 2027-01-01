@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/test/runtime/access"
 	"github.com/BonzTM/bloom/test/runtime/harness"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
@@ -452,26 +453,11 @@ func (s *site) ownerFields(ctx context.Context, t *testing.T, routes [][2]string
 		var value any
 		if status == http.StatusOK && json.Unmarshal(body, &value) == nil {
 			names := map[string]bool{}
-			collectFields("", value, names)
+			access.CollectFields("", value, names)
 			fields[route[1]] = slices.Sorted(maps.Keys(names))
 		}
 	}
 	return fields
-}
-
-// collectFields adds the path of each field. The entries of a list count as one.
-func collectFields(path string, value any, names map[string]bool) {
-	switch value := value.(type) {
-	case map[string]any:
-		for name, child := range value {
-			names[path+"."+name] = true
-			collectFields(path+"."+name, child, names)
-		}
-	case []any:
-		for _, child := range value {
-			collectFields(path+"[]", child, names)
-		}
-	}
 }
 
 func (s *site) askAs(ctx context.Context, t *testing.T, name string, routes [][2]string) map[string]string {
