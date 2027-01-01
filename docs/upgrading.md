@@ -72,7 +72,6 @@ works as it did before:
 - Stopping removes both.
 - A title that someone starts to follow has no kind. After the upgrade, **Followed titles** asks
   which one is meant.
-- A title that someone starts to follow has no kind. It counts for both.
 
 ### Growth of a library after a rollback
 
