@@ -184,7 +184,10 @@ func (s *Server) loadSession(w http.ResponseWriter, r *http.Request) (context.Co
 		token = cookie.Value
 	}
 	loadCtx := core.WithSessionLoadTracking(r.Context())
-	loader := s.sessionLoader(r)
+	// With an idle timeout, Load marks each session for a write. Without it, the
+	// session stays unmodified, and renewIdleExpiry decides.
+	loader := *s.sessions
+	loader.IdleTimeout = 0
 	ctx, err := loader.Load(loadCtx, token)
 	if err != nil {
 		s.writeSessionLoadFailure(w, r, inbound, err)
@@ -192,6 +195,9 @@ func (s *Server) loadSession(w http.ResponseWriter, r *http.Request) (context.Co
 	}
 	state := &sessionRequestState{inbound: inbound, resolved: s.sessions.Token(ctx) != ""}
 	ctx = context.WithValue(ctx, sessionStateKey, state)
+	if !isPassiveSession(ctx) {
+		s.renewIdleExpiry(ctx, time.Now()) // The clock with which scs computes the expiry.
+	}
 	return ctx, state, true
 }
 
@@ -224,16 +230,37 @@ func passiveSessionMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) sessionLoader(r *http.Request) *scs.SessionManager {
-	passive, ok := r.Context().Value(passiveSessionKey).(bool)
-	if !ok || !passive {
-		return s.sessions
+func isPassiveSession(ctx context.Context) bool {
+	passive, ok := ctx.Value(passiveSessionKey).(bool)
+	return ok && passive
+}
+
+// idleRenewalShare is the part of the idle timeout that a session may lose because
+// its expiry is not moved with each request: one in a hundred.
+const idleRenewalShare = 100
+
+// renewIdleExpiry marks a loaded session for a write when its idle expiry has to
+// move. Otherwise a request that only reads does not write, and so does not wait
+// for the writes of others. A store that does not tell the expiry gets each write.
+func (s *Server) renewIdleExpiry(ctx context.Context, now time.Time) {
+	if s.sessions.IdleTimeout <= 0 || s.sessions.Token(ctx) == "" {
+		return
 	}
-	// Without the idle-expiry touch the loaded session stays unmodified, so
-	// commitSession neither writes it nor sends a cookie.
-	loader := *s.sessions
-	loader.IdleTimeout = 0
-	return &loader
+	deadline := s.sessions.Deadline(ctx)
+	stored, known := core.LoadedSessionExpiry(ctx)
+	if !known || idleExpiryMoved(stored, deadline, now, s.sessions.IdleTimeout) {
+		s.sessions.SetDeadline(ctx, deadline) // The same one: this only marks the session.
+	}
+}
+
+// idleExpiryMoved compares the stored expiry with the one that a write would store
+// now. It is also true when the operator made the idle timeout shorter.
+func idleExpiryMoved(stored, deadline, now time.Time, idleTimeout time.Duration) bool {
+	expiry := now.Add(idleTimeout)
+	if deadline.Before(expiry) {
+		expiry = deadline
+	}
+	return expiry.Sub(stored).Abs() >= idleTimeout/idleRenewalShare
 }
 
 func (s *Server) writeSessionLoadFailure(w http.ResponseWriter, r *http.Request, inbound bool, err error) {
