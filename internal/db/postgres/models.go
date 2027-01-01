@@ -78,6 +78,15 @@ type AccountUsernameMigrationBackup struct {
 	OriginalUsername string
 }
 
+type ConnectionHealth struct {
+	Kind         string
+	ConnectionID string
+	CheckedAt    time.Time
+	AnsweredAt   sql.NullTime
+	FailedSince  sql.NullTime
+	Failure      string
+}
+
 type DeletedWatch struct {
 	WatchID              string
 	MediaServerID        string

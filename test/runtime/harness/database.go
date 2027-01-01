@@ -3,7 +3,9 @@
 package harness
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -44,7 +46,7 @@ func NewDatabase(ctx context.Context, engine, folder string) (*Database, error) 
 func (d *Database) startPostgres(ctx context.Context) error {
 	// An interrupt must not stop this command halfway: Close could then miss the container.
 	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, "run", "-d", "--rm", "--cidfile", d.idFile,
-		"--name", fmt.Sprintf("bloom-workers-%d", os.Getpid()),
+		"--name", "bloom-workers-"+strings.ToLower(rand.Text()),
 		"-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=bloom", "-e", "POSTGRES_PASSWORD=bloom",
 		"-e", "POSTGRES_DB=bloom", postgresImage); err != nil {
 		return err
@@ -54,7 +56,7 @@ func (d *Database) startPostgres(ctx context.Context) error {
 		return err
 	}
 	// -h 127.0.0.1 skips the server that only runs the init scripts.
-	err = Eventually(ctx, time.Minute, func() error {
+	err = Eventually(ctx, time.Minute, func(ctx context.Context) error {
 		_, readyErr := docker(ctx, 10*time.Second, "exec", container,
 			"pg_isready", "-q", "-h", "127.0.0.1", "-U", "bloom", "-d", "bloom")
 		return readyErr
@@ -108,19 +110,24 @@ func docker(ctx context.Context, limit time.Duration, arguments ...string) (stri
 	return string(output), nil
 }
 
-// Eventually repeats check until it returns nil, the limit passes or ctx ends. It
-// then returns the last reason.
-func Eventually(ctx context.Context, limit time.Duration, check func() error) error {
+// Eventually repeats check until it returns nil, the limit passes or ctx ends. The
+// check gets a context that ends with the limit, and a success after it does not
+// count. The error has the last reason from before the limit.
+func Eventually(ctx context.Context, limit time.Duration, check func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	var reason error
 	for {
-		err := check()
+		err := check(ctx)
+		if ctx.Err() != nil {
+			return fmt.Errorf("after %s: %w", limit, cmp.Or(reason, err, ctx.Err()))
+		}
 		if err == nil {
 			return nil
 		}
+		reason = err
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("after %s: %w", limit, err)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

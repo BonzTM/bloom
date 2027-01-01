@@ -43,6 +43,12 @@ func NewJellyfin(ctx context.Context, host string) (*Jellyfin, error) {
 		writeJSON(w, j.libraries)
 	}))
 	mux.HandleFunc("GET /Items", j.locked(j.listItems))
+	mux.HandleFunc("GET /Items/{id}/Images/{type}", j.locked(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		if _, err := w.Write([]byte("\x89PNG\r\n\x1a\n")); err != nil {
+			return // Bloom is gone, so nobody waits for the image.
+		}
+	}))
 	mux.HandleFunc("GET /Sessions", j.locked(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, slices.Collect(maps.Values(j.sessions)))
 	}))

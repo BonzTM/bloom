@@ -148,7 +148,7 @@ func (s *site) isStatus(ctx context.Context, id, want string) error {
 // waitStatus allows one more pass, because the worker repeats a failed one only then.
 func (s *site) waitStatus(ctx context.Context, t *testing.T, id, want string) {
 	t.Helper()
-	s.wait(ctx, t, minutePass, "the request becomes "+want, func() error { return s.isStatus(ctx, id, want) })
+	s.wait(ctx, t, minutePass, "the request becomes "+want, func(ctx context.Context) error { return s.isStatus(ctx, id, want) })
 }
 
 // checkDispatch: an approved movie and an approved season each reach their
@@ -264,7 +264,7 @@ func checkNotifications(ctx context.Context, t *testing.T, s *site) {
 	const film = 1005
 	want := message{Event: "created", Title: "Title 1005", Kind: "movie", Status: "pending", Requester: "member", Actor: "member"}
 	want.RequestID = s.ask(ctx, t, "movie", film)
-	one := func() error {
+	one := func(context.Context) error {
 		found, err := s.messages(want.RequestID)
 		if err == nil && (len(found) != 1 || found[0] != want) {
 			err = fmt.Errorf("messages are %+v, want one %+v", found, want)
@@ -273,7 +273,7 @@ func checkNotifications(ctx context.Context, t *testing.T, s *site) {
 	}
 	s.wait(ctx, t, shortPass, "the message arrives", one)
 	time.Sleep(3 * time.Second) // Three passes of one second.
-	if err := one(); err != nil {
+	if err := one(ctx); err != nil {
 		t.Errorf("after more passes: %v", err)
 	}
 }

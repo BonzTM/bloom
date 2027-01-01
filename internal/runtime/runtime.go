@@ -128,6 +128,7 @@ func runService(
 	if moduleErr := validateModules(modules); moduleErr != nil {
 		return moduleErr
 	}
+	wiring.platform.connections.Watch(moduleConnections(modules))
 	srv, err := assembleHTTPServer(
 		cfg, auditSink, logger, metrics, pool, wiring, moduleRoutes(modules), clock,
 	)

@@ -36,6 +36,7 @@ flowchart TB
 | `internal/db` | migrations, queries, and one adapter for each database |
 | `internal/config` | loading and checking of settings |
 | `internal/mediaserver`, `downloadmanager`, `metadata`, `notify`, `oidc` | connections to other services |
+| `internal/connection` | whether each of these services answers, and since when not |
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
 | `internal/request`, `fulfilment`, `ratings` | requests |
 | `internal/invite`, `mediauser`, `accountmedia` | people and invites |
@@ -46,8 +47,8 @@ flowchart TB
 ## Add a route, a worker, or a module
 
 `listModules` in `internal/runtime/modules.go` lists what Bloom consists of. Each entry
-gives its name, routes, permissions, and workers, and the capabilities that it provides
-and needs. Bloom checks the list when it starts, and stops with a message when a name or a
+gives its name, routes, permissions, workers, and connections, and the capabilities that it
+provides and needs. Bloom checks the list when it starts, and stops with a message when a name or a
 route appears twice, a permission has no owner, or nothing provides what a module needs.
 
 The platform, requests, people, statistics, and discovery each have a `module_<name>.go`
@@ -57,10 +58,15 @@ in the order in which the areas need each other.
 - **A route:** add it, with its access rule, to the list of its area in
   `internal/api/http`, such as `routes_discovery.go`. Then run
   `go test ./internal/runtime -run TestRouteTableIsUnchanged -update` and commit the
-  changed line of the route table.
+  changed line of the route table. A GET route also needs an entry in
+  `test/runtime/pages/pages.go`, which the outage check reads.
 - **A worker:** give it a `Run` method that ends with its context. Add it with a name to
   the entry of its area, and to `TestRunStartsEveryWorker`. It starts when the server
   answers. If it returns an error, Bloom stops and names the worker.
+- **A connection to another service:** implement `core.ConnectionChecker` in its package, and
+  add it to `connections` in the entry of its area. One worker of the platform then checks
+  each connection, and the API shows the result. Check only what costs nothing at the other
+  end. Notification channels are not in it, because a check there sends a message.
 - **A module:** write its spec first. Then add `routes_<name>.go` in `internal/api/http`,
   `module_<name>.go` in `internal/runtime`, and one line in `listModules`. Add the routes to
   `routeAreas` in the tests of `internal/api/http` too.

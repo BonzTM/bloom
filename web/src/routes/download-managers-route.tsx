@@ -19,6 +19,10 @@ import {
   useRegisterDownloadManager,
   useRemoveDownloadManager,
 } from "../features/requests/hooks/requests-queries.js";
+import {
+  ConnectionsNotice,
+  ConnectionStatus,
+} from "../features/system/components/connection-status.js";
 import { accessDenial } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
@@ -87,6 +91,7 @@ function DownloadManagersPage({
         </CreatePanel>
       )}
       <CreateNote flow={flow} />
+      <ConnectionsNotice accountId={accountId} />
       <section aria-label="Registered instances" className="card">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed
@@ -102,6 +107,7 @@ function DownloadManagersPage({
             onRemove={(id) => {
               remove.mutate(id);
             }}
+            status={(id) => <ConnectionStatus accountId={accountId} id={id} />}
           />
         )}
       </section>

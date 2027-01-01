@@ -87,6 +87,15 @@ func (m *Manager) Added(tmdbID int) []Object {
 // Updates returns the changes of titles that the manager already had.
 func (m *Manager) Updates() []Call { return m.Calls(http.MethodPut, "/api/v3/") }
 
+// Arrive gives a title its file.
+func (m *Manager) Arrive(tmdbID int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, title := range matching(m.titles, "tmdbId", text(tmdbID)) {
+		title["hasFile"] = true
+	}
+}
+
 // Searches returns the search commands. An addition carries its own search and is not one.
 func (m *Manager) Searches() []Call { return m.Calls(http.MethodPost, "/api/v3/command") }
 

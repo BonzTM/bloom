@@ -41,7 +41,10 @@ type existingMovieResource struct {
 
 const maxMovieResults = 1024
 
-var _ core.DownloadManagerAdapter = (*Client)(nil)
+var (
+	_ core.DownloadManagerAdapter = (*Client)(nil)
+	_ core.ConnectionProber       = (*Client)(nil)
+)
 
 // New constructs a validated Radarr adapter.
 func New(cfg Config) (*Client, error) {
@@ -61,8 +64,8 @@ func New(cfg Config) (*Client, error) {
 
 // Probe verifies credentials and returns instance capabilities and options.
 func (c *Client) Probe(ctx context.Context) (core.DownloadManagerInfo, error) {
-	var status radarrapi.SystemResource
-	if err := c.http.GetJSON(ctx, "probe", "/api/v3/system/status", &status); err != nil {
+	status, err := c.status(ctx)
+	if err != nil {
 		return core.DownloadManagerInfo{}, err
 	}
 	options, err := c.options(ctx)
@@ -77,6 +80,21 @@ func (c *Client) Probe(ctx context.Context) (core.DownloadManagerInfo, error) {
 		return core.DownloadManagerInfo{}, malformedError("probe", err)
 	}
 	return info, nil
+}
+
+// CheckAccess makes the one call of Probe that shows whether the key works.
+func (c *Client) CheckAccess(ctx context.Context) error {
+	status, err := c.status(ctx)
+	if err == nil && text(status.Version) == "" {
+		err = malformedError("probe", errors.New("missing version"))
+	}
+	return err
+}
+
+func (c *Client) status(ctx context.Context) (radarrapi.SystemResource, error) {
+	var status radarrapi.SystemResource
+	err := c.http.GetJSON(ctx, "probe", "/api/v3/system/status", &status)
+	return status, err
 }
 
 func (c *Client) options(ctx context.Context) (core.DownloadManagerOptions, error) {

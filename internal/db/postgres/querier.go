@@ -180,6 +180,7 @@ type Querier interface {
 	FindStatisticsBackupImportDuplicate(ctx context.Context, arg FindStatisticsBackupImportDuplicateParams) (bool, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
+	ForgetConnection(ctx context.Context, arg ForgetConnectionParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
 	GetAccount(ctx context.Context, id string) (GetAccountRow, error)
@@ -289,6 +290,7 @@ type Querier interface {
 	// owned-ratings lookups. Exclusions do not apply: the read returns item IDs
 	// only, to ask the media server for its own score of the title.
 	ListCatalogTitleItemIDs(ctx context.Context, arg ListCatalogTitleItemIDsParams) ([]string, error)
+	ListConnectionHealth(ctx context.Context) ([]ConnectionHealth, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
@@ -402,6 +404,10 @@ type Querier interface {
 	// watch at or below it or a nonzero rollup can change, and only a row whose
 	// totals differ is written: each write touches every catalog index.
 	RebuildLibraryItemRollups(ctx context.Context, mediaServerID string) (int64, error)
+	// One statement, so replicas that check at the same time cannot lose the time of the first failure.
+	// An older answer changes nothing and returns no row. A stored time after the limit comes from a wrong
+	// clock. Without that exception it would refuse every answer until the clock gets there.
+	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	// An older version notes no library that it read, and can leave a walk that this one
 	// completes. What such a walk stored in a library shows that it read it, unless the

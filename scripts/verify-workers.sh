@@ -3,7 +3,11 @@
 # that each kind of background work goes on. Runs on SQLite and on a disposable
 # PostgreSQL container at the same time.
 #
+# At the same time, a download manager stops, once by refusing connections and once by
+# never answering. The outage ends when its checks are done, after about a minute.
+#
 # Usage: scripts/verify-workers.sh [--sqlite | --postgres]   check only that database
+#   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   BLOOM_BIN=<path>          drive this binary instead of a fresh build
 #   EVIDENCE_DIR=<path>       keep the evidence here (default: a new temporary folder)
 #   REPEAT_SYNC=yes           only for a binary older than 57ac91a, whose library sync
@@ -18,6 +22,7 @@ set -uo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engines=sqlite,postgres
 driver=""
+options=(-outage=1s)
 
 die() { echo "verify-workers: $*" >&2; exit 2; }
 
@@ -25,6 +30,7 @@ for argument in "$@"; do
   case "$argument" in
     --sqlite) engines=sqlite ;;
     --postgres) engines=postgres ;;
+    --outage) options=(-outage=2m -test.run=TestOutage) ;;
     *) die "unknown argument: $argument" ;;
   esac
 done
@@ -58,13 +64,12 @@ fi
 address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')}"
 [ -n "$address" ] || die "no Docker bridge; set STANDIN_ADDRESS to a private address of this machine"
 
-options=()
 if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
 
 : >"$evidence/results.tsv"
 # The checks mostly wait, so they all run at once. The driver has its own time limit.
 TMPDIR="$work" "$work/driver" -test.parallel=64 -test.timeout=0 -binary "$bin" -address "$address" \
-  -evidence "$evidence" -engines "$engines" "${options[@]}" &
+  -repo "$repo" -evidence "$evidence" -engines "$engines" "${options[@]}" &
 driver=$!
 wait "$driver"
 status=$?

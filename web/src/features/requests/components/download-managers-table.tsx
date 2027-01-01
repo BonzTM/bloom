@@ -23,6 +23,8 @@ type DownloadManagersTableProps = Readonly<{
   removing: string | undefined;
   removeError: unknown;
   onRemove: (id: string) => void;
+  // Whether the instance with this id answers.
+  status: (id: string) => ReactNode;
 }>;
 
 const KIND_LABELS: Readonly<Record<DownloadManager["kind"], string>> = {
@@ -42,6 +44,7 @@ export function DownloadManagersTable({
   removing,
   removeError,
   onRemove,
+  status,
 }: DownloadManagersTableProps): ReactNode {
   if (query.status === "pending") {
     return <AsyncStatus>Loading download managers…</AsyncStatus>;
@@ -66,7 +69,12 @@ export function DownloadManagersTable({
           No download manager is registered yet. Requests need one.
         </EmptyState>
       ) : (
-        <Table managers={items} removing={removing} onRemove={onRemove} />
+        <Table
+          managers={items}
+          removing={removing}
+          onRemove={onRemove}
+          status={status}
+        />
       )}
       <Pager
         noun="download managers"
@@ -83,10 +91,12 @@ function Table({
   managers,
   removing,
   onRemove,
+  status,
 }: Readonly<{
   managers: readonly DownloadManager[];
   removing: string | undefined;
   onRemove: (id: string) => void;
+  status: (id: string) => ReactNode;
 }>): ReactNode {
   return (
     <div
@@ -100,6 +110,7 @@ function Table({
         <thead>
           <tr>
             <th scope="col">Name</th>
+            <th scope="col">Connection</th>
             <th scope="col">Kind</th>
             <th scope="col">Address</th>
             <th scope="col">Transport</th>
@@ -111,6 +122,7 @@ function Table({
           {managers.map((manager) => (
             <tr key={manager.id}>
               <th scope="row">{manager.name}</th>
+              <td>{status(manager.id)}</td>
               <td>{managerKindLabel(manager.kind)}</td>
               <td>
                 <code>{manager.base_url}</code>
