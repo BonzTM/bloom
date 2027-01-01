@@ -2,11 +2,14 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"io"
 	"log/slog"
 
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -69,4 +72,20 @@ func logBootstrapAuditFailure(ctx context.Context, logger *slog.Logger, err erro
 
 func logBootstrapPasswordRemoval(logger *slog.Logger) {
 	logger.Info("remove BLOOM_BOOTSTRAP_PASSWORD from the environment; an account already exists")
+}
+
+func bootstrapFirstAdmin(
+	ctx context.Context,
+	cfg config.Config,
+	auditSink io.Writer,
+	pool *sql.DB,
+	logger *slog.Logger,
+	clock core.Clock,
+) error {
+	store, err := db.NewBootstrapAccountStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return fmt.Errorf("build bootstrap account store: %w", err)
+	}
+	audit := telemetry.NewAuditLogger(auditSink, clock)
+	return bootstrapAdmin(ctx, cfg.Bootstrap, store, logger, audit, clock)
 }

@@ -561,7 +561,7 @@ func TestPlaybackGETDoesNotUseCSRFAuditResourceTable(t *testing.T) {
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("cross-origin GET = %d, want authentication response", recorder.Code)
 	}
-	if got := csrfAuditResource("/api/v1/playback/now"); got != auditResourceRouteUnmatched {
+	if got := csrfAuditResource(apiRouteInventory, "/api/v1/playback/now"); got != auditResourceRouteUnmatched {
 		t.Fatalf("playback GET CSRF resource = %q, want unmatched", got)
 	}
 }

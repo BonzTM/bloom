@@ -432,6 +432,7 @@ func newAuthHarnessConfigured(
 	srv := New(config.HTTPConfig{
 		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 8192,
 	}, Deps{
+		Routes: apiRouteInventory,
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Metrics: metrics,
 		Readiness: telemetry.NewReadiness(true), Pinger: &fakePinger{},
 		Web: web, Identity: identity, Accounts: store,

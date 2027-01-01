@@ -192,7 +192,7 @@ func TestStatsStoreFailureIsOpaque(t *testing.T) {
 
 func TestStatsGETDoesNotUseCSRFAuditResourceTable(t *testing.T) {
 	t.Parallel()
-	if got := csrfAuditResource("/api/v1/stats/overview"); got != auditResourceRouteUnmatched {
+	if got := csrfAuditResource(apiRouteInventory, "/api/v1/stats/overview"); got != auditResourceRouteUnmatched {
 		t.Fatalf("stats GET CSRF resource = %q, want unmatched", got)
 	}
 }

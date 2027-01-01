@@ -16,18 +16,14 @@ import (
 	"github.com/BonzTM/bloom/internal/httputil"
 )
 
-func TestRequestSliceRoutesRejectMissingAndInsufficientSessions(t *testing.T) {
+func TestPermissionRoutesRejectMissingAndInsufficientSessions(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
 	h.authorization.mu.Lock()
 	h.authorization.permissions["11111111-1111-4111-8111-111111111111"] = nil
 	h.authorization.mu.Unlock()
-	inScope := false
 	for _, route := range apiRouteInventory {
-		if route.path == "/api/v1/playback/now" {
-			inScope = true
-		}
-		if !inScope {
+		if route.access != routePermission {
 			continue
 		}
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
@@ -194,7 +190,7 @@ func TestRequestStateChangingRoutesHaveCSRFAuditResources(t *testing.T) {
 	}
 	for _, pattern := range patterns {
 		path := strings.TrimPrefix(concreteRequestPath(pattern), "https://bloom.test")
-		if got := csrfAuditResource(path); got == auditResourceRouteUnmatched {
+		if got := csrfAuditResource(apiRouteInventory, path); got == auditResourceRouteUnmatched {
 			t.Errorf("csrfAuditResource(%q) = %q", path, got)
 		}
 	}

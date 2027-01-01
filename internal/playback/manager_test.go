@@ -88,6 +88,25 @@ func TestManagerRefreshAddsAndRemovesCollectors(t *testing.T) {
 	assertManagerStops(t, manager)
 }
 
+// Bloom can stop at the moment it starts to listen. The shutdown then calls Stop
+// before the supervisor calls Start, and nobody would end a loop that starts now.
+func TestManagerDoesNotStartAfterItsStop(t *testing.T) {
+	manager := newTestManager(t, &managerServerLister{}, &memoryPlaybackStore{}, nil, func(core.MediaServer) Source {
+		return &managerBlockingSource{}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := manager.Stop(t.Context()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := manager.Start(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Start after the stop = %v, want context.Canceled", err)
+	}
+	if manager.done != nil {
+		t.Error("the run loop started")
+	}
+}
+
 func TestManagerRetriesInitialListFailure(t *testing.T) {
 	wantErr := errors.New("database unavailable")
 	lister := &managerServerLister{err: wantErr}

@@ -43,8 +43,9 @@ Route the change; do not guess where code belongs.
 | If you are changing... | Start in | Read first |
 |---|---|---|
 | process startup, wiring, shutdown | `cmd/bloom/`, `internal/runtime/` | handbook `foundations/project-setup.md`, `foundations/shared-constructs.md` |
+| a module, its workers, permissions, or capabilities | the `module_*.go` of its area in `internal/runtime/`, listed in `modules.go` | ADR 0012, [docs/architecture.md](docs/architecture.md#add-a-route-a-worker-or-a-module) |
 | domain logic, entities, store interfaces | `internal/core/` | handbook `foundations/package-design.md` |
-| HTTP handlers, middleware, routes, error codes | `internal/api/http/`, `api/openapi.yaml` | handbook `services/http-services.md`, `foundations/serialization.md` |
+| HTTP handlers, middleware, routes, error codes | `internal/api/http/` (the route list of the area is `routes_<area>.go`), `api/openapi.yaml` | handbook `services/http-services.md`, `foundations/serialization.md` |
 | the embedded SPA handler, security headers for HTML | `internal/api/web/` | ADR 0002, handbook `services/web-apps.md` |
 | queries, schema, migrations, engine adapters | `internal/db/`, `sqlc.yaml` | ADR 0004, handbook `services/database.md`, `recipes/add-migration.md` |
 | config keys or startup defaults | `internal/config/`, `.env.example`, [docs/configuration.md](docs/configuration.md) | handbook `foundations/configuration.md` |

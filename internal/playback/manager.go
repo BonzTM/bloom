@@ -97,8 +97,14 @@ func NewManager(
 }
 
 // Start loads registered servers after HTTP readiness and starts their collectors.
+// It starts nothing when ctx has ended. The owner ends ctx before it calls Stop, so
+// a Stop that comes first leaves no loop behind.
 func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return err
+	}
 	if m.started {
 		m.mu.Unlock()
 		return errors.New("playback manager already started")
