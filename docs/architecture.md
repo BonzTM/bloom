@@ -73,7 +73,8 @@ in the order in which the areas need each other.
   `routeAreas` in the tests of `internal/api/http` too.
 - **A module with a switch:** set `gate` in its entry. Its workers then start and stop with
   the switch, without a restart. They must return soon after their context ends. Send each call to an
-  outside service through `core.ModuleGate`, and record its result inside that call. The tests
+  outside service through `core.ModuleGate`, with the context of the worker, and record its result
+  inside that call. The tests
   have a small example in `internal/runtime/trial_module_internal_test.go`.
   [ADR 0013](../decisions/0013-start-and-stop-modules-while-bloom-runs.md) has the limits and the reasons.
 

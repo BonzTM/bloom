@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -22,8 +22,7 @@ type switchTimings struct {
 	// misses it, and the next one takes its whole time: the longer one of interval and
 	// readLimit, and then readLimit.
 	settle time.Duration
-	// drain is how long a call under way can go on after its process has learned that
-	// the module went off.
+	// drain is how long a call under way can go on after its period ended.
 	drain time.Duration
 }
 
@@ -35,55 +34,52 @@ func defaultSwitchTimings() switchTimings {
 
 var errSwitchReadLate = errors.New("the answer came too late")
 
-// callPeriod is the time between an on and the next off. Each call and each run of
-// the workers belongs to one.
-type callPeriod struct {
-	// over closes when the time of its last calls ends.
-	over chan struct{}
-}
-
-// moduleGate lets the calls of one module out while it is on.
+// moduleGate lets the calls of one module out during its periods.
 type moduleGate struct {
 	name    string
 	states  core.ModuleStateReader
 	timings switchTimings
-	// bloomStops closes when Bloom stops.
-	bloomStops chan struct{}
-
-	mu sync.Mutex
-	// latest is the newest state that this process has read.
-	latest core.ModuleState
-	// period is nil while the module is off or pauses.
-	period *callPeriod
+	// current is the period that the supervisor opened, until its workers have ended.
+	current atomic.Pointer[modulePeriod]
 }
 
 var _ core.ModuleGate = (*moduleGate)(nil)
 
 func newModuleGate(name string, states core.ModuleStateReader, timings switchTimings) *moduleGate {
-	return &moduleGate{name: name, states: states, timings: timings, bloomStops: make(chan struct{})}
+	return &moduleGate{name: name, states: states, timings: timings}
 }
+
+// periodKey finds the period of a worker, or of an outer call, in its context.
+type periodKey struct{ gate *moduleGate }
 
 // Do implements core.ModuleGate.
 func (g *moduleGate) Do(ctx context.Context, call func(context.Context) error) error {
+	// A worker stays in its own period. A request takes the one of this moment, before
+	// the reading, so that the answer is never about an earlier period.
+	period, own := ctx.Value(periodKey{g}).(*modulePeriod)
+	if !own {
+		period = g.current.Load()
+	}
+	if period == nil {
+		return fmt.Errorf("module %q: %w", g.name, core.ErrModuleOff)
+	}
 	state, err := g.read(ctx)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	if err != nil {
-		return fmt.Errorf("module %q: %w: %w", g.name, core.ErrModuleOff, err)
+	period.judge(state, err)
+	if ended := period.ended(); ended != nil {
+		return fmt.Errorf("module %q: %w", g.name, errors.Join(ended, err))
 	}
-	period := g.join(state)
-	if period == nil {
-		return fmt.Errorf("module %q: %w", g.name, core.ErrModuleOff)
-	}
-	select {
-	case <-g.bloomStops:
-		return fmt.Errorf("module %q: Bloom stops: %w", g.name, context.Canceled)
-	default:
-	}
-	callCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	callCtx, cancel := context.WithCancelCause(context.WithValue(context.WithoutCancel(ctx), periodKey{g}, period))
 	defer cancel(nil)
-	go g.endCall(ctx, callCtx, cancel, period)
+	defer period.whenOver(cancel)()
+	defer context.AfterFunc(ctx, func() {
+		// The end of its own period leaves a call the time until the period is over.
+		if cause := context.Cause(ctx); !own || !errors.Is(cause, core.ErrModuleOff) {
+			cancel(cause)
+		}
+	})()
 	return call(callCtx)
 }
 
@@ -100,61 +96,4 @@ func (g *moduleGate) read(ctx context.Context) (core.ModuleState, error) {
 		return core.ModuleState{}, fmt.Errorf("read the switch: %w", err)
 	}
 	return state, nil
-}
-
-// join returns the period of state, or nil when the module is off. An answer that is
-// older than one that this process already has counts as off.
-func (g *moduleGate) join(state core.ModuleState) *callPeriod {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if state.Change < g.latest.Change {
-		return nil
-	}
-	if state != g.latest {
-		g.endPeriodLocked()
-		g.latest = state
-	}
-	if state.On && g.period == nil {
-		g.period = &callPeriod{over: make(chan struct{})}
-	}
-	return g.period
-}
-
-// pause ends the period without an answer of the store.
-func (g *moduleGate) pause() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.endPeriodLocked()
-}
-
-// endPeriodLocked gives the calls under way their last time.
-func (g *moduleGate) endPeriodLocked() {
-	if period := g.period; period != nil {
-		g.period = nil
-		time.AfterFunc(g.timings.drain, func() { close(period.over) })
-	}
-}
-
-// endCall passes the end of the caller on to its call. Only a stop of the module
-// leaves the call the time that is left in its period.
-func (g *moduleGate) endCall(ctx, callCtx context.Context, cancel context.CancelCauseFunc, period *callPeriod) {
-	callerLeft := ctx.Done()
-	for {
-		select {
-		case <-callCtx.Done():
-			return
-		case <-period.over:
-			cancel(core.ErrModuleCallEnded)
-			return
-		case <-g.bloomStops:
-			cancel(context.Canceled)
-			return
-		case <-callerLeft:
-			if cause := context.Cause(ctx); !errors.Is(cause, core.ErrModuleOff) {
-				cancel(cause)
-				return
-			}
-			callerLeft = nil
-		}
-	}
 }

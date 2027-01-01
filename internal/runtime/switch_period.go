@@ -1,0 +1,51 @@
+package runtime
+
+import (
+	"context"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// modulePeriod is the time between an on and the next off of a module in one process.
+// The workers that started with it and all its calls belong to it. It ends once, and
+// the end of Bloom ends it too.
+type modulePeriod struct {
+	change int64
+	// end stops the workers, and lets no more call start. Every end goes through it.
+	end context.CancelCauseFunc
+	// ended is why the period ended, or nil.
+	ended func() error
+	// whenOver runs its argument with the reason when no call may go on: some time
+	// after the end, or at once when Bloom stops. It returns how to forget that.
+	whenOver func(func(error)) func() bool
+	// finished gets one result when all workers have ended: a failure from before the
+	// end of the period, which must stop Bloom, or nil.
+	finished chan error
+}
+
+// newPeriod returns a period of ctx, which is the context of Bloom, and the context
+// for its workers.
+func (g *moduleGate) newPeriod(ctx context.Context, change int64) (*modulePeriod, context.Context) {
+	work, end := context.WithCancelCause(ctx)
+	calls, endCalls := context.WithCancelCause(ctx)
+	context.AfterFunc(work, func() {
+		time.AfterFunc(g.timings.drain, func() { endCalls(core.ErrModuleCallEnded) })
+	})
+	period := &modulePeriod{
+		change: change, end: end, finished: make(chan error, 1),
+		ended: func() error { return context.Cause(work) },
+		whenOver: func(stop func(error)) func() bool {
+			return context.AfterFunc(calls, func() { stop(context.Cause(calls)) })
+		},
+	}
+	return period, context.WithValue(work, periodKey{g}, period)
+}
+
+// judge ends the period unless the answer of the store is about it and says on. The
+// reading must have begun in the period.
+func (p *modulePeriod) judge(state core.ModuleState, err error) {
+	if err != nil || !state.On || state.Change != p.change {
+		p.end(core.ErrModuleOff)
+	}
+}

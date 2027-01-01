@@ -9,7 +9,7 @@ var (
 	// ErrModuleOff is why a call did not start: the module is off, or Bloom could not
 	// find out, and then the reason is in the error too. It is also the cause in the
 	// context of a worker that stops for it. A worker that returns it does not stop
-	// Bloom. It runs again while the module is on.
+	// Bloom. All workers of the module run again with the next good answer.
 	ErrModuleOff = errors.New("the module is off")
 	// ErrModuleCallEnded is the cause in the context of a call that was still under
 	// way when the time for it ended. Nobody knows what the other side did with it.
@@ -34,7 +34,11 @@ type ModuleStateReader interface {
 // (ADR 0013).
 type ModuleGate interface {
 	// Do asks whether the module is on, and then runs call at once. An error that comes
-	// without a run of call means that nothing was sent.
+	// without a run of call means that nothing was sent. A call starts when it begins to
+	// connect, so call must do nothing before that.
+	//
+	// A worker must use its own context, or one made from it. It then can only call
+	// during the time for which it was started, and not after the next on.
 	//
 	// The context of call outlives a stop of the module for a limited time, so call
 	// must also record the result with it. It still ends with every other reason that

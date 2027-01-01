@@ -3,7 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +14,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -50,23 +55,35 @@ func trialGate(states core.ModuleStateReader) *moduleGate {
 	return newModuleGate("trial", states, defaultSwitchTimings())
 }
 
-// startTrial runs the workers of a module with a switch as serve does, and returns
-// how to stop them without an error, and the error that they end with by themselves.
+// startTrial runs the workers of a module with a switch in a group as serve does, so a
+// failure ends the context of all. It returns how to stop them without an error, and
+// the error that they end with by themselves.
 func startTrial(t *testing.T, gate *moduleGate, workers ...worker) (stop func(), failed <-chan error) {
 	t.Helper()
-	list := moduleWorkers([]module{{name: "trial", gate: gate, workers: workers}}, slog.New(slog.DiscardHandler))
+	list := moduleWorkers([]module{{name: "trial", gate: gate, workers: workers}}, discardLogger())
 	if len(list) != 1 {
 		t.Fatalf("a module with a switch has %d workers for serve, want its supervisor", len(list))
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- list[0].run(ctx) }()
+	_, done := startGroup(ctx, list)
+	synctest.Wait() // for the first reading
 	return func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("stop = %v", err)
 		}
 	}, done
+}
+
+// startGroup returns the context of the group, and how it ended.
+func startGroup(ctx context.Context, workers []worker) (groupCtx context.Context, ended <-chan error) {
+	group, groupCtx := errgroup.WithContext(ctx)
+	for _, worker := range workers {
+		group.Go(func() error { return worker.run(groupCtx) })
+	}
+	done := make(chan error, 1)
+	go func() { done <- group.Wait() }()
+	return groupCtx, done
 }
 
 // runCounter is a worker that only runs until its context ends.
@@ -88,7 +105,7 @@ func TestModuleWorkersLeavesAModuleWithoutASwitchAlone(t *testing.T) {
 	}
 	failure := errors.New("the store is gone")
 	plain := module{name: "plain", workers: []worker{{name: "a", run: func(context.Context) error { return failure }}, {name: "b"}}}
-	got := moduleWorkers([]module{plain}, slog.New(slog.DiscardHandler))
+	got := moduleWorkers([]module{plain}, discardLogger())
 	if len(got) != 2 || got[0].name != "a" || got[1].name != "b" {
 		t.Fatalf("workers = %+v, want a and b themselves", got)
 	}
@@ -191,39 +208,46 @@ func TestNoProcessStartsACallAfterTheAnswer(t *testing.T) {
 	}
 }
 
-// A process that was frozen between the reading and the call must ask again.
-func TestGateRefusesAnAnswerThatCameTooLate(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		gate := trialGate(&switchStore{on: true, delay: defaultSwitchTimings().readLimit + time.Millisecond})
-		err := gate.Do(t.Context(), func(context.Context) error { t.Error("the call ran"); return nil })
-		if !errors.Is(err, errSwitchReadLate) {
-			t.Errorf("Do = %v, want %v", err, errSwitchReadLate)
-		}
-	})
-}
-
 func TestGateRefuses(t *testing.T) {
-	gone := errors.New("the database is gone")
-	stopped, cancel := context.WithCancel(t.Context())
-	cancel()
+	gone, left := errors.New("the database is gone"), errors.New("the caller left")
+	limit := defaultSwitchTimings().readLimit
 	cases := map[string]struct {
-		ctx   context.Context
-		store *switchStore
-		want  error
+		on      bool
+		failure error
+		delay   time.Duration
+		leaves  time.Duration // when the caller leaves, or never
+		want    []error
 	}{
-		"a module that is off":         {t.Context(), &switchStore{}, core.ErrModuleOff},
-		"a switch that it cannot read": {t.Context(), &switchStore{on: true, failure: gone}, gone},
-		"a caller that has left":       {stopped, &switchStore{on: true}, context.Canceled},
+		"a module that is off":           {want: []error{core.ErrModuleOff}},
+		"a switch that it cannot read":   {on: true, failure: gone, want: []error{core.ErrModuleOff, gone}},
+		"an answer that came too late":   {on: true, delay: limit + time.Millisecond, want: []error{core.ErrModuleOff, errSwitchReadLate}},
+		"a caller that left before":      {on: true, leaves: time.Nanosecond, want: []error{left}},
+		"a caller that left in between":  {on: true, delay: time.Second, leaves: 500 * time.Millisecond, want: []error{left}},
+		"a caller that left a slow read": {on: true, delay: limit, leaves: 500 * time.Millisecond, want: []error{left}},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := trialGate(test.store).Do(test.ctx, func(context.Context) error { t.Error("the call ran"); return nil })
-			if !errors.Is(err, test.want) {
-				t.Errorf("Do = %v, want %v", err, test.want)
-			}
-			if off := errors.Is(err, core.ErrModuleOff); off != (test.ctx.Err() == nil) {
-				t.Errorf("Do = %v: counts as off: %t", err, off)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				store := &switchStore{on: true}
+				gate := trialGate(store)
+				stop, _ := startTrial(t, gate)
+				defer stop()
+				time.Sleep(100 * time.Millisecond)
+				store.set(test.on, test.failure, test.delay)
+				ctx, leave := context.WithCancelCause(t.Context())
+				defer leave(nil)
+				if test.leaves > 0 {
+					time.AfterFunc(test.leaves, func() { leave(left) })
+					time.Sleep(time.Nanosecond)
+					synctest.Wait()
+				}
+				err := gate.Do(ctx, func(context.Context) error { t.Error("the call ran"); return nil })
+				for _, want := range test.want {
+					if !errors.Is(err, want) {
+						t.Errorf("Do = %v, want %v", err, want)
+					}
+				}
+			})
 		})
 	}
 }
@@ -345,6 +369,7 @@ func TestACallAfterTheNextStartKeepsItsTime(t *testing.T) {
 		store.set(false, nil, 0)
 		time.Sleep(gate.timings.settle + time.Millisecond) // not at the moment of a reading
 		store.set(true, nil, 0)
+		time.Sleep(gate.timings.settle)
 		go func() { later <- hour() }()
 		if err := <-earlier; !errors.Is(err, core.ErrModuleCallEnded) {
 			t.Errorf("the earlier call ended with %v", err)
@@ -456,7 +481,7 @@ func TestTheSupervisorNamesAWorkerSetThatDoesNotStop(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Errorf("run = %v", err)
 		}
-		want := []string{"module workers started", "module workers stopping", "module workers do not stop", "module workers stopped"}
+		want := []string{"module workers started", "module workers do not stop", "module workers stopped"}
 		if got := records.snapshot(); !slices.Equal(got, want) {
 			t.Errorf("log = %q, want %q", got, want)
 		}
@@ -544,7 +569,7 @@ func callUntilItEnds(t *testing.T, gate *moduleGate) (end time.Time) {
 }
 
 // Only the worker meets this failure. The supervisor reads before and after it.
-func TestAFailedReadingInAWorkerPausesIt(t *testing.T) {
+func TestAFailedReadingInAWorkerPausesTheModule(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := &switchStore{on: true}
 		gate := trialGate(store)
@@ -568,8 +593,8 @@ func TestAFailedReadingInAWorkerPausesIt(t *testing.T) {
 			t.Fatalf("Bloom stopped: %v", err)
 		default:
 		}
-		if sent.Load() != 1 || other.starts.Load() != 1 {
-			t.Errorf("the worker ran %d times before, and the other started %d times; want 1 and 1", sent.Load(), other.starts.Load())
+		if sent.Load() != 1 || other.starts.Load() != 2 || other.running.Load() != 1 {
+			t.Errorf("the worker ended %d times, and the other started %d times; want 1, and 2 with the next period", sent.Load(), other.starts.Load())
 		}
 		stop()
 		if sent.Load() != 2 {
@@ -629,18 +654,6 @@ func TestTheWorkersHaveStoppedAtTheAnswer(t *testing.T) {
 	}
 }
 
-func TestACallerThatLeavesDuringTheReading(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		gate := trialGate(&switchStore{on: true, delay: time.Second})
-		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-		defer cancel()
-		err := gate.Do(ctx, func(context.Context) error { t.Error("the call ran"); return nil })
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("Do = %v, want the reason of the caller", err)
-		}
-	})
-}
-
 // The call has an answer from before the change, and its process already knows better.
 func TestAnAnswerFromBeforeTheChangeStartsNoCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -658,6 +671,200 @@ func TestAnAnswerFromBeforeTheChangeStartsNoCall(t *testing.T) {
 		store.set(false, nil, 0)
 		if err := <-result; !errors.Is(err, core.ErrModuleOff) {
 			t.Errorf("Do = %v, want %v", err, core.ErrModuleOff)
+		}
+	})
+}
+
+// The off and the on fall between two readings of the supervisor, and the old worker
+// calls before the next one.
+func TestAnOldWorkerCannotCallAfterTheNextOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		gate := trialGate(store)
+		starts := atomic.Int32{}
+		stop, _ := startTrial(t, gate, worker{name: "send", run: func(ctx context.Context) error {
+			if starts.Add(1) == 1 {
+				time.Sleep(800 * time.Millisecond)
+				if err := gate.Do(ctx, func(context.Context) error { t.Error("the old worker sent a call"); return nil }); !errors.Is(err, core.ErrModuleOff) {
+					t.Errorf("Do = %v, want %v", err, core.ErrModuleOff)
+				}
+			}
+			<-ctx.Done()
+			return nil
+		}})
+		defer stop()
+		time.Sleep(200 * time.Millisecond)
+		store.set(false, nil, 0)
+		time.Sleep(500 * time.Millisecond)
+		store.set(true, nil, 0)
+		time.Sleep(gate.timings.settle)
+		if got := starts.Load(); got != 2 {
+			t.Errorf("starts = %d, want the next worker", got)
+		}
+	})
+}
+
+// The signal and the request come at once, so no goroutine of Bloom has run between.
+func TestNoCallStartsRightAfterTheSignal(t *testing.T) {
+	for range 50 {
+		synctest.Test(t, func(t *testing.T) {
+			gate := trialGate(&switchStore{on: true})
+			list := moduleWorkers([]module{{name: "trial", gate: gate}}, discardLogger())
+			ctx, signal := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- list[0].run(ctx) }()
+			time.Sleep(100 * time.Millisecond)
+			signal()
+			err := gate.Do(t.Context(), func(context.Context) error { t.Error("a call started after the signal"); return nil })
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Do = %v, want the end of Bloom", err)
+			}
+			if err := <-done; err != nil {
+				t.Errorf("run = %v", err)
+			}
+		})
+	}
+}
+
+// The worker fails while the supervisor waits for the answer that says off.
+func TestAFailureFromBeforeTheOffStopsBloom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		failure := errors.New("the store is gone")
+		stop, failed := startTrial(t, trialGate(store), worker{name: "search", run: func(context.Context) error {
+			time.Sleep(1200 * time.Millisecond)
+			return failure
+		}})
+		time.Sleep(900 * time.Millisecond)
+		store.set(false, nil, 900*time.Millisecond)
+		time.Sleep(time.Minute)
+		select {
+		case err := <-failed:
+			if !errors.Is(err, failure) {
+				t.Errorf("run = %v, want %v", err, failure)
+			}
+		default:
+			t.Error("Bloom goes on without the failed worker")
+			stop()
+		}
+	})
+}
+
+// Only the second request meets the failure. The first call must still get its limit.
+func TestAFailedReadingOfARequestEndsThePeriod(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		gate := trialGate(store)
+		stop, _ := startTrial(t, gate)
+		defer stop()
+		time.Sleep(200 * time.Millisecond)
+		ended := make(chan time.Time, 1)
+		go func() { ended <- callUntilItEnds(t, gate) }()
+		time.Sleep(200 * time.Millisecond)
+		store.set(true, errors.New("the database is gone"), 0)
+		failed := time.Now()
+		if err := gate.Do(t.Context(), func(context.Context) error { t.Error("the call ran"); return nil }); err == nil {
+			t.Error("Do = nil without an answer")
+		}
+		store.set(true, nil, 0)
+		if after := (<-ended).Sub(failed); after != gate.timings.drain {
+			t.Errorf("the earlier call ended %s after the failed reading, want %s", after, gate.timings.drain)
+		}
+	})
+}
+
+// The connection needs longer than the answer to the switch, so the other side sees the
+// request after it. It counts as a call under way, because it began to connect before.
+func TestACallWithASlowConnectionEndsInTime(t *testing.T) {
+	for name, connects := range map[string]time.Duration{"before the limit": 4500 * time.Millisecond, "never": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := &switchStore{on: true}
+				gate := trialGate(store)
+				stop, _ := startTrial(t, gate)
+				defer stop()
+				arrived := make(chan time.Time, 1)
+				client := slowClient(t, connects, arrived)
+				time.Sleep(100 * time.Millisecond)
+				ended := make(chan error, 1)
+				go func() {
+					ended <- gate.Do(t.Context(), func(ctx context.Context) error {
+						request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://site.example/", http.NoBody)
+						if err != nil {
+							return err
+						}
+						response, err := client.Do(request)
+						if err != nil {
+							return errors.Join(err, context.Cause(ctx))
+						}
+						return response.Body.Close()
+					})
+				}()
+				synctest.Wait()
+				store.set(false, nil, 0)
+				time.Sleep(gate.timings.settle)
+				answered := time.Now()
+				if err := <-ended; !errors.Is(err, core.ErrModuleCallEnded) {
+					t.Errorf("the call ended with %v, want %v", err, core.ErrModuleCallEnded)
+				}
+				if after := time.Since(answered); after > 30*time.Second {
+					t.Errorf("the call ended %s after the answer", after)
+				}
+				if connects < time.Minute && !(<-arrived).After(answered) {
+					t.Error("the request arrived before the answer, so this shows nothing")
+				}
+			})
+		})
+	}
+}
+
+// slowClient connects after a time to a service that reads and never answers.
+func slowClient(t *testing.T, connects time.Duration, arrived chan<- time.Time) *http.Client {
+	t.Helper()
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		select {
+		case <-time.After(connects):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		client, service := net.Pipe()
+		go func() {
+			first := make([]byte, 1)
+			if _, err := service.Read(first); err == nil {
+				arrived <- time.Now()
+			}
+			if _, err := io.Copy(io.Discard, service); err != nil {
+				t.Errorf("read the request: %v", err)
+			}
+		}()
+		return client, nil
+	}}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport}
+}
+
+// A worker left something behind that no longer listens to its context.
+func TestTheRestOfAnOldWorkerCannotCallInTheNextPeriod(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &switchStore{on: true}
+		gate := trialGate(store)
+		left := make(chan context.Context, 2)
+		stop, _ := startTrial(t, gate, worker{name: "send", run: func(ctx context.Context) error {
+			left <- context.WithoutCancel(ctx)
+			<-ctx.Done()
+			return nil
+		}})
+		defer stop()
+		store.set(false, nil, 0)
+		time.Sleep(gate.timings.settle)
+		store.set(true, nil, 0)
+		time.Sleep(gate.timings.settle)
+		err := gate.Do(<-left, func(context.Context) error { t.Error("a call of the earlier period started"); return nil })
+		if !errors.Is(err, core.ErrModuleOff) {
+			t.Errorf("Do = %v, want %v", err, core.ErrModuleOff)
+		}
+		if err := gate.Do(<-left, func(context.Context) error { return nil }); err != nil {
+			t.Errorf("Do = %v in the period of the worker", err)
 		}
 	})
 }
