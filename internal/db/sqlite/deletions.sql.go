@@ -131,18 +131,24 @@ const listDeletedPlays = `-- name: ListDeletedPlays :many
 SELECT watch_id, started_at, import_source, import_record_id, import_origin_record_id
 FROM deleted_watches
 WHERE media_server_id = ?1
-  AND media_user_id IN (?2, ?3, ?4)
-  AND item_id IN (?5, ?6, ?7)
+  AND media_user_id IN (?2, ?3, ?4,
+      ?5, ?6)
+  AND item_id IN (?7, ?8, ?9,
+      ?10, ?11)
 `
 
 type ListDeletedPlaysParams struct {
-	MediaServerID string
-	MediaUserID   string
-	UserCompact   string
-	UserCanonical string
-	ItemID        string
-	ItemCompact   string
-	ItemCanonical string
+	MediaServerID       string
+	MediaUserID         string
+	UserCompact         string
+	UserHyphenated      string
+	UserUpperCompact    string
+	UserUpperHyphenated string
+	ItemID              string
+	ItemCompact         string
+	ItemHyphenated      string
+	ItemUpperCompact    string
+	ItemUpperHyphenated string
 }
 
 type ListDeletedPlaysRow struct {
@@ -159,10 +165,14 @@ func (q *Queries) ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysPara
 		arg.MediaServerID,
 		arg.MediaUserID,
 		arg.UserCompact,
-		arg.UserCanonical,
+		arg.UserHyphenated,
+		arg.UserUpperCompact,
+		arg.UserUpperHyphenated,
 		arg.ItemID,
 		arg.ItemCompact,
-		arg.ItemCanonical,
+		arg.ItemHyphenated,
+		arg.ItemUpperCompact,
+		arg.ItemUpperHyphenated,
 	)
 	if err != nil {
 		return nil, err

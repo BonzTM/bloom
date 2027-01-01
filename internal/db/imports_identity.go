@@ -2,6 +2,7 @@ package db
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -11,6 +12,10 @@ import (
 // that it copied: one is the end and one the start, and their time zones can differ. A
 // plugin that starts counting again uses the same number for a later play.
 const maxReferenceDistance = 24 * time.Hour
+
+// maxDurationDifference is the interval in which the plugin counts the playing time
+// (docs/research/media-server-apis.md). A copy can be one interval behind.
+const maxDurationDifference = 20 // seconds
 
 // playFacts are what an import copies without a change.
 type playFacts struct {
@@ -23,6 +28,17 @@ func (f playFacts) equal(other playFacts) bool {
 	return f.started.Equal(other.started) && f.ended.Equal(other.ended) && f.activeSeconds == other.activeSeconds &&
 		f.deviceID == other.deviceID && f.deviceName == other.deviceName && f.client == other.client &&
 		f.playMethod == other.playMethod
+}
+
+// contradicts reports whether two facts speak against one play. A missing one does not.
+func (f playFacts) contradicts(other playFacts) bool {
+	differ := func(mine, theirs string) bool {
+		mine, theirs = strings.TrimSpace(mine), strings.TrimSpace(theirs)
+		return mine != "" && theirs != "" && !strings.EqualFold(mine, theirs)
+	}
+	return differ(f.deviceID, other.deviceID) || differ(f.deviceName, other.deviceName) || differ(f.client, other.client) ||
+		f.activeSeconds != 0 && other.activeSeconds != 0 &&
+			max(f.activeSeconds, other.activeSeconds)-min(f.activeSeconds, other.activeSeconds) > maxDurationDifference
 }
 
 // storedPlay is a watch of the database, or the trace of a deleted one.
@@ -136,7 +152,8 @@ func (i playIdentity) sharesOrigin(other playIdentity) bool {
 			}
 			// A second server or a new plugin can use an ID again, so the time counts too.
 			if mine.kind == theirs.kind && apart == 0 ||
-				(refersTo(mine, theirs) || refersTo(theirs, mine)) && apart <= maxReferenceDistance {
+				(refersTo(mine, theirs) || refersTo(theirs, mine)) && apart <= maxReferenceDistance &&
+					!i.facts.contradicts(other.facts) {
 				return true
 			}
 		}
@@ -175,19 +192,25 @@ func alreadyStored(source core.ImportSource, record core.ImportedWatch, plays []
 	return slices.ContainsFunc(plays, func(play storedPlay) bool { return identity.samePlay(play.identity()) })
 }
 
-// playKey finds the plays of one person and item, in each form that a media server
-// writes their identifiers.
-type playKey struct {
-	userID, userCompact, userCanonical string
-	itemID, itemCompact, itemCanonical string
+// playKey finds the plays of one person and item, in each spelling of a GUID. The
+// identifiers of an import and the stored ones can have any of them, so a query takes
+// all: this way it still uses an index.
+type playKey struct{ user, item idSpellings }
+
+type idSpellings struct{ asGiven, compact, hyphenated, upperCompact, upperHyphenated string }
+
+func spellingsOf(id string) idSpellings {
+	spellings := idSpellings{id, id, id, id, id}
+	if core.ValidMediaItemID(id) {
+		spellings.compact, spellings.hyphenated = core.CompactMediaID(id), core.CanonicalMediaID(id)
+		spellings.upperCompact, spellings.upperHyphenated = strings.ToUpper(spellings.compact), strings.ToUpper(spellings.hyphenated)
+	}
+	return spellings
 }
 
 func newPlayKey(userID, itemID string) playKey {
-	return playKey{
-		userID: userID, userCompact: core.CompactMediaID(userID), userCanonical: core.CanonicalMediaID(userID),
-		itemID: itemID, itemCompact: core.CompactMediaID(itemID), itemCanonical: core.CanonicalMediaID(itemID),
-	}
+	return playKey{user: spellingsOf(userID), item: spellingsOf(itemID)}
 }
 
 // markOrigin is the stored origin of a played mark of the item.
-func (k playKey) markOrigin() string { return newOriginRecord(originMark, k.itemCompact).stored() }
+func (k playKey) markOrigin() string { return newOriginRecord(originMark, k.item.compact).stored() }

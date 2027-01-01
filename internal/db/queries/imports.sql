@@ -121,9 +121,13 @@ SELECT id, import_source, import_record_id, import_origin_record_id, started_at,
        active_seconds, device_id, device_name, client, play_method
 FROM watches
 WHERE media_server_id = sqlc.arg(media_server_id)
-  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_canonical))
-  AND (media_user_id || '' = sqlc.arg(media_user_id) OR media_user_id || '' = sqlc.arg(user_compact)
-       OR media_user_id || '' = sqlc.arg(user_canonical));
+  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_hyphenated),
+      sqlc.arg(item_upper_compact), sqlc.arg(item_upper_hyphenated))
+  AND (media_user_id || '' = sqlc.arg(media_user_id)
+       OR media_user_id || '' = sqlc.arg(user_compact)
+       OR media_user_id || '' = sqlc.arg(user_hyphenated)
+       OR media_user_id || '' = sqlc.arg(user_upper_compact)
+       OR media_user_id || '' = sqlc.arg(user_upper_hyphenated));
 
 -- name: InsertImportedWatch :execrows
 INSERT INTO watches (

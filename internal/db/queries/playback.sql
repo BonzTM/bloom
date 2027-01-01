@@ -74,9 +74,13 @@ WHERE media_server_id = sqlc.arg(media_server_id)
 -- real watch, whatever its origin says. ListStoredPlays explains the || ''.
 DELETE FROM watches
 WHERE media_server_id = sqlc.arg(media_server_id)
-  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_canonical))
-  AND (media_user_id || '' = sqlc.arg(media_user_id) OR media_user_id || '' = sqlc.arg(user_compact)
-       OR media_user_id || '' = sqlc.arg(user_canonical))
+  AND item_id IN (sqlc.arg(item_id), sqlc.arg(item_compact), sqlc.arg(item_hyphenated),
+      sqlc.arg(item_upper_compact), sqlc.arg(item_upper_hyphenated))
+  AND (media_user_id || '' = sqlc.arg(media_user_id)
+       OR media_user_id || '' = sqlc.arg(user_compact)
+       OR media_user_id || '' = sqlc.arg(user_hyphenated)
+       OR media_user_id || '' = sqlc.arg(user_upper_compact)
+       OR media_user_id || '' = sqlc.arg(user_upper_hyphenated))
   AND source = 'import'
   AND (import_source = 'jellyfin_userdata'
        OR (import_source = 'bloom_export' AND active_seconds = 0

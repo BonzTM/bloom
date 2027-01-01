@@ -78,24 +78,32 @@ func (q *Queries) CreateWatchSegment(ctx context.Context, arg CreateWatchSegment
 const deleteJellyfinUserDataDuplicate = `-- name: DeleteJellyfinUserDataDuplicate :exec
 DELETE FROM watches
 WHERE media_server_id = $1
-  AND item_id IN ($2, $3, $4)
-  AND (media_user_id || '' = $5 OR media_user_id || '' = $6
-       OR media_user_id || '' = $7)
+  AND item_id IN ($2, $3, $4,
+      $5, $6)
+  AND (media_user_id || '' = $7
+       OR media_user_id || '' = $8
+       OR media_user_id || '' = $9
+       OR media_user_id || '' = $10
+       OR media_user_id || '' = $11)
   AND source = 'import'
   AND (import_source = 'jellyfin_userdata'
        OR (import_source = 'bloom_export' AND active_seconds = 0
-           AND import_origin_record_id = $8))
+           AND import_origin_record_id = $12))
 `
 
 type DeleteJellyfinUserDataDuplicateParams struct {
-	MediaServerID string
-	ItemID        string
-	ItemCompact   string
-	ItemCanonical string
-	MediaUserID   string
-	UserCompact   string
-	UserCanonical string
-	MarkOrigin    sql.NullString
+	MediaServerID       string
+	ItemID              string
+	ItemCompact         string
+	ItemHyphenated      string
+	ItemUpperCompact    string
+	ItemUpperHyphenated string
+	MediaUserID         string
+	UserCompact         string
+	UserHyphenated      string
+	UserUpperCompact    string
+	UserUpperHyphenated string
+	MarkOrigin          sql.NullString
 }
 
 // Played marks, also those that a Bloom export brought. One with a playing time is a
@@ -105,10 +113,14 @@ func (q *Queries) DeleteJellyfinUserDataDuplicate(ctx context.Context, arg Delet
 		arg.MediaServerID,
 		arg.ItemID,
 		arg.ItemCompact,
-		arg.ItemCanonical,
+		arg.ItemHyphenated,
+		arg.ItemUpperCompact,
+		arg.ItemUpperHyphenated,
 		arg.MediaUserID,
 		arg.UserCompact,
-		arg.UserCanonical,
+		arg.UserHyphenated,
+		arg.UserUpperCompact,
+		arg.UserUpperHyphenated,
 		arg.MarkOrigin,
 	)
 	return err

@@ -294,8 +294,10 @@ func supersedePostgresUserData(
 
 func postgresMarkDeletion(serverID string, key playKey) postgres.DeleteJellyfinUserDataDuplicateParams {
 	return postgres.DeleteJellyfinUserDataDuplicateParams{
-		MediaServerID: serverID, MediaUserID: key.userID, UserCompact: key.userCompact, UserCanonical: key.userCanonical,
-		ItemID: key.itemID, ItemCompact: key.itemCompact, ItemCanonical: key.itemCanonical,
+		MediaServerID: serverID, MediaUserID: key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
 		MarkOrigin: optionalStreamString(key.markOrigin()),
 	}
 }
@@ -348,8 +350,10 @@ func postgresKnownImport(
 	key := newPlayKey(record.MediaUserID, record.ItemID)
 	rows, err := q.ListStoredPlays(ctx, postgres.ListStoredPlaysParams{
 		MediaServerID: batch.MediaServerID,
-		MediaUserID:   key.userID, UserCompact: key.userCompact, UserCanonical: key.userCanonical,
-		ItemID: key.itemID, ItemCompact: key.itemCompact, ItemCanonical: key.itemCanonical,
+		MediaUserID:   key.user.asGiven, UserCompact: key.user.compact, UserHyphenated: key.user.hyphenated,
+		UserUpperCompact: key.user.upperCompact, UserUpperHyphenated: key.user.upperHyphenated,
+		ItemID: key.item.asGiven, ItemCompact: key.item.compact, ItemHyphenated: key.item.hyphenated,
+		ItemUpperCompact: key.item.upperCompact, ItemUpperHyphenated: key.item.upperHyphenated,
 	})
 	if err != nil {
 		return false, err

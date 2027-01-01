@@ -35,6 +35,12 @@ func runImportIdentityEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 			t.Run(source.name, func(t *testing.T) { testItemIDForms(t, site(t), site(t), source) })
 		}
 	})
+	t.Run("identity: a backup and a plugin row with one number", func(t *testing.T) {
+		for _, play := range numberedPlays() {
+			t.Run(play.name, func(t *testing.T) { testNumberedPlay(t, site(t), site(t), site(t), play) })
+		}
+	})
+	t.Run("identity: each spelling of an item and a person", func(t *testing.T) { testSpellings(t, site) })
 	t.Run("identity: a played mark of the longest item ID", func(t *testing.T) { testLongItemMark(t, site(t), site(t)) })
 	t.Run("identity: a batch beside 80,000 watches of one person", func(t *testing.T) { testLargeHistory(t, site(t)) })
 }
@@ -177,6 +183,72 @@ func testItemIDForms(t *testing.T, origin, target bloomSite, source firstSource)
 	target.load(t, "file with the other form", file, 0)
 	target.deleteAll(t)
 	target.load(t, "file with the other form after the deletion", file, 0)
+}
+
+type numberedPlay struct {
+	name string
+	edit func(*core.ImportedWatch) // from the plugin row to the backup row
+	same bool
+}
+
+func numberedPlays() []numberedPlay {
+	return []numberedPlay{
+		{"exact copy", func(*core.ImportedWatch) {}, true},
+		{"stored with its end", func(r *core.ImportedWatch) { r.StartedAt = r.StartedAt.Add(-r.Duration) }, true},
+		{"another time zone", func(r *core.ImportedWatch) { r.StartedAt = r.StartedAt.Add(-14 * time.Hour) }, true},
+		{"duration one interval of the plugin apart", func(r *core.ImportedWatch) { r.Duration += 20 * time.Second }, true},
+		{"names in another case", func(r *core.ImportedWatch) { r.DeviceName, r.Client = "DEVICE ", "Client" }, true},
+		{"no device, client, or duration", func(r *core.ImportedWatch) { r.DeviceName, r.Client, r.Duration = "", "", 0 }, true},
+		{"another device", func(r *core.ImportedWatch) { r.DeviceName = "television" }, false},
+		{"another client", func(r *core.ImportedWatch) { r.Client = "another client" }, false},
+		{"another duration", func(r *core.ImportedWatch) { r.Duration += 21 * time.Second }, false},
+		{"two days later", func(r *core.ImportedWatch) { r.StartedAt = r.StartedAt.Add(48 * time.Hour) }, false},
+	}
+}
+
+// A backup names the plugin row that it copied. A plugin that was installed again uses
+// the number for another play.
+func testNumberedPlay(t *testing.T, backupSite, pluginSite, pluginFirst bloomSite, play numberedPlay) {
+	t.Helper()
+	plugin := importedRecord("1", "movie", backupSite.now.Add(-90*time.Hour))
+	plugin.Duration = 90 * time.Minute
+	backup := plugin
+	play.edit(&backup)
+	backup.OriginRecordID = backup.RecordID
+	importOnce(t, backupSite.importFixture, core.ImportSourceStatisticsBackup, backup)
+	importOnce(t, pluginSite.importFixture, core.ImportSourcePlaybackReporting, plugin)
+	importOnce(t, pluginFirst.importFixture, core.ImportSourcePlaybackReporting, plugin)
+	want := int64(1)
+	if play.same {
+		want = 0
+	}
+	backupFile, pluginFile := backupSite.export(t), pluginSite.export(t)
+	pluginFirst.load(t, "file of the backup after the plugin", backupFile, want)
+	backupSite.load(t, "file of the plugin after the backup", pluginFile, want)
+}
+
+// Each spelling is stored once and comes once, in both directions.
+func testSpellings(t *testing.T, site func(*testing.T) bloomSite) {
+	t.Helper()
+	const canonical = "0123abcd-4567-89ab-cdef-0123456789ab"
+	compact := strings.ReplaceAll(canonical, "-", "")
+	spellings := []string{canonical, compact, strings.ToUpper(canonical), strings.ToUpper(compact)}
+	for _, stored := range spellings {
+		for _, imported := range spellings {
+			origin, target, deleted := site(t), site(t), site(t)
+			record := importedRecord("7", imported, origin.now.Add(-48*time.Hour))
+			record.MediaUserID = imported
+			importOnce(t, origin.importFixture, core.ImportSourcePlaybackReporting, record)
+			importOnce(t, origin.importFixture, core.ImportSourceJellyfinUserData, playedMark("other", origin.now))
+			file := origin.export(t)
+			record.ItemID, record.MediaUserID = stored, stored
+			importOnce(t, target.importFixture, core.ImportSourcePlaybackReporting, record)
+			target.load(t, stored+" is stored, "+imported+" comes", file, 1)
+			importOnce(t, deleted.importFixture, core.ImportSourcePlaybackReporting, record)
+			deleted.deleteAll(t)
+			deleted.load(t, stored+" is deleted, "+imported+" comes", file, 1)
+		}
+	}
 }
 
 func testLongItemMark(t *testing.T, origin, target bloomSite) {
