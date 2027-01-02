@@ -245,6 +245,51 @@ func (q *Queries) CreateDownload(ctx context.Context, arg CreateDownloadParams) 
 	return err
 }
 
+const downloadsNotTaken = `-- name: DownloadsNotTaken :many
+SELECT d.client_id, d.created_at, taken.updated_at AS taken_at
+FROM downloads AS d LEFT JOIN downloads AS taken ON taken.id = (
+    SELECT f.id FROM downloads AS f WHERE f.client_id = d.client_id AND f.phase = 'following'
+    ORDER BY f.updated_at DESC, f.id DESC LIMIT 1)
+WHERE d.phase = 'waiting' AND d.reason IN (CAST($1 AS TEXT), CAST($2 AS TEXT))
+ORDER BY d.created_at
+`
+
+type DownloadsNotTakenParams struct {
+	Merges   string
+	Category string
+}
+
+type DownloadsNotTakenRow struct {
+	ClientID  string
+	CreatedAt time.Time
+	TakenAt   sql.NullTime
+}
+
+// The reasons are settings of a client that works, so its connection is good. taken_at is when the
+// client last took a release.
+func (q *Queries) DownloadsNotTaken(ctx context.Context, arg DownloadsNotTakenParams) ([]DownloadsNotTakenRow, error) {
+	rows, err := q.db.QueryContext(ctx, downloadsNotTaken, arg.Merges, arg.Category)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DownloadsNotTakenRow{}
+	for rows.Next() {
+		var i DownloadsNotTakenRow
+		if err := rows.Scan(&i.ClientID, &i.CreatedAt, &i.TakenAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const downloadsOfTitle = `-- name: DownloadsOfTitle :many
 SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,

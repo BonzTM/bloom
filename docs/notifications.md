@@ -65,7 +65,7 @@ An alert says that something stays broken:
 | a service fails | a media server, a download manager, a download client, or the [helper for bot checks](indexers.md#sites-with-a-bot-check) has failed for 10 minutes |
 | no indexer answers | no [indexer](indexers.md) that is on has given a good answer for 30 minutes |
 | one indexer fails | that lasts 24 hours for one of them, while another one works |
-| downloads are stuck | a download client works, but it refused the last 3 releases, or Bloom has not known for 10 minutes whether it took one |
+| downloads are stuck | a download client works, but it refused the last 3 releases, or for 10 minutes Bloom has not known whether it took one, or it has taken nothing because of a setting there |
 | the backup fails | the [daily backup](install.md#back-up-every-day) fails, or the last good one is too old |
 
 Turn on **Alerts** for a channel to get two messages for each alert:
@@ -83,6 +83,8 @@ service. When the name of a service looks like an address, the message leaves th
   without a message. Turning the module **Indexers** off does the same.
 - Each download client has one alert for its stuck downloads, and not one for each download. It ends
   15 minutes after the client took a release, or after you sent the uncertain one again or gave it up.
+  When it takes nothing because of a setting, such as the merging of trackers in qBittorrent, change the setting
+  that the download names. A queue that you paused in the client is no alert, because the client takes releases all the same.
   While the client itself fails, only the alert about the service opens. A download that waits for a
   site opens none. Deleting the client ends the alert without a message, and so does turning
   **Downloaders** off.

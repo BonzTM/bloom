@@ -8,9 +8,13 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// uncertainFor is how long a send is uncertain before it is an alert. A job that the client
-// has shows in the first look at it, seconds after the send.
-const uncertainFor = 10 * time.Minute
+const (
+	// uncertainFor is how long a send is uncertain before it is an alert. A job that the
+	// client has shows in the first look at it, seconds after the send.
+	uncertainFor = 10 * time.Minute
+	// takesNothingFor leaves time to somebody who changes the settings of the client now.
+	takesNothingFor = 10 * time.Minute
+)
 
 // Health reads what the platform knows about the connections.
 type Health interface {
@@ -79,6 +83,9 @@ func causeOf(client core.ClientSends, works bool) core.AlertCause {
 	case !client.UncertainSince.IsZero():
 		cause.Presence, cause.Reason = core.AlertPresent, core.AlertReasonSendsUncertain
 		cause.Since, cause.FixedSince, cause.After = client.UncertainSince, true, uncertainFor
+	case !client.WaitsSince.IsZero():
+		cause.Presence, cause.Reason = core.AlertPresent, core.AlertReasonTakesNothing
+		cause.Since, cause.FixedSince, cause.After = client.WaitsSince, true, takesNothingFor
 	}
 	return cause
 }

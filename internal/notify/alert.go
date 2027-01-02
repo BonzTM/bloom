@@ -73,6 +73,7 @@ func backupText(reason string, ended bool, since string) (subject, body string) 
 // sendsReasons says in words why downloads do not get through to a client that works.
 var sendsReasons = map[string]string{
 	core.AlertReasonSendsRefused:   "It refused the last 3 releases.",
+	core.AlertReasonTakesNothing:   "It works and takes nothing, because of a setting there. The download names it.",
 	core.AlertReasonSendsUncertain: "Bloom does not know whether the client took a release, and does not send it again by itself. Send it again, or give it up.",
 }
 

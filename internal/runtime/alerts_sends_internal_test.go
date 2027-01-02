@@ -29,6 +29,8 @@ type sendRig struct {
 	hidden map[core.DownloadMark]bool
 	jobs   []core.DownloadJob
 	away   bool
+	stops  core.DownloadClientReason // a setting of the client that stops every release
+	paused bool                      // somebody paused the whole queue there
 	site   error
 }
 
@@ -100,13 +102,16 @@ func (s *sendRig) Use(context.Context, string) (queue.Client, core.RegisteredDow
 	return s, s.client.RegisteredDownloadClient, nil
 }
 
-func (s *sendRig) Test(context.Context, string) (core.DownloadClientInfo, error) {
+func (s *sendRig) Test(_ context.Context, category string) (core.DownloadClientInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.away {
 		return core.DownloadClientInfo{}, s.failure("test", core.DownloadClientUnreachable, "")
 	}
-	return core.DownloadClientInfo{Version: "5"}, nil
+	if category == goneCategory {
+		return core.DownloadClientInfo{}, s.failure("test", core.DownloadClientUnknownCategory, "")
+	}
+	return core.DownloadClientInfo{Version: "5", Refuses: s.stops}, nil
 }
 
 func (*sendRig) PlanRemoval(context.Context, core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
@@ -121,6 +126,9 @@ func (s *sendRig) Jobs(context.Context) (core.DownloadJobs, error) {
 	}
 	var seen []core.DownloadJob
 	for _, job := range s.jobs {
+		if s.paused {
+			job.State, job.QueuePaused = core.DownloadPaused, true
+		}
 		if !s.hidden[job.Mark] {
 			seen = append(seen, job)
 		}
@@ -190,6 +198,9 @@ func (r *alertRig) phase(id string, want core.DownloadPhase) {
 }
 
 const takes core.DownloadDelivery = ""
+
+// goneCategory is one that the client had before.
+const goneCategory = "before"
 
 func alertClientRefuses(r *alertRig) {
 	r.useSends()
@@ -434,6 +445,87 @@ func alertSendsAfterRestore(r *alertRig) {
 	time.Sleep(3 * time.Minute)
 	r.want("12 minutes after the start", "wants opened")
 	r.wantOpen(1)
+}
+
+// alertClientTakesNothing: the connection is good, so no other alert says it.
+func alertClientTakesNothing(r *alertRig) {
+	s := r.useSends()
+	defer r.start(&movedClock{})()
+	s.set(func() { s.stops = core.DownloadClientMergesTrackers })
+	id := r.send(takes)
+	s.set(func() { s.stops = "" })
+	time.Sleep(time.Hour)
+	r.phase(id, core.DownloadFollowing)
+	r.want("somebody changed the setting after 4 minutes")
+	s.set(func() { s.stops = core.DownloadClientMergesTrackers })
+	r.send(takes)
+	id = r.send(takes)
+	time.Sleep(time.Minute)
+	r.want("9 minutes")
+	time.Sleep(3 * time.Minute)
+	r.want("12 minutes", "wants opened")
+	s.set(func() { s.stops = "" })
+	time.Sleep(30 * time.Minute)
+	r.phase(id, core.DownloadFollowing)
+	r.want("the setting was changed", "wants opened", "wants ended")
+}
+
+// alertOneOldCategory: somebody gave the client another category, and one release still waits with
+// the old one. The client takes the others, so it is not true that it takes nothing.
+func alertOneOldCategory(r *alertRig) {
+	s := r.useSends()
+	defer r.start(&movedClock{})()
+	s.set(func() { s.stops = core.DownloadClientMergesTrackers })
+	id := r.send(takes)
+	r.exec("UPDATE downloads SET category = $1 WHERE id = $2", goneCategory, id)
+	s.set(func() { s.stops = "" })
+	for range 10 {
+		r.phase(r.send(takes), core.DownloadFollowing)
+	}
+	r.phase(id, core.DownloadWaiting)
+	r.want("the client took 10 others in 40 minutes")
+	time.Sleep(9 * time.Minute)
+	r.want("it took nothing for 13 minutes", "wants opened")
+	r.send(takes)
+	time.Sleep(time.Hour)
+	r.want("the old one still waits", "wants opened")
+	r.wantOpen(1)
+	if err := s.store.GiveUpDownload(r.Context(), id, time.Now()); err != nil {
+		r.Fatal(err)
+	}
+	time.Sleep(17 * time.Minute)
+	r.want("somebody gave it up", "wants opened", "wants ended")
+}
+
+// alertWaitingIsDealtWith: a person blocks or gives up what waits before the 10 minutes are over.
+func alertWaitingIsDealtWith(r *alertRig) {
+	s := r.useSends()
+	defer r.start(&movedClock{})()
+	s.set(func() { s.stops = core.DownloadClientMergesTrackers })
+	blocked := r.send(takes)
+	block, err := core.NewID()
+	r.must(err)
+	_, _, err = s.store.BlockDownload(r.Context(), blocked, core.BlockedRelease{ID: block, BlockedAt: time.Now()})
+	r.must(err)
+	r.phase(blocked, core.DownloadGivenUp)
+	given := r.send(takes)
+	r.must(s.store.GiveUpDownload(r.Context(), given, time.Now()))
+	time.Sleep(time.Hour)
+	r.want("nothing waits any more")
+	r.wantOpen(0)
+}
+
+// alertQueueIsPaused: a person paused the client. It takes each release and does nothing with it.
+func alertQueueIsPaused(r *alertRig) {
+	s := r.useSends()
+	defer r.start(&movedClock{})()
+	s.set(func() { s.paused = true })
+	for range 3 {
+		r.phase(r.send(takes), core.DownloadFollowing)
+	}
+	time.Sleep(3 * time.Hour)
+	r.want("the queue is paused for three hours")
+	r.wantOpen(0)
 }
 
 // alertOtherSends: a limit and a site that is away have their own alerts, or need none.

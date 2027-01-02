@@ -114,6 +114,10 @@ it("has the words of the daily backup for its alert", async () => {
 it.each([
   ["refused", "The client refused the last 3 releases."],
   [
+    "takes_nothing",
+    "The client works and takes nothing, because of a setting there. The download names it.",
+  ],
+  [
     "uncertain",
     "Bloom does not know whether the client took a release. Send it again, or give it up.",
   ],

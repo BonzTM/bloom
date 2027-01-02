@@ -8466,7 +8466,7 @@ components:
         id: { type: string, format: uuid, description: The same as `alert_id` in a webhook message. }
         kind: { type: string, description: "`service_fails` is a media server, a download manager, or a download client, `indexer_fails` is one indexer, and `no_indexer_answers` stands for all of them. `backup_fails` is the daily backup, and `sends_stuck` is one download client that works while downloads do not get through to it. Later versions add kinds." }
         name: { type: string, description: What the operator calls the service. }
-        reason: { type: string, description: "A code. For `service_fails`, it is the `failure` of the connection, and for `indexer_fails` the `reason` of the site. Empty when each site has its own. For `backup_fails`, it is the `reason` of the schedule, or `too_old`. For `sends_stuck`, it is `refused` or `uncertain`." }
+        reason: { type: string, description: "A code. For `service_fails`, it is the `failure` of the connection, and for `indexer_fails` the `reason` of the site. Empty when each site has its own. For `backup_fails`, it is the `reason` of the schedule, or `too_old`. For `sends_stuck`, it is `refused`, `uncertain`, or `takes_nothing`." }
         since: { type: string, format: date-time, description: When the failure began. }
         opened_at: { type: string, format: date-time }
         quiet: { type: boolean, description: Whether the failure was away at the last look. The alert ends when that lasts 15 minutes. }
