@@ -6,12 +6,13 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# One run at a time for main and for each tag. One more can wait, and a newer push to main takes
+# its place, so main skips the states in between. A run that has begun is never cut off. Each
+# tag has a group of its own, so nothing takes the place of a release. The job promote has all of
+# them in one line.
 concurrency:
-  group: image-promotion
+  group: image-${{ github.ref }}
   cancel-in-progress: false
-  # Keep every pending run instead of replacing it, so rapid pushes or
-  # tags are all published in order.
-  queue: max
 
 env:
   IMAGE_NAME: ghcr.io/bonztm/bloom
@@ -290,6 +291,12 @@ jobs:
           ((needs.build.outputs.reused == 'true' && needs.smoke.result == 'skipped') ||
            (needs.build.outputs.reused == 'false' && needs.smoke.result == 'success')) }}
     needs: [validate, build, smoke]
+    # Two releases can be ready together. Each one compares a moving tag with its own version and
+    # then moves it, and nobody else may do that in between. Every run that waits here is kept.
+    concurrency:
+      group: image-moving-tags
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
