@@ -99,3 +99,14 @@ it("needs admin.settings", async () => {
     await screen.findByRole("heading", { name: "Access denied", level: 1 }),
   ).toBeVisible();
 });
+
+it("has the words of the daily backup for its alert", async () => {
+  setMockAlerts([
+    { ...alert, kind: "backup_fails", name: "Daily backup", reason: "too_old" },
+  ]);
+  signInMockSession();
+  renderApp("/admin/alerts");
+
+  const row = await screen.findByRole("row", { name: /^Daily backup / });
+  expect(row).toHaveTextContent("The last good backup is older than two days.");
+});

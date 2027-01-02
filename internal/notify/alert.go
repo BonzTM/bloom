@@ -33,15 +33,37 @@ var alertTexts = map[core.AlertKind]alertWords{
 	core.AlertIndexerFails: {"Indexer fails", "Indexer works again", "An indexer"},
 }
 
+// backupReasons says in words why there is no good backup.
+var backupReasons = map[string]string{
+	string(core.BackupDirectoryMissing):     "The directory does not exist. Check the mount.",
+	string(core.BackupDirectoryNotWritable): "Bloom may not write into the directory.",
+	string(core.BackupDirectoryFull):        "The directory is full.",
+	string(core.BackupLastFileMissing):      "The newest backup is not in the directory. Check the mount, or confirm the directory under Settings, Backup.",
+	string(core.BackupInterrupted):          "Bloom ended before the backup was complete.",
+	string(core.BackupTimedOut):             "The backup was not complete in time. The volume may not answer.",
+	core.AlertReasonBackupTooOld:            "The last good backup is older than two days.",
+}
+
+func backupText(reason string, ended bool, since string) (subject, body string) {
+	if ended {
+		return "Backup works again", fmt.Sprintf("Bloom makes daily backups again. They failed first at %s.", since)
+	}
+	body = fmt.Sprintf("Bloom has made no good daily backup since %s.", since)
+	return "Backup fails", strings.TrimSpace(body + " " + backupReasons[reason])
+}
+
 // renderAlert writes its own text. The templates of a channel are for requests and
 // playback. An alert never has a link, because it must not show an address.
 func renderAlert(payload core.NotificationPayload) core.RenderedNotification {
 	since := payload.AlertSince.UTC().Format("2006-01-02 15:04") + " UTC"
 	ended := payload.EventType == core.NotificationEventAlertEnded
 	var subject, body string
-	if payload.AlertKind == core.AlertNoIndexerAnswers {
+	switch payload.AlertKind {
+	case core.AlertNoIndexerAnswers:
 		subject, body = noIndexerText(ended, since)
-	} else {
+	case core.AlertBackupFails:
+		subject, body = backupText(payload.Reason, ended, since)
+	default:
 		subject, body = failureText(payload, ended, since)
 	}
 	return core.RenderedNotification{Subject: subject, PlainBody: body, MarkdownBody: body, Payload: payload}

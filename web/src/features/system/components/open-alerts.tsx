@@ -5,6 +5,7 @@ import { formatExact } from "../../../lib/when.js";
 import type { Alert } from "../api/system-schemas.js";
 import type { useAlerts } from "../hooks/system-queries.js";
 import { describeCheck } from "../../indexers/components/indexer-errors.js";
+import { backupFailureText } from "./backup-schedule.js";
 import { failureText } from "./connection-status.js";
 
 export function OpenAlerts({
@@ -46,6 +47,9 @@ export function OpenAlerts({
 function lastFailure({ kind, reason }: Alert): string {
   if (kind === "no_indexer_answers") {
     return "No indexer that is on works. Settings → Indexers has the reason of each one.";
+  }
+  if (kind === "backup_fails") {
+    return backupFailureText(reason);
   }
   return kind === "indexer_fails"
     ? describeCheck({ reason })

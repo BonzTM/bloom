@@ -6,10 +6,15 @@ FROM backup_schedule WHERE id = 1;
 SELECT count(*) FROM restores;
 
 -- One process at a time. A lease that ends after latest_expiry comes from a wrong clock.
+-- A start that is still there means that the run before was cut off. failed_at then stays
+-- the one of the first such run in a row.
 -- name: ClaimBackupSchedule :execrows
 INSERT INTO backup_schedule (id, lease_token, lease_expires_at, started_at)
 VALUES (1, sqlc.arg(lease_token), sqlc.arg(lease_expires_at), sqlc.arg(now))
 ON CONFLICT (id) DO UPDATE SET lease_token = excluded.lease_token, lease_expires_at = excluded.lease_expires_at,
+    failure = CASE WHEN backup_schedule.started_at IS NULL THEN backup_schedule.failure ELSE 'interrupted' END,
+    failed_at = CASE WHEN backup_schedule.started_at IS NULL OR backup_schedule.failure = 'interrupted'
+        THEN backup_schedule.failed_at ELSE backup_schedule.started_at END,
     started_at = excluded.started_at
 WHERE backup_schedule.lease_expires_at IS NULL OR backup_schedule.lease_expires_at <= sqlc.arg(now)
    OR backup_schedule.lease_expires_at > sqlc.arg(latest_expiry);

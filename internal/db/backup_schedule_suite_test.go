@@ -923,6 +923,15 @@ func testBackupFilesNeedTheLease(t *testing.T, newDatabase restoreDatabase) {
 		t.Fatal(err)
 	}
 	claim(current, scheduleStart.Add(time.Hour), true)
+	// From here on, everybody knows that the run before was cut off.
+	if now := bloom.state(t); now.Failure != core.BackupInterrupted || now.FailedAt == nil || !now.FailedAt.Equal(scheduleStart) {
+		t.Errorf("during the next run, the schedule says %+v", now.BackupState)
+	}
+	// That one is cut off too. The time of the first one stays.
+	claim(mustID(t), scheduleStart.Add(3*time.Hour), true)
+	if now := bloom.state(t); now.Failure != core.BackupInterrupted || now.FailedAt == nil || !now.FailedAt.Equal(scheduleStart) {
+		t.Errorf("after two runs that were cut off, the schedule says %+v", now.BackupState)
+	}
 	file := core.BackupFile{Name: "one.zip", State: core.BackupFilePublishing, Size: 1, Checksum: strings.Repeat("0", 64)}
 	for name, err := range map[string]error{
 		"begin":   bloom.store.AddBackupFile(t.Context(), late, "two.zip", scheduleStart),

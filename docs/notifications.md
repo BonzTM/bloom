@@ -65,6 +65,7 @@ An alert says that something stays broken:
 | a service fails | a media server or a download manager has failed for 10 minutes |
 | no indexer answers | no [indexer](indexers.md) that is on has given a good answer for 30 minutes |
 | one indexer fails | that lasts 24 hours for one of them, while another one works |
+| the backup fails | the [daily backup](install.md#back-up-every-day) fails, or the last good one is too old |
 
 Turn on **Alerts** for a channel to get two messages for each alert:
 
@@ -79,6 +80,9 @@ service. When the name of a service looks like an address, the message leaves th
 - A channel that is added or turned on while an alert is open gets no message about that alert.
 - A service or an indexer that is deleted, and an indexer that is turned off, end their alerts
   without a message. Turning the module **Indexers** off does the same.
+- The daily backup has one alert. It opens when a backup fails, and when the last good one has been
+  older than two days for an hour. When Bloom was ended during a backup, it opens only if the next one
+  does not work either. It ends 15 minutes after a good backup. Without `BLOOM_BACKUP_DIR` there is none.
 - The time in which Bloom was stopped, or could not check the service, does not count.
 - The message about the end waits until the first one has arrived. When Bloom gives up the first
   one, it sends no second one.

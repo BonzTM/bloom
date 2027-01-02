@@ -215,7 +215,8 @@ and why the last one failed. It says so when the last good backup is older than 
 - When a file cannot be deleted, for example because the storage locks it, Bloom still makes each new
   backup, and tries the old file again after it. The page says how many files stay, and the log names them.
 - The order of writing decides which 14 files stay, also after a change of the clock.
-- When a backup fails, the log says why, and Bloom tries again after an hour. When the machine stops
+- When a backup fails, the log says why, and Bloom tries again after an hour. A notification channel
+  can send [an alert](notifications.md#alerts). When the machine stops
   during a backup, the next try comes within about an hour.
 - A backup has at most 50 minutes. When the volume stops answering, Bloom gives the backup up after that
   time and goes on with everything else. It begins no other one while the volume hangs.

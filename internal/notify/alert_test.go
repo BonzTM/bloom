@@ -75,3 +75,24 @@ func TestOP5AlertMessagesOfIndexers(t *testing.T) {
 		}
 	}
 }
+
+func TestOP6BackupMessages(t *testing.T) {
+	t.Parallel()
+	since := audienceTime.UTC().Format("2006-01-02 15:04") + " UTC"
+	for reason, test := range map[string]struct {
+		event         core.RequestEventType
+		subject, body string
+	}{
+		"directory_full": {core.NotificationEventAlertOpened, "Backup fails", "Bloom has made no good daily backup since " + since + ". The directory is full."},
+		"too_old":        {core.NotificationEventAlertOpened, "Backup fails", "Bloom has made no good daily backup since " + since + ". The last good backup is older than two days."},
+		"of_a_later_one": {core.NotificationEventAlertOpened, "Backup fails", "Bloom has made no good daily backup since " + since + "."},
+		"":               {core.NotificationEventAlertEnded, "Backup works again", "Bloom makes daily backups again. They failed first at " + since + "."},
+	} {
+		delivery := alertDelivery(test.event, "Daily backup")
+		delivery.Payload.AlertKind, delivery.Payload.Reason = core.AlertBackupFails, reason
+		message := deliverProblem(t, &workerStore{delivery: delivery}, "https://bloom.example.test", false).message
+		if message.Subject != test.subject || message.PlainBody != test.body {
+			t.Errorf("%q = %q, %q", reason, message.Subject, message.PlainBody)
+		}
+	}
+}

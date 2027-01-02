@@ -81,7 +81,7 @@ func platformModule(parts platformParts) module {
 		},
 		connections: []core.ConnectionChecker{parts.mediaServers},
 		// Also for the connections of the other modules.
-		alerts:   []core.AlertSource{parts.connections},
+		alerts:   []core.AlertSource{parts.connections, parts.backupStatus},
 		provides: []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
 		needs:    []capability{capabilityRequestStates, capabilityOwnedRatings},
 	}

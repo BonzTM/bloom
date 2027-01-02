@@ -62,6 +62,8 @@ type Querier interface {
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
 	// One process at a time. A lease that ends after latest_expiry comes from a wrong clock.
+	// A start that is still there means that the run before was cut off. failed_at then stays
+	// the one of the first such run in a row.
 	ClaimBackupSchedule(ctx context.Context, arg ClaimBackupScheduleParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)

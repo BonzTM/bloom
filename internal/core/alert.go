@@ -17,7 +17,13 @@ const (
 	AlertNoIndexerAnswers AlertKind = "no_indexer_answers"
 	// AlertIndexerFails is one of these sites, while another one works.
 	AlertIndexerFails AlertKind = "indexer_fails"
+	// AlertBackupFails means that there is no good daily backup.
+	AlertBackupFails AlertKind = "backup_fails"
 )
+
+// AlertReasonBackupTooOld says that no run failed, and the last good backup is too old.
+// The other reasons of AlertBackupFails are those of BackupFailure.
+const AlertReasonBackupTooOld = "too_old"
 
 // AlertPresence is what the owner of a cause knows about it now.
 type AlertPresence int

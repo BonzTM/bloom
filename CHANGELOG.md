@@ -431,6 +431,9 @@ contracts) gets an entry here.
   backup, one that is under way, and why one failed. See
   [Back up every day](docs/install.md#back-up-every-day). Migration 00059 adds the
   schedule and the list of its files.
+- A notification channel with **Alerts** turned on gets a message when the daily backup fails, or when
+  the last good one is too old, and one more 15 minutes after the next good backup. The kind of this
+  alert is `backup_fails`.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.
