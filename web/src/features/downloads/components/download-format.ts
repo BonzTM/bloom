@@ -97,6 +97,9 @@ export function seedingText(
 // Where a removal stands whose answer did not come.
 export function removalText({ removal, client }: Download): string | undefined {
   const pause = removal?.way === "pause";
+  if (removal !== undefined && !pause && removal.way !== "keep_files") {
+    return `${client.name} gave no clear answer to something that this version of Bloom does not know. Look at the job there.`;
+  }
   switch (removal?.state) {
     case "running":
       return `Bloom asked ${client.name} to ${pause ? "pause" : "remove"} it, and has no answer yet.`;
@@ -107,6 +110,12 @@ export function removalText({ removal, client }: Download): string | undefined {
     case undefined:
       return undefined;
   }
+}
+
+// Whether its files are where the client put them. A newer version can have done something else with
+// them, and its words for that begin with "files_".
+export function knowsItsFiles({ handled_how: how }: Download): boolean {
+  return how?.startsWith("files_") !== true;
 }
 
 // Whether the client has the job no more, although it was not done.
@@ -223,7 +232,11 @@ export function progressText({
 }
 
 // What a person needs of a job that ended: where its files are, or why it failed.
-export function endText({ job }: Download): string | undefined {
+export function endText(download: Download): string | undefined {
+  const { job } = download;
+  if (!knowsItsFiles(download)) {
+    return undefined;
+  }
   if (job?.state === "finished") {
     return job.location === undefined ? undefined : `In ${job.location}`;
   }

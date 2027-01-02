@@ -13,6 +13,7 @@ import {
   canBeRemoved,
   endText,
   isMissing,
+  knowsItsFiles,
   nameOf,
   noRetryText,
   problemText,
@@ -174,8 +175,8 @@ function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
     return (
       <span className="row-detail">
         Bloom removed it at {client.name} <When at={download.removed_at} past />
-        . Its files are still there
-        {download.job?.state === "finished"
+        {knowsItsFiles(download) ? ". Its files are still there" : ""}
+        {download.job?.state === "finished" || !knowsItsFiles(download)
           ? "."
           : download.job?.location === undefined
             ? ", in its folder for what is not complete."

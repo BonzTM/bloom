@@ -489,6 +489,30 @@ it("says why the client gave no answer to the question, and what changed after i
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("opens the list after a step back from a version that can do more", async () => {
+  signIn();
+  setMockDownloads([
+    atUsenet(1, { removal: { way: "delete_files", state: "unclear" } }),
+    atUsenet(2, {
+      job: job({ state: "finished", location: "/data/two" }),
+      removed_at: "2027-01-02T12:00:00Z",
+      handled_at: "2027-01-02T12:00:00Z",
+      handled_how: "files_deleted",
+    }),
+    atUsenet(3),
+  ]);
+  const first = renderApp("/downloads");
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent(
+    "Alpha gave no clear answer to something that this version of Bloom does not know.",
+  );
+  expect(await rowOf(/^Release\.3/u)).toBeVisible();
+  first.unmount();
+  renderApp("/downloads?view=ended");
+  const row = await rowOf(/^Release\.2/u);
+  expect(row).toHaveTextContent("Bloom removed it at Alpha");
+  expect(row).not.toHaveTextContent("still there");
+});
+
 it("says how a removal without an answer stands, and offers it again", async () => {
   signIn();
   const removal = (number: number, state: "running" | "unclear" | "failed") =>

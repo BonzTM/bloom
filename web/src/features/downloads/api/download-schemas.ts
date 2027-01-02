@@ -103,7 +103,8 @@ export const downloadSchema = z.object({
   // A removal without an answer.
   removal: z
     .object({
-      way: removalWaySchema,
+      // A newer version can have left another word, and the list still opens.
+      way: z.string(),
       state: z.enum(["running", "unclear", "failed"]),
     })
     .optional(),
