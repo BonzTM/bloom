@@ -75,8 +75,14 @@ var setMatchClock = sync.OnceFunc(func() { regexp2.SetTimeoutCheckPeriod(matchCl
 
 // NewReader returns a reader without work.
 func NewReader() *Reader {
+	return NewReaderWithin(maxWork)
+}
+
+// NewReaderWithin returns a reader with another limit for the time of one answer, for the
+// tests of a caller that are not about that limit: a computer can be slow.
+func NewReaderWithin(limit time.Duration) *Reader {
 	setMatchClock()
-	return &Reader{turns: newTurns(workers), room: newRoom(), short: shortWork, whole: maxWork}
+	return &Reader{turns: newTurns(workers), room: newRoom(), short: min(shortWork, limit), whole: limit}
 }
 
 func (r *Reader) waitingFor() int { return r.turns.waiting() }

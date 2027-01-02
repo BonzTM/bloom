@@ -147,7 +147,7 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 			return answer, size, err
 		}
 		if err != nil {
-			kind = core.IndexerMalformed
+			kind = kindOfReading(err)
 		}
 	}
 	// Some sites send their login page, or a message beside an empty list, with a good status.
@@ -163,6 +163,19 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
 	return definition.Answer{}, 0, failed
+}
+
+// kindOfReading says why there are no results in an answer that arrived. Only an answer of
+// another shape points to a wrong address.
+func kindOfReading(err error) core.IndexerErrorKind {
+	switch {
+	case errors.Is(err, definition.ErrTooSlow):
+		return core.IndexerTimeout
+	case errors.Is(err, definition.ErrTooMuchOutput):
+		return core.IndexerTooLarge
+	default:
+		return core.IndexerMalformed
+	}
 }
 
 func (c *Client) send(ctx context.Context, request definition.Request, maxBytes int64, receive outbound.Receiver) (outbound.Response, error) {

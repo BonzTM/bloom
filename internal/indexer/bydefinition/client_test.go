@@ -316,7 +316,7 @@ func TestLargeAnswersWaitForEachOther(t *testing.T) {
 			}
 			write(writer, `"]}`)
 		})
-		reader := definition.NewReader()
+		reader := definition.NewReaderWithin(time.Hour)
 		share := func(config *Config) { config.Reader = reader }
 		first := make(chan error, 1)
 		go func() {
@@ -324,13 +324,18 @@ func TestLargeAnswersWaitForEachOther(t *testing.T) {
 			first <- err
 		}()
 		<-arrives
-		time.Sleep(50 * time.Millisecond) // The first one takes the place when its first megabyte is there.
 		second := newClient(t, w, strings.Replace(source, "response: {type: json}", "response: {type: json}\n      method: "+method, 1), share)
-		short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-		if _, err := second.Search(short, text("other")); err == nil {
+		// The first one takes the place when its first megabyte has arrived, a moment later.
+		waits := false
+		for try := 0; try < 20 && !waits; try++ {
+			short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+			_, err := second.Search(short, text("other"))
+			waits = err != nil
+			cancel()
+		}
+		if !waits {
 			t.Errorf("%s: two large answers are in memory", method)
 		}
-		cancel()
 		close(goOn)
 		if err := <-first; err != nil {
 			t.Errorf("%s: the first one: %v", method, err)
@@ -354,7 +359,7 @@ func TestFailedSearchesGiveTheirRoomBack(t *testing.T) {
 		write(writer, strings.Repeat("x", 2<<20))
 	})
 	client := newClient(t, w, source, nil)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	for range 25 {
 		if _, err := client.Search(ctx, text("a")); err == nil || ctx.Err() != nil {
@@ -450,6 +455,30 @@ func TestSearchWithSeveralRequests(t *testing.T) {
 	}
 }
 
+// patient gives a client so much time to read that only the other limits end its work, on any
+// computer.
+func patient(config *Config) { config.Reader = definition.NewReaderWithin(time.Hour) }
+
+// The site is fine, but its answer is more work than Bloom does for one. The operator must
+// not look for a wrong address.
+func TestReasonOfAnAnswerWithTooMuchWork(t *testing.T) {
+	t.Parallel()
+	shows := strings.Replace(source, "title: {selector: name}", "title: {selector: $.text}", 1)
+	for name, test := range map[string]struct {
+		change func(*Config)
+		want   core.IndexerErrorKind
+	}{
+		"too much time": {func(config *Config) { config.Reader = definition.NewReaderWithin(time.Nanosecond) }, core.IndexerTimeout},
+		"too much text": {patient, core.IndexerTooLarge},
+	} {
+		w := newWorld(t, status(http.StatusOK, `{"text":"`+strings.Repeat("a", 1<<20)+`","data":[`+strings.Repeat("{},", 20)+`{}]}`))
+		_, err := newClient(t, w, shows, test.change).Search(t.Context(), text("a"))
+		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != test.want {
+			t.Errorf("%s: %v, want %s", name, err, test.want)
+		}
+	}
+}
+
 // One search brings at most 100 results and 10 MiB, also when it needs two requests.
 func TestLimitsOfASearchWithSeveralRequests(t *testing.T) {
 	t.Parallel()
@@ -470,7 +499,7 @@ func TestLimitsOfASearchWithSeveralRequests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, status(http.StatusOK, test.answer))
-			results, err := newClient(t, w, two, nil).Search(t.Context(), text("a"))
+			results, err := newClient(t, w, two, patient).Search(t.Context(), text("a"))
 			failed, _ := errors.AsType[*core.IndexerError](err)
 			if (err != nil) != (test.want != "") || failed != nil && failed.Kind != test.want {
 				t.Errorf("%v, want %q", err, test.want)

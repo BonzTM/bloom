@@ -114,7 +114,7 @@ const (
 	IndexerLimited IndexerErrorKind = "limited"
 	// IndexerUnavailable reports no connection, or a failure at the site.
 	IndexerUnavailable IndexerErrorKind = "unavailable"
-	// IndexerTimeout reports that no complete answer came in time.
+	// IndexerTimeout reports that no complete answer came, or could be read, in time.
 	IndexerTimeout IndexerErrorKind = "timeout"
 	// IndexerMalformed reports an answer that is not of the protocol, such as a web page.
 	IndexerMalformed IndexerErrorKind = "malformed"
