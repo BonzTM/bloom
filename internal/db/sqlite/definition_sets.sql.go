@@ -114,6 +114,39 @@ func (q *Queries) DeleteUnusedDefinitionSets(ctx context.Context) error {
 	return err
 }
 
+const getDefinition = `-- name: GetDefinition :one
+SELECT site_id, name, site_type, format, content, problem FROM definitions
+WHERE set_id = ?1 AND site_id = ?2
+`
+
+type GetDefinitionParams struct {
+	SetID  string
+	SiteID string
+}
+
+type GetDefinitionRow struct {
+	SiteID   string
+	Name     string
+	SiteType string
+	Format   int64
+	Content  []byte
+	Problem  string
+}
+
+func (q *Queries) GetDefinition(ctx context.Context, arg GetDefinitionParams) (GetDefinitionRow, error) {
+	row := q.db.QueryRowContext(ctx, getDefinition, arg.SetID, arg.SiteID)
+	var i GetDefinitionRow
+	err := row.Scan(
+		&i.SiteID,
+		&i.Name,
+		&i.SiteType,
+		&i.Format,
+		&i.Content,
+		&i.Problem,
+	)
+	return i, err
+}
+
 const getDefinitionSource = `-- name: GetDefinitionSource :one
 
 SELECT address, hosts, load_wanted, current_set_id, failures, failure, retry_at FROM definition_source WHERE id = 1
@@ -207,6 +240,58 @@ func (q *Queries) GetDefinitionState(ctx context.Context, rowLimit int64) ([]Get
 			&i.Definitions,
 			&i.Unreadable,
 			&i.SiteID,
+			&i.Problem,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDefinitions = `-- name: ListDefinitions :many
+SELECT site_id, name, site_type, format, content, problem FROM definitions
+WHERE set_id = ?1 AND site_id > ?2
+ORDER BY site_id
+LIMIT ?3
+`
+
+type ListDefinitionsParams struct {
+	SetID       string
+	AfterSiteID string
+	PageSize    int64
+}
+
+type ListDefinitionsRow struct {
+	SiteID   string
+	Name     string
+	SiteType string
+	Format   int64
+	Content  []byte
+	Problem  string
+}
+
+func (q *Queries) ListDefinitions(ctx context.Context, arg ListDefinitionsParams) ([]ListDefinitionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDefinitions, arg.SetID, arg.AfterSiteID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDefinitionsRow{}
+	for rows.Next() {
+		var i ListDefinitionsRow
+		if err := rows.Scan(
+			&i.SiteID,
+			&i.Name,
+			&i.SiteType,
+			&i.Format,
+			&i.Content,
 			&i.Problem,
 		); err != nil {
 			return nil, err

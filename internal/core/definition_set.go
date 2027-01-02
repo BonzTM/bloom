@@ -105,3 +105,11 @@ type DefinitionSettings interface {
 func ValidDefinitionHosts(hosts []string) bool {
 	return len(hosts) <= maxIndexerHosts && !slices.ContainsFunc(hosts, func(host string) bool { return !validHost(host) })
 }
+
+// DefinitionReader reads the files of a set.
+type DefinitionReader interface {
+	// Definitions returns a page in the order of the site IDs, and none at the end.
+	Definitions(ctx context.Context, setID, afterSiteID string, pageSize int) ([]SiteDefinition, error)
+	// Definition returns ErrNotFound when the set does not have the site, or is gone.
+	Definition(ctx context.Context, setID, siteID string) (SiteDefinition, error)
+}

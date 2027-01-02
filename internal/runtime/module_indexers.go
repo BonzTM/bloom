@@ -22,6 +22,7 @@ type indexersParts struct {
 	sites       *indexer.Service
 	loader      *sets.Loader
 	definitions *sets.Manager
+	catalog     *sets.Catalog
 	// searches use the sites.
 	searches *indexer.Searches
 }
@@ -40,8 +41,9 @@ func indexersModule(parts indexersParts) module {
 	}
 }
 
-func (p indexersParts) addHandlers(deps *httpapi.Deps) {
-	deps.IndexerSites, deps.DefinitionSets, deps.ReleaseSearches = p.sites, p.definitions, p.searches
+func (p *indexersParts) addHandlers(deps *httpapi.Deps) {
+	deps.IndexerSites, deps.DefinitionSets, deps.DefinitionCatalog = p.sites, p.definitions, p.catalog
+	deps.ReleaseSearches = p.searches
 }
 
 func wireIndexers(
@@ -63,31 +65,30 @@ func wireIndexers(
 	if err != nil {
 		return indexersParts{}, fmt.Errorf("build indexer service: %w", err)
 	}
-	loader, definitions, err := buildDefinitions(pool, cfg, gate, clock, logger)
-	if err != nil {
+	parts := indexersParts{gate: gate, sites: sites}
+	if err = parts.addDefinitions(pool, cfg, clock, logger); err != nil {
 		return indexersParts{}, err
 	}
-	searches, err := wireReleaseSearches(pool, cfg, sites)
-	return indexersParts{gate: gate, sites: sites, loader: loader, definitions: definitions, searches: searches}, err
+	parts.searches, err = wireReleaseSearches(pool, cfg, sites)
+	return parts, err
 }
 
-// buildDefinitions keeps the definitions of sites without an API (spec 0007).
-func buildDefinitions(
-	pool *sql.DB, cfg config.Config, gate core.ModuleGate, clock core.Clock, logger *slog.Logger,
-) (*sets.Loader, *sets.Manager, error) {
+// addDefinitions keeps the definitions of sites without an API (spec 0007).
+func (p *indexersParts) addDefinitions(pool *sql.DB, cfg config.Config, clock core.Clock, logger *slog.Logger) error {
 	store, err := db.NewDefinitionSetStore(pool, cfg.Database.Driver)
 	if err != nil {
-		return nil, nil, fmt.Errorf("build definition set store: %w", err)
+		return fmt.Errorf("build definition set store: %w", err)
 	}
-	loader, err := sets.NewLoader(sets.Dependencies{Source: store, Writer: store, Gate: gate, Clock: clock, Logger: logger})
+	p.loader, err = sets.NewLoader(sets.Dependencies{Source: store, Writer: store, Gate: p.gate, Clock: clock, Logger: logger})
 	if err != nil {
-		return nil, nil, fmt.Errorf("build definition loader: %w", err)
+		return fmt.Errorf("build definition loader: %w", err)
 	}
-	manager, err := sets.NewManager(store, gate, clock)
+	p.definitions, err = sets.NewManager(store, p.gate, clock)
 	if err != nil {
-		return nil, nil, fmt.Errorf("build definition manager: %w", err)
+		return fmt.Errorf("build definition manager: %w", err)
 	}
-	return loader, manager, nil
+	p.catalog, err = sets.NewCatalog(store)
+	return err
 }
 
 func wireReleaseSearches(pool *sql.DB, cfg config.Config, sites *indexer.Service) (*indexer.Searches, error) {

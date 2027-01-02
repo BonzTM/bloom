@@ -185,7 +185,7 @@ func (s *Server) routeAvailable(route apiRoute) bool {
 	if strings.HasPrefix(route.path, "/api/v1/downloaders/") && s.downloadClients == nil {
 		return false
 	}
-	if strings.HasPrefix(route.path, "/api/v1/indexers/") && (s.indexerSites == nil || s.definitionSets == nil) {
+	if strings.HasPrefix(route.path, "/api/v1/indexers/") && (s.indexerSites == nil || s.definitionSets == nil || s.definitionCatalog == nil) {
 		return false
 	}
 	if (route.module != "" || strings.HasPrefix(route.path, "/api/v1/modules")) && s.modules == nil {

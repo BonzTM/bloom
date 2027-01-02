@@ -325,6 +325,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.addMailChannel(ctx, t, s.mail)
 	s.shared["definitions"] = s.definitionArchive(t)
 	s.switchModule(ctx, t, "indexers", true)
+	s.uploadDefinitions(ctx, t)
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 	s.switchModule(ctx, t, "downloaders", true)
 	s.shared["download client"], s.shared["spare download client"] = s.addClient(ctx, t, "Matrix client").ID, s.addClient(ctx, t, "Spare client").ID

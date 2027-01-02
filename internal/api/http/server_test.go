@@ -454,6 +454,8 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodPut, path: "/api/v1/indexers/sites/{id}/enabled", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/indexers/sites/{id}/test", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},
 		{method: http.MethodGet, path: "/api/v1/indexers/definitions", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/indexers/definitions/sites", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/indexers/definitions/sites/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/indexers/definitions/source", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/indexers/definitions/retry", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/indexers/definitions/set", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},

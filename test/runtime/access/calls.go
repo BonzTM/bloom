@@ -191,6 +191,7 @@ var parameterRecords = [][2]string{
 	{"/metadata/movies/{id}", "{asked title}"},
 	{"/metadata/{id}", "28"},
 	{"/downloaders/clients/{id}", "{download client}"},
+	{"/indexers/definitions/sites/{id}", "api"},
 	{"/indexers/sites/{id}", "{indexer site}"},
 	{"/modules/{name}", "downloaders"},
 	{"/indexers/searches/{id}", "{search}"},

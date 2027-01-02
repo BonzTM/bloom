@@ -29,6 +29,8 @@ type definitionQueries interface {
 	setSource(ctx context.Context, address, hosts string) error
 	retry(ctx context.Context) error
 	useUploaded(ctx context.Context, setID string) error
+	definitions(ctx context.Context, setID, afterSiteID string, pageSize int) ([]core.SiteDefinition, error)
+	definition(ctx context.Context, setID, siteID string) (core.SiteDefinition, error)
 }
 
 // DefinitionSetStore keeps the sets of definitions and where they come from.
@@ -41,6 +43,7 @@ var (
 	_ core.DefinitionSourceStore = (*DefinitionSetStore)(nil)
 	_ core.DefinitionSetWriter   = (*DefinitionSetStore)(nil)
 	_ core.DefinitionSettings    = (*DefinitionSetStore)(nil)
+	_ core.DefinitionReader      = (*DefinitionSetStore)(nil)
 )
 
 // NewDefinitionSetStore returns the persistence of the sets for one engine.
@@ -175,6 +178,30 @@ func (s *DefinitionSetStore) DefinitionState(
 		return core.DefinitionSourceState{}, nil, fmt.Errorf("get definition state: %w", err)
 	}
 	return source, set, nil
+}
+
+// Definitions implements core.DefinitionReader.
+func (s *DefinitionSetStore) Definitions(ctx context.Context, setID, afterSiteID string, pageSize int) ([]core.SiteDefinition, error) {
+	if pageSize < 1 {
+		return nil, core.ErrInvalidArgument
+	}
+	page, err := s.queries.definitions(ctx, setID, afterSiteID, pageSize)
+	if err != nil {
+		return nil, fmt.Errorf("list definitions: %w", err)
+	}
+	return page, nil
+}
+
+// Definition implements core.DefinitionReader.
+func (s *DefinitionSetStore) Definition(ctx context.Context, setID, siteID string) (core.SiteDefinition, error) {
+	found, err := s.queries.definition(ctx, setID, siteID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.SiteDefinition{}, core.ErrNotFound
+	}
+	if err != nil {
+		return core.SiteDefinition{}, fmt.Errorf("get definition: %w", err)
+	}
+	return found, nil
 }
 
 func storedDefinitionSource(
