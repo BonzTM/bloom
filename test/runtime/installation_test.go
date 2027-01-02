@@ -65,6 +65,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		client := s.addClient(ctx, t, "Old client")
 		if olderHas(t, "/downloaders/downloads") {
 			s.leaveFinished(ctx, t, client.ID)
+			if olderHas(t, blockedPath) {
+				s.leaveBlocked(ctx, t)
+			}
 		}
 	}
 	if olderHas(t, storedFormPath) {

@@ -1309,3 +1309,105 @@ func TestDeskRefusesARetryThatCannotWork(t *testing.T) {
 	}
 	refused("its client was removed", left, core.DownloadRetryClientRemoved)
 }
+
+// DL-11: what somebody blocks gets to no client, also when its file is on the way, and the same
+// torrent from another site does not either.
+func TestQueueSendsNothingThatIsBlocked(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "qBittorrent", core.DownloadClientQBittorrent)
+	h.site.file = core.IndexerFile{Data: []byte("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee")}
+	desk, err := queue.NewDesk(h.store, foundReleases{"bad": {
+		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerTorznab, Title: "Bad", Fingerprint: "Bad", Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+	}}, h.clients, h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.account(t, "one")
+	first := h.send(t, client, "First")
+	h.site.fetched = func() {
+		h.site.fetched = nil
+		if _, isNew, blockErr := desk.BlockDownload(t.Context(), "one", first.ID); blockErr != nil || !isNew {
+			t.Errorf("a block during the fetch: %t, %v", isNew, blockErr)
+		}
+	}
+	h.pass(t, 0)
+	if got := h.assert(t, "blocked during the fetch", first, core.DownloadGivenUp, ""); got.HandledHow != core.DownloadHandledByBlock {
+		t.Errorf("handled %q", got.HandledHow)
+	}
+	// The block came before the file, and the file tells it the hash.
+	elsewhere := h.send(t, client, "The same torrent at another site")
+	h.pass(t, 0)
+	if got := h.assert(t, "the same torrent", elsewhere, core.DownloadNotAccepted, core.DownloadReasonBlocked); got.Retry() != core.DownloadRetryBlocked {
+		t.Errorf("its retry is %q", got.Retry())
+	}
+	if _, retryErr := desk.Retry(t.Context(), "one", elsewhere.ID); !errors.Is(retryErr, core.ErrReleaseBlocked) {
+		t.Errorf("a retry: %v", retryErr)
+	}
+	if len(client.added) != 0 {
+		t.Fatalf("the client got %d calls", len(client.added))
+	}
+
+	if _, _, foundErr := desk.BlockFound(t.Context(), "two", "bad"); !errors.Is(foundErr, core.ErrNotFound) {
+		t.Errorf("a result of somebody else: %v", foundErr)
+	}
+	if bad, isNew, foundErr := desk.BlockFound(t.Context(), "one", "bad"); foundErr != nil || !isNew || bad.Name != "Bad" || bad.AccountName != "one" {
+		t.Errorf("a block from a search = %+v, %t, %v", bad, isNew, foundErr)
+	}
+	if _, _, sendErr := desk.Send(t.Context(), "one", "bad", h.idOf(t, client)); !errors.Is(sendErr, core.ErrReleaseBlocked) {
+		t.Errorf("Send: %v", sendErr)
+	}
+
+	blocked, err := desk.ListBlocked(t.Context(), nil, 10)
+	if err != nil || len(blocked) != 2 {
+		t.Fatalf("%d are blocked, %v", len(blocked), err)
+	}
+	for _, one := range blocked {
+		if unblockErr := desk.Unblock(t.Context(), one.ID); unblockErr != nil {
+			t.Fatal(unblockErr)
+		}
+	}
+	retried, err := desk.Retry(t.Context(), "one", elsewhere.ID)
+	if err != nil {
+		t.Fatalf("a retry after Unblock: %v", err)
+	}
+	h.pass(t, 0)
+	h.assert(t, "after Unblock", retried, core.DownloadFollowing, "")
+	if client.accepted() != 1 {
+		t.Errorf("%d jobs, want 1", client.accepted())
+	}
+}
+
+// A blocked release ends at once, also while its client is away and its next try is later. Nobody
+// asks the client or the site about it.
+func TestQueueEndsABlockedDownloadWhoseClientIsAway(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	client.notReady = clientFailure(core.DownloadClientUnreachable, "")
+	blocked, other := h.send(t, client, "Blocked"), h.send(t, client, "Other")
+	h.pass(t, 0)
+	h.assert(t, "its client is away", blocked, core.DownloadWaiting, "unreachable")
+	// From a search, so the person who sent it may not know of the block.
+	block := func(download core.Download) {
+		t.Helper()
+		release := core.BlockedRelease{
+			ID: newID(t), BlockedAt: h.clock.Now(), Fingerprint: download.Release.Fingerprint, Name: download.Release.Name, SiteName: "Site", Protocol: download.Release.Protocol,
+		}
+		if _, _, err := h.store.BlockRelease(t.Context(), release); err != nil {
+			t.Fatal(err)
+		}
+	}
+	block(blocked)
+	h.pass(t, time.Second) // Long before its next try.
+	h.assert(t, "blocked", blocked, core.DownloadNotAccepted, core.DownloadReasonBlocked)
+	h.assert(t, "the other one", other, core.DownloadWaiting, "unreachable")
+	checks := client.checks
+	late := h.send(t, client, "Late")
+	block(late)
+	h.pass(t, 0)
+	h.assert(t, "blocked before its first turn", late, core.DownloadNotAccepted, core.DownloadReasonBlocked)
+	if client.checks != checks || h.site.fetches != 0 {
+		t.Errorf("Bloom asked the client %d times and the site %d times about a blocked one", client.checks-checks, h.site.fetches)
+	}
+}

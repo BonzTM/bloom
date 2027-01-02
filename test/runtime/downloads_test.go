@@ -40,6 +40,7 @@ var downloadChecks = []struct {
 	{"stop-during-a-send", checkStopDuringDownload},
 	{"send-again-and-give-up", checkSendAgain},
 	{"retry", checkRetry},
+	{"block", checkBlock},
 	{"jobs-of-others", checkJobsOfOthers},
 	{"client-away", checkSendsWhileAway},
 	{"module-off", checkDownloadsModuleOff},
@@ -106,28 +107,46 @@ func newDownloadSite(ctx context.Context, t *testing.T, engine, name string) *do
 	return s
 }
 
+type foundRelease struct {
+	ID, Title, Protocol string
+	SiteName            string `json:"site_name"`
+	Blocked             bool
+}
+
 // findReleases searches once. Each check takes results that no other one used.
 func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int) {
+	t.Helper()
+	found := 0
+	s.eachResult(ctx, t, func(one foundRelease) {
+		found++
+		if one.Title != "Release" { // another site
+			s.releases[one.Protocol] = append(s.releases[one.Protocol], one.Title+"|"+one.ID)
+		}
+	})
+	if found < want {
+		t.Fatalf("the search found %d releases, want %d", found, want)
+	}
+}
+
+// eachResult searches, and reads every page of the results.
+func (s *downloadSite) eachResult(ctx context.Context, t *testing.T, use func(foundRelease)) {
 	t.Helper()
 	var search releaseSearch
 	s.do(ctx, t, http.StatusAccepted, "download-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "release"}, &search)
 	s.wait(ctx, t, shortPass, "the search", func(ctx context.Context) error {
-		if err := s.api.Expect(ctx, http.StatusOK, "download-search", http.MethodGet, "/indexers/searches/"+search.ID, nil, &search); err != nil || search.Finished && search.Found >= want {
+		if err := s.api.Expect(ctx, http.StatusOK, "download-search", http.MethodGet, "/indexers/searches/"+search.ID, nil, &search); err != nil || search.Finished {
 			return err
 		}
 		return fmt.Errorf("the search is %+v", search)
 	})
 	for cursor := ""; ; {
 		var page struct {
-			Items      []struct{ ID, Title, Protocol string }
+			Items      []foundRelease
 			NextCursor string `json:"next_cursor"`
 		}
 		s.do(ctx, t, http.StatusOK, "download-results", http.MethodGet, "/indexers/searches/"+search.ID+"/results?page_size=100"+cursor, nil, &page)
 		for _, one := range page.Items {
-			if one.Title == "Release" { // another site
-				continue
-			}
-			s.releases[one.Protocol] = append(s.releases[one.Protocol], one.Title+"|"+one.ID)
+			use(one)
 		}
 		if page.NextCursor == "" {
 			return
@@ -139,6 +158,7 @@ func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int)
 type download struct {
 	ID, Phase, Reason, Replaces string
 	Retry                       string
+	Blocked                     bool
 	Release                     struct{ Name string }
 	Job                         struct{ State string }
 	Stalled                     bool
@@ -585,6 +605,104 @@ func (s *downloadSite) untilRetry(ctx context.Context, t *testing.T, kind, id, w
 		}
 		return err
 	})
+}
+
+const blockedPath = "/downloaders/blocked"
+
+type blockedRelease struct{ ID, Name string }
+
+// leaveBlocked blocks the release of a download, for the upgrade.
+func (s *site) leaveBlocked(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var page struct{ Items []download }
+	s.do(ctx, t, http.StatusOK, "left-downloads", http.MethodGet, downloadsPath, nil, &page)
+	if len(page.Items) == 0 {
+		t.Fatal("there is no download whose release can be blocked")
+	}
+	s.do(ctx, t, http.StatusCreated, "left-blocked", http.MethodPost, downloadsPath+"/"+page.Items[0].ID+"/block", nil, nil)
+}
+
+// found searches again, and returns the result of one site with this title.
+func (s *downloadSite) found(ctx context.Context, t *testing.T, site, title string) foundRelease {
+	t.Helper()
+	var match foundRelease
+	s.eachResult(ctx, t, func(one foundRelease) {
+		if one.SiteName == site && one.Title == title {
+			match = one
+		}
+	})
+	if match.ID == "" {
+		t.Fatalf("no result %s of %s", title, site)
+	}
+	return match
+}
+
+// checkBlock: DL-11. The job of one release fails at each client, and somebody blocks it.
+func checkBlock(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	// The same torrents, at another site.
+	s.do(ctx, t, http.StatusCreated, "other-torrents", http.MethodPost, "/indexers/sites", s.newIndexer("other-torrents", "torznab", "/many-torrents/api", standin.IndexerKey), nil)
+	for _, kind := range clientKinds {
+		site := "many-nzb"
+		if kind == "qbittorrent" {
+			site = "many-torrents"
+		}
+		sent := s.send(ctx, t, kind, 2) // the failed job, and the one after Unblock
+		name := sent.Release.Name
+		s.until(ctx, t, kind+" has it", sent.ID, "following")
+		isIt := func(job standin.ClientJob) bool {
+			return job.Client == kind && (job.Name == name || strings.HasPrefix(job.Name, name+" "))
+		}
+		s.downloadClients.Change(func(job *standin.ClientJob) bool {
+			if isIt(*job) {
+				job.Failure = "It is fake"
+			}
+			return true
+		})
+		want := "possible"
+		if kind == "qbittorrent" {
+			want = "still_at_client"
+		}
+		s.untilRetry(ctx, t, kind, sent.ID, want)
+		var blocked blockedRelease
+		s.do(ctx, t, http.StatusCreated, "block", http.MethodPost, downloadsPath+"/"+sent.ID+"/block", nil, &blocked)
+		if now := s.until(ctx, t, kind+", blocked", sent.ID, "following"); now.HandledHow != "blocked" || !now.Blocked {
+			t.Errorf("%s: the failed one is %+v", kind, now)
+		}
+		result := s.found(ctx, t, site, name)
+		if !result.Blocked {
+			t.Errorf("%s: a new search does not mark %s", kind, name)
+		}
+		refused := func(code, path string, input any) {
+			t.Helper()
+			if status, answer := s.answer(ctx, t, s.api, http.MethodPost, path, input); status != http.StatusConflict || answer.Code != code {
+				t.Errorf("%s: %s = %d %+v, want %s", kind, path, status, answer, code)
+			}
+		}
+		refused("release_blocked", downloadsPath, object{"release_id": result.ID, "client_id": s.clients[kind]})
+		refused("download_in_other_phase", downloadsPath+"/"+sent.ID+"/retry", nil) // The block has handled it.
+		if kind == "qbittorrent" {
+			s.downloadClients.Change(func(job *standin.ClientJob) bool { return !isIt(*job) })
+			s.wanted[kind+" "+name] = 1
+			other := s.found(ctx, t, "other-torrents", name)
+			if other.Blocked {
+				t.Errorf("the torrent of the other site is marked before Bloom had its file")
+			}
+			var elsewhere download
+			s.do(ctx, t, http.StatusCreated, "download-elsewhere", http.MethodPost, downloadsPath, object{"release_id": other.ID, "client_id": s.clients[kind]}, &elsewhere)
+			if now := s.until(ctx, t, "the same torrent from another site", elsewhere.ID, "failed"); now.Reason != "release_blocked" || now.Retry != "blocked" {
+				t.Errorf("the same torrent from another site is %+v", now)
+			}
+			s.assertJobs(t, "blocked at every site", kind, name, 0)
+		} else {
+			s.assertJobs(t, "blocked", kind, name, 1)
+		}
+		s.until(ctx, t, kind+" still takes another one", s.send(ctx, t, kind, 1).ID, "following")
+		s.do(ctx, t, http.StatusNoContent, "unblock", http.MethodDelete, blockedPath+"/"+blocked.ID, nil, nil)
+		var again download
+		s.do(ctx, t, http.StatusCreated, "download-unblocked", http.MethodPost, downloadsPath, object{"release_id": result.ID, "client_id": s.clients[kind]}, &again)
+		s.until(ctx, t, kind+" has it after Unblock", again.ID, "following")
+	}
 }
 
 // checkJobsOfOthers: DL-7. Others use the same category. One of them has added a torrent just

@@ -25,7 +25,7 @@ var backupTables = []string{
 	"account_contacts", "account_email_confirmations", "account_identities",
 	"account_media_match_blocks", "account_media_users", "account_notification_preferences",
 	"account_request_quotas", "account_roles", "account_username_migration_backup", "accounts", "api_keys",
-	"backup_files", "backup_schedule",
+	"backup_files", "backup_schedule", "blocked_releases",
 	"calendar_dates", "calendar_reader", "calendar_titles",
 	"alert_channels", "alert_watch", "alerts",
 	"connection_health", "definition_sets", "definition_source", "definitions", "deleted_watches",

@@ -362,8 +362,10 @@ const endDownloadTurn = `-- name: EndDownloadTurn :execrows
 UPDATE downloads
 SET phase = $1, reason = $2, tries = $3, next_try_at = $4,
     claim_until = $5, updated_at = $5,
-    sealed_ref = CASE WHEN CAST($6 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE id = $7 AND phase = 'waiting' AND claim_until = $8
+    hash_one = CASE WHEN CAST($6 AS TEXT) = '' THEN hash_one ELSE CAST($6 AS TEXT) END,
+    hash_two = CASE WHEN CAST($7 AS TEXT) = '' THEN hash_two ELSE CAST($7 AS TEXT) END,
+    sealed_ref = CASE WHEN CAST($8 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE id = $9 AND phase = 'waiting' AND claim_until = $10
 `
 
 type EndDownloadTurnParams struct {
@@ -372,6 +374,8 @@ type EndDownloadTurnParams struct {
 	Tries      int64
 	NextTryAt  time.Time
 	EndedAt    time.Time
+	HashOne    string
+	HashTwo    string
 	KeepRef    int32
 	ID         string
 	ClaimUntil time.Time
@@ -384,6 +388,8 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 		arg.Tries,
 		arg.NextTryAt,
 		arg.EndedAt,
+		arg.HashOne,
+		arg.HashTwo,
 		arg.KeepRef,
 		arg.ID,
 		arg.ClaimUntil,
@@ -394,21 +400,22 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 	return result.RowsAffected()
 }
 
-const endRetriedDownload = `-- name: EndRetriedDownload :execrows
+const endUnsentDownload = `-- name: EndUnsentDownload :execrows
 UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = $1, handled_at = $2, handled_how = $3
-WHERE id = $4 AND phase = 'failed'
+WHERE id = $4 AND phase IN ('waiting', 'failed')
 `
 
-type EndRetriedDownloadParams struct {
+type EndUnsentDownloadParams struct {
 	At         time.Time
 	HandledAt  sql.NullTime
 	HandledHow string
 	ID         string
 }
 
-// The same for one that was not sent, when its successor is stored.
-func (q *Queries) EndRetriedDownload(ctx context.Context, arg EndRetriedDownloadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, endRetriedDownload,
+// The same for one that was not sent, when a retry or a block deals with it. A turn that runs for
+// a waiting one cannot store its intent then.
+func (q *Queries) EndUnsentDownload(ctx context.Context, arg EndUnsentDownloadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endUnsentDownload,
 		arg.At,
 		arg.HandledAt,
 		arg.HandledHow,
@@ -469,7 +476,9 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = $1
@@ -520,6 +529,7 @@ type GetDownloadRow struct {
 	RemovalAt           sql.NullTime
 	RemovalUntil        sql.NullTime
 	RemovalHow          string
+	IsBlocked           int32
 }
 
 func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, error) {
@@ -570,6 +580,7 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 		&i.RemovalAt,
 		&i.RemovalUntil,
 		&i.RemovalHow,
+		&i.IsBlocked,
 	)
 	return i, err
 }
@@ -581,7 +592,9 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = $1 AND d.mark = $2
@@ -637,6 +650,7 @@ type GetDownloadByMarkRow struct {
 	RemovalAt           sql.NullTime
 	RemovalUntil        sql.NullTime
 	RemovalHow          string
+	IsBlocked           int32
 }
 
 func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkParams) (GetDownloadByMarkRow, error) {
@@ -687,6 +701,7 @@ func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkPa
 		&i.RemovalAt,
 		&i.RemovalUntil,
 		&i.RemovalHow,
+		&i.IsBlocked,
 	)
 	return i, err
 }
@@ -732,6 +747,16 @@ func (q *Queries) HandleDownload(ctx context.Context, arg HandleDownloadParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const hurryBlockedDownloads = `-- name: HurryBlockedDownloads :exec
+UPDATE downloads SET next_try_at = created_at WHERE fingerprint = $1 AND phase = 'waiting'
+`
+
+// A blocked download that waits ends at its next turn, so that turn comes now.
+func (q *Queries) HurryBlockedDownloads(ctx context.Context, fingerprint string) error {
+	_, err := q.db.ExecContext(ctx, hurryBlockedDownloads, fingerprint)
+	return err
 }
 
 const hurryDownloadClientLook = `-- name: HurryDownloadClientLook :exec
@@ -787,7 +812,9 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST($1 AS TEXT) = '' OR d.phase = CAST($1 AS TEXT))
@@ -858,6 +885,7 @@ type ListDownloadsRow struct {
 	RemovalAt           sql.NullTime
 	RemovalUntil        sql.NullTime
 	RemovalHow          string
+	IsBlocked           int32
 }
 
 // A view is what the person has to do next, as core.DownloadView says. A job whose client was
@@ -922,6 +950,7 @@ func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([
 			&i.RemovalAt,
 			&i.RemovalUntil,
 			&i.RemovalHow,
+			&i.IsBlocked,
 		); err != nil {
 			return nil, err
 		}
@@ -1147,7 +1176,9 @@ const startDownload = `-- name: StartDownload :execrows
 UPDATE downloads
 SET phase = 'sending', reason = '', intent_at = $1, claim_until = $2,
     hash_one = $3, hash_two = $4, updated_at = $5
-WHERE id = $6 AND phase = 'waiting' AND claim_until = $7 AND claim_until > $5
+WHERE downloads.id = $6 AND phase = 'waiting' AND claim_until = $7 AND claim_until > $5
+  AND NOT EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = downloads.fingerprint
+      OR (b.hash_one <> '' AND b.hash_one = $3) OR (b.hash_two <> '' AND b.hash_two = $4))
 `
 
 type StartDownloadParams struct {

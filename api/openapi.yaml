@@ -2047,6 +2047,79 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}/block:
+    post:
+      tags: [downloaders]
+      operationId: blockDownload
+      summary: Block the release of a download.
+      description: |
+        Requires `downloads.manage`. Nobody can send the release again until somebody unblocks it. A failed or missing
+        download is handled with it. It changes nothing at the client, and a job that runs goes on.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The release was blocked before.", content: { application/json: { schema: { $ref: "#/components/schemas/BlockedRelease" } } } }
+        "201": { description: "The blocked release.", content: { application/json: { schema: { $ref: "#/components/schemas/BlockedRelease" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/blocked:
+    get:
+      tags: [downloaders]
+      operationId: listBlockedReleases
+      summary: List the blocked releases, the newest first.
+      description: Requires `downloads.manage`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: "A page of blocked releases.", content: { application/json: { schema: { $ref: "#/components/schemas/BlockedReleasesResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [downloaders]
+      operationId: blockRelease
+      summary: Block a result of an own search.
+      description: |
+        Requires `downloads.manage` and `releases.search`. Bloom knows the release at its site then, and not yet the hash
+        of a torrent.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlockReleaseRequest" } } } }
+      responses:
+        "200": { description: "The release was blocked before.", content: { application/json: { schema: { $ref: "#/components/schemas/BlockedRelease" } } } }
+        "201": { description: "The blocked release.", content: { application/json: { schema: { $ref: "#/components/schemas/BlockedRelease" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/SearchExpired" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/blocked/{id}:
+    delete:
+      tags: [downloaders]
+      operationId: unblockRelease
+      summary: Let everybody send a blocked release again.
+      description: Requires `downloads.manage`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "204": { description: "The release is not blocked any more." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/downloaders/downloads/{id}/give-up:
     post:
       tags: [downloaders]
@@ -8764,6 +8837,7 @@ components:
         categories: { type: array, items: { type: integer } }
         seeders: { type: integer, minimum: 0 }
         peers: { type: integer, minimum: 0 }
+        blocked: { type: boolean, description: "Somebody said that it must not be sent. It is absent otherwise, and while the module `downloaders` is off." }
     IndexerFailure:
       type: object
       description: Why the last calls of the site failed. It is absent when the last one worked.
@@ -8857,6 +8931,30 @@ components:
               kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
               protocol: { type: string, enum: [newznab, torznab], description: The releases that it takes. }
         next_cursor: { type: string, description: Empty on the last page. }
+    BlockReleaseRequest:
+      type: object
+      required: [release_id]
+      additionalProperties: false
+      properties:
+        release_id: { type: string, minLength: 1, maxLength: 100, description: The `id` of a result. }
+    BlockedReleasesResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/BlockedRelease" } }
+        next_cursor: { type: string }
+    BlockedRelease:
+      type: object
+      required: [id, name, site_name, protocol, blocked_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        site_name: { type: string }
+        protocol: { type: string, enum: [newznab, torznab] }
+        blocked_by: { type: string, description: The name of the account. It is absent after the deletion of the account. }
+        blocked_at: { type: string, format: date-time }
     DownloadsResponse:
       type: object
       required: [items, next_cursor]
@@ -8936,7 +9034,7 @@ components:
         ended_at: { type: string, format: date-time, description: When Bloom first saw that the client was done with the job. }
         leftover: { type: boolean, description: "It finished 14 days ago, and nobody handled it. It is absent otherwise." }
         handled_at: { type: string, format: date-time, description: When somebody dealt with it. It is absent before that. }
-        handled_how: { type: string, enum: [person, paused, retried], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more. `retried`: the release was sent once more. Later versions add values." }
+        handled_how: { type: string, enum: [person, paused, retried, blocked], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more. `retried`: the release was sent once more. `blocked`: the release was blocked. Later versions add values." }
         removed_at: { type: string, format: date-time, description: When Bloom took the job out of its client. Its files are there. }
         removal:
           type: object
@@ -8952,10 +9050,12 @@ components:
             at: { type: string, format: date-time }
         retry:
           type: string
-          enum: [possible, client_removed, release_gone, still_at_client]
+          enum: [possible, client_removed, release_gone, still_at_client, blocked]
           description: |
             Only for a download that failed or is missing. Whether it can be sent once more, or why not: its client was
-            removed from Bloom, nothing leads to the file any more, or qBittorrent still has the failed torrent.
+            removed from Bloom, nothing leads to the file any more, qBittorrent still has the failed torrent, or
+            somebody blocked the release.
+        blocked: { type: boolean, description: "Nobody can send the release now. It is absent otherwise." }
         missing_since: { type: string, format: date-time, description: Since when the client does not have the job any more. It is there after 5 minutes. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
         created_at: { type: string, format: date-time }
@@ -9290,6 +9390,7 @@ components:
         - download_in_other_phase
         - download_removal_changed
         - download_cannot_be_retried
+        - release_blocked
         - download_open
         - indexer_check_failed
         - indexer_site_changed

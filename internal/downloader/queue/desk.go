@@ -16,6 +16,7 @@ var ErrOtherProtocol = errors.New("the client takes no releases of this protocol
 type DeskStore interface {
 	core.DownloadReader
 	core.DownloadWriter
+	core.BlockedReleases
 }
 
 // Releases finds the results of searches. core.ReleaseSource satisfies it.
@@ -96,6 +97,8 @@ func (d *Desk) Retry(ctx context.Context, accountID, id string) (core.Download, 
 		return core.Download{}, core.ErrDownloadPhase
 	case core.DownloadRetryPossible:
 		return d.replace(ctx, accountID, before, d.store.RetryDownload)
+	case core.DownloadRetryBlocked:
+		return core.Download{}, core.ErrReleaseBlocked
 	default:
 		return core.Download{}, core.ErrDownloadRetry
 	}
@@ -110,6 +113,7 @@ func (d *Desk) replace(ctx context.Context, accountID string, before core.Downlo
 	}
 	next, err := d.newDownload(core.Download{
 		AccountID: accountID, ClientID: client.ID, ClientKind: client.Kind, Category: client.Category, Release: before.Release, Replaces: before.ID,
+		Hashes: before.Hashes, // for the blocked ones
 	})
 	if err != nil {
 		return core.Download{}, err

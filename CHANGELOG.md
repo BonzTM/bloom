@@ -486,6 +486,9 @@ contracts) gets an entry here.
 - Alerts for indexers. A channel with **Alerts** turned on hears when no indexer has given a good
   answer for 30 minutes, and when one has failed for 24 hours while another one works. Turning an
   indexer or the module off ends its alert without a message.
+- The API blocks a release, so that nobody sends it again until somebody unblocks it: `POST …/downloads/{id}/block`
+  and `GET`, `POST` and `DELETE` below `/api/v1/downloaders/blocked`. Sending a blocked one gets `409` with the new code
+  `release_blocked`, and the results of a search have `blocked`. Migration 00073 adds the table.
 - **Retry** on the page **Downloads** sends the release of a failed or missing download once more, with the same
   title, and the row says why when that cannot work. In the API, this is `POST /api/v1/downloaders/downloads/{id}/retry`
   with the new code `download_cannot_be_retried`, and a download has the new fields `retry` and `handled_how`.

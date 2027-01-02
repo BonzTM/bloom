@@ -36,3 +36,14 @@ func whileOn[T any](ctx context.Context, gate *moduleGate, list func(context.Con
 	}
 	return list(ctx)
 }
+
+// gatedMarks marks no result of a search while the module downloaders is off. Nobody can send
+// then, and the page has no place that explains a mark.
+type gatedMarks struct {
+	gate   *moduleGate
+	blocks core.BlockedReleases
+}
+
+func (g gatedMarks) BlockedFingerprints(ctx context.Context, fingerprints []string) ([]string, error) {
+	return whileOn(ctx, g.gate, func(ctx context.Context) ([]string, error) { return g.blocks.BlockedFingerprints(ctx, fingerprints) })
+}

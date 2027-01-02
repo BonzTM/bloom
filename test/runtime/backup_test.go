@@ -100,6 +100,8 @@ var laterRecords = []string{
 		SELECT '00000000-0000-4000-8000-0000000000f0', id, '00000000-0000-4000-8000-0000000000ef', 'nzbget', 'Client "A"', 'site', 'Site "A"', 'newznab', 'print', 'Zoë "1"', 9007199254740993,
 		'{"name":"Zoë"}', 'bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa', 'uncertain', 'interrupted', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000001Z', '', '{}',
 		NULL, 2, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1`,
+	`INSERT INTO blocked_releases (id, fingerprint, hash_one, release_name, site_name, protocol, account_id, blocked_at)
+		SELECT '00000000-0000-4000-8000-0000000000f1', 'print', 'ab', 'Zoë "1"', 'Site "A"', 'torznab', id, '2026-03-04T05:06:07.000001Z' FROM accounts LIMIT 1`,
 	`INSERT INTO indexer_sites (id, protocol, name, name_key, address, searches_per_day, capabilities, revision, called_at, free_at, created_at, updated_at,
 		connection, failures, failed_since, failure_reason, failure_host, wait_until, turned_off_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,

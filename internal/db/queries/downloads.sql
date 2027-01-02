@@ -5,7 +5,9 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = sqlc.arg(id);
@@ -19,7 +21,9 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST(sqlc.arg(phase) AS TEXT) = '' OR d.phase = CAST(sqlc.arg(phase) AS TEXT))
@@ -77,10 +81,11 @@ UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = sqlc.ar
 WHERE id = sqlc.arg(id) AND (phase = 'uncertain'
     OR (CAST(sqlc.arg(uncertain_only) AS INTEGER) = 0 AND phase IN ('waiting', 'failed')));
 
--- The same for one that was not sent, when its successor is stored.
--- name: EndRetriedDownload :execrows
+-- The same for one that was not sent, when a retry or a block deals with it. A turn that runs for
+-- a waiting one cannot store its intent then.
+-- name: EndUnsentDownload :execrows
 UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = sqlc.arg(at), handled_at = sqlc.narg(handled_at), handled_how = sqlc.arg(handled_how)
-WHERE id = sqlc.arg(id) AND phase = 'failed';
+WHERE id = sqlc.arg(id) AND phase IN ('waiting', 'failed');
 
 -- A turn that ends after unreal_at is longer than any turn: the clock was set back.
 -- name: SettleInterruptedDownloads :execrows
@@ -117,16 +122,24 @@ WHERE downloads.id = sqlc.arg(id) AND phase = 'waiting' AND next_try_at <= sqlc.
 -- name: WakeDownloads :exec
 UPDATE downloads SET next_try_at = created_at WHERE client_id = sqlc.arg(client_id) AND phase = 'waiting';
 
+-- A blocked download that waits ends at its next turn, so that turn comes now.
+-- name: HurryBlockedDownloads :exec
+UPDATE downloads SET next_try_at = created_at WHERE fingerprint = sqlc.arg(fingerprint) AND phase = 'waiting';
+
 -- name: StartDownload :execrows
 UPDATE downloads
 SET phase = 'sending', reason = '', intent_at = sqlc.narg(intent_at), claim_until = sqlc.arg(until_at),
     hash_one = sqlc.arg(hash_one), hash_two = sqlc.arg(hash_two), updated_at = sqlc.arg(started_at)
-WHERE id = sqlc.arg(id) AND phase = 'waiting' AND claim_until = sqlc.arg(claim_until) AND claim_until > sqlc.arg(started_at);
+WHERE downloads.id = sqlc.arg(id) AND phase = 'waiting' AND claim_until = sqlc.arg(claim_until) AND claim_until > sqlc.arg(started_at)
+  AND NOT EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = downloads.fingerprint
+      OR (b.hash_one <> '' AND b.hash_one = sqlc.arg(hash_one)) OR (b.hash_two <> '' AND b.hash_two = sqlc.arg(hash_two)));
 
 -- name: EndDownloadTurn :execrows
 UPDATE downloads
 SET phase = sqlc.arg(phase), reason = sqlc.arg(reason), tries = sqlc.arg(tries), next_try_at = sqlc.arg(next_try_at),
     claim_until = sqlc.arg(ended_at), updated_at = sqlc.arg(ended_at),
+    hash_one = CASE WHEN CAST(sqlc.arg(hash_one) AS TEXT) = '' THEN hash_one ELSE CAST(sqlc.arg(hash_one) AS TEXT) END,
+    hash_two = CASE WHEN CAST(sqlc.arg(hash_two) AS TEXT) = '' THEN hash_two ELSE CAST(sqlc.arg(hash_two) AS TEXT) END,
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE id = sqlc.arg(id) AND phase = 'waiting' AND claim_until = sqlc.arg(claim_until);
 
@@ -233,7 +246,9 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = sqlc.arg(client_id) AND d.mark = sqlc.arg(mark);

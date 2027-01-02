@@ -2164,7 +2164,7 @@ func expectedForeignKeys() []string {
 		"account_roles:role_id:roles:id:CASCADE",
 		"alert_channels:alert_id:alerts:id:CASCADE",
 		"alert_channels:channel_id:notification_channels:id:CASCADE",
-		"api_keys:account_id:accounts:id:CASCADE",
+		"api_keys:account_id:accounts:id:CASCADE", "blocked_releases:account_id:accounts:id:SET NULL",
 		"calendar_dates:kind:calendar_titles:kind:CASCADE",
 		"calendar_dates:provider:calendar_titles:provider:CASCADE",
 		"calendar_dates:provider_id:calendar_titles:provider_id:CASCADE",

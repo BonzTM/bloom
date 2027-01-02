@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ type fakeDownloads struct {
 	filter  core.DownloadFilter
 	several int
 	plan    core.DownloadRemovalPlan
-	unclear bool // the answer to a removal is lost
+	unclear bool  // the answer to a removal is lost
+	marks   []int // how many results each question had
 }
 
 func (*fakeDownloads) download() core.Download {
@@ -81,6 +83,45 @@ func (f *fakeDownloads) Remove(_ context.Context, id string, way core.DownloadRe
 		download.RemovedAt, download.Removal = time.Time{}, core.DownloadRemoval{ID: id, Way: way, At: download.CreatedAt, Until: download.CreatedAt.Add(time.Minute)}
 	}
 	return download, err
+}
+
+func (f *fakeDownloads) blocked(call string) (core.BlockedRelease, bool, error) {
+	f.calls = append(f.calls, call)
+	if f.err != nil {
+		return core.BlockedRelease{}, false, f.err
+	}
+	return core.BlockedRelease{
+		ID: blockedID, Fingerprint: "print", Hashes: core.TorrentHashes{One: "print"}, Name: "A.Release", SiteName: "Site", Protocol: core.IndexerTorznab,
+		AccountID: "a", AccountName: "alice", BlockedAt: time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC),
+	}, !f.open, nil
+}
+
+func (f *fakeDownloads) BlockDownload(_ context.Context, accountID, id string) (core.BlockedRelease, bool, error) {
+	return f.blocked("block " + accountID + " " + id)
+}
+
+func (f *fakeDownloads) BlockFound(_ context.Context, accountID, releaseID string) (core.BlockedRelease, bool, error) {
+	return f.blocked("block found " + accountID + " " + releaseID)
+}
+
+func (f *fakeDownloads) Unblock(_ context.Context, id string) error {
+	_, _, err := f.blocked("unblock " + id)
+	return err
+}
+
+func (f *fakeDownloads) ListBlocked(_ context.Context, after *core.BlockedReleaseCursor, pageSize int) ([]core.BlockedRelease, error) {
+	from := "the beginning"
+	if after != nil {
+		from = after.BlockedAt.Format(time.RFC3339Nano) + " " + after.ID
+	}
+	one, _, err := f.blocked("list blocked from " + from)
+	return slices.Repeat([]core.BlockedRelease{one}, min(f.several, pageSize)), err
+}
+
+// BlockedFingerprints makes the results of every search blocked.
+func (f *fakeDownloads) BlockedFingerprints(_ context.Context, fingerprints []string) ([]string, error) {
+	f.marks = append(f.marks, len(fingerprints))
+	return fingerprints, f.err
 }
 
 func (f *fakeDownloads) Get(_ context.Context, id string) (core.Download, error) {
@@ -243,7 +284,7 @@ func TestDownloadRefusals(t *testing.T) {
 // DL-15: sending needs both permissions, and everything else the one for downloads.
 func TestDownloadsNeedTheirPermissions(t *testing.T) {
 	h, cookie := newDownloadClientHarness(t)
-	sends := [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/retry", ""}}
+	sends := [][2]string{{blockedReleasesRoute, blockBody}, {downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/retry", ""}}
 	others := [][3]string{
 		{http.MethodGet, downloadsRoute, ""},
 		{http.MethodGet, downloadPath, ""},
@@ -252,6 +293,7 @@ func TestDownloadsNeedTheirPermissions(t *testing.T) {
 		{http.MethodPost, downloadPath + "/handled", ""},
 		{http.MethodGet, downloadPath + "/removal", ""},
 		{http.MethodPost, downloadPath + "/removal", `{"way":"keep_files"}`},
+		{http.MethodGet, blockedReleasesRoute, ""},
 	}
 	for name, test := range map[string]struct {
 		permissions        []core.Permission

@@ -47,8 +47,12 @@ type Querier interface {
 	// Runs before other accounts lose their link to a media user, so that an equal
 	// username does not restore it later.
 	BlockOtherMediaMatches(ctx context.Context, arg BlockOtherMediaMatchesParams) error
+	// Releases that nobody may send again. A hash counts only when Bloom knows it.
+	BlockRelease(ctx context.Context, arg BlockReleaseParams) error
+	BlockedFingerprints(ctx context.Context, fingerprintsJson json.RawMessage) ([]string, error)
 	// The use that has to grow old before one more fits under the limit. skipped is the limit less one.
 	BlockingIndexerUse(ctx context.Context, arg BlockingIndexerUseParams) (time.Time, error)
+	BlocksOfRelease(ctx context.Context, arg BlocksOfReleaseParams) ([]string, error)
 	// A message that is on its way keeps its lease and its own result. It was its last attempt.
 	CancelAlertMessages(ctx context.Context, arg CancelAlertMessagesParams) error
 	CancelAlertsOfChannel(ctx context.Context, arg CancelAlertsOfChannelParams) error
@@ -267,11 +271,12 @@ type Querier interface {
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
 	// It ends a failure, but no wait that the site asked for.
 	EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error
-	// The same for one that was not sent, when its successor is stored.
-	EndRetriedDownload(ctx context.Context, arg EndRetriedDownloadParams) (int64, error)
 	// Whether a definition can be read depends only on the version of Bloom, so a new start tries
 	// again. The reason stays until the site works.
 	EndUnreadableWaits(ctx context.Context, reason string) error
+	// The same for one that was not sent, when a retry or a block deals with it. A turn that runs for
+	// a waiting one cannot store its intent then.
+	EndUnsentDownload(ctx context.Context, arg EndUnsentDownloadParams) (int64, error)
 	// Without the lock, a server that is deleted meanwhile fails the foreign key, and the
 	// sync of every other server waits for the next pass.
 	EnsureLibrarySyncRows(ctx context.Context) error
@@ -330,6 +335,7 @@ type Querier interface {
 	GetAlertWatch(ctx context.Context) (GetAlertWatchRow, error)
 	GetAuthorizationSnapshot(ctx context.Context, accountID string) ([]GetAuthorizationSnapshotRow, error)
 	GetBackupSchedule(ctx context.Context) (GetBackupScheduleRow, error)
+	GetBlockedRelease(ctx context.Context, fingerprint string) (GetBlockedReleaseRow, error)
 	// The age of the calendar: the oldest dates among the titles that are read every day. A skipped
 	// title and a series that has ended have their own age, and count only when there is nothing else.
 	GetCalendarAge(ctx context.Context) (sql.NullTime, error)
@@ -406,6 +412,8 @@ type Querier interface {
 	HoldDefinitionSet(ctx context.Context, setID sql.NullString) (int64, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
+	// A blocked download that waits ends at its next turn, so that turn comes now.
+	HurryBlockedDownloads(ctx context.Context, fingerprint string) error
 	// The client has something new, so nobody waits for the next look.
 	HurryDownloadClientLook(ctx context.Context, arg HurryDownloadClientLookParams) error
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
@@ -432,6 +440,8 @@ type Querier interface {
 	KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error)
 	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
 	LastDownloadAnswer(ctx context.Context, arg LastDownloadAnswerParams) (time.Time, error)
+	// The file of a release that was blocked before tells its block the hashes.
+	LearnBlockedHashes(ctx context.Context, arg LearnBlockedHashesParams) error
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountAPIKeys(ctx context.Context, arg ListAccountAPIKeysParams) ([]ListAccountAPIKeysRow, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
@@ -455,6 +465,7 @@ type Querier interface {
 	ListAlerts(ctx context.Context) ([]Alert, error)
 	// The newest first, in the order of writing.
 	ListBackupFiles(ctx context.Context) ([]BackupFile, error)
+	ListBlockedReleases(ctx context.Context, arg ListBlockedReleasesParams) ([]ListBlockedReleasesRow, error)
 	// The dates that one account may see (OP-4): series in the library, what it follows, and what it
 	// requested. An approver sees what everybody requested.
 	ListCalendarEntries(ctx context.Context, arg ListCalendarEntriesParams) ([]ListCalendarEntriesRow, error)
@@ -832,6 +843,7 @@ type Querier interface {
 	// Each change is one statement, so two at once cannot count as one. A module that already is what it
 	// should be changes nothing and returns no row.
 	TurnModuleOn(ctx context.Context, arg TurnModuleOnParams) (ModuleSwitch, error)
+	UnblockRelease(ctx context.Context, id string) (int64, error)
 	UncertainDownloads(ctx context.Context) ([]UncertainDownloadsRow, error)
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)

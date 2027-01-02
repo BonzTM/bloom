@@ -656,6 +656,7 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 	}
 	s.shared["download"], s.shared["uncertain download"] = "00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"
 	s.shared["ended download"], s.shared["removable download"] = "00000000-0000-4000-8000-0000000000d3", "00000000-0000-4000-8000-0000000000d4"
+	s.shared["blocked release"] = "00000000-0000-4000-8000-0000000000d5"
 	// This one is at the client, and stays there after each removal. So Bloom must not look.
 	s.downloadClients.Put(standin.ClientJob{Client: "sabnzbd", ID: "904", Name: "Old release [bloom-" + strings.Repeat("d", 26) + "]", Finished: true, Stays: true})
 	pool := s.open(t)
@@ -665,6 +666,7 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 		`UPDATE download_clients SET next_look_at = '` + nextLook + `'`,
 		insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b"), insert(s.shared["ended download"], "following", "c"),
 		// The client has it no more, so no look changes it.
+		`INSERT INTO blocked_releases (id, fingerprint, release_name, site_name, protocol, blocked_at) VALUES ('` + s.shared["blocked release"] + `', 'print', 'Bad release', 'Matrix site', 'newznab', ` + at + `)`,
 		`UPDATE downloads SET job_state = 'failed', looked_at = intent_at, ended_at = intent_at, absent_since = intent_at, is_missing = TRUE WHERE phase = 'following'`,
 		insert(s.shared["removable download"], "following", "d"),
 		`UPDATE downloads SET job_id = '904', job_state = 'failed', looked_at = intent_at, ended_at = intent_at WHERE id = '` + s.shared["removable download"] + `'`,

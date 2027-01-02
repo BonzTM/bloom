@@ -32,6 +32,7 @@ func TestDownloadRetry(t *testing.T) {
 		"failed and handled":                  {with(job(DownloadFailed), func(d *Download) { d.HandledAt = gone }), ""},
 		"the client was removed":              {with(job(DownloadFailed), func(d *Download) { d.ClientGone = true }), DownloadRetryClientRemoved},
 		"not sent, and the site is gone":      {with(notSent, func(d *Download) { d.Release.SealedRef = SecretText{} }), DownloadRetryReleaseGone},
+		"the release is blocked":              {with(job(DownloadFailed), func(d *Download) { d.Blocked = true }), DownloadRetryBlocked},
 		"a failed torrent that is there":      {torrent, DownloadRetryStillAtClient},
 		"a failed torrent after a removal":    {with(torrent, func(d *Download) { d.AbsentSince = gone }), DownloadRetryPossible},
 		"a failed torrent that Bloom removed": {with(torrent, func(d *Download) { d.RemovedAt = gone }), DownloadRetryPossible},

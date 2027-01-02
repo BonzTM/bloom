@@ -26,6 +26,7 @@ type DownloadStore interface {
 	core.DownloadLooks
 	core.DownloadRemovals
 	core.ClientSendsReader
+	core.BlockedReleases
 }
 
 // downloads has the queries of one engine, or of one transaction in it.
@@ -50,13 +51,7 @@ func NewDownloadStore(pool *sql.DB, driver config.Driver) (DownloadStore, error)
 // locked runs work while nobody else adds a download to this client, or changes the client.
 // It returns ErrNotFound without the client.
 func (s *downloads) locked(ctx context.Context, clientID string, work func(tx *downloads) error) error {
-	return withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
-		inside := &downloads{}
-		if s.postgres != nil {
-			inside.postgres = s.postgres.WithTx(tx)
-		} else {
-			inside.sqlite = s.sqlite.WithTx(tx)
-		}
+	return s.inTransaction(ctx, func(inside *downloads) error {
 		rows, err := inside.lock(ctx, clientID)
 		if err == nil && rows == 0 {
 			err = core.ErrNotFound
@@ -156,6 +151,7 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 		IdleMs: row.IdleMs, ByteAt: postgresNullableTime(byteAt), AbsentSince: postgresNullableTime(absent), IsMissing: row.IsMissing != 0, StalledAfterMinutes: row.StalledAfterMinutes,
 		EndedAt: postgresNullableTime(ended), HandledAt: postgresNullableTime(handled), HandledHow: row.HandledHow,
 		RemovedAt: postgresNullableTime(removed), RemovalAt: postgresNullableTime(removal), RemovalUntil: postgresNullableTime(until), RemovalHow: row.RemovalHow,
+		IsBlocked: int32(row.IsBlocked), //nolint:gosec // 0 or 1.
 	}, errors.Join(removedErr, removalErr, untilErr, endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }
 
@@ -171,7 +167,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 		Tries: int(row.Tries), NextTryAt: core.NormalizeTime(row.NextTryAt), Hashes: core.TorrentHashes{One: row.HashOne, Two: row.HashTwo},
 		JobID: row.JobID, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 		StalledAfter: time.Duration(row.StalledAfterMinutes) * time.Minute, Idle: time.Duration(row.IdleMs) * time.Millisecond, Missing: row.IsMissing,
-		HandledHow: core.DownloadHandling(row.HandledHow),
+		HandledHow: core.DownloadHandling(row.HandledHow), Blocked: row.IsBlocked != 0,
 	}
 	err := errors.Join(json.Unmarshal([]byte(row.Title), &download.Release.Title), json.Unmarshal([]byte(row.Look), &download.Look))
 	if err != nil {
@@ -214,6 +210,9 @@ func (s *downloads) CreateDownload(ctx context.Context, download core.Download) 
 	}
 	id, created := download.ID, false
 	err := s.locked(ctx, download.ClientID, func(tx *downloads) error {
+		if err := tx.refuseBlocked(ctx, download.Release.Fingerprint, download.Hashes); err != nil {
+			return err
+		}
 		open, err := tx.openDownload(ctx, download)
 		if err == nil && open == "" {
 			created = true
@@ -289,6 +288,9 @@ func (s *downloads) ReplaceDownload(ctx context.Context, next core.Download) err
 		if err != nil {
 			return err
 		}
+		if err := tx.refuseBlocked(ctx, next.Release.Fingerprint, next.Hashes); err != nil {
+			return err
+		}
 		if open, err := tx.openDownload(ctx, next); err != nil || open != "" {
 			return cmp.Or(err, core.ErrDownloadOpen)
 		}
@@ -308,6 +310,9 @@ func (s *downloads) RetryDownload(ctx context.Context, next core.Download) error
 	}
 	err := s.locked(ctx, next.ClientID, func(tx *downloads) error {
 		if err := tx.endRetried(ctx, next.Replaces, next.CreatedAt); err != nil {
+			return err
+		}
+		if err := tx.refuseBlocked(ctx, next.Release.Fingerprint, next.Hashes); err != nil {
 			return err
 		}
 		if open, err := tx.openDownload(ctx, next); err != nil || open != "" {
@@ -330,18 +335,28 @@ func (s *downloads) endRetried(ctx context.Context, id string, at time.Time) err
 	case "":
 		return core.ErrDownloadPhase
 	case core.DownloadRetryPossible:
+		return s.endFailed(ctx, before, core.DownloadHandledByRetry, at)
+	case core.DownloadRetryBlocked:
+		return core.ErrReleaseBlocked
 	default:
 		return core.ErrDownloadRetry
 	}
+}
+
+// endFailed deals with a download that failed, is missing or, for a block, waits. One that was not
+// sent is given up, so that
+// nothing leads to its file any more.
+func (s *downloads) endFailed(ctx context.Context, before core.Download, how core.DownloadHandling, at time.Time) error {
 	if before.Phase == core.DownloadFollowing {
-		return s.handle(ctx, id, core.DownloadHandledByRetry, at)
+		return s.handle(ctx, before.ID, how, at)
 	}
 	at = core.NormalizeTime(at)
 	var rows int64
+	var err error
 	if s.postgres != nil {
-		rows, err = s.postgres.EndRetriedDownload(ctx, postgres.EndRetriedDownloadParams{ID: id, At: at, HandledAt: postgresNullableTime(&at), HandledHow: string(core.DownloadHandledByRetry)})
+		rows, err = s.postgres.EndUnsentDownload(ctx, postgres.EndUnsentDownloadParams{ID: before.ID, At: at, HandledAt: postgresNullableTime(&at), HandledHow: string(how)})
 	} else {
-		rows, err = s.sqlite.EndRetriedDownload(ctx, sqlite.EndRetriedDownloadParams{ID: id, At: formatSQLiteTime(at), HandledAt: sqliteNullableTime(&at), HandledHow: string(core.DownloadHandledByRetry)})
+		rows, err = s.sqlite.EndUnsentDownload(ctx, sqlite.EndUnsentDownloadParams{ID: before.ID, At: formatSQLiteTime(at), HandledAt: sqliteNullableTime(&at), HandledHow: string(how)})
 	}
 	if err == nil && rows == 0 {
 		err = core.ErrDownloadPhase
