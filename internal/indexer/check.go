@@ -79,10 +79,17 @@ func (s *Service) check(ctx context.Context, protocol core.IndexerProtocol, clie
 		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "check", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
 	case err != nil:
 		return core.IndexerCapabilities{}, err
-	case results.Protocol != "" && results.Protocol != protocol:
-		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "search", Kind: core.IndexerWrongProtocol}
 	}
-	return offered, nil
+	return offered, rightProtocol(results, protocol)
+}
+
+// rightProtocol refuses the answer of a site that speaks the other one. Only a search shows
+// it, and not every answer does.
+func rightProtocol(results core.IndexerResults, protocol core.IndexerProtocol) error {
+	if results.Protocol == "" || results.Protocol == protocol {
+		return nil
+	}
+	return &core.IndexerError{Operation: "search", Kind: core.IndexerWrongProtocol}
 }
 
 // ask makes the two calls of a check.

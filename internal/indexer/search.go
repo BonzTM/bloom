@@ -38,6 +38,9 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 	err = s.countedCall(ctx, site, core.IndexerUseSearch, deadline, func(ctx context.Context) error {
 		var callErr error
 		results, callErr = client.Search(ctx, query)
+		if callErr == nil {
+			callErr = rightProtocol(results, site.Protocol)
+		}
 		return callErr
 	})
 	if err != nil {

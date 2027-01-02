@@ -220,3 +220,28 @@ func TestASearchEndsInTime(t *testing.T) {
 		}
 	})
 }
+
+// A site moves to another program behind the same address, and answers for torrents now. That
+// is no good answer, and it does not end a failure for the same reason.
+func TestASearchAtASiteThatSpeaksTheOtherProtocol(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.create(t, usual())
+		time.Sleep(time.Minute)
+		h.world.speaks = core.IndexerTorznab
+		for count := 1; count <= 2; count++ {
+			var failed *core.IndexerError
+			if err := h.searchAtOnce(t, site.ID, 1)[0]; !errors.As(err, &failed) || failed.Kind != core.IndexerWrongProtocol {
+				t.Errorf("search %d: %v, want the wrong protocol", count, err)
+			}
+			if failure := h.failure(t, site.ID); failure.Count != count || failure.Reason != string(core.IndexerWrongProtocol) || !failure.NeedsSearch {
+				t.Errorf("after search %d the site has %+v", count, failure)
+			}
+			time.Sleep(6 * time.Minute)
+		}
+		h.world.speaks = core.IndexerNewznab
+		if err := h.searchAtOnce(t, site.ID, 1)[0]; err != nil || h.failure(t, site.ID).Count != 0 {
+			t.Errorf("after the repair: %v, and the site has %+v", err, h.failure(t, site.ID))
+		}
+	})
+}
