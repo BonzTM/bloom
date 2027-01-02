@@ -170,8 +170,11 @@ the wait. Your sites with an API do not need the definitions, and work all the t
 - Bloom looks once a day for newer definitions at the source. Each site tries its newer one with the login
   that you entered, and uses it only when it works. That costs the site 2 or 3 calls, which do not count
   for your limit. Until then the site goes on with its own copy.
-- Bloom does not call a new address of a site, and does not give it your login. The site goes on with its
-  copy.
+- The list says below a site why it is not on the newest definition yet. That is no failure: the site goes
+  on with its copy. **Try again** is there after a newer definition did not work.
+- Bloom does not call a new address of a site, and does not give it your login. Choose **Review** beside
+  the site to see the new address. Check that it is right, enter your login again, and choose **Check and
+  save**. **Review** is also there when a newer definition asks for other settings.
 - **Use the set before** goes back to the last set, for example when a new one is bad. Bloom skips the
   version that you left, and takes the next one.
 - **Change source** names another `.zip` file, or the public source again. When the source sends

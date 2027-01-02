@@ -599,6 +599,12 @@ PUT /indexers/sites/{id}/enabled
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «indexer site», «indexer» | lists .allowed_hosts 0, .media_kinds 2 | changes ~indexer_sites(«indexer site») turned_off_at=<now> | logs indexer_site.disable success
+POST /indexers/sites/{id}/definition/retry
+	needs: admin.settings
+	fields: .address .allowed_hosts .created_at .definition .definition.id .definition.settings .definition.settings.sort .definition.stored_settings .definition.version .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «defined site», «indexer» | lists .allowed_hosts 0, .definition.stored_settings 1, .media_kinds 2 | logs indexer_site.retry_definition success
 POST /indexers/sites/{id}/test
 	needs: admin.settings
 	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at

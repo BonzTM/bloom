@@ -21,12 +21,25 @@ const indexerFailureSchema = z.object({
 
 export type IndexerFailure = z.output<typeof indexerFailureSchema>;
 
+// Why a site is not on the definition of the set in use. It works with its copy.
+const definitionUpdateSchema = z.object({
+  state: z.string(),
+  version: z.string(),
+  source: z.string().optional(),
+  reason: z.string().optional(),
+  host: z.string().optional(),
+  next_at: z.iso.datetime({ offset: true }).optional(),
+});
+
+export type DefinitionUpdate = z.output<typeof definitionUpdateSchema>;
+
 const siteDefinitionSchema = z.object({
   id: z.string().min(1),
   settings: z.record(z.string(), z.string()),
   // The names of the secret settings that are stored.
   stored_settings: z.array(z.string()),
   needs_newer_version: z.boolean().optional(),
+  update: definitionUpdateSchema.optional(),
 });
 
 export const indexerSiteSchema = z.object({

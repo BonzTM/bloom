@@ -874,6 +874,12 @@ SET format = ?1, version = ?2, source = ?3, request_delay_ms = ?4, content = ?5,
     settings = ?6, secret_names = ?7,
     judged_set_id = CASE WHEN ?8 = '' THEN '' ELSE judged_set_id END,
     update_at = CASE WHEN ?8 = '' THEN NULL ELSE update_at END,
+    update_state = CASE WHEN ?8 = '' THEN '' ELSE update_state END,
+    update_version = CASE WHEN ?8 = '' THEN '' ELSE update_version END,
+    update_source = CASE WHEN ?8 = '' THEN '' ELSE update_source END,
+    update_reason = CASE WHEN ?8 = '' THEN '' ELSE update_reason END,
+    update_host = CASE WHEN ?8 = '' THEN '' ELSE update_host END,
+    update_tries = CASE WHEN ?8 = '' THEN 0 ELSE update_tries END,
     update_checksum = ?8
 WHERE site_id = ?9 AND definition_id = ?10
 `

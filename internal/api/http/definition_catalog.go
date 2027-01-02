@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/httputil"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
 	"github.com/BonzTM/bloom/internal/indexer/sets"
 )
@@ -117,7 +118,12 @@ func (s *Server) handleGetStoredSiteForm(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	form, err := s.indexerSites.Form(r.Context(), id)
+	version := r.URL.Query().Get("version")
+	if version != "" && version != "newer" {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "version", Code: "invalid", Message: "must be newer, or absent"}})
+		return
+	}
+	form, err := s.indexerSites.Form(r.Context(), id, version == "newer")
 	if err != nil {
 		writeError(w, r, s.logger, err)
 		return

@@ -29,7 +29,8 @@ type indexerSites interface {
 	Test(ctx context.Context, id string) (core.IndexerSite, error)
 	Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error)
 	// Form is for a site with a definition.
-	Form(ctx context.Context, id string) (sets.SiteForm, error)
+	Form(ctx context.Context, id string, newer bool) (sets.SiteForm, error)
+	TryUpdateAgain(ctx context.Context, id string) (core.IndexerSite, error)
 }
 
 type indexerSiteRequest struct {
@@ -234,6 +235,16 @@ func (s *Server) handleSwitchIndexerSite(w http.ResponseWriter, r *http.Request)
 	}
 	site, err := s.indexerSites.Switch(r.Context(), id, *request.Enabled)
 	s.answerIndexerSite(w, r, action, http.StatusOK, site, err)
+}
+
+// handleTryUpdateAgain makes no call itself. The worker does, within a minute.
+func (s *Server) handleTryUpdateAgain(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	site, err := s.indexerSites.TryUpdateAgain(r.Context(), id)
+	s.answerIndexerSite(w, r, "retry_definition", http.StatusOK, site, err)
 }
 
 func (s *Server) handleDeleteIndexerSite(w http.ResponseWriter, r *http.Request) {

@@ -383,3 +383,30 @@ func (s *Service) swap(
 	s.Logger.InfoContext(ctx, "indexer site uses a newer definition", "site_id", site.ID, "version", update.Version)
 	return nil
 }
+
+// TryUpdateAgain is for an operator who changed something at the site itself. The next look
+// tries the newer definition once more.
+func (s *Service) TryUpdateAgain(ctx context.Context, id string) (core.IndexerSite, error) {
+	stored, err := s.Store.GetIndexerSite(ctx, id)
+	if err != nil {
+		return core.IndexerSite{}, err
+	}
+	if stored.Definition == nil {
+		return core.IndexerSite{}, core.ErrNotFound
+	}
+	before := stored.Definition.Update
+	if before.State != core.DefinitionCurrent {
+		next := core.DefinitionUpdate{State: core.DefinitionWaiting, Version: before.Version, Source: before.Source}
+		if err = s.Store.RecordDefinitionUpdate(ctx, id, stored.Revision, "", next); err != nil {
+			return core.IndexerSite{}, err
+		}
+	}
+	if stored, err = s.Store.GetIndexerSite(ctx, id); err != nil {
+		return core.IndexerSite{}, err
+	}
+	sites, err := s.shown(ctx, stored.IndexerSite)
+	if err != nil {
+		return core.IndexerSite{}, err
+	}
+	return sites[0], nil
+}

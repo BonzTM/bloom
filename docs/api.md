@@ -146,6 +146,9 @@ Many sites have no API. A definition says how Bloom reads the answers of one of 
   definition is another one since then: read the form again, because other settings can be secret.
 - A site takes a newer definition by itself after that one has worked for it. Otherwise `update` in its
   `definition` says why not, and the site goes on with its copy.
+- `GET /api/v1/indexers/sites/{id}/form?version=newer` shows the form of the newer definition. Save the site
+  with its `definition_checksum` to take it. At a new address, enter every secret again.
+- `POST /api/v1/indexers/sites/{id}/definition/retry` tries the newer definition again.
 - `PUT /api/v1/indexers/definitions/source` names another `.zip` archive, and the hosts that it may
   redirect to. `null` is the public one. The set in use stays until the new one is there.
 - `POST /api/v1/indexers/definitions/retry` ends the wait after a failure. It takes no body and changes

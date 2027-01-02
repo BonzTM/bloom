@@ -103,6 +103,18 @@ export function useRemoveIndexerSite(accountId: string) {
   });
 }
 
+export function useRetrySiteUpdate(accountId: string) {
+  const api = useIndexersApi();
+  const news = useModuleNews(accountId);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (site: IndexerSite) => api.retryUpdate(site.id),
+    onError: news,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: sitesKey(accountId) }),
+  });
+}
+
 export function useSwitchIndexerSite(accountId: string) {
   const api = useIndexersApi();
   const news = useModuleNews(accountId);

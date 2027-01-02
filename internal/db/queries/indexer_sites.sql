@@ -115,6 +115,12 @@ SET format = sqlc.arg(format), version = sqlc.arg(version), source = sqlc.arg(so
     settings = sqlc.arg(settings), secret_names = sqlc.arg(secret_names),
     judged_set_id = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE judged_set_id END,
     update_at = CASE WHEN sqlc.arg(update_checksum) = '' THEN NULL ELSE update_at END,
+    update_state = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE update_state END,
+    update_version = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE update_version END,
+    update_source = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE update_source END,
+    update_reason = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE update_reason END,
+    update_host = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE update_host END,
+    update_tries = CASE WHEN sqlc.arg(update_checksum) = '' THEN 0 ELSE update_tries END,
     update_checksum = sqlc.arg(update_checksum)
 WHERE site_id = sqlc.arg(site_id) AND definition_id = sqlc.arg(definition_id);
 

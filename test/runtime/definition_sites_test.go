@@ -337,16 +337,7 @@ func checkDefinitionUpdates(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	s.uploadTrackers(ctx, t)
 	site := s.addTracker(ctx, t, "Updated tracker")
-	stored := func() definedSite {
-		t.Helper()
-		var page struct{ Items []definedSite }
-		s.do(ctx, t, http.StatusOK, "updated-tracker", http.MethodGet, "/indexers/sites", nil, &page)
-		index := slices.IndexFunc(page.Items, func(one definedSite) bool { return one.ID == site.ID })
-		if index < 0 {
-			t.Fatal("the site is gone")
-		}
-		return page.Items[index]
-	}
+	stored := func() definedSite { return s.storedTracker(ctx, t, site.ID) }
 	const path = "path: api/torrents"
 	for _, step := range []struct {
 		name                string

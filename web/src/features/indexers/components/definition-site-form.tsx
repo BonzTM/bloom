@@ -32,6 +32,7 @@ import {
 export function DefinitionSiteForm({
   form: known,
   site,
+  newer,
   pending,
   serverError,
   onSubmit,
@@ -41,6 +42,8 @@ export function DefinitionSiteForm({
   form: SiteFormFields;
   // The site that is being changed, or nothing for a new one.
   site: IndexerSite | undefined;
+  // The fields are the ones of the newer definition of the site.
+  newer: boolean;
   pending: boolean;
   serverError: unknown;
   onSubmit: (input: IndexerSiteInput) => void;
@@ -60,6 +63,9 @@ export function DefinitionSiteForm({
       : errors;
   const summary = describeSiteError(answer.error);
   const { field, after } = siteFields(formId, shown);
+  // An address that the operator chose is in no definition, and stays.
+  const hasMoved = newer && site?.definition?.update?.state === "moved";
+  const movedTo = hasMoved ? known.addresses[0] : undefined;
 
   useEffect(() => {
     if (serverError !== null) {
@@ -119,6 +125,13 @@ export function DefinitionSiteForm({
           ) : null}
         </div>
       )}
+      {site === undefined || movedTo === undefined ? null : (
+        <p>
+          The site was at {site.address} and is now at {movedTo}. Check that
+          this is right. Then enter your login again: Bloom never sends the
+          stored one to another address.
+        </p>
+      )}
       <AllowHost error={answer.error} form={form} />
       <FormFields locked={saving.isSaving}>
         <div>
@@ -139,7 +152,7 @@ export function DefinitionSiteForm({
             autoComplete="off"
             spellCheck={false}
             list={`${formId}-addresses`}
-            defaultValue={site?.address ?? known.addresses[0]}
+            defaultValue={movedTo ?? site?.address ?? known.addresses[0]}
           />
           <datalist id={`${formId}-addresses`}>
             {known.addresses.map((address) => (
@@ -158,7 +171,11 @@ export function DefinitionSiteForm({
           errors={shown}
           settings={known.settings}
           values={site?.definition?.settings ?? {}}
-          stored={site?.definition?.stored_settings ?? []}
+          stored={
+            movedTo === undefined
+              ? (site?.definition?.stored_settings ?? [])
+              : []
+          }
         />
         <LimitFields formId={formId} errors={shown} site={site} />
       </FormFields>

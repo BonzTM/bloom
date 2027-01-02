@@ -106,6 +106,13 @@ export const mockTrackerForm: SiteFormFields = {
   ],
 };
 
+// The site has moved in the newer definition.
+export const mockNewerForm: SiteFormFields = {
+  ...mockTrackerForm,
+  definition_checksum: "checksum-2",
+  addresses: ["https://moved.example.com/"],
+};
+
 // As many as the public set has.
 export const mockAvailableSites: readonly AvailableSite[] = [
   mockTrackerForm,
@@ -303,7 +310,13 @@ function saveTracker(
   body: z.output<typeof trackerSchema>,
   stored: StoredSite | undefined,
 ): Response {
-  if (body.definition_checksum !== mockTrackerForm.definition_checksum) {
+  const isNewer =
+    stored !== undefined &&
+    body.definition_checksum === mockNewerForm.definition_checksum;
+  if (
+    !isNewer &&
+    body.definition_checksum !== mockTrackerForm.definition_checksum
+  ) {
     return indexerRefusal(409, "indexer_definition_changed");
   }
   const { apikey, ...readable } = body.settings;
@@ -428,12 +441,36 @@ export function createIndexerHandlers({
     http.get(
       `${path}/:id/form`,
       jsonApi(
-        ({ params }) =>
+        ({ params, request }) =>
           refused() ??
           (find(params.id)?.definition === undefined
             ? missing()
-            : HttpResponse.json(mockTrackerForm)),
+            : HttpResponse.json(
+                new URL(request.url).searchParams.get("version") === "newer"
+                  ? mockNewerForm
+                  : mockTrackerForm,
+              )),
       ),
+    ),
+    http.post(
+      `${path}/:id/definition/retry`,
+      jsonApi(({ params }) => {
+        const stored = find(params.id);
+        const no = refused() ?? (stored === undefined ? missing() : undefined);
+        if (stored?.definition?.update === undefined || no !== undefined) {
+          return no ?? missing();
+        }
+        const { version } = stored.definition.update;
+        const site = {
+          ...stored,
+          definition: {
+            ...stored.definition,
+            update: { state: "waiting", version },
+          },
+        };
+        sites = sites.map((one) => (one.id === site.id ? site : one));
+        return HttpResponse.json(site);
+      }),
     ),
     http.put(
       `${definitionsPath}/source`,

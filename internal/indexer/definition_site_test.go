@@ -315,7 +315,7 @@ func TestSiteGoesOnWithItsCopy(t *testing.T) {
 		h := newHarness(t)
 		site := h.createAlpha(t)
 		delete(h.definitions, "alpha")
-		if form, err := h.service.Form(t.Context(), site.ID); err != nil || form.Problem != "" || len(form.Settings) != 6 || form.Name != "Alpha" || form.Type != "private" {
+		if form, err := h.service.Form(t.Context(), site.ID, false); err != nil || form.Problem != "" || len(form.Settings) != 6 || form.Name != "Alpha" || form.Type != "private" {
 			t.Errorf("the form without its set: %+v, %v", form, err)
 		}
 		if _, err := h.service.Test(t.Context(), site.ID); err != nil {
@@ -325,10 +325,10 @@ func TestSiteGoesOnWithItsCopy(t *testing.T) {
 		row := h.store.rows[site.ID]
 		row.DefinitionContent = []byte("id: alpha\nnewpart: 1")
 		h.store.rows[site.ID] = row
-		if _, err := h.service.Form(t.Context(), other.ID); !errors.Is(err, core.ErrNotFound) {
+		if _, err := h.service.Form(t.Context(), other.ID, false); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("the form of a site with an API: %v", err)
 		}
-		if form, err := h.service.Form(t.Context(), site.ID); err != nil || form.Problem == "" || len(form.Settings) != 0 {
+		if form, err := h.service.Form(t.Context(), site.ID, false); err != nil || form.Problem == "" || len(form.Settings) != 0 {
 			t.Errorf("the form of an unreadable copy: %+v, %v", form, err)
 		}
 		before := len(h.world.all())
@@ -384,7 +384,7 @@ func TestDefinitionChangesBehindTheForm(t *testing.T) {
 		row.DefinitionContent = []byte(alpha)
 		h.store.rows[site.ID] = row
 		time.Sleep(time.Minute)
-		form, err := h.service.Form(t.Context(), site.ID)
+		form, err := h.service.Form(t.Context(), site.ID, false)
 		if user := form.Settings[len(form.Settings)-1]; err != nil || user.Name != "user" || !user.Secret() || form.Settings[4].Secret() {
 			t.Errorf("the form after a newer copy: %+v, %v", form, err)
 		}

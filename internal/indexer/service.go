@@ -131,7 +131,7 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	site, entered, connects, err := s.nextConnection(stored, site, settings)
+	site, entered, connects, err := s.nextConnection(ctx, stored, site, settings)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -153,9 +153,9 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 
 // nextConnection returns what Bloom needs for the changed site, and whether a call to it
 // depends on the change.
-func (s *Service) nextConnection(stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, bool, error) {
+func (s *Service) nextConnection(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, bool, error) {
 	if stored.Definition != nil {
-		return s.redefined(stored, next, settings)
+		return s.redefined(ctx, stored, next, settings)
 	}
 	if settings.DefinitionID != "" {
 		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_id", Code: "invalid"}
