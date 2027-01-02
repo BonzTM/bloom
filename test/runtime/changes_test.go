@@ -250,7 +250,7 @@ func unsentMessages(snapshot records.Snapshot) int {
 }
 
 // ownerGrants are the columns of a role that hold the addedPermissions.
-var ownerGrants = []string{"auto_approve_requests", "handle_problem_reports", "make_backups", "manage_own_api_keys"}
+var ownerGrants = []string{"auto_approve_requests", "handle_problem_reports", "make_backups", "manage_own_api_keys", "search_releases"}
 
 // switchedOn returns the new columns in which a record of the older version got more
 // than an empty value. The comparison of the records ignores new columns, and a

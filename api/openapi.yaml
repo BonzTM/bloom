@@ -1752,6 +1752,68 @@ paths:
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/IndexersPaused" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/searches:
+    post:
+      tags: [indexers]
+      operationId: startReleaseSearch
+      summary: Search every site that is on.
+      description: |
+        Requires `releases.search`. It answers at once, and the search goes on for up to 30 seconds, also
+        when nobody asks for it. Each site is asked in the way that it offers: by ID, or by name. Bloom
+        ranks nothing. An account can run 3 searches at once. Only the account that started a search
+        can see it.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StartReleaseSearchRequest" } } } }
+      responses:
+        "202": { description: "The started search.", content: { application/json: { schema: { $ref: "#/components/schemas/ReleaseSearch" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManySearches" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/searches/{id}:
+    get:
+      tags: [indexers]
+      operationId: getReleaseSearch
+      summary: See how far a search is at each site.
+      description: |
+        Requires `releases.search`. `from` says who a state comes from: the `site` that answered or failed,
+        or `bloom`, which made no call or stopped. When the process that searched is gone, its
+        unfinished sites are `stopped` after 40 seconds.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The search.", content: { application/json: { schema: { $ref: "#/components/schemas/ReleaseSearch" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/SearchExpired" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/searches/{id}/results:
+    get:
+      tags: [indexers]
+      operationId: listReleases
+      summary: List what a search found so far.
+      description: Requires `releases.search`. The newest releases come first, and those without a date last.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: "A page of releases.", content: { application/json: { schema: { $ref: "#/components/schemas/ReleasesResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/SearchExpired" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/modules:
     get:
       tags: [modules]
@@ -5113,6 +5175,26 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    SearchExpired:
+      description: The search is older than 24 hours, so its results are gone (`search_expired`).
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        Vary: { $ref: "#/components/headers/VaryCookie" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    TooManySearches:
+      description: The account already runs 3 searches (`too_many_searches`).
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        Vary: { $ref: "#/components/headers/VaryCookie" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     IndexersPaused:
       description: Bloom could not read the switch of the module, so it made no call.
       headers:
@@ -7769,6 +7851,7 @@ components:
         - admin.settings
         - admin.roles
         - admin.backup
+        - releases.search
         - notifications.manage.own
         - account.manage.own
         - api_keys.manage.own
@@ -7781,7 +7864,7 @@ components:
           $ref: "#/components/schemas/Permission"
         module:
           type: string
-          enum: [users, requests, reports, stats, admin, notifications, account]
+          enum: [users, requests, reports, stats, admin, releases, notifications, account]
         description: { type: string, minLength: 1, description: What the permission lets a person do. }
     PermissionCatalogResponse:
       type: object
@@ -8055,6 +8138,79 @@ components:
         revision: { type: integer, format: int64, minimum: 1, description: It grows with each change. Send it back with the next one. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    StartReleaseSearchRequest:
+      type: object
+      description: |
+        What to look for. A text search needs `text`. A movie or a series needs its title in `text`, or an ID.
+        With both, a site that cannot search by ID is asked by name.
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [text, movie, series] }
+        text: { type: string, maxLength: 200 }
+        year: { type: integer, minimum: 1870, maximum: 2200, description: The year of the movie or series. Only a movie is looked for with its year. }
+        imdb_id: { type: string, pattern: "^tt[0-9]{1,10}$" }
+        tmdb_id: { type: string, pattern: "^[1-9][0-9]{0,9}$" }
+        tvdb_id: { type: string, pattern: "^[1-9][0-9]{0,9}$", description: Only for a series. }
+        season: { type: [integer, "null"], minimum: 0, description: Only for a series. }
+        episode: { type: [integer, "null"], minimum: 0, description: It needs a season. }
+    ReleaseSearch:
+      type: object
+      required: [id, created_at, expires_at, finished, found, sites]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time, description: From then on the answer is `410`. }
+        finished: { type: boolean }
+        found: { type: integer, minimum: 0 }
+        sites: { type: array, items: { $ref: "#/components/schemas/ReleaseSearchSite" } }
+    ReleaseSearchSite:
+      type: object
+      required: [id, name, state, from, found, skipped]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        state:
+          type: string
+          enum: [searching, done, failed, waits, daily_limit, no_search, busy, stopped]
+          description: |
+            `waits` follows a failure, and `daily_limit` is the one that the operator set. `no_search`
+            means that the site offers no search for this, and `busy` that other calls took the whole time.
+            `stopped` means that the module or the site went off, or that Bloom stopped.
+        from: { type: string, enum: [site, bloom] }
+        reason: { type: string, description: Why it failed or waits. The reasons of `indexer_check_failed`. }
+        host: { type: string, description: The other host of a refused address. }
+        until: { type: string, format: date-time, description: The end of `waits` or `daily_limit`. }
+        found: { type: integer, minimum: 0 }
+        skipped:
+          type: object
+          description: How many results could not be used, for each reason.
+          additionalProperties: { type: integer, minimum: 1 }
+    ReleasesResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Release" } }
+        next_cursor: { type: string }
+    Release:
+      type: object
+      description: A result without its link, because a link often holds a key.
+      required: [id, site_id, site_name, protocol, title, categories]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        site_id: { type: string, format: uuid }
+        site_name: { type: string }
+        protocol: { type: string, enum: [newznab, torznab], description: Usenet or a torrent. }
+        title: { type: string }
+        size: { type: integer, format: int64, minimum: 1, description: In bytes. }
+        published_at: { type: string, format: date-time }
+        categories: { type: array, items: { type: integer } }
+        seeders: { type: integer, minimum: 0 }
+        peers: { type: integer, minimum: 0 }
     IndexerFailure:
       type: object
       description: Why the last calls of the site failed. It is absent when the last one worked.
@@ -8358,6 +8514,8 @@ components:
         - indexer_site_changed
         - indexer_site_off
         - indexer_site_busy
+        - search_expired
+        - too_many_searches
         - module_switched_again
         - module_missing
         - module_in_use

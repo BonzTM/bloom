@@ -59,7 +59,7 @@ WHERE id = sqlc.arg(id);
 
 -- name: ListRolePermissions :many
 SELECT permission
-FROM role_grants_v5
+FROM role_grants_v6
 WHERE role_id = sqlc.arg(role_id)
 ORDER BY permission;
 
@@ -94,7 +94,7 @@ VALUES (sqlc.arg(role_id), sqlc.arg(permission));
 UPDATE roles
 SET manage_own_account = sqlc.arg(manage_own_account), auto_approve_requests = sqlc.arg(auto_approve_requests),
     handle_problem_reports = sqlc.arg(handle_problem_reports), manage_own_api_keys = sqlc.arg(manage_own_api_keys),
-    make_backups = sqlc.arg(make_backups)
+    make_backups = sqlc.arg(make_backups), search_releases = sqlc.arg(search_releases)
 WHERE id = sqlc.arg(id);
 
 -- name: CountRoleSignInDefaults :one

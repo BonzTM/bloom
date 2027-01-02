@@ -275,8 +275,8 @@ POST /auth/login
 	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
-	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 15, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
-	own: owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>) | logs auth.login success authenticated
 	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 POST /auth/logout
@@ -291,8 +291,8 @@ GET /auth/me
 	nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1
 	member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2
 	approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3
-	almost owner | 200 | sees «own account», «own username» | lists .permissions 15, .roles 3
-	owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3
+	almost owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3
+	owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3
 POST /auth/media-servers/{id}/login
 	needs: nothing
 	with a key: 403 session_required
@@ -300,8 +300,8 @@ POST /auth/media-servers/{id}/login
 	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
-	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 15, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
-	own: owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 GET /auth/oidc/callback
@@ -319,7 +319,7 @@ POST /auth/oidc/start
 GET /auth/permissions
 	needs: nothing
 	fields: .permissions .permissions[].description .permissions[].id .permissions[].module
-	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 16
+	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 17
 GET /auth/providers
 	needs: nothing
 	fields: .providers .providers[].display_name .providers[].id .providers[].media_server_id
@@ -475,6 +475,30 @@ PUT /indexers/definitions/source
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .source.allowed_hosts 1 | changes ~definition_source(id=1) address=https://sets.invalid/set.zip hosts=files.invalid | logs definition_source.update success
+POST /indexers/searches
+	needs: releases.search
+	fields: .created_at .expires_at .finished .found .id .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	almost owner, owner | 202 | sees «indexer site», «spare indexer site» | lists .sites 2 | changes +indexer_site_uses(id=<new indexer_site_uses 1> kind=search site_id=«indexer site» used_at=<now>), +indexer_site_uses(id=<new indexer_site_uses 2> kind=search site_id=«spare indexer site» used_at=<now>), +release_results(categories=null fingerprint=<bytes> found_at=<now> number=1000 protocol=newznab published_at=<time> sealed=<new bytes 1> search_id=<new release_searches 1> site_id=«spare indexer site» site_name=Spare site size=1000 title=Release), +release_results(categories=null fingerprint=<bytes> found_at=<now> protocol=newznab published_at=<time> sealed=<new bytes 2> search_id=<new release_searches 1> site_id=«indexer site» site_name=Matrix site size=1000 title=Release), +release_search_sites(found=1 position=1 search_id=<new release_searches 1> site_id=«spare indexer site» site_name=Spare site skipped={} state=done), +release_search_sites(found=1 search_id=<new release_searches 1> site_id=«indexer site» site_name=Matrix site skipped={} state=done), +release_searches(account_id=«own account» created_at=<now> ends_at=<now> id=<new release_searches 1> query={"Kind":"text","Text":"ubuntu","Year":0,"IMDbID":"","TMDBID":"","TVDBID":"","Season":null,"Episode":null})
+GET /indexers/searches/{id}
+	needs: releases.search
+	other needs: nobody, else 404 not_found
+	fields: .created_at .expires_at .finished .found .id .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	own: almost owner, owner | 200 | sees «indexer site», «own search», «spare indexer site» | lists .sites 2
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	other: almost owner, owner | 404 not_found
+GET /indexers/searches/{id}/results
+	needs: releases.search
+	other needs: nobody, else 404 not_found
+	fields: .items .items[].categories .items[].id .items[].protocol .items[].site_id .items[].site_name .items[].size .items[].title .next_cursor
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	own: almost owner, owner | 200 | sees «indexer site», «own search», «spare indexer site» | lists .items 2, .items[].categories 0
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	other: almost owner, owner | 404 not_found
 GET /indexers/sites
 	needs: admin.settings
 	fields: .items .items[].address .items[].allowed_hosts .items[].created_at .items[].enabled .items[].has_api_key .items[].id .items[].media_kinds .items[].name .items[].protocol .items[].revision .items[].updated_at .next_cursor
@@ -491,7 +515,7 @@ DELETE /indexers/sites/{id}
 	needs: admin.settings
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 204 | changes -indexer_sites(«indexer» «spare indexer site») | logs indexer_site.delete success
+	almost owner, owner | 204 | changes -indexer_site_uses(«spare indexer site») x8, -indexer_sites(«indexer» «spare indexer site») | logs indexer_site.delete success
 PUT /indexers/sites/{id}
 	needs: admin.settings
 	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .searches_per_day .updated_at
@@ -1445,7 +1469,7 @@ GET /roles
 	fields: .items .items[].built_in .items[].created_at .items[].description .items[].id .items[].name .items[].permissions .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
-	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .items 9, .items[].permissions 55
+	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .items 9, .items[].permissions 59
 POST /roles
 	needs: admin.roles
 	stronger needs: stats.read.all, else 403 permission_not_held

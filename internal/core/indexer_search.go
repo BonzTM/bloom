@@ -27,7 +27,8 @@ type ReleaseQuery struct {
 	Kind ReleaseKind
 	// Text is the text, or the title of the movie or series.
 	Text string
-	// Year is 0 when it is not known.
+	// Year is of the movie or series, and 0 when it is not known. Only a movie is looked for
+	// with its year.
 	Year int
 	// The IDs are empty when they are not known.
 	IMDbID, TMDBID, TVDBID string

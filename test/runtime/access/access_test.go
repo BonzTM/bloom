@@ -290,6 +290,28 @@ func TestObserveComparesNewValuesByTheirMeaning(t *testing.T) {
 	}
 }
 
+// A fingerprint of a release is another one in each installation, and there from before the
+// call. So it must not decide which new link is the first.
+func TestTheOrderDoesNotDependOnAFingerprint(t *testing.T) {
+	t.Parallel()
+	bytes := func(digit string) string { return "X'" + strings.Repeat(digit, 32) + "'" }
+	outcome := func(alpha, beta string) []string {
+		found := []records.Difference{
+			{Table: "results", What: records.NewRow, After: records.Row{"fingerprint": alpha, "link": bytes("c"), "site": "'Alpha'"}},
+			{Table: "results", What: records.NewRow, After: records.Row{"fingerprint": beta, "link": bytes("d"), "site": "'Beta'"}},
+		}
+		before := records.Snapshot{"results": {Rows: map[string]records.Row{"1": {"fingerprint": alpha}, "2": {"fingerprint": beta}}}}
+		result, err := Observe(Names{}, NewKnown(before), before, Result{Status: 200, Began: began, Found: found})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Changes
+	}
+	if one, other := outcome(bytes("a"), bytes("b")), outcome(bytes("b"), bytes("a")); !slices.Equal(one, other) {
+		t.Errorf("the same changes are %q and %q", one, other)
+	}
+}
+
 func TestSameWayKnowsWhereAKeyIsRefused(t *testing.T) {
 	t.Parallel()
 	matrix := Matrix{"PUT /a": {"needs: users.manage", withAKey}, "GET /a": {"needs: users.manage"}}

@@ -63,6 +63,10 @@ type world struct {
 	delay   time.Duration
 	// redirects makes each call lead to a second one.
 	redirects bool
+	// These are for one address each.
+	answers  map[string]core.IndexerResults
+	failures map[string]error
+	delays   map[string]time.Duration
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {
@@ -99,6 +103,12 @@ func (s *fakeSite) connect(ctx context.Context, operation string) error {
 	s.world.mu.Lock()
 	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now()})
 	err, delay := s.world.refuses[operation], s.world.delay
+	if operation == "search" {
+		if special, ok := s.world.failures[s.address]; ok {
+			err = special
+		}
+		delay = max(delay, s.world.delays[s.address])
+	}
 	s.world.mu.Unlock()
 	select {
 	case <-time.After(delay):
@@ -115,7 +125,12 @@ func (s *fakeSite) Capabilities(ctx context.Context) (core.IndexerCapabilities, 
 }
 
 func (s *fakeSite) Search(ctx context.Context, _ core.IndexerQuery) (core.IndexerResults, error) {
-	return core.IndexerResults{Protocol: s.world.speaks}, s.call(ctx, "search")
+	err := s.call(ctx, "search")
+	s.world.mu.Lock()
+	defer s.world.mu.Unlock()
+	results := s.world.answers[s.address]
+	results.Protocol = s.world.speaks
+	return results, err
 }
 
 func (*fakeSite) Fetch(context.Context, core.SecretText) (core.IndexerFile, error) {

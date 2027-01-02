@@ -20,7 +20,9 @@ func (h *harness) searchAtOnce(t *testing.T, id string, count int) []error {
 	failures := make([]error, count)
 	var group sync.WaitGroup
 	for index := range failures {
-		group.Go(func() { _, failures[index] = h.service.SearchSite(t.Context(), id, anything) })
+		group.Go(func() {
+			_, failures[index] = h.service.SearchSite(t.Context(), id, anything, time.Now().Add(30*time.Second))
+		})
 	}
 	group.Wait()
 	return failures

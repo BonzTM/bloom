@@ -392,6 +392,12 @@ contracts) gets an entry here.
   same version or a newer one. Everything that was removed after the backup comes back and works
   again. The new database is there only when all of it is ready. See
   [Back up](docs/install.md#back-up). Migration 00051 adds a table for the time of each restore.
+- `POST /api/v1/indexers/searches` searches every site that is on, by ID where the site can, and
+  `GET /api/v1/indexers/searches/{id}` and its `/results` show what each site answered. Results and
+  the text of a search are deleted after 24 hours. Everybody sees only their own searches. This
+  needs the new permission `releases.search`, which migration 00062 gives to the `owner` role only.
+  New codes are `search_expired` and `too_many_searches`. There is no page yet. See
+  [Search for releases](docs/api.md#search-for-releases).
 - Alerts. When a media server or a download manager has failed for 10 minutes, each notification
   channel with **Alerts** turned on gets one message, and one more when it has worked for 15
   minutes again. This is off for every channel. **Settings → Alerts** lists what is open. The

@@ -94,8 +94,30 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `409` with `indexer_site_busy` means that other calls to the site took the whole time. The site was
   not asked. Try again.
 
-Bloom does not search for releases yet. It stores the daily limits, and calls each site once
-after 15 minutes without another call.
+Bloom keeps to the daily limits, and calls each site once after 15 minutes without another call.
+
+## Search for releases
+
+This needs the permission `releases.search`. Start a search at every site that is on:
+
+```bash
+curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
+  -d '{"kind":"movie","text":"Example Movie","year":2001,"imdb_id":"tt0000001"}' \
+  https://bloom.example.com/api/v1/indexers/searches
+```
+
+- `kind` is `text`, `movie`, or `series`. Send the title in `text` together with the IDs that you
+  have. Bloom asks each site by an ID when it can, and by name otherwise.
+- The answer is `202` at once. Read `GET /api/v1/indexers/searches/{id}` until `finished` is `true`.
+  That takes at most 40 seconds. Each site has its own line, and one that fails does not hold back
+  the others.
+- `from` says who the `state` of a site comes from. `done` and `failed` are from the `site`. All others are from
+  `bloom`: it still waits for the answer, made no call, or stopped, such as when the module went off.
+- `GET /api/v1/indexers/searches/{id}/results` lists what was found, the newest first. A result has
+  no link, because links of sites often hold a key.
+- You see only your own searches. The one of somebody else is `404`.
+- Three searches of one account can run at once. One more is `429` with `too_many_searches`.
+- After 24 hours the results are deleted, and the answer is `410` with `search_expired`. After 7 days it is `404`.
 
 ## Keep the definitions of sites without an API
 

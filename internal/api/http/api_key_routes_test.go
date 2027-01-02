@@ -38,6 +38,7 @@ var changesWithAPIKey = []string{
 	"DELETE /indexers/sites/{id}",
 	"PUT /indexers/sites/{id}/enabled",
 	"POST /indexers/sites/{id}/test",
+	"POST /indexers/searches",
 	"POST /invites",
 	"DELETE /invites/provisioning-failures/{id}",
 	"DELETE /invites/{id}",

@@ -55,6 +55,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	}
 	if olderHas(t, "/indexers/sites") {
 		s.addIndexer(ctx, t, "Old site")
+		if olderHas(t, "/indexers/searches/{id}") {
+			s.leaveSearch(ctx, t)
+		}
 	}
 	if olderHas(t, clientsPath) {
 		s.switchModule(ctx, t, "downloaders", true)

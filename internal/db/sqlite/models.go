@@ -664,6 +664,44 @@ type ProblemReportComment struct {
 	CreatedAt string
 }
 
+type ReleaseResult struct {
+	SearchID    string
+	Number      int64
+	SiteID      string
+	SiteName    string
+	Protocol    string
+	Title       string
+	Size        int64
+	PublishedAt string
+	Categories  string
+	Seeders     sql.NullInt64
+	Peers       sql.NullInt64
+	Fingerprint []byte
+	Sealed      []byte
+	FoundAt     string
+}
+
+type ReleaseSearch struct {
+	ID        string
+	AccountID string
+	Query     string
+	CreatedAt string
+	EndsAt    string
+}
+
+type ReleaseSearchSite struct {
+	SearchID string
+	Position int64
+	SiteID   string
+	SiteName string
+	State    string
+	Reason   string
+	Host     string
+	UntilAt  sql.NullString
+	Found    int64
+	Skipped  string
+}
+
 type Request struct {
 	ID                      string
 	Kind                    string
@@ -737,6 +775,7 @@ type Role struct {
 	HandleProblemReports int64
 	ManageOwnApiKeys     int64
 	MakeBackups          int64
+	SearchReleases       int64
 }
 
 type RoleGrant struct {
@@ -760,6 +799,11 @@ type RoleGrantsV4 struct {
 }
 
 type RoleGrantsV5 struct {
+	RoleID     string
+	Permission string
+}
+
+type RoleGrantsV6 struct {
 	RoleID     string
 	Permission string
 }

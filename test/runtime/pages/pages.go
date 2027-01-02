@@ -49,6 +49,8 @@ var Routes = map[string]Read{
 	"/invites/{id}":                                      {Path: "/invites/{invite}"},
 	"/downloaders/clients":                               {Reason: "the module is off, so it answers 404"},
 	"/indexers/definitions":                              {Reason: "the module is off, so it answers 404"},
+	"/indexers/searches/{id}":                            {Reason: "the module is off, so it answers 404"},
+	"/indexers/searches/{id}/results":                    {Reason: "the module is off, so it answers 404"},
 	"/indexers/sites":                                    {Reason: "the module is off, so it answers 404"},
 	"/modules":                                           {Path: "/modules"},
 	"/library/recently-added":                            {Path: "/library/recently-added"},

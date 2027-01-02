@@ -34,7 +34,7 @@ const getAuthorizationSnapshot = `-- name: GetAuthorizationSnapshot :many
 SELECT DISTINCT r.name AS role_name, rp.permission
 FROM account_roles ar
 JOIN roles r ON r.id = ar.role_id
-LEFT JOIN role_grants_v5 rp ON rp.role_id = r.id
+LEFT JOIN role_grants_v6 rp ON rp.role_id = r.id
 WHERE ar.account_id = $1
 ORDER BY r.name, rp.permission
 `
@@ -84,7 +84,7 @@ const listAccountPermissions = `-- name: ListAccountPermissions :many
 
 SELECT DISTINCT rp.permission
 FROM account_roles ar
-JOIN role_grants_v5 rp ON rp.role_id = ar.role_id
+JOIN role_grants_v6 rp ON rp.role_id = ar.role_id
 WHERE ar.account_id = $1
 ORDER BY rp.permission
 `
@@ -125,7 +125,7 @@ WITH role_page AS (
 SELECT role_page.id, role_page.name, role_page.description, role_page.built_in,
        role_page.created_at, rp.permission
 FROM role_page
-LEFT JOIN role_grants_v5 rp ON rp.role_id = role_page.id
+LEFT JOIN role_grants_v6 rp ON rp.role_id = role_page.id
 ORDER BY role_page.name, rp.permission
 `
 

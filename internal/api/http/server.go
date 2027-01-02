@@ -220,6 +220,7 @@ type Server struct {
 	connections            connectionReader
 	modules                moduleSwitches
 	indexerSites           indexerSites
+	releaseSearches        releaseSearches
 	alerts                 core.AlertReader
 	trails                 trailReader
 	downloadClients        downloadClients
@@ -321,6 +322,8 @@ type Deps struct {
 	Modules moduleSwitches
 	// IndexerSites keeps the sites of the indexers module.
 	IndexerSites indexerSites
+	// ReleaseSearches runs the searches of the indexers module.
+	ReleaseSearches releaseSearches
 	// Alerts supplies what is broken for some time.
 	Alerts core.AlertReader
 	// Trails supplies the steps of the requests for a title.
@@ -537,6 +540,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		connections:            deps.Connections,
 		modules:                deps.Modules,
 		indexerSites:           deps.IndexerSites,
+		releaseSearches:        deps.ReleaseSearches,
 		alerts:                 deps.Alerts,
 		trails:                 deps.Trails,
 		downloadClients:        deps.DownloadClients,

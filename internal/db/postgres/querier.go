@@ -21,6 +21,8 @@ type Querier interface {
 	AddNotificationPreference(ctx context.Context, arg AddNotificationPreferenceParams) error
 	AddNotificationSubscription(ctx context.Context, arg AddNotificationSubscriptionParams) error
 	AddPlaybackNotificationRecipients(ctx context.Context, arg AddPlaybackNotificationRecipientsParams) error
+	AddReleaseResult(ctx context.Context, arg AddReleaseResultParams) error
+	AddReleaseSearchSite(ctx context.Context, arg AddReleaseSearchSiteParams) error
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
 	AddTitleSubscriptionKind(ctx context.Context, arg AddTitleSubscriptionKindParams) error
 	AdvanceMediaUserSignInEpoch(ctx context.Context, arg AdvanceMediaUserSignInEpochParams) error
@@ -115,6 +117,7 @@ type Querier interface {
 	CountRoleAdministrators(ctx context.Context, arg CountRoleAdministratorsParams) (int64, error)
 	CountRoleOIDCAssignments(ctx context.Context, roleID string) (int64, error)
 	CountRoleSignInDefaults(ctx context.Context, roleID string) (int64, error)
+	CountRunningReleaseSearches(ctx context.Context, arg CountRunningReleaseSearchesParams) (int64, error)
 	CountSkippedCalendarTitles(ctx context.Context) (int64, error)
 	// Followed titles. A subscription has one row in title_subscription_kinds for each kind that it
 	// follows. Without such a row its kind is not known, which reads as ''.
@@ -163,6 +166,7 @@ type Querier interface {
 	CreatePlaybackNotificationEvent(ctx context.Context, arg CreatePlaybackNotificationEventParams) (int64, error)
 	CreateProblemReport(ctx context.Context, arg CreateProblemReportParams) error
 	CreateProblemReportComment(ctx context.Context, arg CreateProblemReportCommentParams) error
+	CreateReleaseSearch(ctx context.Context, arg CreateReleaseSearchParams) error
 	CreateRequest(ctx context.Context, arg CreateRequestParams) error
 	CreateRequestProfile(ctx context.Context, arg CreateRequestProfileParams) error
 	CreateRequestProfileTag(ctx context.Context, arg CreateRequestProfileTagParams) error
@@ -251,6 +255,8 @@ type Querier interface {
 	FindReportableTitle(ctx context.Context, arg FindReportableTitleParams) (string, error)
 	FindStatisticsBackupImportDuplicate(ctx context.Context, arg FindStatisticsBackupImportDuplicateParams) (bool, error)
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
+	// A site finishes once. A late answer after the end of its time changes nothing.
+	FinishReleaseSearchSite(ctx context.Context, arg FinishReleaseSearchSiteParams) (int64, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	// A channel that turns alerts off hears nothing more of the open ones, also after it
 	// turned them on again.
@@ -259,6 +265,9 @@ type Querier interface {
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
 	ForgetIndexerUses(ctx context.Context, arg ForgetIndexerUsesParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
+	ForgetReleaseQueries(ctx context.Context, createdAt time.Time) error
+	ForgetReleaseResults(ctx context.Context, createdAt time.Time) error
+	ForgetReleaseSearches(ctx context.Context, createdAt time.Time) error
 	// A disabled channel loses the messages that wait. Without the first one of an alert, it
 	// must not get the one about the end.
 	ForgetUnsentAlertsOfChannel(ctx context.Context, arg ForgetUnsentAlertsOfChannelParams) error
@@ -315,6 +324,8 @@ type Querier interface {
 	GetPlaybackWatchID(ctx context.Context, id string) (string, error)
 	GetProblemReport(ctx context.Context, id string) (GetProblemReportRow, error)
 	GetProblemReporter(ctx context.Context, reportID string) (GetProblemReporterRow, error)
+	GetReleaseResult(ctx context.Context, arg GetReleaseResultParams) (ReleaseResult, error)
+	GetReleaseSearch(ctx context.Context, id string) (ReleaseSearch, error)
 	GetRequest(ctx context.Context, id string) (Request, error)
 	GetRequestProfile(ctx context.Context, id string) (RequestProfile, error)
 	GetRole(ctx context.Context, id string) (GetRoleRow, error)
@@ -457,6 +468,8 @@ type Querier interface {
 	// page's Recently Added row. Libraries an operator excluded stay hidden, the
 	// same as every other catalog read.
 	ListRecentlyAddedTitles(ctx context.Context, rowLimit int64) ([]LibraryItem, error)
+	ListReleaseResults(ctx context.Context, arg ListReleaseResultsParams) ([]ReleaseResult, error)
+	ListReleaseSearchSites(ctx context.Context, searchID string) ([]ListReleaseSearchSitesRow, error)
 	ListRequestProfileTags(ctx context.Context, profileID string) ([]string, error)
 	ListRequestProfiles(ctx context.Context, arg ListRequestProfilesParams) ([]RequestProfile, error)
 	ListRequestSeasons(ctx context.Context, requestID string) ([]ListRequestSeasonsRow, error)
