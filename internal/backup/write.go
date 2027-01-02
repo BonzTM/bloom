@@ -90,7 +90,8 @@ type Written struct {
 }
 
 // Write writes a complete backup of one moment. After an error or the end of ctx, out
-// has a file without its last entry, or nothing.
+// has a file without its last entry, or nothing. Write uses out only until it returns. When
+// a write to out can wait for ever, out must end it: see Interruptible.
 func Write(
 	ctx context.Context, out io.Writer, source core.BackupSource, clock core.Clock, identity Identity,
 ) (Written, error) {
@@ -100,7 +101,7 @@ func Write(
 		if err != nil {
 			return err
 		}
-		buffer := bufio.NewWriterSize(interruptible{ctx: ctx, out: out}, outputBuffer)
+		buffer := bufio.NewWriterSize(out, outputBuffer)
 		whole := newSeal(buffer)
 		file := &writer{zip: zip.NewWriter(whole), modified: core.NormalizeTime(clock.Now())}
 		header := Header{Format: Format, CreatedAt: file.modified, Identity: identity, BackupSchema: snapshot.Schema()}

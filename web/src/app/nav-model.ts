@@ -189,6 +189,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Modules",
         anyOf: [permissions.adminSettings],
       },
+      {
+        to: "/admin/backup",
+        label: "Backup",
+        anyOf: [permissions.adminBackup],
+      },
     ],
   },
 ];

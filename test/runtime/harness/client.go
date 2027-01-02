@@ -181,6 +181,26 @@ func (c *Client) send(ctx context.Context, method, path, contentType string, bod
 	return response.StatusCode, answer, nil
 }
 
+// Download returns a complete answer of any size. Another status than 200 is an error.
+func (c *Client) Download(ctx context.Context, path string) (_ []byte, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if c.header != "" {
+		request.Header.Set(c.header, c.value)
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, response.Body.Close()) }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s answered %d", path, response.StatusCode)
+	}
+	return io.ReadAll(response.Body)
+}
+
 // Expect sends one request and decodes the answer into output. Another status is an error.
 func (c *Client) Expect(ctx context.Context, status int, name, method, path string, input, output any) error {
 	got, answer, err := c.Send(ctx, method, path, input)

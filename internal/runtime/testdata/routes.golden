@@ -26,6 +26,7 @@ GET /api/v1/auth/oidc/callback access=public permission= also= any=[] sessions a
 POST /api/v1/auth/oidc/start access=public permission= also= any=[] sessions authRequired oidc sessionOnly
 GET /api/v1/auth/permissions access=public permission= also= any=[]
 GET /api/v1/auth/providers access=public permission= also= any=[]
+GET /api/v1/backup access=permission permission=admin.backup also= any=[] authRequired streaming
 GET /api/v1/calendar access=permission permission= also= any=[requests.create requests.read.own] authRequired
 GET /api/v1/connections access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/download-managers access=permission permission=admin.settings also= any=[] authRequired
@@ -75,7 +76,7 @@ PUT /api/v1/me/password access=permission permission=account.manage.own also= an
 GET /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired
 DELETE /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired sessionOnly
 DELETE /api/v1/me/sessions/{id} access=permission permission=account.manage.own also= any=[] authRequired sessionOnly
-GET /api/v1/me/signup-help access=permission permission= also= any=[users.read users.invite users.manage requests.read.own requests.create requests.approve requests.auto_approve reports.manage stats.read.own stats.read.all admin.settings admin.roles notifications.manage.own account.manage.own api_keys.manage.own] authRequired
+GET /api/v1/me/signup-help access=permission permission= also= any=[users.read users.invite users.manage requests.read.own requests.create requests.approve requests.auto_approve reports.manage stats.read.own stats.read.all admin.settings admin.roles admin.backup notifications.manage.own account.manage.own api_keys.manage.own] authRequired
 POST /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id} access=permission permission=admin.settings also= any=[] authRequired

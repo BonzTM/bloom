@@ -51,6 +51,8 @@ const DESCRIPTIONS: Readonly<Record<KnownPermission, string>> = {
   "admin.settings":
     "Change servers, download managers, notifications and other settings.",
   "admin.roles": "Create roles and decide who holds them.",
+  "admin.backup":
+    "Download a backup of everything. It has names, email addresses, watch history, and password hashes.",
   "notifications.manage.own":
     "Choose their own notifications and follow titles.",
   "account.manage.own":

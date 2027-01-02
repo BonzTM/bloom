@@ -325,6 +325,7 @@ const (
 	auditResourceExclusions       = "route:exclusions"
 	auditResourceImports          = "route:imports"
 	auditResourceWatchExports     = "route:watch_exports"
+	auditResourceBackup           = "route:backup"
 	auditResourceStats            = "route:stats"
 	auditResourceMetadata         = "route:metadata"
 	auditResourceMetadataSettings = "route:metadata.settings"
@@ -414,7 +415,8 @@ func routeResource(r *http.Request) string {
 	}
 }
 
-// maintenanceRouteResource names the routes for imports, exports, modules, and indexers.
+// maintenanceRouteResource names the routes for imports, exports, backups, modules, and
+// indexers.
 func maintenanceRouteResource(pattern string) string {
 	switch pattern {
 	case "/api/v1/modules", "/api/v1/modules/{name}":
@@ -425,6 +427,8 @@ func maintenanceRouteResource(pattern string) string {
 		return auditResourceImports
 	case "/api/v1/exports/watches":
 		return auditResourceWatchExports
+	case "/api/v1/backup":
+		return auditResourceBackup
 	default:
 		return ""
 	}

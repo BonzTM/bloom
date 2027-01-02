@@ -169,6 +169,23 @@ docker compose exec -T bloom /bloom backup > bloom-backup.zip && echo complete
 Bloom can go on meanwhile. The file has every record of one moment. It is complete only when
 the command ends with exit code 0. `-T` is necessary, because a terminal would change the file.
 
+With the permission `admin.backup`, you can also download the same file under **Settings →
+Backup**. Only the `owner` role has it at first. Each download is in the security events. When it
+takes longer than `BLOOM_IMPORT_TRANSFER_TIMEOUT`, it ends, and the browser reports an error.
+
+A script on another machine can download it with an [API key](api.md#sign-in):
+
+1. Make a role with only `admin.backup` and `api_keys.manage.own`, and an account with this role.
+2. Sign in as this account, create an API key, and put `X-Api-Key: <key>` into the file `bloom.key`.
+3. Download the file. `curl` ends with an error when the file is not complete:
+
+```bash
+curl -fsS -H @bloom.key -o bloom-backup.zip https://bloom.example.com/api/v1/backup && echo complete
+```
+
+**WARNING: whoever has this key can download every record of everybody.** Keep it as safe as the
+backup.
+
 - The command needs the settings of the running Bloom, and no space on its disk.
 - It refuses a `BLOOM_SECRET_KEY` that opens none of the stored credentials. When only some
   belong to another key, it makes the backup and warns.

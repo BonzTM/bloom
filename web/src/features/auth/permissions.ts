@@ -6,6 +6,7 @@ import type { KnownPermission, Permission } from "./api/auth-schemas.js";
 export const permissions = {
   adminSettings: "admin.settings",
   adminRoles: "admin.roles",
+  adminBackup: "admin.backup",
   usersInvite: "users.invite",
   usersManage: "users.manage",
   statsReadAll: "stats.read.all",
@@ -22,6 +23,7 @@ export const permissions = {
 export const ADMIN_PERMISSIONS: readonly KnownPermission[] = [
   permissions.adminSettings,
   permissions.adminRoles,
+  permissions.adminBackup,
   permissions.usersInvite,
   permissions.usersManage,
   permissions.statsReadAll,

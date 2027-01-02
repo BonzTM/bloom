@@ -21,6 +21,7 @@ var platformRoutes = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/auth/media-servers/{id}/login", access: routePublic, sessions: true, authRequired: true, sessionOnly: true, handler: (*Server).handleMediaServerLogin},
 	{method: http.MethodPost, path: "/api/v1/auth/logout", access: routeAuthenticated, authRequired: true, sessionOnly: true, handler: (*Server).handleLogout},
 	{method: http.MethodGet, path: "/api/v1/auth/me", access: routeAuthenticated, authRequired: true, snapshot: true, handler: (*Server).handleMe},
+	{method: http.MethodGet, path: "/api/v1/backup", access: routePermission, permission: core.PermissionAdminBackup, authRequired: true, streaming: true, handler: (*Server).handleDownloadBackup},
 	{method: http.MethodGet, path: "/api/v1/roles", access: routePermission, permission: core.PermissionAdminRoles, authRequired: true, handler: (*Server).handleRoles},
 	{method: http.MethodGet, path: "/api/v1/accounts", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleAccounts},
 	{method: http.MethodGet, path: "/api/v1/accounts/{id}", access: routePermission, permission: core.PermissionUsersManage, authRequired: true, handler: (*Server).handleAccount},

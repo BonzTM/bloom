@@ -344,6 +344,10 @@ contracts) gets an entry here.
   `alert.ended`, and `GET /api/v1/alerts` has the same list. Webhook messages about alerts have
   `alert_id`, `alert_kind`, and `alert_since`.
   Migration 00053 adds the tables.
+- **Settings → Backup** downloads the same file as `bloom backup`, for accounts with the new
+  permission `admin.backup`. Migration 00054 gives it to the `owner` role only, because anyone who has
+  the file can read the personal data and password hashes of everybody. The security events have each
+  download and each refusal. A script can download it with an API key.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.

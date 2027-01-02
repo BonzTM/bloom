@@ -644,6 +644,7 @@ type Role struct {
 	AutoApproveRequests  int64
 	HandleProblemReports int64
 	ManageOwnApiKeys     int64
+	MakeBackups          int64
 }
 
 type RoleGrant struct {
@@ -662,6 +663,11 @@ type RoleGrantsV3 struct {
 }
 
 type RoleGrantsV4 struct {
+	RoleID     string
+	Permission string
+}
+
+type RoleGrantsV5 struct {
 	RoleID     string
 	Permission string
 }
