@@ -94,12 +94,24 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "verify-workers: start it with scripts/verify-workers.sh; it needs -binary, -evidence and a private -address")
 		os.Exit(2)
 	}
+	if strings.Contains(*engines, "postgres") {
+		if err := fetchDatabaseImage(); err != nil {
+			fmt.Fprintln(os.Stderr, "verify-workers:", err)
+			os.Exit(2)
+		}
+	}
 	code := m.Run()
 	fmt.Printf("%d of %d checks ran\n", results.finished, results.expected)
 	if results.broken || results.finished != results.expected || results.expected == 0 {
 		code = 2
 	}
 	os.Exit(code)
+}
+
+func fetchDatabaseImage() error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	return harness.FetchImage(ctx)
 }
 
 // expect adds checks that must run, and returns the limit of the whole run. An
