@@ -72,3 +72,24 @@ The list says why, since when, and when Bloom tries again. The other sites go on
 Bloom then checks the site with its next regular call, which can be up to 15 minutes later. **Test**
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
 waits.
+
+## Definitions of sites without an API
+
+Many sites have no API. A definition tells Bloom how to read the pages of one of them. Bloom keeps
+the definitions, but you cannot add such a site yet.
+
+Bloom downloads a public set from GitHub after you turn Indexers on. **Definitions**, below your
+sites, shows where the set comes from, its version, date, and license, and how many definitions it
+has. It also lists the first 100 that Bloom cannot use, each with the reason.
+
+When a download fails, the page says why and when Bloom tries again. Choose **Try again now** to end
+the wait. Your sites with an API do not need the definitions, and work all the time.
+
+- **Change source** names another `.zip` file, or the public source again. When the source sends
+  Bloom to another host for the file, enter that host under **Other allowed hosts**. Bloom keeps the
+  set in use until the new one is there.
+- **Upload a file** uses a `.zip` file of at most 16 MB with definitions as `.yml` files. Bloom keeps
+  it until you upload another one or save a source.
+
+Bloom does not use a proxy for outgoing calls, so an installation without direct access uploads a
+set.

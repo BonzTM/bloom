@@ -46,6 +46,50 @@ export const indexerSitesPageSchema = z.object({
 
 export type IndexerSitesPage = z.output<typeof indexerSitesPageSchema>;
 
+// Wire contract for `/api/v1/indexers/definitions`: how Bloom reads sites without an API.
+export const MAX_DEFINITION_FILE_BYTES = 16 * 1024 * 1024;
+
+const countSchema = z.number().int().min(0);
+const momentSchema = z.iso.datetime({ offset: true });
+
+const definitionSetSchema = z.object({
+  uploaded: z.boolean(),
+  is_default: z.boolean(),
+  address: z.string().optional(),
+  version: z.string(),
+  published_at: momentSchema.optional(),
+  license: z.string().optional(),
+  added_at: momentSchema,
+  definitions: countSchema,
+  unreadable: countSchema,
+  problems: z
+    .array(z.object({ site_id: z.string(), problem: z.string() }))
+    .max(100),
+});
+
+export type DefinitionSet = z.output<typeof definitionSetSchema>;
+
+export const definitionStateSchema = z.object({
+  source: z.object({
+    address: z.string().min(1),
+    allowed_hosts: z.array(z.string()).max(MAX_HOSTS),
+    is_default: z.boolean(),
+  }),
+  loading: z.boolean(),
+  failure: z
+    .object({ message: z.string(), retry_at: momentSchema.optional() })
+    .optional(),
+  set: definitionSetSchema.optional(),
+});
+
+export type DefinitionState = z.output<typeof definitionStateSchema>;
+
+// Null is the public source.
+export type DefinitionSourceInput = Readonly<{
+  address: string | null;
+  allowed_hosts: readonly string[];
+}>;
+
 // What an operator enters. Without `api_key` a stored key stays, and null removes it.
 export type IndexerSiteInput = Readonly<{
   protocol: IndexerProtocol;

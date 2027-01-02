@@ -2946,6 +2946,16 @@ form[role="search"]:not(.global-search) {
   margin: 0;
 }
 
+/* Addresses and versions are long words without a space. */
+.definitions {
+  overflow-wrap: anywhere;
+}
+
+.definitions > .samples-details,
+.definitions > .form-actions {
+  margin-top: var(--space-4);
+}
+
 .account-cell {
   align-items: center;
   display: inline-flex;

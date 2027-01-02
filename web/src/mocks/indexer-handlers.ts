@@ -2,6 +2,7 @@ import { http, HttpResponse, type HttpResponseResolver } from "msw";
 import { z } from "zod/v4";
 import {
   indexerProtocolSchema,
+  type DefinitionState,
   type IndexerSite,
 } from "../features/indexers/api/indexer-schemas.js";
 import type { Module } from "../features/modules/api/modules-api.js";
@@ -38,14 +39,40 @@ export const mockIndexerSite: IndexerSite = {
 const OFF: Module = { name: "indexers", enabled: false, status: "off" };
 const DOWNLOADERS_OFF: Module = { ...OFF, name: "downloaders" };
 
+export const mockDefinitions: DefinitionState = {
+  source: {
+    address: "https://source.example.com/definitions.zip",
+    allowed_hosts: ["files.example.com"],
+    is_default: true,
+  },
+  loading: false,
+  set: {
+    uploaded: false,
+    is_default: true,
+    address: "https://source.example.com/definitions.zip",
+    version: "ed76c8a",
+    published_at: "2026-12-30T08:00:00Z",
+    added_at: "2027-01-01T12:00:00Z",
+    definitions: 578,
+    unreadable: 1,
+    problems: [{ site_id: "oldsite", problem: "the filter x is not known" }],
+  },
+};
+
 let module = OFF;
 let downloaders = DOWNLOADERS_OFF;
 let sites: StoredSite[] = [];
+let definitions = mockDefinitions;
+
+export function setMockDefinitions(next: DefinitionState): void {
+  definitions = next;
+}
 
 export function resetMockIndexers(): void {
   module = OFF;
   downloaders = DOWNLOADERS_OFF;
   sites = [];
+  definitions = mockDefinitions;
 }
 
 export function setMockModule(status: Module["status"]): void {
@@ -82,6 +109,69 @@ export function indexerRefusal(
   more: object = {},
 ): Response {
   return HttpResponse.json({ code, message: "refused", ...more }, { status });
+}
+
+const sourceSchema = z.strictObject({
+  address: z.url().nullable(),
+  allowed_hosts: z.array(z.string()),
+});
+
+// Saves the source as the server does: the set in use stays until the new one is there.
+async function saveSource(request: Request): Promise<Response> {
+  const { address, allowed_hosts } = sourceSchema.parse(await request.json());
+  if (address !== null && new URL(address).search !== "") {
+    return indexerRefusal(422, "validation_failed", {
+      fields: [{ field: "address", code: "invalid", message: "no query" }],
+    });
+  }
+  const { set } = definitions;
+  definitions = {
+    source:
+      address === null
+        ? mockDefinitions.source
+        : { address, allowed_hosts, is_default: false },
+    loading: true,
+    ...(set === undefined ? {} : { set }),
+  };
+  return HttpResponse.json(definitions);
+}
+
+function retry(): Response {
+  definitions = { ...definitions, failure: undefined };
+  return HttpResponse.json(definitions);
+}
+
+// The mock takes the text of the file as the one definition in it.
+async function upload(request: Request): Promise<Response> {
+  if (request.headers.get("content-type") !== "application/zip") {
+    return indexerRefusal(415, "unsupported_media_type");
+  }
+  if ((await request.text()) !== "one definition") {
+    return indexerRefusal(422, "validation_failed", {
+      fields: [
+        {
+          field: "file",
+          code: "invalid",
+          message: "the archive has no definition that Bloom can use",
+        },
+      ],
+    });
+  }
+  definitions = {
+    source: definitions.source,
+    loading: false,
+    set: {
+      uploaded: true,
+      is_default: false,
+      version: "0123456789ab",
+      license: "MIT License",
+      added_at: "2027-01-01T13:00:00Z",
+      definitions: 1,
+      unreadable: 0,
+      problems: [],
+    },
+  };
+  return HttpResponse.json(definitions);
 }
 
 const bodySchema = z.strictObject({
@@ -148,7 +238,24 @@ export function createIndexerHandlers({ jsonApi, denial }: IndexersMock) {
   const find = (id: unknown) => sites.find((site) => site.id === id);
   const missing = () => indexerRefusal(404, "not_found");
   const path = "*/api/v1/indexers/sites";
+  const definitionsPath = "*/api/v1/indexers/definitions";
   return [
+    http.get(
+      definitionsPath,
+      jsonApi(() => refused() ?? HttpResponse.json(definitions)),
+    ),
+    http.put(
+      `${definitionsPath}/source`,
+      jsonApi(({ request }) => refused() ?? saveSource(request)),
+    ),
+    http.post(
+      `${definitionsPath}/retry`,
+      jsonApi(() => refused() ?? retry()),
+    ),
+    http.put(
+      `${definitionsPath}/set`,
+      jsonApi(({ request }) => refused() ?? upload(request)),
+    ),
     http.get(
       "*/api/v1/modules",
       jsonApi(

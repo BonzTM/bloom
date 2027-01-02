@@ -90,6 +90,9 @@ export class ApiClient {
       if (options.body instanceof FormData) {
         // The browser sets the multipart boundary itself.
         requestInit.body = options.body;
+      } else if (options.body instanceof Blob) {
+        // A file goes as it is, with its own type.
+        requestInit.body = options.body;
       } else if (options.body !== undefined) {
         requestInit.body = JSON.stringify(options.body);
       }
@@ -126,7 +129,12 @@ function combineSignals(
 function buildHeaders(options: RequestOptions): Headers {
   const headers = new Headers(options.headers);
   headers.set("accept", "application/json");
-  if (options.body !== undefined && !(options.body instanceof FormData)) {
+  if (options.body instanceof Blob) {
+    headers.set("content-type", options.body.type);
+  } else if (
+    options.body !== undefined &&
+    !(options.body instanceof FormData)
+  ) {
     headers.set("content-type", "application/json");
   }
   return headers;

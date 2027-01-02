@@ -38,10 +38,7 @@ export function readSiteInput(
   const name = text(data, "name");
   const address = text(data, "address");
   const key = text(data, "api_key");
-  const hosts = text(data, "allowed_hosts")
-    .toLowerCase()
-    .split(/[\s,]+/);
-  const allowed = [...new Set(hosts.filter((host) => host !== ""))];
+  const allowed = readHosts(data);
   const searches = readLimit(text(data, "searches_per_day"));
   const fetches = readLimit(text(data, "fetches_per_day"));
   const removesKey = data.get("remove_key") === "on";
@@ -119,6 +116,14 @@ export function firstSiteError(errors: SiteFieldErrors): SiteField | undefined {
   return SITE_FIELDS.find((field) => errors[field] !== undefined);
 }
 
+// The host names of the field `allowed_hosts`, each once.
+export function readHosts(data: FormData): readonly string[] {
+  const hosts = text(data, "allowed_hosts")
+    .toLowerCase()
+    .split(/[\s,]+/);
+  return [...new Set(hosts.filter((host) => host !== ""))];
+}
+
 function text(data: FormData, name: string): string {
   const value = data.get(name);
   return typeof value === "string" ? value.trim() : "";
@@ -133,6 +138,10 @@ function readLimit(value: string): number | null | undefined {
   return /^\d+$/.test(value) && limit >= 1 && limit <= MAX_DAILY_LIMIT
     ? limit
     : undefined;
+}
+
+export function isWebAddress(address: string): boolean {
+  return originOf(address) !== undefined;
 }
 
 // The scheme, host, and port, to which a key belongs.

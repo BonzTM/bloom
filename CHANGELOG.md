@@ -928,6 +928,8 @@ contracts) gets an entry here.
   `stats.read.all`): what is playing now on every media server, refreshed
   every ten seconds, and the recent finished watches with their watch time,
   paged and filterable by server.
+- **Settings → Indexers** shows the set of site definitions, changes where it comes from, and takes a
+  `.zip` archive.
 - Media servers page in the administration area (`/admin/media-servers`,
   guarded by `admin.settings`): register a Jellyfin server with its API key,
   see the capabilities Bloom detected, and remove it.
