@@ -368,3 +368,26 @@ func TestSD6WorkOnJSONStops(t *testing.T) {
 		}
 	}
 }
+
+// SD-3: a file adds to an earlier field, for example the year to the title. Some results
+// do not have that part.
+func TestSD3AppendedFields(t *testing.T) {
+	t.Parallel()
+	head, _, _ := strings.Cut(fixture(t, "tracker"), "  rows:")
+	d, err := Read([]byte(head + `  rows: {selector: data}
+  fields:
+    title: {selector: name}
+    title|append: {selector: year, optional: true}
+    category: {selector: first}
+    category|append: {selector: second, optional: true}
+    download: {text: x}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":[{"name":"A","year":2026,"first":1,"second":2},{"name":"B","first":2},{"year":2026}]}`))
+	want := "A,2026||x||0|-|[2000 5000]|-/-\nB||x||0|-|[5000]|-/-\n2026||x||0|-|[]|-/-\n"
+	if got := lines(answer); err != nil || got != want {
+		t.Errorf("%v\n%swant\n%s", err, got, want)
+	}
+}

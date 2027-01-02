@@ -272,7 +272,10 @@ func (a *answerReader) result(ctx context.Context, row element) (*Result, core.I
 			}
 			categories = append(categories, text)
 		}
-		if field.Append && values[name] != "" && text != "" {
+		if field.Append && text == "" {
+			continue // The earlier value stays.
+		}
+		if field.Append && values[name] != "" {
 			if err = run.Budget.spend(ctx, len(values[name])); err != nil {
 				return nil, "", err
 			}
