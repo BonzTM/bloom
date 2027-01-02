@@ -348,6 +348,8 @@ contracts) gets an entry here.
 - When the clock of the server goes back while a service fails, the service no longer shows as
   working for up to 30 seconds, and the time until its alert no longer starts again.
 - Something that was made a few seconds ago reads "just now", and no longer "in a moment".
+- The page of one library no longer shows the ID of the library as its title while the name loads or when
+  it cannot be loaded. It then says so and offers **Retry**.
 
 ### Added
 

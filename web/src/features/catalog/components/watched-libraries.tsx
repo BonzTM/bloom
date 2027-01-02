@@ -26,6 +26,11 @@ function allTime(mediaServerId?: string): StatsParams {
   };
 }
 
+// A library whose name nobody knows, such as one that was removed.
+export function libraryFallbackName(libraryId: string): string {
+  return `Library ${libraryId.slice(0, 8)}`;
+}
+
 // A library that nobody has watched has no name here, only its ID.
 export function namedLibrary(
   watched: readonly StatsLibrary[],
@@ -39,7 +44,7 @@ export function namedLibrary(
   const name = known?.library_name ?? "";
   return {
     id: libraryId,
-    name: name === "" ? `Library ${libraryId.slice(0, 8)}` : name,
+    name: name === "" ? libraryFallbackName(libraryId) : name,
     type: "",
   };
 }

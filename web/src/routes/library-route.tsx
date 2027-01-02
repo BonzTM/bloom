@@ -15,6 +15,7 @@ import {
   StaleWindowSelect,
 } from "../features/catalog/components/library-controls.js";
 import {
+  libraryFallbackName,
   namedLibrary,
   useWatchedLibraries,
 } from "../features/catalog/components/watched-libraries.js";
@@ -100,10 +101,14 @@ function LibraryPage({
   const recent = useRecentItems(accountId, serverId, libraryId);
   const genres = useLibraryGenres(accountId, serverId, libraryId, WINDOW_DAYS);
   const stale = useStaleItems(accountId, serverId, libraryId, view.stale);
-  const name = canListLibraries
-    ? (libraries.data?.find((library) => library.id === libraryId)?.name ??
-      libraryId)
-    : namedLibrary(watched.data?.items ?? [], serverId, libraryId).name;
+  const named = canListLibraries ? libraries : watched;
+  const known = canListLibraries
+    ? libraries.data &&
+      (libraries.data.find((library) => library.id === libraryId)?.name ??
+        libraryFallbackName(libraryId))
+    : watched.data &&
+      namedLibrary(watched.data.items, serverId, libraryId).name;
+  const name = known ?? "Library";
   const types =
     summary.data?.find((library) => library.library_id === libraryId)?.types ??
     [];
@@ -122,6 +127,12 @@ function LibraryPage({
         <Link to="/admin/libraries">Back to libraries</Link>
       </p>
       <h1>{name}</h1>
+      {named.status === "error" && named.data === undefined ? (
+        <ReportFailed
+          what="The name of this library"
+          onRetry={() => named.refetch()}
+        />
+      ) : null}
       <section aria-labelledby="recent-heading" className="card library-recent">
         <h2 id="recent-heading">Recently added</h2>
         {recent.status === "pending" ? (
@@ -137,7 +148,7 @@ function LibraryPage({
         )}
       </section>
       <section aria-labelledby="items-heading" className="card">
-        <h2 id="items-heading">Browse {name}</h2>
+        <h2 id="items-heading">Browse {known ?? "this library"}</h2>
         <LibraryControls view={view} types={types} onChange={change} />
         {items.status === "pending" ? (
           <AsyncStatus>Loading items…</AsyncStatus>
