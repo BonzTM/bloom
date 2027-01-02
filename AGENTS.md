@@ -17,7 +17,8 @@ never weakens it.
 - Use this file for project-specific invariants, change routing, and the verification bar.
 - Use [README.md](README.md) for the product overview, [docs/configuration.md](docs/configuration.md) for config keys, [docs/architecture.md](docs/architecture.md) for the project shape, and [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it.
 - Use [decisions/](decisions/) for every architectural choice and its rationale.
-  ADRs are immutable once accepted; supersede, never edit.
+  Until the first release, change an accepted ADR in place. From then on, ADRs are
+  immutable once accepted: supersede, never edit.
 
 ## Repo-Wide Invariants
 
