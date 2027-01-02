@@ -56,14 +56,14 @@ func checkHelper(ctx context.Context, t *testing.T, s *site) {
 	}
 	s.memberLeavesHelper(ctx, t, saved.Helper.ID)
 	s.waitForHelper(ctx, t, "it works", "ok")
-	if err := s.helper.Close(); err != nil {
+	if err := s.helper.TakeDown(); err != nil {
 		t.Fatal(err)
 	}
 	s.waitForHelper(ctx, t, "it is away", "failed unreachable")
 	if status, refused := s.answer(ctx, t, s.api, http.MethodPut, helperPath, object{"address": s.helper.URL}); status != http.StatusUnprocessableEntity || refused.Reason != "unreachable" {
 		t.Errorf("a save while it is away: %d %+v", status, refused)
 	}
-	if err := s.helper.Resume(ctx); err != nil {
+	if err := s.helper.Resume(); err != nil {
 		t.Fatal(err)
 	}
 	s.waitForHelper(ctx, t, "it is back", "ok")

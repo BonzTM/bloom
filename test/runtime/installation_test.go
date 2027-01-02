@@ -99,7 +99,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	s.leaveHalfway(ctx, t)
 	state.old = s.fillEndDates(ctx, t, endsIn)
 	s.leaveApproved(ctx, t)
-	if err := errors.Join(s.bloom.Stop(), s.webhook.Resume(ctx)); err != nil {
+	if err := errors.Join(s.bloom.Stop(), s.webhook.Resume()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -388,7 +388,7 @@ func (s *site) fillEndDates(ctx context.Context, t *testing.T, endsIn time.Durat
 func (s *site) leaveApproved(ctx context.Context, t *testing.T) {
 	t.Helper()
 	const held, unsent = 3008, approvedUnsent
-	if err := s.webhook.Close(); err != nil {
+	if err := s.webhook.TakeDown(); err != nil {
 		t.Fatal(err)
 	}
 	accepted := s.radarr.Hold(held)

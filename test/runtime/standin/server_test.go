@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -78,5 +80,52 @@ func TestCallEndsWhenItsAnswerIsWritten(t *testing.T) {
 		if late := call.Ended.Sub(<-handled); late < delay || call.Status != http.StatusNoContent {
 			t.Errorf("%+v ended %s after its handler, want %s or more", call, late, delay)
 		}
+	}
+}
+
+// While a server is down, a program that asks for its port must not get it: the server could not
+// come back, or the program would answer in its place.
+func TestServerKeepsItsPortWhileItIsDown(t *testing.T) {
+	t.Parallel()
+	server, err := listen(t.Context(), "127.0.0.1", http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := server.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	address := strings.TrimPrefix(server.URL, "http://")
+	dial := func() (net.Conn, error) { return (&net.Dialer{}).DialContext(t.Context(), "tcp", address) }
+	for round := range 3 {
+		old, dialErr := dial() // The server drops it, and its end stays in the system for a while.
+		if dialErr != nil {
+			t.Fatalf("round %d: the server does not answer: %v", round, dialErr)
+		}
+		if err = server.TakeDown(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = dial(); !errors.Is(err, syscall.ECONNREFUSED) {
+			t.Errorf("round %d: a connection while it is down: %v, want a refusal", round, err)
+		}
+		for _, wanted := range []string{address, strings.Replace(address, "127.0.0.1", "0.0.0.0", 1)} {
+			if taker, takeErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", wanted); takeErr == nil {
+				t.Errorf("round %d: another program got %s: %v", round, wanted, taker.Close())
+			}
+		}
+		if err = errors.Join(server.Resume(), old.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = response.Body.Close(); err != nil || response.StatusCode != http.StatusNotFound {
+		t.Errorf("after it came back it answers %d, %v", response.StatusCode, err)
+	}
+	if err = server.Resume(); err == nil {
+		t.Error("a server that is not down comes back")
 	}
 }
