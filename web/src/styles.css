@@ -895,7 +895,8 @@ form {
   max-width: 28rem;
 }
 
-form > div {
+form > div,
+.form-fields > div {
   display: grid;
   gap: var(--space-1);
 }
@@ -951,6 +952,18 @@ textarea::placeholder {
   color: var(--text-muted);
 }
 
+/* What cannot be changed right now looks sunken, and its text stays readable. Only the
+   colour, so a select keeps its arrow. */
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: var(--bg-sunken);
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
@@ -988,6 +1001,11 @@ input[type="radio"] {
 
 .field-error:empty {
   display: none;
+}
+
+/* It only locks its fields, and has no look of its own. */
+.form-fields {
+  display: contents;
 }
 
 fieldset.field,
@@ -1104,7 +1122,8 @@ button:active:not(:disabled),
   transform: translateY(1px);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
 }

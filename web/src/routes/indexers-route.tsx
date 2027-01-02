@@ -78,6 +78,11 @@ function IndexersPage({
   const isEmpty = sites.data !== undefined && items.length === 0;
   const button = <CreateButton flow={flow}>Add site</CreateButton>;
   const subject = flow.draft?.subject;
+  // A test says nothing about a site that was changed or removed after it.
+  const tested = test.variables;
+  const isCurrent = items.some(
+    ({ id, revision }) => id === tested?.id && revision === tested.revision,
+  );
   return (
     <>
       <PageHead
@@ -124,7 +129,7 @@ function IndexersPage({
                 onRetry={sites.refetch}
               />
             ) : null}
-            <TestResult test={test} />
+            <TestResult test={test} isCurrent={isCurrent} />
             <ActionFailed
               summary={describeSiteError(change.error ?? remove.error)}
             />
@@ -217,21 +222,28 @@ function IndexersAreOff(): ReactNode {
   );
 }
 
-// What the last test said about its site. It stays until the next one.
+// What the last test said about its site. It stays until the next one, or until the
+// site is changed or removed.
 function TestResult({
   test,
-}: Readonly<{ test: ReturnType<typeof useTestIndexerSite> }>): ReactNode {
+  isCurrent,
+}: Readonly<{
+  test: ReturnType<typeof useTestIndexerSite>;
+  isCurrent: boolean;
+}>): ReactNode {
   const name = test.variables?.name ?? "";
   return (
     <>
       <p role="status" className="create-note">
-        {test.isPending
-          ? `Testing ${name}. This can take 30 seconds.`
-          : test.isSuccess
-            ? `${test.data.name} works.`
-            : ""}
+        {!isCurrent
+          ? ""
+          : test.isPending
+            ? `Testing ${name}. This can take 30 seconds.`
+            : test.isSuccess
+              ? `${test.data.name} works.`
+              : ""}
       </p>
-      {test.isError ? (
+      {isCurrent && test.isError ? (
         <p role="alert">
           {name}: {describeSiteError(test.error)}
         </p>

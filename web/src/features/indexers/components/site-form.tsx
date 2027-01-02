@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
@@ -44,7 +45,10 @@ export function SiteForm({
   const formId = useId();
   const form = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const saving = useSavingForm(pending);
   const [errors, setErrors] = useState<SiteFieldErrors>({});
+  // The host in an answer belongs to the address that was sent.
+  const [hasOtherAddress, setHasOtherAddress] = useState(false);
   const summary = describeSiteError(serverError);
   const shown =
     serverError instanceof ApiError
@@ -65,6 +69,8 @@ export function SiteForm({
     const result = readSiteInput(new FormData(event.currentTarget), site);
     if ("input" in result) {
       setErrors({});
+      setHasOtherAddress(false);
+      saving.hold();
       onSubmit(result.input);
       return;
     }
@@ -103,109 +109,114 @@ export function SiteForm({
           <p>{summary}</p>
         </div>
       )}
-      <AllowHost error={serverError} form={form} />
-      <div>
-        <label htmlFor={`${formId}-protocol`}>Kind</label>
-        <select {...field("protocol")} defaultValue={site?.protocol ?? ""}>
-          <option value="">Choose a kind</option>
-          {indexerProtocolSchema.options.map((protocol) => (
-            <option key={protocol} value={protocol}>
-              {protocolLabel(protocol)}
-            </option>
-          ))}
-        </select>
-        {after("protocol")}
-      </div>
-      <div>
-        <label htmlFor={`${formId}-name`}>Name</label>
-        <input
-          {...field("name")}
-          type="text"
-          autoComplete="off"
-          defaultValue={site?.name}
-        />
-        {after("name")}
-      </div>
-      <div>
-        <label htmlFor={`${formId}-address`}>Address</label>
-        <input
-          {...field("address")}
-          type="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="https://indexer.example.com"
-          defaultValue={site?.address}
-        />
-        {after("address", "The address of the site or of its API.")}
-      </div>
-      <div>
-        <label htmlFor={`${formId}-api_key`}>API key</label>
-        <input
-          {...field("api_key")}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        {after(
-          "api_key",
-          site?.has_api_key === true
-            ? "A key is stored. Leave this empty to keep it."
-            : "From your account at the site. Leave it empty when the site needs none.",
-        )}
-      </div>
-      {site?.has_api_key === true ? (
-        <div className="checkbox-field">
-          <label htmlFor={`${formId}-remove_key`}>
-            <input
-              id={`${formId}-remove_key`}
-              name="remove_key"
-              type="checkbox"
-            />{" "}
-            Remove the stored key
-          </label>
+      {hasOtherAddress ? null : <AllowHost error={serverError} form={form} />}
+      <FormFields locked={saving.isSaving}>
+        <div>
+          <label htmlFor={`${formId}-protocol`}>Kind</label>
+          <select {...field("protocol")} defaultValue={site?.protocol ?? ""}>
+            <option value="">Choose a kind</option>
+            {indexerProtocolSchema.options.map((protocol) => (
+              <option key={protocol} value={protocol}>
+                {protocolLabel(protocol)}
+              </option>
+            ))}
+          </select>
+          {after("protocol")}
         </div>
-      ) : null}
-      <div>
-        <label htmlFor={`${formId}-searches_per_day`}>
-          Searches in 24 hours
-        </label>
-        <input
-          {...field("searches_per_day")}
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          defaultValue={site?.searches_per_day}
-        />
-        {after("searches_per_day", "Empty means no limit.")}
-      </div>
-      <div>
-        <label htmlFor={`${formId}-fetches_per_day`}>
-          Downloaded files in 24 hours
-        </label>
-        <input
-          {...field("fetches_per_day")}
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          defaultValue={site?.fetches_per_day}
-        />
-        {after("fetches_per_day", "Empty means no limit.")}
-      </div>
-      <div>
-        <label htmlFor={`${formId}-allowed_hosts`}>Other allowed hosts</label>
-        <textarea
-          {...field("allowed_hosts")}
-          rows={3}
-          spellCheck={false}
-          defaultValue={site?.allowed_hosts.join("\n")}
-        />
-        {after(
-          "allowed_hosts",
-          "Some sites keep their files at another host. Enter one on each line. They never get the API key.",
-        )}
-      </div>
+        <div>
+          <label htmlFor={`${formId}-name`}>Name</label>
+          <input
+            {...field("name")}
+            type="text"
+            autoComplete="off"
+            defaultValue={site?.name}
+          />
+          {after("name")}
+        </div>
+        <div>
+          <label htmlFor={`${formId}-address`}>Address</label>
+          <input
+            {...field("address")}
+            type="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://indexer.example.com"
+            defaultValue={site?.address}
+            onChange={() => {
+              setHasOtherAddress(true);
+            }}
+          />
+          {after("address", "The address of the site or of its API.")}
+        </div>
+        <div>
+          <label htmlFor={`${formId}-api_key`}>API key</label>
+          <input
+            {...field("api_key")}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {after(
+            "api_key",
+            site?.has_api_key === true
+              ? "A key is stored. Leave this empty to keep it."
+              : "From your account at the site. Leave it empty when the site needs none.",
+          )}
+        </div>
+        {site?.has_api_key === true ? (
+          <div className="checkbox-field">
+            <label htmlFor={`${formId}-remove_key`}>
+              <input
+                id={`${formId}-remove_key`}
+                name="remove_key"
+                type="checkbox"
+              />{" "}
+              Remove the stored key
+            </label>
+          </div>
+        ) : null}
+        <div>
+          <label htmlFor={`${formId}-searches_per_day`}>
+            Searches in 24 hours
+          </label>
+          <input
+            {...field("searches_per_day")}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            defaultValue={site?.searches_per_day}
+          />
+          {after("searches_per_day", "Empty means no limit.")}
+        </div>
+        <div>
+          <label htmlFor={`${formId}-fetches_per_day`}>
+            Downloaded files in 24 hours
+          </label>
+          <input
+            {...field("fetches_per_day")}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            defaultValue={site?.fetches_per_day}
+          />
+          {after("fetches_per_day", "Empty means no limit.")}
+        </div>
+        <div>
+          <label htmlFor={`${formId}-allowed_hosts`}>Other allowed hosts</label>
+          <textarea
+            {...field("allowed_hosts")}
+            rows={3}
+            spellCheck={false}
+            defaultValue={site?.allowed_hosts.join("\n")}
+          />
+          {after(
+            "allowed_hosts",
+            "Some sites keep their files at another host. Enter one on each line. They never get the API key.",
+          )}
+        </div>
+      </FormFields>
       <div className="form-actions">
-        <button type="submit" className="btn-primary" aria-disabled={pending}>
+        <button {...saving.submit} type="submit" className="btn-primary">
           {pending ? "Checking the site…" : "Check and save"}
         </button>
         <button type="button" className="btn-ghost" onClick={onCancel}>

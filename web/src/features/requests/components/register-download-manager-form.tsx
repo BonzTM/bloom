@@ -7,6 +7,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
   downloadManagerKindSchema,
@@ -41,6 +42,7 @@ export function RegisterDownloadManagerForm({
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const fieldRefs = useFieldRefs();
+  const saving = useSavingForm(pending);
   const [errors, setErrors] = useState<ManagerFieldErrors>({});
   const summary = describeManagerError(serverError);
 
@@ -65,6 +67,7 @@ export function RegisterDownloadManagerForm({
       return;
     }
     setErrors({});
+    saving.hold();
     onSubmit(result.input);
   }
 
@@ -82,43 +85,45 @@ export function RegisterDownloadManagerForm({
           {summary}
         </p>
       )}
-      <KindField
-        formId={formId}
-        error={errors.kind}
-        selectRef={fieldRefs.kind}
-      />
-      <TextField
-        formId={formId}
-        name="name"
-        label="Name"
-        type="text"
-        error={errors.name}
-        inputRef={fieldRefs.name}
-      />
-      <TextField
-        formId={formId}
-        name="base_url"
-        label="Address"
-        type="url"
-        placeholder="https://radarr.example"
-        error={errors.base_url}
-        inputRef={fieldRefs.base_url}
-      />
-      <TextField
-        formId={formId}
-        name="api_key"
-        label="API key"
-        type="password"
-        error={errors.api_key}
-        inputRef={fieldRefs.api_key}
-      />
-      <InsecureField
-        formId={formId}
-        error={errors.allow_insecure}
-        inputRef={fieldRefs.allow_insecure}
-      />
+      <FormFields locked={saving.isSaving}>
+        <KindField
+          formId={formId}
+          error={errors.kind}
+          selectRef={fieldRefs.kind}
+        />
+        <TextField
+          formId={formId}
+          name="name"
+          label="Name"
+          type="text"
+          error={errors.name}
+          inputRef={fieldRefs.name}
+        />
+        <TextField
+          formId={formId}
+          name="base_url"
+          label="Address"
+          type="url"
+          placeholder="https://radarr.example"
+          error={errors.base_url}
+          inputRef={fieldRefs.base_url}
+        />
+        <TextField
+          formId={formId}
+          name="api_key"
+          label="API key"
+          type="password"
+          error={errors.api_key}
+          inputRef={fieldRefs.api_key}
+        />
+        <InsecureField
+          formId={formId}
+          error={errors.allow_insecure}
+          inputRef={fieldRefs.allow_insecure}
+        />
+      </FormFields>
       <div className="form-actions">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button {...saving.submit} type="submit" className="btn-primary">
           {pending ? "Checking the instance…" : "Register download manager"}
         </button>
         <button type="button" className="btn-ghost" onClick={onCancel}>

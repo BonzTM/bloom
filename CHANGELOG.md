@@ -131,6 +131,12 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A form that checks a service before it saves takes no changes while it does. Before, what
+  was typed during a slow save of a site, a media server, a download manager, a notification
+  channel or a metadata key was lost with the form. Cancel still works.
+- The page of the indexers no longer shows the result of a test after the site was changed or
+  removed, and offers to allow another host only for the address that named it. The page of
+  the notification channels forgets a test in the same way.
 - One bad text from a media server no longer stops the recording of playback, a library sync,
   the list of users, or a history import for everybody. Before, a zero byte in the name of a
   player app stopped all recording on PostgreSQL, and invalid UTF-8 or a name of 1 MB stopped
