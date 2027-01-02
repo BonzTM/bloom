@@ -183,6 +183,14 @@ func TestAnswersWithoutResults(t *testing.T) {
 	}
 }
 
+// patientReader has so much time that only the other limits end its work, on any computer.
+// TestSD6SlowDefinitionsDoNotHoldUpAGoodOne proves the limit for the time.
+func patientReader() *Reader {
+	reader := NewReader()
+	reader.short, reader.whole = time.Hour, 2*time.Hour
+	return reader
+}
+
 // SD-6: a site that sends a huge answer, one that is nested without end, or a great many
 // small values. Not parallel, because it counts memory.
 func TestSD6LargeAnswersStop(t *testing.T) {
@@ -197,7 +205,7 @@ func TestSD6LargeAnswersStop(t *testing.T) {
 		d := answerDefinition(t, test.definition)
 		var err error
 		used := memoryOf(func() {
-			_, err = NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
+			_, err = patientReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
 		})
 		if err == nil || !strings.Contains(err.Error(), test.want) || used > 55 {
 			t.Errorf("%s: %v after %d MB", name, err, used)
@@ -208,7 +216,7 @@ func TestSD6LargeAnswersStop(t *testing.T) {
 	d := answerDefinition(t, "tracker")
 	row := strings.Replace(strings.TrimSuffix(strings.Split(trackerAnswer, "\n {")[1], ","), "A Film 2026", "A Film [2026", 1)
 	large := `{"data":[` + strings.Repeat("{"+row+",", 999) + "{" + row + `],"total":1000}`
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(large))
+	answer, err := patientReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(large))
 	if err != nil || len(answer.Results) != maxResults {
 		t.Errorf("control: %d results, %v", len(answer.Results), err)
 	}
@@ -383,21 +391,22 @@ func TestSD6WorkOnJSONStops(t *testing.T) {
 	t.Parallel()
 	head, _, _ := strings.Cut(fixture(t, "tracker"), "  rows:")
 	for name, test := range map[string]struct {
+		reader       *Reader
 		rows, answer string
 		want         error
 	}{
 		"conditions": {
-			"'" + strings.Repeat("$.data:has(", 7) + "$.data" + strings.Repeat(")", 7) + "'",
+			NewReader(), "'" + strings.Repeat("$.data:has(", 7) + "$.data" + strings.Repeat(")", 7) + "'",
 			`{"data":[` + strings.Repeat("1,", 60) + `1]}`, ErrTooSlow,
 		},
-		"a long text": {"data", `{"text":"` + strings.Repeat("a", 1<<20) + `","data":[` + strings.Repeat("{},", 20) + `{}]}`, ErrTooMuchOutput},
+		"a long text": {patientReader(), "data", `{"text":"` + strings.Repeat("a", 1<<20) + `","data":[` + strings.Repeat("{},", 20) + `{}]}`, ErrTooMuchOutput},
 	} {
 		d, err := Read([]byte(head + "  rows: {selector: " + test.rows + "}\n  fields: {title: {selector: $.text}, download: {text: x}}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		started := time.Now()
-		_, err = NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
+		_, err = test.reader.ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
 		if took := time.Since(started); !errors.Is(err, test.want) || took > 2*maxWork {
 			t.Errorf("%s: %v after %s", name, err, took)
 		}
