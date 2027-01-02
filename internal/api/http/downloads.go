@@ -136,6 +136,9 @@ func (s *Server) handleSendDownload(w http.ResponseWriter, r *http.Request) {
 	s.answerDownload(w, r, "send", download.ID, status, download, err)
 }
 
+// codeOtherProtocol is the code of a field: the client takes another kind of release.
+const codeOtherProtocol = "other_protocol"
+
 // maxReleaseID is longer than every ID of a result.
 const maxReleaseID = 100
 
@@ -160,10 +163,17 @@ func (s *Server) handleGiveUpDownload(w http.ResponseWriter, r *http.Request) {
 
 // answerDownload ends a route that changes something, with a line in the security log.
 func (s *Server) answerDownload(w http.ResponseWriter, r *http.Request, action, id string, status int, download core.Download, err error) {
-	s.auditDownload(r, action, id, err)
+	reason := ""
+	switch {
+	case err != nil:
+		reason = downloadReason(err)
+	case status == http.StatusOK && action == "send": // It is the download of an earlier send.
+		reason = "already_open"
+	}
+	s.auditDownload(r, action, id, err != nil, reason)
 	switch {
 	case errors.Is(err, queue.ErrOtherProtocol):
-		s.writeValidation(w, r, []httputil.FieldError{{Field: "client_id", Code: "other_protocol", Message: "must be a client that takes this kind of release"}})
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "client_id", Code: codeOtherProtocol, Message: "must be a client that takes this kind of release"}})
 	case err != nil:
 		writeError(w, r, s.logger, err)
 	default:
@@ -171,19 +181,28 @@ func (s *Server) answerDownload(w http.ResponseWriter, r *http.Request, action, 
 	}
 }
 
-func (s *Server) auditDownload(r *http.Request, action, id string, err error) {
+func (s *Server) auditDownload(r *http.Request, action, id string, failed bool, reason string) {
 	account, _ := accountFrom(r.Context())
 	event := telemetry.AuditEvent{
-		Actor: account.ID, Action: "download." + action, Resource: "download:" + id, Result: telemetry.AuditSuccess,
+		Actor: account.ID, Action: "download." + action, Resource: "download:" + id, Result: telemetry.AuditSuccess, Reason: reason,
 		Source: clientIP(r, s.trustedProxyCIDRs), RequestID: requestIDFrom(r.Context()),
 	}
 	if id == "" {
 		event.Resource = "download:unresolved"
 	}
-	if err != nil {
-		event.Result, event.Reason = telemetry.AuditFailure, "failed"
+	if failed {
+		event.Result = telemetry.AuditFailure
 	}
 	s.emitAudit(r, event)
+}
+
+// downloadReason is the code that the person gets as the answer.
+func downloadReason(err error) string {
+	if errors.Is(err, queue.ErrOtherProtocol) {
+		return codeOtherProtocol
+	}
+	_, code := errorClass(err)
+	return code
 }
 
 func (s *Server) handleGetDownload(w http.ResponseWriter, r *http.Request) {

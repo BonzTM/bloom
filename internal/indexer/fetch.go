@@ -46,19 +46,12 @@ func (s *Searches) FetchRelease(ctx context.Context, ref core.ReleaseRef) (core.
 // SaveFile gets the file of a result for the account that searched. The result of somebody
 // else does not exist for it. With an error, the release is there as far as it is known.
 func (s *Searches) SaveFile(ctx context.Context, accountID, id string) (core.FoundRelease, core.IndexerFile, error) {
-	searchID, number, err := core.ParseReleaseID(id)
-	if err != nil {
-		return core.FoundRelease{}, core.IndexerFile{}, core.ErrNotFound
-	}
-	if _, err = s.Get(ctx, accountID, searchID); err != nil {
-		return core.FoundRelease{}, core.IndexerFile{}, err
-	}
-	release, err := s.store.GetRelease(ctx, searchID, number)
+	release, err := s.FindRelease(ctx, accountID, id)
 	if err != nil {
 		return core.FoundRelease{}, core.IndexerFile{}, err
 	}
 	file, err := s.FetchRelease(ctx, release.Ref)
-	return release.FoundRelease, file, err
+	return release, file, err
 }
 
 // magnet has the link already, so the site gets no call. The client only checks it.

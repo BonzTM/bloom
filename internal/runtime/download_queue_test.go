@@ -903,12 +903,16 @@ func TestQueueHasOneFileAtATime(t *testing.T) {
 // foundReleases has the results of searches. The key is the ID of a result.
 type foundReleases map[string]core.FoundRelease
 
-func (f foundReleases) FindRelease(_ context.Context, id string) (core.FoundRelease, error) {
+func (f foundReleases) FindRelease(_ context.Context, accountID, id string) (core.FoundRelease, error) {
 	release, ok := f[id]
-	if !ok {
-		return release, core.ErrReleaseExpired
+	switch {
+	case !ok:
+		return core.FoundRelease{}, core.ErrReleaseExpired
+	case release.AccountID != accountID:
+		return core.FoundRelease{}, core.ErrNotFound
+	default:
+		return release, nil
 	}
-	return release, nil
 }
 
 func TestDeskSendsWhatTheAccountFound(t *testing.T) {

@@ -30,8 +30,7 @@ type WantedTitle struct {
 // FoundRelease is one result of a search. It has no link and no secret.
 type FoundRelease struct {
 	ID string
-	// AccountID is who searched. Only this account may see or use the result, and the
-	// caller compares it.
+	// AccountID is who searched. Only this account may see or use the result.
 	AccountID string
 	SiteID    string
 	SiteName  string
@@ -65,9 +64,10 @@ type ReleaseRef struct {
 
 // ReleaseSource gives the results of searches and their files to other modules.
 type ReleaseSource interface {
-	// FindRelease returns ErrReleaseExpired 24 hours after the search, and ErrNotFound for an
-	// unknown ID.
-	FindRelease(ctx context.Context, id string) (FoundRelease, error)
+	// FindRelease returns a result of a search of this account. It returns ErrReleaseExpired 24
+	// hours after the search, and ErrNotFound for an unknown ID and for what somebody else
+	// found, also when that is expired.
+	FindRelease(ctx context.Context, accountID, id string) (FoundRelease, error)
 	// FetchRelease gets the file, or the magnet link that the site has instead. It waits for
 	// the turn of the site, and counts for its daily limit of files. It ends with the time
 	// limit of ctx, also while it waits, and after one minute without a limit. The error is

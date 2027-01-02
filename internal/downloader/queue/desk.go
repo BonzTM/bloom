@@ -20,7 +20,7 @@ type DeskStore interface {
 
 // Releases finds the results of searches. core.ReleaseSource satisfies it.
 type Releases interface {
-	FindRelease(ctx context.Context, id string) (core.FoundRelease, error)
+	FindRelease(ctx context.Context, accountID, id string) (core.FoundRelease, error)
 }
 
 // ClientRecords reads the registered clients.
@@ -47,12 +47,9 @@ func NewDesk(store DeskStore, releases Releases, clients ClientRecords, clock co
 // Send stores a download of a release that this account found. When one is open already, it
 // returns that one and false.
 func (d *Desk) Send(ctx context.Context, accountID, releaseID, clientID string) (core.Download, bool, error) {
-	release, err := d.releases.FindRelease(ctx, releaseID)
+	release, err := d.releases.FindRelease(ctx, accountID, releaseID)
 	if err != nil {
 		return core.Download{}, false, err
-	}
-	if release.AccountID != accountID { // Nobody learns that somebody else found it.
-		return core.Download{}, false, core.ErrNotFound
 	}
 	client, err := d.clients.GetDownloadClient(ctx, clientID)
 	if err != nil {

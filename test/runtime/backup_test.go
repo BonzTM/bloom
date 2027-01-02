@@ -154,7 +154,11 @@ func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
 		make([]byte, 32)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.ExecContext(ctx, `UPDATE downloads SET sealed_ref = $1`, []byte{0, 1, 255}); err != nil {
+	if _, err := pool.ExecContext(ctx, `UPDATE downloads SET sealed_ref = $1 WHERE id = '00000000-0000-4000-8000-0000000000f0'`, []byte{0, 1, 255}); err != nil {
+		t.Fatal(err)
+	}
+	// The restore above is older than what the checks sent.
+	if _, err := pool.ExecContext(ctx, `UPDATE downloads SET restores_seen = (SELECT COUNT(*) FROM restores)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.ExecContext(ctx, `INSERT INTO release_results (search_id, number, site_id, site_name, protocol, title, size, published_at, categories, seeders, peers, fingerprint, sealed, found_at)

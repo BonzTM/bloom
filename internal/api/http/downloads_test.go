@@ -108,7 +108,11 @@ func TestDownloadRoutes(t *testing.T) {
 		if call.action == "" && len(events) == 0 {
 			continue
 		}
-		if len(events) != 1 || events[0].Action != "download."+call.action || events[0].Result != telemetry.AuditSuccess || events[0].Resource != "download:"+h.downloads.download().ID || events[0].Actor == "" {
+		reason := ""
+		if call.open { // Somebody else can have sent it.
+			reason = "already_open"
+		}
+		if len(events) != 1 || events[0].Reason != reason || events[0].Action != "download."+call.action || events[0].Result != telemetry.AuditSuccess || events[0].Resource != "download:"+h.downloads.download().ID || events[0].Actor == "" {
 			t.Errorf("%s %s: the security log has %+v", call.method, call.path, events)
 		}
 	}
@@ -145,7 +149,9 @@ func TestDownloadRefusals(t *testing.T) {
 			}
 			assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/ErrorResponse")
 		}
-		if events := h.audit.snapshot(); len(events) != 3 || events[0].Result != telemetry.AuditFailure || events[0].Resource != "download:unresolved" {
+		// An operator reads in the security log what the person got as an answer.
+		events := h.audit.snapshot()
+		if len(events) != 3 || events[0].Result != telemetry.AuditFailure || events[0].Resource != "download:unresolved" || !strings.HasSuffix(test.want, `"code":"`+events[0].Reason+`"`) {
 			t.Errorf("%s: the security log has %+v", name, events)
 		}
 	}

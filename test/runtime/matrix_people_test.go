@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -648,7 +649,7 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.ExecContext(ctx, "UPDATE downloads SET sealed_ref = $1", []byte{0, 1, 255}); err != nil {
+	if _, err := pool.ExecContext(ctx, "UPDATE downloads SET sealed_ref = $1", bytes.Repeat([]byte{0, 1, 255}, 8)); err != nil {
 		t.Fatal(err)
 	}
 }

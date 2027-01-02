@@ -30,8 +30,8 @@ const (
 	maxHeaderBytes = 64 << 10
 	maxRedirects   = 5
 	maxSecretBytes = 4 << 10
-	// maxBodyBytes is above the largest file of a release that Bloom accepts.
-	maxBodyBytes = 128 << 20
+	// maxBodyBytes has room for the largest file of a release as base64, and its parameters.
+	maxBodyBytes = MaxFileBytes/3*4 + 4<<20
 )
 
 // Policy says what the calls for one site, download client, source, or helper may

@@ -434,7 +434,7 @@ POST /downloaders/downloads
 	own: almost owner, owner | 201 | sees «own username», «spare download client» | changes +downloads(account_id=«own account» category=bloom-tv client_id=«spare download client» client_kind=sabnzbd client_name=Spare client created_at=<now> id=<new downloads 1> protocol=newznab release_name=Release sealed_ref=<bytes> site_id=«spare indexer site» site_name=Spare site size=1000 title={}) | logs download.send success
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
 	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
-	other: almost owner, owner | 404 not_found | logs download.send failure failed
+	other: almost owner, owner | 404 not_found | logs download.send failure not_found
 POST /downloaders/downloads/{id}/give-up
 	needs: downloads.manage
 	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .phase .release .release.name .release.protocol .release.site_name .updated_at
@@ -446,7 +446,7 @@ POST /downloaders/downloads/{id}/send-again
 	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .next_try_at .phase .release .release.name .release.protocol .release.site_name .replaces .sent_by .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
-	almost owner, owner | 201 | sees «download client», «own username», «uncertain download» | changes +downloads(account_id=«own account» category=bloom-tv client_id=«download client» client_kind=sabnzbd client_name=Matrix client created_at=<now> id=<new downloads 1> protocol=newznab release_name=Old release replaces=«uncertain download» sealed_ref=X'0001FF' site_id=gone site_name=Removed site title={}), ~downloads(«uncertain download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.send_again success
+	almost owner, owner | 201 | sees «download client», «own username», «uncertain download» | changes +downloads(account_id=«own account» category=bloom-tv client_id=«download client» client_kind=sabnzbd client_name=Matrix client created_at=<now> id=<new downloads 1> protocol=newznab release_name=Old release replaces=«uncertain download» sealed_ref=<bytes> site_id=gone site_name=Removed site title={}), ~downloads(«uncertain download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.send_again success
 GET /downloaders/targets
 	needs: downloads.manage
 	fields: .items .items[].id .items[].kind .items[].name .items[].protocol .next_cursor
