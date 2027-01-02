@@ -94,9 +94,9 @@ export function useApiKeys(viewerId: string, accountId: string | undefined) {
 // One change to accounts. Every account query is read again afterwards, and so
 // is the session: a change may concern the signed-in person. A failure is read
 // again too, because it often means that what is shown is out of date.
-export function useAccountChange<Result = void>() {
+export function useAccountChange() {
   const queryClient = useQueryClient();
-  return useChange<AccountsApi, Result>(useAccountsApi(), () =>
+  return useChange<AccountsApi>(useAccountsApi(), () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: accountKeys.all }),
       queryClient.invalidateQueries({ queryKey: ["auth", "session"] }),

@@ -9,17 +9,14 @@ import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import { useEveryRole } from "../../roles/hooks/roles-queries.js";
-import {
-  createAccountInputSchema,
-  type AdminAccount,
-} from "../api/accounts-schemas.js";
+import { createAccountInputSchema } from "../api/accounts-schemas.js";
 import type { useAccountChange } from "../hooks/accounts-queries.js";
 
 type CreateAccountFormProps = Readonly<{
   viewerId: string;
   // Choosing a role needs the permission to administer roles.
   canGrant: boolean;
-  create: ReturnType<typeof useAccountChange<AdminAccount>>;
+  create: ReturnType<typeof useAccountChange>;
   onCreated: (username: string) => void;
   onCancel: () => void;
 }>;
@@ -72,11 +69,17 @@ export function CreateAccountForm({
       return;
     }
     setInvalid({});
-    create.mutate((api) => api.create(parsed.data), {
-      onSuccess: (account) => {
-        onCreated(account.username);
+    let username = "";
+    create.mutate(
+      async (api) => {
+        ({ username } = await api.create(parsed.data));
       },
-    });
+      {
+        onSuccess: () => {
+          onCreated(username);
+        },
+      },
+    );
   }
 
   return (

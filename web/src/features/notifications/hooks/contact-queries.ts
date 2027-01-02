@@ -19,7 +19,7 @@ export function useOwnContact(accountId: string) {
 // One change to the person's own contact, which is read again afterwards.
 export function useContactChange(accountId: string) {
   const queryClient = useQueryClient();
-  return useChange<NotificationsApi, unknown>(useNotificationsApi(), () =>
+  return useChange<NotificationsApi>(useNotificationsApi(), () =>
     queryClient.invalidateQueries({ queryKey: contactKey(accountId) }),
   );
 }

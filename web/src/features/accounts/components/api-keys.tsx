@@ -286,7 +286,7 @@ function NewKeyForm({
   onDone: (created: CreatedApiKey | undefined) => void;
 }>): ReactNode {
   const id = useId();
-  const create = useAccountChange<CreatedApiKey>();
+  const create = useAccountChange();
   const [missing, setMissing] = useState(false);
   const refused =
     create.error instanceof ApiError
@@ -317,9 +317,7 @@ function NewKeyForm({
     // The value goes on at once. Nothing can show it again, so it must not wait for the
     // list, and not get lost with this form.
     create.mutate(async (api) => {
-      const key = await api.createApiKey(text, lifetime);
-      onDone(key);
-      return key;
+      onDone(await api.createApiKey(text, lifetime));
     });
   }
 

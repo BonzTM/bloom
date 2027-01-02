@@ -19,7 +19,7 @@ export function OwnMediaUsers({
 }: Readonly<{ account: AdminAccount }>): ReactNode {
   const id = useId();
   const providers = useSignInProviders().data?.providers ?? [];
-  const link = useAccountChange<AdminAccount>();
+  const link = useAccountChange();
   const unlink = useAccountChange();
   const [open, setOpen] = useState<MediaServerProvider | null>(null);
   const [removing, setRemoving] = useState<AccountLinkedMediaUser | null>(null);

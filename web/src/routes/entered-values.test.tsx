@@ -16,8 +16,9 @@ beforeEach(() => {
   signInMockSession();
 });
 
-// What the mutations that ended still hold while the page is open. A variable that is a
-// function gets an API that writes down what it is asked to send.
+// What the mutations that ended still hold while the page is open: what was sent, and the
+// answer. A variable that is a function gets an API that writes down what it is asked to
+// send.
 function retained(queryClient: QueryClient): string[] {
   return queryClient
     .getMutationCache()
@@ -39,7 +40,7 @@ function retained(queryClient: QueryClient): string[] {
         const change = state.variables as (api: unknown) => unknown;
         void change(recorder);
       }
-      return `${state.status} ${JSON.stringify([state.variables, sent])}`;
+      return `${state.status} ${JSON.stringify([state.variables, sent, state.data])}`;
     });
 }
 
@@ -60,7 +61,7 @@ it("keeps no password after a refused password change", async () => {
   await user.click(fields.getByRole("button", { name: "Change password" }));
   await fields.findByText("the current password is incorrect");
 
-  expect(retained(queryClient)).toEqual(["error [null,[]]"]);
+  expect(retained(queryClient)).toEqual(["error [null,[],null]"]);
 });
 
 it("keeps no password after a refused link to a media user", async () => {
@@ -79,7 +80,7 @@ it("keeps no password after a refused link to a media user", async () => {
   await user.click(fields.getByRole("button", { name: "Link account" }));
   await fields.findByRole("alert");
 
-  expect(retained(queryClient)).toEqual(["error [null,[]]"]);
+  expect(retained(queryClient)).toEqual(["error [null,[],null]"]);
 });
 
 it("keeps no email address after the link is sent", async () => {
@@ -92,7 +93,19 @@ it("keeps no email address after the link is sent", async () => {
   await user.click(fields.getByRole("button", { name: "Send link" }));
   await fields.findByText("Link sent to mia@example.com.");
 
-  expect(retained(queryClient)).toEqual(["success [null,[]]"]);
+  expect(retained(queryClient)).toEqual(["success [null,[],null]"]);
+});
+
+it("keeps no contact after the choice about problem reports", async () => {
+  const user = userEvent.setup();
+  setMockContact({ email: "mia@example.com", discord_id: "80351110224678912" });
+  const { queryClient } = renderApp("/notifications");
+  await user.click(
+    await screen.findByRole("checkbox", { name: /^Send me an email/ }),
+  );
+  await screen.findByText("Your choice is saved.");
+
+  expect(retained(queryClient)).toEqual(["success [null,[],null]"]);
 });
 
 it("keeps no code after an address is confirmed", async () => {
@@ -105,6 +118,6 @@ it("keeps no code after an address is confirmed", async () => {
   await screen.findByRole("heading", { name: "Your address is confirmed" });
 
   await waitFor(() => {
-    expect(retained(queryClient)).toEqual(["success [null,[]]"]);
+    expect(retained(queryClient)).toEqual(["success [null,[],null]"]);
   });
 });

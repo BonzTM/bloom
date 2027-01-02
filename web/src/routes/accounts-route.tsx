@@ -14,7 +14,6 @@ import {
 import { AccountsTable } from "../features/accounts/components/accounts-table.js";
 import { CreateAccountForm } from "../features/accounts/components/create-account-form.js";
 import { hasPermission, permissions } from "../features/auth/permissions.js";
-import type { AdminAccount } from "../features/accounts/api/accounts-schemas.js";
 import {
   useAccountChange,
   useAccounts,
@@ -60,7 +59,7 @@ function AccountsPage({
   viewerId,
   canGrant,
 }: Readonly<{ viewerId: string; canGrant: boolean }>): ReactNode {
-  const create = useAccountChange<AdminAccount>();
+  const create = useAccountChange();
   const flow = useCreateFlow(create);
   const [params, setParams] = useSearchParams();
   const search = readSearch(params.get("q"));

@@ -57,6 +57,7 @@ export function useRegisterMediaServer(accountId: string) {
   const pending = useRef<RegisterMediaServerInput | null>(null);
   const inFlight = useRef(false);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const input = pending.current;
       pending.current = null;
