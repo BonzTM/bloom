@@ -155,11 +155,18 @@ type authAuthorization struct {
 	listRolesCalls          int
 	advanceAfterPermissions bool
 	beforeSnapshot          func(context.Context, string)
+	beforePermissions       func(context.Context, string)
 	lastAfterName           string
 	lastPageSize            int
 }
 
-func (a *authAuthorization) Permissions(_ context.Context, accountID string) ([]core.Permission, error) {
+func (a *authAuthorization) Permissions(ctx context.Context, accountID string) ([]core.Permission, error) {
+	a.mu.Lock()
+	beforePermissions := a.beforePermissions
+	a.mu.Unlock()
+	if beforePermissions != nil {
+		beforePermissions(ctx, accountID)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.permissionsCalls++
