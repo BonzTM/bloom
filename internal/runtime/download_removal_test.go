@@ -1,10 +1,12 @@
 package runtime_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +29,9 @@ func (h *queueHarness) followed(t *testing.T, kind core.DownloadClientKind, way 
 	t.Helper()
 	client := h.client(t, "Client", kind)
 	client.plan = core.DownloadRemovalPlan{Way: way, Size: 5, Folder: "/data/one", Seeded: core.Seeding{Percent: 42}}
+	if kind == core.DownloadClientQBittorrent {
+		h.site.file = core.IndexerFile{Magnet: core.NewSecretText("magnet:?xt=urn:btih:" + strings.Repeat("a", 40))}
+	}
 	download := h.send(t, client, "A.Release")
 	h.pass(t, 0)
 	h.pass(t, 10*time.Second)
@@ -62,7 +67,7 @@ func TestRemoveDownload(t *testing.T) {
 			h := newQueueHarness(t)
 			client, download := h.followed(t, core.DownloadClientNZBGet, test.way)
 			client.answer, client.accepts = test.answer, test.works
-			got, err := h.remover(t).Remove(t.Context(), download.ID, test.way)
+			got, err := h.remover(t).Remove(t.Context(), download.ID, test.way, "")
 			if (err != nil) != test.refused || got.RemovalState(h.clock.Now()) != test.state {
 				t.Fatalf("Remove = %+v, %v", got.Removal, err)
 			}
@@ -98,10 +103,10 @@ func TestRemoveDownloadAsksAgain(t *testing.T) {
 		t.Fatalf("Plan = %+v, %v", plan, err)
 	}
 	client.plan = core.DownloadRemovalPlan{Refusal: core.DownloadRemovalDeletesFolder}
-	if _, err := remover.Remove(t.Context(), download.ID, core.DownloadRemovalPauses); !errors.Is(err, core.ErrDownloadRemovalChanged) {
+	if _, err := remover.Remove(t.Context(), download.ID, core.DownloadRemovalPauses, ""); !errors.Is(err, core.ErrDownloadRemovalChanged) {
 		t.Errorf("Remove after a change = %v", err)
 	}
-	if _, err := remover.Remove(t.Context(), download.ID, ""); !errors.Is(err, core.ErrDownloadRemovalChanged) {
+	if _, err := remover.Remove(t.Context(), download.ID, "", ""); !errors.Is(err, core.ErrDownloadRemovalChanged) {
 		t.Errorf("Remove of what cannot be removed = %v", err)
 	}
 	client.notReady = clientFailure(core.DownloadClientUnreachable, "")
@@ -127,10 +132,10 @@ func TestRemoveDownloadOnce(t *testing.T) {
 	var first error
 	var running sync.WaitGroup
 	running.Go(func() {
-		_, first = h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalKeepsFiles)
+		_, first = h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalKeepsFiles, "")
 	})
 	<-started
-	if _, err := h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalKeepsFiles); !errors.Is(err, core.ErrDownloadPhase) {
+	if _, err := h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalKeepsFiles, ""); !errors.Is(err, core.ErrDownloadPhase) {
 		t.Errorf("the second click = %v", err)
 	}
 	close(finish)
@@ -147,11 +152,86 @@ func TestRemoveDownloadOutlastsItsReader(t *testing.T) {
 	client, download := h.followed(t, core.DownloadClientSABnzbd, core.DownloadRemovalKeepsFiles)
 	ctx, leave := context.WithCancel(t.Context())
 	client.atAdd = leave
-	if got, err := h.remover(t).Remove(ctx, download.ID, core.DownloadRemovalKeepsFiles); err != nil || got.RemovedAt.IsZero() {
+	if got, err := h.remover(t).Remove(ctx, download.ID, core.DownloadRemovalKeepsFiles, ""); err != nil || got.RemovedAt.IsZero() {
 		t.Errorf("Remove = %+v, %v", got, err)
 	}
 	if got := h.assert(t, "after", download, core.DownloadFollowing, ""); got.RemovedAt.IsZero() || got.Removal.At != (time.Time{}) {
 		t.Errorf("the client removed it, and Bloom has %+v", got)
+	}
+}
+
+// errLookFailed stands for each failure of the client.
+var errLookFailed = errors.New("the client refused")
+
+// DL-12: files go only after the question about exactly these files, and never by a second call.
+func TestRemoveDownloadWithItsFiles(t *testing.T) {
+	t.Parallel()
+	const keep, deletes = core.DownloadRemovalKeepsFiles, core.DownloadRemovalDeletesFiles
+	lost := clientFailure(core.DownloadClientTimeout, "")
+	for name, test := range map[string]struct {
+		// between runs after the question and before the answer.
+		between func(*queueHarness, *program)
+		forge   string
+		answer  error
+		works   bool
+		want    error
+		calls   int
+		// gone and unclear are after the next look.
+		gone, unclear bool
+	}{
+		"as the person saw it": {works: true, calls: 1, gone: true},
+		"after 9 minutes":      {between: func(h *queueHarness, _ *program) { h.clock.Advance(9 * time.Minute) }, works: true, calls: 1, gone: true},
+		"after 11 minutes":     {between: func(h *queueHarness, _ *program) { h.clock.Advance(11 * time.Minute) }, want: core.ErrDownloadFilesChanged},
+		"the files changed":    {between: func(_ *queueHarness, p *program) { p.deletion.Fingerprint = "other" }, want: core.ErrDownloadFilesChanged},
+		"without the question": {forge: "print", want: core.ErrDownloadFilesChanged},
+		"with a time to come":  {forge: "99999999999.print", want: core.ErrDownloadFilesChanged},
+		"the files are moved": {between: func(_ *queueHarness, p *program) {
+			p.plan = core.DownloadRemovalPlan{Refusal: core.DownloadRemovalBusy}
+		}, want: core.ErrDownloadRemovalChanged},
+		"the answer is lost":        {answer: lost, works: true, calls: 1, unclear: true},
+		"nobody could look before":  {answer: clientFailure(core.DownloadClientTimeout, core.DownloadNotSent), want: errLookFailed, calls: 1},
+		"the files are still there": {answer: core.ErrDownloadFilesLeft, works: true, calls: 1, unclear: true},
+		"the call is lost":          {answer: lost, calls: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newQueueHarness(t)
+			client, download := h.followed(t, core.DownloadClientQBittorrent, keep)
+			client.deletion = core.DownloadDeletionPlan{Files: []core.DownloadFile{{Path: "/data/one/a", Size: 5}}, Fingerprint: "print"}
+			plan, err := h.remover(t).Plan(t.Context(), download.ID)
+			if err != nil || plan.Deletion == nil || len(plan.Deletion.Files) != 1 || plan.Deletion.Fingerprint == "print" {
+				t.Fatalf("Plan = %+v, %v", plan.Deletion, err)
+			}
+			if test.between != nil {
+				test.between(h, client)
+			}
+			client.answer, client.accepts = test.answer, test.works
+			if _, err := h.remover(t).Remove(t.Context(), download.ID, deletes, cmp.Or(test.forge, plan.Deletion.Fingerprint)); !errors.Is(err, test.want) && (err == nil || !errors.Is(test.want, errLookFailed)) {
+				t.Fatalf("Remove = %v, want %v", err, test.want)
+			}
+			for range 9 {
+				h.pass(t, 10*time.Second)
+			}
+			got := h.assert(t, "later", download, core.DownloadFollowing, "")
+			if len(client.removed) != test.calls || (got.HandledHow == core.DownloadHandledByDeletion) != test.gone || got.FilesUnclear != test.unclear {
+				t.Errorf("%d calls, and the download is %+v", len(client.removed), got)
+			}
+		})
+	}
+}
+
+// The job can still go when its files must stay, or cannot be read.
+func TestPlanWithoutDeletion(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client, download := h.followed(t, core.DownloadClientQBittorrent, core.DownloadRemovalKeepsFiles)
+	client.deletion = core.DownloadDeletionPlan{Refusal: core.DownloadFilesShared}
+	plan, err := h.remover(t).Plan(t.Context(), download.ID)
+	if err != nil || plan.Way != core.DownloadRemovalKeepsFiles || plan.Deletion == nil || plan.Deletion.Refusal != core.DownloadFilesShared || plan.Deletion.Fingerprint != "" {
+		t.Errorf("another torrent has one of them: %+v, %v", plan, err)
+	}
+	if _, err := h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalKeepsFiles, ""); err != nil {
+		t.Errorf("Remove with the files kept = %v", err)
 	}
 }
 
@@ -166,7 +246,7 @@ func TestPauseIsNotTheOneOfTheWholeQueue(t *testing.T) {
 			client, download := h.followed(t, core.DownloadClientNZBGet, core.DownloadRemovalPauses)
 			client.set(func(p *program) { p.jobs[0].State, p.jobs[0].QueuePaused = core.DownloadPaused, queuePaused })
 			client.answer = clientFailure(core.DownloadClientTimeout, "")
-			if _, err := h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalPauses); err != nil {
+			if _, err := h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalPauses, ""); err != nil {
 				t.Fatal(err)
 			}
 			h.pass(t, 3*time.Second)

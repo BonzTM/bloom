@@ -91,6 +91,7 @@ const (
 	codeDownloadRemovalChanged    = "download_removal_changed"
 	codeDownloadRetry             = "download_cannot_be_retried"
 	codeReleaseBlocked            = "release_blocked"
+	codeDownloadFilesChanged      = "download_files_changed"
 	codeModuleSwitchedAgain       = "module_switched_again"
 	codeModuleMissing             = "module_missing"
 	codeModuleInUse               = "module_in_use"

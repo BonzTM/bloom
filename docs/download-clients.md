@@ -115,16 +115,17 @@ job that finished, failed, is missing, or needs attention, and for one whose cli
 client, and the download stays under **Ended** with its folder. You can then send the same release again. When somebody starts the job again at the client within a
 day, Bloom follows it again. Moving its files in qBittorrent does not count as that. Without **Handled**, a finished download comes back to **Needs you** after 14 days.
 
-**Retry** sends the release of a download that failed or is missing once more, to the same client, also after you removed the failed job. It is a new download with
+**Retry** sends the release of a download that failed or is missing once more, to the same client, also after you removed the failed job, with or without its files. It is a new download with
 the same title, and the old one goes to **Ended**. It fetches the file again, so it also counts for a daily limit of the site.
 You need `releases.search` too. The row says why when Bloom cannot do it: the client was removed, the site does not have the
-file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one first with **Remove…**.
+file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one first with **Remove…**. The new
+torrent has a folder of its own, so it never takes files that are left of the old one, and begins from zero.
 
 SABnzbd has settings for duplicates. They do not stop a retry of a failed job. A release that SABnzbd **finished** before can be
 refused, paused, or failed there when you send it again, and Bloom shows which.
 
-**Remove…** takes a job out of its client, and keeps its files. Bloom first asks the client, and then says
-where the files are and what it can do. It deletes no file.
+**Remove…** takes a job out of its client. Bloom first asks the client, and then says where the files are and what
+it can do. It keeps the files, except when you choose to delete those of a torrent.
 
 | | What Bloom offers |
 |---|---|
@@ -132,12 +133,37 @@ where the files are and what it can do. It deletes no file.
 | NZBGet, finished | **Remove the job, keep its files** |
 | NZBGet, waiting, downloading, or paused | **Pause it there**. NZBGet would delete what it has of the job. The job and its folder stay, and Bloom follows it no more. When somebody resumes it within a day, Bloom follows it again |
 | NZBGet, failed or held for your attention | nothing, because NZBGet can delete the whole folder with the job, also files of others. Look at the folder, and remove the job in NZBGet |
-| qBittorrent, each torrent whose files it does not move now | **Remove the job, keep its files**. It is not seeded any more after that. What an unfinished torrent has stays too, and a file can have the ending `.!qB` |
+| qBittorrent, each torrent whose files it does not move now | **Remove the job, keep its files**. It is not seeded any more after that. What an unfinished torrent has stays too, and a file can have the ending `.!qB`. You can also choose to delete its files, see below |
 
 1. Choose **Remove…**, and read the question. When the job changes before you answer, Bloom does nothing and says so. When
    it ends while NZBGet pauses it, it does not count as paused, and **Downloads** shows how it ended.
-2. Choose what it offers. The download comes to **Needs you** as **Removed**, because its files still take space.
+2. Choose what it offers. When its files stay, the download comes to **Needs you** as **Removed**, because they still
+   take space.
 3. Deal with the files, and choose **Handled**.
+
+**To delete the files of a torrent:**
+
+WARNING: the files are gone for everybody who uses them, also for your media library, when it plays them from this
+folder. Bloom cannot bring them back.
+
+1. In the question, choose **Delete them too**. It shows how many files there are, their size, and the first 20.
+2. Read the list, and choose **Delete**. Bloom reads everything again directly before. When one file is not as you saw it,
+   or the question was open for more than 10 minutes, Bloom deletes nothing and says so.
+3. Bloom looks into the folder afterwards. Only when the files are gone, the download goes to **Ended** with them.
+   Otherwise it comes to **Needs you** and names the folder, because qBittorrent does not say when it cannot delete.
+   Only a file that Bloom saw before, and does not see after, counts as gone. So a download with a hidden file, with a
+   folder that qBittorrent may not read, or with files in more than 50 folders comes to **Needs you** too. A file of which nothing was ever written, because
+   nobody wanted it or it had not begun, does not count.
+
+qBittorrent has a setting that moves the files to a trash instead. It is on in 5.0.0, and off in later versions. Then the
+question and the download say so, because the files still take space there. In a container, that trash can fail, and the files stay where they are. Bloom tells you then.
+
+Only the files of this torrent go, and folders that are empty then. Files of others in the same folder stay. Bloom
+offers no deletion when another torrent of this qBittorrent has one of the files, when more than 50 others lie in the
+same folder, while the files are checked, or when qBittorrent finds none of them. Then a disk can be away, and the files
+are there again when it is back. It cannot see a second client that uses the same folder, a link to one of
+the files, or a file that somebody puts there under the same name. SABnzbd and NZBGet can only delete a whole folder,
+with files of others in it, so Bloom never asks them to.
 
 Some sites with torrents want each of them seeded for a time, or up to a ratio. When the site said so with the result,
 the question has its wish and what the torrent has so far. Bloom only tells you. Many sites are content with one of
@@ -145,7 +171,7 @@ the two. Bloom cannot know that, so it warns when either is missing. It knows no
 before this version, or from a site that does not say it, so look at the rules of the site yourself.
 
 When the answer of the client is lost, Bloom does not ask again. It says so, looks whether the job is gone, and offers
-**Remove…** again when it is still there.
+**Remove…** again when it is still there. When the files were to go too, look yourself whether they are gone.
 
 **Uncertain** means that the client can have the job, but its answer was lost. Bloom goes on looking for it and
 never sends it again by itself.

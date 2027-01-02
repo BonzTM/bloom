@@ -77,8 +77,8 @@ func (f *fakeDownloads) Plan(_ context.Context, id string) (core.DownloadRemoval
 	return f.plan, err
 }
 
-func (f *fakeDownloads) Remove(_ context.Context, id string, way core.DownloadRemovalWay) (core.Download, error) {
-	download, err := f.answer("remove " + id + " " + string(way))
+func (f *fakeDownloads) Remove(_ context.Context, id string, way core.DownloadRemovalWay, fingerprint string) (core.Download, error) {
+	download, err := f.answer(strings.TrimSpace("remove " + id + " " + string(way) + " " + fingerprint))
 	if download.RemovedAt = download.CreatedAt; f.unclear {
 		download.RemovedAt, download.Removal = time.Time{}, core.DownloadRemoval{ID: id, Way: way, At: download.CreatedAt, Until: download.CreatedAt.Add(time.Minute)}
 	}

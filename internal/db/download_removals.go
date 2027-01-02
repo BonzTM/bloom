@@ -38,21 +38,31 @@ func (s *downloads) BeginDownloadRemoval(ctx context.Context, removal core.Downl
 
 // EndDownloadRemoval changes nothing when a look at the client was faster.
 func (s *downloads) EndDownloadRemoval(ctx context.Context, removal core.DownloadRemoval, worked bool, at time.Time) error {
-	var removed, paused *time.Time
-	if worked && removal.Way == core.DownloadRemovalPauses {
-		paused = optionalTime(at)
-	} else if worked {
+	var removed, settled *time.Time
+	if worked && removal.Way != core.DownloadRemovalPauses {
 		removed = optionalTime(at)
+	}
+	how := map[core.DownloadRemovalWay]core.DownloadHandling{
+		core.DownloadRemovalPauses: core.DownloadHandledByPause, core.DownloadRemovalDeletesFiles: core.DownloadHandledByDeletion,
+	}[removal.Way]
+	if how == core.DownloadHandledByDeletion && removal.Trash {
+		how = core.DownloadHandledByTrash
+	}
+	if !worked {
+		how = ""
+	}
+	if how != "" {
+		settled = optionalTime(at)
 	}
 	begun := optionalTime(removal.At)
 	var err error
 	if s.postgres != nil {
 		err = s.postgres.EndDownloadRemoval(ctx, postgres.EndDownloadRemovalParams{
-			ID: removal.ID, BegunAt: postgresNullableTime(begun), RemovedAt: postgresNullableTime(removed), PausedAt: postgresNullableTime(paused),
+			ID: removal.ID, BegunAt: postgresNullableTime(begun), RemovedAt: postgresNullableTime(removed), SettledAt: postgresNullableTime(settled), SettledHow: string(how),
 		})
 	} else {
 		err = s.sqlite.EndDownloadRemoval(ctx, sqlite.EndDownloadRemovalParams{
-			ID: removal.ID, BegunAt: sqliteNullableTime(begun), RemovedAt: sqliteNullableTime(removed), PausedAt: sqliteNullableTime(paused),
+			ID: removal.ID, BegunAt: sqliteNullableTime(begun), RemovedAt: sqliteNullableTime(removed), SettledAt: sqliteNullableTime(settled), SettledHow: string(how),
 		})
 	}
 	return wrapDB("end the removal of a download", err)

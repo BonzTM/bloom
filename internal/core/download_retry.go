@@ -22,11 +22,17 @@ const (
 // DownloadHandledByRetry is a person who sent the release once more.
 const DownloadHandledByRetry DownloadHandling = "retried"
 
+// deletesFiles is true when a person was rid of a job with its files. They can still want the release
+// once more.
+func (h DownloadHandling) deletesFiles() bool {
+	return h == DownloadHandledByDeletion || h == DownloadHandledByTrash
+}
+
 // Retry reports what a retry of this download would meet.
 func (d Download) Retry() DownloadRetry {
 	failedJob := d.Phase == DownloadFollowing && (d.Look.State == DownloadFailed || d.Missing && d.Look.State != DownloadFinished)
 	switch {
-	case d.Phase != DownloadNotAccepted && (!failedJob || !d.HandledAt.IsZero()):
+	case d.Phase != DownloadNotAccepted && (!failedJob || !d.HandledAt.IsZero() && !d.HandledHow.deletesFiles()):
 		return ""
 	case d.ClientGone:
 		return DownloadRetryClientRemoved

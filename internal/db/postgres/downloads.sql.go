@@ -296,23 +296,31 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 
 const endDownloadRemoval = `-- name: EndDownloadRemoval :exec
 UPDATE downloads
-SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = COALESCE($1, removed_at), handled_at = COALESCE($2, handled_at),
-    handled_how = CASE WHEN $2 IS NULL THEN handled_how ELSE 'paused' END
-WHERE id = $3 AND removal_at = $4
+SET removal_at = NULL, removal_until = NULL,
+    removal_how = CASE WHEN CAST($1 AS TEXT) IN ('files_deleted', 'files_trashed') THEN CAST($1 AS TEXT) ELSE '' END,
+    removed_at = COALESCE($2, removed_at), handled_at = COALESCE($3, handled_at),
+    handled_how = CASE WHEN CAST($1 AS TEXT) = '' THEN handled_how ELSE CAST($1 AS TEXT) END
+WHERE id = $4 AND (removal_at = $5
+    OR (removal_at IS NULL AND removal_how = 'delete_files' AND removed_at >= $5))
 `
 
 type EndDownloadRemovalParams struct {
-	RemovedAt sql.NullTime
-	PausedAt  sql.NullTime
-	ID        string
-	BegunAt   sql.NullTime
+	SettledHow string
+	RemovedAt  sql.NullTime
+	SettledAt  sql.NullTime
+	ID         string
+	BegunAt    sql.NullTime
 }
 
-// A clear answer of the client. The times are empty for what it did not do.
+// A clear answer of the client. The times are empty for what it did not do. settled_at is for what
+// leaves nothing for a person. A look can be faster than a deletion, and knows nothing about the
+// files, so this answer still counts then. removal_how keeps what happened to the files, because a
+// retry changes handled_how.
 func (q *Queries) EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error {
 	_, err := q.db.ExecContext(ctx, endDownloadRemoval,
+		arg.SettledHow,
 		arg.RemovedAt,
-		arg.PausedAt,
+		arg.SettledAt,
 		arg.ID,
 		arg.BegunAt,
 	)
@@ -742,8 +750,9 @@ func (q *Queries) GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) 
 }
 
 const handleDownload = `-- name: HandleDownload :execrows
-UPDATE downloads SET handled_at = $1, handled_how = $2
-WHERE downloads.id = $3 AND phase = 'following' AND handled_at IS NULL
+UPDATE downloads SET handled_at = $1, handled_how = CAST($2 AS TEXT)
+WHERE downloads.id = $3 AND phase = 'following'
+  AND (handled_at IS NULL OR (CAST($2 AS TEXT) = 'retried' AND job_state = 'failed' AND handled_how IN ('files_deleted', 'files_trashed')))
   AND (job_state IN ('finished', 'failed', 'needs_attention') OR is_missing OR removed_at IS NOT NULL
        OR NOT EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id))
 `
@@ -756,6 +765,7 @@ type HandleDownloadParams struct {
 
 // The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
 // the time of the last answer, and this is none.
+// A failed one that was deleted with its files can still be sent once more.
 func (q *Queries) HandleDownload(ctx context.Context, arg HandleDownloadParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, handleDownload, arg.HandledAt, arg.HandledHow, arg.ID)
 	if err != nil {
@@ -1076,7 +1086,7 @@ SET phase = 'following', reason = '', job_id = $1, job_state = $2, look = $3,
     handled_how = CASE WHEN CAST($9 AS INTEGER) = 1 THEN '' WHEN CAST($10 AS INTEGER) = 1 THEN 'paused' ELSE handled_how END,
     removal_at = CASE WHEN CAST($10 AS INTEGER) = 1 THEN NULL ELSE removal_at END,
     removal_until = CASE WHEN CAST($10 AS INTEGER) = 1 THEN NULL ELSE removal_until END,
-    removal_how = CASE WHEN CAST($10 AS INTEGER) = 1 THEN '' ELSE removal_how END,
+    removal_how = CASE WHEN CAST($10 AS INTEGER) = 1 OR CAST($11 AS INTEGER) = 1 THEN '' ELSE removal_how END,
     removed_at = CASE WHEN CAST($11 AS INTEGER) = 1 THEN NULL ELSE removed_at END,
     sealed_ref = CASE WHEN CAST($12 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE client_id = $13 AND mark = $14 AND look_number = $15
@@ -1131,9 +1141,9 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 
 const settleDownloadRemovals = `-- name: SettleDownloadRemovals :execrows
 UPDATE downloads
-SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = $1, absent_since = NULL
+SET removal_at = NULL, removal_until = NULL, removal_how = CASE WHEN removal_how = 'delete_files' THEN removal_how ELSE '' END, removed_at = $1, absent_since = NULL
 WHERE client_id = $2 AND phase = 'following' AND look_number < $3
-  AND removal_how = 'keep_files' AND removal_at < $1 AND (looked_at IS NULL OR looked_at <= removal_until)
+  AND removal_how IN ('keep_files', 'delete_files') AND removal_at < $1 AND (looked_at IS NULL OR looked_at <= removal_until)
 `
 
 type SettleDownloadRemovalsParams struct {
@@ -1143,7 +1153,7 @@ type SettleDownloadRemovalsParams struct {
 }
 
 // The answer to a removal was lost, and the job is gone. One that a look saw after the turn was
-// not removed by Bloom.
+// not removed by Bloom. removal_how stays for a deletion, because nobody knows about the files.
 func (q *Queries) SettleDownloadRemovals(ctx context.Context, arg SettleDownloadRemovalsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, settleDownloadRemovals, arg.At, arg.ClientID, arg.LookNumber)
 	if err != nil {

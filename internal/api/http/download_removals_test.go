@@ -56,7 +56,7 @@ func TestDownloadRemoval(t *testing.T) {
 // A script that leaves the way out, or asks for more than the question offers, changes nothing.
 func TestDownloadRemovalRefusals(t *testing.T) {
 	h, cookie := newDownloadClientHarness(t)
-	for _, body := range []string{`{}`, `{"way":""}`, `{"way":"delete_files"}`, `{"way":"keep_files","files":"delete"}`, ``} {
+	for _, body := range []string{`{}`, `{"way":""}`, `{"way":"delete_files"}`, `{"way":"keep_files","fingerprint":"1.print"}`, `{"way":"delete_files","fingerprint":"` + strings.Repeat("x", 201) + `"}`, `{"way":"keep_files","files":"delete"}`, ``} {
 		if response := h.sendJSON(t, http.MethodPost, downloadPath+"/removal", body, cookie); response.Code < 400 || response.Code >= 500 || len(h.downloads.calls) != 0 {
 			t.Errorf("%s = %d %s, and %v ran", body, response.Code, response.Body, h.downloads.calls)
 		}
@@ -67,6 +67,7 @@ func TestDownloadRemovalRefusals(t *testing.T) {
 		want   string
 	}{
 		"download_removal_changed": {fmt.Errorf("remove: %w", core.ErrDownloadRemovalChanged), http.StatusConflict, `"code":"download_removal_changed"`},
+		"download_files_changed":   {core.ErrDownloadFilesChanged, http.StatusConflict, `"code":"download_files_changed"`},
 		"download_in_other_phase":  {core.ErrDownloadPhase, http.StatusConflict, `"code":"download_in_other_phase"`},
 		"job_gone":                 {downloader.Failure(core.DownloadClientSABnzbd, "remove", core.DownloadClientJobGone), http.StatusUnprocessableEntity, `"reason":"job_gone"`},
 		"not_found":                {core.ErrNotFound, http.StatusNotFound, `"code":"not_found"`},
@@ -102,5 +103,34 @@ func TestDownloadSaysHowItsRemovalStands(t *testing.T) {
 	asked.Look.At = at.Add(2 * time.Minute)
 	if got := downloadDTO(asked, at.Add(time.Hour)).Removal; got.State != core.DownloadRemovalFailed {
 		t.Errorf("the job is still there: %+v", got)
+	}
+}
+
+// DL-12: the person reads how many files there are, how large, and the first ones.
+func TestDownloadDeletionQuestion(t *testing.T) {
+	h, cookie := newDownloadClientHarness(t)
+	files := make([]core.DownloadFile, 30)
+	for index := range files {
+		files[index] = core.DownloadFile{Path: fmt.Sprintf("/data/%02d", index), Size: 10}
+	}
+	h.downloads.plan = core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Deletion: &core.DownloadDeletionPlan{Files: files, Fingerprint: "1.print", Trash: true}}
+	response := h.sendJSON(t, http.MethodGet, downloadPath+"/removal", "", cookie)
+	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/DownloadRemovalPlan")
+	if body := response.Body.String(); !strings.Contains(body, `"deletion":{"fingerprint":"1.print","count":30,"size":300,"files":[{"path":"/data/00","size":10}`) || !strings.Contains(body, `"trash":true`) || strings.Count(body, `"path"`) != 20 {
+		t.Errorf("the question = %s", body)
+	}
+	h.downloads.plan.Deletion = &core.DownloadDeletionPlan{Refusal: core.DownloadFilesShared}
+	if response = h.sendJSON(t, http.MethodGet, downloadPath+"/removal", "", cookie); !strings.Contains(response.Body.String(), `"deletion":{"refusal":"shared"}`) {
+		t.Errorf("the refusal = %s", response.Body)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/DownloadRemovalPlan")
+	h.audit.reset()
+	h.downloads.calls = nil
+	response = h.sendJSON(t, http.MethodPost, downloadPath+"/removal", `{"way":"delete_files","fingerprint":"1.print"}`, cookie)
+	if response.Code != http.StatusOK || len(h.downloads.calls) != 1 || !strings.HasSuffix(h.downloads.calls[0], " delete_files 1.print") {
+		t.Errorf("the deletion = %d, and the service got %q", response.Code, h.downloads.calls)
+	}
+	if events := h.audit.snapshot(); len(events) != 1 || events[0].Action != "download.remove" || events[0].Reason != "delete_files" {
+		t.Errorf("the security log has %+v", events)
 	}
 }

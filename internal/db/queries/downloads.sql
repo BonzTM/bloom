@@ -194,7 +194,7 @@ SET phase = 'following', reason = '', job_id = sqlc.arg(job_id), job_state = sql
     handled_how = CASE WHEN CAST(sqlc.arg(reopens) AS INTEGER) = 1 THEN '' WHEN CAST(sqlc.arg(pauses) AS INTEGER) = 1 THEN 'paused' ELSE handled_how END,
     removal_at = CASE WHEN CAST(sqlc.arg(pauses) AS INTEGER) = 1 THEN NULL ELSE removal_at END,
     removal_until = CASE WHEN CAST(sqlc.arg(pauses) AS INTEGER) = 1 THEN NULL ELSE removal_until END,
-    removal_how = CASE WHEN CAST(sqlc.arg(pauses) AS INTEGER) = 1 THEN '' ELSE removal_how END,
+    removal_how = CASE WHEN CAST(sqlc.arg(pauses) AS INTEGER) = 1 OR CAST(sqlc.arg(comes_back) AS INTEGER) = 1 THEN '' ELSE removal_how END,
     removed_at = CASE WHEN CAST(sqlc.arg(comes_back) AS INTEGER) = 1 THEN NULL ELSE removed_at END,
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number = sqlc.arg(read)
@@ -202,9 +202,11 @@ WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number 
 
 -- The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
 -- the time of the last answer, and this is none.
+-- A failed one that was deleted with its files can still be sent once more.
 -- name: HandleDownload :execrows
-UPDATE downloads SET handled_at = sqlc.arg(handled_at), handled_how = sqlc.arg(handled_how)
-WHERE downloads.id = sqlc.arg(id) AND phase = 'following' AND handled_at IS NULL
+UPDATE downloads SET handled_at = sqlc.arg(handled_at), handled_how = CAST(sqlc.arg(handled_how) AS TEXT)
+WHERE downloads.id = sqlc.arg(id) AND phase = 'following'
+  AND (handled_at IS NULL OR (CAST(sqlc.arg(handled_how) AS TEXT) = 'retried' AND job_state = 'failed' AND handled_how IN ('files_deleted', 'files_trashed')))
   AND (job_state IN ('finished', 'failed', 'needs_attention') OR is_missing OR removed_at IS NOT NULL
        OR NOT EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id));
 
@@ -216,20 +218,26 @@ WHERE downloads.id = sqlc.arg(id) AND phase = 'following' AND removed_at IS NULL
   AND (removal_at IS NULL OR removal_until <= sqlc.arg(begun_at) OR removal_until > sqlc.arg(unreal_at))
   AND EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id);
 
--- A clear answer of the client. The times are empty for what it did not do.
+-- A clear answer of the client. The times are empty for what it did not do. settled_at is for what
+-- leaves nothing for a person. A look can be faster than a deletion, and knows nothing about the
+-- files, so this answer still counts then. removal_how keeps what happened to the files, because a
+-- retry changes handled_how.
 -- name: EndDownloadRemoval :exec
 UPDATE downloads
-SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = COALESCE(sqlc.narg(removed_at), removed_at), handled_at = COALESCE(sqlc.narg(paused_at), handled_at),
-    handled_how = CASE WHEN sqlc.narg(paused_at) IS NULL THEN handled_how ELSE 'paused' END
-WHERE id = sqlc.arg(id) AND removal_at = sqlc.arg(begun_at);
+SET removal_at = NULL, removal_until = NULL,
+    removal_how = CASE WHEN CAST(sqlc.arg(settled_how) AS TEXT) IN ('files_deleted', 'files_trashed') THEN CAST(sqlc.arg(settled_how) AS TEXT) ELSE '' END,
+    removed_at = COALESCE(sqlc.narg(removed_at), removed_at), handled_at = COALESCE(sqlc.narg(settled_at), handled_at),
+    handled_how = CASE WHEN CAST(sqlc.arg(settled_how) AS TEXT) = '' THEN handled_how ELSE CAST(sqlc.arg(settled_how) AS TEXT) END
+WHERE id = sqlc.arg(id) AND (removal_at = sqlc.arg(begun_at)
+    OR (removal_at IS NULL AND removal_how = 'delete_files' AND removed_at >= sqlc.arg(begun_at)));
 
 -- The answer to a removal was lost, and the job is gone. One that a look saw after the turn was
--- not removed by Bloom.
+-- not removed by Bloom. removal_how stays for a deletion, because nobody knows about the files.
 -- name: SettleDownloadRemovals :execrows
 UPDATE downloads
-SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = sqlc.arg(at), absent_since = NULL
+SET removal_at = NULL, removal_until = NULL, removal_how = CASE WHEN removal_how = 'delete_files' THEN removal_how ELSE '' END, removed_at = sqlc.arg(at), absent_since = NULL
 WHERE client_id = sqlc.arg(client_id) AND phase = 'following' AND look_number < sqlc.arg(look_number)
-  AND removal_how = 'keep_files' AND removal_at < sqlc.arg(at) AND (looked_at IS NULL OR looked_at <= removal_until);
+  AND removal_how IN ('keep_files', 'delete_files') AND removal_at < sqlc.arg(at) AND (looked_at IS NULL OR looked_at <= removal_until);
 
 -- Every job that this look found has its number. A job counts as missing when an earlier look,
 -- at missing_from or before, did not have it either. A first time in the future is from a clock

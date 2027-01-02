@@ -45,6 +45,8 @@ type program struct {
 	// plan is what the removal of a job means here, and removed what it was asked for.
 	plan    core.DownloadRemovalPlan
 	removed []string
+	// deletion is what would be gone with the files.
+	deletion core.DownloadDeletionPlan
 }
 
 func (p *program) Test(context.Context, string) (core.DownloadClientInfo, error) {
@@ -93,6 +95,19 @@ func (p *program) Remove(_ context.Context, job core.DownloadJobRef) error {
 	return p.change("remove "+job.ID+" "+string(job.Mark), func() {
 		p.jobs = slices.DeleteFunc(p.jobs, func(one core.DownloadJob) bool { return one.Mark == job.Mark })
 	})
+}
+
+func (p *program) PlanDeletion(context.Context, core.DownloadJobRef) (core.DownloadDeletionPlan, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.deletion, p.notReady
+}
+
+func (p *program) RemoveWithFiles(_ context.Context, job core.DownloadJobRef, fingerprint string) (trash bool, err error) {
+	if fingerprint != p.deletion.Fingerprint {
+		return false, core.ErrDownloadFilesChanged
+	}
+	return p.deletion.Trash, p.change("delete "+job.ID+" "+string(job.Mark), func() { p.jobs = nil })
 }
 
 func (p *program) Pause(_ context.Context, job core.DownloadJobRef) error {
@@ -730,7 +745,7 @@ func TestQueueLosesNoDownload(t *testing.T) {
 	inViews("after some minutes", 10, 0, 10)
 	client.plan = core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles}
 	for _, one := range sent[:2] { // One finished, and one failed.
-		if _, err := h.remover(t).Remove(t.Context(), one.ID, core.DownloadRemovalKeepsFiles); err != nil {
+		if _, err := h.remover(t).Remove(t.Context(), one.ID, core.DownloadRemovalKeepsFiles, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

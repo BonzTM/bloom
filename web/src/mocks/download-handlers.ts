@@ -21,7 +21,10 @@ const sendSchema = z.strictObject({
   client_id: z.uuid(),
 });
 
-const removeSchema = z.strictObject({ way: z.enum(["keep_files", "pause"]) });
+const removeSchema = z.strictObject({
+  way: z.enum(["keep_files", "pause", "delete_files"]),
+  fingerprint: z.string().optional(),
+});
 
 let downloads: readonly Download[] = [];
 let acted: string[] = [];
@@ -303,14 +306,31 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
     http.post(
       `${path}/:id/removal`,
       jsonApi(async (info) => {
-        const { way } = removeSchema.parse(await info.request.json());
+        const { way, fingerprint } = removeSchema.parse(
+          await info.request.json(),
+        );
         const at = new Date().toISOString();
+        if (
+          fingerprint !==
+          (way === "delete_files" ? plan.deletion?.fingerprint : undefined)
+        ) {
+          return indexerRefusal(422, "validation_failed");
+        }
         return act(way, ["following"], (old) => [
           {
             ...old,
             ...(way === "pause"
               ? { handled_at: at, handled_how: "paused" }
-              : { removed_at: at }),
+              : way === "delete_files"
+                ? {
+                    removed_at: at,
+                    handled_at: at,
+                    handled_how:
+                      plan.deletion?.trash === true
+                        ? "files_trashed"
+                        : "files_deleted",
+                  }
+                : { removed_at: at }),
           },
         ])(info);
       }),

@@ -22,6 +22,6 @@ it("waits longer for what the download client has to answer", async () => {
   );
   const { signal } = new AbortController();
   expect(await api.removalPlan(id, signal)).toEqual({ way: "keep_files" });
-  expect(await api.remove(id, "keep_files")).toHaveProperty("id", id);
+  expect(await api.remove(id, { way: "keep_files" })).toHaveProperty("id", id);
   await expect(api.handled(id)).rejects.toThrow();
 });

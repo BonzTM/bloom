@@ -153,6 +153,12 @@ type Download struct {
 	HandledHow DownloadHandling
 	// RemovedAt is when a person had Bloom take the job out of its client. Its files are there.
 	RemovedAt time.Time
+	// FilesUnclear says that Bloom asked for its files to be deleted, and the answer got lost. The
+	// job is gone, and nobody knows about the files.
+	FilesUnclear bool
+	// FilesGone says that the files went with the job, whoever dealt with the download later. It is
+	// DownloadHandledByDeletion or DownloadHandledByTrash, or nothing.
+	FilesGone DownloadHandling
 	// Removal is one whose answer has not come. Its At is zero without one.
 	Removal DownloadRemoval
 	// Blocked says that nobody may send the release now.
@@ -263,6 +269,7 @@ func (d Download) Seen(jobID string, now DownloadLook) Download {
 		d.HandledAt, d.HandledHow, d.Removal = now.At, DownloadHandledByPause, DownloadRemoval{}
 	}
 	d.JobID, d.Look, d.AbsentSince, d.Missing, d.RemovedAt = jobID, now, time.Time{}, false, time.Time{}
+	d.FilesUnclear, d.FilesGone = false, ""
 	return d
 }
 
@@ -285,6 +292,12 @@ const DownloadHandledByPerson DownloadHandling = "person"
 
 // DownloadHandledByPause is a job that Bloom paused and follows no more.
 const DownloadHandledByPause DownloadHandling = "paused"
+
+// DownloadHandledByDeletion is a job whose files are gone with it, because a person chose that.
+const DownloadHandledByDeletion DownloadHandling = "files_deleted"
+
+// DownloadHandledByTrash is the same, and the client keeps the files in its trash.
+const DownloadHandledByTrash DownloadHandling = "files_trashed"
 
 // DownloadView says who has to do something next. Each download is in exactly one view.
 type DownloadView string

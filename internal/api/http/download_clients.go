@@ -286,6 +286,8 @@ func downloadClientErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeDownloadClientChanged, true
 	case errors.Is(err, core.ErrDownloadOpen):
 		return http.StatusConflict, codeDownloadOpen, true
+	case errors.Is(err, core.ErrDownloadFilesChanged):
+		return http.StatusConflict, codeDownloadFilesChanged, true
 	case errors.Is(err, core.ErrDownloadRemovalChanged):
 		return http.StatusConflict, codeDownloadRemovalChanged, true
 	case errors.Is(err, core.ErrReleaseBlocked):

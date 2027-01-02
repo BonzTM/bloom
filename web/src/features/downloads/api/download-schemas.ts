@@ -25,9 +25,12 @@ const jobSchema = z.object({
   seen_at: z.iso.datetime({ offset: true }),
 });
 
-const removalWaySchema = z.enum(["keep_files", "pause"]);
+const removalWaySchema = z.enum(["keep_files", "pause", "delete_files"]);
 
-export type RemovalWay = z.output<typeof removalWaySchema>;
+// What a person chose. Files go only with the fingerprint of the question about them.
+export type RemovalChoice =
+  | Readonly<{ way: "keep_files" | "pause" }>
+  | Readonly<{ way: "delete_files"; fingerprint: string }>;
 
 // What the removal of a job would mean. Without a way, Bloom can do nothing with it now.
 export const removalPlanSchema = z.object({
@@ -44,6 +47,21 @@ export const removalPlanSchema = z.object({
       asked_ratio: z.number().nonnegative().optional(),
       minutes: z.number().int().nonnegative(),
       ratio: z.number().nonnegative(),
+    })
+    .optional(),
+  // What would be gone with its files, or why they must stay. Without it, the client cannot
+  // delete the files of one job alone.
+  deletion: z
+    .object({
+      refusal: z.string().optional(),
+      fingerprint: z.string().optional(),
+      // They go to the trash of the client, where they still take space.
+      trash: z.boolean().optional(),
+      count: z.number().int().nonnegative().optional(),
+      size: z.number().nonnegative().optional(),
+      files: z
+        .array(z.object({ path: z.string(), size: z.number().nonnegative() }))
+        .optional(),
     })
     .optional(),
 });
@@ -95,11 +113,16 @@ export const downloadSchema = z.object({
   // It finished 14 days ago, and nobody handled it.
   leftover: z.boolean().optional(),
   handled_at: z.iso.datetime({ offset: true }).optional(),
-  // "paused" is Bloom itself: it paused the job and follows it no more. Later versions can add
-  // values.
+  // "paused" is Bloom itself: it paused the job and follows it no more. "files_deleted" is a job
+  // whose files are gone with it. Later
+  // versions can add values.
   handled_how: z.string().optional(),
   // Bloom took the job out of its client. Its files are there.
   removed_at: z.iso.datetime({ offset: true }).optional(),
+  // What happened to its files with the job: "files_deleted" or "files_trashed", also after a retry.
+  files_gone: z.string().optional(),
+  // Nobody knows whether its files were deleted with it.
+  files_unclear: z.boolean().optional(),
   // A removal without an answer.
   removal: z
     .object({
