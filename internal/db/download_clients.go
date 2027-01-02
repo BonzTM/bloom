@@ -172,7 +172,7 @@ func (s *downloadClients) UpdateDownloadClient(ctx context.Context, client core.
 		if err := tx.keepKindWhileOpen(ctx, client); err != nil {
 			return err
 		}
-		return tx.update(ctx, operation, client)
+		return errors.Join(tx.update(ctx, operation, client), tx.wakeDownloads(ctx, client.ID))
 	})
 }
 
@@ -250,7 +250,28 @@ func (s *downloadClients) remove(ctx context.Context, id string) error {
 	return err
 }
 
+// wakeDownloads ends the wait of what this client gets, because somebody changed or repaired it.
+func (s *downloadClients) wakeDownloads(ctx context.Context, id string) error {
+	if s.postgres != nil {
+		return s.postgres.WakeDownloads(ctx, id)
+	}
+	return s.sqlite.WakeDownloads(ctx, id)
+}
+
+// RecordDownloadClientLogin also lets the downloads go on after a good login.
 func (s *downloadClients) RecordDownloadClientLogin(ctx context.Context, id string, revision int64, refused bool) error {
+	if refused {
+		return s.recordLogin(ctx, id, revision, true)
+	}
+	return s.locked(ctx, "record the login at a download client", id, func(tx *downloadClients) error {
+		if err := tx.recordLogin(ctx, id, revision, false); err != nil {
+			return err
+		}
+		return tx.wakeDownloads(ctx, id)
+	})
+}
+
+func (s *downloadClients) recordLogin(ctx context.Context, id string, revision int64, refused bool) error {
 	var changed int64
 	var err error
 	if s.postgres != nil {

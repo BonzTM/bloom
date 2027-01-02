@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -114,7 +113,7 @@ func (c *Client) addJob(found *core.DownloadJobs, record json.RawMessage) {
 	case mark == "": // Somebody else's.
 	case broken:
 		skip(core.DownloadSkipUnreadable)
-	case !isHash(one.Hash):
+	case !downloader.IsTorrentHash(one.Hash):
 		skip(core.DownloadSkipID)
 	case one.Left < 0 || one.Size < -1: // A magnet link has no size yet.
 		skip(core.DownloadSkipSize)
@@ -148,7 +147,7 @@ func (c *Client) ours(ctx context.Context, operation string, ref core.DownloadJo
 	if len(found) == 0 {
 		return torrent{}, failure(operation, core.DownloadClientJobGone)
 	}
-	if !isHash(found[0].Hash) { // No call may ever have an empty one, or "all".
+	if !downloader.IsTorrentHash(found[0].Hash) { // No call may ever have an empty one, or "all".
 		return torrent{}, failure(operation, core.DownloadClientMalformed)
 	}
 	if found[0].mark() != ref.Mark {
@@ -194,16 +193,11 @@ func (c *Client) Files(ctx context.Context, ref core.DownloadJobRef) ([]core.Dow
 
 // checkRef refuses a list of hashes, and "all".
 func checkRef(ref core.DownloadJobRef) error {
-	if !isHash(ref.ID) || !ref.Mark.Valid() {
+	if !downloader.IsTorrentHash(ref.ID) || !ref.Mark.Valid() {
 		return fmt.Errorf("qbittorrent job: %w", core.ErrInvalidArgument)
 	}
 	return nil
 }
-
-// hash is an ID of qBittorrent: the version 1 hash, or the first 40 digits of version 2.
-var hash = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
-func isHash(id string) bool { return hash.MatchString(id) }
 
 // join works for the folders of Windows too, because qBittorrent takes a slash there.
 func join(folder, name string) string { return strings.TrimRight(folder, `/\`) + "/" + name }

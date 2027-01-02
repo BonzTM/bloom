@@ -17,6 +17,7 @@ const connectionPageSize = 100
 // Client calls one download client.
 type Client interface {
 	core.DownloadClientReader
+	core.DownloadClientWriter
 	// HoldsSecret reports whether a text has the credential in it.
 	HoldsSecret(text string) bool
 }
@@ -76,17 +77,24 @@ func (s *Service) Connections(ctx context.Context) ([]core.Connection, error) {
 	return connections, nil
 }
 
+// Use returns a client for one piece of work. It returns a *core.DownloadClientError after a
+// refused login, without a call.
+func (s *Service) Use(ctx context.Context, id string) (Client, core.RegisteredDownloadClient, error) {
+	stored, err := s.Store.GetDownloadClient(ctx, id)
+	if err != nil {
+		return nil, core.RegisteredDownloadClient{}, err
+	}
+	if stored.LoginRefused {
+		return nil, stored.RegisteredDownloadClient, downloader.Failure(stored.Kind, "check", core.DownloadClientWrongLogin)
+	}
+	opened, err := s.open(stored)
+	return opened, stored.RegisteredDownloadClient, err
+}
+
 // CheckConnection checks the login, the version, and the category of a client. It makes no
 // call after a refused login.
 func (s *Service) CheckConnection(ctx context.Context, id string) error {
-	stored, err := s.Store.GetDownloadClient(ctx, id)
-	if err != nil {
-		return err
-	}
-	if stored.LoginRefused {
-		return downloader.Failure(stored.Kind, "check", core.DownloadClientWrongLogin)
-	}
-	opened, err := s.open(stored)
+	opened, stored, err := s.Use(ctx, id)
 	if err != nil {
 		return err
 	}
