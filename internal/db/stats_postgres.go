@@ -12,8 +12,21 @@ import (
 
 type postgresStatsBackend struct{ q *postgres.Queries }
 
-func newPostgresStatsBackend(pool *sql.DB) *postgresStatsBackend {
-	return &postgresStatsBackend{q: postgres.New(pool)}
+// postgresStatsReader reads a report that joins the titles with the whole window in one
+// transaction. The others need no help from it.
+type postgresStatsReader struct{ pool *sql.DB }
+
+var _ core.StatsReader = postgresStatsReader{}
+
+func (r postgresStatsReader) ReadStats(ctx context.Context, query core.StatsQuery) (core.StatsResult, error) {
+	switch query.Report {
+	case core.StatsReportOverview, core.StatsReportTitles, core.StatsReportUser:
+		return readSetBased(ctx, r.pool, func(q *postgres.Queries) (core.StatsResult, error) {
+			return newStatsStore(&postgresStatsBackend{q: q}).ReadStats(ctx, query)
+		})
+	default:
+		return newStatsStore(&postgresStatsBackend{q: postgres.New(r.pool)}).ReadStats(ctx, query)
+	}
 }
 
 func (s *postgresStatsBackend) totals(ctx context.Context, query core.StatsQuery) (core.StatsTotals, error) {
