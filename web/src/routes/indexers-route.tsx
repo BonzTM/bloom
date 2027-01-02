@@ -58,7 +58,11 @@ import {
   RefreshFailed,
   SignInNotConfirmed,
 } from "../features/requests/components/list-states.js";
-import { accessDenial, type PictureToRead } from "../lib/api/errors.js";
+import {
+  accessDenial,
+  ApiError,
+  type PictureToRead,
+} from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
@@ -111,6 +115,14 @@ function IndexersPage({
   const isCurrent = items.some(
     ({ id, revision }) => id === tested?.id && revision === tested.revision,
   );
+  // Somebody else removed it while a person read its picture, or before their answer arrived.
+  const isGone =
+    sites.data !== undefined &&
+    tested !== undefined &&
+    tested.id !== remove.variables?.id &&
+    !items.some(({ id }) => id === tested.id) &&
+    (pictureOf(test.error) !== undefined ||
+      (test.error instanceof ApiError && test.error.code === "not_found"));
   return (
     <>
       <PageHead
@@ -194,7 +206,7 @@ function IndexersPage({
                 onRetry={sites.refetch}
               />
             ) : null}
-            <TestResult test={test} isCurrent={isCurrent} />
+            <TestResult test={test} isCurrent={isCurrent} isGone={isGone} />
             <ActionFailed
               summary={describeSiteError(
                 change.error ?? remove.error ?? again.error,
@@ -400,9 +412,11 @@ function IndexersAreOff(): ReactNode {
 function TestResult({
   test,
   isCurrent,
+  isGone,
 }: Readonly<{
   test: ReturnType<typeof useTestIndexerSite>;
   isCurrent: boolean;
+  isGone: boolean;
 }>): ReactNode {
   const site = test.variables?.site;
   const confirmed = test.variables?.confirmed ?? false;
@@ -420,6 +434,7 @@ function TestResult({
               ? `${test.data.name} works.`
               : ""}
       </p>
+      {isGone ? <p role="alert">{name}: It no longer exists.</p> : null}
       {isCurrent && site !== undefined && picture !== undefined ? (
         <TestPicture
           name={name}

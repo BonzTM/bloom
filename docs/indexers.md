@@ -213,7 +213,9 @@ has forgotten it, or after you restored a backup, the list says that the site sh
 nothing meanwhile. Choose **Test** beside the site, and read the new picture.
 
 - When the login or the answer was wrong, most sites do not say which. Check your name and your password too.
-- Bloom sends at most three answers in 24 hours without a success. The page says how many are left.
+- For a site that is saved, Bloom sends at most three answers in 24 hours without a success. The page says how many
+  are left. While you add a site, nobody counts your answers, and the site itself can lock you out. So stop after
+  two wrong ones, and look at your login with the browser.
 - When you cannot see the picture, there is no other way to sign in at such a site. Somebody else with the permission
   to change these settings can add or test the site for you, and read the picture.
 

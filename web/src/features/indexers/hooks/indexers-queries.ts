@@ -88,6 +88,7 @@ export function useTestIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: ({
       site,
       confirmed = false,
@@ -108,6 +109,7 @@ export function useRemoveIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: (site: IndexerSite) => api.remove(site.id),
     onError: news,
     onSettled: () =>
@@ -120,6 +122,7 @@ export function useRetrySiteUpdate(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: (site: IndexerSite) => api.retryUpdate(site.id),
     onError: news,
     onSettled: () =>
@@ -132,6 +135,7 @@ export function useSwitchIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: (site: IndexerSite) => api.switch(site.id, !site.enabled),
     onError: news,
     onSettled: () =>

@@ -1791,11 +1791,13 @@ paths:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: confirm_login, in: query, schema: { type: boolean, default: false }, description: Send a refused login once more. }
       requestBody:
+        description: Only for what a person has read in a picture. A test without one needs no body and no content type.
         required: false
         content:
           application/json:
             schema:
               type: object
+              required: [picture]
               additionalProperties: false
               properties:
                 picture: { $ref: "#/components/schemas/PictureAnswer" }
@@ -1805,6 +1807,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/IndexersPaused" }
@@ -9291,13 +9294,13 @@ components:
       properties:
         enabled: { type: boolean }
     PictureAnswer:
-      type: [object, "null"]
+      type: object
       description: What a person has read after `indexer_picture_needed`, for the same request once more.
       required: [ticket, answer]
       additionalProperties: false
       properties:
-        ticket: { type: string, maxLength: 49152, description: "The one of the picture." }
-        answer: { type: string, maxLength: 100, description: "What the picture shows. Spaces around it do not count." }
+        ticket: { type: string, minLength: 1, maxLength: 49152, description: "The one of the picture." }
+        answer: { type: string, minLength: 1, maxLength: 100, description: "What the picture shows. Spaces around it do not count." }
     ErrorResponse:
       type: object
       description: The single structured error envelope returned by every endpoint.
@@ -9390,7 +9393,8 @@ components:
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
             old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,
             needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere,
-            job_gone, job_changed, cannot_keep_files]
+            job_gone, job_changed, cannot_keep_files,
+            needs_picture, picture_unusable, login_or_picture_refused, limit_or_key, unknown_answer]
         until:
           type: string
           format: date-time

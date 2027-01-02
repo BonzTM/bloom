@@ -1,9 +1,11 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"strings"
@@ -55,20 +57,77 @@ type indexerSiteRequest struct {
 	Revision *int64 `json:"revision"`
 }
 
-// pictureAnswer comes with the ticket of the picture that it is for.
+const (
+	maxPictureTicket = 48 << 10
+	maxPictureAnswer = 100
+)
+
+// pictureAnswer comes with the ticket of the picture that it is for. Without one, its zero value
+// stays.
 type pictureAnswer struct {
-	Ticket string `json:"ticket"`
-	Answer string `json:"answer"`
+	ticket, answer string
+	// isSent says that the field is there, and isNull that it has nothing.
+	isSent, isNull bool
+}
+
+func (p *pictureAnswer) UnmarshalJSON(data []byte) error {
+	var parts struct {
+		Ticket string `json:"ticket"`
+		Answer string `json:"answer"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&parts); err != nil {
+		return err
+	}
+	*p = pictureAnswer{ticket: parts.Ticket, answer: strings.TrimSpace(parts.Answer), isSent: true, isNull: string(data) == "null"}
+	return nil
+}
+
+// wrong is what a picture lacks, or nil. A test with a body is for a picture, so it needs one.
+func (p pictureAnswer) wrong() []httputil.FieldError {
+	switch {
+	case !p.isSent || p.isNull:
+		return []httputil.FieldError{{Field: "picture", Code: "required", Message: "must be an object with a ticket and an answer"}}
+	case p.ticket == "" || len(p.ticket) > maxPictureTicket:
+		return []httputil.FieldError{{Field: "picture.ticket", Code: "invalid", Message: "must be the one of the picture"}}
+	case p.answer == "" || utf8.RuneCountInString(p.answer) > maxPictureAnswer:
+		return []httputil.FieldError{{Field: "picture.answer", Code: "invalid", Message: "must be what the picture shows, in 1 to 100 characters"}}
+	}
+	return nil
 }
 
 // wishOf says who can read a picture. A ticket of somebody else does not fit.
 func (p pictureAnswer) wishOf(r *http.Request) indexer.PictureWish {
 	account, _ := accountFrom(r.Context())
-	return indexer.PictureWish{AccountID: account.ID, Ticket: p.Ticket, Answer: p.Answer}
+	return indexer.PictureWish{AccountID: account.ID, Ticket: p.ticket, Answer: p.answer}
 }
 
 type testIndexerSiteRequest struct {
 	Picture pictureAnswer `json:"picture"`
+}
+
+// decodeTest returns no picture for a request without a body, which needs no content type. The
+// client does not always say that it has none.
+func (s *Server) decodeTest(w http.ResponseWriter, r *http.Request) (pictureAnswer, bool) {
+	first := make([]byte, 1)
+	_, err := io.ReadFull(r.Body, first)
+	if errors.Is(err, io.EOF) {
+		return pictureAnswer{}, true
+	}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(first), r.Body), r.Body}
+	request, ok := decodeRequest[testIndexerSiteRequest](s, w, r)
+	if !ok {
+		return pictureAnswer{}, false
+	}
+	if wrong := request.Picture.wrong(); wrong != nil {
+		s.writeValidation(w, r, wrong)
+		return pictureAnswer{}, false
+	}
+	return request.Picture, true
 }
 
 // pictureToRead leaves out everything that is only for the site.
@@ -256,16 +315,11 @@ func (s *Server) handleTestIndexerSite(w http.ResponseWriter, r *http.Request) {
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "confirm_login", Code: "invalid", Message: "must be true or false"}})
 		return
 	}
-	var request testIndexerSiteRequest
-	if r.ContentLength != 0 { // Most tests have no body.
-		if request, ok = decodeRequest[testIndexerSiteRequest](s, w, r); !ok {
-			return
-		}
-	}
-	if !s.allowIndexerCheck(w, r) {
+	picture, ok := s.decodeTest(w, r)
+	if !ok || !s.allowIndexerCheck(w, r) {
 		return
 	}
-	site, err := s.indexerSites.TestWithPicture(r.Context(), id, confirmed, request.Picture.wishOf(r))
+	site, err := s.indexerSites.TestWithPicture(r.Context(), id, confirmed, picture.wishOf(r))
 	s.answerIndexerSite(w, r, "test", http.StatusOK, site, err)
 }
 
@@ -322,6 +376,10 @@ func (s *Server) decodeIndexerSite(w http.ResponseWriter, r *http.Request) (inde
 	}
 	if !validIndexerAPIKey(request.APIKey.entered) {
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "api_key", Code: "invalid", Message: "must be a key without spaces around it, or empty"}})
+		return request, false
+	}
+	if wrong := request.Picture.wrong(); request.Picture.isSent && wrong != nil {
+		s.writeValidation(w, r, wrong)
 		return request, false
 	}
 	return request, s.allowIndexerCheck(w, r)

@@ -1,5 +1,11 @@
 import { expect, it } from "@jest/globals";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { jsonApi, signInMockSession } from "../mocks/handlers.js";
@@ -254,4 +260,53 @@ it("keeps the wish to send a refused login again while a person reads the pictur
       "?confirm_login=true",
     ]);
   });
+});
+
+// The list is read again meanwhile, and the site is not in it any more.
+it.each(["while somebody reads", "before the answer arrives"])(
+  "says that the site is gone when somebody removed it %s",
+  async (when) => {
+    const user = userEvent.setup();
+    setMockIndexerSites([tracker]);
+    signInMockSession();
+    showPictures(() => {
+      setMockIndexerSites([]);
+      return indexerRefusal(404, "not_found");
+    });
+    const { queryClient } = renderApp("/admin/indexers");
+    await user.click(
+      await screen.findByRole("button", { name: "Test My tracker" }),
+    );
+    const answer = await screen.findByLabelText("What does the picture show?");
+    if (when === "while somebody reads") {
+      setMockIndexerSites([]);
+      await act(() => queryClient.invalidateQueries());
+    } else {
+      await user.type(answer, "x7{Enter}");
+    }
+    expect(
+      await screen.findByText("My tracker: It no longer exists."),
+    ).toBeVisible();
+    expect(screen.queryByRole("img")).toBeNull();
+  },
+);
+
+it("says nothing about a site that the person removes themselves", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([tracker]);
+  signInMockSession();
+  showPictures(refused);
+  renderApp("/admin/indexers");
+  await user.click(
+    await screen.findByRole("button", { name: "Test My tracker" }),
+  );
+  await screen.findByRole("img");
+  await user.click(screen.getByRole("button", { name: "Remove My tracker" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Confirm removing My tracker" }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole("row", { name: /^My tracker/ })).toBeNull();
+  });
+  expect(screen.queryByText(/It no longer exists/)).toBeNull();
 });

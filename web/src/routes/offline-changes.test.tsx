@@ -16,7 +16,13 @@ import {
   useSaveDownloadClient,
 } from "../features/download-clients/hooks/download-clients-queries.js";
 import { useDefinitionChange } from "../features/indexers/hooks/definitions-queries.js";
-import { useSaveIndexerSite } from "../features/indexers/hooks/indexers-queries.js";
+import {
+  useRemoveIndexerSite,
+  useRetrySiteUpdate,
+  useSaveIndexerSite,
+  useSwitchIndexerSite,
+  useTestIndexerSite,
+} from "../features/indexers/hooks/indexers-queries.js";
 import { IndexersApiContext } from "../features/indexers/indexers-context.js";
 import { useAcceptInvite } from "../features/invites/hooks/invites-queries.js";
 import { InvitesApiContext } from "../features/invites/invites-context.js";
@@ -33,6 +39,7 @@ import {
   useSetMetadataKey,
 } from "../features/requests/hooks/requests-queries.js";
 import { RequestsApiContext } from "../features/requests/requests-context.js";
+import { mockIndexerSite } from "../mocks/indexer-handlers.js";
 
 beforeEach(() => {
   onlineManager.setOnline(false);
@@ -98,6 +105,49 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
             allowed_hosts: [],
           }),
         );
+      };
+    },
+  ],
+  [
+    "test of a site with what a person read",
+    IndexersApiContext,
+    () => {
+      const { mutate } = useTestIndexerSite("account");
+      return () => {
+        mutate({
+          site: mockIndexerSite,
+          picture: { ticket: "t", answer: "entered" },
+        });
+      };
+    },
+  ],
+  [
+    "removal of a site",
+    IndexersApiContext,
+    () => {
+      const { mutate } = useRemoveIndexerSite("account");
+      return () => {
+        mutate({ ...mockIndexerSite, id: "entered" });
+      };
+    },
+  ],
+  [
+    "switch of a site",
+    IndexersApiContext,
+    () => {
+      const { mutate } = useSwitchIndexerSite("account");
+      return () => {
+        mutate({ ...mockIndexerSite, id: "entered" });
+      };
+    },
+  ],
+  [
+    "another try of a newer definition",
+    IndexersApiContext,
+    () => {
+      const { mutate } = useRetrySiteUpdate("account");
+      return () => {
+        mutate({ ...mockIndexerSite, id: "entered" });
       };
     },
   ],

@@ -133,10 +133,10 @@ export type DefinitionSourceInput = Readonly<{
   allowed_hosts: readonly string[];
 }>;
 
-// What an operator enters. Without `api_key` a stored key stays, and null removes it.
 // What a person has read in a picture, with its ticket.
 export type PictureAnswer = Readonly<{ ticket: string; answer: string }>;
 
+// What an operator enters. Without `api_key` a stored key stays, and null removes it.
 export type IndexerSiteInput = Readonly<{
   name: string;
   address: string;

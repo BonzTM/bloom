@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -226,8 +227,10 @@ func TestSD6LargeAnswersStop(t *testing.T) {
 	}
 }
 
-// SD-6: a hundred definitions whose work has no end, and a good one that comes last. It
-// gets its answer within 10 seconds, and each of the others ends at its own limit.
+// SD-6: a hundred definitions whose work has no end, and a good one that comes last. Each of the
+// others ends at its own limit. The good one waits only for the short turns before it, and for
+// what is running: that is a count, and not a time, so a slow computer changes nothing. With the
+// limits of Bloom, those turns are 100 × 50 ms for two at a time, far below the 10 seconds.
 // Not parallel, because another test looks for matches that go on.
 func TestSD6SlowDefinitionsDoNotHoldUpAGoodOne(t *testing.T) {
 	slow := answerDefinition(t, "tracker")
@@ -248,12 +251,18 @@ func TestSD6SlowDefinitionsDoNotHoldUpAGoodOne(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
+	if turns := 100 * shortWork / workers; turns+maxWork > 10*time.Second {
+		t.Errorf("with these limits, a hundred short turns take %s", turns)
+	}
 	var running sync.WaitGroup
+	var ended atomic.Int64
 	for range 100 {
 		running.Go(func() {
-			if _, slowErr := reader.ReadAnswer(ctx, slow, slow.Search.Paths[0], answerRun(), answer); !errors.Is(slowErr, ErrTooSlow) && !errors.Is(slowErr, context.Canceled) {
+			_, slowErr := reader.ReadAnswer(ctx, slow, slow.Search.Paths[0], answerRun(), answer)
+			if !errors.Is(slowErr, ErrTooSlow) && !errors.Is(slowErr, context.Canceled) {
 				t.Errorf("a slow one: %v", slowErr)
 			}
+			ended.Add(1)
 		})
 	}
 	for reader.waitingFor() < 90 {
@@ -262,9 +271,11 @@ func TestSD6SlowDefinitionsDoNotHoldUpAGoodOne(t *testing.T) {
 	// One comes when all are new, and one when many of the slow ones have had their short turn.
 	for range 2 {
 		started = time.Now()
+		before := ended.Load()
 		got, err := reader.ReadAnswer(t.Context(), good, good.Search.Paths[0], answerRun(), []byte(trackerAnswer))
-		if took := time.Since(started); err != nil || len(got.Results) != 2 || took > 10*time.Second {
-			t.Errorf("the good one: %d results after %s, %v", len(got.Results), took, err)
+		// Those that run already, and as many that end before this line is reached.
+		if passed := ended.Load() - before; err != nil || len(got.Results) != 2 || passed > 2*workers {
+			t.Errorf("the good one: %d results, %v, after the end of %d slow ones", len(got.Results), err, passed)
 		}
 		t.Logf("the good one waited %s", time.Since(started).Round(time.Millisecond))
 	}

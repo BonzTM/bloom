@@ -306,3 +306,42 @@ func TestChangeOfASiteWithAPicture(t *testing.T) {
 		}
 	})
 }
+
+// A person sees in the open form that the password is wrong, and corrects it beside the picture.
+// The picture stays good, and the password of now goes out once. Nobody gets the wrong one.
+func TestPasswordCorrectedBesideThePicture(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newSearchHarness(t)
+		h.world.accounts, h.world.speaks = &accounts{password: siteKey, picture: "x7Kp", hasPicture: true}, core.IndexerTorznab
+		settings := usualAlpha()
+		right := settings.Values
+		settings.Values, settings.Picture.AccountID = given("apikey", "mistyped", "sort", "big"), reader
+		_, err := h.service.Create(t.Context(), settings)
+		settings.Picture.Ticket, settings.Picture.Answer = shownPicture(t, err).Ticket, "x7Kp"
+		settings.Values = right
+		site, err := h.service.Create(t.Context(), settings)
+		if err != nil {
+			t.Fatalf("a new site: %v", err)
+		}
+		if got := h.operations(0); strings.Count(got, "picture") != 1 || strings.Count(got, "signin") != 1 {
+			t.Errorf("for a new site, the calls are %q", got)
+		}
+
+		// The same for a saved site, whose password has changed at the site.
+		defer signIns(t, h.service)()
+		time.Sleep(time.Hour)
+		h.world.accounts.password = "another one"
+		before := len(h.world.all())
+		settings = usualAlpha()
+		settings.Values, settings.Picture.AccountID = given("apikey", "mistyped"), reader
+		_, err = h.service.Update(t.Context(), site.ID, 1, settings)
+		settings.Picture.Ticket, settings.Picture.Answer = shownPicture(t, err).Ticket, "x7Kp"
+		settings.Values = given("apikey", "another one")
+		if _, err = h.service.Update(t.Context(), site.ID, 1, settings); err != nil {
+			t.Errorf("a saved site: %v", err)
+		}
+		if got := h.operations(before); strings.Count(got, "picture") != 1 || strings.Count(got, "signin") != 1 {
+			t.Errorf("for a saved site, the calls are %q", got)
+		}
+	})
+}

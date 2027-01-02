@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -50,14 +51,80 @@ func TestPictureOfAnIndexerSite(t *testing.T) {
 			t.Errorf("%s: with the answer, the service got %+v", name, got)
 		}
 	}
-	// A test without a picture needs no body, and refuses one that is something else.
-	h.indexerSites.calls = nil
-	for body, status := range map[string]int{"{}": http.StatusOK, `{"picture":null}`: http.StatusOK, `{"account_id":"x"}`: http.StatusUnprocessableEntity, "[": http.StatusUnprocessableEntity} {
-		if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", body, cookie); response.Code != status {
-			t.Errorf("the body %s: %d %s, want %d", body, response.Code, response.Body, status)
+}
+
+// Whoever sends a picture sends both parts of it. Nothing of the site happens otherwise, because
+// the person would only get another picture, and never know why.
+func TestPictureWithoutItsParts(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	long := strings.Repeat("x", 101)
+	for picture, field := range map[string]string{
+		`null`: "picture", `{}`: "picture.ticket", `"x"`: "body", `{"ticket":"t"}`: "picture.answer", `{"ticket":"t","answer":"  "}`: "picture.answer",
+		`{"answer":"x"}`: "picture.ticket", `{"ticket":"t","answer":"` + long + `"}`: "picture.answer",
+		`{"ticket":"t","answer":"x","more":1}`: "body",
+	} {
+		for path, body := range map[string]string{
+			indexerSitePath + "/test": `{"picture":` + picture + `}`,
+			indexerSitesPath:          strings.TrimSuffix(indexerSiteBody, "}") + `,"picture":` + picture + `}`,
+		} {
+			response := h.sendJSON(t, http.MethodPost, path, body, cookie)
+			if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"field":"`+field+`"`) {
+				t.Errorf("%.40s at %s: %d %s, want 422 for %s", picture, path, response.Code, response.Body, field)
+			}
 		}
 	}
-	if len(h.indexerSites.calls) != 2 {
+	for body, field := range map[string]string{"{}": "picture", "null": "picture", "[": "body", `{"account_id":"x"}`: "body"} {
+		if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", body, cookie); response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"field":"`+field+`"`) {
+			t.Errorf("the body %s: %d %s, want 422 for %s", body, response.Code, response.Body, field)
+		}
+	}
+	if len(h.indexerSites.calls) != 0 {
 		t.Errorf("the service got %q", h.indexerSites.calls)
+	}
+	// The harness takes no body of this size.
+	if wrong := (pictureAnswer{ticket: strings.Repeat("t", maxPictureTicket+1), answer: "x", isSent: true}).wrong(); len(wrong) != 1 || wrong[0].Field != "picture.ticket" {
+		t.Errorf("a long ticket: %+v", wrong)
+	}
+	// The longest answer, in letters and not in bytes.
+	most := `{"picture":{"ticket":"t","answer":" ` + strings.Repeat("ж", 100) + ` "}}`
+	if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", most, cookie); response.Code != http.StatusOK || h.indexerSites.picture.Answer != strings.Repeat("ж", 100) {
+		t.Errorf("100 letters: %d %s, and the service got %q", response.Code, response.Body, h.indexerSites.picture.Answer)
+	}
+}
+
+// A test without a body needs no content type, also when the client does not say how long its
+// body is. One with a body needs it.
+func TestBodyOfATest(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	const good = `{"picture":{"ticket":"t","answer":"x"}}`
+	for name, test := range map[string]struct {
+		body, kind string
+		chunked    bool
+		status     int
+		answer     string
+	}{
+		"none":                            {status: http.StatusOK},
+		"none, of an unknown length":      {chunked: true, status: http.StatusOK},
+		"none, with a type":               {kind: "application/json", chunked: true, status: http.StatusOK},
+		"a picture":                       {body: good, kind: "application/json", status: http.StatusOK, answer: "x"},
+		"a picture, of an unknown length": {body: good, kind: "application/json", chunked: true, status: http.StatusOK, answer: "x"},
+		"a picture without a type":        {body: good, status: http.StatusUnsupportedMediaType},
+		"a form, of an unknown length":    {body: "picture=1", kind: "application/x-www-form-urlencoded", chunked: true, status: http.StatusUnsupportedMediaType},
+	} {
+		h.indexerSites.picture = indexer.PictureWish{}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://bloom.test"+indexerSitePath+"/test", strings.NewReader(test.body))
+		if test.chunked {
+			request.ContentLength, request.TransferEncoding = -1, []string{"chunked"}
+		}
+		if test.kind != "" {
+			request.Header.Set("Content-Type", test.kind)
+		}
+		request.Header.Set("Sec-Fetch-Site", "same-origin")
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		h.h.ServeHTTP(response, request)
+		if response.Code != test.status || h.indexerSites.picture.Answer != test.answer {
+			t.Errorf("%s: %d %s, and the service got %+v", name, response.Code, response.Body, h.indexerSites.picture)
+		}
 	}
 }
