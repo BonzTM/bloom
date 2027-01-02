@@ -194,6 +194,25 @@ func (d Download) Leftover(now time.Time) bool {
 		!d.EndedAt.IsZero() && !d.EndedAt.After(LeftoverFrom(now))
 }
 
+// beginsAnew reports whether the end of the job that Bloom knows, and what somebody did about it,
+// say nothing about the job of this look. A new run can begin and end between two looks. A
+// finished job that is only moved, checked, or unpacked again is no new one until it ends later.
+func (d Download) beginsAnew(jobID string, now DownloadLook) bool {
+	before := d.Look
+	known := before.EndedAt
+	if known == nil && !d.EndedAt.IsZero() {
+		known = &d.EndedAt
+	}
+	switch {
+	case d.JobID != "" && jobID != d.JobID, known != nil && now.EndedAt != nil && now.EndedAt.After(*known):
+		return true
+	case hasEnded(now.State):
+		return d.Missing && !hasEnded(before.State) && d.EndedAt.IsZero()
+	}
+	hadFinished := before.State == DownloadFinished || !hasEnded(before.State) && !d.EndedAt.IsZero()
+	return !hadFinished || now.Left > 0 || now.State == DownloadDownloading
+}
+
 // Seen returns the download with what a later look says about its job.
 func (d Download) Seen(jobID string, now DownloadLook) Download {
 	before := d.Look
@@ -211,14 +230,13 @@ func (d Download) Seen(jobID string, now DownloadLook) Download {
 	if now.Location == "" {
 		now.Location = before.Location // A person still has to find the files.
 	}
-	switch {
-	case !hasEnded(now.State):
-		d.EndedAt = time.Time{}
-	case d.EndedAt.IsZero():
-		d.EndedAt = now.At
+	if d.beginsAnew(jobID, now) {
+		d.EndedAt, d.HandledAt = time.Time{}, time.Time{}
+	} else if now.EndedAt == nil {
+		now.EndedAt = before.EndedAt // qBittorrent does not name it while it moves the files.
 	}
-	if !hasEnded(now.State) || d.Missing && !hasEnded(before.State) {
-		d.HandledAt = time.Time{} // Something new happened to it.
+	if hasEnded(now.State) && (d.EndedAt.IsZero() || d.EndedAt.After(now.At)) {
+		d.EndedAt = now.At
 	}
 	d.JobID, d.Look, d.AbsentSince, d.Missing = jobID, now, time.Time{}, false
 	return d

@@ -1281,7 +1281,7 @@ func testClientSends(t *testing.T, s *downloadSuite) {
 		}
 	}
 	want("nothing sent", 0, time.Time{})
-	end(core.DownloadFollowing, "")
+	accepted := end(core.DownloadFollowing, "")
 	end(core.DownloadNotAccepted, core.DownloadClientRejected)
 	end(core.DownloadNotAccepted, core.DownloadClientRejected)
 	end(core.DownloadNotAccepted, "site_gone")
@@ -1290,6 +1290,12 @@ func testClientSends(t *testing.T, s *downloadSuite) {
 	last := end(core.DownloadNotAccepted, core.DownloadClientRejected)
 	end(core.DownloadNotAccepted, core.DownloadClientRejected)
 	want("4 refusals", 3, time.Time{})
+	// Somebody tidies up, and that says nothing about what the client takes now.
+	s.saw(t, s.get(t, accepted), after, core.DownloadFinished)
+	if err := s.store.HandleDownload(t.Context(), accepted, core.DownloadHandledByPerson, siteStart.Add(after+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	want("4 refusals, and an older job is handled", 3, time.Time{})
 	if err := s.store.GiveUpDownload(t.Context(), last, siteStart.Add(after)); err != nil {
 		t.Fatal(err)
 	}
