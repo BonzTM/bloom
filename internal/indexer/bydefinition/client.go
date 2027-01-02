@@ -246,7 +246,7 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if outbound.IsMagnet(link.Reveal()) {
 		return reply.Magnet(operation, link)
 	}
-	header, err := c.site.Header(ctx, c.clock.Now())
+	header, run, err := c.site.Header(ctx, c.clock.Now())
 	if err != nil {
 		return core.IndexerFile{}, fmt.Errorf("build the fetch: %w", err)
 	}
@@ -255,10 +255,24 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if err != nil {
 		return core.IndexerFile{}, reply.GuardFailure(operation, err)
 	}
-	if kind := reply.StatusKind(response.Status); kind != "" && response.Magnet == (core.SecretText{}) {
-		failed := reply.Failure(operation, kind)
-		failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
-		return core.IndexerFile{}, failed
+	kind := reply.StatusKind(response.Status)
+	if kind == "" || response.Magnet != (core.SecretText{}) {
+		file, err := reply.File(operation, core.IndexerTorznab, response)
+		if err == nil || !c.refuses(ctx, run, response.Body) {
+			return file, err
+		}
+		kind = core.IndexerUnauthorized
+	} else if c.refuses(ctx, run, response.Body) {
+		kind = core.IndexerUnauthorized
 	}
-	return reply.File(operation, core.IndexerTorznab, response)
+	failed := reply.Failure(operation, kind)
+	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
+	return core.IndexerFile{}, failed
+}
+
+// refuses reports whether an answer that is no file is what the site shows for a wrong key.
+// When it cannot be read, the call keeps the reason that it has.
+func (c *Client) refuses(ctx context.Context, run definition.Run, body []byte) bool {
+	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, body)
+	return err == nil && refused
 }

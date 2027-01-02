@@ -224,9 +224,12 @@ func (s Site) request(ctx context.Context, run Run, path Path) (Request, error) 
 	return request, err
 }
 
-// Header returns the headers that the site wants in every call, such as the key.
-func (s Site) Header(ctx context.Context, now time.Time) (http.Header, error) {
-	return s.header(ctx, Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)})
+// Header returns the headers that the site wants in every call, such as the key, and the
+// values to read its answer with.
+func (s Site) Header(ctx context.Context, now time.Time) (http.Header, Run, error) {
+	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
+	header, err := s.header(ctx, run)
+	return header, run, err
 }
 
 func (s Site) header(ctx context.Context, run Run) (http.Header, error) {

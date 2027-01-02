@@ -400,6 +400,26 @@ func TestFetchOfSomethingElse(t *testing.T) {
 	}
 }
 
+// The key is revoked between the search and the download, and the site says so in its own way.
+func TestFetchWithARefusedKey(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]http.HandlerFunc{
+		"a message":                       status(http.StatusOK, `{"error":"Invalid key"}`),
+		"the login page":                  status(http.StatusOK, `<html><body><a href="/login">Sign in</a></body></html>`),
+		"a message with a strange status": status(http.StatusBadRequest, `{"error":"Invalid key"}`),
+	} {
+		_, err := newClient(t, newWorld(t, answer), source, nil).Fetch(t.Context(), core.NewSecretText("http://site.test/dl"))
+		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerUnauthorized || failed.Operation != "fetch" {
+			t.Errorf("%s: %v, want unauthorized", name, err)
+		}
+	}
+	// A file is a file, also when it has the words of a refusal in it.
+	file := strings.Replace(torrent, "4:name1:a", "4:name11:Invalid key", 1)
+	if got, err := newClient(t, newWorld(t, status(http.StatusOK, file)), source, nil).Fetch(t.Context(), core.NewSecretText("http://site.test/dl")); err != nil || string(got.Data) != file {
+		t.Errorf("a torrent: %q, %v", got.Data, err)
+	}
+}
+
 // A search of two pages keeps the gap between two calls, and the operator can turn the
 // module off in between.
 func TestSearchWithSeveralRequests(t *testing.T) {
