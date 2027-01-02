@@ -43,6 +43,8 @@ type Run struct {
 	// Encoding is the one of the site. Nil is UTF-8.
 	Encoding encoding.Encoding
 	Budget   *Budget
+	// escape changes each value, but not the text around it, when a template writes it.
+	escape func(string) (string, error)
 }
 
 // Fill puts the values into a template. A value of a result or a query can be missing
@@ -79,6 +81,9 @@ func (r Run) fill(ctx context.Context, result *strings.Builder, parts []Part, ca
 		switch {
 		case part.Value != nil:
 			value, err := r.value(ctx, *part.Value, category)
+			if err == nil && r.escape != nil {
+				value, err = r.escape(value)
+			}
 			if err = errors.Join(err, write(value)); err != nil {
 				return err
 			}

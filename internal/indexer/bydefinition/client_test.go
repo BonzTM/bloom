@@ -1,0 +1,450 @@
+package bydefinition
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/testutil"
+)
+
+const (
+	siteKey = "s3cret-key-of-the-site"
+	torrent = "d8:announce3:url4:infod4:name1:aee"
+)
+
+var testNow = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+
+// world is a small internet: site.test in the network of the operator, and public hosts.
+type world struct {
+	server *httptest.Server
+
+	mu    sync.Mutex
+	calls []string // the host, the address, and the key of each call
+}
+
+func newWorld(t *testing.T, answer http.HandlerFunc) *world {
+	t.Helper()
+	w := &world{}
+	w.server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		w.calls = append(w.calls, strings.TrimSpace(r.Method+" "+r.Host+r.URL.RequestURI()+" "+r.Header.Get("Authorization")))
+		w.mu.Unlock()
+		answer(writer, r)
+	}))
+	t.Cleanup(w.server.Close)
+	return w
+}
+
+func (w *world) took() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	calls := w.calls
+	w.calls = nil
+	return calls
+}
+
+func (*world) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	addresses := map[string]string{"site.test": "10.0.0.5", "api.test": "203.0.113.5", "files.test": "203.0.113.6"}
+	return []netip.Addr{netip.MustParseAddr(addresses[host])}, nil
+}
+
+func (w *world) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	return (&net.Dialer{}).DialContext(ctx, "tcp", w.server.Listener.Addr().String())
+}
+
+// source is a tracker with an API. Tests change a part of it.
+const source = `id: site
+name: Site
+type: private
+encoding: UTF-8
+links: [http://site.test/]
+settings:
+  - {name: apikey, type: text, label: Key}
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies}
+  modes:
+    search: [q]
+login:
+  path: api
+  method: get
+  error:
+    - selector: a[href*="/login"]
+    - selector: ":root:contains(\"Invalid key\")"
+search:
+  paths:
+    - path: api/search
+      response: {type: json}
+  headers:
+    Authorization: ["Bearer {{ .Config.apikey }}"]
+    Accept: [application/json]
+  inputs: {q: "{{ .Keywords }}"}
+  rows: {selector: data}
+  fields:
+    title: {selector: name}
+    details: {selector: page}
+    download: {selector: file, optional: true}
+    infohash: {selector: hash, optional: true}
+    size: {selector: size, optional: true}
+`
+
+func newClient(t *testing.T, w *world, text string, change func(*Config)) *Client {
+	t.Helper()
+	d, err := definition.Read([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := Config{
+		Site:   definition.Site{Definition: d, Address: "http://site.test", Settings: map[string]string{"apikey": siteKey}},
+		Reader: definition.NewReader(), Clock: testutil.NewFakeClock(testNow), Resolver: w, Dialer: w,
+	}
+	if change != nil {
+		change(&config)
+	}
+	client, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func text(query string) core.IndexerQuery {
+	return core.IndexerQuery{Mode: core.IndexerSearchText, Text: query}
+}
+
+func write(w http.ResponseWriter, body string) {
+	if _, err := w.Write([]byte(body)); err != nil {
+		return // The client has enough.
+	}
+}
+
+// SD-3: a person searches and saves a file. The site wants its key in a header, each time.
+func TestSD3SearchAndFetch(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+siteKey {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/dl/7" {
+			if r.Header.Get("Accept") != "" {
+				t.Error("the file is asked for as JSON")
+			}
+			write(writer, torrent)
+			return
+		}
+		write(writer, `{"data":[{"name":"A Film","page":"/torrents/7","file":"dl/7","size":1024},{"name":"B","page":"","file":"http://files.test/b"},{"name":"Only a hash","hash":"`+strings.Repeat("ab", 20)+`"},{"name":"my `+siteKey+`","file":"x"},{"file":"without-a-title"}]}`)
+	})
+	client := newClient(t, w, source, nil)
+	results, err := client.Search(t.Context(), text("a film"))
+	if err != nil || len(results.Releases) != 2 {
+		t.Fatalf("%+v, %v", results, err)
+	}
+	first, second := results.Releases[0], results.Releases[1]
+	if first.Title != "A Film" || first.ID.Reveal() != "http://site.test/torrents/7" || first.Link.Reveal() != "http://site.test/dl/7" || first.Size != 1024 || second.ID.Reveal() != "http://files.test/b" {
+		t.Errorf("%+v", results.Releases)
+	}
+	// A private tracker takes no part in a download by hash, and a page never shows the key.
+	if results.Skipped[core.IndexerSkipLink] != 1 || results.Skipped[core.IndexerSkipSecret] != 1 || results.Skipped[core.IndexerSkipTitle] != 1 {
+		t.Errorf("skipped %v", results.Skipped)
+	}
+	if file, err := client.Fetch(t.Context(), first.Link); err != nil || string(file.Data) != torrent {
+		t.Errorf("file %q, %v", file.Data, err)
+	}
+	want := "GET site.test/api/search?q=a+film Bearer " + siteKey + "\nGET site.test/dl/7 Bearer " + siteKey
+	if got := strings.Join(w.took(), "\n"); got != want {
+		t.Errorf("calls\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A public site can have only the hash, and then the magnet link is the file.
+func TestHashOfAPublicSite(t *testing.T) {
+	t.Parallel()
+	hash := strings.Repeat("ab", 20)
+	w := newWorld(t, func(writer http.ResponseWriter, _ *http.Request) {
+		write(writer, `{"data":[{"name":"A Film","hash":"`+strings.ToUpper(hash)+`"},{"name":"B","file":"magnet:?xt=urn:btih:`+hash+`&dn=B"},{"name":"C","file":"magnet:?x=1"}]}`)
+	})
+	client := newClient(t, w, strings.Replace(source, "type: private", "type: public", 1), nil)
+	results, err := client.Search(t.Context(), text("a"))
+	if err != nil || len(results.Releases) != 2 || results.Releases[0].Link.Reveal() != "magnet:?xt=urn:btih:"+hash+"&dn=A+Film" || results.Skipped[core.IndexerSkipLink] != 1 {
+		t.Fatalf("%+v, %v", results, err)
+	}
+	if file, err := client.Fetch(t.Context(), results.Releases[1].Link); err != nil || file.Magnet != results.Releases[1].Link {
+		t.Errorf("%+v, %v", file, err)
+	}
+}
+
+// SD-5: a definition names another host in a path, in a link, and through a redirect.
+// Bloom calls it only when the operator allows it, and never with the key.
+func TestSD5OtherHosts(t *testing.T) {
+	t.Parallel()
+	encoded := strings.ReplaceAll(siteKey, "-", "%2D")
+	for name, test := range map[string]struct {
+		path, host string
+		link       string
+		answer     http.HandlerFunc
+	}{
+		"a path":              {path: "http://api.test/search", host: "api.test"},
+		"a path with the key": {path: "http://api.test/search?k={{ .Config.apikey }}&a=1", host: "api.test"},
+		"a redirect of the search": {path: "api/search", host: "api.test", answer: func(writer http.ResponseWriter, r *http.Request) {
+			http.Redirect(writer, r, "http://api.test/search?k="+encoded, http.StatusFound)
+		}},
+		"a link":              {link: "http://files.test/f?k=" + siteKey, host: "files.test"},
+		"a link with the key": {link: "http://files.test/f?k=" + encoded + "&a=1", host: "files.test"},
+		"a redirect of a link": {link: "http://site.test/f", host: "files.test", answer: func(writer http.ResponseWriter, r *http.Request) {
+			http.Redirect(writer, r, "http://files.test/f?k="+siteKey, http.StatusFound)
+		}},
+	} {
+		for _, allowed := range []bool{false, true} {
+			w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Host == "site.test":
+					test.answer(writer, r)
+				case test.link != "":
+					write(writer, torrent)
+				default:
+					write(writer, `{"data":[]}`)
+				}
+			})
+			path := test.path
+			if path == "" {
+				path = "api/search"
+			}
+			client := newClient(t, w, strings.Replace(source, "path: api/search", "path: '"+path+"'", 1), func(config *Config) {
+				if allowed {
+					config.Hosts = []string{test.host}
+				}
+			})
+			var err error
+			if test.link != "" {
+				_, err = client.Fetch(t.Context(), core.NewSecretText(test.link))
+			} else {
+				_, err = client.Search(t.Context(), text("a"))
+			}
+			elsewhere := 0
+			for _, call := range w.took() {
+				if !strings.Contains(call, "site.test") {
+					elsewhere++
+					if strings.Contains(call, "Bearer") || strings.Contains(call, siteKey) || strings.Contains(call, encoded) {
+						t.Errorf("%s: another host gets the key: %s", name, call)
+					}
+				}
+			}
+			failed, blocked := errors.AsType[*core.IndexerError](err)
+			if allowed && (err != nil || elsewhere != 1) {
+				t.Errorf("%s, allowed: %d calls, %v", name, elsewhere, err)
+			}
+			if !allowed && (elsewhere != 0 || !blocked || failed.Kind != core.IndexerBlocked || failed.Host != test.host || strings.Contains(err.Error(), siteKey)) {
+				t.Errorf("%s, not allowed: %d calls, %v", name, elsewhere, err)
+			}
+		}
+	}
+}
+
+// What a site answers when it does not work, and what the operator reads about it.
+func TestFailuresOfASite(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		answer http.HandlerFunc
+		want   core.IndexerErrorKind
+		wait   time.Duration
+	}{
+		"a wrong key":                       {status(http.StatusUnauthorized, ""), core.IndexerUnauthorized, 0},
+		"a wrong key with status 200":       {status(http.StatusOK, `{"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
+		"a wrong key with a strange status": {status(http.StatusBadRequest, `{"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
+		"the login page": {func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/login" {
+				http.Redirect(w, r, "/login", http.StatusFound)
+				return
+			}
+			write(w, `<html><body><a href="/login">Sign in</a></body></html>`)
+		}, core.IndexerUnauthorized, 0},
+		"too many calls": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}, core.IndexerLimited, 10 * time.Minute},
+		"out of order":      {status(http.StatusBadGateway, "<html>Bad gateway</html>"), core.IndexerUnavailable, 0},
+		"another web page":  {status(http.StatusOK, "<html>We moved</html>"), core.IndexerMalformed, 0},
+		"a changed answer":  {status(http.StatusOK, `{"results":[]}`), core.IndexerMalformed, 0},
+		"no connection":     {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, core.IndexerUnavailable, 0},
+		"an endless answer": {endless, core.IndexerTooLarge, 0},
+	} {
+		w := newWorld(t, test.answer)
+		_, err := newClient(t, w, source, nil).Search(t.Context(), text("a"))
+		failed, ok := errors.AsType[*core.IndexerError](err)
+		if !ok || failed.Kind != test.want || failed.RetryAfter != test.wait || strings.Contains(fmt.Sprintf("%+v", failed), siteKey) {
+			t.Errorf("%s: %v, want %s and a wait of %s", name, err, test.want, test.wait)
+		}
+	}
+	// A site that takes the call and never answers, and a person who does not wait.
+	w := newWorld(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err := newClient(t, w, source, nil).Search(ctx, text("a"))
+	if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerTimeout {
+		t.Errorf("no answer: %v", err)
+	}
+}
+
+// While one site sends a large answer slowly, the large answer of another one waits at its
+// site, for both ways to ask.
+func TestLargeAnswersWaitForEachOther(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{"get", "post"} {
+		arrives, goOn := make(chan struct{}), make(chan struct{})
+		w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+			write(writer, `{"data":["`+strings.Repeat("x", 2<<20))
+			if strings.Contains(r.URL.RawQuery, "slow") {
+				if err := http.NewResponseController(writer).Flush(); err != nil {
+					t.Error(err)
+				}
+				close(arrives)
+				<-goOn
+			}
+			write(writer, `"]}`)
+		})
+		reader := definition.NewReader()
+		share := func(config *Config) { config.Reader = reader }
+		first := make(chan error, 1)
+		go func() {
+			_, err := newClient(t, w, source, share).Search(t.Context(), text("slow"))
+			first <- err
+		}()
+		<-arrives
+		time.Sleep(50 * time.Millisecond) // The first one takes the place when its first megabyte is there.
+		second := newClient(t, w, strings.Replace(source, "response: {type: json}", "response: {type: json}\n      method: "+method, 1), share)
+		short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		if _, err := second.Search(short, text("other")); err == nil {
+			t.Errorf("%s: two large answers are in memory", method)
+		}
+		cancel()
+		close(goOn)
+		if err := <-first; err != nil {
+			t.Errorf("%s: the first one: %v", method, err)
+		}
+		if _, err := second.Search(t.Context(), text("other")); err != nil {
+			t.Errorf("%s: after the first one: %v", method, err)
+		}
+	}
+}
+
+// A day of failures, with more searches than places for answers, leaves every place free.
+func TestFailedSearchesGiveTheirRoomBack(t *testing.T) {
+	t.Parallel()
+	works := false
+	w := newWorld(t, func(writer http.ResponseWriter, _ *http.Request) {
+		if works {
+			write(writer, `{"data":[]}`)
+			return
+		}
+		writer.WriteHeader(http.StatusBadGateway)
+		write(writer, strings.Repeat("x", 2<<20))
+	})
+	client := newClient(t, w, source, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	for range 25 {
+		if _, err := client.Search(ctx, text("a")); err == nil || ctx.Err() != nil {
+			t.Fatalf("a failed search: %v", err)
+		}
+	}
+	works = true
+	if _, err := client.Search(ctx, text("a")); err != nil {
+		t.Errorf("after the failures: %v", err)
+	}
+}
+
+func status(code int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(code)
+		write(w, body)
+	}
+}
+
+func endless(w http.ResponseWriter, _ *http.Request) {
+	piece := []byte(strings.Repeat(" ", 1<<20))
+	for {
+		if _, err := w.Write(piece); err != nil {
+			return
+		}
+	}
+}
+
+// A file that is not one, as the operator finds it after a limit of the site.
+func TestFetchOfSomethingElse(t *testing.T) {
+	t.Parallel()
+	for body, reason := range map[string]string{"<html>Limit reached</html>": "web_page", torrent[:20]: "not_a_torrent"} {
+		w := newWorld(t, status(http.StatusOK, body))
+		_, err := newClient(t, w, source, nil).Fetch(t.Context(), core.NewSecretText("http://site.test/dl"))
+		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerMalformed || failed.Reason != reason {
+			t.Errorf("%.10s: %v, want %s", body, err, reason)
+		}
+	}
+	w := newWorld(t, status(http.StatusForbidden, "no"))
+	_, err := newClient(t, w, source, nil).Fetch(t.Context(), core.NewSecretText("http://site.test/dl"))
+	if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerUnauthorized {
+		t.Errorf("a refused file: %v", err)
+	}
+}
+
+// A search of two pages keeps the gap between two calls, and the operator can turn the
+// module off in between.
+func TestSearchWithSeveralRequests(t *testing.T) {
+	t.Parallel()
+	two := strings.Replace(source, "    - path: api/search\n", "    - path: api/old\n      response: {type: json}\n    - path: api/search\n", 1)
+	for name, off := range map[string]bool{"on": false, "off": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, status(http.StatusOK, `{"data":[{"name":"A","file":"x"}]}`))
+			client := newClient(t, w, two, func(config *Config) {
+				config.Admit = func(context.Context) error {
+					if off {
+						return core.ErrModuleOff
+					}
+					return nil
+				}
+			})
+			started := time.Now()
+			results, err := client.Search(t.Context(), text("a"))
+			calls := len(w.took())
+			if off && (!errors.Is(err, core.ErrModuleOff) || calls != 1) {
+				t.Errorf("%d calls, %v", calls, err)
+			}
+			if !off && (err != nil || calls != 2 || len(results.Releases) != 2 || time.Since(started) < core.IndexerCallGap) {
+				t.Errorf("%d calls and %d results after %s, %v", calls, len(results.Releases), time.Since(started), err)
+			}
+		})
+	}
+}
+
+// The operator reads why a site is not supported yet.
+func TestSitesThatAreNotSupportedYet(t *testing.T) {
+	t.Parallel()
+	for want, text := range map[string]string{
+		"cannot read web pages":                strings.Replace(source, "      response: {type: json}\n", "", 1),
+		"cannot use the cookie":                strings.Replace(source, "  method: get\n", "  method: cookie\n  inputs: {cookie: x}\n", 1),
+		"cannot fill in a login form":          strings.Replace(source, "  method: get\n", "  method: form\n", 1),
+		"cannot open a page before a download": source + "download:\n  selectors:\n    - selector: a\n      attribute: href\n",
+	} {
+		d, err := definition.Read([]byte(text))
+		if err != nil {
+			t.Errorf("%s: %v", want, err)
+			continue
+		}
+		_, err = New(Config{Site: definition.Site{Definition: d, Address: "http://site.test"}, Reader: definition.NewReader(), Clock: testutil.NewFakeClock(testNow)})
+		if !errors.Is(err, ErrNotSupported) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v, want %s", err, want)
+		}
+	}
+}

@@ -68,7 +68,13 @@ type Request struct {
 	Header http.Header
 	// MaxBytes limits the answer after decompression.
 	MaxBytes int64
+	// Receive reads the answer, when its caller limits the memory of many calls together.
+	// It gets at most one byte more than MaxBytes. Nil reads all of it.
+	Receive Receiver
 }
+
+// Receiver takes the body of an answer. It can wait before it reads.
+type Receiver func(ctx context.Context, body io.Reader) ([]byte, error)
 
 // Post is one POST to the origin.
 type Post struct {
@@ -80,6 +86,8 @@ type Post struct {
 	Body []byte
 	// MaxBytes limits the answer after decompression.
 	MaxBytes int64
+	// Receive is the same as for a Request.
+	Receive Receiver
 }
 
 // Response is the last answer of a call.
@@ -97,6 +105,7 @@ type call struct {
 	header   http.Header
 	body     []byte
 	maxBytes int64
+	receive  Receiver
 }
 
 // Client makes calls under one policy.
@@ -214,7 +223,7 @@ func (c *Client) checkAddress(target string, address netip.Addr) error {
 // so the HTTP tracing of the other adapters, which records it, must not be used here.
 func (c *Client) Get(ctx context.Context, request Request) (Response, error) {
 	return c.traced(ctx, http.MethodGet, func(ctx context.Context) (Response, *Error) {
-		get := call{method: http.MethodGet, header: request.Header, maxBytes: request.MaxBytes}
+		get := call{method: http.MethodGet, header: request.Header, maxBytes: request.MaxBytes, receive: request.Receive}
 		return c.follow(ctx, request.URL, get)
 	})
 }
@@ -244,7 +253,7 @@ func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
 		header = http.Header{}
 	}
 	header.Set("Content-Type", post.ContentType)
-	response, err := c.send(ctx, target, call{method: http.MethodPost, header: header, body: post.Body, maxBytes: post.MaxBytes})
+	response, err := c.send(ctx, target, call{method: http.MethodPost, header: header, body: post.Body, maxBytes: post.MaxBytes, receive: post.Receive})
 	if err == nil && redirectOf(response) != "" {
 		err = &Error{Reason: RefusedRedirects}
 	}
@@ -342,7 +351,11 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 	if redirectOf(response) != "" {
 		return response, nil
 	}
-	response.Body, err = io.ReadAll(io.LimitReader(answer.Body, one.maxBytes+1))
+	receive := one.receive
+	if receive == nil {
+		receive = func(_ context.Context, body io.Reader) ([]byte, error) { return io.ReadAll(body) }
+	}
+	response.Body, err = receive(ctx, io.LimitReader(answer.Body, one.maxBytes+1))
 	if err != nil {
 		return Response{}, err
 	}

@@ -1,0 +1,246 @@
+// Package bydefinition calls sites without an API of their own kind, as their definition
+// describes it (spec 0007).
+package bydefinition
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/reply"
+	"github.com/BonzTM/bloom/internal/outbound"
+)
+
+const (
+	maxResults     = 100
+	maxAnswerBytes = 10 << 20
+	maxFileBytes   = 100 << 20
+	maxRedirects   = 5
+	formType       = "application/x-www-form-urlencoded"
+)
+
+// ErrNotSupported reports a definition that needs something that Bloom cannot do yet.
+var ErrNotSupported = errors.New("the site is not supported yet")
+
+// Config is one site.
+type Config struct {
+	Site definition.Site
+	// Hosts are other public hosts that the operator allowed for links and redirects.
+	Hosts []string
+	// Admit is asked before each further call, such as a redirect.
+	Admit func(ctx context.Context) error
+	// Reader is the one of the process.
+	Reader *definition.Reader
+	Clock  core.Clock
+	// Resolver and Dialer replace the network in tests.
+	Resolver outbound.Resolver
+	Dialer   outbound.Dialer
+}
+
+// Client makes one attempt for each call. A search can need several calls.
+type Client struct {
+	site   definition.Site
+	admit  func(ctx context.Context) error
+	reader *definition.Reader
+	clock  core.Clock
+	guard  *outbound.Client
+}
+
+var _ core.Indexer = (*Client)(nil)
+
+// New checks the configuration. It makes no call.
+func New(config Config) (*Client, error) {
+	if config.Site.Definition == nil || config.Reader == nil || config.Clock == nil {
+		return nil, fmt.Errorf("site with a definition: %w", core.ErrInvalidArgument)
+	}
+	if missing := config.Site.Definition.Missing(); missing != "" {
+		return nil, fmt.Errorf("%w: %s", ErrNotSupported, missing)
+	}
+	guard, err := outbound.New(outbound.Policy{
+		Address: config.Site.Address, Hosts: config.Hosts, Secrets: config.Site.Secrets(), Redirects: maxRedirects, Magnet: true,
+		Admit: config.Admit, Resolver: config.Resolver, Dialer: config.Dialer,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("site address: %w", err)
+	}
+	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard}, nil
+}
+
+// HoldsSecret reports whether a text has a credential of the site in it.
+func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
+
+// Capabilities is what the definition says. It makes no call.
+func (c *Client) Capabilities(context.Context) (core.IndexerCapabilities, error) {
+	return c.site.Definition.Offers(), nil
+}
+
+// Search returns at most 100 results. When one of several requests fails, the search fails,
+// because nobody would know that a part is missing.
+func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
+	requests, run, err := c.site.Requests(ctx, query, c.clock.Now())
+	if err != nil {
+		return core.IndexerResults{}, fmt.Errorf("build the search: %w", err)
+	}
+	results := core.IndexerResults{Protocol: core.IndexerTorznab, Skipped: map[core.IndexerSkip]int{}}
+	for index, request := range requests {
+		if index > 0 {
+			if err := c.pause(ctx); err != nil {
+				return core.IndexerResults{}, err
+			}
+		}
+		answer, err := c.ask(ctx, request, run)
+		if err != nil {
+			return core.IndexerResults{}, err
+		}
+		c.collect(&results, answer)
+	}
+	return results, nil
+}
+
+// pause keeps the gap between two calls, which a site can want to be longer, and asks
+// whether there may be another one.
+func (c *Client) pause(ctx context.Context) error {
+	select {
+	case <-time.After(max(core.IndexerCallGap, c.site.Definition.RequestDelay)):
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	if c.admit != nil {
+		return c.admit(ctx)
+	}
+	return nil
+}
+
+func (c *Client) ask(ctx context.Context, request definition.Request, run definition.Run) (definition.Answer, error) {
+	const operation = "search"
+	// The answer keeps its room in memory until its results are out of it.
+	done := func() {}
+	defer func() { done() }()
+	response, err := c.send(ctx, request, func(ctx context.Context, body io.Reader) (data []byte, err error) {
+		data, done, err = c.reader.Receive(ctx, body)
+		return data, err
+	})
+	if err != nil {
+		return definition.Answer{}, reply.GuardFailure(operation, err)
+	}
+	kind := reply.StatusKind(response.Status)
+	if kind == "" {
+		answer, err := c.reader.ReadAnswer(ctx, c.site.Definition, request.Path, run, response.Body)
+		if err == nil || ctx.Err() != nil {
+			return answer, err
+		}
+		kind = core.IndexerMalformed
+	}
+	// Some sites send their login page, or a message, with a good status.
+	if refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body); err == nil && refused {
+		kind = core.IndexerUnauthorized
+	}
+	failed := reply.Failure(operation, kind)
+	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
+	return definition.Answer{}, failed
+}
+
+func (c *Client) send(ctx context.Context, request definition.Request, receive outbound.Receiver) (outbound.Response, error) {
+	if request.Method == http.MethodPost {
+		return c.guard.Post(ctx, outbound.Post{
+			URL: request.URL, Header: request.Header, ContentType: formType, Body: request.Form, MaxBytes: maxAnswerBytes, Receive: receive,
+		})
+	}
+	return c.guard.Get(ctx, outbound.Request{URL: request.URL, Header: request.Header, MaxBytes: maxAnswerBytes, Receive: receive})
+}
+
+// collect adds the results with whole links. One that shows a credential on a page is left
+// out. Its links may hold one.
+func (c *Client) collect(results *core.IndexerResults, answer definition.Answer) {
+	for skip, count := range answer.Skipped {
+		results.Skipped[skip] += count
+	}
+	for _, found := range answer.Results {
+		if len(results.Releases) == maxResults {
+			return
+		}
+		link := c.link(found)
+		switch {
+		case link == "":
+			results.Skipped[core.IndexerSkipLink]++
+		case c.HoldsSecret(found.Title):
+			results.Skipped[core.IndexerSkipSecret]++
+		default:
+			id := c.whole(found.Details)
+			if id == "" {
+				id = link
+			}
+			results.Releases = append(results.Releases, core.IndexerRelease{
+				Title: found.Title, ID: core.NewSecretText(id), Link: core.NewSecretText(link), Size: found.Size,
+				PublishedAt: found.PublishedAt, Categories: found.Categories, Seeders: found.Seeders, Peers: found.Peers,
+			})
+		}
+	}
+}
+
+// link prefers the file. A private site wants only its own tracker in a torrent, so a hash
+// alone is no way to its file.
+func (c *Client) link(found definition.Result) string {
+	for _, candidate := range []string{found.Download, found.Magnet} {
+		if outbound.IsMagnet(candidate) {
+			if reply.IsMagnet(candidate) {
+				return candidate
+			}
+			continue
+		}
+		if whole := c.whole(candidate); whole != "" {
+			return whole
+		}
+	}
+	if c.site.Definition.Type == "private" {
+		return ""
+	}
+	return reply.MagnetFor(found.InfoHash, found.Title)
+}
+
+// whole returns a link of a page with its host. It is empty for no link.
+func (c *Client) whole(link string) string {
+	if link == "" {
+		return ""
+	}
+	base, err := url.Parse(strings.TrimRight(c.site.Address, "/") + "/")
+	if err != nil {
+		return ""
+	}
+	reference, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	return base.ResolveReference(reference).String()
+}
+
+// Fetch gets the file behind the link of a release. The site gets the same headers as in a
+// search, because some have the key only there.
+func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
+	const operation = "fetch"
+	if outbound.IsMagnet(link.Reveal()) {
+		return reply.Magnet(operation, link)
+	}
+	header, err := c.site.Header(ctx, c.clock.Now())
+	if err != nil {
+		return core.IndexerFile{}, fmt.Errorf("build the fetch: %w", err)
+	}
+	header.Del("Accept") // It is for the answer to a search.
+	response, err := c.guard.Get(ctx, outbound.Request{URL: link.Reveal(), Header: header, MaxBytes: maxFileBytes})
+	if err != nil {
+		return core.IndexerFile{}, reply.GuardFailure(operation, err)
+	}
+	if kind := reply.StatusKind(response.Status); kind != "" && response.Magnet == (core.SecretText{}) {
+		failed := reply.Failure(operation, kind)
+		failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
+		return core.IndexerFile{}, failed
+	}
+	return reply.File(operation, core.IndexerTorznab, response)
+}
