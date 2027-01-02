@@ -3,6 +3,7 @@ package own
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/testutil"
 )
 
 const avistaZAnswer = `{"data":[{"url":"http://site.test/torrent/7","download":"http://site.test/rss/download/7/x.torrent","file_name":"The.file","release_title":"The title","type":"TV-SHOW","format":"OVA","category":{"5":"DVD"},"created_at_iso":"2027-01-02T05:04:05+02:00","file_size":1500,"seed":5,"leech":2}]}`
@@ -185,5 +188,72 @@ func TestAvistaZWithoutItsInterface(t *testing.T) {
 	}
 	if _, err := client.Capabilities(t.Context()); kindOf(err) != core.IndexerMalformed {
 		t.Errorf("the check: %v", err)
+	}
+}
+
+// Somebody copies the PID with the space beside it. The site gets it without, and can repeat it
+// so. Then it has to be known as a secret in that form.
+func TestPIDWithSpaces(t *testing.T) {
+	file, _ := File("avistaz")
+	w := newWorld(t, (&tokenSite{}).ServeHTTP)
+	settings := map[string]string{"username": "somebody", "password": "a password ", "pid": "  a-pid-of-somebody\t"}
+	client := func() *Client {
+		made, err := New(Config{
+			Content: file.Content, Address: "http://site.test", Settings: settings, CallGap: time.Millisecond,
+			Reader: definition.NewReaderWithin(time.Minute, slog.New(slog.DiscardHandler)), Clock: testutil.NewFakeClock(testNow), Resolver: w, Dialer: w,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	one := client()
+	if !one.HoldsSecret("The pid a-pid-of-somebody is wrong") || settings["pid"] != "  a-pid-of-somebody\t" {
+		t.Error("the PID is no secret without its spaces, or the settings of the caller changed")
+	}
+	if sent, err := one.SignIn(t.Context()); err != nil || !sent {
+		t.Errorf("the sign-in: %t, %v", sent, err)
+	}
+	if calls := w.took(); len(calls) != 1 || !strings.HasSuffix(calls[0], "password=a+password+&pid=a-pid-of-somebody&username=somebody") {
+		t.Errorf("the site gets %q", calls)
+	}
+	settings["pid"] = " \t"
+	if sent, err := client().SignIn(t.Context()); sent || kindOf(err) != core.IndexerMissingCredentials || len(w.took()) != 0 {
+		t.Errorf("a PID of spaces: %t, %v", sent, err)
+	}
+}
+
+// SD-4: only a 401 and a 412 say that the token is over. With a 403 the site refuses this call,
+// and a new token would not help. So no password goes out for it.
+func TestOnlyTheseStatusesEndAToken(t *testing.T) {
+	for _, id := range []string{"animez", "avistaz", "cinemaz", "exoticaz", "privatehd"} {
+		for status, want := range map[int]core.IndexerErrorKind{
+			http.StatusUnauthorized: core.IndexerSignedOut, http.StatusPreconditionFailed: core.IndexerSignedOut, http.StatusForbidden: core.IndexerRejected,
+		} {
+			client := newClient(t, newWorld(t, says(status, `{"message":"no"}`)), id)
+			if _, err := client.Search(t.Context(), core.IndexerQuery{}); kindOf(err) != want {
+				t.Errorf("%s, a search with %d: %v, want %s", id, status, err, want)
+			}
+			_, err := client.Fetch(t.Context(), knownSites[id].result.Link)
+			if kind := kindOf(err); err == nil || id == "animez" && kind != want || id != "animez" && kind == core.IndexerSignedOut {
+				t.Errorf("%s, a file with %d: %v", id, status, err)
+			}
+		}
+	}
+}
+
+// AvistaZ has episodes without a season. Its sister sites do not say so.
+func TestEpisodeWithoutASeason(t *testing.T) {
+	for id, want := range map[string]string{"avistaz": "E323", "privatehd": "S00E323", "cinemaz": "S00E323", "animez": "S00E323"} {
+		one := sites[id]
+		for name, query := range map[string]core.IndexerQuery{
+			"a show " + want: {Mode: core.IndexerSearchSeries, Text: "a show", Season: new(0), Episode: "323"},
+			"a show S02E03":  {Mode: core.IndexerSearchSeries, Text: "a show", Season: new(2), Episode: "3"},
+			"a show S00":     {Mode: core.IndexerSearchSeries, Text: "a show", Season: new(0)},
+		} {
+			if calls := one.speaks.search(accountOf(&one.about), query); !strings.Contains(calls[0].url, "&search="+strings.ReplaceAll(name, " ", "+")) {
+				t.Errorf("%s: %s, want %s", id, calls[0].url, name)
+			}
+		}
 	}
 }

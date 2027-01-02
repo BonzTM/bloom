@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -45,6 +46,9 @@ type speaker struct {
 	file func(a account, link string) request
 	// header goes along with each request.
 	header func(a account) http.Header
+	// trimmed are settings that go to the site without the spaces around them, which somebody
+	// copies easily too.
+	trimmed []string
 	// secrets are other forms of the credentials, such as the one in a header.
 	secrets func(a account) []string
 	// login is for a site that gives a session for a name and a password.
@@ -145,8 +149,14 @@ func New(config Config) (*Client, error) {
 	if !known || config.Reader == nil || config.Clock == nil || config.CallGap <= 0 {
 		return nil, fmt.Errorf("own site: %w", core.ErrInvalidArgument)
 	}
-	about := definition.Site{Definition: &one.about, Address: config.Address, Settings: config.Settings, SecretNames: config.SecretNames}
-	a := account{address: config.Address, values: config.Settings, about: about}
+	values := maps.Clone(config.Settings)
+	for _, name := range one.speaks.trimmed {
+		if value, entered := values[name]; entered {
+			values[name] = strings.TrimSpace(value)
+		}
+	}
+	about := definition.Site{Definition: &one.about, Address: config.Address, Settings: values, SecretNames: config.SecretNames}
+	a := account{address: config.Address, values: values, about: about}
 	secrets := about.Secrets()
 	if one.speaks.secrets != nil {
 		for _, secret := range one.speaks.secrets(a) {

@@ -22,6 +22,8 @@ type avistaZ struct {
 	categories func(a account, one avistaZRow) []int
 	// title is the name of a result.
 	title func(one avistaZRow) string
+	// hasBareEpisodes is for a site with episodes that have no season.
+	hasBareEpisodes bool
 	// tokenForFiles is for a site whose links need the token too.
 	tokenForFiles bool
 }
@@ -45,7 +47,7 @@ var (
 		{ID: "NOVEL", Common: "Books/Foreign"},
 		{ID: "ONE_SHOT", Common: "Books/Foreign"},
 	})
-	avistaZOfAsia = avistaZ{parameters: byType, categories: kindOfType, title: fileTitle}.site("AvistaZ", "https://avistaz.to/", "A tracker for movies and series of Asia", withTVDB, moviesAndSeries)
+	avistaZOfAsia = avistaZ{parameters: byType, categories: kindOfType, title: fileTitle, hasBareEpisodes: true}.site("AvistaZ", "https://avistaz.to/", "A tracker for movies and series of Asia", withTVDB, moviesAndSeries)
 	cinemaZ       = avistaZ{parameters: byType, categories: kindOfType, title: fileTitle}.site("CinemaZ", "https://cinemaz.to/", "A tracker for movies and series from outside of Asia", withIMDb, moviesAndSeries)
 	exoticaZ      = avistaZ{parameters: byType, categories: kindOfCategory, title: fileTitle}.site("ExoticaZ", "https://exoticaz.to/", "A tracker for adults", textOnly, []definition.Category{
 		{ID: "1", Common: "XXX/x264"},
@@ -78,14 +80,16 @@ func (z avistaZ) site(name, address, description string, modes map[string][]stri
 	}
 	return site{number: 1, about: about, speaks: speaker{
 		search: z.search, read: z.read, bareFiles: !z.tokenForFiles, nothing: http.StatusNotFound,
-		header:  func(a account) http.Header { return http.Header{"Authorization": {"Bearer " + a.token}} },
-		refuses: map[int]core.IndexerErrorKind{http.StatusPreconditionFailed: core.IndexerUnauthorized},
+		header: func(a account) http.Header { return http.Header{"Authorization": {"Bearer " + a.token}} },
+		// Two public programs get a new token after a 401 and a 412 only. A 403 is the answer to this call.
+		refuses: map[int]core.IndexerErrorKind{http.StatusPreconditionFailed: core.IndexerUnauthorized, http.StatusForbidden: core.IndexerRejected},
+		trimmed: []string{"pid"},
 		login:   &login{ask: loginOfAvistaZ, token: tokenOfAvistaZ, refused: []int{http.StatusUnauthorized, http.StatusUnprocessableEntity}},
 	}}
 }
 
 func loginOfAvistaZ(a account) request {
-	form := url.Values{"username": {a.values["username"]}, "password": {a.values["password"]}, "pid": {strings.TrimSpace(a.values["pid"])}}
+	form := url.Values{"username": {a.values["username"]}, "password": {a.values["password"]}, "pid": {a.values["pid"]}}
 	return request{url: a.at(avistaZPath+"auth", nil), body: []byte(form.Encode())}
 }
 
@@ -130,11 +134,18 @@ func (z avistaZ) search(a account, query core.IndexerQuery) []request {
 	default:
 		words = query.Text
 	}
-	if words = strings.TrimSpace(words + " " + episodeName(query)); words != "" {
+	if words = strings.TrimSpace(words + " " + z.episode(query)); words != "" {
 		values.Set("search", words)
 	}
 	isNarrow := len(categories) > 0 || words != "" || query.IMDbID+query.TMDBID+query.TVDBID != ""
 	return []request{{url: a.at(avistaZPath+"torrents", values), isNarrow: isNarrow}}
+}
+
+func (z avistaZ) episode(query core.IndexerQuery) string {
+	if z.hasBareEpisodes && query.Episode != "" && (query.Season == nil || *query.Season == 0) {
+		return "E" + query.Episode
+	}
+	return episodeName(query)
 }
 
 // avistaZResults is the most that the sites give at once.
