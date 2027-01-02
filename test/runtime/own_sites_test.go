@@ -40,6 +40,9 @@ var ownSites = map[string]ownSite{
 	"hdbits":         {"username", "passkey", "unauthorized", "74"},
 	"filelist":       {"username", "passkey", "unknown_answer", "71"},
 	"passthepopcorn": {"user", "key", "limit_or_key", "72"},
+	"orpheus":        {"", "key", "unauthorized", "75"},
+	"redacted":       {"", "key", "unauthorized", "76"},
+	"gazellegames":   {"", "key", "unauthorized", "77"},
 }
 
 func TestSD10OwnSites(t *testing.T) {

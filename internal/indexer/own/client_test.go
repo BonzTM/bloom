@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +54,9 @@ func newWorld(t *testing.T, answer http.HandlerFunc) *world {
 			t.Error(err)
 		}
 		login := r.Header.Get("Authorization") + r.Header.Get("ApiUser") + " " + r.Header.Get("ApiKey")
+		if key := r.Header.Get("X-Api-Key"); key != "" {
+			login = "key " + key
+		}
 		w.mu.Lock()
 		w.calls = append(w.calls, strings.TrimSpace(r.Method+" "+r.Host+r.URL.RequestURI()+" "+strings.TrimSpace(login)+string(body)))
 		w.mu.Unlock()
@@ -113,6 +117,17 @@ func says(status int, body string) http.HandlerFunc {
 	}
 }
 
+// afterTicket answers a call for a ticket well, and each other one with answer.
+func afterTicket(ticket string, answer http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("request") == "quick_user" {
+			write(w, ticket)
+			return
+		}
+		answer(w, r)
+	}
+}
+
 func kindOf(err error) core.IndexerErrorKind {
 	if failed, ok := errors.AsType[*core.IndexerError](err); ok {
 		return failed.Kind
@@ -129,8 +144,10 @@ type known struct {
 	// answer has one good result, and bad is the same with one row that has no usable size.
 	answer, empty string
 	result        core.IndexerRelease
-	// file is the call for it.
-	file string
+	// file is the call for it. Some sites have a call before it, with a ticket in its answer.
+	file       string
+	fileBefore []string
+	ticket     string
 	// unknown are answers of another form.
 	unknown []string
 }
@@ -179,6 +196,53 @@ var knownSites = map[string]known{
 		unknown: []string{
 			`{"id":"1","error":{"code":-32000,"message":"x"}}`, `{"id":"1","result":{}}`, `{"id":"1","result":null}`, `{"id":"1","result":{"results":"4","torrents":[]}}`, `[]`, `Call Limit Exceeded`,
 		},
+	},
+	"orpheus": {
+		login: `token ` + siteKey,
+		searches: map[string]search{
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/ajax.php?action=browse&order_by=time&order_way=desc"}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a band", Categories: []int{3000}}, []string{"/ajax.php?action=browse&filter_cat%5B1%5D=1&filter_cat%5B4%5D=1&order_by=time&order_way=desc&searchstr=a+band"}},
+		},
+		answer: `{"status":"success","response":{"currentPage":1,"results":[{"groupId":3,"groupName":"Songs &amp; more","artist":"Band","groupYear":2009,"releaseType":"Album","torrents":[{"torrentId":7,"remasterTitle":"Again","remasterYear":2010,"media":"CD","format":"FLAC","encoding":"Lossless","hasLog":true,"logScore":100,"hasCue":true,"time":"2027-01-02 03:04:05","size":1500,"seeders":5,"leechers":2}]}]}}`,
+		empty:  `{"status":"success","response":{"results":[]}}`,
+		result: core.IndexerRelease{
+			Title: "Band - Songs & more (2009) [Album] [Again 2010] [FLAC Lossless / CD / Log (100%) / Cue]", ID: core.NewSecretText("http://site.test/torrents.php?id=3&torrentid=7"), Link: core.NewSecretText("http://site.test/ajax.php?action=download&id=7"),
+			Size: 1500, PublishedAt: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), Categories: []int{3000}, Seeders: new(5), Peers: new(7),
+		},
+		file:    "/ajax.php?action=download&id=7",
+		unknown: []string{`{"status":"success","response":{}}`, `{"status":"success","response":[]}`, `{"response":{"results":[]}}`, `{"status":"success","response":{"results":[{"x":1},4]}}`, `[]`},
+	},
+	"redacted": {
+		login: `` + siteKey,
+		searches: map[string]search{
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/ajax.php?action=browse&order_by=time&order_way=desc"}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a band", Categories: []int{3000}}, []string{"/ajax.php?action=browse&filter_cat%5B1%5D=1&filter_cat%5B4%5D=1&order_by=time&order_way=desc&searchstr=a+band"}},
+		},
+		answer: `{"status":"success","response":{"currentPage":1,"results":[{"groupId":3,"groupName":"Songs &amp; more","artist":"Band","groupYear":2009,"releaseType":"Album","torrents":[{"torrentId":7,"remasterTitle":"Again","remasterYear":2010,"media":"CD","format":"FLAC","encoding":"Lossless","hasLog":true,"logScore":100,"hasCue":true,"time":"2027-01-02 03:04:05","size":1500,"seeders":5,"leechers":2}]}]}}`,
+		empty:  `{"status":"success","response":{"results":[]}}`,
+		result: core.IndexerRelease{
+			Title: "Band - Songs & more (2009) [Album] [Again 2010] [FLAC Lossless / CD / Log (100%) / Cue]", ID: core.NewSecretText("http://site.test/torrents.php?id=3&torrentid=7"), Link: core.NewSecretText("http://site.test/ajax.php?action=download&id=7"),
+			Size: 1500, PublishedAt: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), Categories: []int{3000}, Seeders: new(5), Peers: new(7),
+		},
+		file:    "/ajax.php?action=download&id=7",
+		unknown: []string{`{"status":"success","response":{}}`, `{"status":"success","response":[]}`, `{"response":{"results":[]}}`, `{"status":"success","response":{"results":[{"x":1},4]}}`, `[]`},
+	},
+	"gazellegames": {
+		login: "key " + siteKey,
+		searches: map[string]search{
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/api.php?empty_groups=filled&order_by=time&order_way=desc&request=search&search_type=torrents"}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a game"}, []string{"/api.php?empty_groups=filled&order_by=time&order_way=desc&request=search&search_type=torrents&searchstr=a+game"}},
+		},
+		answer: `{"status":"success","response":{"3":{"Year":2020,"Artists":[{"Id":"1","Name":"Windows"}],"Torrents":{"7":{"CategoryId":1,"ReleaseTitle":"Game &amp; more","TorrentType":"Torrent","Format":"ISO","Language":"English","Time":"2027-01-02 03:04:05","Size":"1500","Seeders":5,"Leechers":2}}}}}`,
+		empty:  `{"status":"success","response":[]}`,
+		ticket: `{"status":"success","response":{"username":"somebody","passkey":"a-passkey-of-the-site"}}`,
+		result: core.IndexerRelease{
+			Title: "Game & more (2020) [ISO / Windows / English]", ID: core.NewSecretText("http://site.test/torrents.php?id=3&torrentid=7"), Link: core.NewSecretText("http://site.test/torrents.php?action=download&id=7"),
+			Size: 1500, PublishedAt: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), Categories: []int{1000, 4000}, Seeders: new(5), Peers: new(7),
+		},
+		file:       "/torrents.php?action=download&id=7&authkey=bloom&torrent_pass=a-passkey-of-the-site",
+		fileBefore: []string{"/api.php?request=quick_user"},
+		unknown:    []string{`{"status":"success"}`, `{"status":"success","response":{}}`, `{"status":"success","response":{"3":{"Torrents":{"7":{"x":1}}}}}`, `{"response":[]}`, `[]`},
 	},
 	"hdbits": {
 		post: "/api/torrents",
@@ -258,11 +322,14 @@ func TestSD10SearchAndFetch(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			answer := site.answer
 			w := newWorld(t, func(w http.ResponseWriter, r *http.Request) {
-				if strings.Contains(r.URL.RequestURI(), "download") {
+				switch address := r.URL.RequestURI(); {
+				case strings.Contains(address, "download"):
 					write(w, torrent)
-					return
+				case strings.Contains(address, "quick_user"):
+					write(w, site.ticket)
+				default:
+					write(w, answer)
 				}
-				write(w, answer)
 			})
 			client := newClient(t, w, id)
 			for name, one := range site.searches {
@@ -281,7 +348,7 @@ func TestSD10SearchAndFetch(t *testing.T) {
 			if err != nil || string(file.Data) != torrent {
 				t.Errorf("the file is %q, %v", file.Data, err)
 			}
-			if calls := w.took(); !slices.Equal(calls, site.callsOf(site.file)) {
+			if calls := w.took(); !slices.Equal(calls, site.callsOf(append(site.fileBefore, site.file)...)) {
 				t.Errorf("the file: calls %q", calls)
 			}
 			answer = site.empty
@@ -311,6 +378,9 @@ func TestUnknownAnswersAreNoEmptyList(t *testing.T) {
 func TestStatusOfAFailure(t *testing.T) {
 	for id, kinds := range map[string]map[int]core.IndexerErrorKind{
 		"broadcasthenet": {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerLimited},
+		"orpheus":        {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"redacted":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"gazellegames":   {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"hdbits":         {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"filelist":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"passthepopcorn": {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
@@ -343,6 +413,9 @@ func TestRefusalInTheAnswer(t *testing.T) {
 		`{"id":"1","result":null,"error":{"code":-32001,"message":"Invalid API Key"}}`:     {"broadcasthenet", core.IndexerUnauthorized},
 		`{"id":"1","result":null,"error":{"code":-32002,"message":"Call Limit Exceeded"}}`: {"broadcasthenet", core.IndexerLimited},
 		`{"status":5,"message":"` + siteKey + ` is wrong"}`:                                {"hdbits", core.IndexerUnauthorized},
+		`{"status":"failure","error":"bad credentials"}`:                                   {"orpheus", core.IndexerUnauthorized},
+		`{"status":"failure","error":"` + siteKey + ` is bad","response":[]}`:              {"redacted", core.IndexerRejected},
+		`{"status":"failure","error":"no"}`:                                                {"gazellegames", core.IndexerRejected},
 		`{"status":4,"message":"Login missing"}`:                                           {"hdbits", core.IndexerUnauthorized},
 	} {
 		_, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), want.id).Search(t.Context(), core.IndexerQuery{})
@@ -388,11 +461,11 @@ func TestTitlesOfHDBits(t *testing.T) {
 // A file can come as a page that says no.
 func TestFetchOfSomethingElse(t *testing.T) {
 	for id, site := range knownSites {
-		client := newClient(t, newWorld(t, says(http.StatusOK, `<html>Sign in</html>`)), id)
+		client := newClient(t, newWorld(t, afterTicket(site.ticket, says(http.StatusOK, `<html>Sign in</html>`))), id)
 		if _, err := client.Fetch(t.Context(), site.result.Link); kindOf(err) != core.IndexerMalformed {
 			t.Errorf("%s: %v", id, err)
 		}
-		client = newClient(t, newWorld(t, says(http.StatusNotFound, "")), id)
+		client = newClient(t, newWorld(t, afterTicket(site.ticket, says(http.StatusNotFound, ""))), id)
 		if _, err := client.Fetch(t.Context(), site.result.Link); kindOf(err) != core.IndexerGone {
 			t.Errorf("%s, a file that is gone: %v", id, err)
 		}
@@ -461,19 +534,20 @@ func TestAKeyInALinkOfTheSiteStaysSecret(t *testing.T) {
 // SD-5: another host gets a call only when the operator allows it, and never the login.
 func TestSD5RedirectToAnotherHost(t *testing.T) {
 	for id, site := range knownSites {
-		w := newWorld(t, func(w http.ResponseWriter, r *http.Request) {
+		w := newWorld(t, afterTicket(site.ticket, func(w http.ResponseWriter, r *http.Request) {
 			if r.Host == "site.test" {
-				w.Header().Set("Location", "http://files.test/f?user=somebody&p="+url.QueryEscape(r.URL.Query().Get("passkey")))
+				w.Header().Set("Location", "http://files.test/f?user=somebody&p="+url.QueryEscape(r.URL.Query().Get("passkey")+r.URL.Query().Get("torrent_pass")))
 				w.WriteHeader(http.StatusFound)
 				return
 			}
 			write(w, torrent)
-		})
-		if _, err := newClient(t, w, id).Fetch(t.Context(), site.result.Link); kindOf(err) != core.IndexerBlocked || len(w.took()) != 1 {
+		}))
+		own := len(site.fileBefore) + 1 // The calls at the site itself.
+		if _, err := newClient(t, w, id).Fetch(t.Context(), site.result.Link); kindOf(err) != core.IndexerBlocked || len(w.took()) != own {
 			t.Errorf("%s, a host that is not allowed: %v", id, err)
 		}
 		_, err := newClient(t, w, id, "files.test").Fetch(t.Context(), site.result.Link)
-		if calls := w.took(); err != nil || len(calls) != 2 || strings.Contains(calls[1], siteKey) || strings.Contains(calls[1], "Basic") {
+		if calls := w.took(); err != nil || len(calls) != own+1 || strings.Contains(calls[own], siteKey) || strings.Contains(calls[own], "Basic") || strings.Contains(calls[own], "a-passkey") {
 			t.Errorf("%s, an allowed host: %v, calls %q", id, err, calls)
 		}
 	}
@@ -528,23 +602,116 @@ func TestAnswersWithoutAUsefulResult(t *testing.T) {
 		id   string
 		kind core.IndexerErrorKind
 	}{
-		`[{"id":1,"name":"Size","size":"large"}]`:                                    {"filelist", core.IndexerUnknownAnswer},
-		`[{"name":"No number"}]`:                                                     {"filelist", core.IndexerUnknownAnswer},
-		`[{"id":1},{"name":"No number"},3]`:                                          {"filelist", core.IndexerUnknownAnswer},
-		`{"TotalResults":"1","Movies":[{"Torrents":[{"ReleaseName":"No number"}]}]}`: {"passthepopcorn", core.IndexerUnknownAnswer},
-		`{"TotalResults":"1","Movies":[{"GroupId":"3","Torrents":[]}]}`:              {"passthepopcorn", core.IndexerUnknownAnswer},
-		`{"TotalResults":"","Movies":[{"GroupId":"3"}]}`:                             {"passthepopcorn", core.IndexerUnknownAnswer},
-		`{"TotalResults":null,"Movies":[]}`:                                          {"passthepopcorn", core.IndexerUnknownAnswer},
-		`{"TotalResults":"","Movies":[]}`:                                            {"passthepopcorn", ""},
-		`{"status":0,"data":[{"name":"No number"}]}`:                                 {"hdbits", core.IndexerUnknownAnswer},
-		`{"status":0,"data":[{"id":7,"name":"Large","size":"a lot of"},{"id":8}]}`:   {"hdbits", core.IndexerUnknownAnswer},
-		`{"result":{"results":"1","torrents":{"7":{"ReleaseName":"No link"}}}}`:      {"broadcasthenet", core.IndexerUnknownAnswer},
-		`{"TotalResults":0}`:                                                         {"passthepopcorn", ""},
+		`[{"id":1,"name":"Size","size":"large"}]`:                                                                    {"filelist", core.IndexerUnknownAnswer},
+		`[{"name":"No number"}]`:                                                                                     {"filelist", core.IndexerUnknownAnswer},
+		`[{"id":1},{"name":"No number"},3]`:                                                                          {"filelist", core.IndexerUnknownAnswer},
+		`{"TotalResults":"1","Movies":[{"Torrents":[{"ReleaseName":"No number"}]}]}`:                                 {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":"1","Movies":[{"GroupId":"3","Torrents":[]}]}`:                                              {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":"","Movies":[{"GroupId":"3"}]}`:                                                             {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":null,"Movies":[]}`:                                                                          {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":"","Movies":[]}`:                                                                            {"passthepopcorn", ""},
+		`{"status":0,"data":[{"name":"No number"}]}`:                                                                 {"hdbits", core.IndexerUnknownAnswer},
+		`{"status":0,"data":[{"id":7,"name":"Large","size":"a lot of"},{"id":8}]}`:                                   {"hdbits", core.IndexerUnknownAnswer},
+		`{"result":{"results":"1","torrents":{"7":{"ReleaseName":"No link"}}}}`:                                      {"broadcasthenet", core.IndexerUnknownAnswer},
+		`{"status":"success","response":{"results":[{"groupId":3,"groupName":"Album","torrents":[{"size":"1"}]}]}}`:  {"redacted", core.IndexerUnknownAnswer},
+		`{"status":"success","response":{"results":[{"groupId":3,"groupName":"Album","torrents":[]}]}}`:              {"orpheus", ""},
+		`{"status":"success","response":{"3":{"Torrents":{"7":{"ReleaseTitle":"Large","Size":"a lot of"}}}}}`:        {"gazellegames", core.IndexerUnknownAnswer},
+		`{"status":"success","response":{"3":{"Torrents":{"7":{"ReleaseTitle":"At a shop","TorrentType":"Link"}}}}}`: {"gazellegames", ""},
+		`{"TotalResults":0}`: {"passthepopcorn", ""},
 	} {
 		results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), want.id).Search(t.Context(), core.IndexerQuery{})
 		if kindOf(err) != want.kind || want.kind == "" && err != nil || len(results.Releases) != 0 {
 			t.Errorf("%s: %+v, %v, want %q", answer, results, err, want.kind)
 		}
+	}
+}
+
+// A group with nothing that can be used costs the other groups nothing.
+func TestGroupsThatCannotBeUsed(t *testing.T) {
+	const good = `"3":{"Year":2020,"Torrents":{"7":{"ReleaseTitle":"Good"}}}`
+	for id, answers := range map[string][]string{
+		"gazellegames": {`{"status":"success","response":{` + good + `,"4":{"Torrents":{"8":{}}}}}`, `{"status":"success","response":{` + good + `,"4":5}}`, `{"status":"success","response":{"4":{},` + good + `}}`},
+		"redacted":     {`{"status":"success","response":{"results":[{"groupId":4,"groupName":"Bad","torrents":["x"]},{"groupId":3,"groupName":"Good (2020)","torrents":[{"torrentId":7}]}]}}`, `{"status":"success","response":{"results":[5,{"groupId":3,"groupName":"Good (2020)","torrents":[{"torrentId":7}]}]}}`},
+	} {
+		for _, answer := range answers {
+			results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), id).Search(t.Context(), core.IndexerQuery{})
+			if err != nil || len(results.Releases) != 1 || results.Releases[0].Title != "Good (2020)" || len(results.Skipped) != 1 {
+				t.Errorf("%s: %+v, %v", answer, results, err)
+			}
+		}
+	}
+}
+
+// Without the passkey of the account, no file is asked for.
+func TestFileWithoutATicket(t *testing.T) {
+	for answer, want := range map[string]core.IndexerErrorKind{
+		`{"status":"failure","error":"bad credentials"}`: core.IndexerUnauthorized,
+		`{"status":"success","response":{}}`:             core.IndexerUnknownAnswer,
+		`{"status":"success","response":[]}`:             core.IndexerUnknownAnswer,
+		`<html>Sign in</html>`:                           core.IndexerUnknownAnswer,
+	} {
+		w := newWorld(t, says(http.StatusOK, answer))
+		if _, err := newClient(t, w, "gazellegames").Fetch(t.Context(), knownSites["gazellegames"].result.Link); kindOf(err) != want || len(w.took()) != 1 {
+			t.Errorf("%s: %v, want %s", answer, err, want)
+		}
+	}
+}
+
+// A release without some of its details has a readable title too. Other things than music have
+// their name only.
+func TestTitlesOfGazelle(t *testing.T) {
+	none := []json.RawMessage{}
+	for want, group := range map[string]gazelleGroup{
+		"Songs":                     {Name: "Songs", Kind: "Unknown", Year: "0", Torrents: &none},
+		"Songs (2009) [FLAC]":       {Name: "Songs", Year: "2009", Torrents: &none, gazelleTorrent: gazelleTorrent{Format: "FLAC"}},
+		"A & B - Songs [Log (80%)]": {Name: "Songs", Artist: "A &amp; B", Torrents: &none, gazelleTorrent: gazelleTorrent{HasLog: true, LogScore: "80"}},
+	} {
+		if got := titleOfMusic(group, group.gazelleTorrent); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	answer := `{"status":"success","response":{"results":[{"groupId":4,"torrentId":9,"groupName":"A program","category":"Applications","groupTime":"1798679045","size":5}]}}`
+	results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), "orpheus").Search(t.Context(), core.IndexerQuery{})
+	if err != nil || len(results.Releases) != 1 || results.Releases[0].Title != "A program" || !slices.Equal(results.Releases[0].Categories, []int{4000}) || results.Releases[0].PublishedAt.Unix() != 1798679045 {
+		t.Errorf("%+v, %v", results, err)
+	}
+	if got := titleOfGame(gamesGroup{Year: "2020"}, gamesTorrent{Name: "Game 2021 Edition"}); got != "Game 2021 Edition" {
+		t.Errorf("a name with a year is %q", got)
+	}
+}
+
+// An object has no order, so the newest releases come first by their time. The limit then takes
+// away the oldest ones, and not a new release of an old group.
+func TestTheLimitKeepsTheNewestReleases(t *testing.T) {
+	added := func(hours int) string { return testNow.Add(time.Duration(hours) * time.Hour).Format(time.DateTime) }
+	old := []string{`"7000":{"ReleaseTitle":"Newest","Time":"` + added(1) + `"}`}
+	recent := make([]string, 0, maxResults)
+	for index := range maxResults {
+		recent = append(recent, fmt.Sprintf(`"%d":{"ReleaseTitle":"Recent %d","Time":"%s"}`, 5000+index, index, added(index-maxResults)))
+	}
+	games := `{"status":"success","response":{"3":{"Torrents":{` + strings.Join(old, ",") + `}},"900":{"Torrents":{` + strings.Join(recent, ",") + `}}}}`
+	shows := make([]string, 0, maxResults+1)
+	for index := range maxResults + 1 { // The newest one has the lowest number.
+		shows = append(shows, fmt.Sprintf(`"%d":{"ReleaseName":"%d","DownloadURL":"http://site.test/f","Time":"%d"}`, 5000+index, index, testNow.Add(-time.Duration(index)*time.Hour).Unix()))
+	}
+	for id, test := range map[string]struct{ answer, first, last string }{
+		"gazellegames":   {games, "Newest", "Recent 1"},
+		"broadcasthenet": {`{"result":{"results":"101","torrents":{` + strings.Join(shows, ",") + `}}}`, "0", "99"},
+	} {
+		results, err := newClient(t, newWorld(t, says(http.StatusOK, test.answer)), id).Search(t.Context(), core.IndexerQuery{})
+		if err != nil || len(results.Releases) != maxResults || results.Releases[0].Title != test.first || results.Releases[maxResults-1].Title != test.last {
+			t.Errorf("%s: %d results, %v", id, len(results.Releases), err)
+		}
+	}
+	// Without a time, or with the same one, the number decides, also across groups.
+	same := `{"status":"success","response":{"900":{"Torrents":{"5":{"ReleaseTitle":"5"},"8":{"ReleaseTitle":"8","Time":"` + added(0) + `"}}},"3":{"Torrents":{"6":{"ReleaseTitle":"6"},"10":{"ReleaseTitle":"10","Time":"` + added(0) + `"}}}}}`
+	results, err := newClient(t, newWorld(t, says(http.StatusOK, same)), "gazellegames").Search(t.Context(), core.IndexerQuery{})
+	titles := make([]string, 0, len(results.Releases))
+	for _, release := range results.Releases {
+		titles = append(titles, release.Title)
+	}
+	if err != nil || !slices.Equal(titles, []string{"10", "8", "6", "5"}) {
+		t.Errorf("the same time: %q, %v", titles, err)
 	}
 }
 

@@ -23,6 +23,8 @@ const ownLinkKey = "a-key-in-a-link-of-the-stand-in"
 // the form of the real ones, and nothing else of them.
 func addOwnSites(mux *http.ServeMux) {
 	addOwnPostSites(mux)
+	addOwnMusicSites(mux)
+	addOwnGames(mux)
 	mux.HandleFunc("GET /own/filelist/{page}", func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		switch page := r.PathValue("page"); {
@@ -85,6 +87,50 @@ func addOwnPostSites(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /own/hdbits/download.php", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("passkey") != IndexerKey {
+			http.Error(w, "no", http.StatusForbidden)
+			return
+		}
+		writeText(w, "application/x-bittorrent", string(TorrentOf(r.URL.Query().Get("id"))))
+	})
+}
+
+// addOwnMusicSites are two with the same software. Each takes the key in its own way.
+func addOwnMusicSites(mux *http.ServeMux) {
+	for site, login := range map[string]string{"orpheus": "token " + IndexerKey, "redacted": IndexerKey} {
+		mux.HandleFunc("GET /own/"+site+"/ajax.php", func(w http.ResponseWriter, r *http.Request) {
+			query := r.URL.Query()
+			switch {
+			case r.Header.Get("Authorization") != login:
+				writeText(w, "application/json", `{"status":"failure","error":"bad credentials"}`)
+			case query.Get("action") == "download":
+				writeText(w, "application/x-bittorrent", string(TorrentOf(query.Get("id"))))
+			default:
+				number := map[string]string{"orpheus": "75", "redacted": "76"}[site]
+				answerWords(w, query.Get("searchstr"), `{"status":"success","response":{"results":[]}}`,
+					`{"status":"success","response":{"results":[{"groupId":3,"groupName":"Own film 1080p","torrents":[{"torrentId":`+number+`,"time":"2026-12-31 01:04:05","size":1500,"seeders":5,"leechers":2}]}]}}`)
+			}
+		})
+	}
+}
+
+// ownTicket is the passkey that GazelleGames gives for a file. It is not the key.
+const ownTicket = "a-passkey-of-the-stand-in"
+
+func addOwnGames(mux *http.ServeMux) {
+	mux.HandleFunc("GET /own/gazellegames/api.php", func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch {
+		case r.Header.Get("X-Api-Key") != IndexerKey:
+			http.Error(w, "no", http.StatusUnauthorized)
+		case query.Get("request") == "quick_user":
+			writeText(w, "application/json", `{"status":"success","response":{"username":"somebody","passkey":"`+ownTicket+`"}}`)
+		default:
+			answerWords(w, query.Get("searchstr"), `{"status":"success","response":[]}`,
+				`{"status":"success","response":{"3":{"Torrents":{"77":{"CategoryId":1,"ReleaseTitle":"Own film 1080p","TorrentType":"Torrent","Time":"2026-12-31 01:04:05","Size":"1500","Seeders":"5","Leechers":"2"}}}}}`)
+		}
+	})
+	mux.HandleFunc("GET /own/gazellegames/torrents.php", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("torrent_pass") != ownTicket {
 			http.Error(w, "no", http.StatusForbidden)
 			return
 		}

@@ -114,7 +114,7 @@ func TestSD10ListOfSites(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"beta": "Bloom cannot fill in a login form yet", "broken": "Bloom cannot read its definition: line 1, file", "later": "Bloom cannot read its definition: ",
-		"redacted": "Bloom does not support this site yet", "rss-feed": "Bloom does not support this site yet",
+		"beyondhd": "Bloom does not support this site yet", "rss-feed": "Bloom does not support this site yet",
 	} {
 		if got := named(sites, id); got.Name == "" || !strings.HasPrefix(got.Problem, want) {
 			t.Errorf("%s: %+v, want %q", id, got, want)
@@ -195,7 +195,7 @@ func TestFormOfASite(t *testing.T) {
 	if form, err = catalog.Form(t.Context(), "broken"); err != nil || form.Problem == "" || len(form.Settings) != 0 {
 		t.Errorf("an unreadable one: %+v, %v", form, err)
 	}
-	for _, id := range []string{"gone", "redacted"} {
+	for _, id := range []string{"gone", "beyondhd"} {
 		if _, err := catalog.Form(t.Context(), id); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("%s: %v", id, err)
 		}
