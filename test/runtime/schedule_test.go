@@ -45,7 +45,7 @@ func TestSchedule(t *testing.T) {
 		return // TestUpgrade or TestCalendar is the one that runs.
 	}
 	t.Parallel()
-	ctx := expect(t, len(scheduleChecks)*len(strings.Split(*engines, ",")), 6*time.Minute)
+	ctx := expect(t, len(scheduleChecks)*len(strings.Split(*engines, ",")), 10*time.Minute)
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()

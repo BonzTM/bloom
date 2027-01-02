@@ -33,7 +33,6 @@ var indexerChecks = []indexerCheck{
 	{"waits", checkIndexerWaits},
 	{"site-off", checkIndexerSiteOff},
 	{"alerts", checkIndexerAlerts},
-	{"helper", checkHelper},
 	{"definition-site", checkDefinitionSite},
 	{"page-sites", checkPageSites},
 	{"cookie-site", checkCookieSite},
@@ -47,8 +46,16 @@ var indexerChecks = []indexerCheck{
 var definitionChecks = []indexerCheck{
 	{"module-on", turnIndexersOn},
 	{"definition-updates", checkDefinitionUpdates},
+	{"definition-secrets", noKeyBeside("Beside")},
+}
+
+// addressChecks are about an address that is saved or approved. They wait for regular looks at
+// it, so they have an installation of their own too.
+var addressChecks = []indexerCheck{
+	{"module-on", turnIndexersOn},
+	{"helper", checkHelper},
 	{"moved-site", checkMovedSite},
-	{"definition-secrets", checkDefinitionSecrets},
+	{"address-secrets", noKeyBeside("Moved tracker")},
 }
 
 // loginChecks have an installation of their own, because they wait for the end of claims.
@@ -57,6 +64,12 @@ var loginChecks = []indexerCheck{
 	{"password-site", checkPasswordSite},
 	{"refused-password", checkRefusedPassword},
 	{"password-cut-off", checkPasswordCutOff},
+}
+
+// loginFormChecks are for sites with a login form. They are apart from the others for the time
+// alone: a group has one limit, and in CI it needs about half of it.
+var loginFormChecks = []indexerCheck{
+	{"module-on", turnIndexersOn},
 	{"form-sites", checkFormSites},
 	{"picture-site", checkPictureSite},
 	{"wrong-pictures", checkWrongPictures},
@@ -71,6 +84,8 @@ func TestIndexers(t *testing.T) {
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexers", indexerChecks) })
 		t.Run(engine+"-definitions", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-definitions", definitionChecks) })
+		t.Run(engine+"-addresses", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-addresses", addressChecks) })
+		t.Run(engine+"-login-forms", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-login-forms", loginFormChecks) })
 		t.Run(engine+"-logins", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-logins", loginChecks) })
 	}
 }
@@ -437,11 +452,13 @@ func checkIndexerSecrets(ctx context.Context, t *testing.T, s *site) {
 	s.noIndexerKey(ctx, t, "Right again")
 }
 
-// checkDefinitionSecrets is the same for what the checks of definitions leave. The site that has
-// moved is still stored.
-func checkDefinitionSecrets(ctx context.Context, t *testing.T, s *site) {
-	t.Helper()
-	s.noIndexerKey(ctx, t, "Moved tracker")
+// noKeyBeside is the same for what the checks of another group leave. A site with this name is
+// still stored.
+func noKeyBeside(name string) func(context.Context, *testing.T, *site) {
+	return func(ctx context.Context, t *testing.T, s *site) {
+		t.Helper()
+		s.noIndexerKey(ctx, t, name)
+	}
 }
 
 // noIndexerKey searches all records and files. The name of a stored site is the control.
