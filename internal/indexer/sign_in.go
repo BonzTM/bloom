@@ -47,10 +47,10 @@ type signInJob struct {
 	// began is the session that the site did not know.
 	began time.Time
 	// person says that somebody asked for just this, which is over the waits of the site.
-	// confirmed says that they want a refused login to go out again.
-	person, confirmed bool
-	done              chan error
-	left              <-chan struct{}
+	person bool
+	wish   loginWish
+	done   chan error
+	left   <-chan struct{}
 }
 
 // RunSignIns signs in at the sites until the module goes off. A sign-in is never cut off
@@ -78,8 +78,8 @@ func (s *Service) RunSignIns(ctx context.Context) error {
 
 // signInAgain hands a sign-in to the worker, and waits for it until ctx ends. Then the sign-in
 // goes on, and the error is ErrIndexerSignedInAgain.
-func (s *Service) signInAgain(ctx context.Context, client *sessionClient, person, confirmed bool) error {
-	job := signInJob{site: client.site, client: client, began: client.began, person: person, confirmed: confirmed, done: make(chan error), left: ctx.Done()}
+func (s *Service) signInAgain(ctx context.Context, client *sessionClient, person bool, wish loginWish) error {
+	job := signInJob{site: client.site, client: client, began: client.began, person: person, wish: wish, done: make(chan error), left: ctx.Done()}
 	select {
 	case s.signIns <- job:
 	case <-time.After(handoffTime):
@@ -105,7 +105,7 @@ func (s *Service) signInInTurn(ctx context.Context, job signInJob) error {
 		if err != nil {
 			return err
 		}
-		if len(now.text) > 0 && !now.BeganAt.Equal(job.began) && !s.tooOld(now) {
+		if len(now.text) > 0 && !now.BeganAt.Equal(job.began) && !s.tooOld(job.client, now) {
 			return nil // Another process has signed in meanwhile.
 		}
 		if err = s.maySignIn(ctx, job); err != nil {
@@ -115,7 +115,11 @@ func (s *Service) signInInTurn(ctx context.Context, job signInJob) error {
 	})
 }
 
-func (s *Service) tooOld(session openedSession) bool {
+// tooOld is never true for a site with a picture, because Bloom cannot sign in there by itself.
+func (s *Service) tooOld(client SiteClient, session openedSession) bool {
+	if _, hasPicture := picturedOf(client); hasPicture {
+		return false
+	}
 	return s.now().Sub(session.BeganAt) >= maxSessionAge
 }
 
@@ -125,7 +129,7 @@ func (s *Service) maySignIn(ctx context.Context, job signInJob) error {
 	if err != nil {
 		return err
 	}
-	if refused && !job.confirmed {
+	if refused && !job.wish.confirmed {
 		return &core.IndexerError{Operation: "login", Kind: core.IndexerLoginRefused}
 	}
 	now := s.now()
@@ -161,6 +165,13 @@ func (s *Service) sendLogin(ctx context.Context, job signInJob) error {
 			return err
 		}
 	}
+	if job.wish.AccountID != "" {
+		left, err := s.sendingsLeft(ctx, job.site.ID)
+		if err != nil {
+			return err
+		}
+		job.wish.left = left
+	}
 	ids := map[core.IndexerUseKind]string{}
 	for _, kind := range []core.IndexerUseKind{core.IndexerUseUnsure, core.IndexerUseSignIn} {
 		id, err := core.NewID()
@@ -172,11 +183,7 @@ func (s *Service) sendLogin(ctx context.Context, job signInJob) error {
 		}
 		ids[kind] = id
 	}
-	signs, ok := signerOf(job.client)
-	if !ok {
-		return errors.New("the client of the indexer site takes no password")
-	}
-	sent, err := signs.SignIn(ctx)
+	sent, err := s.signInAs(ctx, job.client, job.wish)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
 	defer cancel()
 	switch {
@@ -201,7 +208,7 @@ func (s *Service) settleSignedOut(ctx context.Context, site core.IndexerSite, ca
 	if !ok {
 		return call.err
 	}
-	if err := s.signInAgain(ctx, client, false, false); err != nil {
+	if err := s.signInAgain(ctx, client, false, loginWish{}); err != nil {
 		return err
 	}
 	err := s.repeat(ctx, site, call)
@@ -233,17 +240,16 @@ func (s *Service) refusedBefore(ctx context.Context, site core.IndexerSite, clie
 
 // signInOfCheck returns how a check signs in: for a stored login as every other call, and for
 // a new one at once, because only this check knows it.
-func (s *Service) signInOfCheck(client SiteClient, take turn, confirmed bool) func(context.Context) error {
-	signs, ok := signerOf(client)
-	if !ok {
+func (s *Service) signInOfCheck(client SiteClient, take turn, wish loginWish) func(context.Context) error {
+	if _, ok := signerOf(client); !ok {
 		return nil
 	}
 	if stored, ok := client.(*sessionClient); ok {
-		return func(ctx context.Context) error { return s.signInAgain(ctx, stored, true, confirmed) }
+		return func(ctx context.Context) error { return s.signInAgain(ctx, stored, true, wish) }
 	}
 	return func(ctx context.Context) error {
 		return take(ctx, func(ctx context.Context) error {
-			_, err := signs.SignIn(ctx)
+			_, err := s.signInAs(ctx, client, wish)
 			return err
 		})
 	}
@@ -255,7 +261,7 @@ func (s *Service) signInOfWorker(client SiteClient) func(context.Context) error 
 	if _, signs := signerOf(client); !ok || !signs {
 		return nil
 	}
-	return func(ctx context.Context) error { return s.signInAgain(ctx, stored, false, false) }
+	return func(ctx context.Context) error { return s.signInAgain(ctx, stored, false, loginWish{}) }
 }
 
 // isSessionOver tells that the site has another session by now than the last call had, or none.

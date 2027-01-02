@@ -3,6 +3,7 @@ package indexer_test
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -36,6 +37,11 @@ type accounts struct {
 	wait time.Duration
 	// form is a word of the definitions that know the login form of today. Empty is every one.
 	form string
+	// picture is what its login form shows, or empty. Each one has a number.
+	picture string
+	// hasPicture says that its definition knows one.
+	hasPicture bool
+	shown      int
 }
 
 // passwordSite is the client of such a site.
@@ -49,6 +55,45 @@ type passwordSite struct {
 	// content is the definition of this client.
 	content string
 	stays   bool
+	// shows and answered are for the next sign-in.
+	shows    bool
+	answered *pictureAnswer
+}
+
+type pictureAnswer struct {
+	Number int
+	text   string
+}
+
+func (s *passwordSite) HasPicture() bool { return s.accounts.hasPicture }
+func (s *passwordSite) ShowPicture()     { s.shows = true }
+func (s *passwordSite) AnswerPicture(form []byte, text string) error {
+	s.answered = &pictureAnswer{text: text}
+	return json.Unmarshal(form, s.answered)
+}
+
+// pictureFirst is the part of a sign-in before the password.
+func (s *passwordSite) pictureFirst(ctx context.Context) error {
+	s.accounts.mu.Lock()
+	picture := s.accounts.picture
+	s.accounts.mu.Unlock()
+	if picture == "" || s.answered != nil {
+		return nil
+	}
+	if !s.shows {
+		return errors.Join(s.call(ctx, "form"), &core.IndexerError{Operation: "login", Kind: core.IndexerNeedsPicture})
+	}
+	if err := s.call(ctx, "picture"); err != nil {
+		return err
+	}
+	s.accounts.mu.Lock()
+	defer s.accounts.mu.Unlock()
+	s.accounts.shown++
+	return &core.IndexerPictureError{Type: "image/png", Data: []byte(picture), Form: fmt.Appendf(nil, `{"Number":%d}`, s.accounts.shown)}
+}
+
+func (s *passwordSite) readsPicture() bool {
+	return s.answered.Number > 0 && s.answered.text == s.accounts.picture
 }
 
 func newPasswordSite(w *world, address string, admit func(context.Context) error, values map[string]string, content string) *passwordSite {
@@ -93,6 +138,10 @@ func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
 	if !strings.Contains(s.content, s.accounts.form) {
 		return false, &core.IndexerError{Operation: "login", Kind: core.IndexerNoLoginForm}
 	}
+	if err := s.pictureFirst(ctx); err != nil {
+		return false, err
+	}
+	defer func() { s.shows, s.answered = false, nil }()
 	if err := s.call(ctx, "signin"); err != nil {
 		return true, err
 	}
@@ -106,6 +155,8 @@ func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
 	switch {
 	case answer != nil:
 		return true, answer
+	case s.answered != nil && (!s.readsPicture() || s.values["apikey"] != s.accounts.password):
+		return true, &core.IndexerError{Operation: "login", Kind: core.IndexerLoginOrPictureRefused}
 	case s.values["apikey"] != s.accounts.password || s.values["2facode"] != s.accounts.code:
 		return true, &core.IndexerError{Operation: "login", Kind: core.IndexerLoginRefused}
 	}

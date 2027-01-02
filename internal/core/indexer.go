@@ -152,6 +152,15 @@ const (
 	// IndexerNeedsCode reports that the site also wants a code of an app, which works once.
 	// Only a person can enter a new one, so nothing was sent.
 	IndexerNeedsCode IndexerErrorKind = "needs_code"
+	// IndexerNeedsPicture reports that the site shows a picture at its login, which only a person
+	// can read. Nothing was sent.
+	IndexerNeedsPicture IndexerErrorKind = "needs_picture"
+	// IndexerPictureUnusable reports that the site has no picture there, or one that Bloom does
+	// not show to anybody, such as a very large one.
+	IndexerPictureUnusable IndexerErrorKind = "picture_unusable"
+	// IndexerLoginOrPictureRefused reports that the site has refused the login together with the
+	// answer to its picture. Sites do not say which of them was wrong.
+	IndexerLoginOrPictureRefused IndexerErrorKind = "login_or_picture_refused"
 	// IndexerLoginPaused reports that the name and the password went out as often as Bloom sends
 	// them in a day, so this time they did not. RetryAfter says when they can again.
 	IndexerLoginPaused IndexerErrorKind = "login_paused"
@@ -182,6 +191,23 @@ func IsWaitOfSite(reason string) bool {
 	default:
 		return false
 	}
+}
+
+// IndexerPictureError is IndexerNeedsPicture with the picture, for the person who asked. Its text
+// has neither the picture nor the form.
+type IndexerPictureError struct {
+	// Type is image/png, image/jpeg, or image/gif.
+	Type string
+	Data []byte
+	// Form is what the site wants back together with the answer. It has no part of the login.
+	Form []byte
+}
+
+func (*IndexerPictureError) Error() string { return "login: " + string(IndexerNeedsPicture) }
+
+// Unwrap makes it an ordinary failure for whoever does not show pictures.
+func (*IndexerPictureError) Unwrap() error {
+	return &IndexerError{Operation: "login", Kind: IndexerNeedsPicture}
 }
 
 // IndexerError is safe to log and to show. It has no text from the site, because a

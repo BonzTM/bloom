@@ -24,17 +24,32 @@ const (
 // ErrNoForm reports a page without the form of the definition, or without one of its fields.
 var ErrNoForm = errors.New("the page does not have the login form")
 
-// Form is what a browser would send for the form of a login, with the name and the password.
+// Form is the form of a login as its page has it. Fill puts the name and the password in.
 type Form struct {
 	// Action is where the page sends the form. It can be relative, or empty for the page itself.
-	Action string
-	// Base is where a relative action starts, when the page says so. It can be relative too.
-	Base   string
-	Fields []FormField
+	Action string `json:"action"`
+	// Base is where a relative action or picture starts, when the page says so. It can be
+	// relative too.
+	Base   string      `json:"base"`
+	Fields []FormField `json:"fields"`
+	// Names are the fields for the inputs of the definition, in their order.
+	Names []string `json:"names"`
+	// Picture is nil when a person does not have to read one.
+	Picture *FormPicture `json:"picture"`
 }
 
 // FormField is one field of a form.
-type FormField struct{ Name, Value string }
+type FormField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// FormPicture is the picture in a form. Its address is as the page has it, and can be empty.
+type FormPicture struct {
+	Address string `json:"address"`
+	// Field takes what the picture shows.
+	Field string `json:"field"`
+}
 
 // set puts one field in the place of all with its name.
 func (f *Form) set(name, value string) {
@@ -69,7 +84,7 @@ func (s Site) loginRun(now time.Time) Run {
 	return Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
 }
 
-// ReadForm finds the form in its page and fills it in.
+// ReadForm finds the form in its page, with the fields that the definition names.
 func (r *Reader) ReadForm(ctx context.Context, d *Definition, run Run, page []byte) (form Form, err error) {
 	err = r.onPage(ctx, d, run, page, func(ctx context.Context, reader *answerReader, root xmlElement) error {
 		place, findErr := reader.formOf(ctx, root.node)
@@ -80,7 +95,11 @@ func (r *Reader) ReadForm(ctx context.Context, d *Definition, run Run, page []by
 		if form.tooLarge() {
 			return ErrTooMuchOutput
 		}
-		return reader.fillIn(ctx, root, place, &form)
+		if findErr = reader.nameFields(ctx, root, place, &form); findErr != nil {
+			return findErr
+		}
+		form.Picture, findErr = reader.pictureOf(ctx, root, place)
+		return findErr
 	})
 	return form, err
 }
@@ -112,8 +131,9 @@ func (a *answerReader) first(ctx context.Context, below *html.Node, wanted Selec
 	return found[0], nil
 }
 
-// fillIn puts what the definition says over what the page has.
-func (a *answerReader) fillIn(ctx context.Context, page xmlElement, place *html.Node, form *Form) error {
+// nameFields puts what the definition reads on the page over the fields of the page, and finds
+// the fields for its inputs.
+func (a *answerReader) nameFields(ctx context.Context, page xmlElement, place *html.Node, form *Form) error {
 	login := a.definition.Login
 	for _, field := range login.SelectorInputs {
 		value, err := a.field(ctx, page, field.Block)
@@ -123,27 +143,11 @@ func (a *answerReader) fillIn(ctx context.Context, page xmlElement, place *html.
 		form.set(field.Name, value)
 	}
 	for _, input := range login.Inputs {
-		name := input.Name
-		if input.Field != nil {
-			found, err := a.first(ctx, place, *input.Field)
-			if errors.Is(err, ErrNoForm) { // Old pages have the form in a table, and its fields beside it.
-				found, err = a.first(ctx, page.node, *input.Field)
-			}
-			if err != nil {
-				return err
-			}
-			if name = attribute(found, "name"); name == "" {
-				return ErrNoForm
-			}
-		}
-		value, err := a.run.Fill(ctx, input.Value)
+		name, err := a.nameOf(ctx, page, place, input.Name, input.Field)
 		if err != nil {
-			return fmt.Errorf("input %s: %w", input.Name, err)
+			return err
 		}
-		form.set(name, value)
-	}
-	if form.tooLarge() {
-		return ErrTooMuchOutput
+		form.Names = append(form.Names, name)
 	}
 	return nil
 }
@@ -192,6 +196,89 @@ func baseOf(page *html.Node) string {
 		}
 	}
 	return ""
+}
+
+// nameOf is the name of a field, which a definition can also find by a selector.
+func (a *answerReader) nameOf(ctx context.Context, page xmlElement, place *html.Node, name string, field *Selector) (string, error) {
+	if field == nil {
+		return name, nil
+	}
+	found, err := a.nearForm(ctx, page, place, *field)
+	if err != nil {
+		return "", err
+	}
+	if name = attribute(found, "name"); name == "" {
+		return "", ErrNoForm
+	}
+	return name, nil
+}
+
+// nearForm looks in the form first. Old pages have the form in a table, and its fields beside it.
+func (a *answerReader) nearForm(ctx context.Context, page xmlElement, place *html.Node, wanted Selector) (*html.Node, error) {
+	found, err := a.first(ctx, place, wanted)
+	if errors.Is(err, ErrNoForm) {
+		found, err = a.first(ctx, page.node, wanted)
+	}
+	return found, err
+}
+
+// pictureOf returns nil for a page without the picture. A site can turn it off.
+func (a *answerReader) pictureOf(ctx context.Context, page xmlElement, place *html.Node) (*FormPicture, error) {
+	captcha := a.definition.Login.Captcha
+	if captcha == nil {
+		return nil, nil //nolint:nilnil // No picture is an ordinary page.
+	}
+	found, err := a.nearForm(ctx, page, place, captcha.Selector)
+	if errors.Is(err, ErrNoForm) {
+		return nil, nil //nolint:nilnil // The same.
+	}
+	if err != nil {
+		return nil, err
+	}
+	picture := &FormPicture{Address: strings.TrimSpace(attribute(found, "src"))}
+	picture.Field, err = a.nameOf(ctx, page, place, captcha.Input, captcha.Field)
+	return picture, err
+}
+
+// FillForm puts the name and the password into the form, and what a person read in its picture.
+func (s Site) FillForm(ctx context.Context, run Run, form Form, answer string) (Form, error) {
+	inputs := s.Definition.Login.Inputs
+	if len(form.Names) != len(inputs) {
+		return Form{}, ErrNoForm
+	}
+	form.Fields = slices.Clone(form.Fields)
+	for index, input := range inputs {
+		value, err := run.Fill(ctx, input.Value)
+		if err != nil {
+			return Form{}, fmt.Errorf("input %s: %w", input.Name, err)
+		}
+		form.set(form.Names[index], value)
+	}
+	if form.Picture != nil {
+		form.set(form.Picture.Field, answer)
+	}
+	if form.tooLarge() {
+		return Form{}, ErrTooMuchOutput
+	}
+	return form, nil
+}
+
+// LoginValues are what the operator entered of the login: the name, the password, and a code.
+func (s Site) LoginValues(ctx context.Context, run Run) ([]string, error) {
+	var values []string
+	for _, input := range s.Definition.Login.Inputs {
+		if !strings.Contains(input.Value.Source, ".Config.") {
+			continue
+		}
+		value, err := run.Fill(ctx, input.Value)
+		if err != nil {
+			return nil, fmt.Errorf("input %s: %w", input.Name, err)
+		}
+		if value != "" {
+			values = append(values, value)
+		}
+	}
+	return values, nil
 }
 
 // entriesOf are the fields that a browser sends after a click on the first button: see
@@ -317,18 +404,23 @@ func (s Site) formAddress(ctx context.Context, run Run, form Form, page string) 
 		}
 		return s.resolve(path)
 	}
+	return form.Resolve(page, form.Action)
+}
+
+// Resolve is an address of the form as a browser reads it on the page. It can lead to another
+// host: who makes the call looks at the whole address.
+func (f *Form) Resolve(page, address string) (string, error) {
 	base, err := url.Parse(page)
 	if err != nil {
 		return "", fmt.Errorf("address of the login form: %w", core.ErrInvalidArgument)
 	}
-	action, err := url.Parse(strings.TrimSpace(form.Action))
+	target, err := url.Parse(strings.TrimSpace(address))
 	if err != nil {
 		return "", ErrNoForm
 	}
-	// The base of the page is for an action, and not for a form without one. It can lead to
-	// another host: who sends the form looks at the whole address.
-	if start, baseErr := url.Parse(form.Base); baseErr == nil && action.String() != "" {
+	// The base of the page is for an address, and not for a form without one.
+	if start, baseErr := url.Parse(f.Base); baseErr == nil && target.String() != "" {
 		base = base.ResolveReference(start)
 	}
-	return base.ResolveReference(action).String(), nil
+	return base.ResolveReference(target).String(), nil
 }

@@ -38,6 +38,9 @@ type Config struct {
 	Hosts []string
 	// Admit is asked before each further call, such as a redirect.
 	Admit func(ctx context.Context) error
+	// Pictures makes it usable for a site whose login has a picture. Nobody sets it before the
+	// page can show one.
+	Pictures bool
 	// Reader is the one of the process.
 	Reader *definition.Reader
 	Clock  core.Clock
@@ -63,6 +66,10 @@ type Client struct {
 	stays bool
 	// answeredBefore is the result for which the site has answered the call before a download.
 	answeredBefore string
+	// showsPicture says that a person waits for the picture of a login, and answered is their
+	// answer to one. Each is for the next sign-in only.
+	showsPicture bool
+	answered     *answeredPicture
 }
 
 var _ core.Indexer = (*Client)(nil)
@@ -72,7 +79,7 @@ func New(config Config) (*Client, error) {
 	if config.Site.Definition == nil || config.Reader == nil || config.Clock == nil || config.CallGap <= 0 {
 		return nil, fmt.Errorf("site with a definition: %w", core.ErrInvalidArgument)
 	}
-	if missing := config.Site.Definition.Missing(); missing != "" {
+	if missing := config.Site.Definition.Missing(); missing != "" && (missing != definition.NoPictures || !config.Pictures) {
 		return nil, fmt.Errorf("%w: %s", ErrNotSupported, missing)
 	}
 	pasted, err := config.Site.PastedCookies(context.Background(), config.Clock.Now())

@@ -159,7 +159,7 @@ func (c *sessionClient) inSession(ctx context.Context, call func() error) error 
 		return err
 	}
 	c.began = stored.BeganAt
-	if _, signs := signerOf(c); signs && c.service.tooOld(stored) {
+	if _, signs := signerOf(c); signs && c.service.tooOld(c, stored) {
 		stored.text = nil
 	}
 	if err = c.keeper.UseSession(stored.text); err != nil {
