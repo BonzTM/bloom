@@ -45,6 +45,7 @@ var rollbackChecks = []struct {
 	{"again-keys", checkKeysAfterSecondUpgrade},
 	{"forward-modules", checkModulesAfterReturn},
 	{"alerts-up-again", checkAlertsUpAgain},
+	{"forward-definitions", checkDefinitionsAfterReturn},
 }
 
 // rollback is one installation that goes back to the older version.
@@ -54,6 +55,7 @@ type rollback struct {
 	requests  map[int]string // Request identifiers by TMDB number.
 	key       string         // An API key of the newer version.
 	before    records.Snapshot
+	source    *definitionSource
 	// backAt is when the older version started again.
 	backAt time.Time
 	// forwardAt is when the newer version started once more.
@@ -77,9 +79,11 @@ func TestRollback(t *testing.T) {
 			}
 			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}}
 			state.key = s.leaveKey(ctx, t)
+			state.source = s.useDefinitionSource(ctx, t)
 			s.switchModule(ctx, t, "indexers", true)
 			s.addIndexer(ctx, t, "New site")
 			s.leaveSiteOff(ctx, t)
+			s.definitionsLoaded(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")
 			s.leaveRequests(ctx, t, state)

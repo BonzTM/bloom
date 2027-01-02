@@ -97,6 +97,11 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 Bloom does not search for releases yet. It stores the daily limits, and calls each site once
 after 15 minutes without another call.
 
+While the module is on, Bloom also downloads the public definitions of sites without an API from
+GitHub, about 1 MB, once. Nothing uses them yet. It calls `github.com` and `codeload.github.com`
+over HTTPS and says only that it is Bloom. Without a connection it tries again after 1, 5, 10, 20,
+and 40 minutes, and then each hour. The log says why.
+
 ## Add a download client
 
 Turn on `indexers`, and then `downloaders`. Then an account with `admin.settings` can add a client:

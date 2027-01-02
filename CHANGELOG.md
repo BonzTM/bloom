@@ -337,6 +337,10 @@ contracts) gets an entry here.
   Migration 00048 adds the record.
 - **Calendar** shows these dates on a page, a month at a time, and as a list on a phone. It says
   how old they are, and which titles are missing.
+- While the module `indexers` is on, Bloom downloads the public definitions of sites without an
+  API from GitHub, and keeps them in the database. It needs `github.com` and
+  `codeload.github.com` over HTTPS. While the module is off, it makes no call. Nothing uses the
+  definitions yet. Migration 00058 adds the tables.
 - New areas of Bloom start off, and an administrator turns each one on. `GET /api/v1/modules`
   lists them, and `PUT /api/v1/modules/{name}` switches one, with `admin.settings`. The answer
   takes about 4 seconds, because then every process knows the change. While a module is off,

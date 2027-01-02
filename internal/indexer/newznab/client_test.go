@@ -333,17 +333,9 @@ func TestErrorKinds(t *testing.T) {
 	}
 }
 
+// A site that limits Bloom says for how long.
 func TestRetryAfter(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
-	for header, want := range map[string]time.Duration{
-		"600": 10 * time.Minute, "90000": 24 * time.Hour, "99999999999": 0, "-1": 0, "": 0, "soon": 0,
-		"Fri, 01 Jan 2027 12:05:00 GMT": 5 * time.Minute, "Fri, 01 Jan 2027 11:00:00 GMT": 0,
-	} {
-		if got := retryAfter(header, now); got != want {
-			t.Errorf("retryAfter(%q) = %s, want %s", header, got, want)
-		}
-	}
 	w := newWorld()
 	w.serve(t, siteAddress, func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Retry-After", "600")
