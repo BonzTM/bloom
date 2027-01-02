@@ -416,7 +416,7 @@ contracts) gets an entry here.
 - **Downloads** shows a download as **Stalled** when its client says that it downloads and no part came for a time, and
   as **Missing** when the client has the job no more. Each client has its own time under **Stalled after**, from 15
   minutes to 7 days ([guide](docs/download-clients.md#follow-the-downloads)). The API has the new fields `stalled`,
-  `last_byte_at`, and `missing_since` of a download, and `stalled_after_minutes` of a client. Migration 00069 adds
+  `last_byte_at`, and `missing_since` of a download, and `stalled_after_minutes` of a client. Migration 00070 adds
   them.
 - **Find releases** has **Send to** beside each result, for accounts with `downloads.manage`. One click sends the
   release to the download client, and with several clients Bloom asks which one

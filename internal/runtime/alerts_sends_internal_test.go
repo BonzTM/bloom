@@ -44,7 +44,7 @@ func (r *alertRig) useSends() *sendRig {
 	r.must(err)
 	now := core.NormalizeTime(time.Now())
 	s := &sendRig{clock: &movedClock{}, store: store, client: core.DownloadClientRecord{RegisteredDownloadClient: core.RegisteredDownloadClient{
-		ID: id, Kind: core.DownloadClientSABnzbd, Name: "SAB", Address: "http://10.9.8.7:7878", Revision: 1, CreatedAt: now, UpdatedAt: now,
+		ID: id, Kind: core.DownloadClientSABnzbd, Name: "SAB", Address: "http://10.9.8.7:7878", Revision: 1, CreatedAt: now, UpdatedAt: now, StalledAfter: core.DefaultDownloadStalledAfter,
 	}}}
 	r.must(clients.CreateDownloadClient(r.Context(), s.client))
 	s.desk, err = queue.NewDesk(store, s, clients, s.clock)
