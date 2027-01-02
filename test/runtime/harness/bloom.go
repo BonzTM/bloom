@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -164,6 +165,12 @@ func (b *Bloom) Backup(ctx context.Context, binary, file, temporary string) (pea
 		return 0, fmt.Errorf("create the backup: %w", err)
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
+	return b.BackupTo(ctx, binary, out, temporary)
+}
+
+// BackupTo is Backup into a writer. While the writer does not take more, the backup stands
+// still with its snapshot open.
+func (b *Bloom) BackupTo(ctx context.Context, binary string, out io.Writer, temporary string) (peak int64, err error) {
 	backup := exec.CommandContext(ctx, binary, "backup")
 	log := new(bytes.Buffer)
 	backup.Env = slices.Concat(b.settings, []string{"TMPDIR=" + temporary, "SQLITE_TMPDIR=" + temporary})
