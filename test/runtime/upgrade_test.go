@@ -149,6 +149,9 @@ func whyEmpty(t *testing.T) map[string]string {
 		const reason = "a version without the routes for definitions gets none, because no check calls the public source"
 		tables["definition_sets"], tables["definitions"] = reason, reason
 	}
+	if !olderHas(t, "/downloaders/downloads") {
+		tables["downloads"] = "a version without the route for downloads can store one, and nobody can ask for it"
+	}
 	return tables
 }
 
