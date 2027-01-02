@@ -105,8 +105,15 @@ func (s *postgresImportStore) DeleteOrphanImportUploads(
 	}
 	defer rollbackImport(tx, &result)
 	q := s.q.WithTx(tx)
-	deleted, err = q.DeleteOrphanImportUploadChunks(ctx, postgres.DeleteOrphanImportUploadChunksParams{
+	ids, err := q.ListExpiredImportUploads(ctx, postgres.ListExpiredImportUploadsParams{
 		Before: core.NormalizeTime(before), PageSize: int32(limit),
+	})
+	if err != nil {
+		return 0, importStoreError("find orphan import uploads", err)
+	}
+	deleted, err = deleteUploadChunks(ids, limit, func(id string, most int) (int64, error) {
+		size := int32(min(most, core.MaxOrphanImportUploadChunks)) //nolint:gosec // The limit is small.
+		return q.DeleteUnlinkedImportUploadChunks(ctx, postgres.DeleteUnlinkedImportUploadChunksParams{ID: id, PageSize: size})
 	})
 	if err != nil {
 		return 0, importStoreError("delete orphan import upload chunks", err)

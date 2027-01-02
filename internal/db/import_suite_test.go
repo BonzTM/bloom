@@ -93,6 +93,9 @@ func runImportEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("large orphan cleanup commits chunk batches", func(t *testing.T) {
 		testLargeOrphanUploadCleanup(t, newImportFixture(t, pool, driver))
 	})
+	t.Run("orphan cleanup goes by age over all uploads", func(t *testing.T) {
+		testOrphanUploadCleanupOrder(t, newImportFixture(t, pool, driver))
+	})
 	t.Run("Jellyfin user data is per-user and yields to every watch source", func(t *testing.T) {
 		testJellyfinUserDataDeduplication(t, pool, driver, newImportFixture(t, pool, driver))
 	})
@@ -628,6 +631,26 @@ func testLargeOrphanUploadCleanup(t *testing.T, fixture importFixture) {
 	}
 	if _, err := fixture.store.ImportUploadInfo(t.Context(), id); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("large orphan remains: %v", err)
+	}
+}
+
+// The limit counts over all uploads, and the one that waits longest goes first.
+func testOrphanUploadCleanupOrder(t *testing.T, fixture importFixture) {
+	t.Helper()
+	newer, older, now := mustID(t), mustID(t), fixture.now
+	writeUploadChunks(t, fixture.store, newer, []time.Time{now.Add(-12 * time.Minute), now.Add(-12 * time.Minute), now.Add(-11 * time.Minute)})
+	writeUploadChunks(t, fixture.store, older, []time.Time{now.Add(-13 * time.Minute), now.Add(-13 * time.Minute)})
+	for _, step := range []struct{ deleted, older, newer int64 }{{3, 0, 2}, {2, 0, 0}, {0, 0, 0}} {
+		deleted, err := fixture.store.DeleteOrphanImportUploads(t.Context(), now.Add(-10*time.Minute), 3)
+		if err != nil || deleted != step.deleted {
+			t.Fatalf("sweep = %d, %v; want %d", deleted, err, step.deleted)
+		}
+		for id, want := range map[string]int64{older: step.older, newer: step.newer} {
+			info, err := fixture.store.ImportUploadInfo(t.Context(), id)
+			if info.ChunkCount != want || (want == 0) != errors.Is(err, core.ErrNotFound) {
+				t.Errorf("after %d: an upload has %d chunks, %v; want %d", step.deleted, info.ChunkCount, err, want)
+			}
+		}
 	}
 }
 

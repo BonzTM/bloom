@@ -93,19 +93,45 @@ func (s *sqliteImportStore) DeleteOrphanImportUploads(
 	if before.IsZero() || limit < 1 || limit > core.MaxOrphanImportUploadChunks {
 		return 0, core.ErrInvalidArgument
 	}
+	expired := sqlite.ListExpiredImportUploadsParams{Before: formatSQLiteTime(before), PageSize: int64(limit)}
+	// Mostly nothing is due. All other writes would wait for a look that takes their turn.
+	ids, err := s.q.ListExpiredImportUploads(ctx, expired)
+	if err != nil || len(ids) == 0 {
+		return 0, importStoreError("find orphan import uploads", err)
+	}
 	var deleted int64
-	err := withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+	err = withSQLiteWriteTransaction(ctx, s.pool, func(conn *sql.Conn) error {
+		deleted = 0
 		q := sqlite.New(conn)
-		rows, err := q.DeleteOrphanImportUploadChunks(ctx, sqlite.DeleteOrphanImportUploadChunksParams{
-			Before: formatSQLiteTime(before), PageSize: int64(limit),
+		// Meanwhile an upload can have grown, or have got its import.
+		if ids, err = q.ListExpiredImportUploads(ctx, expired); err != nil {
+			return err
+		}
+		deleted, err = deleteUploadChunks(ids, limit, func(id string, most int) (int64, error) {
+			return q.DeleteUnlinkedImportUploadChunks(ctx, sqlite.DeleteUnlinkedImportUploadChunksParams{ID: id, PageSize: int64(most)})
 		})
-		deleted = rows
 		return err
 	})
 	if err != nil {
 		return 0, importStoreError("delete orphan import uploads", err)
 	}
 	return deleted, nil
+}
+
+// deleteUploadChunks deletes the chunks of one upload after the other, up to the limit.
+func deleteUploadChunks(ids []string, limit int, remove func(id string, most int) (int64, error)) (int64, error) {
+	left := limit
+	for _, id := range ids {
+		if left < 1 {
+			break
+		}
+		chunks, err := remove(id, left)
+		if err != nil {
+			return 0, err
+		}
+		left -= int(chunks)
+	}
+	return int64(limit - left), nil
 }
 
 func sqliteDeleteJobUpload(ctx context.Context, q *sqlite.Queries, importID string) error {

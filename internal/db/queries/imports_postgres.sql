@@ -42,3 +42,12 @@ FOR UPDATE;
 
 -- name: LockWatchDedup :exec
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key), 0));
+
+-- name: ListExpiredImportUploads :many
+-- Uploads without an import to which nothing was added since then.
+SELECT id FROM import_uploads
+WHERE import_id IS NULL
+GROUP BY id
+HAVING MAX(created_at) < sqlc.arg(before)
+ORDER BY MAX(created_at), id
+LIMIT sqlc.arg(page_size);

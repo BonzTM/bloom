@@ -89,6 +89,46 @@ func (q *Queries) GetImport(ctx context.Context, id string) (Import, error) {
 	return i, err
 }
 
+const listExpiredImportUploads = `-- name: ListExpiredImportUploads :many
+SELECT id FROM import_uploads INDEXED BY import_uploads_orphan_idx
+WHERE import_id IS NULL
+GROUP BY id
+HAVING MAX(created_at) < ?1
+ORDER BY MAX(created_at), id
+LIMIT ?2
+`
+
+type ListExpiredImportUploadsParams struct {
+	Before   string
+	PageSize int64
+}
+
+// Uploads without an import to which nothing was added since then. This index has the time
+// of each chunk. SQLite would take the one of import_id, and then read past the content of
+// each chunk to find its time.
+func (q *Queries) ListExpiredImportUploads(ctx context.Context, arg ListExpiredImportUploadsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredImportUploads, arg.Before, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listImports = `-- name: ListImports :many
 SELECT id, media_server_id, state, cursor, read_count, imported_count, skipped_count,
        duplicate_count, last_error, lease_token, lease_expires_at, requested_by,
