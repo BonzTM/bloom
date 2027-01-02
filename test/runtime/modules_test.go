@@ -5,6 +5,7 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -108,6 +109,13 @@ func checkIndexersAfterReturn(ctx context.Context, t *testing.T, s *site, state 
 			t.Errorf("%s of the site was %s, and is now %s", column, value, after[column])
 		}
 	}
+	if text(before["searches_per_day"]) != "50" || text(before["fetches_per_day"]) != "20" {
+		t.Errorf("the limits before were %s and %s, so nothing shows that they stay", before["searches_per_day"], before["fetches_per_day"])
+	}
+	used := find(state.before["indexer_site_uses"], "site_id", text(before["id"]))
+	if kept := find(s.snapshot(ctx, t)["indexer_site_uses"], "id", text(used["id"])); used == nil || !maps.Equal(kept, used) {
+		t.Errorf("the used search of the site was %v, and is now %v", used, kept)
+	}
 	if s.indexerNamed(ctx, t, "Off site").Enabled {
 		t.Error("the site that was off is on after the return")
 	}
@@ -142,6 +150,14 @@ func checkIndexersAfterReturn(ctx context.Context, t *testing.T, s *site, state 
 		t.Errorf("the custom role lost its permission: %+v", roles.Items)
 	}
 	s.do(ctx, t, http.StatusOK, "indexer-after-return", http.MethodPost, "/indexers/sites/"+text(before["id"])+"/test", nil, nil)
+}
+
+// limitIndexer gives a site both limits.
+func (s *site) limitIndexer(ctx context.Context, t *testing.T, site indexerSite) {
+	t.Helper()
+	change := s.newIndexer(site.Name, "newznab", "/newznab/api", "")
+	change["revision"], change["searches_per_day"], change["fetches_per_day"] = site.Revision, 50, 20
+	s.do(ctx, t, http.StatusOK, "indexer-limits", http.MethodPut, "/indexers/sites/"+site.ID, change, nil)
 }
 
 // leaveSiteOff saves a site and turns it off. An older version must not call it either.

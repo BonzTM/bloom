@@ -361,8 +361,10 @@ func checkSearchLimit(ctx context.Context, t *testing.T, s *searchSite) {
 // checkModuleOffDuringSearches: IX-2.
 func checkModuleOffDuringSearches(ctx context.Context, t *testing.T, s *searchSite) {
 	t.Helper()
-	s.onlySites(ctx, t, "Three", "Silent")
+	s.addPicky(ctx, t)
+	s.onlySites(ctx, t, "Three", "Silent", "Picky")
 	s.forgiven(ctx, t)
+	s.limitThree(ctx, t, "2") // Each of the two searches uses one.
 	ids := map[*harness.Bloom]string{}
 	for _, process := range []*harness.Bloom{s.bloom, s.second} {
 		person := s.person(ctx, t, process, s.people[1])
@@ -374,6 +376,7 @@ func checkModuleOffDuringSearches(ctx context.Context, t *testing.T, s *searchSi
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
+	before := s.snapshot(ctx, t)
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
@@ -393,6 +396,55 @@ func checkModuleOffDuringSearches(ctx context.Context, t *testing.T, s *searchSi
 	time.Sleep(5 * time.Second)
 	if calls := len(s.searchCalls(on)); calls != 0 {
 		t.Errorf("the searches ran again with %d calls", calls)
+	}
+	keptLimitsAndWaits(t, before, s.snapshot(ctx, t))
+	s.onlySites(ctx, t, "Three", "Picky")
+	search := s.until(ctx, t, person, s.search(ctx, t, person).ID, "a search after the on", func(search releaseSearch) bool { return search.Finished })
+	if three, picky := search.state("Three"), search.state("Picky"); three != "bloom daily_limit" || picky != "bloom waits unauthorized" {
+		t.Errorf("after the on, Three shows %q and Picky %q, want the limit and the wait of before", three, picky)
+	}
+	s.limitThree(ctx, t, "NULL")
+	s.onlySites(ctx, t, "Three", "Silent")
+}
+
+// addPicky adds a site that then refuses its key, so it waits for 6 hours.
+func (s *searchSite) addPicky(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.indexer.Trouble(false)
+	defer s.indexer.Trouble(true)
+	var saved indexerSite
+	s.do(ctx, t, http.StatusCreated, "search-site-Picky", http.MethodPost, "/indexers/sites", s.newIndexer("Picky", "newznab", "/picky/api", standin.IndexerKey), &saved)
+	s.ids["Picky"] = saved.ID
+}
+
+// limitThree sets the limit of searches, with nothing used yet.
+func (s *searchSite) limitThree(ctx context.Context, t *testing.T, limit string) {
+	t.Helper()
+	for _, statement := range []string{"DELETE FROM indexer_site_uses", "UPDATE indexer_sites SET searches_per_day = " + limit + " WHERE name = 'Three'"} {
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// keptLimitsAndWaits: IX-2. The off and the restart changed no limit, no use, and no wait.
+func keptLimitsAndWaits(t *testing.T, before, after records.Snapshot) {
+	t.Helper()
+	if uses := before["indexer_site_uses"].Rows; len(uses) < 3 {
+		t.Errorf("%d uses were stored before, want some at each site", len(uses))
+	}
+	for _, use := range before["indexer_site_uses"].Rows {
+		if kept := find(after["indexer_site_uses"], "id", use["id"]); !maps.Equal(kept, use) {
+			t.Errorf("the use %v is now %v", use, kept)
+		}
+	}
+	for site, columns := range map[string][]string{"Three": {"searches_per_day"}, "Picky": {"failures", "failed_since", "failure_reason", "wait_until"}} {
+		was, now := find(before["indexer_sites"], "name", site), find(after["indexer_sites"], "name", site)
+		for _, column := range columns {
+			if was[column] == "NULL" || was[column] == "" || was[column] != now[column] {
+				t.Errorf("%s of %s was %s, and is now %s", column, site, was[column], now[column])
+			}
+		}
 	}
 }
 

@@ -97,7 +97,7 @@ func TestRollback(t *testing.T) {
 			state.key = s.leaveKey(ctx, t)
 			state.source = s.useDefinitionSource(ctx, t)
 			s.switchModule(ctx, t, "indexers", true)
-			s.addIndexer(ctx, t, "New site")
+			s.limitIndexer(ctx, t, s.addIndexer(ctx, t, "New site"))
 			s.leaveSiteOff(ctx, t)
 			s.definitionsLoaded(ctx, t)
 			s.leaveSearchers(ctx, t)
