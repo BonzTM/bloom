@@ -26,30 +26,39 @@ const downloadsPath = "/downloaders/downloads"
 // one answers in its own way.
 var clientKinds = []string{"sabnzbd", "nzbget", "qbittorrent"}
 
-// downloadChecks run one after the other on the same installation (spec 0005, number 3).
-var downloadChecks = []struct {
+type downloadCheck struct {
 	name string
 	run  func(context.Context, *testing.T, *downloadSite)
-}{
-	{"send-and-double-click", checkSendOnce},
-	{"killed-before-the-intent", checkKilledBeforeIntent},
-	{"killed-before-the-call", checkKilledBeforeCall},
-	{"killed-after-the-client-accepted", checkKilledAfterAccept},
-	{"the-answer-is-lost", checkLostAnswers},
-	{"two-processes", checkTwoSenders},
-	{"stop-during-a-send", checkStopDuringDownload},
-	{"send-again-and-give-up", checkSendAgain},
-	{"retry", checkRetry},
-	{"block", checkBlock},
-	{"jobs-of-others", checkJobsOfOthers},
-	{"client-away", checkSendsWhileAway},
-	{"module-off", checkDownloadsModuleOff},
-	{"stalled-and-missing", checkStalledAndMissing},
-	{"left-and-handled", checkLeftAndHandled},
-	{"removed-once", checkRemovedOnce},
-	{"removal-unclear", checkRemovalWithoutAnswer},
-	{"never-sent-twice", checkNothingSentTwice},
 }
+
+// downloadChecks has one installation for each list, and its checks run one after the other
+// (spec 0005, number 3). The lists run side by side, because their checks mostly wait for a clock.
+var downloadChecks = map[string][]downloadCheck{
+	"send": {
+		{"send-and-double-click", checkSendOnce},
+		{"killed-before-the-intent", checkKilledBeforeIntent},
+		{"killed-before-the-call", checkKilledBeforeCall},
+		{"killed-after-the-client-accepted", checkKilledAfterAccept},
+		{"the-answer-is-lost", checkLostAnswers},
+		{"two-processes", checkTwoSenders},
+		{"stop-during-a-send", checkStopDuringDownload},
+		{"send-again-and-give-up", checkSendAgain},
+		{"retry", checkRetry},
+		{"block", checkBlock},
+		{"jobs-of-others", checkJobsOfOthers},
+		{"client-away", checkSendsWhileAway},
+		{"module-off", checkDownloadsModuleOff},
+	},
+	"follow": {
+		{"stalled-and-missing", checkStalledAndMissing},
+		{"left-and-handled", checkLeftAndHandled},
+		{"removed-once", checkRemovedOnce},
+		{"removal-unclear", checkRemovalWithoutAnswer},
+	},
+}
+
+// lastDownloadCheck ends each list: it counts every job that the checks before it have sent.
+var lastDownloadCheck = downloadCheck{"never-sent-twice", checkNothingSentTwice}
 
 // downloadSite has the three clients, and results of a search for each kind.
 type downloadSite struct {
@@ -62,26 +71,38 @@ type downloadSite struct {
 }
 
 func TestDownloads(t *testing.T) {
+	t.Parallel()
 	if *older != "" {
 		return // TestUpgrade is the one that runs.
 	}
-	t.Parallel()
-	ctx := expect(t, len(downloadChecks)*len(strings.Split(*engines, ",")), 20*time.Minute)
-	for engine := range strings.SplitSeq(*engines, ",") {
-		t.Run(engine, func(t *testing.T) {
-			t.Parallel()
-			s := newDownloadSite(ctx, t, engine, "downloads")
-			for _, check := range downloadChecks {
-				t.Run(check.name, func(t *testing.T) {
-					t.Cleanup(func() { record(t, s.evidence) })
-					if !s.bloom.Runs() { // The check before ended in the middle.
-						if err := s.bloom.Start(ctx, *binary); err != nil {
-							t.Fatal(err)
-						}
-					}
-					check.run(ctx, t, s)
-				})
+	count := 0
+	for _, list := range downloadChecks {
+		count += len(list) + 1
+	}
+	databases := strings.Split(*engines, ",")
+	ctx := expect(t, count*len(databases), 20*time.Minute)
+	for _, engine := range databases {
+		for name, list := range downloadChecks {
+			t.Run(engine+"-"+name, func(t *testing.T) {
+				t.Parallel()
+				s := newDownloadSite(ctx, t, engine, "downloads-"+name)
+				s.runChecks(ctx, t, append(slices.Clone(list), lastDownloadCheck))
+			})
+		}
+	}
+}
+
+func (s *downloadSite) runChecks(ctx context.Context, t *testing.T, checks []downloadCheck) {
+	t.Helper()
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			t.Cleanup(func() { record(t, s.evidence) })
+			if !s.bloom.Runs() { // The check before ended in the middle.
+				if err := s.bloom.Start(ctx, *binary); err != nil {
+					t.Fatal(err)
+				}
 			}
+			check.run(ctx, t, s)
 		})
 	}
 }
