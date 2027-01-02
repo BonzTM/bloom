@@ -106,9 +106,10 @@ func (c *Client) examine(ctx context.Context, operation string, ref core.Downloa
 	if now.files, err = c.filesOf(operation, all[own], records); err != nil {
 		return examined{}, err
 	}
+	reliable := knowsProgress(all[own], records)
 	for index, record := range records {
 		file := place(now.files[index].Path)
-		now.written[file] = now.written[file] || record.Progress == nil || *record.Progress > 0
+		now.written[file] = now.written[file] || !reliable || *record.Progress > 0
 	}
 	if now.seen, err = c.onDisk(ctx, operation, now, false); err != nil {
 		return examined{}, err
@@ -116,6 +117,19 @@ func (c *Client) examine(ctx context.Context, operation string, ref core.Downloa
 	now.fingerprint = fingerprint(ref, now.files, trash)
 	now.refusal, err = c.refusesDeletion(ctx, operation, now, all, own)
 	return now, err
+}
+
+// knowsProgress compares the files with the whole torrent. For a moment after a check of its parts,
+// qBittorrent says 0 for files that are complete. A hundredth is for what was rounded.
+func knowsProgress(whole torrent, records []fileName) bool {
+	written := 0.0
+	for _, record := range records {
+		if record.Progress == nil {
+			return false
+		}
+		written += *record.Progress * float64(record.Size)
+	}
+	return written >= float64(whole.Size-whole.Left)-float64(whole.Size)/100
 }
 
 // usesTrash is not known for another word than the two that qBittorrent has today.

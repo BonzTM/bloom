@@ -536,3 +536,45 @@ func TestDeletionInACollection(t *testing.T) {
 		}
 	}
 }
+
+// For a moment after a check of its parts, 5.3.2 says that no file of a finished torrent has
+// anything. Its record of the whole torrent is right then. So nobody may take a file for one that
+// was never written.
+func TestDeletionWithAStaleProgress(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	const folder = "/downloads/tv/x/Film"
+	for name, test := range map[string]struct {
+		files, before string
+		left          bool
+	}{
+		"both files are there": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":0},{"name":"Film/b.srt","size":3,"progress":0}]`, before: `["` + folder + `/a.mkv","` + folder + `/b.srt"]`,
+		},
+		"one is hidden": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":0},{"name":"Film/.nfo","size":3,"progress":0}]`, before: `["` + folder + `/a.mkv"]`, left: true,
+		},
+		"one is hidden, and only its progress is stale": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":1},{"name":"Film/.nfo","size":3,"progress":0}]`, before: `["` + folder + `/a.mkv"]`, left: true,
+		},
+	} {
+		s := deletionCase{own: map[string]any{"amount_left": 0}, files: map[string]string{hashA: test.files}}.standin(t)
+		s.answers["app/getDirectoryContent"] = func(w http.ResponseWriter, r *http.Request) {
+			if s.hasDeleted() {
+				text(http.StatusOK, `[]`)(w, r)
+				return
+			}
+			text(http.StatusOK, test.before)(w, r)
+		}
+		client := s.client()
+		client.lookWait = time.Millisecond
+		plan, err := client.PlanDeletion(t.Context(), ref)
+		if err != nil || plan.Refusal != "" {
+			t.Errorf("%s: the question is %q, %v", name, plan.Refusal, err)
+			continue
+		}
+		if _, err = client.RemoveWithFiles(t.Context(), ref, plan.Fingerprint); errors.Is(err, core.ErrDownloadFilesLeft) != test.left || (err != nil) != test.left {
+			t.Errorf("%s: %v, want the files left: %t", name, err, test.left)
+		}
+	}
+}
