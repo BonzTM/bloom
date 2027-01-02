@@ -67,7 +67,7 @@ func (s *oidcFlowStore) ClaimOIDCFlow(ctx context.Context, token string) (bool, 
 	if token == "" {
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
+	ctx, cancel := context.WithTimeout(inTime(ctx), sessionOperationLimit)
 	defer cancel()
 	digest := sha256.Sum256([]byte(token))
 	storedToken := base64.RawURLEncoding.EncodeToString(digest[:])
@@ -132,7 +132,7 @@ func (s *sessionStore) Delete(token string) error {
 }
 
 func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
+	ctx, cancel := context.WithTimeout(inTime(ctx), sessionOperationLimit)
 	defer cancel()
 	query := "SELECT data, account_id, expiry FROM sessions WHERE token = $1 AND expiry > $2"
 	var data []byte
@@ -155,7 +155,7 @@ func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool,
 }
 
 func (s *sessionStore) CommitCtx(ctx context.Context, token string, data []byte, expiry time.Time) error {
-	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
+	ctx, cancel := context.WithTimeout(inTime(ctx), sessionOperationLimit)
 	defer cancel()
 	owner := decodeSessionOwner(data)
 	query := sessionUpsertQuery
@@ -217,7 +217,7 @@ func (s *sessionStore) adoptSession(ctx context.Context, token string, data []by
 }
 
 func (s *sessionStore) DeleteCtx(ctx context.Context, token string) error {
-	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
+	ctx, cancel := context.WithTimeout(inTime(ctx), sessionOperationLimit)
 	defer cancel()
 	if _, err := s.pool.ExecContext(ctx, "DELETE FROM sessions WHERE token = $1", token); err != nil {
 		return fmt.Errorf("delete session: %w", errors.Join(core.ErrSessionStore, poolError(s.pool, err)))

@@ -135,7 +135,7 @@ func (c *queuedConn) Unwrap() driver.Conn { return c.sqliteDriverConn }
 // start waits for a turn unless the statement surely reads. A caller that comes after
 // its deadline gets only that error, because the database is not the cause.
 func (c *queuedConn) start(ctx context.Context, kind statementKind) error {
-	if err := ctx.Err(); err != nil {
+	if err := inTime(ctx).Err(); err != nil {
 		return err
 	}
 	switch {
@@ -346,7 +346,7 @@ func (c *queuedConn) Close() error {
 func busyError(err error) error {
 	var failure *sqlitelib.Error
 	switch {
-	case err == nil || errors.Is(err, core.ErrDatabaseBusy):
+	case err == nil || errors.Is(err, core.ErrDatabaseBusy) || errors.Is(err, errTooLate):
 		return err
 	case errors.As(err, &failure) && failure.Code()&0xff == sqlite3.SQLITE_BUSY:
 		return fmt.Errorf("%w: another connection kept the database file locked: %w", core.ErrDatabaseBusy, err)

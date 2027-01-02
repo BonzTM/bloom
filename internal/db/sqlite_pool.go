@@ -14,8 +14,13 @@ import (
 func sqliteQueries(pool *sql.DB) *sqlite.Queries { return sqlite.New(sqlitePool{pool}) }
 
 // sqlitePool is a pool whose single writes with RETURNING never report a stored write
-// as failed. Exec does not need it: database/sql returns its result as it is.
+// as failed. Exec does not need that: database/sql returns its result as it is.
 type sqlitePool struct{ *sql.DB }
+
+// ExecContext runs a statement without rows.
+func (p sqlitePool) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return p.DB.ExecContext(inTime(ctx), query, args...)
+}
 
 // QueryContext runs a query that can return many rows.
 func (p sqlitePool) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -31,6 +36,7 @@ func (p sqlitePool) QueryRowContext(ctx context.Context, query string, args ...a
 // the caller only until the write is stored. The wait for a connection, the turn and the
 // statement keep their limit, and the finished rows stay readable.
 func untilStored(ctx context.Context, query string) context.Context {
+	ctx = inTime(ctx)
 	if statementKindOf(query) == statementReads {
 		return ctx
 	}

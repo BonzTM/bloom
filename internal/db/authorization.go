@@ -122,7 +122,7 @@ func withTransaction(ctx context.Context, pool *sql.DB, work func(*sql.Tx) error
 	if pool == nil || work == nil {
 		return fmt.Errorf("database transaction: %w", core.ErrInvalidArgument)
 	}
-	tx, err := pool.BeginTx(ctx, nil)
+	tx, err := pool.BeginTx(inTime(ctx), nil)
 	if err != nil {
 		return fmt.Errorf("begin database transaction: %w", poolError(pool, err))
 	}

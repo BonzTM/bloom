@@ -125,7 +125,7 @@ func (s *accountSessionStore) EndAccountSession(ctx context.Context, account cor
 		if item.session.ID != sessionID {
 			continue
 		}
-		deleteCtx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
+		deleteCtx, cancel := context.WithTimeout(inTime(ctx), sessionOperationLimit)
 		defer cancel()
 		_, err = s.pool.ExecContext(deleteCtx, "DELETE FROM sessions WHERE token = $1 AND account_id = $2", item.token, account.ID)
 		if err != nil {
@@ -137,7 +137,7 @@ func (s *accountSessionStore) EndAccountSession(ctx context.Context, account cor
 }
 
 func (s *accountSessionStore) load(ctx context.Context, account core.Account) (_ []storedSession, retErr error) {
-	ctx, cancel := context.WithTimeout(ctx, sessionOperationLimit)
+	ctx, cancel := context.WithTimeout(inTime(ctx), sessionOperationLimit)
 	defer cancel()
 	now := (&sessionStore{driver: s.driver}).expiryValue(s.clock.Now())
 	rows, err := s.pool.QueryContext(ctx,

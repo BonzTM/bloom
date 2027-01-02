@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
 )
 
@@ -329,4 +330,41 @@ func TestDeadlineBeforeTheStatementIsNotBusy(t *testing.T) {
 			t.Errorf("%s = %v, want only the deadline", query, err)
 		}
 	}
+}
+
+type lateClock struct{}
+
+func (lateClock) Now() time.Time { return time.Now() }
+
+// A slow password hash used up the whole time of a request. The database was free, and
+// the log must not send the operator to look for a lock.
+func TestDeadlineBeforeTheConnectionIsNotBusy(t *testing.T) {
+	pool, queue := queuedFile(t, "5000")
+	permissions := newSQLiteAuthorization(pool)
+	accounts := &sqliteAccounts{q: sqliteQueries(pool)}
+	sessions := &sessionStore{pool: pool, driver: config.DriverSQLite, clock: lateClock{}}
+	own := &accountSessionStore{pool: pool, driver: config.DriverSQLite, clock: lateClock{}}
+	late, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	for name, ask := range map[string]func() error{
+		"a write transaction": func() error {
+			return withSQLiteWriteTransaction(late, pool, func(*sql.Conn) error { return nil })
+		},
+		"a transaction":     func() error { return withTransaction(late, pool, func(*sql.Tx) error { return nil }) },
+		"one write":         func() error { return sqliteQueries(pool).DeleteEmailConfirmations(late, "x") },
+		"permissions":       func() error { _, err := permissions.Permissions(late, "x"); return err },
+		"roles":             func() error { _, err := permissions.ListRoles(late, "", 1); return err },
+		"an account":        func() error { _, err := accounts.GetAccount(late, "x"); return err },
+		"find a session":    func() error { _, _, err := sessions.FindCtx(late, "x"); return err },
+		"save a session":    func() error { return sessions.CommitCtx(late, "x", nil, time.Now()) },
+		"delete a session":  func() error { return sessions.DeleteCtx(late, "x") },
+		"claim a sign-in":   func() error { _, err := (&oidcFlowStore{pool: pool}).ClaimOIDCFlow(late, "x"); return err },
+		"list the sessions": func() error { _, err := own.load(late, core.Account{ID: "x"}); return err },
+	} {
+		err := ask()
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrDatabaseBusy) || !strings.Contains(err.Error(), "the time of the request was over before") {
+			t.Errorf("%s = %v, want that the request came too late", name, err)
+		}
+	}
+	requireFree(t, queue)
 }
