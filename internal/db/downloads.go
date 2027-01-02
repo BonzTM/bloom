@@ -343,9 +343,8 @@ func (s *downloads) endRetried(ctx context.Context, id string, at time.Time) err
 	}
 }
 
-// endFailed deals with a download that failed, is missing or, for a block, waits. One that was not
-// sent is given up, so that
-// nothing leads to its file any more.
+// endFailed deals with a download that failed, is missing or, for a block, waits or was removed.
+// One that was not sent is given up, so that nothing leads to its file any more.
 func (s *downloads) endFailed(ctx context.Context, before core.Download, how core.DownloadHandling, at time.Time) error {
 	if before.Phase == core.DownloadFollowing {
 		return s.handle(ctx, before.ID, how, at)

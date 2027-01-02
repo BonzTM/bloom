@@ -85,8 +85,8 @@ func testBlockedReleases(t *testing.T, s *downloadSuite) {
 	}
 }
 
-// testBlockDownload: what waits, failed or is missing is handled with the block. Another one of the
-// same release that waits is not.
+// testBlockDownload: what waits, failed, is missing or was removed is handled with the
+// block. Another one of the same release that waits is not.
 func testBlockDownload(t *testing.T, s *downloadSuite) {
 	t.Helper()
 	at := siteStart.Add(time.Hour)
@@ -110,17 +110,37 @@ func testBlockDownload(t *testing.T, s *downloadSuite) {
 	s.saw(t, failed, 0, core.DownloadFailed)
 	s.saw(t, runs, 0, core.DownloadDownloading)
 	s.saw(t, finished, 0, core.DownloadFinished)
+	removed, files, handled := s.create(t, "removed"), s.create(t, "removed, with files"), s.create(t, "removed and handled")
+	s.saw(t, removed, 0, core.DownloadDownloading)
+	s.saw(t, files, 0, core.DownloadFinished)
+	s.saw(t, handled, 0, core.DownloadFailed)
+	for _, download := range []core.Download{removed, files, handled} {
+		s.remove(t, download)
+	}
+	if err := s.store.HandleDownload(t.Context(), handled.ID, core.DownloadHandledByPerson, siteStart.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	paused := s.create(t, "paused by Bloom")
+	s.saw(t, paused, 0, core.DownloadDownloading)
+	pause := s.begin(t, paused.ID, core.DownloadRemovalPauses, time.Minute)
+	if err := s.store.EndDownloadRemoval(t.Context(), pause, true, pause.At); err != nil {
+		t.Fatal(err)
+	}
 	for name, test := range map[string]struct {
 		download core.Download
 		handled  bool
 		phase    core.DownloadPhase
 	}{
-		"not sent":  {notSent, true, core.DownloadGivenUp},
-		"failed":    {failed, true, core.DownloadFollowing},
-		"waits":     {waits, true, core.DownloadGivenUp},
-		"runs":      {runs, false, core.DownloadFollowing},
-		"finished":  {finished, false, core.DownloadFollowing},
-		"uncertain": {unclear, false, core.DownloadUnclear},
+		"not sent":               {notSent, true, core.DownloadGivenUp},
+		"failed":                 {failed, true, core.DownloadFollowing},
+		"waits":                  {waits, true, core.DownloadGivenUp},
+		"runs":                   {runs, false, core.DownloadFollowing},
+		"finished":               {finished, false, core.DownloadFollowing},
+		"uncertain":              {unclear, false, core.DownloadUnclear},
+		"removed while it ran":   {removed, true, core.DownloadFollowing},
+		"finished, then removed": {files, true, core.DownloadFollowing},
+		"removed and handled":    {handled, false, core.DownloadFollowing},
+		"paused by Bloom":        {paused, false, core.DownloadFollowing},
 	} {
 		before := s.get(t, test.download.ID)
 		block, isNew, err := s.store.BlockDownload(t.Context(), test.download.ID, core.BlockedRelease{ID: mustID(t), BlockedAt: at})

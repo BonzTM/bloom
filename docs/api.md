@@ -235,8 +235,8 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   `download_cannot_be_retried`. It is `blocked` when somebody blocked the release, and the answer is `409` with
   `release_blocked`. It needs `releases.search` too.
 - `POST …/{id}/block` blocks the release of a download, and `POST /api/v1/downloaders/blocked` with a `release_id` blocks
-  a result of your own search. The first one also handles a download that waits, failed or is missing. The second one also needs
-  `releases.search`. From then on, sending this release gets `409` with `release_blocked`, until somebody removes it
+  a result of your own search. The first one also handles a download that waits, failed, is missing or was removed. The
+  second one also needs `releases.search`. From then on, sending this release gets `409` with `release_blocked`, until somebody removes it
   with `DELETE /api/v1/downloaders/blocked/{id}`. `GET /api/v1/downloaders/blocked` lists the blocked ones, and a result
   of a search has `blocked`.
 - Bloom knows a blocked release by its name at its site, and a torrent also by its hash. So the same torrent from another

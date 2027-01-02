@@ -53,7 +53,7 @@ func (s *downloads) BlockDownload(ctx context.Context, downloadID string, releas
 		}
 		release.Fingerprint, release.Hashes, release.Protocol = before.Release.Fingerprint, before.Hashes, before.Release.Protocol
 		release.Name, release.SiteName = before.Release.Name, before.Release.SiteName
-		if stored, err = tx.block(ctx, release); err != nil || before.Retry() == "" && before.Phase != core.DownloadWaiting {
+		if stored, err = tx.block(ctx, release); err != nil || !before.EndsWithBlock() {
 			return err
 		}
 		err = tx.endFailed(ctx, before, core.DownloadHandledByBlock, release.BlockedAt)

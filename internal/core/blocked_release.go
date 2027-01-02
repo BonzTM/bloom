@@ -41,8 +41,8 @@ type BlockedReleaseCursor struct {
 type BlockedReleases interface {
 	// BlockRelease returns the stored one, and false when the release was blocked before.
 	BlockRelease(ctx context.Context, release BlockedRelease) (BlockedRelease, bool, error)
-	// BlockDownload blocks the release of a download. One that waits, failed or is missing
-	// is handled with it. In another phase it stays as it is.
+	// BlockDownload blocks the release of a download. One that waits, failed, is
+	// missing or was removed is handled with it. In another phase it stays as it is.
 	BlockDownload(ctx context.Context, downloadID string, release BlockedRelease) (BlockedRelease, bool, error)
 	// ListBlockedReleases returns the newest first. Without after, it begins with the first page.
 	ListBlockedReleases(ctx context.Context, after *BlockedReleaseCursor, pageSize int) ([]BlockedRelease, error)
@@ -50,4 +50,11 @@ type BlockedReleases interface {
 	UnblockRelease(ctx context.Context, id string) error
 	// BlockedFingerprints returns those of the given ones that are blocked.
 	BlockedFingerprints(ctx context.Context, fingerprints []string) ([]string, error)
+}
+
+// EndsWithBlock reports whether a person who blocks the release of this download has dealt with
+// the download too. The files of a job that finished and is still at its client are there to use.
+func (d Download) EndsWithBlock() bool {
+	removed := d.Phase == DownloadFollowing && !d.RemovedAt.IsZero() && d.HandledAt.IsZero()
+	return d.Phase == DownloadWaiting || d.Retry() != "" || removed
 }

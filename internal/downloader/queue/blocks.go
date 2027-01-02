@@ -6,8 +6,8 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// BlockDownload blocks the release of a download. One that waits, failed or is missing is
-// handled with it.
+// BlockDownload blocks the release of a download. One that waits, failed, is missing or
+// was removed is handled with it.
 func (d *Desk) BlockDownload(ctx context.Context, accountID, id string) (core.BlockedRelease, bool, error) {
 	block, err := d.newBlock(accountID)
 	if err != nil {
