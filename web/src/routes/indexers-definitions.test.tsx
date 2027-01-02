@@ -11,6 +11,7 @@ import {
   setMockIndexerSites,
   setMockModule,
 } from "../mocks/indexer-handlers.js";
+import { createGate } from "../test/gate.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
 
@@ -188,6 +189,43 @@ it("uploads a file, after one that Bloom cannot use", async () => {
   expect(fact(section, "Source")).toBe("An uploaded file");
   expect(fact(section, "License")).toBe("MIT License");
   expect(fact(section, "Date")).toBe("Not known");
+});
+
+// An upload over a slow line takes minutes, and another choice would be lost with the form.
+it("takes no other file and no other address while it sends one", async () => {
+  const user = userEvent.setup();
+  const gate = createGate();
+  const busy = jsonApi(async () => {
+    await gate.wait;
+    return indexerRefusal(503, "unavailable");
+  });
+  server.use(http.put(`${PATH}/set`, busy), http.put(`${PATH}/source`, busy));
+  await openDefinitions();
+  await user.click(screen.getByRole("button", { name: "Upload a file" }));
+  await user.upload(
+    screen.getByLabelText("File"),
+    new File(["one definition"], "set.zip", { type: "application/zip" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Upload" }));
+  expect(
+    await screen.findByRole("button", { name: "Uploading…" }),
+  ).toHaveFocus();
+  expect(screen.getByLabelText("File")).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  await user.click(screen.getByRole("button", { name: "Change source" }));
+  await user.click(screen.getByLabelText("Another address"));
+  await user.type(
+    screen.getByLabelText("Address"),
+    "https://files.example.org/set.zip{enter}",
+  );
+  expect(await screen.findByRole("button", { name: "Saving…" })).toHaveFocus();
+  for (const label of ["The public source", "Address", "Other allowed hosts"]) {
+    expect(screen.getByLabelText(label)).toBeDisabled();
+  }
+  gate.open();
+  expect(await screen.findByRole("alert")).toHaveFocus();
+  expect(screen.getByLabelText("Address")).toBeEnabled();
 });
 
 it("turns into the page of a module that is off", async () => {

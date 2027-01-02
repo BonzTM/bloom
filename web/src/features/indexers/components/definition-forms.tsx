@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import type {
   DefinitionSourceInput,
@@ -36,6 +37,7 @@ export function SourceForm({
 }: FormProps<DefinitionSourceInput> &
   Readonly<{ source: DefinitionState["source"] }>): ReactNode {
   const formId = useId();
+  const saving = useSavingForm(pending);
   const [isPublic, setIsPublic] = useState(source.is_default);
   const [errors, setErrors] = useState<SourceErrors>({});
   const shown = { ...serverSourceErrors(serverError), ...errors };
@@ -55,6 +57,7 @@ export function SourceForm({
     const result = readSourceInput(new FormData(event.currentTarget));
     if ("input" in result) {
       setErrors({});
+      saving.hold();
       onSubmit(result.input);
       return;
     }
@@ -73,69 +76,72 @@ export function SourceForm({
       aria-busy={pending}
     >
       <FormProblem error={serverError} />
-      <fieldset>
-        <legend>Source</legend>
-        {[true, false].map((choice) => (
-          <label key={String(choice)} className="choice">
-            <input
-              type="radio"
-              name="kind"
-              value={choice ? "public" : "own"}
-              checked={isPublic === choice}
-              onChange={() => {
-                setIsPublic(choice);
-              }}
-            />{" "}
-            {choice ? "The public source" : "Another address"}
-          </label>
-        ))}
-      </fieldset>
-      {isPublic ? null : (
-        <>
-          <div>
-            <label htmlFor={`${formId}-address`}>Address</label>
-            <input
-              {...described("address")}
-              type="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://files.example.com/definitions.zip"
-              defaultValue={own?.address}
-            />
-            <p id={`${formId}-address-hint`} className="field-hint">
-              A .zip file with definitions, at most 16 MB. Bloom sends no
-              password there.
-            </p>
-            <FieldError
-              formId={formId}
-              field="address"
-              message={shown.address}
-            />
-          </div>
-          <div>
-            <label htmlFor={`${formId}-allowed_hosts`}>
-              Other allowed hosts
+      <FormFields locked={saving.isSaving}>
+        <fieldset>
+          <legend>Source</legend>
+          {[true, false].map((choice) => (
+            <label key={String(choice)} className="choice">
+              <input
+                type="radio"
+                name="kind"
+                value={choice ? "public" : "own"}
+                checked={isPublic === choice}
+                onChange={() => {
+                  setIsPublic(choice);
+                }}
+              />{" "}
+              {choice ? "The public source" : "Another address"}
             </label>
-            <textarea
-              {...described("allowed_hosts")}
-              rows={3}
-              spellCheck={false}
-              defaultValue={own?.allowed_hosts.join("\n")}
-            />
-            <p id={`${formId}-allowed_hosts-hint`} className="field-hint">
-              Some sources send Bloom to another host for the file. Enter one on
-              each line.
-            </p>
-            <FieldError
-              formId={formId}
-              field="allowed_hosts"
-              message={shown.allowed_hosts}
-            />
-          </div>
-        </>
-      )}
+          ))}
+        </fieldset>
+        {isPublic ? null : (
+          <>
+            <div>
+              <label htmlFor={`${formId}-address`}>Address</label>
+              <input
+                {...described("address")}
+                type="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://files.example.com/definitions.zip"
+                defaultValue={own?.address}
+              />
+              <p id={`${formId}-address-hint`} className="field-hint">
+                A .zip file with definitions, at most 16 MB. Bloom sends no
+                password there.
+              </p>
+              <FieldError
+                formId={formId}
+                field="address"
+                message={shown.address}
+              />
+            </div>
+            <div>
+              <label htmlFor={`${formId}-allowed_hosts`}>
+                Other allowed hosts
+              </label>
+              <textarea
+                {...described("allowed_hosts")}
+                rows={3}
+                spellCheck={false}
+                defaultValue={own?.allowed_hosts.join("\n")}
+              />
+              <p id={`${formId}-allowed_hosts-hint`} className="field-hint">
+                Some sources send Bloom to another host for the file. Enter one
+                on each line.
+              </p>
+              <FieldError
+                formId={formId}
+                field="allowed_hosts"
+                message={shown.allowed_hosts}
+              />
+            </div>
+          </>
+        )}
+      </FormFields>
       <FormActions
         pending={pending}
+        submit={saving.submit}
         label="Save and download"
         busyLabel="Saving…"
         onCancel={onCancel}
@@ -151,6 +157,7 @@ export function UploadForm({
   onCancel,
 }: FormProps<File>): ReactNode {
   const formId = useId();
+  const saving = useSavingForm(pending);
   const [problem, setProblem] = useState<string>();
   const shown = problem ?? serverFileProblem(serverError);
 
@@ -165,6 +172,7 @@ export function UploadForm({
     const wrong = fileProblem(file ?? undefined);
     setProblem(wrong);
     if (wrong === undefined && file) {
+      saving.hold();
       onSubmit(file);
       return;
     }
@@ -179,24 +187,27 @@ export function UploadForm({
       aria-busy={pending}
     >
       <FormProblem error={serverError} />
-      <div>
-        <label htmlFor={`${formId}-file`}>File</label>
-        <input
-          id={`${formId}-file`}
-          type="file"
-          name="file"
-          accept=".zip,application/zip"
-          aria-invalid={shown !== undefined}
-          aria-describedby={`${fieldErrorId(formId, "file")} ${formId}-file-hint`}
-        />
-        <p id={`${formId}-file-hint`} className="field-hint">
-          A .zip file with definitions as .yml files, at most 16 MB. Bloom keeps
-          it until you upload another one or save a source.
-        </p>
-        <FieldError formId={formId} field="file" message={shown} />
-      </div>
+      <FormFields locked={saving.isSaving}>
+        <div>
+          <label htmlFor={`${formId}-file`}>File</label>
+          <input
+            id={`${formId}-file`}
+            type="file"
+            name="file"
+            accept=".zip,application/zip"
+            aria-invalid={shown !== undefined}
+            aria-describedby={`${fieldErrorId(formId, "file")} ${formId}-file-hint`}
+          />
+          <p id={`${formId}-file-hint`} className="field-hint">
+            A .zip file with definitions as .yml files, at most 16 MB. Bloom
+            keeps it until you upload another one or save a source.
+          </p>
+          <FieldError formId={formId} field="file" message={shown} />
+        </div>
+      </FormFields>
       <FormActions
         pending={pending}
+        submit={saving.submit}
         label="Upload"
         busyLabel="Uploading…"
         onCancel={onCancel}
@@ -222,18 +233,20 @@ function FormProblem({ error }: Readonly<{ error: unknown }>): ReactNode {
 
 function FormActions({
   pending,
+  submit,
   label,
   busyLabel,
   onCancel,
 }: Readonly<{
   pending: boolean;
+  submit: ReturnType<typeof useSavingForm>["submit"];
   label: string;
   busyLabel: string;
   onCancel: () => void;
 }>): ReactNode {
   return (
     <div className="form-actions">
-      <button type="submit" className="btn-primary" aria-disabled={pending}>
+      <button {...submit} type="submit" className="btn-primary">
         {pending ? busyLabel : label}
       </button>
       <button type="button" className="btn-ghost" onClick={onCancel}>
