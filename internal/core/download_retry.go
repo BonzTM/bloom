@@ -30,7 +30,7 @@ func (d Download) Retry() DownloadRetry {
 		return DownloadRetryClientRemoved
 	case d.Release.SealedRef == (SecretText{}):
 		return DownloadRetryReleaseGone
-	case failedJob && d.ClientKind == DownloadClientQBittorrent && d.AbsentSince.IsZero():
+	case failedJob && d.ClientKind == DownloadClientQBittorrent && d.AbsentSince.IsZero() && d.RemovedAt.IsZero():
 		return DownloadRetryStillAtClient
 	default:
 		return DownloadRetryPossible

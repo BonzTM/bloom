@@ -728,6 +728,31 @@ it("retries what failed, and says what came of it", async () => {
   expect(await rowOf(/^Release\.2/u)).toHaveTextContent("Waiting");
 });
 
+it("retries a failed one that was removed before, and keeps Handled for it", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    mockDownload(1, {
+      phase: "following",
+      job: job({ state: "failed" }),
+      removed_at: "2027-01-02T12:00:00Z",
+      retry: "possible",
+    }),
+  ]);
+  renderApp("/downloads?view=attention");
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent("Removed");
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map(({ textContent }) => textContent),
+  ).toEqual(["Retry Release.1", "Handled Release.1"]);
+  await user.click(within(row).getByRole("button", { name: /^Retry/u }));
+  expect(
+    await screen.findByText("Bloom sends Release.1 again. See Running."),
+  ).toBeVisible();
+});
+
 it.each([
   ["client_removed", "Alpha was removed from Bloom."],
   ["release_gone", "Site does not have this file for Bloom any more."],

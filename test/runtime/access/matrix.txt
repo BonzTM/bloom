@@ -455,7 +455,7 @@ GET /downloaders/downloads/{id}/removal
 	almost owner, owner | 200
 POST /downloaders/downloads/{id}/removal
 	needs: downloads.manage
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .ended_at .id .job .job.left .job.seen_at .job.state .job_name .phase .release .release.name .release.protocol .release.site_name .removed_at .sent_at .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .ended_at .id .job .job.left .job.seen_at .job.state .job_name .phase .release .release.name .release.protocol .release.site_name .removed_at .retry .sent_at .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «removable download» | changes ~downloads(«removable download») removed_at=<now> | logs download.remove success keep_files

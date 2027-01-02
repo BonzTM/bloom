@@ -151,6 +151,15 @@ func (s *downloadSuite) saw(t *testing.T, download core.Download, after time.Dur
 	}
 }
 
+// remove has Bloom take the job out of its client.
+func (s *downloadSuite) remove(t *testing.T, download core.Download) {
+	t.Helper()
+	removal := s.begin(t, download.ID, core.DownloadRemovalKeepsFiles, time.Minute)
+	if err := s.store.EndDownloadRemoval(t.Context(), removal, true, removal.At); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (s *downloadSuite) assertPhase(t *testing.T, when, id string, want core.DownloadPhase, hasRef bool) core.Download {
 	t.Helper()
 	got := s.get(t, id)
@@ -1357,17 +1366,19 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 		next.Replaces = before.ID
 		return next, s.store.RetryDownload(t.Context(), next)
 	}
-	notSent, failed, runs := s.create(t, "not sent"), s.create(t, "failed"), s.create(t, "runs")
+	notSent, failed, runs, removed := s.create(t, "not sent"), s.create(t, "failed"), s.create(t, "runs"), s.create(t, "removed")
 	intent := s.send(t, notSent.ID, 0)
 	if err := s.store.EndDownloadSend(t.Context(), intent, core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "rejected", NextTryAt: siteStart, At: siteStart}); err != nil {
 		t.Fatal(err)
 	}
 	s.saw(t, failed, 0, core.DownloadFailed)
 	s.saw(t, runs, 0, core.DownloadDownloading)
+	s.saw(t, removed, 0, core.DownloadFailed)
+	s.remove(t, removed)
 	if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET client_kind = 'sabnzbd'"); err != nil { // A failed torrent has to be removed first.
 		t.Fatal(err)
 	}
-	for _, before := range []core.Download{notSent, failed} {
+	for _, before := range []core.Download{notSent, failed, removed} {
 		next, err := retry(before)
 		if err != nil {
 			t.Fatalf("%s: %v", before.Release.Fingerprint, err)
@@ -1383,6 +1394,26 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 		if _, err := s.store.GetDownload(t.Context(), second.ID); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("the second click stored one: %v", err)
 		}
+	}
+	// The same release waits for a person at this client, until somebody handles that one.
+	held, later := s.create(t, "held"), s.newDownload(t, "held", at)
+	s.saw(t, held, 0, core.DownloadFailed)
+	if _, _, err := s.store.CreateDownload(t.Context(), later); err != nil {
+		t.Fatal(err)
+	}
+	s.saw(t, later, 0, core.DownloadFailed)
+	s.saw(t, held, 2*time.Hour, core.DownloadNeedsAttention)
+	if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET client_kind = 'sabnzbd'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retry(later); !errors.Is(err, core.ErrDownloadOpen) {
+		t.Errorf("beside one that is held: %v", err)
+	}
+	if err := s.store.HandleDownload(t.Context(), held.ID, core.DownloadHandledByPerson, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retry(later); err != nil {
+		t.Errorf("beside one that somebody handled: %v", err)
 	}
 	if _, err := retry(runs); !errors.Is(err, core.ErrDownloadPhase) {
 		t.Errorf("one that runs: %v", err)
