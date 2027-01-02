@@ -18,6 +18,9 @@ const (
 	maxRetryDelay          = 6 * time.Hour
 	defaultDegradedAfter   = 3
 	defaultRetentionBatch  = 500
+	// recordLimit is how long the result of a sent message can take to store, also after
+	// Bloom was told to stop.
+	recordLimit = 5 * time.Second
 )
 
 // ChannelResolver resolves a channel for one claimed delivery.
@@ -220,6 +223,14 @@ func (w *Worker) deliver(ctx context.Context, delivery core.NotificationDelivery
 	if err != nil {
 		return w.fail(ctx, delivery, err)
 	}
+	return w.complete(ctx, delivery)
+}
+
+// complete records an answer also when Bloom stops. Otherwise a restart sends the message
+// again, although the channel has it.
+func (w *Worker) complete(ctx context.Context, delivery core.NotificationDelivery) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+	defer cancel()
 	now := core.NormalizeTime(w.deps.Clock.Now())
 	if err := w.deps.Store.CompleteNotificationDelivery(ctx, delivery.ID, delivery.LeaseToken, now); err != nil {
 		return fmt.Errorf("complete notification delivery: %w", err)

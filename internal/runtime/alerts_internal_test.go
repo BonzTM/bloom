@@ -67,6 +67,7 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"channel away until Bloom gives up", alertChannelGone},
 		{"alerts off and on during a slow send", alertOffAndOnDuringSend},
 		{"quiet hours", alertQuietHours},
+		{"restart right after an answer", alertRestartAfterAnswer},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)
@@ -98,14 +99,16 @@ type alertRig struct {
 	driver config.Driver
 	gate   *moduleGate
 
-	mu      sync.Mutex
-	on      bool
-	fails   error
-	deleted bool
-	sent    []sentAlert
-	refuse  int           // how many more messages arrive without a clear answer
-	away    time.Duration // the channel is overloaded and asks to come back after this time
-	sending func()        // what happens while a slow channel has the next message, before it fails
+	mu       sync.Mutex
+	on       bool
+	fails    error
+	deleted  bool
+	sent     []sentAlert
+	refuse   int           // how many more messages arrive without a clear answer
+	away     time.Duration // the channel is overloaded and asks to come back after this time
+	sending  func()        // what happens while a slow channel has the next message, before it fails
+	answered func()        // what happens when the channel has just taken the next message
+	cancel   func()        // tells the last started process to stop
 }
 
 type sentAlert struct {
@@ -184,6 +187,10 @@ func (c alertChannelEnd) Send(_ context.Context, message core.RenderedNotificati
 	}
 	c.rig.mu.Lock()
 	defer c.rig.mu.Unlock()
+	if c.rig.answered != nil {
+		c.rig.answered()
+		c.rig.answered = nil
+	}
 	c.rig.sent = append(c.rig.sent, sentAlert{
 		c.id, message.Payload.DeliveryID, message.Payload.EventType,
 		fmt.Sprintf("%s %s %+v", message.Subject, message.PlainBody, message.Payload),
@@ -261,6 +268,7 @@ func (noAlertMetrics) SetNotificationOutboxDepth(int64)           {}
 func (r *alertRig) start(clock core.Clock) (stop func()) {
 	r.Helper()
 	ctx, cancel := context.WithCancel(r.Context())
+	r.set(func() { r.cancel = cancel })
 	var running sync.WaitGroup
 	for _, run := range r.process(clock) {
 		running.Go(func() {
@@ -591,6 +599,20 @@ func alertOffAndOnDuringSend(r *alertRig) {
 	if r.sending != nil {
 		r.Error("nothing was sent, so nothing is proven")
 	}
+}
+
+// alertRestartAfterAnswer: the operator restarts Bloom when the channel has the message,
+// and Bloom has not stored that yet.
+func alertRestartAfterAnswer(r *alertRig) {
+	stop := r.start(&movedClock{})
+	r.set(func() { r.answered = r.cancel })
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	stop()
+	r.want("before the restart", "wants opened")
+	defer r.start(&movedClock{})()
+	time.Sleep(5 * time.Minute)
+	r.want("no second copy after a clear answer", "wants opened")
 }
 
 // alertQuietHours counts the writes: each one moves the watch.
