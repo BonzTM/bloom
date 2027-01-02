@@ -215,6 +215,7 @@ type Querier interface {
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt time.Time) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
+	DeleteIndexerHelper(ctx context.Context) error
 	DeleteIndexerSite(ctx context.Context, id string) (int64, error)
 	// Played marks, also those that a Bloom export brought. One with a playing time is a
 	// real watch, whatever its origin says. ListStoredPlays explains the || ''.
@@ -339,6 +340,8 @@ type Querier interface {
 	GetImport(ctx context.Context, id string) (Import, error)
 	GetImportUploadChunk(ctx context.Context, arg GetImportUploadChunkParams) ([]byte, error)
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
+	// The one helper for bot checks of spec 0007.
+	GetIndexerHelper(ctx context.Context) (GetIndexerHelperRow, error)
 	GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error)
 	GetIndexerSiteDefinition(ctx context.Context, siteID string) ([]byte, error)
 	GetInvite(ctx context.Context, id string) (GetInviteRow, error)
@@ -700,6 +703,7 @@ type Querier interface {
 	SaveAlert(ctx context.Context, arg SaveAlertParams) error
 	SaveCalendarTitle(ctx context.Context, arg SaveCalendarTitleParams) error
 	SaveFollowedTitleDetails(ctx context.Context, arg SaveFollowedTitleDetailsParams) error
+	SaveIndexerHelper(ctx context.Context, arg SaveIndexerHelperParams) error
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.
 	SelectClaimableImport(ctx context.Context, now sql.NullTime) (Import, error)
 	SelectClaimableLibrarySync(ctx context.Context, arg SelectClaimableLibrarySyncParams) (LibrarySync, error)

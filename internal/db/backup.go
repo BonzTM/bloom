@@ -30,7 +30,7 @@ var backupTables = []string{
 	"alert_channels", "alert_watch", "alerts",
 	"connection_health", "definition_sets", "definition_source", "definitions", "deleted_watches",
 	"download_clients", "download_managers", "downloads", "import_uploads", "imports",
-	"indexer_site_definitions", "indexer_site_uses", "indexer_sites",
+	"indexer_helper", "indexer_site_definitions", "indexer_site_uses", "indexer_sites",
 	"invite_libraries", "invite_provisioning_failures", "invite_redemptions", "invites",
 	"library_episode_files", "library_item_genres", "library_items", "library_syncs",
 	"library_title_records", "library_title_stays", "media_server_exclusions", "media_servers",

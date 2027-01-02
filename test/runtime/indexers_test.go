@@ -33,6 +33,7 @@ var indexerChecks = []indexerCheck{
 	{"waits", checkIndexerWaits},
 	{"site-off", checkIndexerSiteOff},
 	{"alerts", checkIndexerAlerts},
+	{"helper", checkHelper},
 	{"definition-site", checkDefinitionSite},
 	{"page-sites", checkPageSites},
 	{"cookie-site", checkCookieSite},

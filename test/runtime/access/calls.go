@@ -126,6 +126,8 @@ var Calls = map[string]Call{
 	"POST /indexers/sites/{id}/definition/retry":                            {Path: "/indexers/sites/{defined site}/definition/retry"},
 	"PUT /indexers/definitions/source":                                      {Body: `{"address":"https://sets.invalid/set.zip","allowed_hosts":["files.invalid"]}`},
 	"PUT /indexers/definitions/set":                                         {Body: "{definitions}", Archive: true},
+	"PUT /indexers/helper":                                                  {Body: `{"address":"{helper}/v1"}`},
+	"DELETE /indexers/helper":                                               {},
 	"POST /indexers/sites":                                                  {Body: `{"protocol":"newznab","name":"Another site","address":"{indexer}/newznab/api","api_key":"{indexer key}"}`},
 	"PUT /indexers/sites/{id}":                                              {Body: `{"protocol":"newznab","name":"Another name","address":"{indexer}/newznab/api","searches_per_day":5,"revision":1}`},
 	"DELETE /indexers/sites/{id}":                                           {Path: "/indexers/sites/{spare indexer site}"},

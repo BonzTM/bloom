@@ -193,6 +193,7 @@ type site struct {
 	serverID        string
 	indexer         *standin.Indexer
 	downloadClients *standin.DownloadClients
+	helper          *standin.Helper
 	// proxy has the settings with which Bloom reaches the stand-ins.
 	proxy []string
 	// repeatSync allows a second library sync, which a binary before 57ac91a needs.
@@ -245,6 +246,9 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 		closeIt(t, s.downloadClients.Close)
 		s.keepCalls(t, "download-client-calls", s.downloadClients.Server)
 	})
+	s.helper, err = standin.NewHelper(ctx, *address)
+	must(err)
+	t.Cleanup(func() { closeIt(t, s.helper.Close); s.keepCalls(t, "helper-calls", s.helper.Server) })
 	proxy, err := s.startRequestServices(ctx, t)
 	must(err)
 	s.proxy = proxy

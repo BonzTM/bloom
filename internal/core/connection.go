@@ -12,6 +12,8 @@ const (
 	ConnectionMediaServer ConnectionKind = "media_server"
 	// ConnectionDownloadClient is a registered download client (spec 0005).
 	ConnectionDownloadClient ConnectionKind = "download_client"
+	// ConnectionIndexerHelper is the helper for bot checks (spec 0007).
+	ConnectionIndexerHelper ConnectionKind = "indexer_helper"
 )
 
 // ConnectionKind tells which area a connection to an outside service belongs to.
@@ -19,7 +21,7 @@ type ConnectionKind string
 
 // Valid reports whether k belongs to the closed kind set.
 func (k ConnectionKind) Valid() bool {
-	return k == ConnectionDownloadManager || k == ConnectionMediaServer || k == ConnectionDownloadClient
+	return k == ConnectionDownloadManager || k == ConnectionMediaServer || k == ConnectionDownloadClient || k == ConnectionIndexerHelper
 }
 
 const (

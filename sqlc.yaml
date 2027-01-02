@@ -37,6 +37,7 @@ sql:
       - internal/db/queries/definition_sets.sql
       - internal/db/queries/module_switches.sql
       - internal/db/queries/indexer_sites.sql
+      - internal/db/queries/indexer_helper.sql
       - internal/db/queries/alerts.sql
       - internal/db/queries/indexer_site_uses.sql
       - internal/db/queries/release_searches.sql
@@ -110,6 +111,7 @@ sql:
       - internal/db/queries/definition_sets.sql
       - internal/db/queries/module_switches.sql
       - internal/db/queries/indexer_sites.sql
+      - internal/db/queries/indexer_helper.sql
       - internal/db/queries/alerts.sql
       - internal/db/queries/indexer_site_uses.sql
       - internal/db/queries/release_searches.sql

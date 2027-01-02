@@ -48,6 +48,7 @@ var rollbackChecks = []struct {
 	{"forward-modules", checkModulesAfterReturn},
 	{"forward-tracker", checkTrackerAfterReturn},
 	{"forward-downloads", checkDownloadsAfterReturn},
+	{"forward-helper", checkHelperAfterReturn},
 	{"alerts-up-again", checkAlertsUpAgain},
 	{"forward-definitions", checkDefinitionsAfterReturn},
 	{"forward-schedule", checkScheduleForward},
@@ -96,6 +97,7 @@ func TestRollback(t *testing.T) {
 			s.leaveSearchers(ctx, t)
 			state.search = s.leaveSearch(ctx, t)
 			s.leaveTrackers(ctx, t)
+			s.helperSaved(ctx, t, s.helper.URL)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")
 			s.leaveDownloads(ctx, t, state)
