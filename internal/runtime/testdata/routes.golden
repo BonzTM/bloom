@@ -35,6 +35,9 @@ POST /api/v1/download-managers access=permission permission=admin.settings also=
 GET /api/v1/download-managers access=permission permission=admin.settings also= any=[] authRequired
 DELETE /api/v1/download-managers/{id} access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/download-managers/{id}/options access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/downloaders/blocked access=permission permission=downloads.manage also= any=[] authRequired
+POST /api/v1/downloaders/blocked access=permission permission=downloads.manage also=releases.search any=[] authRequired
+DELETE /api/v1/downloaders/blocked/{id} access=permission permission=downloads.manage also= any=[] authRequired
 GET /api/v1/downloaders/clients access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/downloaders/clients access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 POST /api/v1/downloaders/clients/check access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
@@ -44,6 +47,7 @@ POST /api/v1/downloaders/clients/{id}/test access=permission permission=admin.se
 GET /api/v1/downloaders/downloads access=permission permission=downloads.manage also= any=[] authRequired
 POST /api/v1/downloaders/downloads access=permission permission=downloads.manage also=releases.search any=[] authRequired
 GET /api/v1/downloaders/downloads/{id} access=permission permission=downloads.manage also= any=[] authRequired
+POST /api/v1/downloaders/downloads/{id}/block access=permission permission=downloads.manage also= any=[] authRequired
 POST /api/v1/downloaders/downloads/{id}/give-up access=permission permission=downloads.manage also= any=[] authRequired
 POST /api/v1/downloaders/downloads/{id}/handled access=permission permission=downloads.manage also= any=[] authRequired
 GET /api/v1/downloaders/downloads/{id}/removal access=permission permission=downloads.manage also= any=[] authRequired streaming passiveSession

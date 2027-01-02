@@ -20,6 +20,10 @@ type downloads interface {
 	Retry(ctx context.Context, accountID, id string) (core.Download, error)
 	GiveUp(ctx context.Context, id string) (core.Download, error)
 	Handle(ctx context.Context, id string) (core.Download, error)
+	BlockDownload(ctx context.Context, accountID, id string) (core.BlockedRelease, bool, error)
+	BlockFound(ctx context.Context, accountID, releaseID string) (core.BlockedRelease, bool, error)
+	Unblock(ctx context.Context, id string) error
+	ListBlocked(ctx context.Context, after *core.BlockedReleaseCursor, pageSize int) ([]core.BlockedRelease, error)
 	Get(ctx context.Context, id string) (core.Download, error)
 	List(ctx context.Context, filter core.DownloadFilter) ([]core.Download, error)
 }
@@ -65,6 +69,8 @@ type downloadResponse struct {
 	Removal *downloadRemovalResponse `json:"removal,omitempty"`
 	// Retry says for a failed or missing one whether it can be sent once more, or why not.
 	Retry core.DownloadRetry `json:"retry,omitempty"`
+	// Blocked says that nobody may send the release now.
+	Blocked bool `json:"blocked,omitempty"`
 	// MissingSince is the first look without the job, once it is missing.
 	MissingSince *time.Time `json:"missing_since,omitempty"`
 	Replaces     string     `json:"replaces,omitempty"`
@@ -123,7 +129,7 @@ func downloadDTO(download core.Download, now time.Time) downloadResponse {
 		ID: download.ID, Phase: download.Phase, Reason: download.Reason, SentBy: download.AccountName,
 		Client:   downloadClientOfOne{ID: download.ClientID, Name: download.ClientName, Kind: download.ClientKind, Removed: download.ClientGone},
 		JobName:  downloader.JobName(download.ClientKind, release.Name, download.Mark),
-		Category: download.Category, Replaces: download.Replaces, Retry: download.Retry(), HandledHow: download.HandledHow, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
+		Category: download.Category, Replaces: download.Replaces, Retry: download.Retry(), Blocked: download.Blocked, HandledHow: download.HandledHow, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
 		Release: downloadReleaseResponse{Name: release.Name, SiteName: release.SiteName, Protocol: release.Protocol, Size: release.Size},
 	}
 	if release.Title != (core.DownloadSubject{}) {

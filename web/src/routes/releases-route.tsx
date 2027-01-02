@@ -16,8 +16,9 @@ import {
 import { hasPermission, permissions } from "../features/auth/permissions.js";
 import {
   NoClientFor,
-  SendRelease,
+  ReleaseActions,
 } from "../features/downloads/components/send-release.js";
+import { useBlockFound } from "../features/downloads/hooks/blocked-queries.js";
 import {
   useDownloadTargets,
   useSendRelease,
@@ -91,20 +92,32 @@ type PageProps = Readonly<{ accountId: string; mayChangeSites: boolean }>;
 type Sending = Readonly<{
   targets: ReturnType<typeof useDownloadTargets>;
   send: ReturnType<typeof useSendRelease>;
+  block: ReturnType<typeof useBlockFound>;
 }>;
 
 function useSending(
   accountId: string,
   mayManage: boolean,
-): Readonly<{ sending: Sending | undefined; lost: boolean }> {
+): Readonly<{ sending: Sending | undefined; lost: string | undefined }> {
   const maySend = useModulesOn().includes("downloaders") && mayManage;
   const targets = useDownloadTargets(accountId, maySend);
   const send = useSendRelease(accountId);
-  useSessionRecheck(accessDenial(send.error) !== undefined, send.submittedAt);
+  const block = useBlockFound(accountId);
+  const sendDenial = accessDenial(send.error);
+  const blockDenial = accessDenial(block.error);
+  useSessionRecheck(
+    sendDenial !== undefined || blockDenial !== undefined,
+    Math.max(send.submittedAt, block.submittedAt),
+  );
   return {
-    sending: maySend ? { targets, send } : undefined,
+    sending: maySend ? { targets, send, block } : undefined,
     // The button goes with the permission, so its row cannot say why.
-    lost: accessDenial(send.error) === "forbidden",
+    lost:
+      sendDenial === "forbidden"
+        ? "You may not send releases any more. Nothing was sent."
+        : blockDenial === "forbidden"
+          ? "You may not block releases any more. Nothing was blocked."
+          : undefined,
   };
 }
 
@@ -283,7 +296,7 @@ function SearchOutcome({
     unconfirmed: boolean;
     takesFocus: boolean;
     sending: Sending | undefined;
-    lostSending: boolean;
+    lostSending: string | undefined;
   }>): ReactNode {
   const heading = useRef<HTMLHeadingElement>(null);
   // The form that had the focus is a new one now. A reload leaves the focus alone.
@@ -314,13 +327,7 @@ function SearchOutcome({
         )
       ) : (
         <>
-          <ActionFailed
-            summary={
-              lostSending
-                ? "You may not send releases any more. Nothing was sent."
-                : undefined
-            }
-          />
+          <ActionFailed summary={lostSending} />
           <Found
             accountId={accountId}
             search={search.data}
@@ -407,7 +414,12 @@ function sendCell(
   return sending === undefined || targets === undefined || targets.length === 0
     ? undefined
     : (release) => (
-        <SendRelease release={release} targets={targets} send={sending.send} />
+        <ReleaseActions
+          release={release}
+          targets={targets}
+          send={sending.send}
+          block={sending.block}
+        />
       );
 }
 

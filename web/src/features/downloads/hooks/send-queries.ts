@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useModuleNews } from "../../modules/hooks/modules-queries.js";
+import { ApiError } from "../../../lib/api/errors.js";
 import type { Release } from "../../indexers/api/release-schemas.js";
 import type { Download, DownloadTarget } from "../api/download-schemas.js";
 import { useDownloadsApi } from "../downloads-context.js";
-import { downloadsKey } from "./downloads-queries.js";
+import { downloadsKey, readBlocksAgain } from "./download-keys.js";
 
 // The clients that a release can go to, only for somebody who may send.
 export function useDownloadTargets(accountId: string, maySend: boolean) {
@@ -57,7 +58,11 @@ export function useSendRelease(accountId: string) {
       setSent((before) => ({ ...before, [release.id]: answer }));
     },
     onError: news,
-    onSettled: () => {
+    onSettled: (_answer, error) => {
+      if (error instanceof ApiError && error.code === "release_blocked") {
+        void readBlocksAgain(queryClient, accountId); // So the row says it too.
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: downloadsKey(accountId) });
     },
   });

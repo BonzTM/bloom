@@ -154,6 +154,18 @@ type BackupSchedule struct {
 	Confirmed       bool
 }
 
+type BlockedRelease struct {
+	ID          string
+	Fingerprint string
+	HashOne     string
+	HashTwo     string
+	ReleaseName string
+	SiteName    string
+	Protocol    string
+	AccountID   sql.NullString
+	BlockedAt   time.Time
+}
+
 type CalendarDate struct {
 	Kind          string
 	Provider      string

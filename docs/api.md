@@ -232,7 +232,18 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `POST …/{id}/retry` sends the release of a failed or missing one once more, for the same title, and ends the old one.
   `retry` of a download says before that whether it can work: `possible`, or `client_removed`, `release_gone`, or
   `still_at_client` for a failed torrent that qBittorrent still has. In these cases the answer is `409` with
-  `download_cannot_be_retried`. It needs `releases.search` too.
+  `download_cannot_be_retried`. It is `blocked` when somebody blocked the release, and the answer is `409` with
+  `release_blocked`. It needs `releases.search` too.
+- `POST …/{id}/block` blocks the release of a download, and `POST /api/v1/downloaders/blocked` with a `release_id` blocks
+  a result of your own search. The first one also handles a download that waits, failed, is missing or was removed. The
+  second one also needs `releases.search`. From then on, sending this release gets `409` with `release_blocked`, until somebody removes it
+  with `DELETE /api/v1/downloaders/blocked/{id}`. `GET /api/v1/downloaders/blocked` lists the blocked ones, and a result
+  of a search has `blocked`.
+- Bloom knows a blocked release by its name at its site, and a torrent also by its hash. So the same torrent from another
+  site is accepted first, and fails with the reason `release_blocked` before the client gets it, when Bloom had its file
+  before. Bloom does not recognize the same Usenet release at another site, a release that somebody uploaded again, or the
+  same content in another torrent. It compares titles only at a site that gives its releases no ID, because the title is
+  the name there. A site that you remove and add again is a new one.
 - `409` with `download_in_other_phase` means that the phase does not allow the action now. `409` with
   `download_open` means that another download of the release runs at this client.
 - `POST …/{id}/handled` says that somebody dealt with what a job left. It is for a job that ended, for a missing one, and

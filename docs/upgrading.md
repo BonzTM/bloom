@@ -72,6 +72,7 @@ The number is the migration that a version brings.
 | 00070 stalled downloads | Nothing. The time without a part begins to count at the first look after the upgrade, and each client has 60 minutes. An older version ignores it, and a job can show as missing afterwards until the next look. A down migration deletes it. |
 | 00071 handled downloads | Downloads that finished more than 14 days ago come to **Needs you**. Their time counts from the end that the client named, or else from the last look. An older version ignores what is handled, and keeps it. A down migration deletes it, and not the downloads. |
 | 00072 removed downloads | Nothing. An older version shows a job that you removed with Bloom as missing when it was not finished, and keeps what Bloom knows about it. A down migration deletes that, and not the downloads. |
+| 00073 blocked releases | It adds an empty table. An older version ignores it, and sends a blocked release again when somebody asks for it. A down migration deletes it, and nothing is blocked any more. |
 
 ### Modules that are turned on
 

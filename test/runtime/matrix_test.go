@@ -320,14 +320,14 @@ var loaderColumns = []string{"failures", "failure", "retry_at", "lease_token", "
 
 // passingColumns differ in each run: they come from random values, and holdSends writes the
 // last one.
-var passingColumns = []string{"fingerprint", "next_try_at"}
+var passingColumns = map[string][]string{"downloads": {"fingerprint", "next_try_at"}, "blocked_releases": {"fingerprint"}}
 
-// withoutPassing leaves these columns out of each new download.
+// withoutPassing leaves these columns out of each new record.
 func withoutPassing(changes []records.Difference) []records.Difference {
 	for index, change := range changes {
-		if change.Table == "downloads" && change.What == records.NewRow {
+		if passing := passingColumns[change.Table]; change.What == records.NewRow && passing != nil {
 			changes[index].After = maps.Clone(change.After)
-			for _, column := range passingColumns {
+			for _, column := range passing {
 				delete(changes[index].After, column)
 			}
 		}

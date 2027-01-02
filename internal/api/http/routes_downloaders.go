@@ -15,9 +15,9 @@ const (
 	downloadClientsRoute = "/api/v1/downloaders/clients"
 	downloadsRoute       = "/api/v1/downloaders/downloads"
 	downloadTargetsRoute = "/api/v1/downloaders/targets"
+	blockedReleasesRoute = "/api/v1/downloaders/blocked"
 )
 
-// The paths are written out, because the checks of an upgrade read them in an older source.
 // A route that calls a client can take longer than BLOOM_HTTP_WRITE_TIMEOUT, so it streams
 // and moves its deadline. It writes no session back after that time.
 var downloadersRoutes = []apiRoute{
@@ -37,4 +37,8 @@ var downloadersRoutes = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/handled", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleHandledDownload},
 	{method: http.MethodGet, path: "/api/v1/downloaders/downloads/{id}/removal", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handlePlanDownloadRemoval},
 	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/removal", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleRemoveDownload},
+	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/block", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleBlockDownload},
+	{method: http.MethodGet, path: "/api/v1/downloaders/blocked", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleListBlockedReleases},
+	{method: http.MethodPost, path: "/api/v1/downloaders/blocked", access: routePermission, permission: core.PermissionDownloadsManage, alsoPermission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleBlockRelease},
+	{method: http.MethodDelete, path: "/api/v1/downloaders/blocked/{id}", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleUnblockRelease},
 }

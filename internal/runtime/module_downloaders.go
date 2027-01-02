@@ -24,6 +24,7 @@ type downloadersParts struct {
 	remover *queue.Remover
 	worker  *queue.Service
 	alerts  *queue.Alerts
+	marks   gatedMarks
 }
 
 // downloadersNeeds are the modules that must be on for this one: a release comes from a search.
@@ -42,7 +43,7 @@ func downloadersModule(parts downloadersParts) module {
 }
 
 func (p downloadersParts) addHandlers(deps *httpapi.Deps) {
-	deps.DownloadClients, deps.Downloads, deps.DownloadRemovals = p.clients, p.desk, p.remover
+	deps.DownloadClients, deps.Downloads, deps.DownloadRemovals, deps.BlockedMarks = p.clients, p.desk, p.remover, p.marks
 }
 
 // wireDownloaders gets the releases from the other module, which must be on for this one.
@@ -82,6 +83,7 @@ func (p downloadersParts) withQueue(
 	if p.desk, err = queue.NewDesk(store, releases, records, clock); err != nil {
 		return downloadersParts{}, err
 	}
+	p.marks = gatedMarks{gate: p.gate, blocks: store}
 	if p.alerts, err = queue.NewAlerts(store, health); err != nil {
 		return downloadersParts{}, err
 	}

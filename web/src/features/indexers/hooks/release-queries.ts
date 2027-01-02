@@ -22,8 +22,12 @@ const RUNNING_INTERVAL_MS = 1_000;
 const RETRY_INTERVAL_MS = 3_000;
 const EXPIRED_INTERVAL_MS = 60_000;
 
+// Every search of this account with its results.
+export const searchesKey = (accountId: string) =>
+  ["indexers", "search", accountId] as const;
+
 const searchKey = (accountId: string, id: string) =>
-  ["indexers", "search", accountId, id] as const;
+  [...searchesKey(accountId), id] as const;
 
 // Whether asking again cannot help: the search is gone, or the person may not see it. A
 // lost connection, a busy server, or a module that is off for a moment passes.

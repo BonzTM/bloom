@@ -379,6 +379,26 @@ GET /download-managers/{id}/options
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .quality_profiles 1, .root_folders 1, .tags 1
+GET /downloaders/blocked
+	needs: downloads.manage
+	fields: .items .items[].blocked_at .items[].id .items[].name .items[].protocol .items[].site_name .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 200 | sees «blocked release» | lists .items 1
+POST /downloaders/blocked
+	needs: downloads.manage and releases.search
+	other needs: nobody, else 404 not_found
+	fields: .blocked_at .blocked_by .id .name .protocol .site_name
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	own: almost owner, owner | 201 | sees «own username» | changes +blocked_releases(account_id=«own account» blocked_at=<now> id=<new blocked_releases 1> protocol=newznab release_name=Release site_name=Spare site) | logs release.block success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	other: almost owner, owner | 404 not_found | logs release.block failure not_found
+DELETE /downloaders/blocked/{id}
+	needs: downloads.manage
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 204 | changes -blocked_releases(«blocked release») | logs release.unblock success
 GET /downloaders/clients
 	needs: admin.settings
 	fields: .items .items[].address .items[].category .items[].created_at .items[].has_credential .items[].id .items[].kind .items[].login_refused .items[].name .items[].revision .items[].stalled_after_minutes .items[].updated_at .items[].username .next_cursor
@@ -435,6 +455,12 @@ POST /downloaders/downloads
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
 	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	other: almost owner, owner | 404 not_found | logs download.send failure not_found
+POST /downloaders/downloads/{id}/block
+	needs: downloads.manage
+	fields: .blocked_at .blocked_by .id .name .protocol .site_name
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 201 | sees «own username» | changes +blocked_releases(account_id=«own account» blocked_at=<now> id=<new blocked_releases 1> protocol=newznab release_name=Old release site_name=Removed site), ~downloads(«ended download») handled_at=<now> handled_how=blocked | logs release.block success
 POST /downloaders/downloads/{id}/give-up
 	needs: downloads.manage
 	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .phase .release .release.name .release.protocol .release.site_name .sent_at .updated_at

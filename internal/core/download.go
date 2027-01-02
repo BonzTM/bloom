@@ -151,6 +151,8 @@ type Download struct {
 	RemovedAt time.Time
 	// Removal is one whose answer has not come. Its At is zero without one.
 	Removal DownloadRemoval
+	// Blocked says that nobody may send the release now.
+	Blocked bool
 
 	CreatedAt, UpdatedAt time.Time
 }
@@ -358,7 +360,10 @@ type DownloadOutcome struct {
 	// RefUseless says that the reference to the file leads nowhere any more: the site was
 	// removed or moved, or it does not have the release.
 	RefUseless bool
-	At         time.Time
+	// Hashes are those of a file that Bloom had and did not send. When the release is blocked,
+	// its block learns them.
+	Hashes TorrentHashes
+	At     time.Time
 }
 
 // DueDownload is a download that waits for its next try.
@@ -379,8 +384,8 @@ type DownloadTurns interface {
 
 // DownloadSends keeps the intent and the result of each call.
 type DownloadSends interface {
-	// StartDownload stores the intent. It returns false when the turn is over, and then
-	// nobody may call the client.
+	// StartDownload stores the intent. It returns false when the turn is over, and
+	// ErrReleaseBlocked when somebody blocked the release. Then nobody may call the client.
 	StartDownload(ctx context.Context, claim DownloadClaim, intent DownloadIntent) (bool, error)
 	// EndDownloadTurn ends a turn without a call: waiting again, or failed.
 	EndDownloadTurn(ctx context.Context, claim DownloadClaim, outcome DownloadOutcome) error

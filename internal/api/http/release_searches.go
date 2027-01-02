@@ -67,6 +67,8 @@ type releaseResponse struct {
 	Categories  []int                `json:"categories"`
 	Seeders     *int                 `json:"seeders,omitempty"`
 	Peers       *int                 `json:"peers,omitempty"`
+	// Blocked says that nobody may send it to a download client.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 type releasesResponse struct {
@@ -161,6 +163,10 @@ func (s *Server) handleListReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, release := range releases {
 		response.Items = append(response.Items, releaseDTO(release))
+	}
+	if err := s.markBlocked(r.Context(), releases, response.Items); err != nil {
+		writeError(w, r, s.logger, err)
+		return
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, response)
 }

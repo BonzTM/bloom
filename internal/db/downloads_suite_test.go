@@ -56,6 +56,9 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download is given up and sent again":             testGiveUpDownload,
 		"download is not sent again beside an open one":   testReplaceBesideAnOpenOne,
 		"download that failed is retried once":            testRetryDownload,
+		"release is blocked and unblocked":                testBlockedReleases,
+		"release is blocked with its download":            testBlockDownload,
+		"blocked release is never sent":                   testBlockedReleaseIsNotSent,
 		"download is looked for after Give up":            testLooksAfterGiveUp,
 		"downloads go on when the clock was set back":     testClockSetBack,
 		"download follows its job from each phase":        testDownloadJobSeen,
@@ -78,7 +81,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		t.Run(name, func(t *testing.T) {
 			s := &downloadSuite{pool: pool, driver: driver, store: store, clients: clients, client: newDownloadClient(t, "Client")}
 			t.Cleanup(func() {
-				for _, table := range []string{"downloads", "download_clients", "restores"} {
+				for _, table := range []string{"downloads", "download_clients", "restores", "blocked_releases"} {
 					if _, err := pool.ExecContext(context.WithoutCancel(t.Context()), "DELETE FROM "+table); err != nil {
 						t.Error(err)
 					}

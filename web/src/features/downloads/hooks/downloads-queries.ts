@@ -13,10 +13,7 @@ import type {
   RemovalWay,
 } from "../api/download-schemas.js";
 import { useDownloadsApi } from "../downloads-context.js";
-
-// The first part is the name of the module, so a switch of it forgets the list.
-export const downloadsKey = (accountId: string) =>
-  ["downloaders", "downloads", accountId] as const;
+import { downloadsKey, readBlocksAgain } from "./download-keys.js";
 
 const MOVING_MS = 5_000;
 const RESTING_MS = 10_000;
@@ -92,7 +89,9 @@ export function useRemovalPlan(accountId: string, id: string) {
 
 export type DownloadAction = Readonly<{ download: Download }> &
   (
-    | Readonly<{ kind: "give-up" | "send-again" | "handled" | "retry" }>
+    | Readonly<{
+        kind: "give-up" | "send-again" | "handled" | "retry" | "block";
+      }>
     | Readonly<{ kind: "remove"; way: RemovalWay }>
   );
 
@@ -103,7 +102,7 @@ export function useDownloadAction(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (action: DownloadAction) => {
+    mutationFn: async (action: DownloadAction): Promise<Download> => {
       const { id } = action.download;
       switch (action.kind) {
         case "give-up":
@@ -116,11 +115,16 @@ export function useDownloadAction(accountId: string) {
           return api.remove(id, action.way);
         case "retry":
           return api.retry(id);
+        case "block":
+          await api.block(id); // It answers with the block, and not with the download.
+          return action.download;
       }
     },
     networkMode: "always", // As useChange explains.
     onError: news,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: downloadsKey(accountId) }),
+    onSettled: (_data, _error, { kind }) =>
+      kind === "block"
+        ? readBlocksAgain(queryClient, accountId)
+        : queryClient.invalidateQueries({ queryKey: downloadsKey(accountId) }),
   });
 }

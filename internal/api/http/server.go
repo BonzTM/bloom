@@ -221,6 +221,7 @@ type Server struct {
 	modules                moduleSwitches
 	indexerSites           indexerSites
 	releaseSearches        releaseSearches
+	blockedMarks           blockedMarks
 	saving                 chan struct{}
 	alerts                 core.AlertReader
 	trails                 trailReader
@@ -329,6 +330,8 @@ type Deps struct {
 	IndexerSites indexerSites
 	// ReleaseSearches runs the searches of the indexers module.
 	ReleaseSearches releaseSearches
+	// BlockedMarks belongs to the downloaders module, and marks the results of these searches.
+	BlockedMarks blockedMarks
 	// Alerts supplies what is broken for some time.
 	Alerts core.AlertReader
 	// Trails supplies the steps of the requests for a title.
@@ -554,6 +557,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		modules:                deps.Modules,
 		indexerSites:           deps.IndexerSites,
 		releaseSearches:        deps.ReleaseSearches,
+		blockedMarks:           deps.BlockedMarks,
 		saving:                 make(chan struct{}, savingAtOnce),
 		alerts:                 deps.Alerts,
 		trails:                 deps.Trails,

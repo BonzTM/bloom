@@ -77,13 +77,14 @@ You need `downloads.manage` and `releases.search` for this.
 - A second click for the same release and client sends nothing new while the first download is open. When it has ended,
   the release is sent again.
 - Each file counts for the daily limit of files of the site.
+- A result that somebody [blocked](#block-a-release) has no **Send to**, and says **Blocked**.
 
 Scripts can use [the API](api.md#send-a-release-to-a-download-client).
 
 ## Follow the downloads
 
 **Downloads** is in the menu for everybody with `downloads.manage`, while the module works. It has every download
-that Bloom sent, the newest first, in three views:
+that Bloom sent, the newest first, in three views, and the releases that are [blocked](#block-a-release) in a fourth one:
 
 | View | What is in it |
 |---|---|
@@ -150,3 +151,31 @@ never sends it again by itself.
 3. If it is not there, choose **Send again**. Sending also needs `releases.search`.
 
 WARNING: when the client has the first job all the same, **Send again** makes a second one.
+
+## Block a release
+
+Block a release that is broken, fake, or not what its name says. Nobody can send it then, until somebody unblocks it.
+Bloom never blocks anything by itself.
+
+1. Choose **Block…** beside a download under **Needs you** or **Ended**, or beside a result of a search. For a result, you
+   need `releases.search` too.
+2. Choose **Block**.
+
+- It changes nothing at the client, and removes no files.
+- A download that failed, is missing, or was removed then counts as handled, and goes to **Ended**. Its row still has the
+  folder of the files.
+- Other downloads of this release that wait are not sent any more. They go to **Needs you** as **Not sent**, because
+  somebody else can have sent them.
+- You can still save the file of a blocked release from the results.
+
+**Blocked** lists each blocked release with its site, who blocked it, and when. **Unblock** lets everybody send it again.
+Everybody with `downloads.manage` can unblock it.
+
+Bloom knows a release by its name at its site, and a torrent also by its content, when Bloom had its file. So these things
+can still be sent:
+
+- the same Usenet release from another site
+- a release that somebody uploaded again
+- the same files in another torrent
+- the same torrent from another site, when you blocked a result that Bloom never sent
+- a release of a site that you removed and added again

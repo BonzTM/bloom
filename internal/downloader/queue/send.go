@@ -42,6 +42,9 @@ func (s *Service) send(ctx context.Context, id string, notReady *clientError) er
 	if err != nil || !claimed {
 		return err
 	}
+	if download.Blocked {
+		return s.endBlocked(ctx, claim, download, download.Hashes)
+	}
 	if notReady != nil {
 		return s.putBack(ctx, claim, download, notReady)
 	}
@@ -89,11 +92,25 @@ func (s *Service) deliver(ctx context.Context, claim core.DownloadClaim, downloa
 	}
 	at := s.now()
 	intent := core.DownloadIntent{ID: download.ID, At: at, Until: core.NormalizeTime(at.Add(addLimit + reserve)), Hashes: hashes}
-	if begun, err := s.Store.StartDownload(ctx, claim, intent); err != nil || !begun {
+	begun, err := s.Store.StartDownload(ctx, claim, intent)
+	if errors.Is(err, core.ErrReleaseBlocked) {
+		return s.endBlocked(ctx, claim, download, hashes)
+	}
+	if err != nil || !begun {
 		return err // Without a stored intent, nobody may call the client.
 	}
 	outcome := s.add(ctx, client, download, addition)
 	s.stored(ctx, "send", download.ID, func(ctx context.Context) error { return s.Store.EndDownloadSend(ctx, intent, outcome) })
+	return nil
+}
+
+// endBlocked keeps the hashes of a file that came. The same torrent from another site is blocked
+// with them too.
+func (s *Service) endBlocked(ctx context.Context, claim core.DownloadClaim, download core.Download, hashes core.TorrentHashes) error {
+	outcome := s.failed(download, core.DownloadReasonBlocked)
+	outcome.Hashes = hashes
+	s.note(ctx, download, outcome, core.ErrReleaseBlocked)
+	s.stored(ctx, "turn", download.ID, func(ctx context.Context) error { return s.Store.EndDownloadTurn(ctx, claim, outcome) })
 	return nil
 }
 

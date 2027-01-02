@@ -1,9 +1,13 @@
 import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
+  blockedPageSchema,
+  blockedReleaseSchema,
   downloadSchema,
   downloadsPageSchema,
   removalPlanSchema,
   targetsPageSchema,
+  type BlockedPage,
+  type BlockedRelease,
   type Download,
   type DownloadsPage,
   type DownloadTarget,
@@ -13,6 +17,7 @@ import {
 } from "./download-schemas.js";
 
 const PATH = "api/v1/downloaders/downloads";
+const BLOCKED = "api/v1/downloaders/blocked";
 
 // Above the 75 seconds after which the server ends such an answer: it asks the download client,
 // and NZBGet can take a while to pause a job.
@@ -100,6 +105,38 @@ export class DownloadsApi {
     return this.#client.requestJson(`${PATH}/${id}/retry`, downloadSchema, {
       method: "POST",
     });
+  }
+
+  block(id: string): Promise<BlockedRelease> {
+    return this.#client.requestJson(
+      `${PATH}/${id}/block`,
+      blockedReleaseSchema,
+      { method: "POST" },
+    );
+  }
+
+  // Blocks a result of a search of this account.
+  blockFound(releaseId: string): Promise<BlockedRelease> {
+    return this.#client.requestJson(BLOCKED, blockedReleaseSchema, {
+      method: "POST",
+      body: { release_id: releaseId },
+    });
+  }
+
+  blocked(
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<BlockedPage> {
+    const query = new URLSearchParams(cursor === undefined ? {} : { cursor });
+    return this.#client.requestJson(
+      `${BLOCKED}?${query.toString()}`,
+      blockedPageSchema,
+      { signal },
+    );
+  }
+
+  unblock(id: string): Promise<void> {
+    return this.#client.requestEmpty(`${BLOCKED}/${id}`, { method: "DELETE" });
   }
 
   sendAgain(id: string): Promise<Download> {

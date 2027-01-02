@@ -15,6 +15,8 @@ const (
 	// DownloadRetryStillAtClient is a failed torrent. qBittorrent takes no torrent that it has,
 	// so somebody has to remove that one first.
 	DownloadRetryStillAtClient DownloadRetry = "still_at_client"
+	// DownloadRetryBlocked means that somebody has to unblock the release first.
+	DownloadRetryBlocked DownloadRetry = "blocked"
 )
 
 // DownloadHandledByRetry is a person who sent the release once more.
@@ -30,6 +32,8 @@ func (d Download) Retry() DownloadRetry {
 		return DownloadRetryClientRemoved
 	case d.Release.SealedRef == (SecretText{}):
 		return DownloadRetryReleaseGone
+	case d.Blocked:
+		return DownloadRetryBlocked
 	case failedJob && d.ClientKind == DownloadClientQBittorrent && d.AbsentSince.IsZero() && d.RemovedAt.IsZero():
 		return DownloadRetryStillAtClient
 	default:

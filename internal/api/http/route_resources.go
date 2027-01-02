@@ -72,6 +72,7 @@ var routeResources = map[string]string{
 	downloadClientsRoute:           auditResourceDownloadClients,
 	downloadTargetsRoute:           auditResourceDownloads,
 	downloadsRoute:                 auditResourceDownloads,
+	blockedReleasesRoute:           auditResourceDownloads,
 
 	"/api/v1/notification-channels": auditResourceNotifications,
 	"/api/v1/alerts":                auditResourceAlerts,

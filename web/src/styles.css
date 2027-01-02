@@ -4973,6 +4973,12 @@ a.calendar-release:hover {
   min-width: 9rem;
 }
 
+/* One below the other, so that the table has room for the file. */
+.releases .release-file .row-actions {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
 .release-failed {
   color: var(--danger);
   max-width: 18rem;

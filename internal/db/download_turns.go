@@ -90,6 +90,9 @@ func (s *downloads) StartDownload(ctx context.Context, claim core.DownloadClaim,
 			HashOne: intent.Hashes.One, HashTwo: intent.Hashes.Two,
 		})
 	}
+	if err == nil && rows == 0 {
+		err = s.startRefusal(ctx, claim.ID, intent.Hashes)
+	}
 	return rows == 1, wrapDB("store the intent of a download", err)
 }
 
@@ -103,20 +106,33 @@ func (s *downloads) EndDownloadTurn(ctx context.Context, claim core.DownloadClai
 	if outcome.Phase != core.DownloadWaiting && outcome.Phase != core.DownloadNotAccepted {
 		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
 	}
+	if outcome.Reason != core.DownloadReasonBlocked || outcome.Hashes == (core.TorrentHashes{}) {
+		return wrapDB(operation, s.endTurn(ctx, claim, outcome))
+	}
+	return wrapDB(operation, s.inTransaction(ctx, func(tx *downloads) error {
+		// The block before the download, in the order of BlockDownload.
+		if err := tx.learnHashes(ctx, claim.ID, outcome.Hashes); err != nil {
+			return err
+		}
+		return tx.endTurn(ctx, claim, outcome)
+	}))
+}
+
+func (s *downloads) endTurn(ctx context.Context, claim core.DownloadClaim, outcome core.DownloadOutcome) error {
 	until, next, at := core.NormalizeTime(claim.Until), core.NormalizeTime(outcome.NextTryAt), core.NormalizeTime(outcome.At)
 	var err error
 	if s.postgres != nil {
 		_, err = s.postgres.EndDownloadTurn(ctx, postgres.EndDownloadTurnParams{
 			ID: claim.ID, ClaimUntil: until, Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
-			NextTryAt: next, EndedAt: at, KeepRef: boolToInt32(keepsRef(outcome)),
+			NextTryAt: next, EndedAt: at, KeepRef: boolToInt32(keepsRef(outcome)), HashOne: outcome.Hashes.One, HashTwo: outcome.Hashes.Two,
 		})
 	} else {
 		_, err = s.sqlite.EndDownloadTurn(ctx, sqlite.EndDownloadTurnParams{
 			ID: claim.ID, ClaimUntil: formatSQLiteTime(until), Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
-			NextTryAt: formatSQLiteTime(next), EndedAt: formatSQLiteTime(at), KeepRef: boolToInt64(keepsRef(outcome)),
+			NextTryAt: formatSQLiteTime(next), EndedAt: formatSQLiteTime(at), KeepRef: boolToInt64(keepsRef(outcome)), HashOne: outcome.Hashes.One, HashTwo: outcome.Hashes.Two,
 		})
 	}
-	return wrapDB(operation, err)
+	return err
 }
 
 // EndDownloadSend takes the intent away only after a clear answer that no job exists.
