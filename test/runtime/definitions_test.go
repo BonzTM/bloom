@@ -42,8 +42,19 @@ func (s *site) useDefinitionSource(ctx context.Context, t *testing.T) *definitio
 		t.Fatal(err)
 	}
 	s.closeLater(t, "sets", source.Server)
-	s.changeSource(ctx, t, "UPDATE definition_source SET retry_at = NULL, address = '"+source.URL+"/set.zip'")
+	s.changeSource(ctx, t, "UPDATE definition_source SET retry_at = NULL, load_wanted = TRUE, address = '"+source.URL+"/set.zip'")
 	return &definitionSource{source}
+}
+
+const uploadPath = "/indexers/definitions/set"
+
+// uploadDefinitions uses a small set, as an operator without the public source does.
+func (s *site) uploadDefinitions(ctx context.Context, t *testing.T) {
+	t.Helper()
+	status, body, err := s.api.SendText(ctx, http.MethodPut, uploadPath, "application/zip", s.definitionArchive(t))
+	if err != nil || status != http.StatusOK || !strings.Contains(string(body), `"uploaded":true`) {
+		t.Fatalf("the upload gets %d %s, %v", status, body, err)
+	}
 }
 
 // definition is one that the tests of Bloom own.
@@ -116,13 +127,17 @@ func (s *site) changeSource(ctx context.Context, t *testing.T, statement string)
 	}
 }
 
+// definitionsLoaded waits for a set of the source. One that somebody uploaded before has no
+// address.
 func (s *site) definitionsLoaded(ctx context.Context, t *testing.T) {
 	t.Helper()
 	s.wait(ctx, t, 2*time.Minute, "the set is there", func(ctx context.Context) error {
-		if sets := s.snapshot(ctx, t)["definition_sets"].Rows; len(sets) != 1 {
-			return fmt.Errorf("%d sets", len(sets))
+		for _, set := range s.snapshot(ctx, t)["definition_sets"].Rows {
+			if text(set["address"]) != "" {
+				return nil
+			}
 		}
-		return nil
+		return errors.New("no set of the source")
 	})
 }
 
@@ -203,11 +218,8 @@ func (s *site) checkOwnSet(ctx context.Context, t *testing.T, source *definition
 		}
 		return nil
 	})
-	status, body, err := s.api.SendText(ctx, http.MethodPut, "/indexers/definitions/set", "application/zip", s.definitionArchive(t))
-	if err != nil || status != http.StatusOK || !strings.Contains(string(body), `"uploaded":true`) {
-		t.Errorf("the upload gets %d %s, %v", status, body, err)
-	}
-	status, body, err = s.api.SendText(ctx, http.MethodPut, "/indexers/definitions/set", "application/zip", "<html>")
+	s.uploadDefinitions(ctx, t)
+	status, body, err := s.api.SendText(ctx, http.MethodPut, uploadPath, "application/zip", "<html>")
 	if err != nil || status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "not a whole .zip archive") {
 		t.Errorf("a web page as an upload gets %d %s, %v", status, body, err)
 	}
@@ -259,13 +271,17 @@ func checkDefinitionsAfterReturn(ctx context.Context, t *testing.T, s *site, sta
 		t.Errorf("%d calls at the source, and %d of them after the step back, want 1 and 0", before, since)
 	}
 	after := s.snapshot(ctx, t)
-	for table, key := range map[string]string{"definition_sets": "id", "definitions": "site_id", "definition_source": "id"} {
+	for table, keys := range map[string][]string{"definition_sets": {"id"}, "definitions": {"set_id", "site_id"}, "definition_source": {"id"}} {
 		before := state.before[table]
 		if len(before.Rows) == 0 {
 			t.Errorf("the newer version left no %s behind", table)
 		}
 		for _, row := range before.Rows {
-			if got := find(after[table], key, row[key]); !maps.Equal(got, row) {
+			var wanted []string
+			for _, key := range keys {
+				wanted = append(wanted, key, row[key])
+			}
+			if got := find(after[table], wanted...); !maps.Equal(got, row) {
 				t.Errorf("%s was %v, and is now %v", table, row, got)
 			}
 		}

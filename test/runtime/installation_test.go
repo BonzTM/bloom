@@ -60,6 +60,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		s.switchModule(ctx, t, "downloaders", true)
 		s.addClient(ctx, t, "Old client")
 	}
+	if olderHas(t, uploadPath) {
+		s.uploadDefinitions(ctx, t)
+	}
 	s.fillAlerts(ctx, t)
 	state.people = s.signInEverybody(ctx, t)
 	if s.binary == *older { // The list of routes is the one of that version.

@@ -5,6 +5,7 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -140,11 +141,23 @@ var emptyTables = map[string]string{
 	"backup_schedule":                   "the same",
 }
 
+// whyEmpty also knows what an older version has a table for, and no way to fill it.
+func whyEmpty(t *testing.T) map[string]string {
+	t.Helper()
+	tables := maps.Clone(emptyTables)
+	if !olderHas(t, uploadPath) {
+		const reason = "a version without the routes for definitions gets none, because no check calls the public source"
+		tables["definition_sets"], tables["definitions"] = reason, reason
+	}
+	return tables
+}
+
 // checkFilled: a comparison of empty tables proves nothing.
 func checkFilled(_ context.Context, t *testing.T, _ *site, state *upgrade) {
 	t.Helper()
+	reasons := whyEmpty(t)
 	for name, table := range state.before {
-		_, expected := emptyTables[name]
+		_, expected := reasons[name]
 		if empty := len(table.Rows) == 0; empty != expected {
 			t.Errorf("table %s has %d records, expected empty: %t", name, len(table.Rows), expected)
 		}
