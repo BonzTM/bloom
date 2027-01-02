@@ -123,7 +123,9 @@ both databases, against the stand-ins in `test/runtime/`. A new worker needs a c
 there. For a route or a permission, run `scripts/verify-workers.sh --access`: every
 kind of person calls every route, and `test/runtime/access/matrix.txt` says what each gets. For a migration, run `make verify-upgrade`: it fills an installation of an older
 version, upgrades it, and compares every record, permission, route and page. It
-also goes back one version and counts what reaches the download managers. For a new table,
+also goes back one version and counts what reaches the download managers. CI also runs it from
+the version directly before, for each pull request that changes a migration
+(`make verify-upgrade-before`; run it here only to repair a red one). For a new table,
 or a change to the backup or the restore, run `make verify-backup`. Then drive the change itself with the
 [verify skill](.agents/skills/verify/SKILL.md), and put the claim, the evidence and
 what you did not verify into the PR.
