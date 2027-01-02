@@ -34,6 +34,41 @@ type managerFixture struct {
 	audits             []telemetry.AuditEvent
 	eventCh            chan core.RequestEvent
 	cancelAdd          context.CancelFunc
+
+	clock      *testutil.FakeClock
+	queue      core.DownloadQueue
+	queueErr   error
+	queueReads int
+	// files has the items with a file, and asked each question about one.
+	files    map[string]bool
+	filesErr error
+	asked    []string
+	// seen has the observed steps of each request.
+	seen map[string][]core.TrailStep
+}
+
+func (f *managerFixture) Queued(context.Context, string) (core.DownloadQueue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queueReads++
+	return f.queue, f.queueErr
+}
+
+func (f *managerFixture) HasFiles(_ context.Context, _, item string, _ []int) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, item)
+	return f.files[item], f.filesErr
+}
+
+func (f *managerFixture) ObserveStep(_ context.Context, requestID string, step core.TrailStep) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.seen == nil {
+		f.seen = make(map[string][]core.TrailStep)
+	}
+	f.seen[requestID] = append(f.seen[requestID], step)
+	return nil
 }
 
 func (f *managerFixture) GetRequest(_ context.Context, id string) (core.MediaRequest, error) {
@@ -511,9 +546,10 @@ func (f *managerFixture) manager(t *testing.T) *Manager {
 
 func (f *managerFixture) managerWithBatchSize(t *testing.T, batchSize int) *Manager {
 	t.Helper()
+	f.clock = testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC))
 	manager, err := New(Config{BatchSize: batchSize, AvailabilityInterval: time.Minute, RetryBase: time.Second}, Dependencies{
-		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Managers: f, Available: f,
-		Clock:  testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)),
+		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Queue: f, Trail: f, Managers: f, Available: f,
+		Clock:  f.clock,
 		Events: f, Audit: f, Logger: slog.New(slog.DiscardHandler), Wait: f.wait,
 	})
 	if err != nil {

@@ -42,20 +42,20 @@ func postgresTrailWriter(q *postgres.Queries) trailStepWriter {
 		if err != nil {
 			return err
 		}
-		return wrapDB("record trail step", q.RecordTrailStep(ctx, postgres.RecordTrailStepParams(row)))
+		return wrapDB("record trail step", q.RecordTrailStep(ctx, row))
 	}
 }
 
-func newTrailRow(requestID string, step core.TrailStep) (postgres.TrailStep, error) {
+func newTrailRow(requestID string, step core.TrailStep) (postgres.RecordTrailStepParams, error) {
 	if !core.ValidID(requestID) || !step.Name.Valid() || step.At == nil || step.At.IsZero() ||
 		step.Failure != "" && !step.Failure.Valid() {
-		return postgres.TrailStep{}, core.ErrInvalidArgument
+		return postgres.RecordTrailStepParams{}, core.ErrInvalidArgument
 	}
 	id, err := core.NewID()
 	if err != nil {
-		return postgres.TrailStep{}, fmt.Errorf("create trail step id: %w", err)
+		return postgres.RecordTrailStepParams{}, fmt.Errorf("create trail step id: %w", err)
 	}
-	row := postgres.TrailStep{
+	row := postgres.RecordTrailStepParams{
 		ID: id, RequestID: nullableText(requestID), Step: string(step.Name),
 		OccurredAt: core.NormalizeTime(*step.At), Failure: string(step.Failure),
 	}
@@ -66,17 +66,31 @@ func newTrailRow(requestID string, step core.TrailStep) (postgres.TrailStep, err
 }
 
 type trail struct {
-	list func(ctx context.Context, requestIDs []byte) ([]postgres.ListTrailStepsRow, error)
+	write trailStepWriter
+	// touch moves the last time of a step that is there, and returns how many it found.
+	touch func(ctx context.Context, row postgres.RecordTrailStepParams) (int64, error)
+	list  func(ctx context.Context, requestIDs []byte) ([]postgres.ListTrailStepsRow, error)
 }
 
-// NewTrailStore constructs the reader of recorded steps for one engine.
-func NewTrailStore(pool *sql.DB, driver config.Driver) (core.TrailReader, error) {
+// NewTrailStore constructs the store of recorded steps for one engine.
+func NewTrailStore(pool *sql.DB, driver config.Driver) (core.TrailRecorder, error) {
 	switch driver {
 	case config.DriverSQLite:
-		return trail{list: sqliteTrailSteps(sqliteQueries(pool))}, nil
+		q := sqliteQueries(pool)
+		return trail{write: sqliteTrailWriter(q), touch: func(ctx context.Context, row postgres.RecordTrailStepParams) (int64, error) {
+			return q.TouchTrailStep(ctx, sqlite.TouchTrailStepParams{
+				SeenAt: sqliteNullableTime(&row.OccurredAt), RequestID: row.RequestID, Step: row.Step, Failure: row.Failure,
+				ConnectionKind: row.ConnectionKind, ConnectionID: row.ConnectionID,
+			})
+		}, list: sqliteTrailSteps(q)}, nil
 	case config.DriverPostgres:
 		q := postgres.New(pool)
-		return trail{list: func(ctx context.Context, requestIDs []byte) ([]postgres.ListTrailStepsRow, error) {
+		return trail{write: postgresTrailWriter(q), touch: func(ctx context.Context, row postgres.RecordTrailStepParams) (int64, error) {
+			return q.TouchTrailStep(ctx, postgres.TouchTrailStepParams{
+				SeenAt: postgresNullableTime(&row.OccurredAt), RequestID: row.RequestID, Step: row.Step, Failure: row.Failure,
+				ConnectionKind: row.ConnectionKind, ConnectionID: row.ConnectionID,
+			})
+		}, list: func(ctx context.Context, requestIDs []byte) ([]postgres.ListTrailStepsRow, error) {
 			return q.ListTrailSteps(ctx, postgres.ListTrailStepsParams{RequestIdsJson: requestIDs, RowLimit: maxTrailSteps})
 		}}, nil
 	default:
@@ -92,17 +106,36 @@ func sqliteTrailSteps(q *sqlite.Queries) func(context.Context, []byte) ([]postgr
 		}
 		result := make([]postgres.ListTrailStepsRow, 0, len(rows))
 		for _, row := range rows {
-			at, err := parseSQLiteTime(row.OccurredAt)
-			if err != nil {
+			at, atErr := parseSQLiteTime(row.OccurredAt)
+			last, lastErr := parseNullableSQLiteTime(row.LastSeenAt)
+			if err := errors.Join(atErr, lastErr); err != nil {
 				return nil, err
 			}
 			result = append(result, postgres.ListTrailStepsRow{
-				RequestID: row.RequestID, Step: row.Step, OccurredAt: at, Failure: row.Failure,
+				RequestID: row.RequestID, Step: row.Step, OccurredAt: at, LastSeenAt: postgresNullableTime(last), Failure: row.Failure,
 				ConnectionKind: row.ConnectionKind, ConnectionID: row.ConnectionID, ConnectionName: row.ConnectionName,
 			})
 		}
 		return result, nil
 	}
+}
+
+// ObserveStep finds the same step again or adds it. Two processes that see it at the same
+// moment can both add it, and then the trail has it twice. A process claims each request
+// for a check, so that needs two checks within a moment.
+func (s trail) ObserveStep(ctx context.Context, requestID string, step core.TrailStep) error {
+	row, err := newTrailRow(requestID, step)
+	if err != nil {
+		return err
+	}
+	found, err := s.touch(ctx, row)
+	if err != nil {
+		return fmt.Errorf("find trail step: %w", err)
+	}
+	if found > 0 {
+		return nil
+	}
+	return s.write(ctx, requestID, step)
 }
 
 func (s trail) RecordedSteps(ctx context.Context, requestIDs []string) (map[string][]core.TrailStep, error) {
@@ -135,7 +168,7 @@ func (s trail) RecordedSteps(ctx context.Context, requestIDs []string) (map[stri
 // connection it does not know.
 func trailStep(row postgres.ListTrailStepsRow) (core.TrailStep, bool) {
 	at := core.NormalizeTime(row.OccurredAt)
-	step := core.TrailStep{Name: core.TrailStepName(row.Step), At: &at, Failure: core.TrailFailure(row.Failure)}
+	step := core.TrailStep{Name: core.TrailStepName(row.Step), At: &at, LastAt: timeFromNull(row.LastSeenAt), Failure: core.TrailFailure(row.Failure)}
 	if step.Failure != "" && !step.Failure.Valid() {
 		step.Failure = core.TrailInternal
 	}

@@ -53,6 +53,8 @@ type platformParts struct {
 	openAlerts core.AlertReader
 	// trails joins the recorded steps with what every module lists.
 	trails *trail.Service
+	// trailStore takes what the workers see while a title waits.
+	trailStore core.TrailRecorder
 }
 
 // platformModule is what every area relies on: accounts, roles, sign-in, media
@@ -174,7 +176,7 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build module switch store: %w", err)
 	}
-	trails, err := trailDependency(pool, cfg)
+	trails, trailStore, err := trailDependency(pool, cfg)
 	if err != nil {
 		return platformParts{}, err
 	}
@@ -192,7 +194,7 @@ func wireAccounts(
 		mediaIdentity: mediaIdentity, mediaSessions: mediaSessions,
 		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp, backups: backups,
 		connections: connections, switches: switches,
-		trails:         trails,
+		trails: trails, trailStore: trailStore,
 		backupSchedule: schedule,
 		backupStatus:   backupStatus,
 	}, nil

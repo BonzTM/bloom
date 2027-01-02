@@ -35,6 +35,19 @@ type Downloader interface {
 	Progress(ctx context.Context, managerID, managerItemID string, seasons []int) (core.DownloadProgress, error)
 }
 
+// Queue tells what the items of a download manager have.
+type Queue interface {
+	// Queued reads once which items have a download.
+	Queued(ctx context.Context, managerID string) (core.DownloadQueue, error)
+	// HasFiles reports whether one item has any file, for a series in the seasons.
+	HasFiles(ctx context.Context, managerID, managerItemID string, seasons []int) (bool, error)
+}
+
+// Trail takes what the checks see while a title waits.
+type Trail interface {
+	ObserveStep(ctx context.Context, requestID string, step core.TrailStep) error
+}
+
 // ManagerRegistrations finds a registered download manager by its ID.
 type ManagerRegistrations interface {
 	GetDownloadManager(ctx context.Context, id string) (core.DownloadManagerRecord, error)
@@ -75,6 +88,8 @@ type Dependencies struct {
 	AvailabilityRequests core.RequestAvailabilityClaimer
 	Profiles             core.RequestProfileReader
 	Download             Downloader
+	Queue                Queue
+	Trail                Trail
 	Managers             ManagerRegistrations
 	Available            Availability
 	Clock                core.Clock
@@ -92,6 +107,7 @@ type Manager struct {
 	wake        chan struct{}
 	dispatching *lanes
 	checking    *lanes
+	queues      queues
 	// sent gets each request that was just sent. The library can have it already.
 	sent func(context.Context, core.MediaRequest)
 }
@@ -107,14 +123,14 @@ func New(config Config, deps Dependencies) (*Manager, error) {
 	if config.RetryBase <= 0 {
 		config.RetryBase = time.Second
 	}
-	if deps.Requests == nil || deps.Writer == nil || deps.Dispatch == nil || deps.AvailabilityRequests == nil || deps.Profiles == nil || deps.Download == nil || deps.Managers == nil ||
+	if deps.Requests == nil || deps.Writer == nil || deps.Dispatch == nil || deps.AvailabilityRequests == nil || deps.Profiles == nil || deps.Download == nil || deps.Queue == nil || deps.Trail == nil || deps.Managers == nil ||
 		deps.Available == nil || deps.Clock == nil || deps.Events == nil || deps.Audit == nil || deps.Logger == nil {
 		return nil, errors.New("fulfilment manager: all dependencies are required")
 	}
 	if deps.Wait == nil {
 		deps.Wait = waitContext
 	}
-	m := &Manager{config: config, deps: deps, wake: make(chan struct{}, 1)}
+	m := &Manager{config: config, deps: deps, wake: make(chan struct{}, 1), queues: queues{last: make(map[string]*queueRead)}}
 	m.dispatching = newLanes(m.dispatch, m.logFailure)
 	m.checking = newLanes(m.check, m.logFailure)
 	m.sent = func(ctx context.Context, request core.MediaRequest) {
@@ -373,6 +389,7 @@ func (m *Manager) startAvailability(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("claim processing requests: %w", err)
 	}
+	m.queues.plan(values)
 	for _, request := range values {
 		m.checking.add(ctx, request.DownloadManagerID, request)
 	}
@@ -386,6 +403,8 @@ func (m *Manager) check(ctx context.Context, request core.MediaRequest) error {
 		err = m.handleAvailabilityError(ctx, request, err)
 	case available:
 		err = m.available(ctx, request)
+	default:
+		err = m.observeWaiting(ctx, request)
 	}
 	if errors.Is(err, core.ErrInvalidTransition) {
 		return nil // Somebody closed it, or it was sent again, after it was queued.
@@ -397,6 +416,7 @@ func (m *Manager) handleAvailabilityError(
 	ctx context.Context, request core.MediaRequest, cause error,
 ) error {
 	if !terminalAvailabilityError(cause) {
+		m.observeFailure(ctx, request, cause)
 		return cause
 	}
 	return m.fail(

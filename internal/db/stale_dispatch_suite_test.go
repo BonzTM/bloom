@@ -30,6 +30,7 @@ type dispatchFixture struct {
 	profileWriter core.RequestProfileWriter
 	managers      core.DownloadManagerReader
 	managerWriter core.DownloadManagerWriter
+	trail         core.TrailRecorder
 	accountID     string
 	now           time.Time
 
@@ -60,7 +61,9 @@ func newDispatchFixture(t *testing.T, pool *sql.DB, driver config.Driver, accoun
 	f.RequestReader, f.writer, _, _, _, requestErr = db.NewRequestStores(pool, driver)
 	f.profiles, f.profileWriter, profileErr = db.NewRequestProfileStores(pool, driver)
 	f.managers, f.managerWriter, managerErr = db.NewDownloadManagerStores(pool, driver)
-	must(t, errors.Join(requestErr, profileErr, managerErr))
+	var trailErr error
+	f.trail, trailErr = db.NewTrailStore(pool, driver)
+	must(t, errors.Join(requestErr, profileErr, managerErr, trailErr))
 	f.availabilityStore = f.writer.(availabilityStore) //nolint:errcheck // A panic fails the test.
 	return f
 }
@@ -232,7 +235,7 @@ func (f *dispatchFixture) run(t *testing.T, work func()) {
 	}, fulfilment.Dependencies{
 		Requests: f, Writer: f.writer.(fulfilment.RequestWriter), Dispatch: f, AvailabilityRequests: f, Profiles: f.profiles, //nolint:errcheck // A panic fails the test.
 		Download: f, Available: f, Events: f, Audit: f, Clock: testutil.NewFakeClock(f.now.Add(time.Hour)), Logger: slog.New(slog.DiscardHandler),
-		Managers: f.managers,
+		Managers: f.managers, Queue: f, Trail: f.trail,
 	})
 	must(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -351,6 +354,15 @@ func (f *dispatchFixture) Add(_ context.Context, managerID string, _ core.Downlo
 
 func (f *dispatchFixture) Progress(context.Context, string, string, []int) (core.DownloadProgress, error) {
 	return core.DownloadProgress{}, nil
+}
+
+// Queued has no download for any title.
+func (f *dispatchFixture) Queued(context.Context, string) (core.DownloadQueue, error) {
+	return core.DownloadQueue{Complete: true}, nil
+}
+
+func (f *dispatchFixture) HasFiles(context.Context, string, string, []int) (bool, error) {
+	return false, nil
 }
 
 func (f *dispatchFixture) Available(_ context.Context, request core.MediaRequest) (bool, error) {

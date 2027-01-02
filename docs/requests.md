@@ -79,14 +79,26 @@ stateDiagram-v2
 
 ### The steps of a request
 
-Bloom records each step of a request with its time: requested, approved, sent, available, and how
-it ended. When the download manager does not take a title, the step says why, and names the
-manager. The steps stay as long as the request, and a deleted request takes them along.
+Choose **Steps** beside a request to see where it is, or where it stopped. Each step has its time.
+The page is the same for all requests for one title.
 
-They are in the API for now: `GET /api/v1/titles/{kind}/tmdb/{number}/trail`. People see the steps
-of their own requests, without names. With `requests.approve`, they see those of everybody, with
-the connection and the person who asked. A request from before this record has the times that Bloom
-still knows. A step without a time was not recorded.
+| Step | What to do |
+|---|---|
+| **Could not be sent to …** | The line below says why. Correct that, and approve the request again. |
+| **No download at …** | The download manager has the title, but nothing is downloading and there is no file. Search for it there. |
+| **… could not say whether it is there** | The service did not answer as expected. Bloom asks again at each check. |
+| **Failed at …** | Bloom gave up. Correct the cause, and approve the request again. |
+
+- While a title waits, Bloom reads the queue of each download manager once for each check. A step
+  that goes on has the time when Bloom last saw it. For a title without a download, that is
+  about an hour ago, longer with many waiting titles.
+- People see the steps of their own requests, without names. With `requests.approve`, they see
+  those of everybody, with the connection and the person who asked.
+- The steps stay as long as the request. A deleted request takes them along.
+- A request from before this record has the times that Bloom still knows. "Time not recorded" stands
+  for the others.
+
+The same steps are in the API: `GET /api/v1/titles/{kind}/tmdb/{number}/trail`.
 
 ## When a title is available
 
@@ -144,7 +156,7 @@ calendar.
 | "Requests do not work yet" | Add the TMDB token. |
 | "No request profile exists yet." | Create a request profile. |
 | The calendar says that there is no TMDB token, or that TMDB refuses it | Store a token under **Settings → Request settings**. |
-| A request failed | Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
+| A request failed, or does not arrive | Choose **Steps** beside it. Correct the cause in Radarr, Sonarr, or the profile. Then approve it again. |
 | A request failed after you renamed a quality profile or a tag in Radarr or Sonarr | Edit the request profile and choose it again. Then approve the request again. |
 | A download manager cannot be deleted | Delete the request profiles that use it first. A profile that a request used stays until those requests are deleted. |
 

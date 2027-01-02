@@ -330,7 +330,11 @@ contracts) gets an entry here.
   that failed has the reason and the connection. `GET /api/v1/titles/{kind}/{provider}/{provider_id}/trail`
   returns the steps of all requests for a title. It needs `requests.read.own` or
   `requests.approve`. Only approvers see the names of connections and people. Migration 00055
-  adds the record. Older requests show the times that Bloom still has. The page for it comes later.
+  adds the record. Older requests show the times that Bloom still has.
+- **Steps** beside a request shows where it is, or where it stopped, and names the connection that
+  failed. It also says when a title has no download, and when a service did not answer a check.
+  For that, Bloom reads the queue of each download manager once for each check. Migration 00060
+  adds the time.
 - Bloom knows when a title comes out. Once a day it reads the release dates of requested
   titles, followed titles, and series in the library that have not ended, from TMDB and for
   `BLOOM_METADATA_REGION`. It reads at most 1,000 titles, and makes at most 4 calls a second.

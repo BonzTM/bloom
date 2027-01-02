@@ -656,6 +656,9 @@ type Querier interface {
 	SuppressAccountMediaUser(ctx context.Context, arg SuppressAccountMediaUserParams) (int64, error)
 	TakeEmailConfirmation(ctx context.Context, arg TakeEmailConfirmationParams) (string, error)
 	TouchProblemReport(ctx context.Context, arg TouchProblemReportParams) (int64, error)
+	// A new dispatch begins a new attempt, so what was seen before it stays as it is. A process
+	// that is late does not move the time back.
+	TouchTrailStep(ctx context.Context, arg TouchTrailStepParams) (int64, error)
 	// A worker passes the time of the dispatch that it checked. A processing request keeps that time in
 	// updated_at, so the result of an older dispatch changes nothing.
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)

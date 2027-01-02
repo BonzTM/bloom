@@ -17,6 +17,12 @@ const (
 	StepSendFailed TrailStepName = "send_failed"
 	// StepAvailable means that the title is there.
 	StepAvailable TrailStepName = "available"
+	// StepNoDownload means that the download manager took the title and has no
+	// download and no file for it.
+	StepNoDownload TrailStepName = "no_download"
+	// StepCheckFailed means that a service did not say whether the title is there.
+	// Bloom asks again.
+	StepCheckFailed TrailStepName = "check_failed"
 	// StepFailed means that Bloom gave up on a title that it had sent.
 	StepFailed TrailStepName = "failed"
 	// StepDeclined is the refusal of an approver.
@@ -34,7 +40,8 @@ type TrailStepName string
 // at the same moment.
 var trailOrder = map[TrailStepName]int{
 	StepRequested: 1, StepApproved: 2, StepSent: 3, StepSendFailed: 4,
-	StepAvailable: 5, StepFailed: 6, StepDeclined: 7, StepCancelled: 8, StepClosed: 9,
+	StepNoDownload: 5, StepCheckFailed: 6, StepAvailable: 7, StepFailed: 8, StepDeclined: 9,
+	StepCancelled: 10, StepClosed: 11,
 }
 
 // Valid reports whether n belongs to the closed step set.
@@ -102,7 +109,9 @@ func TrailFailureOf(err error) TrailFailure {
 type TrailStep struct {
 	Name TrailStepName
 	// At is nil for a step that happened, but whose time Bloom does not have.
-	At      *time.Time
+	At *time.Time
+	// LastAt is when Bloom last saw the same again. Nil means only once.
+	LastAt  *time.Time
 	Failure TrailFailure
 	// Connection is the outside service that took part. Its name is the one that it
 	// had then. Nil means none, or that Bloom does not know which.
@@ -189,4 +198,13 @@ func KnownRequestSteps(request MediaRequest) []TrailStep {
 	case RequestPending:
 	}
 	return steps
+}
+
+// TrailRecorder records what a worker sees while it waits for a title. A change of a
+// request has its step already.
+type TrailRecorder interface {
+	TrailReader
+	// ObserveStep records a step, or moves LastAt of the same one since the title was
+	// last sent.
+	ObserveStep(ctx context.Context, requestID string, step TrailStep) error
 }

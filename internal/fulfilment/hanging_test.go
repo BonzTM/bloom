@@ -114,7 +114,7 @@ func (f *twoManagers) count(list *[]string) (int, int) {
 func (f *twoManagers) start(t *testing.T, interval time.Duration) *Manager {
 	t.Helper()
 	manager, err := New(Config{BatchSize: 50, AvailabilityInterval: interval}, Dependencies{
-		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Managers: f, Available: f,
+		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Queue: f, Trail: f, Managers: f, Available: f,
 		Clock: wallClock{}, Events: f, Audit: f, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {

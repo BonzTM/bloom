@@ -64,3 +64,41 @@ func (q *Queries) RecordTrailStep(ctx context.Context, arg RecordTrailStepParams
 	)
 	return err
 }
+
+const touchTrailStep = `-- name: TouchTrailStep :execrows
+UPDATE trail_steps SET last_seen_at = CASE
+    WHEN COALESCE(trail_steps.last_seen_at, trail_steps.occurred_at) < $1 THEN $1
+    ELSE trail_steps.last_seen_at END
+WHERE trail_steps.request_id = $2 AND trail_steps.step = $3 AND trail_steps.failure = $4
+  AND trail_steps.connection_kind = $5 AND trail_steps.connection_id = $6
+  AND NOT EXISTS (
+      SELECT 1 FROM trail_steps AS later
+      WHERE later.request_id = trail_steps.request_id AND later.step = 'sent' AND later.occurred_at > trail_steps.occurred_at
+  )
+`
+
+type TouchTrailStepParams struct {
+	SeenAt         sql.NullTime
+	RequestID      sql.NullString
+	Step           string
+	Failure        string
+	ConnectionKind string
+	ConnectionID   string
+}
+
+// A new dispatch begins a new attempt, so what was seen before it stays as it is. A process
+// that is late does not move the time back.
+func (q *Queries) TouchTrailStep(ctx context.Context, arg TouchTrailStepParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, touchTrailStep,
+		arg.SeenAt,
+		arg.RequestID,
+		arg.Step,
+		arg.Failure,
+		arg.ConnectionKind,
+		arg.ConnectionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

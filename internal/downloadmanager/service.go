@@ -194,6 +194,44 @@ func (s *Service) Progress(
 	return progress, nil
 }
 
+// Queued reads once which items of a manager have a download.
+func (s *Service) Queued(ctx context.Context, managerID string) (core.DownloadQueue, error) {
+	reader, err := s.queueReader(ctx, managerID)
+	if err != nil {
+		return core.DownloadQueue{}, err
+	}
+	queue, err := reader.QueuedItems(ctx)
+	if err != nil {
+		return core.DownloadQueue{}, fmt.Errorf("read download manager queue: %w", err)
+	}
+	return queue, nil
+}
+
+// HasFiles asks a manager whether an item has any file, for a series in the seasons.
+func (s *Service) HasFiles(ctx context.Context, managerID, managerItemID string, seasons []int) (bool, error) {
+	reader, err := s.queueReader(ctx, managerID)
+	if err != nil {
+		return false, err
+	}
+	found, err := reader.HasFiles(ctx, managerItemID, seasons)
+	if err != nil {
+		return false, fmt.Errorf("read files of a download manager item: %w", err)
+	}
+	return found, nil
+}
+
+func (s *Service) queueReader(ctx context.Context, managerID string) (core.DownloadQueueReader, error) {
+	adapter, err := s.adapterByID(ctx, managerID)
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := adapter.(core.DownloadQueueReader)
+	if !ok {
+		return nil, errors.New("this kind of download manager has no queue to read")
+	}
+	return reader, nil
+}
+
 func (s *Service) recordAndAdapterByID(
 	ctx context.Context, id string,
 ) (core.DownloadManager, core.DownloadManagerAdapter, error) {

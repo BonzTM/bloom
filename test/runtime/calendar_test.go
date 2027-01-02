@@ -299,7 +299,7 @@ func (s *calendarSite) onPage(ctx context.Context, t *testing.T, person *harness
 }
 
 // screenshots keeps the page at the width of a phone and of a desk, in both themes.
-func (s *calendarSite) screenshots(ctx context.Context, t *testing.T, name, path string, person *harness.Client) {
+func (s *site) screenshots(ctx context.Context, t *testing.T, name, path string, person *harness.Client) {
 	t.Helper()
 	for width, size := range map[string]string{"phone": "390,1400", "desk": "1440,1100"} {
 		for theme, number := range map[string]string{"dark": "0", "light": "1"} {

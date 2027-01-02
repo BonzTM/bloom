@@ -29,6 +29,7 @@ import {
   type WatchRegions,
 } from "./browse-schemas.js";
 import { calendarSchema, type Calendar } from "./calendar-schemas.js";
+import { titleTrailSchema, type TitleTrail } from "./trail-schemas.js";
 import {
   metadataCollectionSchema,
   type MetadataCollection,
@@ -318,6 +319,19 @@ export class RequestsApi {
     return this.#client.requestJson(
       `${METADATA_PATH}/people/${String(discoverFilterIdSchema.parse(id))}`,
       metadataPersonSchema,
+      { signal },
+    );
+  }
+
+  // The steps of each request for a title that the caller may see.
+  titleTrail(
+    kind: MediaKind,
+    providerId: string,
+    signal: AbortSignal,
+  ): Promise<TitleTrail> {
+    return this.#client.requestJson(
+      `api/v1/titles/${kind}/tmdb/${providerIdSchema.parse(providerId)}/trail`,
+      titleTrailSchema,
       { signal },
     );
   }
