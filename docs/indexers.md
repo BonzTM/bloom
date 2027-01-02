@@ -214,6 +214,10 @@ also before the first download, and work in the same way as the others:
 | BrokenStones | user name and password | name. It has programs and games for macOS and iOS |
 | DICMusic | user name and password, or a [cookie](#sites-that-need-the-cookie-of-your-browser) | name. It has music, and some programs |
 | GreatPosterWall | user name and password, or a cookie | name, IMDb ID. It has movies only |
+| AnimeZ | user name, password, and PID | name, season and episode. It has anime and manga |
+| AvistaZ, PrivateHD | user name, password, and PID | name, IMDb and TMDB ID for movies, IMDb and TVDB ID for series, season and episode |
+| CinemaZ | user name, password, and PID | name, IMDb ID, season and episode |
+| ExoticaZ | user name, password, and PID | name. It has content for adults |
 | IPTorrents | [cookie](#sites-that-need-the-cookie-of-your-browser) and User-Agent of the same browser | name, IMDb ID, season and episode |
 
 Most of these sites do not publish how their interface works. Bloom follows what other public programs do,
@@ -233,6 +237,12 @@ It makes a call only for a search, a file, a test, and its check after 15 quiet 
 IPTorrents has no API, so Bloom reads its page. Set **Torrents - Category column** to **Icons** in your settings at
 the site. With words in its place, results come without a category. When the page does not show your account,
 Bloom asks for a new cookie. Nothing public says what the site answers after too many calls.
+
+AnimeZ, AvistaZ, CinemaZ, ExoticaZ, and PrivateHD give Bloom a token for your login. Your PID is in your profile at the
+site. Other programs say that only members of a certain rank can use this. Bloom then says that the site refuses your
+login. Nothing public says how long a token lasts, so Bloom signs in again when the site does not take it any more. These
+sites answer a search without a result as if its page did not exist. Bloom shows that as nothing found. When their list
+of new releases does not exist either, the interface has gone: the test and the regular check of the site then fail.
 
 When your account at DICMusic or GreatPosterWall has a second factor, enter the cookie of your browser and leave the
 name and the password empty. With a cookie, Bloom never sends a password. AlphaRatio and BrokenStones only take a name

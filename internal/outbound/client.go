@@ -180,6 +180,10 @@ func (c *Client) ReplaceCookies(kept []Cookie, changed bool) {
 	c.cookies.replace(kept, changed)
 }
 
+// AddSecret is for a credential that the site gives later, such as a token. From now on, no
+// other host gets it.
+func (c *Client) AddSecret(secret core.SecretText) { c.addSecret(secret.Reveal()) }
+
 // IsFrom tells whether the answer came from the origin of this address, and not from another host
 // after a redirect. Only the origin gets a credential, so only its answer can judge one.
 func (r Response) IsFrom(address string) bool {

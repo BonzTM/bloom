@@ -20,7 +20,7 @@ var encodedIndexerKey = url.QueryEscape(IndexerKey)
 // HasIndexerKey finds the key in a text, as it is, as it is in an address, or in a header. It
 // also finds those that a site puts into its links or gives for a file.
 func HasIndexerKey(text string) bool {
-	return strings.Contains(text, ownSession) || strings.Contains(text, ownTicket) || strings.Contains(text, ownLinkKey) || strings.Contains(text, OwnSiteLogin) || strings.Contains(text, IndexerKey) || strings.Contains(strings.ToUpper(text), strings.ToUpper(encodedIndexerKey))
+	return strings.Contains(text, OwnSitePID) || strings.Contains(text, ownSession) || strings.Contains(text, ownTicket) || strings.Contains(text, ownLinkKey) || strings.Contains(text, OwnSiteLogin) || strings.Contains(text, IndexerKey) || strings.Contains(strings.ToUpper(text), strings.ToUpper(encodedIndexerKey))
 }
 
 // Indexer has several sites that list releases, each below its own path: /newznab,

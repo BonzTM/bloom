@@ -6,8 +6,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,8 +25,22 @@ type ownSite struct {
 	file string
 }
 
+// takesPID: five sites want a number of the account too, and give a token for the login.
+func (o ownSite) takesPID() bool { return o.file >= "84" }
+
+// loginPage is where a site takes the password.
+func (o ownSite) loginPage(id string) string {
+	if o.takesPID() {
+		return "/own/" + id + "/api/v1/jackett/auth"
+	}
+	return "/own/" + id + "/login.php"
+}
+
 func (o ownSite) settings(key string) object {
 	entered := object{o.key: key}
+	if o.takesPID() {
+		entered["pid"] = standin.OwnSitePID
+	}
 	if o.key == "cookie" {
 		entered[o.key] = "uid=7; pass=" + key
 	}
@@ -34,6 +48,14 @@ func (o ownSite) settings(key string) object {
 		entered[o.user] = standin.OwnSiteUser
 	}
 	return entered
+}
+
+// secrets are the settings that are stored encrypted.
+func (o ownSite) secrets() []string {
+	if o.takesPID() {
+		return []string{o.key, "pid"}
+	}
+	return []string{o.key}
 }
 
 // isPublished: a page says how long ago that was, so it is not exact.
@@ -61,6 +83,11 @@ var ownSites = map[string]ownSite{
 	"desigaane":       {"", "key", "unauthorized", "81"},
 	"dicmusic":        {"", "cookie", "needs_cookie", "82"},
 	"greatposterwall": {"username", "password", "login_refused", "83"},
+	"animez":          {"username", "password", "login_refused", "84"},
+	"avistaz":         {"username", "password", "login_refused", "85"},
+	"cinemaz":         {"username", "password", "login_refused", "86"},
+	"exoticaz":        {"username", "password", "login_refused", "87"},
+	"privatehd":       {"username", "password", "login_refused", "88"},
 }
 
 func TestSD10OwnSites(t *testing.T) {
@@ -134,7 +161,7 @@ func (s *site) addOwnSite(ctx context.Context, t *testing.T, id string) {
 		t.Error(err)
 		return
 	}
-	if saved.Definition.ID != id || one.user != "" && saved.Definition.Settings[one.user] != standin.OwnSiteUser || fmt.Sprint(saved.Definition.StoredSettings) != "["+one.key+"]" {
+	if saved.Definition.ID != id || one.user != "" && saved.Definition.Settings[one.user] != standin.OwnSiteUser || !slices.Equal(saved.Definition.StoredSettings, one.secrets()) {
 		t.Errorf("%s is %+v", id, saved)
 	}
 }
@@ -149,7 +176,7 @@ func (s *site) checkForgottenSessions(ctx context.Context, t *testing.T) {
 			continue
 		}
 		group.Go(func() {
-			path := "/own/" + id + "/login.php"
+			path := one.loginPage(id)
 			before := len(s.indexer.Calls(http.MethodPost, path))
 			saved := s.indexerNamed(ctx, t, ownSiteName(id))
 			if status, body, err := s.api.Send(ctx, http.MethodPost, "/indexers/sites/"+saved.ID+"/test", nil); err != nil || status != http.StatusOK {
@@ -210,8 +237,8 @@ func (s *site) searchOwnSites(ctx context.Context, t *testing.T, words, state st
 	}
 }
 
-// leftOwnSites are there before a step back: one with a key, and one with a session.
-var leftOwnSites = []string{"filelist", "alpharatio"}
+// leftOwnSites are there before a step back: one with a key, and two with a session.
+var leftOwnSites = []string{"filelist", "alpharatio", "avistaz"}
 
 func (s *site) leaveOwnSites(ctx context.Context, t *testing.T) {
 	t.Helper()
@@ -281,7 +308,7 @@ func checkOwnSitesAfterReturn(ctx context.Context, t *testing.T, s *site, _ *rol
 			t.Errorf("the site is %+v", site)
 		}
 		s.do(ctx, t, http.StatusOK, "own-after-return-"+id, http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
-		if sent := len(s.indexer.Calls(http.MethodPost, "/own/"+id+"/login.php")); ownSites[id].key == "password" && sent != 2 {
+		if sent := len(s.indexer.Calls(http.MethodPost, ownSites[id].loginPage(id))); ownSites[id].key == "password" && sent != 2 {
 			t.Errorf("%s got a password %d times, want the wrong one and the right one of the start", id, sent)
 		}
 	}

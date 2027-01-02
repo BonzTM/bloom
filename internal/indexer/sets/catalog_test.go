@@ -242,7 +242,8 @@ func TestSD10EachEntryWorksOrHasItsReason(t *testing.T) {
 	works := 0
 	for _, site := range ownCodeSites(nil) {
 		_, known := own.File(site.ID)
-		if known != (site.Problem == "") || known && len(site.MediaKinds) == 0 {
+		hasNoKind := site.ID == "exoticaz" // Bloom has no kind of media for content for adults.
+		if known != (site.Problem == "") || known && (len(site.MediaKinds) == 0) != hasNoKind {
 			t.Errorf("%+v, and Bloom can reach it: %t", site, known)
 		}
 		if known {

@@ -49,6 +49,10 @@ type speaker struct {
 	secrets func(a account) []string
 	// login is for a site that gives a session for a name and a password.
 	login *login
+	// bareFiles says that the link of a file is enough, so nothing of the session goes along.
+	bareFiles bool
+	// nothing is the status of a narrow search that finds nothing, for a site that has one for it.
+	nothing int
 	// refuses has the statuses that mean something else here than elsewhere.
 	refuses map[int]core.IndexerErrorKind
 }
@@ -66,6 +70,8 @@ type account struct {
 	about   definition.Site
 	// ticket is there only for a file.
 	ticket string
+	// token is the session at a site that gives one in place of cookies.
+	token string
 }
 
 // at returns an address of the site.
@@ -81,6 +87,9 @@ func (a account) at(path string, query url.Values) string {
 type request struct {
 	url  string
 	body []byte
+	// isNarrow says that there can be nothing to find. Without words or a category, a site
+	// always has something new.
+	isNarrow bool
 }
 
 func postJSON(address string, body any) request {
@@ -173,7 +182,7 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 // requests fails, the search fails, because nobody would know that a part is missing.
 func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
 	if c.isSignedOut() {
-		return core.IndexerResults{}, reply.Failure("search", core.IndexerSignedOut)
+		return core.IndexerResults{}, reply.Failure(searchOperation, core.IndexerSignedOut)
 	}
 	results := core.IndexerResults{Protocol: core.IndexerTorznab, Skipped: map[core.IndexerSkip]int{}}
 	left := int64(maxSearchBytes)
@@ -197,7 +206,7 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 }
 
 func (c *Client) ask(ctx context.Context, one request, maxBytes int64) (found listing, size int64, err error) {
-	size, err = c.call(ctx, "search", one, maxBytes, func(data []byte) (readErr error) {
+	size, err = c.call(ctx, searchOperation, one, maxBytes, func(data []byte) (readErr error) {
 		if c.speaks.readPage != nil {
 			return c.reader.ReadPage(ctx, data, func(page *html.Node) error {
 				found, readErr = c.speaks.readPage(c.account, data, page, c.clock.Now())
@@ -222,6 +231,9 @@ func (c *Client) call(ctx context.Context, operation string, one request, maxByt
 	})
 	if err != nil {
 		return 0, reply.GuardFailure(operation, err)
+	}
+	if one.isNarrow && response.Status == c.speaks.nothing && c.isOfSite(response) {
+		return 0, nil
 	}
 	kind := c.kindOf(response.Status, reply.StatusKind)
 	if kind == "" {
@@ -290,12 +302,15 @@ func (c *Client) collect(results *core.IndexerResults, found listing) {
 	}
 }
 
-const fetchOperation = "fetch"
+const (
+	searchOperation = "search"
+	fetchOperation  = "fetch"
+)
 
 // Fetch gets the file behind the link of a release. Some sites need a call before it, in the
 // same turn.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
-	if c.isSignedOut() {
+	if !c.speaks.bareFiles && c.isSignedOut() {
 		return core.IndexerFile{}, reply.Failure(fetchOperation, core.IndexerSignedOut)
 	}
 	a, guard := c.account, c.guard
@@ -313,7 +328,7 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 		one = c.speaks.file(a, link.Reveal())
 	}
 	header := http.Header{}
-	if c.speaks.header != nil {
+	if c.speaks.header != nil && !c.speaks.bareFiles {
 		header = c.speaks.header(a)
 	}
 	response, err := guard.Get(ctx, outbound.Request{
@@ -323,11 +338,11 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 		return core.IndexerFile{}, reply.GuardFailure(fetchOperation, err)
 	}
 	if kind := c.kindOf(response.Status, reply.FileKind); kind != "" {
-		return core.IndexerFile{}, reply.Refused(fetchOperation, c.ofAccount(ctx, kind, response), response.Header, c.clock.Now())
+		return core.IndexerFile{}, reply.Refused(fetchOperation, c.ofFile(ctx, kind, response), response.Header, c.clock.Now())
 	}
 	file, err := reply.File(fetchOperation, core.IndexerTorznab, response)
 	if err != nil {
-		if kind := c.ofAccount(ctx, core.IndexerMalformed, response); kind != core.IndexerMalformed {
+		if kind := c.ofFile(ctx, core.IndexerMalformed, response); kind != core.IndexerMalformed {
 			err = reply.Refused(fetchOperation, kind, response.Header, c.clock.Now())
 		}
 	}

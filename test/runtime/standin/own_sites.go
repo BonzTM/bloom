@@ -17,7 +17,7 @@ const OwnSiteUser = "stand-in-user"
 // OwnSiteLogin is the login of a site that takes it in the header Authorization.
 var OwnSiteLogin = base64.StdEncoding.EncodeToString([]byte(OwnSiteUser + ":" + IndexerKey))
 
-// ownLinkKey is in the links that BroadcastheNet names itself. Nobody enters it at Bloom.
+// ownLinkKey is in the links that BroadcastheNet and some others name themselves. Nobody enters it at Bloom.
 const ownLinkKey = "a-key-in-a-link-of-the-stand-in"
 
 // addOwnSites gives Indexer the sites that Bloom knows without a definition, each below /own/.
@@ -29,6 +29,7 @@ func addOwnSites(mux *http.ServeMux, sites *Indexer) {
 	addOwnGames(mux)
 	addOwnPage(mux)
 	addOwnAccounts(mux, sites)
+	addOwnTokenSites(mux, sites)
 	mux.HandleFunc("GET /own/filelist/{page}", func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		switch page := r.PathValue("page"); {
