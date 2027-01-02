@@ -55,6 +55,7 @@ type Store interface {
 type Client interface {
 	core.DownloadClientReader
 	core.DownloadClientWriter
+	core.DownloadRemovalPlanner
 }
 
 // Clients opens a registered client. Its error is a *core.DownloadClientError when the

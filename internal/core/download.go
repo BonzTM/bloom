@@ -81,6 +81,8 @@ type DownloadRelease struct {
 	Title       DownloadSubject
 	// SealedRef leads to the file. It never belongs into an answer or a log.
 	SealedRef SecretText
+	// Seeding is what the site asked for when somebody found it.
+	Seeding Seeding
 }
 
 // TorrentHashes are the names of a torrent. A hybrid one has both.

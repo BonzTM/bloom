@@ -312,6 +312,8 @@ type Download struct {
 	RemovalUntil sql.NullString
 	RemovalHow   string
 	RemovedAt    sql.NullString
+	SeedMinutes  int64
+	SeedPercent  int64
 }
 
 type DownloadClient struct {
@@ -786,6 +788,8 @@ type ReleaseResult struct {
 	Fingerprint []byte
 	Sealed      []byte
 	FoundAt     string
+	SeedMinutes int64
+	SeedPercent int64
 }
 
 type ReleaseSearch struct {

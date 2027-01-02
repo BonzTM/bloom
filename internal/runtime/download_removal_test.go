@@ -26,7 +26,7 @@ func (h *queueHarness) remover(t *testing.T) *queue.Remover {
 func (h *queueHarness) followed(t *testing.T, kind core.DownloadClientKind, way core.DownloadRemovalWay) (*program, core.Download) {
 	t.Helper()
 	client := h.client(t, "Client", kind)
-	client.plan = core.DownloadRemovalPlan{Way: way, Size: 5, Folder: "/data/one"}
+	client.plan = core.DownloadRemovalPlan{Way: way, Size: 5, Folder: "/data/one", Seeded: core.Seeding{Percent: 42}}
 	download := h.send(t, client, "A.Release")
 	h.pass(t, 0)
 	h.pass(t, 10*time.Second)
@@ -94,7 +94,7 @@ func TestRemoveDownloadAsksAgain(t *testing.T) {
 	h := newQueueHarness(t)
 	client, download := h.followed(t, core.DownloadClientNZBGet, core.DownloadRemovalPauses)
 	remover := h.remover(t)
-	if plan, err := remover.Plan(t.Context(), download.ID); err != nil || plan != client.plan {
+	if plan, err := remover.Plan(t.Context(), download.ID); err != nil || plan.Way != client.plan.Way || plan.Folder != "/data/one" || plan.Seeded.Percent != 42 || plan.Asked != download.Release.Seeding || plan.Asked == (core.Seeding{}) {
 		t.Fatalf("Plan = %+v, %v", plan, err)
 	}
 	client.plan = core.DownloadRemovalPlan{Refusal: core.DownloadRemovalDeletesFolder}

@@ -318,6 +318,7 @@ func (d *DownloadClients) addQBittorrent(w http.ResponseWriter, r *http.Request)
 }
 
 func (d *DownloadClients) listQBittorrent(w http.ResponseWriter, r *http.Request) {
+	d.askJobs("qbittorrent")
 	torrents := []map[string]any{}
 	wanted := strings.Split(r.URL.Query().Get("hashes"), "|")
 	offset := wholeNumber(r.URL.Query().Get("offset"))
@@ -335,6 +336,7 @@ func (d *DownloadClients) listQBittorrent(w http.ResponseWriter, r *http.Request
 		torrents = append(torrents, map[string]any{
 			"hash": job.ID, "infohash_v1": "", "infohash_v2": job.ID + strings.Repeat("0", 24), "name": job.Name, "state": state, "tags": job.Tags, "category": job.Category,
 			"size": 2 << 20, "amount_left": left, "content_path": "/downloads/" + job.Name, "save_path": "/downloads", "completion_on": 1798842251,
+			"seeding_time": 111600, "ratio": 0.42, // 31 hours.
 		})
 	}
 	answer(w, torrents[min(offset, len(torrents)):])

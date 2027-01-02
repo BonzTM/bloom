@@ -159,6 +159,8 @@ func (d *DownloadClients) answerQBittorrent(w http.ResponseWriter, r *http.Reque
 		d.listQBittorrent(w, r)
 	case "POST torrents/add":
 		d.addQBittorrent(w, r)
+	case "POST torrents/delete":
+		d.deleteQBittorrent(w, r)
 	default:
 		http.NotFound(w, r)
 	}

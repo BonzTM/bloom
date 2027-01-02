@@ -9073,13 +9073,25 @@ components:
         way: { $ref: "#/components/schemas/DownloadRemovalWay" }
         refusal:
           type: string
-          enum: [deletes_folder, busy, unsupported]
+          enum: [deletes_folder, busy]
           description: |
             `deletes_folder`: the client can delete the whole folder with the job. `busy`: it checks, unpacks, or moves
-            the files now. `unsupported`: Bloom cannot remove jobs of this kind of client.
+            the files now.
         size: { type: integer, format: int64 }
         folder: { type: string, description: The folder at the client. It is absent when the client does not say it. }
         inside: { type: boolean, description: The files are in a folder with the name of the job inside of `folder`. It is absent otherwise. }
+        seeding:
+          type: object
+          description: |
+            What the site asks of who downloads this torrent, and what the torrent has. A removal ends the seeding. It is
+            absent when the site asked for nothing, and for a download from before Bloom kept it.
+          required: [minutes, ratio]
+          additionalProperties: false
+          properties:
+            asked_minutes: { type: integer, format: int64 }
+            asked_ratio: { type: number }
+            minutes: { type: integer, format: int64 }
+            ratio: { type: number }
     RemoveDownloadRequest:
       type: object
       required: [way]

@@ -50,6 +50,8 @@ type torrent struct {
 	One      string `json:"infohash_v1"`
 	Two      string `json:"infohash_v2"`
 	Error    string
+	Seeded   int64 `json:"seeding_time"`
+	Ratio    float64
 }
 
 // mark is in a tag. Somebody who takes the tag off takes the torrent out of Bloom.

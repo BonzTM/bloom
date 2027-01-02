@@ -1,3 +1,4 @@
+import { formatDuration } from "../../../components/charts/chart-data.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import {
@@ -9,7 +10,13 @@ import {
   siteReasonText,
   sizeText,
 } from "../../indexers/components/release-format.js";
-import type { Download, DownloadView } from "../api/download-schemas.js";
+import type {
+  Download,
+  DownloadView,
+  RemovalPlan,
+} from "../api/download-schemas.js";
+
+type Seeding = NonNullable<RemovalPlan["seeding"]>;
 
 // The view in which the page lists it. ListDownloads on the server has the same rule.
 export function viewOf(download: Download): DownloadView {
@@ -65,12 +72,26 @@ export function canBeRemoved(download: Download): boolean {
   return (
     phase === "following" &&
     !client.removed &&
-    client.kind !== "qbittorrent" &&
     download.missing_since === undefined &&
     download.removed_at === undefined &&
     download.handled_how !== "paused" &&
     removal?.state !== "running"
   );
+}
+
+// What the site asks for, and what the torrent has, when the two differ for the reader.
+export function seedingText(
+  { asked_minutes: time = 0, asked_ratio: ratio = 0, ...has }: Seeding,
+  site: string,
+): Readonly<{ facts: string; isShort: boolean }> {
+  const asks = [
+    ...(time > 0 ? [`${formatDuration(time * 60)} of seeding`] : []),
+    ...(ratio > 0 ? [`a ratio of ${String(ratio)}`] : []),
+  ].join(" and ");
+  return {
+    facts: `${site} asks for ${asks}. This torrent has ${formatDuration(has.minutes * 60)} and a ratio of ${String(has.ratio)}.`,
+    isShort: has.minutes < time || has.ratio < ratio,
+  };
 }
 
 // Where a removal stands whose answer did not come.

@@ -114,3 +114,14 @@ func (d *DownloadClients) changeNZBGet(w http.ResponseWriter, arguments []json.R
 		}
 	}, func(done bool) { result(done) })
 }
+
+// deleteQBittorrent says yes in each case, as the real one does.
+func (d *DownloadClients) deleteQBittorrent(w http.ResponseWriter, r *http.Request) {
+	call := "delete"
+	if r.FormValue("deleteFiles") != "false" {
+		call = "delete with files"
+	}
+	d.change(w, "qbittorrent", call, r.FormValue("hashes"),
+		func(*ClientJob) (kept, done bool) { return false, true },
+		func(bool) { answerStatus(w, http.StatusOK, "") })
+}

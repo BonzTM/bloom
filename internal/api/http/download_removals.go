@@ -25,6 +25,27 @@ type downloadRemovalPlanResponse struct {
 	Folder  string                      `json:"folder,omitempty"`
 	// Inside says that the files are in a folder with the name of the job inside of Folder.
 	Inside bool `json:"inside,omitempty"`
+	// Seeding is absent when the site asks for nothing.
+	Seeding *downloadSeedingResponse `json:"seeding,omitempty"`
+}
+
+// downloadSeedingResponse is what the site asks for, and what the torrent has.
+type downloadSeedingResponse struct {
+	AskedMinutes int64   `json:"asked_minutes,omitempty"`
+	AskedRatio   float64 `json:"asked_ratio,omitempty"`
+	Minutes      int64   `json:"minutes"`
+	Ratio        float64 `json:"ratio"`
+}
+
+func downloadRemovalPlanDTO(plan core.DownloadRemovalPlan) downloadRemovalPlanResponse {
+	response := downloadRemovalPlanResponse{Way: plan.Way, Refusal: plan.Refusal, Size: plan.Size, Folder: plan.Folder, Inside: plan.Inside}
+	if plan.Asked != (core.Seeding{}) {
+		response.Seeding = &downloadSeedingResponse{
+			AskedMinutes: int64(plan.Asked.Time / time.Minute), AskedRatio: float64(plan.Asked.Percent) / 100,
+			Minutes: int64(plan.Seeded.Time / time.Minute), Ratio: float64(plan.Seeded.Percent) / 100,
+		}
+	}
+	return response
 }
 
 type removeDownloadRequest struct {
@@ -56,7 +77,7 @@ func (s *Server) handlePlanDownloadRemoval(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, s.logger, err)
 		return
 	}
-	writeJSON(w, r, s.logger, http.StatusOK, downloadRemovalPlanResponse(plan))
+	writeJSON(w, r, s.logger, http.StatusOK, downloadRemovalPlanDTO(plan))
 }
 
 func (s *Server) handleRemoveDownload(w http.ResponseWriter, r *http.Request) {

@@ -37,6 +37,15 @@ export const removalPlanSchema = z.object({
   folder: z.string().optional(),
   // The files are in a folder with the name of the job inside of `folder`.
   inside: z.boolean().optional(),
+  // What the site asks of who downloads the torrent, and what the torrent has.
+  seeding: z
+    .object({
+      asked_minutes: z.number().int().nonnegative().optional(),
+      asked_ratio: z.number().nonnegative().optional(),
+      minutes: z.number().int().nonnegative(),
+      ratio: z.number().nonnegative(),
+    })
+    .optional(),
 });
 
 export type RemovalPlan = z.output<typeof removalPlanSchema>;

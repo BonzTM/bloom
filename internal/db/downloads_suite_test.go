@@ -103,6 +103,7 @@ func (s *downloadSuite) newDownload(t *testing.T, fingerprint string, at time.Ti
 		ID: mustID(t), ClientID: s.client.ID, ClientKind: s.client.Kind, Category: "tv", Mark: mark, CreatedAt: at,
 		Release: core.DownloadRelease{
 			SiteID: "site", SiteName: "Site Ä", Protocol: core.IndexerTorznab, Fingerprint: fingerprint, Name: "A.Release.2026", Size: 5 << 30, SealedRef: core.NewSecretText("\x00\xff\x07"),
+			Seeding: core.Seeding{Time: 48 * time.Hour, Percent: 150},
 		},
 	}
 }

@@ -48,6 +48,8 @@ type FoundRelease struct {
 	// keyed hash, because the name of a release at its site can hold a key.
 	Fingerprint string
 	Ref         ReleaseRef
+	// Seeding is what the site asks of who downloads it.
+	Seeding Seeding
 }
 
 // ReleaseRef leads to the file of a release. It is sealed, and only the indexers module can

@@ -64,6 +64,7 @@ func (d *Desk) Send(ctx context.Context, accountID, releaseID, clientID string) 
 		Release: core.DownloadRelease{
 			SiteID: release.SiteID, SiteName: release.SiteName, Protocol: release.Protocol, Fingerprint: release.Fingerprint,
 			Name: release.Title, Size: release.Size, Title: core.DownloadSubject(release.Wanted), SealedRef: release.Ref.Sealed,
+			Seeding: release.Seeding,
 		},
 	})
 	if err != nil {

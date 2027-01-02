@@ -65,6 +65,8 @@ type IndexerRelease struct {
 	Categories  []int
 	// Seeders and Peers are nil when the site does not say them.
 	Seeders, Peers *int
+	// Seeding is what the site asks of who downloads it.
+	Seeding Seeding
 }
 
 // IndexerSkip is why one result of a site could not be used.

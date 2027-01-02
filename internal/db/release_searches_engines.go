@@ -131,6 +131,7 @@ func (r sqliteReleaseQueries) addResult(ctx context.Context, row postgres.AddRel
 		SearchID: row.SearchID, Number: row.Number, SiteID: row.SiteID, SiteName: row.SiteName, Protocol: row.Protocol,
 		Title: row.Title, Size: row.Size, PublishedAt: formatSQLiteTime(row.PublishedAt), Categories: row.Categories,
 		Seeders: row.Seeders, Peers: row.Peers, Fingerprint: row.Fingerprint, Sealed: row.Sealed, FoundAt: formatSQLiteTime(row.FoundAt),
+		SeedMinutes: row.SeedMinutes, SeedPercent: row.SeedPercent,
 	})
 }
 
@@ -162,6 +163,7 @@ func sqliteReleaseResult(row sqlite.ReleaseResult) (postgres.ReleaseResult, erro
 		SearchID: row.SearchID, Number: row.Number, SiteID: row.SiteID, SiteName: row.SiteName, Protocol: row.Protocol,
 		Title: row.Title, Size: row.Size, PublishedAt: published, Categories: row.Categories, Seeders: row.Seeders, Peers: row.Peers,
 		Fingerprint: row.Fingerprint, Sealed: row.Sealed, FoundAt: found,
+		SeedMinutes: row.SeedMinutes, SeedPercent: row.SeedPercent,
 	}, errors.Join(publishedErr, foundErr)
 }
 
