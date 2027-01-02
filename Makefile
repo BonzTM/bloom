@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade verify-backup definitions-report web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade verify-upgrade-before verify-backup definitions-report web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -98,6 +98,9 @@ verify-workers: ## Show that all background work of the built binary goes on, on
 
 verify-upgrade: ## Show that an installation of an older version works after an upgrade and after the step back, on both databases (needs web-build, Docker and Chrome).
 	scripts/verify-workers.sh --upgrade
+
+verify-upgrade-before: ## The same from the version directly before, when a migration changed since BRANCH (default origin/main).
+	scripts/verify-upgrade-before.sh '$(or $(BRANCH),origin/main)'
 
 DEFINITIONS ?= $(HOME)/.cache/bloom/definitions-ed76c8a3.zip
 

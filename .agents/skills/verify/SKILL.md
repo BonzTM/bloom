@@ -84,7 +84,7 @@ For a migration, or a change to what Bloom does when it starts, run this too:
 EVIDENCE_DIR="$(mktemp -d)" make verify-upgrade      # both databases, about a minute and a half
 ```
 
-For a change that stores something, run it a second time against the commit directly before it, with `BASE_COMMIT="$(git merge-base HEAD origin/main)"`.
+For a change to a migration, CI runs it a second time from the version directly before, in the same job `upgrade`. Run `make verify-upgrade-before` here only to repair a red one, and for a change that stores something without a migration, `BASE_COMMIT="$(git merge-base HEAD origin/main)" make verify-upgrade`.
 
 An older version (`BASE_COMMIT`, or a binary in `BASE_BIN`) makes an installation through the API and its workers, with records in every table and a message that waits for its channel. The newer one migrates it and starts. The check compares every record of every older table, once after the migration and once after the start. `*-differences.txt` in the evidence lists each difference.
 
