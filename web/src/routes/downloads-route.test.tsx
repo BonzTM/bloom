@@ -427,7 +427,11 @@ it("deletes the files only after the second choice, and shows them first", async
   expect(row).toHaveTextContent(
     /Removed.*Bloom removed it at Alpha just now.*, with its files\./u,
   );
-  expect(within(row).queryByRole("button")).toBeNull();
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((one) => one.textContent),
+  ).toEqual(["Block… Release.1"]);
 });
 
 it("does not say that the files are there when nobody knows", async () => {
@@ -700,12 +704,12 @@ it("says why the client gave no answer to the question, and what changed after i
 it("opens the list after a step back from a version that can do more", async () => {
   signIn();
   setMockDownloads([
-    atUsenet(1, { removal: { way: "delete_files", state: "unclear" } }),
+    atUsenet(1, { removal: { way: "something_new", state: "unclear" } }),
     atUsenet(2, {
       job: job({ state: "finished", location: "/data/two" }),
       removed_at: "2027-01-02T12:00:00Z",
       handled_at: "2027-01-02T12:00:00Z",
-      handled_how: "files_deleted",
+      handled_how: "files_somewhere",
     }),
     atUsenet(3),
   ]);
