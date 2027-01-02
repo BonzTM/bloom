@@ -9,6 +9,8 @@ export const moduleSchema = z.object({
   name: z.string().min(1).max(100),
   enabled: z.boolean(),
   status: z.enum(["off", "starting", "on", "stopping"]),
+  // Modules that this one needs and that are off. It does not work while there is one.
+  missing: z.array(z.string().max(100)).max(50).optional(),
 });
 
 export const modulesSchema = z.object({ items: z.array(moduleSchema).max(50) });

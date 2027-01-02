@@ -11,6 +11,8 @@ import type { CatalogApi } from "../features/catalog/api/catalog-api.js";
 import { CatalogApiContext } from "../features/catalog/catalog-context.js";
 import type { ImportsApi } from "../features/imports/api/imports-api.js";
 import { ImportsApiContext } from "../features/imports/imports-context.js";
+import type { DownloadClientsApi } from "../features/download-clients/api/download-clients-api.js";
+import { DownloadClientsApiContext } from "../features/download-clients/download-clients-context.js";
 import type { IndexersApi } from "../features/indexers/api/indexers-api.js";
 import { IndexersApiContext } from "../features/indexers/indexers-context.js";
 import type { ModulesApi } from "../features/modules/api/modules-api.js";
@@ -48,6 +50,7 @@ type AppProvidersProps = Readonly<{
   reportsApi: ReportsApi;
   modulesApi: ModulesApi;
   indexersApi: IndexersApi;
+  downloadClientsApi: DownloadClientsApi;
   queryClient: QueryClient;
   router: RouterProviderProps["router"];
 }>;
@@ -68,6 +71,7 @@ export function AppProviders({
   reportsApi,
   modulesApi,
   indexersApi,
+  downloadClientsApi,
   queryClient,
   router,
 }: AppProvidersProps): ReactNode {
@@ -88,7 +92,11 @@ export function AppProviders({
                               <ReportsApiContext value={reportsApi}>
                                 <ModulesApiContext value={modulesApi}>
                                   <IndexersApiContext value={indexersApi}>
-                                    <RouterProvider router={router} />
+                                    <DownloadClientsApiContext
+                                      value={downloadClientsApi}
+                                    >
+                                      <RouterProvider router={router} />
+                                    </DownloadClientsApiContext>
                                   </IndexersApiContext>
                                 </ModulesApiContext>
                               </ReportsApiContext>

@@ -176,7 +176,10 @@ it("shows a failed download client, and every other state with it", async () => 
   expect(panel).toHaveTextContent("My client");
   expect(panel).toHaveTextContent("a setting does not fit");
   expect(panel).toHaveTextContent("Something new");
-  expect(within(panel).queryAllByRole("link")).toHaveLength(0);
+  expect(within(panel).getAllByRole("link")).toHaveLength(1);
+  expect(
+    within(panel).getByRole("link", { name: "My client" }),
+  ).toHaveAttribute("href", "/admin/download-clients");
 });
 
 it("asks for no state without the permission for settings", async () => {

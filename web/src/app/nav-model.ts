@@ -185,6 +185,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         module: "indexers",
       },
       {
+        to: "/admin/download-clients",
+        label: "Download clients",
+        anyOf: [permissions.adminSettings],
+        module: "downloaders",
+      },
+      {
         to: "/admin/modules",
         label: "Modules",
         anyOf: [permissions.adminSettings],

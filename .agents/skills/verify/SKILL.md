@@ -123,6 +123,7 @@ scripts/verify-runtime.sh --keep   # prints the address, the login and a cookie 
 | problem reports | the page of a title, `/problem-reports` | the channel stub received the title and a link without text or name, and another member gets 404 |
 | release calendar | `/calendar` | a date of the stub is on its day for the person who follows or requested the title, and not for another member. Bloom reads a title again after a day: `test/runtime/calendar_test.go` shows how to move that time |
 | modules and indexers | `/admin/modules`, then `/admin/indexers` | the menu has the page only while the module is on. A right key, a wrong key, a web page and the other kind give four different answers. The stand-in is `test/runtime/standin/indexer.go` |
+| download clients | `/admin/download-clients`, with Indexers and Downloaders on | **Show categories** and **Check and save** with right and wrong data for each kind, and **Login refused** after the password changed at qBittorrent. The stand-in is `test/runtime/standin/download_clients.go` |
 | imports | `/admin/imports` | the counts match the file, and a second import adds nothing |
 
 - For a screen, use the browser. Look at it at a phone width and a desktop width. Keep a screenshot before and after the action.

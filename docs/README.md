@@ -13,6 +13,7 @@
 - [Statistics and history](statistics.md): collection, reports, imports, exports, and the library catalog.
 - [Requests](requests.md): discovery, profiles, quotas, availability, and release dates.
 - [Indexers](indexers.md): the sites that list releases, and how to turn them on.
+- [Download clients](download-clients.md): SABnzbd, NZBGet, and qBittorrent, and how to add them.
 - [Notifications](notifications.md): channels, templates, and personal choices.
 
 ## Build on Bloom

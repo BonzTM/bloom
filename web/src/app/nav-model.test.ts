@@ -94,6 +94,8 @@ describe("visiblePages", () => {
     expect(labels([])).not.toContain("Indexers");
     expect(labels([])).toContain("Modules");
     expect(labels(["indexers"])).toContain("Indexers");
+    expect(labels(["indexers"])).not.toContain("Download clients");
+    expect(labels(["indexers", "downloaders"])).toContain("Download clients");
   });
 });
 

@@ -4,7 +4,11 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { jsonApi, signInMockSession } from "../mocks/handlers.js";
-import { indexerRefusal, setMockModule } from "../mocks/indexer-handlers.js";
+import {
+  indexerRefusal,
+  setMockDownloaders,
+  setMockModule,
+} from "../mocks/indexer-handlers.js";
 import { createQueryClient } from "../app/query-client.js";
 import { createGate } from "../test/gate.js";
 import { renderApp } from "../test/render-app.js";
@@ -151,4 +155,24 @@ it("shows what another tab switched when the person comes back", async () => {
   });
   expect(await card.findByText("On")).toBeVisible();
   expect(settingsTab("Indexers")).toBeVisible();
+});
+
+it("names what a module needs that is on but does not work", async () => {
+  const user = userEvent.setup();
+  setMockDownloaders(["indexers"]);
+  const indexers = await openModules();
+  const downloaders = within(
+    screen.getByRole("region", { name: "Downloaders" }),
+  );
+  expect(downloaders.getByText("Does not work")).toBeVisible();
+  expect(
+    downloaders.getByText(/it needs Indexers\. Turn on Indexers/),
+  ).toBeVisible();
+  expect(downloaders.queryByRole("link")).not.toBeInTheDocument();
+  expect(settingsTab("Download clients")).not.toBeInTheDocument();
+
+  await user.click(indexers.getByRole("button", { name: "Turn on Indexers" }));
+  expect(await downloaders.findByText("On")).toBeVisible();
+  expect(downloaders.queryByText(/does not work/)).not.toBeInTheDocument();
+  expect(settingsTab("Download clients")).toBeVisible();
 });

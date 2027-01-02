@@ -15,7 +15,7 @@ You need `admin.settings` for everything on this page.
 call starts, and one that was under way ends within 30 seconds. Bloom says **Still stopping** until
 then. It keeps your sites and their keys.
 
-**Downloaders** needs Indexers, so turn Indexers on first, and off last. It has no function yet.
+**Downloaders** needs Indexers, so turn Indexers on first, and off last. See [Download clients](download-clients.md).
 
 ## Add a site
 
