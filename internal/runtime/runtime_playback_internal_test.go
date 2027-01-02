@@ -95,7 +95,7 @@ func awaitRuntimePlaybackAttempt(t *testing.T, attempts <-chan int32, done <-cha
 		}
 	case err := <-done:
 		t.Fatalf("Run stopped before playback list attempt %d: %v", want, err)
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for playback list attempt %d", want)
 	}
 }

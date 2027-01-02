@@ -30,14 +30,18 @@ const (
 func TestSQLiteWriterIsNotOvertaken(t *testing.T) {
 	pool := openSQLiteFile(t, filepath.Join(t.TempDir(), "bloom.db"), "5000")
 	pool.SetMaxOpenConns(queueTestWriters)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
 	var served atomic.Int64
+	started := time.Now()
+	// A slow computer goes on until it has enough writes, and a stuck one gives up.
+	running := func() bool {
+		ran := time.Since(started)
+		return ran < 2*time.Second || served.Load() < 2*maxOvertaken && ran < time.Minute
+	}
 	longest := make([]int64, queueTestWriters)
 	var writers sync.WaitGroup
 	for i := range longest {
 		writers.Go(func() {
-			for ctx.Err() == nil {
+			for running() {
 				before := served.Load()
 				if err := holdWriteLockBriefly(t.Context(), pool); err != nil {
 					t.Errorf("write: %v", err)

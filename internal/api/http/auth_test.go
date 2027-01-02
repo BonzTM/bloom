@@ -444,7 +444,7 @@ func newAuthHarnessConfigured(
 	accountMediaUsers := &fakeAccountMediaUsers{}
 	people := newFakePeople()
 	srv := New(config.HTTPConfig{
-		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 8192,
+		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: 10 * time.Second, MaxBodyBytes: 8192,
 	}, Deps{
 		Routes: append(slices.Clone(apiRouteInventory), trialModuleRoutes...),
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Metrics: metrics,

@@ -217,8 +217,9 @@ func TestBadTextAndIdentifiersInTheCatalog(t *testing.T) {
 	for index := range many {
 		many[index] = strconv.Itoa(index)
 	}
+	// Comparing all of them takes half a minute, and stopping at the limit no time at all.
 	started := time.Now()
-	if _, err := mapCatalogItem(jellyfinapi.BaseItemDto{Genres: &many}, "library"); err == nil || time.Since(started) > time.Second {
+	if _, err := mapCatalogItem(jellyfinapi.BaseItemDto{Genres: &many}, "library"); err == nil || time.Since(started) > 10*time.Second {
 		t.Errorf("200,000 genres took %s, %v, want a quick refusal", time.Since(started), err)
 	}
 	wanted := []string{goodID, otherID}

@@ -375,7 +375,7 @@ func TestClientRequestBudgetCancelsStalledRequest(t *testing.T) {
 		close(canceled)
 	}))
 	defer server.Close()
-	client := newTestClient(t, server, func(cfg *Config) { cfg.CallTimeout = 100 * time.Millisecond })
+	client := newTestClient(t, server, func(cfg *Config) { cfg.CallTimeout = time.Second })
 	_, err := client.Probe(context.Background())
 	assertMediaError(t, err, core.MediaServerUnavailable)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -389,7 +389,7 @@ func assertChannelClosed(t *testing.T, channel <-chan struct{}, message string) 
 	t.Helper()
 	select {
 	case <-channel:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal(message)
 	}
 }

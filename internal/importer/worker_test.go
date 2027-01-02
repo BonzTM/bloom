@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -493,44 +494,46 @@ func understatedWatchArchive(t *testing.T) []byte {
 }
 
 func TestWorkerTimesOutStalledUploadInfo(t *testing.T) {
-	job := pendingWorkerJob(t)
-	job.Source = core.ImportSourceBloomExport
-	store := workerStore{job: job}
-	worker := newTestWorker(t, &store, reportingStub{})
-	worker.config.StoreTimeout = 20 * time.Millisecond
-	worker.sources.storeTimeout = worker.config.StoreTimeout
-	id, err := worker.deps.Staging.stage(
-		t.Context(), strings.NewReader(validJSONLFixture()+"\n"), staticClock{time.Now()},
-	)
-	if err != nil {
-		t.Fatalf("stage upload: %v", err)
-	}
-	store.job.Cursor, err = encodeFileCursor(fileCursor{ID: id})
-	if err != nil {
-		t.Fatalf("encode cursor: %v", err)
-	}
-	store.uploadStore().linkUpload(id)
-	store.infoHook = func(ctx context.Context, _ string) (core.ImportUploadInfo, error) {
-		<-ctx.Done()
-		return core.ImportUploadInfo{}, errors.Join(core.ErrImportStore, ctx.Err())
-	}
-	started := time.Now()
-	err = worker.runOnce(t.Context())
-	if !errors.Is(err, core.ErrImportStore) || !errors.Is(err, context.DeadlineExceeded) ||
-		time.Since(started) > time.Second {
-		t.Fatalf("runOnce = %v after %s", err, time.Since(started))
-	}
-	if store.finished != "" || store.job.State != core.ImportRunning {
-		t.Fatalf("timed-out read finished job as %q from state %q", store.finished, store.job.State)
-	}
-	store.infoHook = nil
-	assertStagingPresence(t, worker.deps.Staging, id, true)
-	store.uploads.mu.Lock()
-	linked := store.uploads.linked[id]
-	store.uploads.mu.Unlock()
-	if !linked {
-		t.Fatal("timed-out read unlinked its staged upload")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		job := pendingWorkerJob(t)
+		job.Source = core.ImportSourceBloomExport
+		store := workerStore{job: job}
+		worker := newTestWorker(t, &store, reportingStub{})
+		worker.config.StoreTimeout = 20 * time.Millisecond
+		worker.sources.storeTimeout = worker.config.StoreTimeout
+		id, err := worker.deps.Staging.stage(
+			t.Context(), strings.NewReader(validJSONLFixture()+"\n"), staticClock{time.Now()},
+		)
+		if err != nil {
+			t.Fatalf("stage upload: %v", err)
+		}
+		store.job.Cursor, err = encodeFileCursor(fileCursor{ID: id})
+		if err != nil {
+			t.Fatalf("encode cursor: %v", err)
+		}
+		store.uploadStore().linkUpload(id)
+		store.infoHook = func(ctx context.Context, _ string) (core.ImportUploadInfo, error) {
+			<-ctx.Done()
+			return core.ImportUploadInfo{}, errors.Join(core.ErrImportStore, ctx.Err())
+		}
+		started := time.Now()
+		err = worker.runOnce(t.Context())
+		if !errors.Is(err, core.ErrImportStore) || !errors.Is(err, context.DeadlineExceeded) ||
+			time.Since(started) != worker.config.StoreTimeout {
+			t.Fatalf("runOnce = %v after %s", err, time.Since(started))
+		}
+		if store.finished != "" || store.job.State != core.ImportRunning {
+			t.Fatalf("timed-out read finished job as %q from state %q", store.finished, store.job.State)
+		}
+		store.infoHook = nil
+		assertStagingPresence(t, worker.deps.Staging, id, true)
+		store.uploads.mu.Lock()
+		linked := store.uploads.linked[id]
+		store.uploads.mu.Unlock()
+		if !linked {
+			t.Fatal("timed-out read unlinked its staged upload")
+		}
+	})
 }
 
 func TestWorkerFailsBloomImportWhenSummaryCountDoesNotMatch(t *testing.T) {

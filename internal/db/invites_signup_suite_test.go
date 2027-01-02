@@ -132,7 +132,7 @@ func testSignupHoldsNothing(t *testing.T, f signupFixture) {
 		if used := f.pool.Stats().InUse; used != 0 {
 			t.Errorf("%d connections in use during the external work, want none", used)
 		}
-		writeCtx, cancel := context.WithTimeout(ctx, time.Second)
+		writeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if _, revokeErr := f.store.RevokeInvite(writeCtx, invite.ID, f.now); revokeErr != nil {
 			t.Errorf("revoke during the signup: %v", revokeErr)

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/config"
@@ -916,42 +917,32 @@ func TestWatchExportTransferTimeoutBoundsDatabasePages(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			server, _, _ := importHandlerServer(t)
-			server.importTransferTimeout = 25 * time.Millisecond
-			reader := &blockingExportPlaybackReader{
-				watches: exportTimeoutWatches(test.watchCount), blockOnCall: test.blockOn, release: make(chan struct{}),
-			}
-			server.playbackReader = reader
-			request := requestWithAccount(t, http.MethodGet, "/api/v1/exports/watches", "", core.PermissionAdminSettings)
-			recorder := httptest.NewRecorder()
-			started := time.Now()
-			done := make(chan any, 1)
-			go func() {
-				done <- capturePanic(func() { server.handleExportWatches(recorder, request) })
-			}()
-			timer := time.NewTimer(500 * time.Millisecond)
-			defer timer.Stop()
-			var recovered any
-			select {
-			case recovered = <-done:
-				close(reader.release)
-			case <-timer.C:
-				close(reader.release)
-				t.Fatal("watch export did not stop at the transfer timeout")
-			}
-			if elapsed := time.Since(started); elapsed > server.importTransferTimeout+100*time.Millisecond {
-				t.Fatalf("watch export stopped after %s, want transfer timeout %s", elapsed, server.importTransferTimeout)
-			}
-			if recorder.Code != test.status || reader.calls != test.blockOn || !reader.deadlineSeen {
-				t.Fatalf("timed export = status %d calls %d deadline %t", recorder.Code, reader.calls, reader.deadlineSeen)
-			}
-			if reader.deadline.After(started.Add(server.importTransferTimeout + 10*time.Millisecond)) {
-				t.Fatalf("database deadline = %s, want no later than transfer timeout", reader.deadline.Sub(started))
-			}
-			abortErr, aborted := recovered.(error)
-			if test.wantAbort != (aborted && errors.Is(abortErr, http.ErrAbortHandler)) {
-				t.Fatalf("timed export panic = %v, want abort %t", recovered, test.wantAbort)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				server, _, _ := importHandlerServer(t)
+				server.importTransferTimeout = time.Minute
+				reader := &blockingExportPlaybackReader{
+					watches: exportTimeoutWatches(test.watchCount), blockOnCall: test.blockOn, release: make(chan struct{}),
+				}
+				server.playbackReader = reader
+				request := requestWithAccount(t, http.MethodGet, "/api/v1/exports/watches", "", core.PermissionAdminSettings)
+				recorder := httptest.NewRecorder()
+				started := time.Now()
+				time.AfterFunc(time.Hour, func() { close(reader.release) }) // Only without a limit.
+				recovered := capturePanic(func() { server.handleExportWatches(recorder, request) })
+				if elapsed := time.Since(started); elapsed != server.importTransferTimeout {
+					t.Fatalf("watch export stopped after %s, want transfer timeout %s", elapsed, server.importTransferTimeout)
+				}
+				if recorder.Code != test.status || reader.calls != test.blockOn || !reader.deadlineSeen {
+					t.Fatalf("timed export = status %d calls %d deadline %t", recorder.Code, reader.calls, reader.deadlineSeen)
+				}
+				if !reader.deadline.Equal(started.Add(server.importTransferTimeout)) {
+					t.Fatalf("database deadline = %s, want the transfer timeout", reader.deadline.Sub(started))
+				}
+				abortErr, aborted := recovered.(error)
+				if test.wantAbort != (aborted && errors.Is(abortErr, http.ErrAbortHandler)) {
+					t.Fatalf("timed export panic = %v, want abort %t", recovered, test.wantAbort)
+				}
+			})
 		})
 	}
 }
@@ -1072,7 +1063,7 @@ func TestCreateBloomExportExtendsDeadlineForSlowReader(t *testing.T) {
 
 func TestCreateBloomExportExtendsWriteDeadlineForSlowBody(t *testing.T) {
 	server, manager, _ := importHandlerServer(t)
-	server.importTransferTimeout = 2 * time.Second
+	server.importTransferTimeout = time.Minute // Much longer than the write timeout of 20 ms below.
 	manager.stageSeen = make(chan struct{})
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), accountKey, core.Account{ID: testRequestAccountID})

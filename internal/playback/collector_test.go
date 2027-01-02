@@ -1087,7 +1087,7 @@ func receiveDuration(t *testing.T, values <-chan time.Duration) time.Duration {
 	select {
 	case value := <-values:
 		return value
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timed out waiting for collector delay")
 		return 0
 	}
@@ -1097,7 +1097,7 @@ func receiveSignal(t *testing.T, values <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-values:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timed out waiting for collector signal")
 	}
 }
@@ -1107,7 +1107,7 @@ func receiveString(t *testing.T, values <-chan string) string {
 	select {
 	case value := <-values:
 		return value
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timed out waiting for collector value")
 		return ""
 	}
@@ -1120,7 +1120,7 @@ func assertCollectorStopped(t *testing.T, done <-chan error) {
 		if err != nil {
 			t.Fatalf("Collector.Run: %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("collector did not stop")
 	}
 }

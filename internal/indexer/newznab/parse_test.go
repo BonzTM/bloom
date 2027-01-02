@@ -105,7 +105,8 @@ func TestHostileDocumentsEndSoon(t *testing.T) {
 			t.Errorf("%s: %d releases", unit, got)
 		}
 	}
-	if took := time.Since(started); took > 20*time.Second {
+	// Reading a document again for each of its tags takes more than 10 minutes.
+	if took := time.Since(started); took > 2*time.Minute {
 		t.Errorf("10 documents of 10 MiB took %s", took)
 	}
 }

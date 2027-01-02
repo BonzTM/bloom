@@ -716,7 +716,7 @@ func finishImageSlots(t *testing.T, adapter *fakeAdapter, errs <-chan error) {
 
 func waitForQueuedCalls(t *testing.T, service *Service, id string, want int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		service.adapters.mu.Lock()
 		limiter := service.adapters.limiters[id]

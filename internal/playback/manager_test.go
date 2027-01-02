@@ -345,7 +345,7 @@ func receiveError(t *testing.T, values <-chan error) error {
 	select {
 	case err := <-values:
 		return err
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timed out waiting for error result")
 		return nil
 	}

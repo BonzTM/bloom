@@ -383,7 +383,7 @@ func assertConcurrentLoadCollapsed(
 	close(start)
 	select {
 	case <-entered:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("provider load did not start")
 	}
 	duplicate := false

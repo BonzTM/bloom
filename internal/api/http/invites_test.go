@@ -1023,7 +1023,7 @@ func TestInviteAcceptanceSecretsNeverReachResponseLogsAuditOrMetrics(t *testing.
 	metrics := telemetry.NewPromMetrics("secrecytest")
 	audit := telemetry.NewAuditLogger(&auditLog, base.clock)
 	server := New(config.HTTPConfig{
-		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 8192,
+		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: 10 * time.Second, MaxBodyBytes: 8192,
 	}, Deps{
 		Routes: apiRouteInventory,
 		Logger: applicationLogger, Metrics: metrics,

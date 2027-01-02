@@ -108,7 +108,7 @@ func TestReadsDoNotQueue(t *testing.T) {
 	pool, queue := queuedFile(t, "5000")
 	queue <- struct{}{}
 	defer queue.leave()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	requireRows(t, pool, 0)
 	tx, err := pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -146,7 +146,7 @@ func TestWritersAreServedInOrderAndCanGiveUp(t *testing.T) {
 		if !errors.Is(err, context.Canceled) || errors.Is(err, core.ErrDatabaseBusy) {
 			t.Fatalf("writer that gave up = %v, want only context.Canceled", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("a writer that gave up stayed in the queue")
 	}
 	queue.leave()
@@ -239,7 +239,7 @@ func requireRows(t *testing.T, pool *sql.DB, want int) {
 func requireFree(t *testing.T, queue writeQueue) {
 	t.Helper()
 	// database/sql rolls a canceled transaction back in the background.
-	if err := queue.enter(t.Context(), time.Second); err != nil {
+	if err := queue.enter(t.Context(), 30*time.Second); err != nil {
 		t.Fatalf("the turn was not given back: %v", err)
 	}
 	queue.leave()

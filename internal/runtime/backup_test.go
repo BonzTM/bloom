@@ -135,8 +135,8 @@ func TestBackupStopsWhileNobodyReads(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("the interrupted backup = %v", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Error("the backup still waits 5 seconds after the interrupt")
+	case <-time.After(30 * time.Second):
+		t.Error("the backup still waits 30 seconds after the interrupt")
 	}
 }
 

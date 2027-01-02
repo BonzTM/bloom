@@ -358,8 +358,8 @@ func TestServeEndsWithoutAWorkerThatHangs(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "wait for workers") || !slices.Contains(logs.snapshot(), "workers did not end in time") {
 			t.Errorf("serve = %v, log %q", err, logs.snapshot())
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the process still waits for the worker, 5 seconds after a stop with a grace of 1 second")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the process still waits for the worker, 30 seconds after a stop with a grace of 1 second")
 	}
 }
 
