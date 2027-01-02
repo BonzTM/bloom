@@ -140,7 +140,8 @@ where the files are and what it can do. It deletes no file.
 3. Deal with the files, and choose **Handled**.
 
 Some sites with torrents want each of them seeded for a time, or up to a ratio. When the site said so with the result,
-the question has its wish and what the torrent has so far. Bloom only tells you. It knows nothing about a download from
+the question has its wish and what the torrent has so far. Bloom only tells you. Many sites are content with one of
+the two. Bloom cannot know that, so it warns when either is missing. It knows nothing about a download from
 before this version, or from a site that does not say it, so look at the rules of the site yourself.
 
 When the answer of the client is lost, Bloom does not ask again. It says so, looks whether the job is gone, and offers
