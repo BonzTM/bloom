@@ -114,6 +114,9 @@ func (s *Service) shown(ctx context.Context, sites ...core.IndexerSite) ([]core.
 		case err == nil:
 			sites[index].Definition = withoutGoneSettings(stored, read).Definition
 		}
+		if own.IsSite(stored.DefinitionContent) {
+			sites[index].Definition.Update = core.DefinitionUpdate{} // An older version can have looked for one.
+		}
 	}
 	return sites, nil
 }

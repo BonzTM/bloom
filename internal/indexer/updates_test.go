@@ -683,6 +683,12 @@ func TestOwnSitesAreNotCompared(t *testing.T) {
 				t.Errorf("%s: the other site has %+v", step.name, got.Definition)
 			}
 		}
+		// The version before this one looked for it in the set, and noted that it is gone.
+		h.store.rows[mine.ID].Definition.Update = core.DefinitionUpdate{State: core.DefinitionGone}
+		sites, err := h.service.List(t.Context(), "", 10)
+		if index := slices.IndexFunc(sites, func(site core.IndexerSite) bool { return site.ID == mine.ID }); err != nil || index < 0 || sites[index].Definition.Update.State != core.DefinitionCurrent {
+			t.Errorf("the list after a step back: %+v, %v", sites, err)
+		}
 		// When such a site fails, its light checks go on, and wait for no newer file.
 		h.world.versions = map[string]versionAnswer{"newest": {titles: []string{"one"}}}
 		h.definitions["filelist"] = version("newest")
