@@ -96,12 +96,10 @@ func (s *Service) storedCredentials(stored core.IndexerSiteRecord) (credentials,
 		return found, nil
 	}
 	text, err := s.Cipher.Decrypt(stored.CredentialCiphertext, credentialContext(stored.IndexerSite))
-	if err != nil && stored.Definition != nil {
-		// An older version can have written over them.
-		return credentials{}, &core.IndexerError{Operation: "read", Kind: core.IndexerMissingCredentials, Err: err}
-	}
 	if err != nil {
-		return credentials{}, fmt.Errorf("decrypt the credential of indexer site %s: %w", stored.ID, err)
+		// Bloom has another BLOOM_SECRET_KEY now, or an older version wrote over the settings of
+		// a site with a definition.
+		return credentials{}, &core.IndexerError{Operation: "read", Kind: core.IndexerMissingCredentials, Err: err}
 	}
 	defer clear(text)
 	if stored.Definition == nil {
@@ -181,11 +179,16 @@ func (s *Service) redefined(stored core.IndexerSiteRecord, next core.IndexerSite
 func (s *Service) keptCredentials(stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (credentials, error) {
 	if sameOrigin(stored.Address, next.Address) {
 		have, err := s.storedCredentials(stored)
-		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerMissingCredentials {
+		if !isMissingCredentials(err) {
 			return have, err
 		}
 	}
 	return credentials{content: stored.DefinitionContent}, allEnteredAgain(stored.Definition.SecretNames, settings.Values)
+}
+
+func isMissingCredentials(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	return ok && failed.Kind == core.IndexerMissingCredentials
 }
 
 // allEnteredAgain: a stored secret belongs to its origin, so it never goes to another one.

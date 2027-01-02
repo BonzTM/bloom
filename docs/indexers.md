@@ -86,8 +86,9 @@ your download client. Some torrent sites have a magnet link instead, which you c
 - **Edit** keeps the stored key when you leave the field empty. A site with another scheme, host, or
   port needs its key again, because a key belongs to one address.
   For a site that comes from a definition, search again after you change its key: an older result can have
-  the old key in its link. When Bloom says that it has no key for such a site any more, enter the key
-  again here. An older version of Bloom can have written over it.
+  the old key in its link.
+  When Bloom says that it has no key for a site any more, enter the key again here. The installation can
+  have another `BLOOM_SECRET_KEY` now, or an older version of Bloom can have written over the key.
 - **Test** asks the site again, and says whether it works. It does not count for your limit in Bloom,
   but the site may count it.
 - **Remove** also deletes the key.

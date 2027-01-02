@@ -250,7 +250,7 @@ func TestSiteGoesOnWithItsCopy(t *testing.T) {
 		h := newHarness(t)
 		site := h.createAlpha(t)
 		delete(h.definitions, "alpha")
-		if form, err := h.service.Form(t.Context(), site.ID); err != nil || form.Problem != "" || len(form.Settings) != 6 {
+		if form, err := h.service.Form(t.Context(), site.ID); err != nil || form.Problem != "" || len(form.Settings) != 6 || form.Name != "Alpha" || form.Type != "private" {
 			t.Errorf("the form without its set: %+v, %v", form, err)
 		}
 		if _, err := h.service.Test(t.Context(), site.ID); err != nil {

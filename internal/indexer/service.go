@@ -254,10 +254,15 @@ func (s *Service) nextKey(stored core.IndexerSiteRecord, next core.IndexerSite, 
 	if !stored.HasAPIKey {
 		return credentials{}, nil
 	}
+	required := &core.IndexerSiteFieldError{Field: "api_key", Code: "required"}
 	if !sameOrigin(stored.Address, next.Address) {
-		return credentials{}, &core.IndexerSiteFieldError{Field: "api_key", Code: "required"}
+		return credentials{}, required
 	}
-	return s.storedCredentials(stored)
+	have, err := s.storedCredentials(stored)
+	if isMissingCredentials(err) {
+		return credentials{}, required
+	}
+	return have, err
 }
 
 // storedClient also returns the key of a site with an API. One with a definition can have

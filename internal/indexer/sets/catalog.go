@@ -142,6 +142,8 @@ func available(file core.SiteDefinition) (AvailableSite, *definition.Definition)
 		site.Problem = unreadable(err.Error())
 		return site, nil
 	}
+	// The copy of a site comes without the two that the set has beside each file.
+	site.Name, site.Type = cmp.Or(read.Name, site.Name), read.Type
 	site.Language, site.Description, site.MediaKinds = read.Language, read.Description, read.Offers().MediaKinds()
 	site.Problem = read.Missing()
 	return site, read
