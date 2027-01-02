@@ -98,6 +98,9 @@ type IndexerSiteDefinition struct {
 	Settings map[string]string
 	// SecretNames are the settings with a stored secret, in the order of their names.
 	SecretNames []string
+	// NeedsNewer says that only a later version of Bloom can use the definition, for example
+	// after one step back. It is no failure of the site. Only the service sets it.
+	NeedsNewer bool
 }
 
 // CallGap is the least time between the end of a call to the site and the next one.

@@ -39,6 +39,9 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 			return nil, core.ErrIndexerNoSearch
 		}
 		client, key, clientErr := s.storedClient(stored)
+		if isNeedsNewer(clientErr) {
+			return nil, core.ErrIndexerNoSearch
+		}
 		if clientErr != nil {
 			return nil, clientErr
 		}

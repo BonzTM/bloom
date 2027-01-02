@@ -119,9 +119,12 @@ const (
 	IndexerTimeout IndexerErrorKind = "timeout"
 	// IndexerMalformed reports an answer that is not of the protocol, such as a web page.
 	IndexerMalformed IndexerErrorKind = "malformed"
-	// IndexerUnreadable reports that this version of Bloom cannot read or use the definition of
-	// the site, so the site got no call.
+	// IndexerUnreadable reports that this version of Bloom cannot read the definition of the
+	// site, so the site got no call.
 	IndexerUnreadable IndexerErrorKind = "unreadable_definition"
+	// IndexerNeedsNewer reports that only a later version of Bloom can use the definition of the
+	// site. It is no failure of the site, which got no call.
+	IndexerNeedsNewer IndexerErrorKind = "needs_newer_version"
 	// IndexerMissingCredentials reports that Bloom does not have the keys of the site any more,
 	// for example because an older version wrote over them. The site got no call.
 	IndexerMissingCredentials IndexerErrorKind = "missing_credentials"

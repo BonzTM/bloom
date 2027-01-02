@@ -66,12 +66,12 @@ func (s *Service) siteCause(site core.IndexerSite) core.AlertCause {
 func (s *Service) sitesInUse(ctx context.Context) ([]core.IndexerSite, error) {
 	var used []core.IndexerSite
 	for after := ""; ; {
-		page, err := s.Store.ListIndexerSites(ctx, after, alertPageSize)
+		page, err := s.List(ctx, after, alertPageSize)
 		if err != nil {
 			return nil, err
 		}
 		for _, site := range page {
-			if !site.Off {
+			if !site.Off && (site.Definition == nil || !site.Definition.NeedsNewer) {
 				used = append(used, site)
 			}
 		}

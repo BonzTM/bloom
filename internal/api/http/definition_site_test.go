@@ -35,6 +35,12 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 		t.Errorf("the service got %+v", settings)
 	}
 
+	// After one step back, only a later version can use it.
+	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1", NeedsNewer: true}
+	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, `"needs_newer_version":true`) {
+		t.Errorf("a site of a later version: %s", got)
+	}
+
 	// A site without any setting.
 	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1"}
 	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, `"settings":{},"stored_settings":[]`) {

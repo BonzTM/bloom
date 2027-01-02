@@ -79,6 +79,9 @@ func (s *Service) noteFailure(ctx context.Context, site core.IndexerSite, err er
 }
 
 func endedByBloom(err error) bool {
+	if isNeedsNewer(err) {
+		return true
+	}
 	for _, reason := range []error{core.ErrModuleOff, core.ErrModuleCallEnded, core.ErrIndexerSiteOff, core.ErrIndexerSiteChanged, core.ErrNotFound} {
 		if errors.Is(err, reason) {
 			return true
