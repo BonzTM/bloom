@@ -88,8 +88,11 @@ var quietSettings = []string{
 	"BLOOM_LOG_LEVEL=debug", "BLOOM_PLAYBACK_POLL_ACTIVE=60s", "BLOOM_PLAYBACK_POLL_IDLE=10m", "BLOOM_IMPORT_WORKER_INTERVAL=1h",
 	"BLOOM_LIBRARY_SYNC_INTERVAL=24h", "BLOOM_INVITE_RECONCILE_INTERVAL=1h", "BLOOM_REQUEST_AVAILABILITY_INTERVAL=24h",
 	"BLOOM_NOTIFY_WORKER_INTERVAL=1h",
-	"BLOOM_BACKUP_DIR=/nobody-makes-this-directory", // See waitingBackup.
+	backupDirectory,
 }
+
+// backupDirectory turns the schedule on. See waitingBackup.
+const backupDirectory = "BLOOM_BACKUP_DIR=/nobody-makes-this-directory"
 
 // fillSettings keep the watch that runs open on a slow machine. Bloom ends a watch as
 // forgotten when a save comes too late and the last one is older than three polls. The
@@ -194,14 +197,10 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
+	s.reportBackup(ctx, t)
 	s.jellyfin.Stop("matrix-tv")
 	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, forgetChecks); err != nil {
 		t.Fatal(err)
-	}
-	for _, statement := range slices.Concat(openAlert, waitingBackup()) {
-		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
-			t.Fatal(err)
-		}
 	}
 	full := s.stoppedSnapshot(ctx, t)
 	if err := s.checkFilled(full); err != nil {
@@ -256,6 +255,36 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	s.enabled = s.canSignIn()
 	people, movies, series := s.jellyfin.Save(), s.radarr.Save(), s.sonarr.Save()
 	s.restore = func() { people(); movies(); series() }
+}
+
+// reportBackup makes the records of the alerts and of the schedule, and lets Bloom tell
+// the channel about the waiting backup. Otherwise the alert opens during some call. Bloom
+// is stopped before and after it. A quiet Bloom would send the message after an hour.
+func (s *matrixSite) reportBackup(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for _, statement := range slices.Concat(openAlert, waitingBackup()) {
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.bloom.Start(ctx, *binary, append([]string{backupDirectory}, fillSettings...)...); err != nil {
+		t.Fatal(err)
+	}
+	s.wait(ctx, t, shortPass, "the channel hears about the waiting backup", func(ctx context.Context) error {
+		now := s.snapshot(ctx, t)
+		alert := find(now["alerts"], "kind", "backup_fails")
+		if alert == nil || alert["opened_at"] == "NULL" {
+			return errors.New("the alert is not open")
+		}
+		told := find(now["alert_channels"], "alert_id", text(alert["id"]))
+		if told == nil || find(now["notification_messages"], "id", text(told["message_id"]), "status", "sent") == nil {
+			return errors.New("its message is not sent")
+		}
+		return unfinished(now)
+	})
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // checkFilled: the two watches are what their names say, and each person has one sent

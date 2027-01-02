@@ -267,7 +267,7 @@ GET /alerts
 	fields: .items .items[].id .items[].kind .items[].name .items[].opened_at .items[].quiet .items[].reason .items[].since
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | lists .items 1
+	almost owner, owner | 200 | lists .items 2
 POST /auth/login
 	needs: nothing
 	with a key: 403 session_required
