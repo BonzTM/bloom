@@ -176,24 +176,16 @@ func checkStepsPage(ctx context.Context, t *testing.T, s *outageSite) {
 	s.screenshots(ctx, t, "steps", fmt.Sprintf("/requests/movies/%d/steps", waitingFilm), s.api)
 }
 
-// checkStepsLater: after 31 days the messages about a request are deleted, and its page
-// still has every step with its time.
-func checkStepsLater(ctx context.Context, t *testing.T, s *outageSite) {
+// monthEarlier moves these times of each table back by 31 days. An empty one stays empty.
+func (s *site) monthEarlier(ctx context.Context, t *testing.T, tables map[string][]string) {
 	t.Helper()
-	before := s.snapshot(ctx, t)
-	if err := s.bloom.Stop(); err != nil {
-		t.Fatal(err)
-	}
 	earlier := func(column string) string {
 		if s.database.Driver == "sqlite" {
 			return column + " = strftime('%Y-%m-%dT%H:%M:%f000Z', " + column + ", '-31 days')"
 		}
 		return column + " = " + column + " - INTERVAL '31 days'"
 	}
-	for table, columns := range map[string][]string{
-		"requests": {"created_at", "decided_at", "updated_at"}, "trail_steps": {"occurred_at", "last_seen_at"},
-		"notification_events": {"occurred_at", "created_at", "fanned_at"}, "notification_outbox": {"updated_at"},
-	} {
+	for table, columns := range tables {
 		changes := make([]string, 0, len(columns))
 		for _, column := range columns {
 			changes = append(changes, earlier(column))
@@ -202,6 +194,20 @@ func checkStepsLater(ctx context.Context, t *testing.T, s *outageSite) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// checkStepsLater: after 31 days the messages about a request are deleted, and its page
+// still has every step with its time.
+func checkStepsLater(ctx context.Context, t *testing.T, s *outageSite) {
+	t.Helper()
+	before := s.snapshot(ctx, t)
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	s.monthEarlier(ctx, t, map[string][]string{
+		"requests": {"created_at", "decided_at", "updated_at"}, "trail_steps": {"occurred_at", "last_seen_at"},
+		"notification_events": {"occurred_at", "created_at", "fanned_at"}, "notification_outbox": {"updated_at"},
+	})
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import {
 } from "../features/requests/components/list-states.js";
 import { titleWithYear } from "../features/requests/components/request-format.js";
 import { titlePath } from "../features/requests/components/title-grid.js";
+import { TrailDownloads } from "../features/requests/components/trail-downloads.js";
 import { TrailRequest } from "../features/requests/components/trail-steps.js";
 import { useTitleTrail } from "../features/requests/hooks/browse-queries.js";
 import { accessDenial, ApiError } from "../lib/api/errors.js";
@@ -68,7 +69,7 @@ function StepsPage({
   linkTitle,
 }: PageProps): ReactNode {
   const query = useTitleTrail(accountId, kind, providerId);
-  const newest = query.data?.items[0];
+  const newest = query.data?.items[0] ?? query.data?.downloads[0];
   const title = newest === undefined ? "Requests" : titleWithYear(newest);
   usePageTitle(pageTitle(`Steps of ${title}`));
   const denial = accessDenial(query.error);
@@ -119,6 +120,10 @@ function StepsPage({
         />
       ))}
       {query.data.truncated ? <p>Older requests are not shown.</p> : null}
+      <TrailDownloads downloads={query.data.downloads} />
+      {query.data.downloads_truncated ? (
+        <p>Older downloads are not shown.</p>
+      ) : null}
     </>
   );
 }
