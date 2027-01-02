@@ -70,6 +70,9 @@ which reads pages with AngleSharp. What the description of the format leaves ope
 - `after` moves the content of the next rows into the row before the fields are read.
 - `dateheaders` looks at each element before the row, and then before the parent of the row.
 - A relative link starts at the page of the search.
+- With `download`, the link of a result leads to a page. `before` is a call ahead of it, whose status does not matter.
+  The first of `selectors` that leads to a torrent counts. `infohash` makes a magnet link. Jackett adds public trackers
+  to that link, and Bloom does not.
 
 **What each filter means.** "Description" is the
 [description of the format](https://github.com/Jackett/Jackett/wiki/Definition-format#filters), read on

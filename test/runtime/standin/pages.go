@@ -3,6 +3,7 @@ package standin
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 )
 
 // PageSite is a site without an API that everybody can read. Each has its own way to show a
@@ -96,6 +97,23 @@ var PageSites = map[string]PageSite{
 			`<tr><td colspan=2><b>Added 2026-12-30</b><tr><td><a href="get.php?name=torrent">Old</a><td><i>2 GB</i></table>`,
 		Want: []string{"New|1073741824|2026-12-31T00:00:00Z|2000", "Old|2147483648|2026-12-30T00:00:00Z|2000"},
 	},
+	"pagefile": {
+		Rest: `  rows: {selector: "tr:has(a)"}
+  fields:
+    category: {text: 1}
+    title: {selector: a}
+    download: {selector: a, attribute: href}
+    size: {selector: i}
+    date: {text: now}
+download:
+  before: {path: "{{ .DownloadUri.AbsoluteUri }}&thanks=1", method: post}
+  selectors:
+    - {selector: "a.dead", attribute: href}
+    - {selector: "a.get", attribute: href}
+`,
+		Page: `<table><tr><td><a href="show.php?id=1">Behind a page</a><td><i>4 GB</i></table>`,
+		Want: []string{"Behind a page|4294967296|now|2000"},
+	},
 	"pagelinks": {
 		Rest: `  rows: {selector: "a[href^=\"magnet:\"]"}
   fields:
@@ -112,6 +130,7 @@ var PageSites = map[string]PageSite{
 
 // addPageSites answers the search and the files of each of them.
 func addPageSites(mux *http.ServeMux) {
+	addResultPage(mux)
 	mux.HandleFunc("GET /pages/{id}/forum/list.php", func(w http.ResponseWriter, r *http.Request) {
 		page := PageSites[r.PathValue("id")].Page
 		if r.URL.Query().Get("q") == NewLook {
@@ -121,6 +140,23 @@ func addPageSites(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /pages/{id}/forum/get.php", func(w http.ResponseWriter, _ *http.Request) {
 		writeText(w, "application/x-bittorrent", Torrent)
+	})
+}
+
+// addResultPage is the page of a result of pagefile. It shows the way to the file only after
+// somebody said thank you, as some real sites do.
+func addResultPage(mux *http.ServeMux) {
+	var thanked atomic.Bool
+	mux.HandleFunc("POST /pages/pagefile/forum/show.php", func(w http.ResponseWriter, r *http.Request) {
+		thanked.Store(true)
+		http.Redirect(w, r, "show.php?id=1", http.StatusFound)
+	})
+	mux.HandleFunc("GET /pages/pagefile/forum/show.php", func(w http.ResponseWriter, _ *http.Request) {
+		if !thanked.Load() {
+			writeText(w, "text/html", "<p>Say thank you first</p>")
+			return
+		}
+		writeText(w, "text/html", `<h1>Behind a page</h1><a class=get href="get.php?name=torrent">Download</a>`)
 	})
 }
 
