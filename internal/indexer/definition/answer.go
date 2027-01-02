@@ -246,7 +246,7 @@ func (a *answerReader) rows(ctx context.Context, root element) ([]element, error
 	if !ok {
 		return nil, errNotYet
 	}
-	return value.rows(selector, rows)
+	return value.rows(ctx, selector, rows)
 }
 
 // result reads the fields of one row. It returns nothing when a filter leaves the row out.
@@ -273,6 +273,9 @@ func (a *answerReader) result(ctx context.Context, row element) (*Result, core.I
 			categories = append(categories, text)
 		}
 		if field.Append && values[name] != "" && text != "" {
+			if err = run.Budget.spend(ctx, len(values[name])); err != nil {
+				return nil, "", err
+			}
 			text = values[name] + "," + text
 		}
 		values[name] = text
@@ -307,6 +310,9 @@ func (a *answerReader) field(ctx context.Context, row element, block Block) (str
 		return "", err
 	}
 	if found {
+		if err = a.run.Budget.spend(ctx, len(text)); err != nil {
+			return "", err
+		}
 		text, err = a.run.Apply(ctx, strings.TrimSpace(text), block.Filters)
 		if stopped := stopsAll(ctx, err); stopped != nil {
 			return "", stopped

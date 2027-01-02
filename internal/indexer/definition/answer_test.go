@@ -341,3 +341,31 @@ func TestSD6DeepSearchesStop(t *testing.T) {
 		t.Error("three levels of :has are accepted")
 	}
 }
+
+// SD-6: a condition on all results for each result, again and again, and one long text
+// that each of many results shows.
+func TestSD6WorkOnJSONStops(t *testing.T) {
+	t.Parallel()
+	source := fixture(t, "tracker")
+	start := strings.Index(source, "  rows:")
+	for name, test := range map[string]struct {
+		rows, answer string
+		want         error
+	}{
+		"conditions": {
+			"'" + strings.Repeat("$.data:has(", 7) + "$.data" + strings.Repeat(")", 7) + "'",
+			`{"data":[` + strings.Repeat("1,", 60) + `1]}`, ErrTooSlow,
+		},
+		"a long text": {"data", `{"text":"` + strings.Repeat("a", 1<<20) + `","data":[` + strings.Repeat("{},", 20) + `{}]}`, ErrTooMuchOutput},
+	} {
+		d, err := Read([]byte(source[:start] + "  rows: {selector: " + test.rows + "}\n  fields: {title: {selector: $.text}, download: {text: x}}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		_, err = NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
+		if took := time.Since(started); !errors.Is(err, test.want) || took > 2*maxWork {
+			t.Errorf("%s: %v after %s", name, err, took)
+		}
+	}
+}

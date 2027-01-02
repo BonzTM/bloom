@@ -72,13 +72,14 @@ func (e jsonElement) at(value any) jsonElement {
 }
 
 func (e jsonElement) find(ctx context.Context, selector Selector) (element, bool, error) {
-	value, found := e.follow(selector.JSON)
+	value, found := e.follow(ctx, selector.JSON)
 	return e.at(value), found, ctx.Err()
 }
 
 // follow walks a path. A condition keeps the fitting entries of a list, and another value
-// only when it fits itself.
-func (e jsonElement) follow(path *JSONPath) (any, bool) {
+// only when it fits itself. At the end of its time it finds nothing, and the callers look at
+// the time then.
+func (e jsonElement) follow(ctx context.Context, path *JSONPath) (any, bool) {
 	value := e.value
 	switch {
 	case path.FromRoot:
@@ -90,7 +91,7 @@ func (e jsonElement) follow(path *JSONPath) (any, bool) {
 		found := false
 		switch {
 		case step.Condition != nil:
-			value, found = e.filter(value, step.Condition)
+			value, found = e.filter(ctx, value, step.Condition)
 		case step.Index != nil:
 			if list, ok := value.([]any); ok && *step.Index < len(list) {
 				value, found = list[*step.Index], true
@@ -107,14 +108,17 @@ func (e jsonElement) follow(path *JSONPath) (any, bool) {
 	return value, true
 }
 
-func (e jsonElement) filter(value any, condition *JSONCondition) (any, bool) {
+func (e jsonElement) filter(ctx context.Context, value any, condition *JSONCondition) (any, bool) {
 	list, isList := value.([]any)
 	if !isList {
-		return value, e.at(value).fulfils(condition)
+		return value, e.at(value).fulfils(ctx, condition)
 	}
 	kept := []any{}
 	for _, entry := range list {
-		if e.at(entry).fulfils(condition) {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		if e.at(entry).fulfils(ctx, condition) {
 			kept = append(kept, entry)
 		}
 	}
@@ -123,11 +127,11 @@ func (e jsonElement) filter(value any, condition *JSONCondition) (any, bool) {
 
 // fulfils tests one value. A path that leads to null, or to a list of which a condition
 // keeps nothing, leads nowhere.
-func (e jsonElement) fulfils(condition *JSONCondition) bool {
+func (e jsonElement) fulfils(ctx context.Context, condition *JSONCondition) bool {
 	if condition.Kind == "contains" {
 		return strings.Contains(jsonText(e.value), condition.Text)
 	}
-	value, found := e.follow(condition.Path)
+	value, found := e.follow(ctx, condition.Path)
 	if list, isList := value.([]any); isList && len(list) == 0 {
 		found = false
 	}
@@ -188,8 +192,11 @@ func jsonDate(text string) string {
 }
 
 // rows returns the results with the part that has their values.
-func (e jsonElement) rows(selector Selector, rows Rows) ([]element, error) {
-	value, _ := e.follow(selector.JSON)
+func (e jsonElement) rows(ctx context.Context, selector Selector, rows Rows) ([]element, error) {
+	value, _ := e.follow(ctx, selector.JSON)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	list, isList := value.([]any)
 	if !isList {
 		return nil, errNoRows
