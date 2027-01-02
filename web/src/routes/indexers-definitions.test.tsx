@@ -37,9 +37,9 @@ function fact(section: HTMLElement, label: string): string {
 
 it("shows the definitions in use, and the ones that Bloom cannot use", async () => {
   const section = await openDefinitions();
-  expect(fact(section, "Source")).toBe(
-    "https://source.example.com/definitions.zip",
-  );
+  expect(
+    within(section).getByRole("link", { name: "The public set on GitHub" }),
+  ).toHaveAttribute("href", "https://source.example.com/definitions.zip");
   expect(fact(section, "Definitions")).toBe("578");
   expect(fact(section, "Version")).toBe("ed76c8a");
   expect(fact(section, "Date")).toContain("2026");
@@ -54,7 +54,7 @@ it("says that the first definitions are on their way, and then shows them", asyn
   const { source } = mockDefinitions;
   const section = await openDefinitions({ source, loading: true });
   expect(within(section).getByRole("status")).toHaveTextContent(
-    "Bloom gets the definitions from https://source.example.com",
+    "Bloom gets the definitions from the public set on GitHub.",
   );
   expect(within(section).queryByText("Version")).toBeNull();
   setMockDefinitions(mockDefinitions);
@@ -95,6 +95,31 @@ it("says why there are none, and tries again at once when asked", async () => {
   ).toBeNull();
 });
 
+// This page still shows the failure of the old source. Somebody else has entered a new one.
+it("tries the newest source again, and never brings an older one back", async () => {
+  const failure = { message: "the source cannot be reached" };
+  const section = await openDefinitions({
+    source: mockDefinitions.source,
+    loading: true,
+    failure,
+  });
+  const newest = {
+    address: "https://new.example.org/set.zip",
+    allowed_hosts: [],
+    is_default: false,
+  };
+  setMockDefinitions({ source: newest, loading: true, failure });
+  await userEvent.click(
+    within(section).getByRole("button", { name: "Try again now" }),
+  );
+  await waitFor(() => {
+    expect(within(section).getByRole("status")).toHaveTextContent(
+      "Bloom gets the definitions from https://new.example.org/set.zip",
+    );
+  });
+  expect(within(section).queryByRole("alert")).toBeNull();
+});
+
 it("names another source, and keeps the definitions until its own are there", async () => {
   const user = userEvent.setup();
   const section = await openDefinitions();
@@ -115,6 +140,11 @@ it("names another source, and keeps the definitions until its own are there", as
   expect(await screen.findByText("Saved the source.")).toHaveFocus();
   expect(within(section).getByText(/keeps the ones below/)).toBeVisible();
   expect(fact(section, "Version")).toBe("ed76c8a");
+  // The set in use is still the public one.
+  expect(fact(section, "Source")).toBe("The public set on GitHub");
+  expect(within(section).getByRole("status")).toHaveTextContent(
+    "https://files.example.org/set.zip",
+  );
 
   await user.click(screen.getByRole("button", { name: "Change source" }));
   expect(screen.getByLabelText("Address")).toHaveValue(
@@ -127,7 +157,7 @@ it("names another source, and keeps the definitions until its own are there", as
   await user.click(screen.getByRole("button", { name: "Save and download" }));
   await waitFor(() => {
     expect(within(section).getByRole("status")).toHaveTextContent(
-      "https://source.example.com",
+      "from the public set on GitHub",
     );
   });
 });
@@ -156,6 +186,10 @@ it("explains an address that the server refuses", async () => {
   expect(screen.getByLabelText("Address")).toHaveValue(
     "http://127.0.0.1/set.zip",
   );
+  // The refusal belongs to the address before.
+  await user.type(screen.getByLabelText("Address"), "x");
+  expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+  expect(screen.getByLabelText("Address")).toBeValid();
 });
 
 it("uploads a file, after one that Bloom cannot use", async () => {
@@ -184,6 +218,9 @@ it("uploads a file, after one that Bloom cannot use", async () => {
     screen.getByLabelText("File"),
     new File(["one definition"], "set.zip", { type }),
   );
+  // The refusal belongs to the file before.
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByLabelText("File")).toBeValid();
   await user.click(screen.getByRole("button", { name: "Upload" }));
   expect(await screen.findByText("Uploaded 1 definition.")).toHaveFocus();
   expect(fact(section, "Source")).toBe("An uploaded file");

@@ -54,6 +54,7 @@ const momentSchema = z.iso.datetime({ offset: true });
 
 const definitionSetSchema = z.object({
   uploaded: z.boolean(),
+  is_default: z.boolean(),
   address: z.string().optional(),
   version: z.string(),
   published_at: momentSchema.optional(),

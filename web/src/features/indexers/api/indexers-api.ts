@@ -92,6 +92,15 @@ export class IndexersApi {
     );
   }
 
+  // It names no source, so a page with an older one cannot bring it back.
+  retryDefinitions(): Promise<DefinitionState> {
+    return this.#client.requestJson(
+      `${DEFINITIONS_PATH}/retry`,
+      definitionStateSchema,
+      { method: "POST" },
+    );
+  }
+
   // Some systems give a zip file another type, and the server takes only this one.
   uploadDefinitions(file: File): Promise<DefinitionState> {
     return this.#client.requestJson(

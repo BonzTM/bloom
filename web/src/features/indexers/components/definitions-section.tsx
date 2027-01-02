@@ -98,8 +98,7 @@ export function DefinitionsSection({
                   aria-disabled={again.isPending}
                   onClick={() => {
                     if (!again.isPending) {
-                      const source = sameSource(state.source);
-                      again.mutate((api) => api.setDefinitionSource(source));
+                      again.mutate((api) => api.retryDefinitions());
                     }
                   }}
                 >
@@ -128,17 +127,6 @@ export function DefinitionsSection({
       </section>
     </>
   );
-}
-
-// Saving the source again makes Bloom get its definitions at once.
-function sameSource({
-  address,
-  allowed_hosts,
-  is_default,
-}: DefinitionState["source"]) {
-  return is_default
-    ? { address: null, allowed_hosts: [] }
-    : { address, allowed_hosts };
 }
 
 type EditorProps = Readonly<{

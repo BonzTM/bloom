@@ -345,8 +345,7 @@ contracts) gets an entry here.
   definitions yet. Migration 00058 adds the tables.
 - An administrator can see that set, name another source, or upload a `.zip` archive, under
   **Settings → Indexers** or through `/api/v1/indexers/definitions`. Each change is in the security
-  log as
-  `definition_source.update`, `definition_source.retry`, or `definition_set.upload`.
+  log as `definition_source.update`, `definition_source.retry`, or `definition_set.upload`.
 - New areas of Bloom start off, and an administrator turns each one on. `GET /api/v1/modules`
   lists them, and `PUT /api/v1/modules/{name}` switches one, with `admin.settings`. The answer
   takes about 4 seconds, because then every process knows the change. While a module is off,

@@ -48,6 +48,7 @@ export const mockDefinitions: DefinitionState = {
   loading: false,
   set: {
     uploaded: false,
+    is_default: true,
     address: "https://source.example.com/definitions.zip",
     version: "ed76c8a",
     published_at: "2026-12-30T08:00:00Z",
@@ -118,6 +119,11 @@ const sourceSchema = z.strictObject({
 // Saves the source as the server does: the set in use stays until the new one is there.
 async function saveSource(request: Request): Promise<Response> {
   const { address, allowed_hosts } = sourceSchema.parse(await request.json());
+  if (address !== null && new URL(address).search !== "") {
+    return indexerRefusal(422, "validation_failed", {
+      fields: [{ field: "address", code: "invalid", message: "no query" }],
+    });
+  }
   const { set } = definitions;
   definitions = {
     source:
@@ -127,6 +133,11 @@ async function saveSource(request: Request): Promise<Response> {
     loading: true,
     ...(set === undefined ? {} : { set }),
   };
+  return HttpResponse.json(definitions);
+}
+
+function retry(): Response {
+  definitions = { ...definitions, failure: undefined };
   return HttpResponse.json(definitions);
 }
 
@@ -151,6 +162,7 @@ async function upload(request: Request): Promise<Response> {
     loading: false,
     set: {
       uploaded: true,
+      is_default: false,
       version: "0123456789ab",
       license: "MIT License",
       added_at: "2027-01-01T13:00:00Z",
@@ -235,6 +247,10 @@ export function createIndexerHandlers({ jsonApi, denial }: IndexersMock) {
     http.put(
       `${definitionsPath}/source`,
       jsonApi(({ request }) => refused() ?? saveSource(request)),
+    ),
+    http.post(
+      `${definitionsPath}/retry`,
+      jsonApi(() => refused() ?? retry()),
     ),
     http.put(
       `${definitionsPath}/set`,

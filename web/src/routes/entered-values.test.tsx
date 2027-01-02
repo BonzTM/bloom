@@ -95,12 +95,12 @@ it("keeps no address of a source for definitions", async () => {
   await user.click(screen.getByLabelText("Another address"));
   await user.type(
     screen.getByLabelText("Address"),
-    "https://source.example.org/set.zip",
+    "https://source.example.org/set.zip?key=pasted-key",
   );
   await user.click(screen.getByRole("button", { name: "Save and download" }));
-  await screen.findByText("Saved the source.");
+  await screen.findByText(/Nothing was changed/);
 
-  expect(retained(queryClient).join()).not.toContain("source.example.org");
+  expect(retained(queryClient)).toEqual(["error [null,[],null]"]);
 });
 
 it("keeps no email address after the link is sent", async () => {

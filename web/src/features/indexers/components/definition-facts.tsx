@@ -2,20 +2,46 @@ import type { ReactNode } from "react";
 import { When } from "../../../components/when.js";
 import type { DefinitionSet, DefinitionState } from "../api/indexer-schemas.js";
 
+// The address of the public set says little to an operator, so it is behind its name.
+function SourceName({
+  address,
+  isDefault,
+  inSentence = false,
+}: Readonly<{
+  address: string;
+  isDefault: boolean;
+  inSentence?: boolean;
+}>): ReactNode {
+  return isDefault ? (
+    <a href={address} target="_blank" rel="noopener noreferrer">
+      {inSentence ? "the public set on GitHub" : "The public set on GitHub"}
+    </a>
+  ) : (
+    address
+  );
+}
+
 // What Bloom does about the definitions now. Nothing, when it has them.
 export function DefinitionProgress({
   state: { source, loading, failure, set },
 }: Readonly<{ state: DefinitionState }>): ReactNode {
+  const from = (
+    <SourceName
+      address={source.address}
+      isDefault={source.is_default}
+      inSentence
+    />
+  );
   return (
     <>
       <p role="status" className="create-note">
-        {loading && failure === undefined
-          ? `Bloom gets the definitions from ${source.address}. This can take 2 minutes.`
-          : ""}
+        {loading && failure === undefined ? (
+          <>Bloom gets the definitions from {from}. This can take 2 minutes.</>
+        ) : null}
       </p>
       {failure === undefined ? null : (
         <p role="alert">
-          Bloom has no definitions from {source.address}: {failure.message}.
+          Bloom has no definitions from {from}: {failure.message}.
           {failure.retry_at === undefined ? null : (
             <>
               {" "}
@@ -37,7 +63,13 @@ export function DefinitionFacts({
   return (
     <>
       <dl className="facts">
-        <Fact label="Source">{set.address ?? "An uploaded file"}</Fact>
+        <Fact label="Source">
+          {set.address === undefined ? (
+            "An uploaded file"
+          ) : (
+            <SourceName address={set.address} isDefault={set.is_default} />
+          )}
+        </Fact>
         <Fact label="Definitions">{set.definitions.toLocaleString("en")}</Fact>
         <Fact label="Version">
           <code>{set.version}</code>

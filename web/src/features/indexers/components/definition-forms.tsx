@@ -40,7 +40,8 @@ export function SourceForm({
   const saving = useSavingForm(pending);
   const [isPublic, setIsPublic] = useState(source.is_default);
   const [errors, setErrors] = useState<SourceErrors>({});
-  const shown = { ...serverSourceErrors(serverError), ...errors };
+  const answer = useAnswer(serverError);
+  const shown = { ...serverSourceErrors(answer.error), ...errors };
   const own = source.is_default ? undefined : source;
   const described = (name: keyof SourceErrors) => ({
     id: `${formId}-${name}`,
@@ -72,10 +73,14 @@ export function SourceForm({
     <form
       aria-label="Change the source"
       onSubmit={handleSubmit}
+      onChange={() => {
+        answer.forget();
+        setErrors({});
+      }}
       noValidate
       aria-busy={pending}
     >
-      <FormProblem error={serverError} />
+      <FormProblem error={answer.error} />
       <FormFields locked={saving.isSaving}>
         <fieldset>
           <legend>Source</legend>
@@ -159,7 +164,8 @@ export function UploadForm({
   const formId = useId();
   const saving = useSavingForm(pending);
   const [problem, setProblem] = useState<string>();
-  const shown = problem ?? serverFileProblem(serverError);
+  const answer = useAnswer(serverError);
+  const shown = problem ?? serverFileProblem(answer.error);
 
   function handleSubmit(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -183,10 +189,14 @@ export function UploadForm({
     <form
       aria-label="Upload definitions"
       onSubmit={handleSubmit}
+      onChange={() => {
+        answer.forget();
+        setProblem(undefined);
+      }}
       noValidate
       aria-busy={pending}
     >
-      <FormProblem error={serverError} />
+      <FormProblem error={answer.error} />
       <FormFields locked={saving.isSaving}>
         <div>
           <label htmlFor={`${formId}-file`}>File</label>
@@ -214,6 +224,17 @@ export function UploadForm({
       />
     </form>
   );
+}
+
+// What the server said belongs to what was sent. It goes away with the first change.
+function useAnswer(serverError: unknown) {
+  const [forgotten, setForgotten] = useState<unknown>(null);
+  return {
+    error: serverError === forgotten ? null : serverError,
+    forget: () => {
+      setForgotten(serverError);
+    },
+  };
 }
 
 function FormProblem({ error }: Readonly<{ error: unknown }>): ReactNode {

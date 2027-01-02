@@ -79,7 +79,7 @@ the definitions, but you cannot add such a site yet.
 
 Bloom downloads a public set from GitHub after you turn Indexers on. **Definitions**, below your
 sites, shows where the set comes from, its version, date, and license, and how many definitions it
-has. It also lists those that Bloom cannot use, each with the reason.
+has. It also lists the first 100 that Bloom cannot use, each with the reason.
 
 When a download fails, the page says why and when Bloom tries again. Choose **Try again now** to end
 the wait. Your sites with an API do not need the definitions, and work all the time.
