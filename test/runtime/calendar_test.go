@@ -412,7 +412,7 @@ func checkCalendarPage(ctx context.Context, t *testing.T, s *calendarSite) {
 func (s *calendarSite) yesterday(ctx context.Context, t *testing.T) time.Time {
 	t.Helper()
 	yesterday := time.Now().UTC().AddDate(0, 0, -1).Truncate(time.Second)
-	value := yesterday.Format("2006-01-02T15:04:05.000000Z")
+	value := yesterday.Format(calendarStamp)
 	s.exec(ctx, t, "UPDATE calendar_titles SET attempted_at = '"+value+"', read_at = '"+value+"' WHERE read_at IS NOT NULL")
 	return yesterday
 }
@@ -434,7 +434,11 @@ func (s *calendarSite) pass(ctx context.Context, t *testing.T, change func()) {
 	}
 }
 
-const mayMatchNothing = true
+const (
+	mayMatchNothing = true
+	// calendarStamp is how both databases take a time.
+	calendarStamp = "2006-01-02T15:04:05.000000Z"
+)
 
 func (s *calendarSite) exec(ctx context.Context, t *testing.T, statement string, optional ...bool) {
 	t.Helper()
@@ -491,12 +495,13 @@ func checkTwoProcesses(ctx context.Context, t *testing.T, s *calendarSite) {
 	}
 	since := time.Now()
 	want := len(more) + 2 + 2 // Two more movies, and the season on air and the specials of the series.
-	both(func() { s.yesterday(ctx, t) })
+	var yesterday time.Time
+	both(func() { yesterday = s.yesterday(ctx, t) })
 	s.wait(ctx, t, minutePass, "the next day is read", func(context.Context) error {
 		if calls := len(s.datesCalls(since)); calls < want {
 			return fmt.Errorf("%d calls", calls)
 		}
-		return nil
+		return s.allStored(ctx, t, yesterday)
 	})
 	both(func() {}) // One more pass of each process.
 	select {
@@ -508,6 +513,20 @@ func checkTwoProcesses(ctx context.Context, t *testing.T, s *calendarSite) {
 	}
 	s.askedOnce(t, since, append(more, requestedFilm, followedFilm)...)
 	s.fourASecond(t, s.datesCalls(time.Time{}))
+}
+
+// allStored: the stand-in counts a call before it answers. A restart before the answer is
+// stored reads that one title again, and that is right.
+func (s *calendarSite) allStored(ctx context.Context, t *testing.T, before time.Time) error {
+	t.Helper()
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	var old int
+	err := pool.QueryRowContext(ctx, "SELECT COUNT(*) FROM calendar_titles WHERE attempted_at = '"+before.Format(calendarStamp)+"'").Scan(&old)
+	if err == nil && old > 0 {
+		err = fmt.Errorf("%d titles are not stored yet", old)
+	}
+	return err
 }
 
 func (s *calendarSite) allRead(ctx context.Context, t *testing.T, numbers []int) {
