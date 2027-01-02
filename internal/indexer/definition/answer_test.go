@@ -346,8 +346,7 @@ func TestSD6DeepSearchesStop(t *testing.T) {
 // that each of many results shows.
 func TestSD6WorkOnJSONStops(t *testing.T) {
 	t.Parallel()
-	source := fixture(t, "tracker")
-	start := strings.Index(source, "  rows:")
+	head, _, _ := strings.Cut(fixture(t, "tracker"), "  rows:")
 	for name, test := range map[string]struct {
 		rows, answer string
 		want         error
@@ -358,7 +357,7 @@ func TestSD6WorkOnJSONStops(t *testing.T) {
 		},
 		"a long text": {"data", `{"text":"` + strings.Repeat("a", 1<<20) + `","data":[` + strings.Repeat("{},", 20) + `{}]}`, ErrTooMuchOutput},
 	} {
-		d, err := Read([]byte(source[:start] + "  rows: {selector: " + test.rows + "}\n  fields: {title: {selector: $.text}, download: {text: x}}\n"))
+		d, err := Read([]byte(head + "  rows: {selector: " + test.rows + "}\n  fields: {title: {selector: $.text}, download: {text: x}}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
