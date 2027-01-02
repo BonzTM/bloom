@@ -77,15 +77,26 @@ func present(alert core.Alert, cause core.AlertCause, step time.Duration, at tim
 		return core.AlertChange{Alert: alert}
 	}
 	alert.Counted += step
-	if since := core.NormalizeTime(cause.Since); since.After(alert.Since) {
-		// The cause was away between two looks, and came back. Only its owner saw that.
-		alert.Since, alert.Counted = since, 0
+	if since := core.NormalizeTime(cause.Since); since.After(alert.Since) || cause.FixedSince && since.Before(alert.Since) {
+		alert.Counted = countedSince(alert, since)
+		alert.Since = since
 	}
 	if alert.Counted < cause.After || cause.Held {
 		return core.AlertChange{Alert: alert}
 	}
 	alert.OpenedAt, alert.Counted = &at, 0
 	return core.AlertChange{Alert: alert, Step: core.AlertOpen}
+}
+
+// countedSince is what stays of the counted time when its cause began at another time than
+// before: it was away between two looks and came back, or an older part of it ended. Only its
+// owner saw that. The time between the two starts goes away. That can be too much, because some
+// of it was not counted, but never too little.
+func countedSince(alert core.Alert, since time.Time) time.Duration {
+	if since.Before(alert.Since) {
+		return 0 // The clock went back in between, so the two times say nothing.
+	}
+	return max(alert.Counted-since.Sub(alert.Since), 0)
 }
 
 // absent counts only from the first look without the cause.

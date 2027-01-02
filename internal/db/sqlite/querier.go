@@ -93,6 +93,9 @@ type Querier interface {
 	ClaimNotificationOutbox(ctx context.Context, arg ClaimNotificationOutboxParams) (NotificationOutbox, error)
 	ClaimRequestDispatch(ctx context.Context, arg ClaimRequestDispatchParams) (int64, error)
 	ClearMediaUserExpiry(ctx context.Context, arg ClearMediaUserExpiryParams) (int64, error)
+	// The newest answers of a client are its accepted jobs and its clear refusals. A failure of a
+	// site says nothing about the client.
+	ClientSends(ctx context.Context, arg ClientSendsParams) ([]ClientSendsRow, error)
 	// A title that is archived, or in another library, has left. The record of an
 	// excluded library stays as it is until a walk reads the library again.
 	CloseLibraryTitleStays(ctx context.Context, arg CloseLibraryTitleStaysParams) error
@@ -397,6 +400,7 @@ type Querier interface {
 	// The source has nothing new. The set in use stays, and the lease ends.
 	KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error)
 	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
+	LastDownloadAnswer(ctx context.Context, arg LastDownloadAnswerParams) (string, error)
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountAPIKeys(ctx context.Context, arg ListAccountAPIKeysParams) ([]ListAccountAPIKeysRow, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
@@ -775,6 +779,7 @@ type Querier interface {
 	// Each change is one statement, so two at once cannot count as one. A module that already is what it
 	// should be changes nothing and returns no row.
 	TurnModuleOn(ctx context.Context, arg TurnModuleOnParams) (ModuleSwitch, error)
+	UncertainDownloads(ctx context.Context) ([]UncertainDownloadsRow, error)
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)
 	// The revision keeps two people from overwriting each other, and a deleted client from coming back.

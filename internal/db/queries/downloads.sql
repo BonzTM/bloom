@@ -123,7 +123,7 @@ WHERE id = sqlc.arg(id) AND phase = 'waiting' AND claim_until = sqlc.arg(claim_u
 -- name: EndDownloadSend :execrows
 UPDATE downloads
 SET phase = sqlc.arg(phase), reason = sqlc.arg(reason), tries = sqlc.arg(tries), next_try_at = sqlc.arg(next_try_at),
-    job_id = sqlc.arg(job_id), claim_until = sqlc.arg(ended_at), updated_at = sqlc.arg(ended_at),
+    job_id = sqlc.arg(job_id), claim_until = sqlc.arg(ended_at), updated_at = sqlc.arg(updated_at),
     intent_at = CASE WHEN CAST(sqlc.arg(keep_intent) AS INTEGER) = 1 THEN intent_at ELSE NULL END,
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE id = sqlc.arg(id) AND phase IN ('sending', 'uncertain') AND intent_at = sqlc.narg(intent_at);
@@ -168,3 +168,28 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = sqlc.arg(client_id) AND d.mark = sqlc.arg(mark);
+
+-- name: LastDownloadAnswer :one
+SELECT updated_at FROM downloads
+WHERE client_id = (SELECT d.client_id FROM downloads AS d WHERE d.id = sqlc.arg(download_id))
+  AND (phase = 'following' OR (phase = 'failed' AND reason = CAST(sqlc.arg(refused_reason) AS TEXT)))
+ORDER BY updated_at DESC
+LIMIT 1;
+
+-- The newest answers of a client are its accepted jobs and its clear refusals. A failure of a
+-- site says nothing about the client.
+-- name: ClientSends :many
+WITH answers AS (
+    SELECT d.client_id, d.phase,
+           ROW_NUMBER() OVER (PARTITION BY d.client_id ORDER BY d.updated_at DESC, d.id DESC) AS place
+    FROM downloads AS d
+    WHERE d.phase = 'following' OR (d.phase = 'failed' AND d.reason = CAST(sqlc.arg(refused_reason) AS TEXT))
+)
+SELECT c.id, c.name,
+       CAST((SELECT COUNT(*) FROM answers AS a
+             WHERE a.client_id = c.id AND a.phase = 'failed' AND a.place <= CAST(sqlc.arg(in_row) AS INTEGER)) AS INTEGER) AS refused
+FROM download_clients AS c
+ORDER BY c.id;
+
+-- name: UncertainDownloads :many
+SELECT client_id, updated_at FROM downloads WHERE phase = 'uncertain' ORDER BY updated_at;

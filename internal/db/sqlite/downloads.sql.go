@@ -80,6 +80,56 @@ func (q *Queries) ClaimDownloadClientLook(ctx context.Context, arg ClaimDownload
 	return items, nil
 }
 
+const clientSends = `-- name: ClientSends :many
+WITH answers AS (
+    SELECT d.client_id, d.phase,
+           ROW_NUMBER() OVER (PARTITION BY d.client_id ORDER BY d.updated_at DESC, d.id DESC) AS place
+    FROM downloads AS d
+    WHERE d.phase = 'following' OR (d.phase = 'failed' AND d.reason = CAST(?1 AS TEXT))
+)
+SELECT c.id, c.name,
+       CAST((SELECT COUNT(*) FROM answers AS a
+             WHERE a.client_id = c.id AND a.phase = 'failed' AND a.place <= CAST(?2 AS INTEGER)) AS INTEGER) AS refused
+FROM download_clients AS c
+ORDER BY c.id
+`
+
+type ClientSendsParams struct {
+	RefusedReason string
+	InRow         int64
+}
+
+type ClientSendsRow struct {
+	ID      string
+	Name    string
+	Refused int64
+}
+
+// The newest answers of a client are its accepted jobs and its clear refusals. A failure of a
+// site says nothing about the client.
+func (q *Queries) ClientSends(ctx context.Context, arg ClientSendsParams) ([]ClientSendsRow, error) {
+	rows, err := q.db.QueryContext(ctx, clientSends, arg.RefusedReason, arg.InRow)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientSendsRow{}
+	for rows.Next() {
+		var i ClientSendsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Refused); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countOpenDownloads = `-- name: CountOpenDownloads :one
 SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsent,
        CAST(COUNT(*) AS INTEGER) AS all_open
@@ -210,10 +260,10 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 const endDownloadSend = `-- name: EndDownloadSend :execrows
 UPDATE downloads
 SET phase = ?1, reason = ?2, tries = ?3, next_try_at = ?4,
-    job_id = ?5, claim_until = ?6, updated_at = ?6,
-    intent_at = CASE WHEN CAST(?7 AS INTEGER) = 1 THEN intent_at ELSE NULL END,
-    sealed_ref = CASE WHEN CAST(?8 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE id = ?9 AND phase IN ('sending', 'uncertain') AND intent_at = ?10
+    job_id = ?5, claim_until = ?6, updated_at = ?7,
+    intent_at = CASE WHEN CAST(?8 AS INTEGER) = 1 THEN intent_at ELSE NULL END,
+    sealed_ref = CASE WHEN CAST(?9 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE id = ?10 AND phase IN ('sending', 'uncertain') AND intent_at = ?11
 `
 
 type EndDownloadSendParams struct {
@@ -223,6 +273,7 @@ type EndDownloadSendParams struct {
 	NextTryAt  string
 	JobID      string
 	EndedAt    string
+	UpdatedAt  string
 	KeepIntent int64
 	KeepRef    int64
 	ID         string
@@ -238,6 +289,7 @@ func (q *Queries) EndDownloadSend(ctx context.Context, arg EndDownloadSendParams
 		arg.NextTryAt,
 		arg.JobID,
 		arg.EndedAt,
+		arg.UpdatedAt,
 		arg.KeepIntent,
 		arg.KeepRef,
 		arg.ID,
@@ -548,6 +600,26 @@ func (q *Queries) KeepNameOfDownloadClient(ctx context.Context, clientID string)
 	return err
 }
 
+const lastDownloadAnswer = `-- name: LastDownloadAnswer :one
+SELECT updated_at FROM downloads
+WHERE client_id = (SELECT d.client_id FROM downloads AS d WHERE d.id = ?1)
+  AND (phase = 'following' OR (phase = 'failed' AND reason = CAST(?2 AS TEXT)))
+ORDER BY updated_at DESC
+LIMIT 1
+`
+
+type LastDownloadAnswerParams struct {
+	DownloadID    string
+	RefusedReason string
+}
+
+func (q *Queries) LastDownloadAnswer(ctx context.Context, arg LastDownloadAnswerParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, lastDownloadAnswer, arg.DownloadID, arg.RefusedReason)
+	var updated_at string
+	err := row.Scan(&updated_at)
+	return updated_at, err
+}
+
 const listDownloads = `-- name: ListDownloads :many
 SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
@@ -833,6 +905,38 @@ func (q *Queries) StartDownload(ctx context.Context, arg StartDownloadParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const uncertainDownloads = `-- name: UncertainDownloads :many
+SELECT client_id, updated_at FROM downloads WHERE phase = 'uncertain' ORDER BY updated_at
+`
+
+type UncertainDownloadsRow struct {
+	ClientID  string
+	UpdatedAt string
+}
+
+func (q *Queries) UncertainDownloads(ctx context.Context) ([]UncertainDownloadsRow, error) {
+	rows, err := q.db.QueryContext(ctx, uncertainDownloads)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UncertainDownloadsRow{}
+	for rows.Next() {
+		var i UncertainDownloadsRow
+		if err := rows.Scan(&i.ClientID, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const wakeDownloads = `-- name: WakeDownloads :exec

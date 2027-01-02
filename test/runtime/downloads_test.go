@@ -64,7 +64,7 @@ func TestDownloads(t *testing.T) {
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
-			s := newDownloadSite(ctx, t, engine)
+			s := newDownloadSite(ctx, t, engine, "downloads")
 			for _, check := range downloadChecks {
 				t.Run(check.name, func(t *testing.T) {
 					t.Cleanup(func() { record(t, s.evidence) })
@@ -75,9 +75,9 @@ func TestDownloads(t *testing.T) {
 	}
 }
 
-func newDownloadSite(ctx context.Context, t *testing.T, engine string) *downloadSite {
+func newDownloadSite(ctx context.Context, t *testing.T, engine, name string) *downloadSite {
 	t.Helper()
-	s := &downloadSite{site: newSite(ctx, t, engine, engine+"-downloads", *binary), clients: map[string]string{}, releases: map[string][]string{}, wanted: map[string]int{}}
+	s := &downloadSite{site: newSite(ctx, t, engine, engine+"-"+name, *binary), clients: map[string]string{}, releases: map[string][]string{}, wanted: map[string]int{}}
 	s.switchModule(ctx, t, "indexers", true)
 	s.switchModule(ctx, t, "downloaders", true)
 	for name, protocol := range map[string]string{"many-nzb": "newznab", "many-torrents": "torznab"} {
@@ -160,14 +160,19 @@ func (s *downloadSite) send(ctx context.Context, t *testing.T, kind string, jobs
 func (s *downloadSite) until(ctx context.Context, t *testing.T, when, id, phase string) download {
 	t.Helper()
 	var now download
-	s.wait(ctx, t, shortPass, when, func(ctx context.Context) error {
-		err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+id, nil, &now)
-		if err == nil && now.Phase != phase {
-			err = fmt.Errorf("%s is %s (%s), want %s", now.Release.Name, now.Phase, now.Reason, phase)
-		}
+	s.wait(ctx, t, shortPass, when, func(ctx context.Context) (err error) {
+		now, err = s.inPhase(ctx, id, phase)
 		return err
 	})
 	return now
+}
+
+func (s *downloadSite) inPhase(ctx context.Context, id, phase string) (now download, err error) {
+	err = s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+id, nil, &now)
+	if err == nil && now.Phase != phase {
+		err = fmt.Errorf("%s is %s (%s), want %s", now.Release.Name, now.Phase, now.Reason, phase)
+	}
+	return now, err
 }
 
 // phase reads the database, so that a check can look while Bloom waits for a stand-in.

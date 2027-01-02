@@ -164,9 +164,9 @@ export function ChannelForm({
             Alerts
           </label>
           <p id={`${formId}-health-alerts-hint`} className="field-hint">
-            One message when a media server, a download manager, or the indexers
-            have failed for some time or the daily backup fails, and one when
-            they have worked for 15 minutes again. Templates do not apply to
+            One message when a connected service or the indexers have failed for
+            some time, downloads are stuck, or the daily backup fails, and one
+            when that has been over for 15 minutes. Templates do not apply to
             these messages.
           </p>
         </div>
