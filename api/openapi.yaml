@@ -8322,7 +8322,7 @@ components:
           items: { type: string, maxLength: 253 }
     DefinitionState:
       type: object
-      required: [source, loading]
+      required: [source, loading, looking]
       additionalProperties: false
       properties:
         source:
@@ -8334,6 +8334,7 @@ components:
             allowed_hosts: { type: array, items: { type: string } }
             is_default: { type: boolean, description: "True for the public source." }
         loading: { type: boolean, description: "A set of this source is still to come." }
+        looking: { type: boolean, description: "Bloom asks for a newer set now, or within seconds." }
         failure:
           type: object
           description: Why the last try failed. Absent after a good one.

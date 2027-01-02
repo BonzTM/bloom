@@ -94,6 +94,7 @@ func (d postgresDefinitionQueries) state(
 	source := storedDefinitionSource(
 		first.SourceAddress, first.Hosts, first.LoadWanted, first.CurrentSetID, int64(first.Failures), first.Failure, pointerTime(first.RetryAt),
 	)
+	source.NextLookAt = pointerTime(first.NextLookAt)
 	if !first.CurrentSetID.Valid {
 		return source, nil, nil
 	}

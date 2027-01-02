@@ -93,6 +93,8 @@ func (d sqliteDefinitionQueries) state(
 	first := rows[0]
 	retryAt, retryErr := sqliteOptionalTime(first.RetryAt)
 	source := storedDefinitionSource(first.SourceAddress, first.Hosts, first.LoadWanted != 0, first.CurrentSetID, first.Failures, first.Failure, retryAt)
+	nextLookAt, lookErr := sqliteOptionalTime(first.NextLookAt)
+	source.NextLookAt, retryErr = nextLookAt, errors.Join(retryErr, lookErr)
 	if !first.CurrentSetID.Valid {
 		return source, nil, retryErr
 	}

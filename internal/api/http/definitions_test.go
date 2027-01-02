@@ -70,12 +70,13 @@ func TestDefinitionStateHasItsContract(t *testing.T) {
 	}{
 		"before the first set": {
 			sets.State{Source: core.DefinitionSourceState{Address: "https://sets.test/set.zip", Wanted: true}, IsDefault: true},
-			`"is_default":true},"loading":true}`, `"set"`,
+			`"is_default":true},"loading":true,"looking":false}`, `"set"`,
 		},
 		"the source is away": {
 			sets.State{Source: core.DefinitionSourceState{Wanted: true, Failures: 2, Failure: "the source cannot be reached", RetryAt: &at}},
 			`"failure":{"message":"the source cannot be reached","tries":2,"retry_at":"2027-01-01T12:00:00Z"}`, `"set"`,
 		},
+		"a look for a newer one": {sets.State{Set: summary, IsLooking: true}, `"loading":false,"looking":true`, `"failure"`},
 		"one to go back to": {
 			sets.State{Set: summary, Before: &core.DefinitionSetBefore{Set: core.DefinitionSet{ID: testSetID, Version: "abb", AddedAt: at}, Sites: 3}},
 			`"before":{"id":"` + testSetID + `","uploaded":true,"is_default":false,"version":"abb","added_at":"2027-01-01T12:00:00Z","sites":3}`, `"failure"`,

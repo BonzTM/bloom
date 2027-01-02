@@ -86,6 +86,8 @@ export const definitionStateSchema = z.object({
     is_default: z.boolean(),
   }),
   loading: z.boolean(),
+  // Bloom asks for a newer set now.
+  looking: z.boolean().optional(),
   failure: z
     .object({ message: z.string(), retry_at: momentSchema.optional() })
     .optional(),

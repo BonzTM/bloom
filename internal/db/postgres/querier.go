@@ -793,7 +793,8 @@ type Querier interface {
 	// It ends the lease, so a process without it changes nothing.
 	UseDefinitionSet(ctx context.Context, arg UseDefinitionSetParams) (int64, error)
 	// Both sets change places. The one that was in use is skipped from now on. It ends the lease
-	// of a process that loads, because its set is a step forward again.
+	// of a process that loads, and the wish for a set of another source, because both are a step
+	// forward again. The daily look goes on for a set of a source.
 	UseDefinitionSetBefore(ctx context.Context, setID sql.NullString) (int64, error)
 	UseUploadedDefinitionSet(ctx context.Context, setID sql.NullString) error
 	UsernamesByAccountIDs(ctx context.Context, accountIdsJson json.RawMessage) ([]UsernamesByAccountIDsRow, error)

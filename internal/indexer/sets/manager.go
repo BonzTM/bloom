@@ -21,6 +21,8 @@ type State struct {
 	IsDefault bool
 	// Set is nil before the first one.
 	Set *core.DefinitionSetSummary
+	// IsLooking says that Bloom asks for a newer set now, or in the next seconds.
+	IsLooking bool
 	// Before is nil when there is no set to go back to.
 	Before *core.DefinitionSetBefore
 }
@@ -63,6 +65,10 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	state := State{Source: source, Set: set, Before: before, IsDefault: source.Address == ""}
+	if set != nil {
+		source.SetAddress = set.Set.Address
+		state.IsLooking = !source.Wanted && isDue(source, m.clock.Now())
+	}
 	state.Source.Address, state.Source.Hosts = placeOf(source)
 	return state, nil
 }

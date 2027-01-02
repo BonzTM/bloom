@@ -8,6 +8,18 @@ import { useIndexersApi } from "../indexers-context.js";
 const LOADING_INTERVAL_MS = 3_000;
 const WAITING_INTERVAL_MS = 30_000;
 
+// How long until the page asks again, or false when nothing is on its way.
+export function readAgainAfter({
+  loading,
+  looking,
+  failure,
+}: DefinitionState): number | false {
+  if (failure !== undefined) {
+    return WAITING_INTERVAL_MS;
+  }
+  return loading || looking === true ? LOADING_INTERVAL_MS : false;
+}
+
 const definitionsKey = (accountId: string) =>
   ["indexers", "definitions", accountId] as const;
 
@@ -27,11 +39,7 @@ export function useDefinitions(accountId: string) {
       }
     },
     refetchInterval: ({ state: { data } }) =>
-      data?.loading !== true
-        ? false
-        : data.failure === undefined
-          ? LOADING_INTERVAL_MS
-          : WAITING_INTERVAL_MS,
+      data === undefined ? false : readAgainAfter(data),
     meta: { sessionScoped: true },
   });
 }

@@ -84,7 +84,7 @@ func (l *Loader) Run(ctx context.Context) error {
 // RunOnce loads a set when one is wanted or the day is over, without a wait, and while no other
 // process does it.
 func (l *Loader) RunOnce(ctx context.Context) error {
-	if state, err := l.state(ctx); err != nil || !l.isDue(state) {
+	if state, err := l.state(ctx); err != nil || !isDue(state, l.deps.Clock.Now()) {
 		return err
 	}
 	token, claimed, err := l.claim(ctx)
@@ -93,7 +93,7 @@ func (l *Loader) RunOnce(ctx context.Context) error {
 	}
 	// Another process can have loaded it, or failed, just before the claim.
 	state, err := l.state(ctx)
-	if err != nil || !l.isDue(state) {
+	if err != nil || !isDue(state, l.deps.Clock.Now()) {
 		return errors.Join(err, l.release(ctx, token, state))
 	}
 	err = l.deps.Gate.Do(ctx, func(ctx context.Context) error { return l.load(ctx, token, state) })
@@ -113,8 +113,9 @@ func wasStopped(ctx context.Context, err error) bool {
 		errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrModuleCallEnded)
 }
 
-func (l *Loader) isDue(state core.DefinitionSourceState) bool {
-	isOver := func(wait *time.Time) bool { return wait == nil || !wait.After(l.deps.Clock.Now()) }
+// isDue tells that a set is wanted, or that the day is over, and no wait holds it.
+func isDue(state core.DefinitionSourceState, now time.Time) bool {
+	isOver := func(wait *time.Time) bool { return wait == nil || !wait.After(now) }
 	return isOver(state.RetryAt) && (state.Wanted || state.SetAddress != "" && isOver(state.NextLookAt))
 }
 

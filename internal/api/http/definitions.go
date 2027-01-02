@@ -45,6 +45,7 @@ func (a *definitionAddress) UnmarshalJSON(data []byte) error {
 type definitionStateResponse struct {
 	Source  definitionSourceResponse   `json:"source"`
 	Loading bool                       `json:"loading"`
+	Looking bool                       `json:"looking"`
 	Failure *definitionFailureResponse `json:"failure,omitempty"`
 	Set     *definitionSetResponse     `json:"set,omitempty"`
 	// Before is the set that an operator can go back to.
@@ -104,7 +105,7 @@ func definitionStateDTO(state sets.State) definitionStateResponse {
 	}
 	response := definitionStateResponse{
 		Source:  definitionSourceResponse{Address: state.Source.Address, AllowedHosts: hosts, IsDefault: state.IsDefault},
-		Loading: state.Source.Wanted,
+		Loading: state.Source.Wanted, Looking: state.IsLooking,
 	}
 	if state.Source.Failures > 0 {
 		response.Failure = &definitionFailureResponse{

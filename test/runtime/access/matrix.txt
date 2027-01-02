@@ -492,25 +492,25 @@ POST /imports/{id}/cancel
 	almost owner, owner | 200 | sees «import», «spare server» | changes ~imports(«import») finished_at=<now> state=cancelled updated_at=<now> | logs import.cancel success cancelled
 GET /indexers/definitions
 	needs: admin.settings
-	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
+	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .looking .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «tracker set» | lists .set.problems 0, .source.allowed_hosts 1
 POST /indexers/definitions/before
 	needs: admin.settings
-	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
+	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .looking .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «definition set» | lists .set.problems 0, .source.allowed_hosts 1 | changes ~definition_source(«definition set» «tracker set») current_set_id=«tracker set» previous_set_id=«definition set» skipped_sha256=90ee2b8dae11ca81bf34e7c5b236d29eea35b51ad1180f10da4cbadcd079fbb8 | logs definition_set.restore success
 POST /indexers/definitions/retry
 	needs: admin.settings
-	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
+	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .looking .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «tracker set» | lists .set.problems 0, .source.allowed_hosts 1 | logs definition_source.retry success
 PUT /indexers/definitions/set
 	needs: admin.settings
-	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
+	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .looking .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «definition set» | lists .set.problems 0, .source.allowed_hosts 1 | changes +definition_sets(added_at=<now> id=<new definition_sets 1> sha256=90ee2b8dae11ca81bf34e7c5b236d29eea35b51ad1180f10da4cbadcd079fbb8 version=0123456789abcdef0123456789abcdef01234567), +definitions(content=<bytes> format=11 name=Api set_id=<new definition_sets 1> site_id=api site_type=public), -definition_sets(«tracker set»), -definitions(«tracker set») x2, ~definition_source(«definition set» «tracker set») current_set_id=<new definition_sets 1> previous_set_id=«definition set» | logs definition_set.upload success
@@ -528,7 +528,7 @@ GET /indexers/definitions/sites/{id}
 	almost owner, owner | 200 | lists .addresses 1, .media_kinds 1, .settings 1
 PUT /indexers/definitions/source
 	needs: admin.settings
-	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
+	fields: .before .before.added_at .before.id .before.is_default .before.sites .before.uploaded .before.version .loading .looking .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «tracker set» | lists .set.problems 0, .source.allowed_hosts 1 | changes ~definition_source(«definition set» «tracker set») address=https://sets.invalid/set.zip hosts=files.invalid load_wanted=1 | logs definition_source.update success

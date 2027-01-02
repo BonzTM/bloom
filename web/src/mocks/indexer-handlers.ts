@@ -50,6 +50,7 @@ export const mockDefinitions: DefinitionState = {
     is_default: true,
   },
   loading: false,
+  looking: false,
   set: {
     uploaded: false,
     is_default: true,
@@ -233,7 +234,11 @@ async function useBefore(request: Request): Promise<Response> {
 }
 
 function retry(): Response {
-  definitions = { ...definitions, failure: undefined };
+  definitions = {
+    ...definitions,
+    failure: undefined,
+    looking: !definitions.loading,
+  };
   return HttpResponse.json(definitions);
 }
 

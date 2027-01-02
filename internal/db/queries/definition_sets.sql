@@ -60,7 +60,7 @@ WHERE NOT EXISTS (
 -- of it is from one moment. Without a set or a problem there is one row with NULL.
 -- name: GetDefinitionState :many
 SELECT source.address AS source_address, source.hosts, source.load_wanted, source.current_set_id, source.failures, source.failure,
-       source.retry_at, used.address, used.version, used.sha256, used.published_at, used.license, used.added_at,
+       source.retry_at, source.next_look_at, used.address, used.version, used.sha256, used.published_at, used.license, used.added_at,
        (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id) AS definitions,
        (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id AND counted.problem <> '') AS unreadable,
        broken.site_id, broken.problem
@@ -97,12 +97,13 @@ JOIN definition_sets AS before ON before.id = source.previous_set_id
 WHERE source.id = 1;
 
 -- Both sets change places. The one that was in use is skipped from now on. It ends the lease
--- of a process that loads, because its set is a step forward again.
+-- of a process that loads, and the wish for a set of another source, because both are a step
+-- forward again. The daily look goes on for a set of a source.
 -- name: UseDefinitionSetBefore :execrows
 UPDATE definition_source
 SET current_set_id = previous_set_id, previous_set_id = current_set_id,
     skipped_sha256 = COALESCE((SELECT sha256 FROM definition_sets WHERE definition_sets.id = definition_source.current_set_id), ''),
-    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL
+    load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL
 WHERE id = 1 AND previous_set_id = sqlc.arg(set_id);
 
 -- name: ListDefinitions :many

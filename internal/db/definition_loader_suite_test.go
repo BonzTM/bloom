@@ -54,6 +54,7 @@ func runDefinitionLoaderEngineTests(t *testing.T, pool *sql.DB, driver config.Dr
 		"SD-7 a newer set is found once a day":            testDefinitionsDailyLook,
 		"SD-7 a look that fails":                          testDefinitionsFailedLook,
 		"SD-7 the set before":                             testDefinitionsSetBefore,
+		"SD-7 going back to an upload":                    testDefinitionsBackToUpload,
 		"SD-7 a process loads when somebody goes back":    testDefinitionsBackDuringLoad,
 		"one upload at a time is in memory":               testDefinitionsTwoUploads,
 		"the page shows one moment":                       testDefinitionsOneMoment,
@@ -753,6 +754,19 @@ func testDefinitionsFailedLook(t *testing.T, s *loaderSuite) {
 		}
 		s.clock.Advance(wait)
 	}
+	// The page shows the failure until the result of the next look is known.
+	for _, answer := range []struct {
+		before bool
+		do     func() error
+	}{{false, func() error { return nil }}, {true, func() error { _, err := s.manager(t).Retry(t.Context()); return err }}} {
+		s.exec(t, "UPDATE definition_source SET retry_at = '2999-01-01T00:00:00.000000Z'")
+		if err := answer.do(); err != nil {
+			t.Fatal(err)
+		}
+		if state, err := s.manager(t).State(t.Context()); err != nil || state.IsLooking != answer.before {
+			t.Errorf("looking: %t, %v, want %t", state.IsLooking, err, answer.before)
+		}
+	}
 	s.serve(goodSet(t))
 	if calls := s.look(t); calls != 1 || s.state(t).Failures != 0 || s.state(t).Failure != "" || s.state(t).RetryAt != nil {
 		t.Errorf("%d calls when it is back, %+v", calls, s.state(t))
@@ -821,5 +835,45 @@ func testDefinitionsBackDuringLoad(t *testing.T, s *loaderSuite) {
 	}
 	if err := s.store.UseDefinitionSet(t.Context(), late, s.definitionSet(t, "late")); !errors.Is(err, core.ErrDefinitionLeaseLost) || s.state(t).SetID != first {
 		t.Errorf("the set that was under way: %v", err)
+	}
+}
+
+// An upload, then a source that works, then one that is away. The operator goes back to the
+// upload, and no source replaces it, also when the last one answers again.
+func testDefinitionsBackToUpload(t *testing.T, s *loaderSuite) {
+	t.Helper()
+	manager := s.manager(t)
+	state, err := manager.Upload(t.Context(), archiveOf(setVersion(t, "own")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploaded := state.Source.SetID
+	if _, err = manager.SetSource(t.Context(), "http://sets.test/set.zip", nil); err != nil {
+		t.Fatal(err)
+	}
+	s.look(t)
+	downloaded := s.state(t).SetID
+	s.respond(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	if _, err = manager.SetSource(t.Context(), "http://new.test/other.zip", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.loader(t).RunOnce(t.Context()); err == nil {
+		t.Fatal("the source is not away")
+	}
+	if state, err = manager.UseBefore(t.Context(), uploaded); err != nil || state.Source.SetID != uploaded || state.Source.Wanted || state.IsLooking || state.Source.Failures != 0 {
+		t.Errorf("going back: %+v, %v", state, err)
+	}
+	s.takeCalls()
+	s.serve(setVersion(t, "2"))
+	s.clock.Advance(72 * time.Hour)
+	if calls := s.look(t); calls != 0 || s.state(t).SetID != uploaded {
+		t.Errorf("%d calls, and the upload is replaced: %t", calls, s.state(t).SetID != uploaded)
+	}
+	// Forward again, to a set of a source. The daily look goes on, at the address of now.
+	if _, err = manager.UseBefore(t.Context(), downloaded); err != nil {
+		t.Fatal(err)
+	}
+	if calls := s.look(t); calls != 1 || s.state(t).SetAddress != "http://new.test/other.zip" {
+		t.Errorf("%d calls, and the set is from %s", calls, s.state(t).SetAddress)
 	}
 }

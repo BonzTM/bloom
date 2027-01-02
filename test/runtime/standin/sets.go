@@ -23,6 +23,8 @@ type Sets struct {
 	// Cut makes it send only the first half, as a broken connection or a full disk at
 	// the source does.
 	Cut atomic.Bool
+	// Hold keeps every answer back until the caller has gone or it is false again.
+	Hold atomic.Bool
 	// archive is the version that it has now.
 	archive atomic.Pointer[[]byte]
 }
@@ -42,7 +44,14 @@ func NewSets(ctx context.Context, host string, definition []byte) (*Sets, error)
 	}
 	s := &Sets{}
 	s.archive.Store(&archive)
-	s.Server, err = serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	s.Server, err = serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for s.Hold.Load() {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
 		answer := *s.archive.Load()
 		if s.Cut.Load() {
 			answer = answer[:len(answer)/2]
