@@ -28,7 +28,7 @@ const (
 // Call is one request that Bloom sent. It has no headers, because they carry keys.
 type Call struct {
 	At     time.Time `json:"at"`
-	Ended  time.Time `json:"ended,omitzero"` // When the answer left, or zero while there is none.
+	Ended  time.Time `json:"ended,omitzero"` // When the answer was written or the connection closed, or zero before that.
 	Method string    `json:"method"`
 	Path   string    `json:"path"`
 	Query  string    `json:"query,omitempty"`
@@ -44,6 +44,7 @@ type Server struct {
 	handler http.Handler
 	mu      sync.Mutex
 	calls   []Call
+	open    map[net.Conn][]int // The calls of each connection whose answer is not written yet.
 	hanging bool
 }
 
@@ -73,9 +74,9 @@ func listen(ctx context.Context, host string, handler http.Handler, certificates
 	if err != nil {
 		return nil, fmt.Errorf("stand-in: %w", err)
 	}
-	s := &Server{URL: "http://" + listener.Addr().String()}
+	s := &Server{URL: "http://" + listener.Addr().String(), open: map[net.Conn][]int{}}
 	s.handler = s.record(handler)
-	s.http = &http.Server{Handler: s.handler, ReadHeaderTimeout: 5 * time.Second}
+	s.http = s.newHTTP()
 	start := s.http.Serve
 	if len(certificates) > 0 {
 		s.URL = "https://" + listener.Addr().String()
@@ -88,6 +89,34 @@ func listen(ctx context.Context, host string, handler http.Handler, certificates
 		}
 	}()
 	return s, nil
+}
+
+// connectionKey finds the connection of a request in its context.
+type connectionKey struct{}
+
+// newHTTP also notes when an answer has left. The end of a handler is too early for that: a
+// short answer is written only afterwards. A flush there would take its Content-Length away.
+func (s *Server) newHTTP() *http.Server {
+	return &http.Server{
+		Handler: s.handler, ReadHeaderTimeout: 5 * time.Second,
+		ConnContext: func(ctx context.Context, connection net.Conn) context.Context {
+			return context.WithValue(ctx, connectionKey{}, connection)
+		},
+		ConnState: s.noteEnd,
+	}
+}
+
+// noteEnd ends the calls of a connection that has nothing more to write.
+func (s *Server) noteEnd(connection net.Conn, state http.ConnState) {
+	if state != http.StateIdle && state != http.StateClosed {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, index := range s.open[connection] {
+		s.calls[index].Ended = time.Now()
+	}
+	delete(s.open, connection)
 }
 
 // Close stops the stand-in and drops its open connections.
@@ -114,7 +143,7 @@ func (s *Server) Resume(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("stand-in: %w", err)
 	}
-	s.http = &http.Server{Handler: s.handler, ReadHeaderTimeout: 5 * time.Second}
+	s.http = s.newHTTP()
 	go func() {
 		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			panic(err) // The listener is ours, so nothing else can end it.
@@ -151,6 +180,9 @@ func (s *Server) record(next http.Handler) http.Handler {
 		s.calls = append(s.calls, Call{
 			At: time.Now(), Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Body: string(body[:min(len(body), keptBody)]),
 		})
+		if connection, ok := r.Context().Value(connectionKey{}).(net.Conn); ok {
+			s.open[connection] = append(s.open[connection], index)
+		}
 		hanging := s.hanging
 		s.mu.Unlock()
 		if hanging {
@@ -161,7 +193,7 @@ func (s *Server) record(next http.Handler) http.Handler {
 		next.ServeHTTP(answer, r)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.calls[index].Status, s.calls[index].Ended = answer.status, time.Now()
+		s.calls[index].Status = answer.status
 	})
 }
 
