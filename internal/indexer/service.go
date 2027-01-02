@@ -81,7 +81,7 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	record, err := s.checked(ctx, site, settings.APIKey, s.turnOfNew())
+	record, err := s.checked(ctx, site, settings.APIKey, s.turnOfNew(), s.admit)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -112,20 +112,39 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
+	connects := settings.APIKey != (core.SecretText{}) || settings.RemoveKey || site.Address != stored.Address ||
+		site.Protocol != stored.Protocol || opensRefusedHost(stored.IndexerSite, site)
 	record := core.IndexerSiteRecord{IndexerSite: site, CredentialCiphertext: stored.CredentialCiphertext, KeyID: stored.KeyID}
-	if settings.APIKey != (core.SecretText{}) || settings.RemoveKey || site.Address != stored.Address || site.Protocol != stored.Protocol {
-		record, err = s.checked(ctx, site, key, s.turnOf(stored.IndexerSite))
+	if connects {
+		record, err = s.reconnected(ctx, stored.IndexerSite, site, key)
 	} else {
-		_, err = s.client(site, key)
+		_, err = s.client(site, key, s.admit)
 	}
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
 	record.Revision, record.UpdatedAt = revision+1, s.now()
-	if err := s.Store.UpdateIndexerSite(ctx, record); err != nil {
+	if err := s.Store.UpdateIndexerSite(ctx, record, connects); err != nil {
 		return core.IndexerSite{}, err
 	}
 	return record.IndexerSite, nil
+}
+
+// opensRefusedHost tells that the operator allowed the host for which the site failed. So
+// the change is checked at once, and the site does not wait for its next try.
+func opensRefusedHost(stored, next core.IndexerSite) bool {
+	return !stored.Off && stored.Failure != nil && stored.Failure.Reason == string(outbound.RefusedHost) &&
+		slices.Contains(next.Hosts, stored.Failure.Host) && !slices.Contains(stored.Hosts, stored.Failure.Host)
+}
+
+// reconnected checks the new connection of a stored site. The old failure ends with it.
+func (s *Service) reconnected(ctx context.Context, stored, next core.IndexerSite, key core.SecretText) (core.IndexerSiteRecord, error) {
+	if stored.Off {
+		return core.IndexerSiteRecord{}, core.ErrIndexerSiteOff
+	}
+	record, err := s.checked(ctx, next, key, s.turnOf(stored, true), s.admitTo(stored))
+	record.Connection, record.Failure = stored.Connection+1, nil
+	return record, err
 }
 
 // Delete removes a site with its credential.
@@ -133,28 +152,38 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return s.Store.DeleteIndexerSite(ctx, id)
 }
 
-// Test calls a stored site, and keeps what it says about itself.
+// Switch turns a site on or off. One that goes on gets a light call soon, unless it waits.
+func (s *Service) Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error) {
+	if _, err := s.Store.SwitchIndexerSite(ctx, id, on, s.now()); err != nil {
+		return core.IndexerSite{}, err
+	}
+	stored, err := s.Store.GetIndexerSite(ctx, id)
+	return stored.IndexerSite, err
+}
+
+// Test calls a stored site also when it waits, and keeps what comes of it.
 func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error) {
 	stored, err := s.Store.GetIndexerSite(ctx, id)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	key, err := s.storedKey(stored)
+	if stored.Off {
+		return core.IndexerSite{}, core.ErrIndexerSiteOff
+	}
+	client, err := s.storedClient(stored)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	client, err := s.client(stored.IndexerSite, key)
+	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, s.turnOf(stored.IndexerSite, true))
 	if err != nil {
+		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
+	}
+	if err = s.noteAnswer(ctx, stored.IndexerSite, stored.Capabilities); err != nil {
 		return core.IndexerSite{}, err
 	}
-	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, s.turnOf(stored.IndexerSite))
-	if err != nil {
-		return core.IndexerSite{}, err
-	}
-	if err := s.Store.RecordIndexerAnswer(ctx, id, stored.Revision, stored.Capabilities); err != nil {
-		return core.IndexerSite{}, err
-	}
-	return stored.IndexerSite, nil
+	// Somebody can have changed the name in the meantime.
+	stored, err = s.Store.GetIndexerSite(ctx, id)
+	return stored.IndexerSite, err
 }
 
 func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }
@@ -194,6 +223,14 @@ func (s *Service) nextKey(stored core.IndexerSiteRecord, next core.IndexerSite, 
 	return s.storedKey(stored)
 }
 
+func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, error) {
+	key, err := s.storedKey(stored)
+	if err != nil {
+		return nil, err
+	}
+	return s.client(stored.IndexerSite, key, s.admitTo(stored.IndexerSite))
+}
+
 func (s *Service) storedKey(stored core.IndexerSiteRecord) (core.SecretText, error) {
 	if !stored.HasAPIKey {
 		return core.SecretText{}, nil
@@ -207,8 +244,8 @@ func (s *Service) storedKey(stored core.IndexerSiteRecord) (core.SecretText, err
 }
 
 // checked calls the site with its new settings, and returns what to store.
-func (s *Service) checked(ctx context.Context, site core.IndexerSite, key core.SecretText, take turn) (core.IndexerSiteRecord, error) {
-	client, err := s.client(site, key)
+func (s *Service) checked(ctx context.Context, site core.IndexerSite, key core.SecretText, take turn, admit func(context.Context) error) (core.IndexerSiteRecord, error) {
+	client, err := s.client(site, key, admit)
 	if err != nil {
 		return core.IndexerSiteRecord{}, err
 	}

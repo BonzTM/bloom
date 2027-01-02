@@ -19,6 +19,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/httputil"
+	"github.com/BonzTM/bloom/internal/indexer"
 )
 
 // Machine-readable top-level error codes. They are a documented part of the
@@ -70,6 +71,8 @@ const (
 	codeModuleDisabled          = "module_disabled"
 	codeIndexerCheckFailed      = "indexer_check_failed"
 	codeIndexerSiteChanged      = "indexer_site_changed"
+	codeIndexerSiteOff          = "indexer_site_off"
+	codeIndexerSiteBusy         = "indexer_site_busy"
 	codeModuleSwitchedAgain     = "module_switched_again"
 	codeModuleMissing           = "module_missing"
 	codeModuleInUse             = "module_in_use"
@@ -338,7 +341,7 @@ func upstreamFailureReason(err error, code string) string {
 	case codeMetadataProviderFailure:
 		return metadataProviderFailureReason(err)
 	case codeIndexerCheckFailed:
-		return indexerFailureReason(err)
+		return indexer.FailureReason(err)
 	default:
 		return ""
 	}

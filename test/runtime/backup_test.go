@@ -90,9 +90,11 @@ var laterRecords = []string{
 	`INSERT INTO library_title_records (media_server_id, library_id, walked_at) SELECT id, 'gone', '2026-03-04T05:06:07.000000Z' FROM media_servers LIMIT 1`,
 	`INSERT INTO library_title_stays (media_server_id, item_id, library_id, began_at, stock)
 		SELECT id, 'gone', 'gone', '2026-03-04T05:06:07.000000Z', FALSE FROM media_servers LIMIT 1`,
-	`INSERT INTO indexer_sites (id, protocol, name, name_key, address, searches_per_day, capabilities, revision, called_at, free_at, created_at, updated_at)
+	`INSERT INTO indexer_sites (id, protocol, name, name_key, address, searches_per_day, capabilities, revision, called_at, free_at, created_at, updated_at,
+		connection, failures, failed_since, failure_reason, failure_host, wait_until, turned_off_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,
-		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')`,
+		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z',
+		4, 2, '2026-03-04T05:06:07.000000Z', 'host_not_allowed', 'files.test', '2026-03-04T05:07:07.000000Z', '2026-03-04T05:08:07.000000Z')`,
 	`INSERT INTO module_switches (name, is_on, change_number, changed_at) VALUES ('later', TRUE, 3, '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO notification_messages (id, channel_id, channel_kind, event_type, payload_json, status, next_attempt_at, created_at, updated_at)
 		SELECT '00000000-0000-4000-8000-0000000000aa', id, kind, 'created', '{}', 'failed', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'

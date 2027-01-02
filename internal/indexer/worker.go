@@ -45,7 +45,7 @@ func (s *Service) checkQuiet(ctx context.Context) error {
 	if switched.After(since) {
 		since = switched
 	}
-	due, err := s.Store.DueIndexerSites(ctx, since)
+	due, err := s.Store.DueIndexerSites(ctx, since, s.now())
 	if err != nil {
 		return err
 	}
@@ -63,46 +63,63 @@ func (s *Service) checkQuiet(ctx context.Context) error {
 // checkLightly keeps every failure to its own site. The error of a site is safe to log.
 func (s *Service) checkLightly(ctx context.Context, id string, since time.Time) {
 	err := s.askLightly(ctx, id, since)
+	var failed *core.IndexerError
+	var waits *core.IndexerPauseError
 	switch {
 	case err == nil:
 		s.Logger.DebugContext(ctx, "indexer site answered", "site_id", id)
-	case errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrModuleOff) || ctx.Err() != nil:
+	case errors.As(err, &failed): // noteFailure logs the first one of a row.
+	case errors.As(err, &waits): // A test failed between the two calls of a check.
+	case errors.Is(err, core.ErrIndexerBusy): // The other calls tell as much.
+	case errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrIndexerSiteOff) ||
+		errors.Is(err, core.ErrModuleOff) || ctx.Err() != nil:
 	default:
-		s.Logger.LogAttrs(ctx, slog.LevelWarn, "indexer site did not answer as expected", slog.String("site_id", id), slog.Any("error", err))
+		s.Logger.LogAttrs(ctx, slog.LevelWarn, "indexer site could not be checked", slog.String("site_id", id), slog.Any("error", err))
 	}
 }
 
-// askLightly asks only what the site offers. That costs the least at the other end. It
-// makes no call when another one has the turn, because that one tells as much.
+// askLightly makes no call when another one has the turn, because that one tells as much.
 func (s *Service) askLightly(ctx context.Context, id string, since time.Time) error {
 	stored, err := s.Store.GetIndexerSite(ctx, id)
 	if err != nil {
 		return err
 	}
 	claim := s.newClaim(stored.IndexerSite)
-	claim.QuietSince = since
+	claim.QuietSince, claim.WaitsUntil = since, claim.At
 	claimed, err := s.Store.ClaimIndexerCall(ctx, claim)
 	if err != nil || !claimed {
 		return err
 	}
-	var offered core.IndexerCapabilities
-	err = s.callClaimed(ctx, claim, func(ctx context.Context) error {
-		key, callErr := s.storedKey(stored)
-		if callErr != nil {
-			return callErr
-		}
-		client, callErr := s.client(stored.IndexerSite, key)
-		if callErr != nil {
-			return callErr
-		}
-		offered, callErr = capabilities(ctx, client, callNow)
-		return callErr
-	})
+	client, err := s.storedClient(stored)
 	if err != nil {
+		s.release(ctx, claim)
 		return err
 	}
-	return s.Store.RecordIndexerAnswer(ctx, id, stored.Revision, offered)
+	offered, err := s.lightAnswer(ctx, stored.IndexerSite, client, s.turnWith(claim, stored.IndexerSite))
+	if err != nil {
+		return s.noteFailure(ctx, stored.IndexerSite, err)
+	}
+	return s.noteAnswer(ctx, stored.IndexerSite, offered)
 }
 
-// callNow is the turn for a call that already has its claim.
-func callNow(ctx context.Context, call func(context.Context) error) error { return call(ctx) }
+// lightAnswer asks only what the site offers, which costs the least at the other end. A
+// failure that only a search can show needs the whole check.
+func (s *Service) lightAnswer(ctx context.Context, site core.IndexerSite, client SiteClient, take turn) (core.IndexerCapabilities, error) {
+	if site.Failure != nil && site.Failure.NeedsSearch {
+		return s.check(ctx, site.Protocol, client, take)
+	}
+	return capabilities(ctx, client, take)
+}
+
+// turnWith uses a claim for the first call, and waits for a turn for each later one. They
+// are calls of Bloom itself, so none of them starts while the site waits after a failure.
+func (s *Service) turnWith(claim core.IndexerCallClaim, site core.IndexerSite) turn {
+	first := true
+	return func(ctx context.Context, call func(context.Context) error) error {
+		if first {
+			first = false
+			return s.callClaimed(ctx, claim, call)
+		}
+		return s.turnOf(site, false)(ctx, call)
+	}
+}

@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
+import { When } from "../../../components/when.js";
+import { useNow } from "../../../lib/react/use-now.js";
 import { ConfirmControls } from "../../requests/components/confirm-controls.js";
 import type { IndexerSite } from "../api/indexer-schemas.js";
+import { describeCheck } from "./indexer-errors.js";
 import { limitText, mediaText, protocolLabel } from "./indexer-format.js";
 
 type SitesTableProps = Readonly<{
@@ -8,18 +11,22 @@ type SitesTableProps = Readonly<{
   // The site whose test or removal is under way, if any.
   testing: string | undefined;
   removing: string | undefined;
+  switching: string | undefined;
   onEdit: (site: IndexerSite) => void;
   onTest: (site: IndexerSite) => void;
   onRemove: (site: IndexerSite) => void;
+  onSwitch: (site: IndexerSite) => void;
 }>;
 
 export function SitesTable({
   sites,
   testing,
   removing,
+  switching,
   onEdit,
   onTest,
   onRemove,
+  onSwitch,
 }: SitesTableProps): ReactNode {
   return (
     <div
@@ -42,9 +49,10 @@ export function SitesTable({
         <tbody>
           {sites.map((site) => (
             <tr key={site.id}>
-              <th scope="row">
-                {site.name}
+              <th scope="row" className="site-cell">
+                {site.name} <SiteBadge site={site} />
                 <span className="row-detail">{site.address}</span>
+                <SiteFailure site={site} />
                 {site.has_api_key ? null : (
                   <span className="row-detail">Without an API key</span>
                 )}
@@ -72,16 +80,30 @@ export function SitesTable({
                   >
                     Edit <span className="visually-hidden">{site.name}</span>
                   </button>
+                  {site.enabled ? (
+                    <button
+                      type="button"
+                      aria-disabled={testing !== undefined}
+                      onClick={() => {
+                        if (testing === undefined) {
+                          onTest(site);
+                        }
+                      }}
+                    >
+                      {testing === site.id ? "Testing…" : "Test"}{" "}
+                      <span className="visually-hidden">{site.name}</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    aria-disabled={testing !== undefined}
+                    aria-disabled={switching !== undefined}
                     onClick={() => {
-                      if (testing === undefined) {
-                        onTest(site);
+                      if (switching === undefined) {
+                        onSwitch(site);
                       }
                     }}
                   >
-                    {testing === site.id ? "Testing…" : "Test"}{" "}
+                    {site.enabled ? "Turn off" : "Turn on"}{" "}
                     <span className="visually-hidden">{site.name}</span>
                   </button>
                   <ConfirmControls
@@ -101,5 +123,38 @@ export function SitesTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+// Whether Bloom calls the site, and what came of the last call.
+function SiteBadge({ site }: Readonly<{ site: IndexerSite }>): ReactNode {
+  if (!site.enabled) {
+    return <span className="badge badge-neutral">Off</span>;
+  }
+  return site.failure === undefined ? (
+    <span className="badge badge-success">Works</span>
+  ) : (
+    <span className="badge badge-danger">Does not work</span>
+  );
+}
+
+function SiteFailure({ site }: Readonly<{ site: IndexerSite }>): ReactNode {
+  const { enabled, failure } = site;
+  const now = useNow();
+  if (!enabled || failure === undefined) {
+    return null;
+  }
+  return (
+    <span className="row-detail">
+      {describeCheck(failure)} First failure: <When at={failure.since} past />.{" "}
+      {Date.parse(failure.wait_until) > now ? (
+        <>
+          Bloom waits, and tries again <When at={failure.wait_until} /> at the
+          earliest.
+        </>
+      ) : (
+        "Bloom tries again soon."
+      )}
+    </span>
   );
 }

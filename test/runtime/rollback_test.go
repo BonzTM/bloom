@@ -79,6 +79,7 @@ func TestRollback(t *testing.T) {
 			state.key = s.leaveKey(ctx, t)
 			s.switchModule(ctx, t, "indexers", true)
 			s.addIndexer(ctx, t, "New site")
+			s.leaveSiteOff(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.leaveRequests(ctx, t, state)
 			s.leaveAlerts(ctx, t)

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/test/runtime/records"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
@@ -27,6 +28,8 @@ var indexerChecks = []struct {
 	{"module-off", checkIndexersOff},
 	{"save", checkIndexerSave},
 	{"permissions", checkIndexerPermissions},
+	{"waits", checkIndexerWaits},
+	{"site-off", checkIndexerSiteOff},
 	{"no-calls-while-off", checkNoCallsWhileOff},
 	{"secrets", checkIndexerSecrets},
 }
@@ -58,6 +61,12 @@ type indexerSite struct {
 	MediaKinds []string `json:"media_kinds"`
 	HasAPIKey  bool     `json:"has_api_key"`
 	Revision   int
+	Enabled    bool
+	Failure    *struct {
+		Reason    string
+		Since     time.Time
+		WaitUntil time.Time `json:"wait_until"`
+	}
 }
 
 type refusal struct{ Code, Reason, Host string }
@@ -222,6 +231,130 @@ func (s *site) assertApart(t *testing.T, since time.Time) {
 			t.Errorf("call %d came %s after the one before", index, gap)
 		}
 	}
+}
+
+// restartLater moves the last call of each site that is on far into the past while Bloom is
+// stopped, so that each one is due at the start. It returns when Bloom started.
+func (s *site) restartLater(ctx context.Context, t *testing.T, statements ...string) time.Time {
+	t.Helper()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	const quiet = "UPDATE indexer_sites SET called_at = '2020-01-01T00:00:00.000000Z', free_at = '2020-01-01T00:00:00.000000Z' WHERE turned_off_at IS NULL"
+	for _, statement := range append([]string{quiet}, statements...) {
+		if changed, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil || changed == 0 {
+			t.Fatalf("%s: changed %d rows (%v)", statement, changed, err)
+		}
+	}
+	began := time.Now()
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	return began
+}
+
+// called waits for a light call to one site, and returns how many calls another one got.
+func (s *site) called(ctx context.Context, t *testing.T, since time.Time, path, other string) int {
+	t.Helper()
+	count := func(path string) int {
+		return len(slices.DeleteFunc(s.indexer.Calls("", path), func(call standin.Call) bool { return call.At.Before(since) }))
+	}
+	s.wait(ctx, t, shortPass, path+" gets a light call", func(context.Context) error {
+		if count(path) == 0 {
+			return errors.New("it got none")
+		}
+		return nil
+	})
+	return count(other)
+}
+
+func (s *site) indexerNamed(ctx context.Context, t *testing.T, name string) indexerSite {
+	t.Helper()
+	var list struct{ Items []indexerSite }
+	s.do(ctx, t, http.StatusOK, "indexer-health", http.MethodGet, "/indexers/sites", nil, &list)
+	index := slices.IndexFunc(list.Items, func(one indexerSite) bool { return one.Name == name })
+	if index < 0 {
+		t.Fatalf("no site %q in %+v", name, list.Items)
+	}
+	return list.Items[index]
+}
+
+// checkIndexerWaits: IX-8. One site works, one asks for 10 minutes, and one refuses the key.
+func checkIndexerWaits(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	paths := map[string]string{"Busy": "/busy", "Picky": "/picky"}
+	for name, path := range paths {
+		s.do(ctx, t, http.StatusCreated, "indexer-"+name, http.MethodPost, "/indexers/sites", s.newIndexer(name, "newznab", path+"/api", standin.IndexerKey), nil)
+	}
+	s.indexer.Trouble(true)
+	began := time.Now()
+	for name, want := range map[string]struct {
+		reason string
+		wait   time.Duration
+	}{"Busy": {"limited", 10 * time.Minute}, "Picky": {"unauthorized", 6 * time.Hour}} {
+		id := s.indexerNamed(ctx, t, name).ID
+		if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+id+"/test", nil); status != http.StatusUnprocessableEntity || refused.Reason != want.reason {
+			t.Errorf("the test of %s: %d %+v", name, status, refused)
+		}
+		failure := s.indexerNamed(ctx, t, name).Failure
+		if failure == nil || failure.Reason != want.reason || failure.Since.Before(began.Add(-time.Second)) || failure.WaitUntil.Sub(failure.Since).Round(time.Minute) != want.wait {
+			t.Errorf("%s shows %+v, want %s with a wait of %s", name, failure, want.reason, want.wait)
+		}
+	}
+	since := s.restartLater(ctx, t)
+	for _, path := range paths {
+		if calls := s.called(ctx, t, since, "/newznab", path); calls != 0 {
+			t.Errorf("%s got %d calls during its wait", path, calls)
+		}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.bloom.URL+"/readyz", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeIt(t, ready.Body.Close)
+	if ready.StatusCode != http.StatusOK {
+		t.Errorf("/readyz answers %d while two sites fail", ready.StatusCode)
+	}
+	s.indexer.Trouble(false)
+	since = s.restartLater(ctx, t, "UPDATE indexer_sites SET wait_until = '2020-01-01T00:00:00.000000Z' WHERE name = 'Busy'")
+	if calls := s.called(ctx, t, since, "/busy", "/picky"); calls != 0 {
+		t.Errorf("/picky got %d calls, and its 6 hours are not over", calls)
+	}
+	s.wait(ctx, t, shortPass, "the failure of Busy is over", func(context.Context) error {
+		if failure := s.indexerNamed(ctx, t, "Busy").Failure; failure != nil {
+			return fmt.Errorf("it shows %+v", failure)
+		}
+		return nil
+	})
+	picky := s.indexerNamed(ctx, t, "Picky")
+	s.do(ctx, t, http.StatusOK, "indexer-picky-test", http.MethodPost, "/indexers/sites/"+picky.ID+"/test", nil, nil)
+	if after := s.indexerNamed(ctx, t, "Picky").Failure; picky.Failure == nil || after != nil {
+		t.Errorf("before the test Picky shows %+v, and after it %+v", picky.Failure, after)
+	}
+}
+
+// checkIndexerSiteOff: a site that is off gets no call, and the others do.
+func checkIndexerSiteOff(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	path := "/indexers/sites/" + s.indexerNamed(ctx, t, "Busy").ID
+	s.do(ctx, t, http.StatusOK, "indexer-off", http.MethodPut, path+"/enabled", object{"enabled": false}, nil)
+	since := s.restartLater(ctx, t)
+	status, refused := s.answer(ctx, t, s.api, http.MethodPost, path+"/test", nil)
+	if calls := s.called(ctx, t, since, "/newznab", "/busy"); calls != 0 || status != http.StatusConflict || refused.Code != "indexer_site_off" || s.indexerNamed(ctx, t, "Busy").Enabled {
+		t.Errorf("the site that is off got %d calls, and its test %d %+v", calls, status, refused)
+	}
+	began := time.Now()
+	s.do(ctx, t, http.StatusOK, "indexer-on", http.MethodPut, path+"/enabled", object{"enabled": true}, nil)
+	s.wait(ctx, t, minutePass, "the site gets a call after it went on", func(context.Context) error {
+		if !slices.ContainsFunc(s.indexer.Calls("", "/busy"), func(call standin.Call) bool { return call.At.After(began) }) {
+			return errors.New("it got none")
+		}
+		return nil
+	})
 }
 
 // checkNoCallsWhileOff: IX-1 and its control. The time is 10 minutes with --indexers.

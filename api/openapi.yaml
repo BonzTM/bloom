@@ -1470,9 +1470,11 @@ paths:
       summary: Replace the settings of a site.
       description: |
         Requires `admin.settings`. Bloom calls the site only when the protocol, the address, or the key
-        changes. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. A key belongs to
+        changes, or when you allow the other host for which the site failed. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. A key belongs to
         the scheme, host, and port of its site: for another one, enter it again.
         When somebody else changed the site after you read it, the answer is `409` with `indexer_site_changed`.
+        A change that needs a call to a site that is off is `409` with `indexer_site_off`: turn it on first.
+        When other calls to the site took the whole time, it is `409` with `indexer_site_busy`. Try again.
         A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
         for a refused address its `host`. The check takes up to 30 seconds.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
@@ -1504,6 +1506,26 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/sites/{id}/enabled:
+    put:
+      tags: [indexers]
+      operationId: switchIndexerSite
+      summary: Turn a site on or off.
+      description: |
+        Requires `admin.settings`. A site that is off gets no call, and keeps its settings and its key.
+        One that goes on gets a light check within a minute, unless it waits after a failure.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SwitchModuleRequest" } } } }
+      responses:
+        "200": { description: "The site after the change.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/sites/{id}/test:
     post:
       tags: [indexers]
@@ -1511,8 +1533,12 @@ paths:
       summary: Check a saved site again.
       description: |
         Requires `admin.settings`. It makes the same two calls as saving, and keeps what the site says
-        that it offers. A failed check is `422` with `indexer_check_failed`, and changes nothing.
-        When somebody changed the site during the check, the answer is `409` with `indexer_site_changed`.
+        that it offers. It also calls a site that waits after a failure, and a good answer ends the wait.
+        A failed check is `422` with `indexer_check_failed`, and counts as the next failure of the site.
+        When somebody changed the address, the key, or the protocol during the check, the answer is `409`
+        with `indexer_site_changed`.
+        For a site that is off it is `409` with `indexer_site_off`. When other calls to the site took the
+        whole time, it is `409` with `indexer_site_busy`: the site was not asked, so nothing changed.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
@@ -7702,7 +7728,7 @@ components:
     IndexerSite:
       type: object
       description: A site without its key.
-      required: [id, protocol, name, address, has_api_key, allowed_hosts, media_kinds, revision, created_at, updated_at]
+      required: [id, protocol, name, address, has_api_key, allowed_hosts, media_kinds, enabled, revision, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -7714,9 +7740,21 @@ components:
         searches_per_day: { type: integer, minimum: 1 }
         fetches_per_day: { type: integer, minimum: 1 }
         media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] }, description: What the site has. }
+        enabled: { type: boolean, description: A site that is off gets no call. }
+        failure: { $ref: "#/components/schemas/IndexerFailure" }
         revision: { type: integer, format: int64, minimum: 1, description: It grows with each change. Send it back with the next one. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    IndexerFailure:
+      type: object
+      description: Why the last calls of the site failed. It is absent when the last one worked.
+      required: [reason, since, wait_until]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 1, description: The reasons of `indexer_check_failed`. }
+        host: { type: string, description: The other host of a refused address. }
+        since: { type: string, format: date-time, description: The first failure in a row. }
+        wait_until: { type: string, format: date-time, description: Bloom itself makes no call before this time. A test does. }
     CreateIndexerSiteRequest:
       type: object
       required: [protocol, name, address]
@@ -7871,6 +7909,8 @@ components:
         - module_disabled
         - indexer_check_failed
         - indexer_site_changed
+        - indexer_site_off
+        - indexer_site_busy
         - module_switched_again
         - module_missing
         - module_in_use

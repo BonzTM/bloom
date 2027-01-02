@@ -29,6 +29,8 @@ func runIndexerSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver)
 		"indexer site changed by two people":           testIndexerSiteRevision,
 		"indexer site called by one of many processes": testIndexerSiteClaims,
 		"indexer site says what it offers":             testIndexerSiteAnswers,
+		"indexer site waits after a failure":           testIndexerSiteWaits,
+		"indexer site turned off and on":               testIndexerSiteSwitch,
 		"indexer site that is not valid":               testInvalidIndexerSite,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -73,7 +75,7 @@ func testIndexerSiteSettings(t *testing.T, store db.IndexerSiteStore) {
 	site.SearchesPerDay, site.FetchesPerDay, site.Capabilities.Categories = nil, nil, nil
 	site.HasAPIKey, site.CredentialCiphertext, site.KeyID = false, nil, ""
 	site.Revision, site.UpdatedAt = 2, siteStart.Add(time.Hour)
-	if err := store.UpdateIndexerSite(t.Context(), site); err != nil {
+	if err := store.UpdateIndexerSite(t.Context(), site, false); err != nil {
 		t.Fatalf("UpdateIndexerSite: %v", err)
 	}
 	site.Hosts = []string{}
@@ -86,7 +88,7 @@ func testIndexerSiteSettings(t *testing.T, store db.IndexerSiteStore) {
 	again.Name = "Third"
 	createIndexerSite(t, store, again)
 	again.Name, again.Revision = "oTHER", 2
-	if err := store.UpdateIndexerSite(t.Context(), again); !errors.Is(err, core.ErrAlreadyExists) {
+	if err := store.UpdateIndexerSite(t.Context(), again, false); !errors.Is(err, core.ErrAlreadyExists) {
 		t.Errorf("a change to the same name: %v", err)
 	}
 }
@@ -147,7 +149,7 @@ func testIndexerSiteRevision(t *testing.T, store db.IndexerSiteStore) {
 		group.Go(func() {
 			change := site
 			change.Revision = 2
-			switch err := store.UpdateIndexerSite(t.Context(), change); {
+			switch err := store.UpdateIndexerSite(t.Context(), change, false); {
 			case err == nil:
 				changed.Add(1)
 			case !errors.Is(err, core.ErrIndexerSiteChanged):
@@ -165,7 +167,7 @@ func testIndexerSiteRevision(t *testing.T, store db.IndexerSiteStore) {
 	site.Revision = 3
 	_, getErr := store.GetIndexerSite(t.Context(), site.ID)
 	for name, err := range map[string]error{
-		"get": getErr, "update": store.UpdateIndexerSite(t.Context(), site), "delete": store.DeleteIndexerSite(t.Context(), site.ID),
+		"get": getErr, "update": store.UpdateIndexerSite(t.Context(), site, false), "delete": store.DeleteIndexerSite(t.Context(), site.ID),
 	} {
 		if !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("%s of a deleted site: %v", name, err)
@@ -179,7 +181,7 @@ func testIndexerSiteClaims(t *testing.T, store db.IndexerSiteStore) {
 	createIndexerSite(t, store, site)
 	due := func(since time.Time) bool {
 		t.Helper()
-		ids, err := store.DueIndexerSites(t.Context(), since)
+		ids, err := store.DueIndexerSites(t.Context(), since, siteStart.Add(24*time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +191,7 @@ func testIndexerSiteClaims(t *testing.T, store db.IndexerSiteStore) {
 		t.Error("a new site must be due from the moment of its first call")
 	}
 	now := siteStart.Add(time.Hour)
-	claim := core.IndexerCallClaim{SiteID: site.ID, Revision: 1, At: now, Until: now.Add(time.Minute), QuietSince: siteStart}
+	claim := core.IndexerCallClaim{SiteID: site.ID, At: now, Until: now.Add(time.Minute), QuietSince: siteStart}
 	try := func(change func(*core.IndexerCallClaim)) bool {
 		t.Helper()
 		other := claim
@@ -200,7 +202,7 @@ func testIndexerSiteClaims(t *testing.T, store db.IndexerSiteStore) {
 		}
 		return got
 	}
-	if try(func(c *core.IndexerCallClaim) { c.Revision = 2 }) || try(func(c *core.IndexerCallClaim) { c.QuietSince = siteStart.Add(-time.Second) }) {
+	if try(func(c *core.IndexerCallClaim) { c.Connection = 1 }) || try(func(c *core.IndexerCallClaim) { c.QuietSince = siteStart.Add(-time.Second) }) {
 		t.Error("a claim for other settings, or too soon after the last call, passed")
 	}
 	var claimed atomic.Int32
@@ -243,7 +245,7 @@ func testIndexerSiteAnswers(t *testing.T, store db.IndexerSiteStore) {
 	if err := record(7); !errors.Is(err, core.ErrIndexerSiteChanged) {
 		t.Errorf("an answer for other settings: %v", err)
 	}
-	if err := record(1); err != nil {
+	if err := record(0); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.GetIndexerSite(t.Context(), site.ID); err != nil || !slices.Equal(got.Capabilities.Categories, []int{5000}) {
@@ -252,8 +254,98 @@ func testIndexerSiteAnswers(t *testing.T, store db.IndexerSiteStore) {
 	if err := store.DeleteIndexerSite(t.Context(), site.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := record(1); !errors.Is(err, core.ErrNotFound) {
+	if err := record(0); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("an answer of a deleted site: %v", err)
+	}
+}
+
+func testIndexerSiteWaits(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	site := newIndexerSite(t, "Site")
+	createIndexerSite(t, store, site)
+	now := siteStart.Add(time.Hour)
+	failure := core.IndexerFailure{Count: 3, Since: now.Add(-time.Hour), Reason: "host_not_allowed", Host: "files.test", NeedsSearch: true, WaitUntil: now.Add(time.Minute)}
+	if err := store.RecordIndexerFailure(t.Context(), site.ID, 1, failure); !errors.Is(err, core.ErrIndexerSiteChanged) {
+		t.Errorf("a failure of other settings: %v", err)
+	}
+	if err := store.RecordIndexerFailure(t.Context(), site.ID, 0, failure); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() *core.IndexerFailure {
+		t.Helper()
+		sites, err := store.ListIndexerSites(t.Context(), "", 10)
+		if err != nil || len(sites) != 1 {
+			t.Fatalf("ListIndexerSites = %+v, %v", sites, err)
+		}
+		return sites[0].Failure
+	}
+	if got := stored(); got == nil || *got != failure {
+		t.Errorf("the failure is %+v, want %+v", got, failure)
+	}
+	for at, want := range map[time.Time]int{now.Add(59 * time.Second): 0, now.Add(time.Minute): 1} {
+		if due, err := store.DueIndexerSites(t.Context(), now, at); err != nil || len(due) != want {
+			t.Errorf("due at %s: %q, %v; want %d", at, due, err, want)
+		}
+	}
+	claim := core.IndexerCallClaim{SiteID: site.ID, At: now, Until: now.Add(time.Minute), QuietSince: now, WaitsUntil: now}
+	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || claimed {
+		t.Errorf("a claim of Bloom itself during the wait: %t, %v", claimed, err)
+	}
+	claim.WaitsUntil = now.Add(48 * time.Hour)
+	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || !claimed {
+		t.Errorf("a claim of a person during the wait: %t, %v", claimed, err)
+	}
+	// Another name keeps the connection, and with it what the calls showed.
+	site.Revision, site.Name = 2, "Renamed"
+	if err := store.UpdateIndexerSite(t.Context(), site, false); err != nil || stored() == nil {
+		t.Errorf("another name: %v, and the failure is %+v", err, stored())
+	}
+	if err := store.RecordIndexerFailure(t.Context(), site.ID, 0, failure); err != nil {
+		t.Errorf("a result of a call from before the new name: %v", err)
+	}
+	site.Revision = 3
+	if err := store.UpdateIndexerSite(t.Context(), site, true); err != nil || stored() != nil {
+		t.Errorf("a new connection: %v, and the failure is %+v", err, stored())
+	}
+	if err := store.RecordIndexerFailure(t.Context(), site.ID, 0, failure); !errors.Is(err, core.ErrIndexerSiteChanged) || stored() != nil {
+		t.Errorf("a result of the old connection: %v", err)
+	}
+	if err := store.RecordIndexerFailure(t.Context(), site.ID, 1, failure); err != nil || stored() == nil {
+		t.Errorf("a result of the new connection: %v", err)
+	}
+	if err := store.RecordIndexerAnswer(t.Context(), site.ID, 1, core.IndexerCapabilities{}); err != nil || stored() != nil {
+		t.Errorf("a good answer: %v, and the failure is %+v", err, stored())
+	}
+}
+
+func testIndexerSiteSwitch(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	site := newIndexerSite(t, "Site")
+	createIndexerSite(t, store, site)
+	now := siteStart.Add(time.Hour)
+	for index, want := range []bool{true, false} { // The second time it already is off.
+		if changed, err := store.SwitchIndexerSite(t.Context(), site.ID, false, now); err != nil || changed != want {
+			t.Errorf("off, time %d: %t, %v", index+1, changed, err)
+		}
+	}
+	claim := core.IndexerCallClaim{SiteID: site.ID, At: now, Until: now.Add(time.Minute), QuietSince: now, WaitsUntil: now}
+	claimed, claimErr := store.ClaimIndexerCall(t.Context(), claim)
+	due, dueErr := store.DueIndexerSites(t.Context(), now, now)
+	got, getErr := store.GetIndexerSite(t.Context(), site.ID)
+	if err := errors.Join(claimErr, dueErr, getErr); err != nil || claimed || len(due) != 0 || !got.Off {
+		t.Errorf("a site that is off: claimed %t, due %q, off %t, %v", claimed, due, got.Off, err)
+	}
+	if changed, err := store.SwitchIndexerSite(t.Context(), site.ID, true, now); err != nil || !changed {
+		t.Errorf("on: %t, %v", changed, err)
+	}
+	if due, err := store.DueIndexerSites(t.Context(), siteStart.Add(-time.Hour), now); err != nil || len(due) != 1 { // younger than every quiet time
+		t.Errorf("due after the on: %q, %v", due, err)
+	}
+	if err := store.DeleteIndexerSite(t.Context(), site.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SwitchIndexerSite(t.Context(), site.ID, false, now); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a deleted site: %v", err)
 	}
 }
 

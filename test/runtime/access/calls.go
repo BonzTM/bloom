@@ -114,6 +114,7 @@ var Calls = map[string]Call{
 	"POST /indexers/sites":                                                  {Body: `{"protocol":"newznab","name":"Another site","address":"{indexer}/newznab/api","api_key":"{indexer key}"}`},
 	"PUT /indexers/sites/{id}":                                              {Body: `{"protocol":"newznab","name":"Another name","address":"{indexer}/newznab/api","searches_per_day":5,"revision":1}`},
 	"DELETE /indexers/sites/{id}":                                           {Path: "/indexers/sites/{spare indexer site}"},
+	"PUT /indexers/sites/{id}/enabled":                                      {Body: `{"enabled":false}`},
 	"POST /indexers/sites/{id}/test":                                        {},
 	"PUT /modules/{name}":                                                   {Body: `{"enabled":false}`},
 	"POST /notification-channels":                                           {Body: channel, Stronger: &Call{Body: strongChannel}},

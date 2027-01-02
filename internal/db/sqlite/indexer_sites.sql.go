@@ -12,16 +12,18 @@ import (
 
 const claimIndexerCall = `-- name: ClaimIndexerCall :execrows
 UPDATE indexer_sites SET called_at = ?1, free_at = ?2
-WHERE id = ?3 AND revision = ?4
+WHERE id = ?3 AND connection = ?4
   AND free_at <= ?1 AND called_at <= ?5
+  AND turned_off_at IS NULL AND (wait_until IS NULL OR wait_until <= ?6)
 `
 
 type ClaimIndexerCallParams struct {
 	CalledAt   string
 	UntilAt    string
 	ID         string
-	Revision   int64
+	Connection int64
 	QuietSince string
+	WaitsUntil sql.NullString
 }
 
 // Only one caller gets the row, because the first one moves the time. A claim ends at
@@ -31,8 +33,9 @@ func (q *Queries) ClaimIndexerCall(ctx context.Context, arg ClaimIndexerCallPara
 		arg.CalledAt,
 		arg.UntilAt,
 		arg.ID,
-		arg.Revision,
+		arg.Connection,
 		arg.QuietSince,
+		arg.WaitsUntil,
 	)
 	if err != nil {
 		return 0, err
@@ -106,11 +109,19 @@ func (q *Queries) DeleteIndexerSite(ctx context.Context, id string) (int64, erro
 }
 
 const dueIndexerSites = `-- name: DueIndexerSites :many
-SELECT id FROM indexer_sites WHERE called_at <= ?1 ORDER BY called_at, id
+SELECT id FROM indexer_sites
+WHERE called_at <= ?1 AND turned_off_at IS NULL
+  AND (wait_until IS NULL OR wait_until <= ?2)
+ORDER BY called_at, id
 `
 
-func (q *Queries) DueIndexerSites(ctx context.Context, since string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, dueIndexerSites, since)
+type DueIndexerSitesParams struct {
+	Since string
+	NowAt sql.NullString
+}
+
+func (q *Queries) DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, dueIndexerSites, arg.Since, arg.NowAt)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +145,8 @@ func (q *Queries) DueIndexerSites(ctx context.Context, since string) ([]string, 
 
 const getIndexerSite = `-- name: GetIndexerSite :one
 SELECT id, protocol, name, address, allowed_hosts, searches_per_day, fetches_per_day,
-       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at
+       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at,
+       connection, failures, needs_search, failed_since, failure_reason, failure_host, wait_until, turned_off_at
 FROM indexer_sites
 WHERE id = ?1
 `
@@ -153,6 +165,14 @@ type GetIndexerSiteRow struct {
 	Revision             int64
 	CreatedAt            string
 	UpdatedAt            string
+	Connection           int64
+	Failures             int64
+	NeedsSearch          int64
+	FailedSince          sql.NullString
+	FailureReason        string
+	FailureHost          string
+	WaitUntil            sql.NullString
+	TurnedOffAt          sql.NullString
 }
 
 func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error) {
@@ -172,13 +192,22 @@ func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSite
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Connection,
+		&i.Failures,
+		&i.NeedsSearch,
+		&i.FailedSince,
+		&i.FailureReason,
+		&i.FailureHost,
+		&i.WaitUntil,
+		&i.TurnedOffAt,
 	)
 	return i, err
 }
 
 const listIndexerSites = `-- name: ListIndexerSites :many
 SELECT id, protocol, name, address, allowed_hosts, searches_per_day, fetches_per_day,
-       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at
+       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at,
+       connection, failures, needs_search, failed_since, failure_reason, failure_host, wait_until, turned_off_at
 FROM indexer_sites
 WHERE name_key > ?1
 ORDER BY name_key
@@ -204,6 +233,14 @@ type ListIndexerSitesRow struct {
 	Revision             int64
 	CreatedAt            string
 	UpdatedAt            string
+	Connection           int64
+	Failures             int64
+	NeedsSearch          int64
+	FailedSince          sql.NullString
+	FailureReason        string
+	FailureHost          string
+	WaitUntil            sql.NullString
+	TurnedOffAt          sql.NullString
 }
 
 func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesParams) ([]ListIndexerSitesRow, error) {
@@ -229,6 +266,14 @@ func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesPara
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Connection,
+			&i.Failures,
+			&i.NeedsSearch,
+			&i.FailedSince,
+			&i.FailureReason,
+			&i.FailureHost,
+			&i.WaitUntil,
+			&i.TurnedOffAt,
 		); err != nil {
 			return nil, err
 		}
@@ -244,18 +289,56 @@ func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesPara
 }
 
 const recordIndexerAnswer = `-- name: RecordIndexerAnswer :execrows
-UPDATE indexer_sites SET capabilities = ?1
-WHERE id = ?2 AND revision = ?3
+UPDATE indexer_sites
+SET capabilities = ?1, failures = 0, needs_search = FALSE, failed_since = NULL,
+    failure_reason = '', failure_host = '', wait_until = NULL
+WHERE id = ?2 AND connection = ?3
 `
 
 type RecordIndexerAnswerParams struct {
 	Capabilities string
 	ID           string
-	Revision     int64
+	Connection   int64
 }
 
 func (q *Queries) RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, recordIndexerAnswer, arg.Capabilities, arg.ID, arg.Revision)
+	result, err := q.db.ExecContext(ctx, recordIndexerAnswer, arg.Capabilities, arg.ID, arg.Connection)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordIndexerFailure = `-- name: RecordIndexerFailure :execrows
+UPDATE indexer_sites
+SET failures = ?1, needs_search = ?2, failed_since = ?3,
+    failure_reason = ?4, failure_host = ?5,
+    wait_until = ?6
+WHERE id = ?7 AND connection = ?8
+`
+
+type RecordIndexerFailureParams struct {
+	Failures      int64
+	NeedsSearch   int64
+	FailedSince   sql.NullString
+	FailureReason string
+	FailureHost   string
+	WaitUntil     sql.NullString
+	ID            string
+	Connection    int64
+}
+
+func (q *Queries) RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordIndexerFailure,
+		arg.Failures,
+		arg.NeedsSearch,
+		arg.FailedSince,
+		arg.FailureReason,
+		arg.FailureHost,
+		arg.WaitUntil,
+		arg.ID,
+		arg.Connection,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -279,14 +362,59 @@ func (q *Queries) ReleaseIndexerCall(ctx context.Context, arg ReleaseIndexerCall
 	return err
 }
 
+const turnIndexerSiteOff = `-- name: TurnIndexerSiteOff :execrows
+UPDATE indexer_sites SET turned_off_at = ?1, called_at = ?2
+WHERE id = ?3 AND turned_off_at IS NULL
+`
+
+type TurnIndexerSiteOffParams struct {
+	TurnedOffAt sql.NullString
+	NeverAt     string
+	ID          string
+}
+
+// called_at moves out of reach, because an older version reads only that.
+func (q *Queries) TurnIndexerSiteOff(ctx context.Context, arg TurnIndexerSiteOffParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, turnIndexerSiteOff, arg.TurnedOffAt, arg.NeverAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const turnIndexerSiteOn = `-- name: TurnIndexerSiteOn :execrows
+UPDATE indexer_sites SET turned_off_at = NULL, called_at = ?1
+WHERE id = ?2 AND turned_off_at IS NOT NULL
+`
+
+type TurnIndexerSiteOnParams struct {
+	LongAgo string
+	ID      string
+}
+
+func (q *Queries) TurnIndexerSiteOn(ctx context.Context, arg TurnIndexerSiteOnParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, turnIndexerSiteOn, arg.LongAgo, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateIndexerSite = `-- name: UpdateIndexerSite :execrows
 UPDATE indexer_sites
 SET protocol = ?1, name = ?2, name_key = ?3,
     address = ?4, allowed_hosts = ?5,
     searches_per_day = ?6, fetches_per_day = ?7,
     capabilities = ?8, credential_ciphertext = ?9,
-    key_id = ?10, revision = revision + 1, updated_at = ?11
-WHERE id = ?12 AND revision = ?13
+    key_id = ?10, revision = revision + 1, updated_at = ?11,
+    connection = connection + ?12,
+    failures = CASE WHEN ?12 = 0 THEN failures ELSE 0 END,
+    needs_search = CASE WHEN ?12 = 0 THEN needs_search ELSE FALSE END,
+    failed_since = CASE WHEN ?12 = 0 THEN failed_since ELSE NULL END,
+    failure_reason = CASE WHEN ?12 = 0 THEN failure_reason ELSE '' END,
+    failure_host = CASE WHEN ?12 = 0 THEN failure_host ELSE '' END,
+    wait_until = CASE WHEN ?12 = 0 THEN wait_until ELSE NULL END
+WHERE id = ?13 AND revision = ?14
 `
 
 type UpdateIndexerSiteParams struct {
@@ -301,11 +429,13 @@ type UpdateIndexerSiteParams struct {
 	CredentialCiphertext []byte
 	KeyID                string
 	UpdatedAt            string
+	ConnectionStep       int64
 	ID                   string
 	PreviousRevision     int64
 }
 
 // The revision keeps two people from overwriting each other, and a deleted site from coming back.
+// connection_step is 1 for a new connection, which ends the failure of the old one, and 0 otherwise.
 func (q *Queries) UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSiteParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateIndexerSite,
 		arg.Protocol,
@@ -319,6 +449,7 @@ func (q *Queries) UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSitePa
 		arg.CredentialCiphertext,
 		arg.KeyID,
 		arg.UpdatedAt,
+		arg.ConnectionStep,
 		arg.ID,
 		arg.PreviousRevision,
 	)

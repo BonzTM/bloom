@@ -421,7 +421,8 @@ func maintenanceRouteResource(pattern string) string {
 	switch pattern {
 	case "/api/v1/modules", "/api/v1/modules/{name}":
 		return auditResourceModules
-	case "/api/v1/indexers/sites", "/api/v1/indexers/sites/{id}", "/api/v1/indexers/sites/{id}/test":
+	case "/api/v1/indexers/sites", "/api/v1/indexers/sites/{id}", "/api/v1/indexers/sites/{id}/test",
+		"/api/v1/indexers/sites/{id}/enabled":
 		return auditResourceIndexerSites
 	case "/api/v1/imports", "/api/v1/imports/{id}", "/api/v1/imports/{id}/cancel":
 		return auditResourceImports

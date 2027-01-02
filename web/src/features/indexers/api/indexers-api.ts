@@ -59,6 +59,14 @@ export class IndexersApi {
     });
   }
 
+  switch(id: string, enabled: boolean): Promise<IndexerSite> {
+    return this.#client.requestJson(
+      `${PATH}/${id}/enabled`,
+      indexerSiteSchema,
+      { method: "PUT", body: { enabled } },
+    );
+  }
+
   remove(id: string): Promise<void> {
     return this.#client.requestEmpty(`${PATH}/${id}`, { method: "DELETE" });
   }

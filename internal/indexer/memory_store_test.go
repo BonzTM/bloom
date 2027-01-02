@@ -44,7 +44,7 @@ func (s *memoryStore) CreateIndexerSite(_ context.Context, site core.IndexerSite
 	return nil
 }
 
-func (s *memoryStore) UpdateIndexerSite(_ context.Context, site core.IndexerSiteRecord) error {
+func (s *memoryStore) UpdateIndexerSite(_ context.Context, site core.IndexerSiteRecord, newConnection bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch row, ok := s.rows[site.ID]; {
@@ -52,6 +52,11 @@ func (s *memoryStore) UpdateIndexerSite(_ context.Context, site core.IndexerSite
 		return core.ErrNotFound
 	case row.Revision != site.Revision-1:
 		return core.ErrIndexerSiteChanged
+	}
+	before := s.rows[site.ID]
+	site.Off, site.Failure, site.Connection = before.Off, before.Failure, before.Connection
+	if newConnection {
+		site.Failure, site.Connection = nil, before.Connection+1
 	}
 	s.rows[site.ID] = site
 	return nil
@@ -67,12 +72,12 @@ func (s *memoryStore) DeleteIndexerSite(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *memoryStore) DueIndexerSites(_ context.Context, since time.Time) ([]string, error) {
+func (s *memoryStore) DueIndexerSites(_ context.Context, since, now time.Time) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var due []string
-	for id := range s.rows {
-		if !s.called[id].After(since) {
+	for id, row := range s.rows {
+		if !s.called[id].After(since) && !row.Off && !waits(row, now) {
 			due = append(due, id)
 		}
 	}
@@ -83,7 +88,8 @@ func (s *memoryStore) ClaimIndexerCall(_ context.Context, claim core.IndexerCall
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := claim.SiteID
-	if row, ok := s.rows[id]; !ok || row.Revision != claim.Revision || s.free[id].After(claim.At) || s.called[id].After(claim.QuietSince) {
+	if row, ok := s.rows[id]; !ok || row.Connection != claim.Connection || s.free[id].After(claim.At) || s.called[id].After(claim.QuietSince) ||
+		row.Off || waits(row, claim.WaitsUntil) {
 		return false, nil
 	}
 	s.called[id], s.free[id] = claim.At, claim.Until
@@ -99,17 +105,52 @@ func (s *memoryStore) ReleaseIndexerCall(_ context.Context, claim core.IndexerCa
 	return nil
 }
 
-func (s *memoryStore) RecordIndexerAnswer(_ context.Context, id string, revision int64, answer core.IndexerCapabilities) error {
+func (s *memoryStore) RecordIndexerAnswer(_ context.Context, id string, connection int64, answer core.IndexerCapabilities) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch row, ok := s.rows[id]; {
 	case !ok:
 		return core.ErrNotFound
-	case row.Revision != revision:
+	case row.Connection != connection:
 		return core.ErrIndexerSiteChanged
 	default:
-		row.Capabilities = answer
+		row.Capabilities, row.Failure = answer, nil
 		s.rows[id] = row
 		return nil
 	}
+}
+
+func waits(row core.IndexerSiteRecord, now time.Time) bool {
+	return row.Failure != nil && row.Failure.WaitUntil.After(now)
+}
+
+func (s *memoryStore) RecordIndexerFailure(_ context.Context, id string, connection int64, failure core.IndexerFailure) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	switch {
+	case !ok:
+		return core.ErrNotFound
+	case row.Connection != connection:
+		return core.ErrIndexerSiteChanged
+	}
+	row.Failure = &failure
+	s.rows[id] = row
+	return nil
+}
+
+func (s *memoryStore) SwitchIndexerSite(_ context.Context, id string, on bool, _ time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok {
+		return false, core.ErrNotFound
+	}
+	changed := row.Off == on
+	if changed && on {
+		s.called[id] = time.Time{}
+	}
+	row.Off = !on
+	s.rows[id] = row
+	return changed, nil
 }

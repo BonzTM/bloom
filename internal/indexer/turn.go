@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -21,28 +22,45 @@ const (
 // core.IndexerCallGap after the last one.
 type turn func(ctx context.Context, call func(context.Context) error) error
 
-// turnOf waits for the turn of a stored site, which all processes share. A call never
-// starts for settings that somebody changed or deleted in the meantime.
-func (s *Service) turnOf(site core.IndexerSite) turn {
+// turnOf waits for the turn of a stored site, which all processes share. A call never starts
+// for a connection that somebody changed or deleted in the meantime. Only what a person asks
+// of this one site is over the waits. For the rest, a wait is an *IndexerPauseError. A turn
+// that did not come in time is ErrIndexerBusy, because the site was not asked.
+func (s *Service) turnOf(site core.IndexerSite, overWaits bool) turn {
 	return func(ctx context.Context, call func(context.Context) error) error {
-		for {
-			claim := s.newClaim(site)
-			claim.QuietSince = claim.At
-			claimed, err := s.Store.ClaimIndexerCall(ctx, claim)
-			if err != nil {
-				return err
-			}
-			if claimed {
-				return s.callClaimed(ctx, claim, call)
-			}
-			if err := s.stillCurrent(ctx, site); err != nil {
-				return err
-			}
-			select {
-			case <-time.After(turnInterval):
-			case <-ctx.Done():
-				return context.Cause(ctx)
-			}
+		started := false
+		claim, err := s.waitForTurn(ctx, site, overWaits)
+		if err == nil {
+			err = s.callClaimed(ctx, claim, func(ctx context.Context) error {
+				started = true
+				return call(ctx)
+			})
+		}
+		if !started && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return core.ErrIndexerBusy
+		}
+		return err
+	}
+}
+
+func (s *Service) waitForTurn(ctx context.Context, site core.IndexerSite, overWaits bool) (core.IndexerCallClaim, error) {
+	for {
+		claim := s.newClaim(site)
+		claim.QuietSince, claim.WaitsUntil = claim.At, claim.At
+		if overWaits {
+			claim.WaitsUntil = claim.At.Add(2 * maxWait) // later than the end of every wait
+		}
+		claimed, err := s.Store.ClaimIndexerCall(ctx, claim)
+		if err != nil || claimed {
+			return claim, err
+		}
+		if err := s.stillCurrent(ctx, site, claim.WaitsUntil); err != nil {
+			return claim, err
+		}
+		select {
+		case <-time.After(turnInterval):
+		case <-ctx.Done():
+			return claim, context.Cause(ctx)
 		}
 	}
 }
@@ -63,25 +81,35 @@ func (s *Service) turnOfNew() turn {
 
 func (s *Service) newClaim(site core.IndexerSite) core.IndexerCallClaim {
 	now := s.now()
-	return core.IndexerCallClaim{SiteID: site.ID, Revision: site.Revision, At: now, Until: core.NormalizeTime(now.Add(callLease))}
+	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, At: now, Until: core.NormalizeTime(now.Add(callLease))}
 }
 
 // callClaimed asks the gate, makes the call, and lets the next one follow after the gap.
 func (s *Service) callClaimed(ctx context.Context, claim core.IndexerCallClaim, call func(context.Context) error) error {
-	defer func() {
-		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
-		defer cancel()
-		if err := s.Store.ReleaseIndexerCall(releaseCtx, claim, s.now().Add(core.IndexerCallGap)); err != nil {
-			s.Logger.WarnContext(releaseCtx, "indexer site stays claimed until its lease ends", "site_id", claim.SiteID, "error", err)
-		}
-	}()
+	defer s.release(ctx, claim)
 	return s.Gate.Do(ctx, call)
 }
 
-func (s *Service) stillCurrent(ctx context.Context, site core.IndexerSite) error {
-	stored, err := s.Store.GetIndexerSite(ctx, site.ID)
-	if err == nil && stored.Revision != site.Revision {
-		err = core.ErrIndexerSiteChanged
+func (s *Service) release(ctx context.Context, claim core.IndexerCallClaim) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
+	defer cancel()
+	if err := s.Store.ReleaseIndexerCall(ctx, claim, s.now().Add(core.IndexerCallGap)); err != nil {
+		s.Logger.WarnContext(ctx, "indexer site stays claimed until its lease ends", "site_id", claim.SiteID, "error", err)
 	}
-	return err
+}
+
+// stillCurrent returns why a call to the site must not start, or nil.
+func (s *Service) stillCurrent(ctx context.Context, site core.IndexerSite, waitsUntil time.Time) error {
+	stored, err := s.Store.GetIndexerSite(ctx, site.ID)
+	switch {
+	case err != nil:
+		return err
+	case stored.Connection != site.Connection:
+		return core.ErrIndexerSiteChanged
+	case stored.Off:
+		return core.ErrIndexerSiteOff
+	case stored.Failure != nil && stored.Failure.WaitUntil.After(waitsUntil):
+		return &core.IndexerPauseError{Pause: core.IndexerPauseWait, Until: stored.Failure.WaitUntil, Reason: stored.Failure.Reason}
+	}
+	return nil
 }

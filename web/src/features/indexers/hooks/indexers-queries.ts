@@ -11,6 +11,8 @@ import { useIndexersApi } from "../indexers-context.js";
 const sitesKey = (accountId: string) =>
   ["indexers", "sites", accountId] as const;
 
+const HEALTH_INTERVAL_MS = 30_000;
+
 const firstPage: string | undefined = undefined;
 
 // The sites are read only while the module is on.
@@ -22,6 +24,7 @@ export function useIndexerSites(accountId: string, moduleOn: boolean) {
     enabled: moduleOn,
     // The module can have been off in between, so an earlier answer is never fresh.
     staleTime: 0,
+    refetchInterval: HEALTH_INTERVAL_MS, // The state of a site changes by itself.
     queryFn: async ({ pageParam, signal }) => {
       try {
         return await api.list(pageParam, signal);
@@ -93,6 +96,18 @@ export function useRemoveIndexerSite(accountId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (site: IndexerSite) => api.remove(site.id),
+    onError: news,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: sitesKey(accountId) }),
+  });
+}
+
+export function useSwitchIndexerSite(accountId: string) {
+  const api = useIndexersApi();
+  const news = useModuleNews(accountId);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (site: IndexerSite) => api.switch(site.id, !site.enabled),
     onError: news,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: sitesKey(accountId) }),

@@ -42,6 +42,10 @@ export function describeSiteError(error: unknown): string | undefined {
     switch (error.code) {
       case "indexer_site_changed":
         return "Somebody else changed this site in the meantime. Cancel, and open it again to see its settings now.";
+      case "indexer_site_off":
+        return "This site is off, so Bloom does not call it. Turn it on first.";
+      case "indexer_site_busy":
+        return "Bloom is still busy with this site, so it was not asked. Try again in a minute.";
       case "already_exists":
         return "Another site already has this name.";
       case "module_disabled":
@@ -56,10 +60,11 @@ export function describeSiteError(error: unknown): string | undefined {
   return describeAuthorityError(error, "That did not work. Try again.");
 }
 
-function describeCheck({
+// What a reason means, and what to do about it.
+export function describeCheck({
   reason,
   host,
-}: NonNullable<ApiError["siteCheck"]>): string {
+}: Readonly<{ reason: string; host?: string | undefined }>): string {
   const other = host ?? "another address";
   if (reason === "host_not_allowed") {
     return `The site sends Bloom to ${other}, which you have not allowed. Allow it below when you trust it. It never gets the API key.`;

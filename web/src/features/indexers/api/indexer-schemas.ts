@@ -11,6 +11,16 @@ export type IndexerProtocol = z.output<typeof indexerProtocolSchema>;
 
 const dailyLimitSchema = z.number().int().min(1).max(MAX_DAILY_LIMIT);
 
+// Why the last calls of a site failed, and when Bloom itself calls it again.
+const indexerFailureSchema = z.object({
+  reason: z.string().min(1).max(100),
+  host: z.string().max(253).optional(),
+  since: z.iso.datetime(),
+  wait_until: z.iso.datetime(),
+});
+
+export type IndexerFailure = z.output<typeof indexerFailureSchema>;
+
 export const indexerSiteSchema = z.object({
   id: z.uuid(),
   protocol: indexerProtocolSchema,
@@ -22,6 +32,8 @@ export const indexerSiteSchema = z.object({
   fetches_per_day: dailyLimitSchema.optional(),
   // A text, so that a kind of a newer server does not hide the site.
   media_kinds: z.array(z.string().max(100)).max(50),
+  enabled: z.boolean(),
+  failure: indexerFailureSchema.optional(),
   revision: z.number().int().min(1),
 });
 

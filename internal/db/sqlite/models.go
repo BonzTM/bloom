@@ -253,6 +253,14 @@ type IndexerSite struct {
 	FreeAt               string
 	CreatedAt            string
 	UpdatedAt            string
+	Connection           int64
+	Failures             int64
+	NeedsSearch          int64
+	FailedSince          sql.NullString
+	FailureReason        string
+	FailureHost          string
+	WaitUntil            sql.NullString
+	TurnedOffAt          sql.NullString
 }
 
 type Invite struct {

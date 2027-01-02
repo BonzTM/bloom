@@ -406,13 +406,13 @@ POST /imports/{id}/cancel
 	almost owner, owner | 200 | sees «import», «spare server» | changes ~imports(«import») finished_at=<now> state=cancelled updated_at=<now> | logs import.cancel success cancelled
 GET /indexers/sites
 	needs: admin.settings
-	fields: .items .items[].address .items[].allowed_hosts .items[].created_at .items[].has_api_key .items[].id .items[].media_kinds .items[].name .items[].protocol .items[].revision .items[].updated_at .next_cursor
+	fields: .items .items[].address .items[].allowed_hosts .items[].created_at .items[].enabled .items[].has_api_key .items[].id .items[].media_kinds .items[].name .items[].protocol .items[].revision .items[].updated_at .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «indexer site», «indexer», «spare indexer site» | lists .items 2, .items[].allowed_hosts 0, .items[].media_kinds 4
 POST /indexers/sites
 	needs: admin.settings
-	fields: .address .allowed_hosts .created_at .has_api_key .id .media_kinds .name .protocol .revision .updated_at
+	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 201 | sees «indexer» | lists .allowed_hosts 0, .media_kinds 2 | changes +indexer_sites(address=«indexer»/newznab/api allowed_hosts=[] called_at=<now> capabilities={"Modes":{"search":["q"]},"Categories":[2000,5000]} created_at=<now> credential_ciphertext=<new bytes 1> free_at=<now> id=<new indexer_sites 1> key_id=ab21b19c523c711e name=Another site name_key=another site protocol=newznab revision=1 updated_at=<now>) | logs indexer_site.create success
@@ -423,13 +423,19 @@ DELETE /indexers/sites/{id}
 	almost owner, owner | 204 | changes -indexer_sites(«indexer» «spare indexer site») | logs indexer_site.delete success
 PUT /indexers/sites/{id}
 	needs: admin.settings
-	fields: .address .allowed_hosts .created_at .has_api_key .id .media_kinds .name .protocol .revision .searches_per_day .updated_at
+	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .searches_per_day .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «indexer site», «indexer» | lists .allowed_hosts 0, .media_kinds 2 | changes ~indexer_sites(«indexer site») name=Another name name_key=another name revision=2 searches_per_day=5 updated_at=<now> | logs indexer_site.update success
+PUT /indexers/sites/{id}/enabled
+	needs: admin.settings
+	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «indexer site», «indexer» | lists .allowed_hosts 0, .media_kinds 2 | changes ~indexer_sites(«indexer site») turned_off_at=<now> | logs indexer_site.disable success
 POST /indexers/sites/{id}/test
 	needs: admin.settings
-	fields: .address .allowed_hosts .created_at .has_api_key .id .media_kinds .name .protocol .revision .updated_at
+	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «indexer site», «indexer» | lists .allowed_hosts 0, .media_kinds 2 | logs indexer_site.test success

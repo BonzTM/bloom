@@ -13,7 +13,6 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/httputil"
 	"github.com/BonzTM/bloom/internal/indexer"
-	"github.com/BonzTM/bloom/internal/outbound"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -26,6 +25,7 @@ type indexerSites interface {
 	Update(ctx context.Context, id string, revision int64, settings indexer.Settings) (core.IndexerSite, error)
 	Delete(ctx context.Context, id string) error
 	Test(ctx context.Context, id string) (core.IndexerSite, error)
+	Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error)
 }
 
 type indexerSiteRequest struct {
@@ -65,9 +65,20 @@ type indexerSiteResponse struct {
 	SearchesPerDay *int                    `json:"searches_per_day,omitempty"`
 	FetchesPerDay  *int                    `json:"fetches_per_day,omitempty"`
 	MediaKinds     []core.IndexerMediaKind `json:"media_kinds"`
+	Enabled        bool                    `json:"enabled"`
+	Failure        *indexerFailureResponse `json:"failure,omitempty"`
 	Revision       int64                   `json:"revision"`
 	CreatedAt      time.Time               `json:"created_at"`
 	UpdatedAt      time.Time               `json:"updated_at"`
+}
+
+// indexerFailureResponse is why the last calls of a site failed.
+type indexerFailureResponse struct {
+	Reason string `json:"reason"`
+	Host   string `json:"host,omitempty"`
+	// Since is the time of the first failure in a row, and WaitUntil the earliest next call.
+	Since     time.Time `json:"since"`
+	WaitUntil time.Time `json:"wait_until"`
 }
 
 type indexerSitesResponse struct {
@@ -80,11 +91,16 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 	if hosts == nil {
 		hosts = []string{}
 	}
-	return indexerSiteResponse{
+	response := indexerSiteResponse{
 		ID: site.ID, Protocol: site.Protocol, Name: site.Name, Address: site.Address, HasAPIKey: site.HasAPIKey,
 		AllowedHosts: hosts, SearchesPerDay: site.SearchesPerDay, FetchesPerDay: site.FetchesPerDay,
 		MediaKinds: site.Capabilities.MediaKinds(), Revision: site.Revision, CreatedAt: site.CreatedAt, UpdatedAt: site.UpdatedAt,
+		Enabled: !site.Off,
 	}
+	if failure := site.Failure; failure != nil {
+		response.Failure = &indexerFailureResponse{Reason: failure.Reason, Host: failure.Host, Since: failure.Since, WaitUntil: failure.WaitUntil}
+	}
+	return response
 }
 
 func (request indexerSiteRequest) settings() indexer.Settings {
@@ -151,6 +167,27 @@ func (s *Server) handleTestIndexerSite(w http.ResponseWriter, r *http.Request) {
 	}
 	site, err := s.indexerSites.Test(r.Context(), id)
 	s.answerIndexerSite(w, r, "test", http.StatusOK, site, err)
+}
+
+func (s *Server) handleSwitchIndexerSite(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	request, ok := decodeRequest[switchModuleRequest](s, w, r)
+	if !ok {
+		return
+	}
+	if request.Enabled == nil {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "enabled", Code: "required", Message: "must be true or false"}})
+		return
+	}
+	action := "disable"
+	if *request.Enabled {
+		action = "enable"
+	}
+	site, err := s.indexerSites.Switch(r.Context(), id, *request.Enabled)
+	s.answerIndexerSite(w, r, action, http.StatusOK, site, err)
 }
 
 func (s *Server) handleDeleteIndexerSite(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +273,7 @@ func (s *Server) auditIndexerSite(r *http.Request, action, id string, err error)
 	if err != nil {
 		event.Result, event.Reason = telemetry.AuditFailure, "failed"
 		if _, code := errorClass(err); code == codeIndexerCheckFailed {
-			event.Reason = indexerFailureReason(err)
+			event.Reason = indexer.FailureReason(err)
 		}
 	}
 	s.emitAudit(r, event)
@@ -245,6 +282,10 @@ func (s *Server) auditIndexerSite(r *http.Request, action, id string, err error)
 func indexerErrorClass(err error) (int, string, bool) {
 	var failed *core.IndexerError
 	switch {
+	case errors.Is(err, core.ErrIndexerSiteOff):
+		return http.StatusConflict, codeIndexerSiteOff, true
+	case errors.Is(err, core.ErrIndexerBusy):
+		return http.StatusConflict, codeIndexerSiteBusy, true
 	case errors.Is(err, core.ErrIndexerSiteChanged):
 		return http.StatusConflict, codeIndexerSiteChanged, true
 	case errors.Is(err, core.ErrModuleOff): // It can end a call in the middle.
@@ -254,19 +295,6 @@ func indexerErrorClass(err error) (int, string, bool) {
 	default:
 		return 0, "", false
 	}
-}
-
-// indexerFailureReason is what the operator can act on: the rule for a refused address,
-// the certificate, or the kind of the failure.
-func indexerFailureReason(err error) string {
-	var failed *core.IndexerError
-	if !errors.As(err, &failed) {
-		return ""
-	}
-	if failed.Kind == core.IndexerBlocked || failed.Reason == string(outbound.FailedCertificate) {
-		return failed.Reason
-	}
-	return string(failed.Kind)
 }
 
 func refusedIndexerHost(err error, code string) string {

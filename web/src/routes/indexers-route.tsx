@@ -21,6 +21,7 @@ import {
   useIndexerSites,
   useRemoveIndexerSite,
   useSaveIndexerSite,
+  useSwitchIndexerSite,
   useTestIndexerSite,
 } from "../features/indexers/hooks/indexers-queries.js";
 import {
@@ -51,15 +52,21 @@ function IndexersPage({
 }: Readonly<{ accountId: string }>): ReactNode {
   const test = useTestIndexerSite(accountId);
   const remove = useRemoveIndexerSite(accountId);
+  const change = useSwitchIndexerSite(accountId);
   const moduleOn = useModuleOn(accountId, "indexers");
   const sites = useIndexerSites(accountId, moduleOn);
   const flow = useCreateFlow<IndexerSite>(NOTHING_SENT);
-  const denial = [sites, test, remove]
+  const denial = [sites, test, remove, change]
     .map(({ error }) => accessDenial(error))
     .find((found) => found !== undefined);
   useSessionRecheck(
     denial !== undefined,
-    Math.max(sites.errorUpdatedAt, test.submittedAt, remove.submittedAt),
+    Math.max(
+      sites.errorUpdatedAt,
+      test.submittedAt,
+      remove.submittedAt,
+      change.submittedAt,
+    ),
   );
   if (denial === "forbidden") {
     return <AccessDeniedRoute />;
@@ -118,7 +125,9 @@ function IndexersPage({
               />
             ) : null}
             <TestResult test={test} />
-            <ActionFailed summary={describeSiteError(remove.error)} />
+            <ActionFailed
+              summary={describeSiteError(change.error ?? remove.error)}
+            />
             {isEmpty ? (
               <EmptyState action={button}>
                 No site yet. Add one that you have an account with, and Bloom
@@ -129,7 +138,11 @@ function IndexersPage({
                 sites={items}
                 testing={test.isPending ? test.variables.id : undefined}
                 removing={remove.isPending ? remove.variables.id : undefined}
+                switching={change.isPending ? change.variables.id : undefined}
                 onEdit={flow.open}
+                onSwitch={(site) => {
+                  change.mutate(site);
+                }}
                 onTest={(site) => {
                   test.mutate(site);
                 }}
