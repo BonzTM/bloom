@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { KEEP_PLACE } from "../../../app/keep-place.js";
 import { formatDuration } from "../../../components/charts/chart-data.js";
 import { When } from "../../../components/when.js";
 import { releaseKind } from "../../indexers/components/release-format.js";
@@ -6,6 +8,7 @@ import { kindOf } from "../../download-clients/components/download-client-kinds.
 import type { Download } from "../api/download-schemas.js";
 import type { DownloadAction } from "../hooks/downloads-queries.js";
 import {
+  canBeBlocked,
   canBeHandled,
   canBeRemoved,
   endText,
@@ -17,6 +20,7 @@ import {
   reasonText,
   removalText,
   stateOf,
+  waitsBlocked,
 } from "./download-format.js";
 
 type Choose = (action: DownloadAction) => void;
@@ -125,7 +129,7 @@ function DownloadState({
           </span>
         ),
       )}
-      {next === undefined ? null : (
+      {next === undefined || waitsBlocked(download) ? null : (
         <span className="row-detail">
           Next try <When at={next} />
         </span>
@@ -139,7 +143,7 @@ function DownloadState({
         </span>
       ) : download.handled_at !== undefined ? (
         <span className="row-detail">
-          {download.handled_how === "retried" ? "Sent again" : "Handled"}{" "}
+          {HANDLED[download.handled_how ?? ""] ?? "Handled"}{" "}
           <When at={download.handled_at} past />
         </span>
       ) : download.leftover === true ? (
@@ -157,6 +161,11 @@ function DownloadState({
     </>
   );
 }
+
+const HANDLED: Readonly<Record<string, string>> = {
+  retried: "Sent again",
+  blocked: "Blocked",
+};
 
 // What a look at the client found besides the state.
 function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
@@ -234,20 +243,25 @@ function Actions({
     </button>
   );
   const choose =
-    (kind: "give-up" | "send-again" | "handled" | "retry") => () => {
+    (kind: "give-up" | "send-again" | "handled" | "retry" | "block") => () => {
       onChoose({ kind, download });
     };
   const unsent =
     phase === "waiting" || phase === "failed" || phase === "uncertain";
   const handled = canBeHandled(download);
   const removes = canBeRemoved(download);
-  if (!unsent && !handled && !removes) {
-    return <span className="row-detail">None</span>;
+  const blocks = canBeBlocked(download);
+  if (!unsent && !handled && !removes && !blocks) {
+    return download.blocked === true ? (
+      <IsBlocked />
+    ) : (
+      <span className="row-detail">None</span>
+    );
   }
   return (
     <>
       <span className="row-actions">
-        {phase === "uncertain" && maySend
+        {phase === "uncertain" && maySend && download.blocked !== true
           ? button("Send again", choose("send-again"))
           : null}
         {download.retry === "possible" && maySend
@@ -255,13 +269,14 @@ function Actions({
           : null}
         {unsent ? button("Give up", choose("give-up")) : null}
         {handled ? button("Handled", choose("handled")) : null}
+        {blocks ? button("Block…", choose("block")) : null}
         {removes
           ? button("Remove…", () => {
               onRemove(download);
             })
           : null}
       </span>
-      {phase === "uncertain" && !maySend ? (
+      {phase === "uncertain" && !maySend && download.blocked !== true ? (
         <span className="row-detail">{NEEDS_SEARCH}</span>
       ) : null}
       <NoRetry download={download} maySend={maySend} />
@@ -280,7 +295,24 @@ function NoRetry({
     download.retry === "possible" && !maySend
       ? NEEDS_SEARCH
       : noRetryText(download);
-  return text === undefined ? null : <span className="row-detail">{text}</span>;
+  return (
+    <>
+      {text === undefined ? null : <span className="row-detail">{text}</span>}
+      {download.blocked === true ? <IsBlocked /> : null}
+    </>
+  );
+}
+
+function IsBlocked(): ReactNode {
+  return (
+    <span className="row-detail">
+      The release is blocked. See{" "}
+      <Link {...KEEP_PLACE} to="?view=blocked">
+        Blocked
+      </Link>
+      .
+    </span>
+  );
 }
 
 // What helps to find it at the client or the site, closed until asked for.

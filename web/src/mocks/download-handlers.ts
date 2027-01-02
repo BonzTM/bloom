@@ -1,6 +1,7 @@
 import { http, HttpResponse, type HttpResponseResolver } from "msw";
 import { z } from "zod/v4";
 import type {
+  BlockedRelease,
   Download,
   DownloadTarget,
   RemovalPlan,
@@ -26,12 +27,38 @@ let downloads: readonly Download[] = [];
 let acted: string[] = [];
 let plan: RemovalPlan = {};
 let targets: readonly DownloadTarget[] = [];
+let blocked: readonly BlockedRelease[] = [];
 
 export function resetMockDownloads(): void {
   downloads = [];
   acted = [];
   plan = {};
   targets = [];
+  blocked = [];
+}
+
+export function setMockBlocked(next: readonly BlockedRelease[]): void {
+  blocked = next;
+}
+
+export function mockBlocked(
+  number: number,
+  more: Partial<BlockedRelease> = {},
+): BlockedRelease {
+  return {
+    id: `0b6c1a52-93f0-4a6e-9d4c-3f2a7f1b${String(number).padStart(4, "0")}`,
+    name: `Release.${String(number)}`,
+    site_name: "Site",
+    protocol: "torznab",
+    blocked_by: "bob",
+    blocked_at: "2027-01-02T12:00:00Z",
+    ...more,
+  };
+}
+
+// The mock knows a release by its name.
+export function isMockBlocked(name: string): boolean {
+  return blocked.some((one) => one.name === name);
 }
 
 export function setMockTargets(next: readonly DownloadTarget[]): void {
@@ -128,6 +155,9 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
     const open = downloads.find(
       (one) => one.release.name === name && one.client.id === target.id,
     );
+    if (isMockBlocked(name)) {
+      return indexerRefusal(409, "release_blocked");
+    }
     acted.push(`send ${name} to ${target.name}`);
     if (open !== undefined) {
       return HttpResponse.json(stored(open));
@@ -144,7 +174,78 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
     downloads = [next, ...downloads];
     return HttpResponse.json(stored(next), { status: 201 });
   };
+  const block = (name: string): Response => {
+    acted.push(`block ${name}`);
+    const before = blocked.find((one) => one.name === name);
+    const next = before ?? mockBlocked(blocked.length + 1, { name });
+    blocked = [next, ...blocked.filter((one) => one !== before)];
+    return HttpResponse.json(next, {
+      status: before === undefined ? 201 : 200,
+    });
+  };
+  const blockedPath = "*/api/v1/downloaders/blocked";
   return [
+    http.get(
+      blockedPath,
+      jsonApi(({ request }) => {
+        const after = new URL(request.url).searchParams.get("cursor") ?? "0";
+        const end = Number(after) + PAGE;
+        return (
+          refused() ??
+          HttpResponse.json({
+            items: blocked.slice(Number(after), end),
+            next_cursor: end < blocked.length ? String(end) : "",
+          })
+        );
+      }),
+    ),
+    http.post(
+      blockedPath,
+      jsonApi(async ({ request }) => {
+        const { release_id: id } = z
+          .strictObject({ release_id: z.string() })
+          .parse(await request.json());
+        return refused() ?? block(`Release ${id.split(".")[1] ?? ""}`);
+      }),
+    ),
+    http.delete(
+      `${blockedPath}/:id`,
+      jsonApi(({ params }) => {
+        const old = blocked.find(({ id }) => id === params.id);
+        const no =
+          refused() ??
+          (old === undefined ? indexerRefusal(404, "not_found") : undefined);
+        if (no !== undefined || old === undefined) {
+          return no;
+        }
+        acted.push(`unblock ${old.name}`);
+        blocked = blocked.filter((one) => one !== old);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+    http.post(
+      `${path}/:id/block`,
+      jsonApi(({ params }) => {
+        const old = downloads.find(({ id }) => id === params.id);
+        const no =
+          refused() ??
+          (old === undefined ? indexerRefusal(404, "not_found") : undefined);
+        if (no !== undefined || old === undefined) {
+          return no;
+        }
+        if (old.retry !== undefined) {
+          const ended: Download = {
+            ...old,
+            phase: old.phase === "failed" ? "given_up" : "following",
+            handled_at: new Date().toISOString(),
+            handled_how: "blocked",
+            retry: undefined,
+          };
+          downloads = downloads.map((one) => (one === old ? ended : one));
+        }
+        return block(old.release.name);
+      }),
+    ),
     http.get(
       "*/api/v1/downloaders/targets",
       jsonApi(
@@ -249,5 +350,14 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
 
 // The page does not read when a download changed.
 function stored(download: Download): Download & { updated_at: string } {
-  return { ...download, updated_at: download.created_at };
+  return {
+    ...download,
+    ...(isMockBlocked(download.release.name)
+      ? {
+          blocked: true,
+          ...(download.retry === undefined ? {} : { retry: "blocked" }),
+        }
+      : {}),
+    updated_at: download.created_at,
+  };
 }

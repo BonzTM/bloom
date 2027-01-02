@@ -55,6 +55,8 @@ const releaseSchema = z.object({
   size: z.number().int().min(1).optional(),
   published_at: z.iso.datetime().optional(),
   seeders: z.number().int().min(0).optional(),
+  // Somebody said that nobody may send it.
+  blocked: z.boolean().optional(),
 });
 
 export type Release = z.output<typeof releaseSchema>;

@@ -1,7 +1,7 @@
 import { expect, it } from "@jest/globals";
 import type { Download } from "../api/download-schemas.js";
 import { mockDownload } from "../../../mocks/download-handlers.js";
-import { viewOf } from "./download-format.js";
+import { reasonText, viewOf } from "./download-format.js";
 
 type State = NonNullable<Download["job"]>["state"];
 
@@ -61,4 +61,16 @@ it.each([
 ] as const)("lists a job that is %s under %s", (state, view) => {
   expect(viewOf(at(state))).toBe(view);
   expect(viewOf(at(state, true))).toBe("ended");
+});
+
+it("speaks of other sites only for a torrent that was blocked", () => {
+  const blocked = (protocol: "newznab" | "torznab") =>
+    reasonText({
+      ...mockDownload(1, { phase: "failed", reason: "release_blocked" }),
+      release: { name: "Release.1", site_name: "Site", protocol },
+    });
+  expect(blocked("newznab")).toBe(
+    "This release was blocked. So Bloom did not send it.",
+  );
+  expect(blocked("torznab")).toContain("the same torrent from another site");
 });

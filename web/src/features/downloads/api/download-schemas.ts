@@ -100,6 +100,8 @@ export const downloadSchema = z.object({
     .optional(),
   // Only for one that failed or is missing: whether a retry can work, or why not.
   retry: z.string().optional(),
+  // Nobody can send the release now.
+  blocked: z.boolean().optional(),
   next_try_at: z.iso.datetime({ offset: true }).optional(),
   sent_at: z.iso.datetime({ offset: true }).optional(),
   created_at: z.iso.datetime({ offset: true }),
@@ -113,6 +115,25 @@ export const downloadsPageSchema = z.object({
 });
 
 export type DownloadsPage = z.output<typeof downloadsPageSchema>;
+
+// A release that nobody can send, until somebody unblocks it.
+export const blockedReleaseSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  site_name: z.string(),
+  protocol: indexerProtocolSchema,
+  blocked_by: z.string().optional(),
+  blocked_at: z.iso.datetime({ offset: true }),
+});
+
+export type BlockedRelease = z.output<typeof blockedReleaseSchema>;
+
+export const blockedPageSchema = z.object({
+  items: z.array(blockedReleaseSchema).max(100),
+  next_cursor: z.string().max(400),
+});
+
+export type BlockedPage = z.output<typeof blockedPageSchema>;
 
 export const targetsPageSchema = z.object({
   items: z

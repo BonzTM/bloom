@@ -15,6 +15,11 @@ import {
   type DownloadView,
 } from "../features/downloads/api/download-schemas.js";
 import {
+  afterBlockText,
+  BlockQuestion,
+} from "../features/downloads/components/block-question.js";
+import { BlockedReleases } from "../features/downloads/components/blocked-releases.js";
+import {
   describeActionError,
   nameOf,
   viewOf,
@@ -41,6 +46,11 @@ import {
 import { accessDenial } from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
+
+// The fourth one lists releases, and not downloads.
+const PAGE_VIEWS = [...DOWNLOAD_VIEWS, "blocked"] as const;
+
+type PageView = (typeof PAGE_VIEWS)[number];
 
 const VIEWS: Readonly<
   Record<DownloadView, Readonly<{ label: string; empty: string }>>
@@ -88,9 +98,10 @@ function DownloadsPage({
 }: PageProps): ReactNode {
   const [parameters] = useSearchParams();
   const view =
-    DOWNLOAD_VIEWS.find((one) => one === parameters.get("view")) ?? "running";
+    PAGE_VIEWS.find((one) => one === parameters.get("view")) ?? "running";
+  const listed = view === "blocked" ? "attention" : view;
   const moduleOn = useModuleOn(accountId, "downloaders");
-  const downloads = useDownloads(accountId, view, moduleOn);
+  const downloads = useDownloads(accountId, listed, moduleOn);
   // So nobody misses a failed one while they look at another view.
   const attention = useDownloads(accountId, "attention", moduleOn);
   const act = useDownloadAction(accountId);
@@ -116,6 +127,8 @@ function DownloadsPage({
       <section className="card" aria-labelledby="downloads-view">
         {denial === "unauthenticated" ? (
           <SignInNotConfirmed noun="downloads" onRetry={downloads.refetch} />
+        ) : view === "blocked" ? (
+          <BlockedReleases accountId={accountId} />
         ) : (
           <View
             key={view}
@@ -144,11 +157,11 @@ function countOf(
 function Views({
   view,
   attention,
-}: Readonly<{ view: DownloadView; attention: string }>): ReactNode {
+}: Readonly<{ view: PageView; attention: string }>): ReactNode {
   return (
     <nav className="section-tabs" aria-label="Views">
       <ul>
-        {DOWNLOAD_VIEWS.map((one) => (
+        {PAGE_VIEWS.map((one) => (
           <li key={one}>
             <Link
               {...KEEP_PLACE}
@@ -156,7 +169,7 @@ function Views({
               className={one === view ? "active" : undefined}
               aria-current={one === view ? "true" : undefined}
             >
-              {VIEWS[one].label}
+              {one === "blocked" ? "Blocked" : VIEWS[one].label}
               {one === "attention" ? attention : ""}
             </Link>
           </li>
@@ -203,7 +216,7 @@ function View({
     });
   };
   const choose = (action: DownloadAction): void => {
-    if (action.download.phase === "uncertain") {
+    if (action.kind === "block" || action.download.phase === "uncertain") {
       act.reset();
       setNote("");
       setQuestion(action);
@@ -225,7 +238,19 @@ function View({
           summary={describeActionError(act.error, act.variables.download)}
         />
       ) : null}
-      {question === undefined ? null : (
+      {question === undefined ? null : question.kind === "block" ? (
+        <BlockQuestion
+          name={question.download.release.name}
+          more={afterBlockText(question.download)}
+          pending={act.isPending}
+          onConfirm={() => {
+            run(question);
+          }}
+          onCancel={() => {
+            setQuestion(undefined);
+          }}
+        />
+      ) : (
         <UncertainQuestion
           action={question}
           pending={act.isPending}
@@ -311,6 +336,9 @@ function doneText({ kind, download }: DownloadAction, now: Download): string {
   }
   if (kind === "send-again" || kind === "retry") {
     return `Bloom sends ${name} again. See Running.`;
+  }
+  if (kind === "block") {
+    return `${download.release.name} is blocked. Bloom does not send it again.`;
   }
   if (kind === "handled") {
     return `${name} is handled. You find it under Ended.`;

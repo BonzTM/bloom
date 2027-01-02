@@ -245,7 +245,11 @@ it("handles what ended, without a question, and says where it is", async () => {
   renderApp("/downloads?view=attention");
   const first = await rowOf(/^Release\.1/u);
   expect(first).toHaveTextContent(/Finished.*and nobody handled it\./u);
-  expect(within(await rowOf(/^Release\.4/u)).queryByRole("button")).toBeNull();
+  expect(
+    within(await rowOf(/^Release\.4/u)).queryByRole("button", {
+      name: /^Handled/u,
+    }),
+  ).toBeNull();
   for (const number of [1, 2, 3]) {
     const name = `Release.${String(number)}`;
     await user.click(screen.getByRole("button", { name: `Handled ${name}` }));
@@ -264,7 +268,7 @@ it("handles what ended, without a question, and says where it is", async () => {
   const row = await rowOf(/^Release\.1/u);
   expect(row).toHaveTextContent("In /data/one");
   expect(row).toHaveTextContent("Handled just now");
-  expect(within(row).queryByRole("button")).toBeNull();
+  expect(within(row).queryByRole("button", { name: /^Handled/u })).toBeNull();
 });
 
 const atUsenet = (number: number, more: Partial<Download> = {}): Download =>

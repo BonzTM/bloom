@@ -1,20 +1,123 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ModalDialog } from "../../../components/modal-dialog.js";
 import { accessDenial } from "../../../lib/api/errors.js";
 import type { Release } from "../../indexers/api/release-schemas.js";
 import type { DownloadTarget } from "../api/download-schemas.js";
 import type { Sent, useSendRelease } from "../hooks/send-queries.js";
+import type { useBlockFound } from "../hooks/blocked-queries.js";
+import { BlockQuestion } from "./block-question.js";
 import {
   canHaveArrived,
+  describeBlockRefusal,
   describeSendRefusal,
   stateOf,
   viewOf,
 } from "./download-format.js";
 
+// What a person can do with one result: send it, or block it. A blocked one says so instead.
+export function ReleaseActions({
+  release,
+  targets,
+  send,
+  block,
+}: Readonly<{
+  release: Release;
+  targets: readonly DownloadTarget[];
+  send: ReturnType<typeof useSendRelease>;
+  block: ReturnType<typeof useBlockFound>;
+}>): ReactNode {
+  return (
+    <>
+      {release.blocked === true ? (
+        <BlockedMark
+          takesFocus={[
+            block.variables?.id,
+            send.variables?.release.id,
+          ].includes(release.id)}
+        />
+      ) : (
+        <span className="row-actions">
+          <SendRelease release={release} targets={targets} send={send} />
+          <BlockFound release={release} block={block} />
+        </span>
+      )}
+      <SendOutcome release={release} send={send} />
+      {block.variables?.id === release.id &&
+      block.isError &&
+      accessDenial(block.error) === undefined ? (
+        <span role="alert" className="row-detail release-failed">
+          {describeBlockRefusal(block.error)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+// It takes the place of the buttons, and the focus when one of them had it.
+function BlockedMark({
+  takesFocus,
+}: Readonly<{ takesFocus: boolean }>): ReactNode {
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    // A question that closes without its button gives the focus to the page.
+    const { activeElement: now, body } = document;
+    if (
+      takesFocus &&
+      (now === body || now === document.querySelector("main"))
+    ) {
+      link.current?.focus();
+    }
+  }, [takesFocus]);
+  return (
+    <Link to="/downloads?view=blocked" ref={link}>
+      Blocked
+    </Link>
+  );
+}
+
+function BlockFound({
+  release,
+  block,
+}: Readonly<{
+  release: Release;
+  block: ReturnType<typeof useBlockFound>;
+}>): ReactNode {
+  const [asks, setAsks] = useState(false);
+  const close = (): void => {
+    setAsks(false);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-disabled={block.isPending}
+        onClick={() => {
+          if (!block.isPending) {
+            setAsks(true);
+          }
+        }}
+      >
+        Block…<span className="visually-hidden">: {release.title}</span>
+      </button>
+      {asks ? (
+        <BlockQuestion
+          name={release.title}
+          more="You can still save its file."
+          pending={block.isPending}
+          onConfirm={() => {
+            block.mutate(release, { onSettled: close });
+          }}
+          onCancel={close}
+        />
+      ) : null}
+    </>
+  );
+}
+
 // Sends one result. With one client that takes it, the button names the client and asks
 // nothing. What came of it stays beside the button.
-export function SendRelease({
+function SendRelease({
   release,
   targets,
   send,
@@ -29,7 +132,6 @@ export function SendRelease({
   );
   const only = fitting.length === 1 ? fitting[0] : undefined;
   const mine = send.variables?.release.id === release.id;
-  const sent = send.sent[release.id];
   if (fitting.length === 0) {
     return <span className="row-detail">No client</span>;
   }
@@ -60,6 +162,33 @@ export function SendRelease({
             : `Send to ${only.name}`}
         <span className="visually-hidden">: {release.title}</span>
       </button>
+      {asks ? (
+        <WhichClient
+          release={release}
+          targets={fitting}
+          last={send.last[release.protocol]}
+          onSend={sendTo}
+          onCancel={() => {
+            setAsks(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+// What came of the last send of this one.
+function SendOutcome({
+  release,
+  send,
+}: Readonly<{
+  release: Release;
+  send: ReturnType<typeof useSendRelease>;
+}>): ReactNode {
+  const mine = send.variables?.release.id === release.id;
+  const sent = release.blocked === true ? undefined : send.sent[release.id];
+  return (
+    <>
       <span role="status">
         {sent === undefined ? null : <SentText {...sent} />}
       </span>
@@ -74,17 +203,6 @@ export function SendRelease({
             describeSendRefusal(send.error, send.variables.target.name)
           )}
         </span>
-      ) : null}
-      {asks ? (
-        <WhichClient
-          release={release}
-          targets={fitting}
-          last={send.last[release.protocol]}
-          onSend={sendTo}
-          onCancel={() => {
-            setAsks(false);
-          }}
-        />
       ) : null}
     </>
   );

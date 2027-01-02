@@ -6,6 +6,7 @@ import {
   type ReleaseSearch,
   type SearchedSite,
 } from "../features/indexers/api/release-schemas.js";
+import { isMockBlocked } from "./download-handlers.js";
 import { indexerRefusal, isMockIndexersOn } from "./indexer-handlers.js";
 
 type ReleasesMock = Readonly<{
@@ -147,7 +148,11 @@ export function createReleaseHandlers({ jsonApi, denial }: ReleasesMock) {
         const from = Number(asked.get("cursor") ?? "0");
         const to = from + Number(asked.get("page_size") ?? "50");
         return HttpResponse.json({
-          items: releases.slice(from, to),
+          items: releases
+            .slice(from, to)
+            .map((one) =>
+              isMockBlocked(one.title) ? { ...one, blocked: true } : one,
+            ),
           next_cursor: to < releases.length ? String(to) : "",
         });
       }),

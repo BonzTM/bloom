@@ -93,6 +93,16 @@ export function isMissing(download: Download): boolean {
   return download.missing_since !== undefined && !hasEnded(download);
 }
 
+// Whether the page offers to block its release. What waits or runs well has other ways.
+export function canBeBlocked(download: Download): boolean {
+  return download.blocked !== true && viewOf(download) !== "running";
+}
+
+// Whether it waits for a turn in which Bloom ends it, because somebody blocked the release.
+export function waitsBlocked({ phase, blocked }: Download): boolean {
+  return phase === "waiting" && blocked === true;
+}
+
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
 type State = Readonly<{ label: string; tone: Tone }>;
@@ -127,6 +137,9 @@ export function stateOf(download: Download): State {
   }
   if (isMissing(download)) {
     return { label: "Missing", tone: "danger" };
+  }
+  if (waitsBlocked(download)) {
+    return { label: "Blocked", tone: "danger" };
   }
   if (stalled === true) {
     return { label: "Stalled", tone: "warning" };
@@ -163,13 +176,14 @@ const NO_RETRY: Readonly<
     `The torrent is still at ${client}, which takes no torrent twice. Start it again there, or remove it there. Then you can retry it here.`,
 };
 
-// Why a failed or missing download cannot be sent once more. The server has the rule.
+// Why a failed or missing download cannot be sent once more. The server has the rule. The page
+// says with its own link that the release is blocked.
 export function noRetryText({
   retry,
   client,
   release,
 }: Download): string | undefined {
-  return retry === undefined || retry === "possible"
+  return retry === undefined || retry === "possible" || retry === "blocked"
     ? undefined
     : (NO_RETRY[retry]?.(client.name, release.site_name) ??
         "Bloom cannot send it again. Search for the release.");
@@ -217,18 +231,26 @@ const REASONS: Readonly<Record<string, string>> = {
   other_protocol: "The client takes another kind of release now.",
   unusable_file: "The site sent a file that no client can use.",
   rejected: "The client refused the file. Look at its log.",
+  release_blocked:
+    "This release, or the same torrent from another site, was blocked. So Bloom did not send it.",
   internal: "Bloom had an error. Look at its log.",
 };
 
 const SITE = "site_";
 
 // Why it waits, was not sent, or is uncertain.
-export function reasonText({
-  phase,
-  reason = "",
-  client,
-  release,
-}: Download): string | undefined {
+export function reasonText(download: Download): string | undefined {
+  const { phase, reason = "", client, release } = download;
+  if (waitsBlocked(download)) {
+    return "Somebody blocked this release, so Bloom does not send it.";
+  }
+  if (
+    reason === "release_blocked" &&
+    phase === "failed" &&
+    release.protocol === "newznab"
+  ) {
+    return "This release was blocked. So Bloom did not send it.";
+  }
   if (phase === "uncertain") {
     return uncertainText(reason, client.name);
   }
@@ -276,6 +298,8 @@ export function describeSendRefusal(error: unknown, client: string): string {
         return because(
           `This result or ${client} is not there any more. Search again.`,
         );
+      case "release_blocked":
+        return because("Somebody blocked this release.");
       case "module_disabled":
         return because("Downloaders was turned off in the meantime.");
       case undefined:
@@ -284,6 +308,38 @@ export function describeSendRefusal(error: unknown, client: string): string {
     }
   }
   return because(describeAuthorityError(error, "Try again.") ?? "Try again.");
+}
+
+// Why a result of a search was not blocked.
+export function describeBlockRefusal(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "search_expired":
+      case "not_found":
+        return "This result is not there any more, so nothing was blocked. Search again.";
+      case "module_disabled":
+        return "Downloaders was turned off in the meantime, so nothing was blocked.";
+      case undefined:
+      default:
+        break;
+    }
+  }
+  return describeAuthorityError(error, "That did not work. Try again.") ?? "";
+}
+
+export function describeUnblockError(error: unknown): string | undefined {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "not_found":
+        return "Somebody unblocked this release before you.";
+      case "module_disabled":
+        return "Downloaders was turned off in the meantime, so nothing was done.";
+      case undefined:
+      default:
+        break;
+    }
+  }
+  return describeAuthorityError(error, "That did not work. Try again.");
 }
 
 export function describeActionError(
@@ -300,6 +356,8 @@ export function describeActionError(
         return `Nothing was removed. ${describeClientError(error) ?? ""}`.trim();
       case "download_cannot_be_retried":
         return "Bloom cannot send it again, so nothing was done. The list says why.";
+      case "release_blocked":
+        return "Somebody blocked this release, so nothing was sent.";
       case "download_open":
         return `Another download of this release runs at ${client.name}, so nothing was sent.`;
       case "download_client_changed":
