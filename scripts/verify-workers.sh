@@ -92,7 +92,8 @@ build_later() {
   local migrations="$work/later/internal/db/migrations"
   mkdir "$work/later" || die "cannot create a folder"
   (cd "$repo" && git ls-files -z --cached --others --exclude-standard | tar -c --null --ignore-failed-read -T - 2>/dev/null) | tar -x -C "$work/later" || die "cannot copy this version"
-  cp -r "$repo/internal/api/web/dist" "$work/later/internal/api/web/" || die "no frontend build; run: make web-ci web-build"
+  need_frontend
+  cp -r "$repo/internal/api/web/dist" "$work/later/internal/api/web/" || die "cannot copy the frontend build"
   printf '%s\n' '-- +goose Up' 'CREATE TABLE later_things (id TEXT PRIMARY KEY NOT NULL) STRICT;' 'ALTER TABLE accounts ADD COLUMN later TEXT;' \
     "INSERT INTO later_things WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000000) SELECT 'made' FROM n WHERE i = 1;" \
     '-- +goose Down' 'DROP TABLE later_things;' >"$migrations/sqlite/00999_later.sql"
@@ -105,7 +106,8 @@ build_later() {
 }
 
 need_frontend() {
-  [ -f "$repo/internal/api/web/dist/index.html" ] || die "no frontend build; run: make web-ci web-build"
+  local problem
+  problem="$("$repo/scripts/check-web-build.sh" 2>&1)" || die "$problem"
 }
 
 bin="${BLOOM_BIN:-}"
