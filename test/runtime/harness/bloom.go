@@ -245,6 +245,9 @@ func (b *Bloom) Get(ctx context.Context, status int, path string) error {
 	return errors.Join(err, response.Body.Close())
 }
 
+// Runs reports whether Start had success, and nothing has ended the process on purpose since.
+func (b *Bloom) Runs() bool { return b.process != nil }
+
 // Stop ends the process as an operator does, and kills it when it does not stop.
 func (b *Bloom) Stop() error {
 	if b.process == nil {

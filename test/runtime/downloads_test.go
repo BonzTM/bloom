@@ -68,6 +68,11 @@ func TestDownloads(t *testing.T) {
 			for _, check := range downloadChecks {
 				t.Run(check.name, func(t *testing.T) {
 					t.Cleanup(func() { record(t, s.evidence) })
+					if !s.bloom.Runs() { // The check before ended in the middle.
+						if err := s.bloom.Start(ctx, *binary); err != nil {
+							t.Fatal(err)
+						}
+					}
 					check.run(ctx, t, s)
 				})
 			}
@@ -234,6 +239,11 @@ func (s *downloadSite) killed(ctx context.Context, t *testing.T) (kill, started 
 			}
 		case <-time.After(shortPass):
 			t.Fatal("Bloom never came to the moment of the kill")
+		}
+		// It can have died during a login to a client, which then stays claimed for 70 seconds. No
+		// other process runs, so nobody else has that claim.
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "UPDATE download_clients SET login_free_at = '2027-01-01T00:00:00.000000Z'"); err != nil {
+			t.Fatal(err)
 		}
 		if err := s.bloom.Start(ctx, *binary); err != nil {
 			t.Fatal(err)
