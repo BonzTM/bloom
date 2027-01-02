@@ -74,7 +74,8 @@ service. When the name of a service looks like an address, the message leaves th
 - The time in which Bloom was stopped, or could not check the service, does not count.
 - The message about the end waits until the first one has arrived. When Bloom gives up the first
   one, it sends no second one.
-- A message can arrive twice when the channel gave no clear answer. Both have the same delivery ID.
+- A message [can arrive twice](#delivery), mostly when the channel gave no clear answer. Both have
+  the same delivery ID.
 
 **Settings → Alerts** lists what is open, for accounts with `admin.settings`. Scripts can read
 `GET /api/v1/alerts`. A channel for alerts also needs at least one event from the list.
@@ -139,7 +140,15 @@ Bloom stores each message before it sends it, so a restart loses nothing. It tri
 keeps them for 30 days. An own email that fails does not count for **Degraded**, because the
 fault can be one person's mailbox.
 
-A message can arrive twice when Bloom stops at the wrong moment.
+A message can arrive twice when Bloom cannot note that the channel took it:
+
+- The channel gave no clear answer.
+- The database took no writes for 20 seconds after the answer.
+- Bloom crashed or was killed.
+
+When you stop or restart Bloom, a message that is under way has 5 more seconds for the answer of the
+channel, and 3 seconds to note it. A channel that needs longer can get the message again. Both copies
+have the same delivery ID.
 
 ### Receive webhooks
 

@@ -308,7 +308,11 @@ contracts) gets an entry here.
   recognises the HTML answer and says the address is not the instance.
 
 - Enabling an account that was enabled already no longer signs the person out everywhere.
-- A restart right after a channel took a message no longer sends that message a second time.
+- A restart while a channel takes a message no longer sends that message a second time. A stop
+  waits up to 5 seconds for the answer, and the database closes after the background work has ended.
+- A message no longer arrives twice when the database is busy right after the channel took it.
+- Bloom ends after `BLOOM_SHUTDOWN_GRACE` also when background work hangs, and says so in the log.
+  A mail server that goes silent no longer holds up a stop.
 - Something that was made a few seconds ago reads "just now", and no longer "in a moment".
 
 ### Added

@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"time"
 
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
@@ -417,7 +418,7 @@ func Migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 // shutdown drains and releases resources in reverse dependency order under
 // one absolute grace deadline.
 func shutdown(
-	srv *httpapi.Server, oidcProvider oidcLifecycle, playbackManager playbackLifecycle,
+	srv *httpapi.Server, oidcProvider oidcLifecycle, playbackManager playbackLifecycle, workers *sync.WaitGroup,
 	media mediaConnectionCloser, pool *sql.DB,
 	tp tracerLifecycle, logger *slog.Logger, grace time.Duration,
 ) error {
@@ -425,7 +426,7 @@ func shutdown(
 	plan := newShutdownPlan(time.Now(), grace)
 	ctx, cancel := context.WithDeadline(context.Background(), plan.end())
 	defer cancel()
-	return executeShutdown(ctx, plan, runtimeShutdownPhases(srv, oidcProvider, playbackManager, media, pool, tp))
+	return executeShutdown(ctx, plan, runtimeShutdownPhases(srv, oidcProvider, playbackManager, workers, media, pool, tp))
 }
 
 type shutdownPhases struct {
@@ -436,6 +437,8 @@ type shutdownPhases struct {
 	stopPlayback   func(context.Context) error
 	closeProvider  func(context.Context) error
 	closeMedia     func(context.Context) error
+	// waitWorkers returns when the workers have ended. They store results until then.
+	waitWorkers    func(context.Context) error
 	closeDatabase  func(context.Context) error
 	flushTelemetry func(context.Context) error
 }
@@ -480,8 +483,8 @@ func (p shutdownPlan) deadline(phase shutdownPhase) time.Time {
 }
 
 func runtimeShutdownPhases(
-	srv *httpapi.Server, provider oidcLifecycle, playbackManager playbackLifecycle, media mediaConnectionCloser,
-	pool *sql.DB, tracer tracerLifecycle,
+	srv *httpapi.Server, provider oidcLifecycle, playbackManager playbackLifecycle, workers *sync.WaitGroup,
+	media mediaConnectionCloser, pool *sql.DB, tracer tracerLifecycle,
 ) shutdownPhases {
 	return shutdownPhases{
 		setReady:       srv.SetReady,
@@ -502,6 +505,10 @@ func runtimeShutdownPhases(
 		},
 		closeMedia: func(context.Context) error {
 			closeMediaConnections(media)
+			return nil
+		},
+		waitWorkers: func(context.Context) error {
+			workers.Wait()
 			return nil
 		},
 		closeDatabase:  func(context.Context) error { return pool.Close() },
@@ -531,6 +538,10 @@ func executeShutdown(ctx context.Context, plan shutdownPlan, phases shutdownPhas
 	shutdownErr = errors.Join(shutdownErr, wrapShutdownError("close OpenID Connect provider", providerErr))
 	mediaErr := runShutdownPhase(ctx, plan, shutdownProviderClose, phases.closeMedia)
 	shutdownErr = errors.Join(shutdownErr, wrapShutdownError("close media-server connections", mediaErr))
+	if phases.waitWorkers != nil {
+		workersErr := runShutdownPhase(ctx, plan, shutdownProviderClose, phases.waitWorkers)
+		shutdownErr = errors.Join(shutdownErr, wrapShutdownError("wait for workers", workersErr))
+	}
 	databaseErr := runShutdownPhase(ctx, plan, shutdownDatabaseClose, phases.closeDatabase)
 	shutdownErr = errors.Join(shutdownErr, wrapShutdownError("close database", databaseErr))
 	telemetryErr := runShutdownPhase(ctx, plan, shutdownTelemetryFlush, phases.flushTelemetry)

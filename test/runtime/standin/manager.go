@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -427,4 +428,27 @@ func refuse(w http.ResponseWriter, failures []Object) {
 // NewWebhook starts a message channel. Its calls are the messages.
 func NewWebhook(ctx context.Context, host string) (*Server, error) {
 	return serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+}
+
+// Webhook is a message channel that a check can make slow.
+type Webhook struct {
+	*Server
+
+	next atomic.Pointer[func()]
+}
+
+// Next runs during once, when the channel has the next message and before it answers.
+func (w *Webhook) Next(during func()) { w.next.Store(&during) }
+
+// NewSlowWebhook starts a message channel for checks that need the moment of a message.
+func NewSlowWebhook(ctx context.Context, host string) (*Webhook, error) {
+	channel := &Webhook{}
+	server, err := serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if during := channel.next.Swap(nil); during != nil {
+			(*during)()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	channel.Server = server
+	return channel, err
 }

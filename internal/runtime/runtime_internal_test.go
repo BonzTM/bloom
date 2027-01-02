@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/config"
@@ -56,6 +57,7 @@ func TestShutdownClosesMediaBeforeDatabaseAndTracer(t *testing.T) {
 		waitHandlers:   func(context.Context) error { return nil },
 		closeProvider:  func(context.Context) error { return nil },
 		closeMedia:     func(context.Context) error { media.CloseIdleConnections(); return nil },
+		waitWorkers:    func(context.Context) error { order = append(order, "wait for workers"); return nil },
 		closeDatabase:  func(context.Context) error { return orderedFailingCloser{order: &order}.Close() },
 		flushTelemetry: orderedFailingTracer{order: &order}.Shutdown,
 	}
@@ -64,10 +66,33 @@ func TestShutdownClosesMediaBeforeDatabaseAndTracer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
-	want := []string{"unready", "shutdown http", "close media", "close database", "shutdown tracer"}
+	want := []string{"unready", "shutdown http", "close media", "wait for workers", "close database", "shutdown tracer"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("shutdown order = %v, want %v", order, want)
 	}
+}
+
+// A call to another service can take longer than the time for a stop. Bloom then closes the
+// database all the same, and says so.
+func TestShutdownDoesNotWaitForeverForAWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		closed := false
+		working := make(chan struct{})
+		nothing := func(context.Context) error { return nil }
+		phases := shutdownPhases{
+			setReady: func(bool) {}, drainHTTP: nothing, forceCloseHTTP: nothing, waitHandlers: nothing, closeProvider: nothing,
+			closeMedia:     nothing,
+			waitWorkers:    func(context.Context) error { <-working; return nil },
+			closeDatabase:  func(context.Context) error { closed = true; return nil },
+			flushTelemetry: nothing,
+		}
+		began := time.Now()
+		err := executeShutdown(t.Context(), newShutdownPlan(began, 15*time.Second), phases)
+		if !closed || !errors.Is(err, context.DeadlineExceeded) || time.Since(began) != 12*time.Second {
+			t.Errorf("closed the database: %t, after %s, with %v", closed, time.Since(began), err)
+		}
+		close(working)
+	})
 }
 
 func (t orderedFailingTracer) Shutdown(context.Context) error {
