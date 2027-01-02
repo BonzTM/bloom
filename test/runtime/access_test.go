@@ -540,7 +540,7 @@ func checkRoutes(ctx context.Context, t *testing.T, s *site, state *upgrade) {
 		before := state.routes.answers[route]
 		lines = append(lines, before+"\t"+after[route]+"\t"+route)
 		if before != after[route] && !answersUnknownServer(route, before, after[route]) {
-			t.Errorf("%s answers %s, before the upgrade %s", route, after[route], before)
+			t.Errorf("%s answers %s, before the upgrade %s; if this change is wanted, name it in checkRoutes, as answersUnknownServer does", route, after[route], before)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(s.evidence, "routes.tsv"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
