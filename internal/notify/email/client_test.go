@@ -155,7 +155,7 @@ func (s *smtpTestSession) upgradeTLS() error {
 func TestSendSucceedsWhenServerClosesAfterAcceptingData(t *testing.T) {
 	t.Parallel()
 	fixture := newSMTPFixtureMode(t, false, true)
-	client := fixtureClient(t, fixture, core.NotificationTLSStartTLS, core.NotificationAuthPlain)
+	client := fixtureClient(t, fixture)
 	if err := client.Send(t.Context(), testMessage()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -167,9 +167,7 @@ func TestSendSucceedsWhenServerClosesAfterAcceptingData(t *testing.T) {
 	}
 }
 
-func fixtureClient(
-	t *testing.T, fixture *smtpFixture, tlsMode core.NotificationTLSMode, authMode core.NotificationAuthMode,
-) *Client {
+func fixtureClient(t *testing.T, fixture *smtpFixture) *Client {
 	t.Helper()
 	_, portText, err := net.SplitHostPort(fixture.address)
 	if err != nil {
@@ -180,7 +178,7 @@ func fixtureClient(
 		t.Fatal(err)
 	}
 	client, err := New(Config{
-		Host: "example.com", Port: port, TLSMode: tlsMode, AuthMode: authMode,
+		Host: "example.com", Port: port, TLSMode: core.NotificationTLSStartTLS, AuthMode: core.NotificationAuthPlain,
 		Username: "user", Password: "password", From: "from@example.com", FromName: "Bloom",
 		Recipients: []string{"to@example.com"}, Timeout: time.Second, TLSConfig: fixture.tls,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -301,7 +299,7 @@ func TestNewRejectsMoreThanThirtyTwoRecipients(t *testing.T) {
 func TestSendDoesNotIssueDuplicateRecipientCommands(t *testing.T) {
 	t.Parallel()
 	fixture := newSMTPFixture(t, false)
-	client := fixtureClient(t, fixture, core.NotificationTLSStartTLS, core.NotificationAuthPlain)
+	client := fixtureClient(t, fixture)
 	client.config.Recipients = []string{"Alice@example.com", "alice@EXAMPLE.COM"}
 	if err := client.Send(t.Context(), testMessage()); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -450,7 +448,7 @@ func newPolicyClient(host string, allowPrivate bool, resolver smtpResolver, dial
 func TestAC3MessageToOnePersonReplacesTheChannelRecipients(t *testing.T) {
 	t.Parallel()
 	fixture := newSMTPFixture(t, false)
-	client := fixtureClient(t, fixture, core.NotificationTLSStartTLS, core.NotificationAuthPlain)
+	client := fixtureClient(t, fixture)
 	client.config.Recipients = []string{"team@example.com", "leo@example.com"}
 	message := testMessage()
 	message.Recipient = "mia@example.com"
@@ -483,7 +481,7 @@ func TestSendEndsWithItsContextWhenTheServerIsSilent(t *testing.T) {
 			connected <- connection
 		}
 	}()
-	client := fixtureClient(t, &smtpFixture{address: listener.Addr().String()}, core.NotificationTLSStartTLS, core.NotificationAuthPlain)
+	client := fixtureClient(t, &smtpFixture{address: listener.Addr().String()})
 	client.config.Timeout = 10 * time.Second
 	ctx, cancel := context.WithCancel(t.Context())
 	sent := make(chan error, 1)
