@@ -8,13 +8,13 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// signInSlotWait lets a person wait briefly behind catalog and image calls
-// instead of being turned away at once.
+// signInSlotWait lets a person wait briefly for a sign-in or a signup instead of being turned
+// away at once. It is short, because several steps follow within the same budget.
 const signInSlotWait = time.Second
 
 // AuthenticateUser asks one registered server to confirm a user's password.
 func (s *Service) AuthenticateUser(ctx context.Context, id, username, password string) (core.MediaUser, error) {
-	call, err := s.adapterWithin(ctx, id, "verify_password", signInSlotWait)
+	call, err := s.adapterWithin(ctx, id, "verify_password", personCall, signInSlotWait)
 	if err != nil {
 		return core.MediaUser{}, err
 	}
@@ -30,7 +30,9 @@ func (s *Service) AuthenticateUser(ctx context.Context, id, username, password s
 
 // MediaUserStatuses reads which users of one registered server are disabled.
 func (s *Service) MediaUserStatuses(ctx context.Context, id string) (map[string]bool, error) {
-	call, err := s.adapter(ctx, id, "user_statuses")
+	// The last answer stays valid when there is no new one, and it is asked for again soon. So
+	// no page and no change of a role waits for this.
+	call, err := s.adapterAtOnce(ctx, id, "user_statuses")
 	if err != nil {
 		return nil, err
 	}

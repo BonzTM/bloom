@@ -33,7 +33,7 @@ func TestCheckConnectionDoesNotNeedASlot(t *testing.T) {
 		adapter, service, id := newBlockedImageService(t)
 		errs := make(chan error, maxConcurrentCallsPerServer)
 		fillImageSlots(t, service, id, adapter, errs)
-		setQueuedCalls(service, id, maxQueuedCallsPerServer)
+		setQueuedCalls(service, id, maxWaitingCalls[imageCall])
 		started := time.Now()
 		if err := service.CheckConnection(context.Background(), id); err != nil {
 			t.Errorf("CheckConnection while every slot and the queue are full: %v", err)

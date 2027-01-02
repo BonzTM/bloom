@@ -3,14 +3,9 @@ package mediaserver
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
-
-// managementSlotWait lets a user operation queue briefly behind other calls to
-// the same server instead of failing an administrator's click at once.
-const managementSlotWait = 2 * time.Second
 
 // ManagedUsers lists one server's users with their policy facts, by name.
 func (s *Service) ManagedUsers(ctx context.Context, id string) (core.ManagedMediaUsers, error) {
@@ -73,7 +68,7 @@ func withUserCapability[Port any](
 	ctx context.Context, s *Service, id, operation string, allowed func(core.Capabilities) bool,
 	call func(context.Context, Port) error,
 ) error {
-	acquired, err := s.adapterWithin(ctx, id, operation, managementSlotWait)
+	acquired, err := s.adapter(ctx, id, operation)
 	if err != nil {
 		return err
 	}

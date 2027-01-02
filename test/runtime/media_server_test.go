@@ -52,55 +52,59 @@ func TestMediaServer(t *testing.T) {
 	}
 }
 
-// useEveryPlace keeps the four places for calls in use with images, as a page full of
-// pictures does, until the returned function is called. That one returns how long a
-// picture waited at least before Bloom had no place for it.
-func (s *site) useEveryPlace(ctx context.Context, t *testing.T) (free func() time.Duration) {
+// useEveryPlace takes the four places for calls with images that do not come, as a page full of
+// pictures does, until the returned function is called. More images wait for a place all the
+// time. Bloom gives up an image after 5 seconds, and the next one takes its place.
+func (s *site) useEveryPlace(ctx context.Context, t *testing.T) (free func()) {
 	t.Helper()
 	release := s.jellyfin.HoldImages()
+	began := time.Now()
 	ctx, stop := context.WithCancel(ctx)
 	var readers sync.WaitGroup
-	var mu sync.Mutex
-	var shortest time.Duration
 	for range 12 { // Four wait for the media server, the others for a place.
 		readers.Go(func() {
 			for ctx.Err() == nil {
-				asked := time.Now()
-				status, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/items/"+noRecord+"/image?type=Primary", nil)
-				if err != nil {
+				if _, _, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/items/"+noRecord+"/image?type=Primary", nil); err != nil {
 					return // The check is over, or Bloom stopped.
-				}
-				if took := time.Since(asked); status == http.StatusServiceUnavailable {
-					mu.Lock()
-					if shortest == 0 || took < shortest {
-						shortest = took
-					}
-					mu.Unlock()
 				}
 			}
 		})
 	}
-	s.wait(ctx, t, shortPass, "every place is in use", func(ctx context.Context) error {
-		_, err := s.refusesPage(ctx)
-		return err
+	s.wait(ctx, t, shortPass, "every place is in use", func(context.Context) error {
+		open := 0
+		for _, call := range s.jellyfin.Calls(http.MethodGet, "/Items/"+noRecord+"/Images/") {
+			if call.At.After(began) && call.Ended.IsZero() {
+				open++
+			}
+		}
+		if open < 4 {
+			return fmt.Errorf("%d images are under way", open)
+		}
+		return nil
 	})
-	return sync.OnceValue(func() time.Duration {
+	return sync.OnceFunc(func() {
 		stop()
 		release()
 		readers.Wait()
-		return shortest
 	})
 }
 
-// refusesPage: a page call finds no free place. It returns how long the answer took.
-func (s *site) refusesPage(ctx context.Context) (time.Duration, error) {
+// askForList opens a list while every place is in use. It comes before the images that wait, so it
+// gets the next place. When none becomes free in time, Bloom is busy, but it never says so at once.
+func (s *site) askForList(ctx context.Context, t *testing.T) (got bool) {
+	t.Helper()
 	asked := time.Now()
 	status, answer, err := s.api.Send(ctx, http.MethodGet, "/media-servers/"+s.serverID+"/libraries", nil)
 	took := time.Since(asked)
-	if err == nil && status != http.StatusServiceUnavailable {
-		err = fmt.Errorf("a page call answers %d after %s, want 503: %s", status, took, answer)
+	switch {
+	case err != nil:
+		t.Error(err)
+	case status == http.StatusOK:
+		return true
+	case status != http.StatusServiceUnavailable || took < time.Second:
+		t.Errorf("a list answers %d after %s, want 200, or 503 after 2 seconds: %s", status, took, answer)
 	}
-	return took, err
+	return false
 }
 
 // noPlace is how the log names a signup that found every place for calls to
@@ -161,6 +165,7 @@ func checkSignupWhileBusy(ctx context.Context, t *testing.T, s *site) {
 	created := len(s.jellyfin.Calls(http.MethodPost, "/Users/New"))
 	free := s.useEveryPlace(ctx, t)
 	defer free()
+	// The images have just begun, so they keep their places for longer than the signup waits.
 	status, answer, err := s.bloom.Visitor().Send(ctx, http.MethodPost, path, person)
 	if err != nil || status != http.StatusServiceUnavailable || !s.hadNoPlace(t, answer) {
 		t.Fatalf("the signup without a place answers %d (%v), want 503 for that reason: %s", status, err, answer)
@@ -201,21 +206,18 @@ func (s *site) workWhileBusy(ctx context.Context, t *testing.T, busy time.Durati
 	s.do(ctx, t, http.StatusCreated, "busy-import", http.MethodPost, "/imports",
 		standin.Object{"media_server_id": s.serverID, "source": "playback_reporting"}, &job)
 	failed := map[string]bool{}
-	var slowestPage time.Duration
+	lists := 0
 	for time.Since(started) < busy {
-		took, err := s.refusesPage(ctx)
-		if err != nil {
-			t.Error(err)
-		}
-		slowestPage = max(slowestPage, took)
 		s.noteFailures(ctx, t, job.ID, failed)
-		time.Sleep(500 * time.Millisecond)
+		if s.askForList(ctx, t) {
+			lists++
+			time.Sleep(500 * time.Millisecond)
+		}
 	}
-	// A picture waits for a place and a page call does not, on the same slow machine.
-	picture := free()
-	t.Logf("the slowest page call took %s, and a picture waited at least %s", slowestPage, picture)
-	if picture == 0 || slowestPage > picture/2 {
-		t.Errorf("the slowest page call took %s, want less than half of the %s that a picture waits", slowestPage, picture)
+	free()
+	t.Logf("%d lists got a place before the images that waited", lists)
+	if lists == 0 {
+		t.Error("no list got a place, and only images did")
 	}
 	freed := time.Now()
 	// An import whose write found the database busy goes on when its lease of 45 seconds

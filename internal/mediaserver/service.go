@@ -19,6 +19,11 @@ const (
 	// imageSlotWait leaves room in the HTTP operation budget for the image
 	// call itself once a slot frees.
 	imageSlotWait = 3 * time.Second
+	// personSlotWait is how long one answer for a person waits for a slot, such as a list
+	// or the change of an operator. Images give way to it, so it needs all of it only when
+	// the media server itself is slow. It leaves more than half of the HTTP operation
+	// budget for the call.
+	personSlotWait = 2 * time.Second
 )
 
 type credentialCipher interface {
@@ -39,7 +44,7 @@ type playbackSessionLister interface {
 func (s *Service) ItemImage(
 	ctx context.Context, id, itemID string, imageType core.ItemImageType, maxWidth int, ifNoneMatch string,
 ) (core.ItemImage, error) {
-	call, err := s.adapterWithin(ctx, id, "item_image", s.imageSlotWait)
+	call, err := s.adapterWithin(ctx, id, "item_image", imageCall, s.imageSlotWait)
 	if err != nil {
 		return core.ItemImage{}, err
 	}
@@ -91,6 +96,7 @@ type Service struct {
 	adapters          *adapterCache
 	registrationSlots chan struct{}
 	imageSlotWait     time.Duration
+	personSlotWait    time.Duration
 	// backgroundSlotWait is how long the calls of workers wait for a slot.
 	backgroundSlotWait time.Duration
 	playback           PlaybackLifecycle
@@ -123,7 +129,7 @@ func NewService(
 		reader: reader, writer: writer, cipher: cipher, factory: factory, clock: clock,
 		adapters:          newAdapterCache(clock, adapterCacheCapacity, adapterCacheTTL),
 		registrationSlots: make(chan struct{}, maxConcurrentRegistrations),
-		imageSlotWait:     imageSlotWait, backgroundSlotWait: core.BackgroundSlotWait,
+		imageSlotWait:     imageSlotWait, personSlotWait: personSlotWait, backgroundSlotWait: core.BackgroundSlotWait,
 	}, nil
 }
 
@@ -157,7 +163,7 @@ func (s *Service) Register(
 func (s *Service) persistRegistration(
 	ctx context.Context, record core.MediaServerRecord, adapter core.MediaServerAdapter,
 ) error {
-	build := s.adapters.begin(record.ID, "register", 0)
+	build := s.adapters.begin(record.ID, "register", personCall, 0)
 	if err := s.storeRecord(ctx, record); err != nil {
 		s.adapters.cancel(build)
 		closeIdleConnections(adapter)
@@ -359,7 +365,10 @@ func compareMediaUsers(left, right core.MediaUser) int {
 func (s *Service) AcquireUserProvisioner(
 	ctx context.Context, id string,
 ) (core.MediaUserProvisioner, func(), error) {
-	return s.acquireUserProvisioner(ctx, id, s.adapter)
+	// The slot is for a whole signup, which then makes several calls within the same budget.
+	return s.acquireUserProvisioner(ctx, id, func(ctx context.Context, id, operation string) (*adapterCall, error) {
+		return s.adapterWithin(ctx, id, operation, personCall, signInSlotWait)
+	})
 }
 
 func (s *Service) acquireUserProvisioner(
@@ -381,7 +390,9 @@ func (s *Service) acquireUserProvisioner(
 func (s *Service) FindUserByName(
 	ctx context.Context, id, name string,
 ) (core.MediaUser, bool, bool, error) {
-	call, err := s.adapter(ctx, id, "find_user_by_name")
+	// Nobody asked for this: it finds the own media user of somebody by the way, and the next
+	// visit tries again.
+	call, err := s.adapterAtOnce(ctx, id, "find_user_by_name")
 	if err != nil {
 		return core.MediaUser{}, false, false, err
 	}
@@ -604,15 +615,22 @@ func (s *Service) SetPublicURL(ctx context.Context, id, publicURL string) (core.
 	return s.Get(ctx, id)
 }
 
+// adapter resolves a call that a person waits for. Use it unless there is a reason for another one.
 func (s *Service) adapter(ctx context.Context, id, operation string) (*adapterCall, error) {
-	return s.adapterWithin(ctx, id, operation, 0)
+	return s.adapterWithin(ctx, id, operation, personCall, s.personSlotWait)
+}
+
+// adapterAtOnce resolves a call that fails when every slot is busy. It is for a question that
+// has another answer, or that Bloom asks again by itself. Each caller gives the reason.
+func (s *Service) adapterAtOnce(ctx context.Context, id, operation string) (*adapterCall, error) {
+	return s.adapterWithin(ctx, id, operation, personCall, 0)
 }
 
 // adapterWithin resolves a call that may queue up to wait for a busy slot.
 func (s *Service) adapterWithin(
-	ctx context.Context, id, operation string, wait time.Duration,
+	ctx context.Context, id, operation string, class callClass, wait time.Duration,
 ) (*adapterCall, error) {
-	call, err := s.resolveAdapter(ctx, s.adapters.begin(id, operation, wait))
+	call, err := s.resolveAdapter(ctx, s.adapters.begin(id, operation, class, wait))
 	if err == nil {
 		call, err = s.adapters.await(ctx, call, operation, wait)
 	}
@@ -622,9 +640,7 @@ func (s *Service) adapterWithin(
 // adapterWithoutSlot resolves a call that is not counted against the limit of
 // the server. It is for the health check, which makes one call at a time.
 func (s *Service) adapterWithoutSlot(ctx context.Context, id, operation string) (*adapterCall, error) {
-	build := s.adapters.begin(id, operation, 0)
-	build.class = slotlessCall
-	return s.resolveAdapter(ctx, build)
+	return s.resolveAdapter(ctx, s.adapters.begin(id, operation, slotlessCall, 0))
 }
 
 func (s *Service) resolveAdapter(ctx context.Context, build adapterBuild) (*adapterCall, error) {
