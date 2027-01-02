@@ -750,7 +750,15 @@ func checkStalledAndMissing(ctx context.Context, t *testing.T, s *downloadSite) 
 			t.Errorf("%s: it is missing after 12 seconds", kind)
 		}
 		minutesAgo := time.Now().UTC().Add(-5 * time.Minute).Format("2006-01-02T15:04:05.000000Z")
-		move("UPDATE downloads SET absent_since = '" + minutesAgo + "' WHERE id = '" + silent.ID + "' AND absent_since IS NOT NULL")
+		// Bloom asks every 10 seconds and some more, so the first list without it can still be to come.
+		s.wait(ctx, t, shortPass, kind+" gives a list without it", func(ctx context.Context) error {
+			moved, err := records.Exec(ctx, s.database.Driver, s.database.DSN,
+				"UPDATE downloads SET absent_since = '"+minutesAgo+"' WHERE id = '"+silent.ID+"' AND absent_since IS NOT NULL")
+			if err == nil && moved != 1 {
+				err = errors.New("no look has missed it yet")
+			}
+			return err
+		})
 		see(kind+" has it no more", silent.ID, func(now download) bool { return now.MissingSince != nil })
 		for _, job := range taken {
 			if silentJob(job) {
