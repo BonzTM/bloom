@@ -223,3 +223,13 @@ func TestSD2ParsedSelectorsAndExpressionsAreKept(t *testing.T) {
 		t.Errorf("without selectors: %+v, %v", plain, err)
 	}
 }
+
+// SD-2: a field of a JSON answer names its value in the selector, such as meta.name. An
+// attribute there would be lost without a word.
+func TestSD2AttributeOfAFieldInJSONIsRefused(t *testing.T) {
+	t.Parallel()
+	source := change(t, fixture(t, "tracker"), "      selector: meta.genres\n", "      selector: meta\n      attribute: genres\n")
+	if _, err := Read([]byte(source)); err == nil || !strings.Contains(err.Error(), "attribute") || !strings.Contains(err.Error(), "search.fields.genre") {
+		t.Errorf("error = %v", err)
+	}
+}

@@ -410,14 +410,16 @@ func (r *reader) fields(target *[]Field, answer AnswerType) read {
 	}
 }
 
-// attribute reads the name of an attribute. The trees of pages and XML answers have
-// them in small letters. In JSON it is the name of a value, which keeps its letters.
+// attribute reads the name of an attribute. The trees of pages and XML answers have them
+// in small letters. A value of a JSON answer has none: its selector names it, as in
+// meta.name.
 func (r *reader) attribute(target *string, answer AnswerType) read {
 	return func(node *yaml.Node) {
-		*target = r.scalar(node)
-		if answer != AnswerJSON {
-			*target = strings.ToLower(*target)
+		if answer == AnswerJSON {
+			r.fail(node, "attribute is only for pages and XML answers")
+			return
 		}
+		*target = strings.ToLower(r.scalar(node))
 	}
 }
 
