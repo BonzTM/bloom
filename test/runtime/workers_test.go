@@ -36,6 +36,7 @@ var (
 	older     = flag.String("older", "", "an older Bloom binary: check the upgrade from it, not the workers")
 	address   = flag.String("address", "", "private address of this machine for the stand-ins")
 	evidence  = flag.String("evidence", "", "folder for the evidence")
+	memory    = flag.String("memory", "", "folder in memory for the databases, so that the disk does not decide how fast Bloom answers")
 	// Binaries before 57ac91a need it. A current one must pass without it.
 	repeatSync = flag.Bool("repeat-sync", false, "ask for the library sync again when it fails")
 	manyTitles = flag.Bool("many-titles", false, "only the calendar, with 1,001 titles: takes about 5 minutes")
@@ -199,6 +200,20 @@ type site struct {
 	requestSite
 }
 
+// databaseFolder is a new folder for a SQLite database, in memory when the run has one.
+func databaseFolder(t *testing.T) string {
+	t.Helper()
+	if *memory == "" {
+		return t.TempDir()
+	}
+	folder, err := os.MkdirTemp(*memory, "database") //nolint:usetesting // t.TempDir cannot make its folder below the one in memory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIt(t, func() error { return os.RemoveAll(folder) }) })
+	return folder
+}
+
 // newSite starts a binary with everything around it and registers the media server. A failure here
 // means that nothing was proven.
 func newSite(ctx context.Context, t *testing.T, engine, name, binary string, more ...string) *site {
@@ -214,7 +229,7 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 	}
 	s := &site{binary: binary, evidence: filepath.Join(*evidence, name), repeatSync: *repeatSync || (*older != "" && binary == *older)}
 	must(os.MkdirAll(s.evidence, 0o700))
-	database, err := harness.NewDatabase(ctx, engine, t.TempDir())
+	database, err := harness.NewDatabase(ctx, engine, databaseFolder(t), *memory != "")
 	t.Cleanup(func() { closeIt(t, database.Close) }) // A check can give the site another one.
 	s.database = database
 	must(err)

@@ -103,7 +103,7 @@ func (s *site) comeFromBackup(ctx context.Context, t *testing.T) {
 		t.Fatal(err)
 	}
 	file := s.backupFile(ctx, t, s.binary)
-	restored, err := harness.NewDatabase(ctx, s.database.Driver, t.TempDir())
+	restored, err := harness.NewDatabase(ctx, s.database.Driver, databaseFolder(t), *memory != "")
 	t.Cleanup(func() { closeIt(t, restored.Close) })
 	if err != nil {
 		t.Fatal(err)

@@ -76,6 +76,13 @@ jobs:
       - run: make web-build # the binary embeds it
       - run: make verify-runtime # starts the built binary
       - run: make verify-workers # background work against stand-ins, on SQLite and a PostgreSQL container
+      - name: Keep the evidence of a failed check # the logs of each installation; there are only stand-ins, so no real key
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-runtime
+          path: /tmp/bloom-evidence.*/
+          retention-days: 7
 
   upgrade:
     runs-on: ubuntu-latest
@@ -93,6 +100,13 @@ jobs:
       - run: make web-ci # frontend dependencies from the lockfile
       - run: make web-build # the binary embeds it
       - run: make verify-upgrade # an installation of an older version, upgraded to this one
+      - name: Keep the evidence of a failed check # the logs of each installation; there are only stand-ins, so no real key
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-upgrade
+          path: /tmp/bloom-evidence.*/
+          retention-days: 7
 
   backup:
     runs-on: ubuntu-latest
