@@ -131,6 +131,9 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- SABnzbd no longer refuses, pauses, or fails a release that it never had. This happened when it
+  had a folder for backups of NZB files and a setting for duplicates, because Bloom gave every file
+  the same name.
 - Signing in with OpenID Connect works when the provider also publishes a signing key that
   Bloom cannot use, such as one on the curve secp256k1. Before, that one key made every
   sign-in through the provider fail.
