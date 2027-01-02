@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -102,19 +103,31 @@ type authorityHarness struct {
 	duringLookup func()
 }
 
-func newAuthorityHarness(t *testing.T) *authorityHarness {
-	t.Helper()
-	pool, err := db.Open(t.Context(), config.DatabaseConfig{
-		Driver: config.DriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "bloom.db"),
+// migratedDatabase has no record. To migrate one for each test takes longer than the test.
+var migratedDatabase = testutil.NewFileTemplate(func(path string) error {
+	pool, err := openAuthorityDatabase(context.Background(), path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(db.Migrate(context.Background(), pool, config.DriverSQLite), pool.Close())
+})
+
+func openAuthorityDatabase(ctx context.Context, path string) (*sql.DB, error) {
+	return db.Open(ctx, config.DatabaseConfig{
+		Driver: config.DriverSQLite, DSN: "file:" + path,
 		MaxOpenConns: 2, MaxIdleConns: 2, ConnMaxLifetime: time.Hour, ConnMaxIdleTime: time.Hour,
 	}, slog.New(slog.DiscardHandler))
+}
+
+func newAuthorityHarness(t *testing.T) *authorityHarness {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bloom.db")
+	migratedDatabase.Copy(t, path)
+	pool, err := openAuthorityDatabase(t.Context(), path)
 	if err != nil {
 		t.Fatalf("open SQLite: %v", err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	if err := db.Migrate(t.Context(), pool, config.DriverSQLite); err != nil {
-		t.Fatalf("migrate SQLite: %v", err)
-	}
 	h := &authorityHarness{
 		t: t, pool: pool, document: loadOpenAPI(t), audit: &recordingAudit{}, metrics: &countingMetrics{},
 		media: &fakeMediaAuthenticator{users: map[string]core.MediaUser{}}, logs: &strings.Builder{},
