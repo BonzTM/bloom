@@ -1,4 +1,4 @@
-package newznab
+package reply
 
 import (
 	"bytes"
@@ -48,7 +48,8 @@ const maxNZBLevels = 20
 // isNZB reads the whole document, so that a file that is cut off anywhere is found.
 // After the last tag, XML allows comments and instructions only.
 func isNZB(answer []byte) bool {
-	decoder := newDecoder(bytes.TrimPrefix(answer, []byte("\xef\xbb\xbf")))
+	decoder := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(answer, []byte("\xef\xbb\xbf"))))
+	decoder.Entity = xml.HTMLEntity
 	decoder.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
 		encoding, err := htmlindex.Get(label)
 		if err != nil {
@@ -156,8 +157,8 @@ func nextToken(rest []byte) (length int, ok bool) {
 	return length, err == nil && length <= len(rest)
 }
 
-// isMagnet reports whether the link names a torrent.
-func isMagnet(link string) bool {
+// IsMagnet reports whether the link names a torrent.
+func IsMagnet(link string) bool {
 	address, err := url.Parse(link)
 	if err != nil || !strings.EqualFold(address.Scheme, "magnet") {
 		return false
@@ -173,8 +174,8 @@ func isMagnet(link string) bool {
 	return false
 }
 
-// magnetFor makes a link from a hash. It returns "" when the hash is not valid.
-func magnetFor(hash, title string) string {
+// MagnetFor makes a link from a hash. It returns "" when the hash is not valid.
+func MagnetFor(hash, title string) string {
 	hash = strings.TrimSpace(hash)
 	if !infoHash.MatchString(hash) {
 		return ""

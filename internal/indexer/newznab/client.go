@@ -4,15 +4,14 @@ package newznab
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/reply"
 	"github.com/BonzTM/bloom/internal/outbound"
 )
 
@@ -83,7 +82,7 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 	}
 	capabilities, err := parseCapabilities(document, c.guard.HoldsSecret)
 	if err != nil {
-		return core.IndexerCapabilities{}, failure(operation, core.IndexerMalformed)
+		return core.IndexerCapabilities{}, reply.Failure(operation, core.IndexerMalformed)
 	}
 	return capabilities, nil
 }
@@ -102,40 +101,22 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 	results := parseFeed(document, c.protocol, c.guard.HoldsSecret)
 	results.Protocol = spokenProtocol(document)
 	if rootOf(document) != "rss" || len(results.Releases) == 0 && results.Skipped[core.IndexerSkipCutOff] > 0 {
-		return core.IndexerResults{}, failure(operation, core.IndexerMalformed)
+		return core.IndexerResults{}, reply.Failure(operation, core.IndexerMalformed)
 	}
 	return results, nil
 }
 
-// Fetch gets the file behind the link of a release. An answer that is not a whole
-// file of the protocol is an error with the reason, such as web_page.
+// Fetch gets the file behind the link of a release.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
 	const operation = "fetch"
 	if c.protocol == core.IndexerTorznab && outbound.IsMagnet(link.Reveal()) {
-		return magnetFile(operation, link)
+		return reply.Magnet(operation, link)
 	}
 	response, err := c.get(ctx, operation, link.Reveal(), maxFileBytes)
 	if err != nil {
 		return core.IndexerFile{}, err
 	}
-	if response.Magnet != (core.SecretText{}) {
-		return magnetFile(operation, response.Magnet)
-	}
-	if reason := notAFile(c.protocol, response.Body); reason != "" {
-		failed := failure(operation, core.IndexerMalformed)
-		failed.Reason = reason
-		return core.IndexerFile{}, failed
-	}
-	return core.IndexerFile{Data: response.Body}, nil
-}
-
-func magnetFile(operation string, link core.SecretText) (core.IndexerFile, error) {
-	if !isMagnet(link.Reveal()) {
-		failed := failure(operation, core.IndexerMalformed)
-		failed.Reason = "not_a_magnet_link"
-		return core.IndexerFile{}, failed
-	}
-	return core.IndexerFile{Magnet: link}, nil
+	return reply.File(operation, c.protocol, response)
 }
 
 func searchParameters(query core.IndexerQuery) (url.Values, error) {
@@ -177,7 +158,7 @@ func (c *Client) call(ctx context.Context, operation string, parameters url.Valu
 	}
 	document, err := toUTF8(response.Body)
 	if err != nil {
-		return nil, failure(operation, core.IndexerMalformed)
+		return nil, reply.Failure(operation, core.IndexerMalformed)
 	}
 	return document, nil
 }
@@ -185,7 +166,7 @@ func (c *Client) call(ctx context.Context, operation string, parameters url.Valu
 func (c *Client) get(ctx context.Context, operation, address string, maxBytes int64) (outbound.Response, error) {
 	response, err := c.guard.Get(ctx, outbound.Request{URL: address, MaxBytes: maxBytes})
 	if err != nil {
-		return outbound.Response{}, guardFailure(operation, err)
+		return outbound.Response{}, reply.GuardFailure(operation, err)
 	}
 	if response.Magnet != (core.SecretText{}) {
 		return response, nil // It has no body, so a search reports it as malformed.
@@ -194,33 +175,9 @@ func (c *Client) get(ctx context.Context, operation, address string, maxBytes in
 	if kind == "" {
 		return response, nil
 	}
-	failed := failure(operation, kind)
+	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, time.Now())
 	return outbound.Response{}, failed
-}
-
-func failure(operation string, kind core.IndexerErrorKind) *core.IndexerError {
-	return &core.IndexerError{Operation: operation, Kind: kind}
-}
-
-func guardFailure(operation string, err error) error {
-	refused, ok := errors.AsType[*outbound.Error](err)
-	if !ok {
-		return failure(operation, core.IndexerUnavailable)
-	}
-	kind := core.IndexerBlocked
-	switch refused.Reason {
-	case outbound.FailedTimeout:
-		kind = core.IndexerTimeout
-	case outbound.FailedTooLarge:
-		kind = core.IndexerTooLarge
-	case outbound.FailedCanceled, outbound.FailedCertificate, outbound.FailedUnreachable:
-		kind = core.IndexerUnavailable
-	default: // Every other reason is a refused address.
-	}
-	return &core.IndexerError{
-		Operation: operation, Kind: kind, Reason: string(refused.Reason), Host: refused.Host, Err: refused,
-	}
 }
 
 // errorKind reads the error document first, because sites send it with any status.
@@ -238,16 +195,5 @@ func errorKind(status int, body []byte) core.IndexerErrorKind {
 			return core.IndexerRejected
 		}
 	}
-	switch {
-	case status >= 200 && status <= 299:
-		return ""
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return core.IndexerUnauthorized
-	case status == http.StatusTooManyRequests:
-		return core.IndexerLimited
-	case status >= http.StatusInternalServerError || status == http.StatusRequestTimeout:
-		return core.IndexerUnavailable
-	default:
-		return core.IndexerMalformed
-	}
+	return reply.StatusKind(status)
 }

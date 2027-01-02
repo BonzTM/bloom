@@ -1,0 +1,220 @@
+package definition
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// requestSite is the site tracker with another search.
+func requestSite(t *testing.T, search string) Site {
+	t.Helper()
+	source := fixture(t, "tracker")
+	source = strings.Replace(source, "    search: [q]\n", "    search: [q]\n    tv-search: [q, season, ep, tmdbid]\n    movie-search: [q, imdbid]\n", 1)
+	source = strings.Replace(source, "    - {id: 2, cat: TV, desc: Shows}\n", "    - {id: 2, cat: TV, desc: Shows}\n    - {id: 3, cat: Audio}\n    - {id: 4, cat: Audio/MP3}\n", 1)
+	source = strings.Replace(source, "  - {name: free, type: checkbox, label: Free only}\n", `  - {name: free, type: checkbox, label: Free only}
+  - {name: sort, type: select, label: Sort, default: created_at, options: {created_at: new, size: size}}
+  - {name: uploader, type: text, label: Uploader}
+`, 1)
+	start, end := strings.Index(source, "search:\n  paths:"), strings.Index(source, "  rows:")
+	d, err := Read([]byte(source[:start] + "search:\n" + search + source[end:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Site{Definition: d, Address: "https://tracker.test", Settings: map[string]string{"apikey": "k&y", "free": "true"}}
+}
+
+func requestLines(requests []Request) string {
+	lines := make([]string, 0, len(requests))
+	for _, r := range requests {
+		lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s %s %s %s", r.Method, r.URL, r.Form, strings.TrimPrefix(fmt.Sprint(r.Header), "map"))))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// SD-3: the requests of the usual kinds of sites with an API, for each kind of search.
+func TestSD3Requests(t *testing.T) {
+	t.Parallel()
+	const tracker = `  paths:
+    - path: api/torrents/filter
+      response: {type: json}
+  headers:
+    Authorization: ["Bearer {{ .Config.apikey }}"]
+    X-Uploader: ["{{ .Config.uploader }}"]
+  inputs:
+    $raw: "{{ range .Categories }}&categories[]={{.}}{{end}}"
+    name: "{{ .Keywords }}"
+    seasonNumber: "{{ .Query.Season }}"
+    episodeNumber: "{{ .Query.Ep }}"
+    imdbId: "{{ .Query.IMDBIDShort }}"
+    tmdbId: "{{ .Query.TMDBID }}"
+    "free[]": "{{ if .Config.free }}100{{ else }}{{ end }}"
+    sortField: "{{ .Config.sort }}"
+  keywordsfilters:
+    - name: re_replace
+      args: ["\\.", " "]
+`
+	const tail = "free%5B%5D=100&sortField=created_at  [Authorization:[Bearer k&y]]"
+	season := 1
+	year := 2026
+	for name, test := range map[string]struct {
+		search string
+		query  core.IndexerQuery
+		want   string
+	}{
+		"what is new": {tracker, core.IndexerQuery{Mode: core.IndexerSearchText}, "GET https://tracker.test/api/torrents/filter?" + tail},
+		"a text": {
+			tracker,
+			core.IndexerQuery{Mode: core.IndexerSearchText, Text: "Dr. No & Co"},
+			"GET https://tracker.test/api/torrents/filter?name=Dr++No+%26+Co&" + tail,
+		},
+		"a film by its number, in one of its categories": {
+			tracker,
+			core.IndexerQuery{Mode: core.IndexerSearchMovie, IMDbID: "tt0055928", TMDBID: "646", Categories: []int{2000}},
+			"GET https://tracker.test/api/torrents/filter?categories[]=1&imdbId=0055928&" + tail,
+		},
+		"an episode": {
+			tracker,
+			core.IndexerQuery{Mode: core.IndexerSearchSeries, Text: "Show", Season: &season, Episode: "2", Categories: []int{5000, 2000}},
+			"GET https://tracker.test/api/torrents/filter?categories[]=1&categories[]=2&name=Show+S01E02&seasonNumber=1&episodeNumber=2&" + tail,
+		},
+		"a day of a daily show": {
+			tracker,
+			core.IndexerQuery{Mode: core.IndexerSearchSeries, Text: "Show", Season: &year, Episode: "12/31"},
+			"GET https://tracker.test/api/torrents/filter?name=Show+2026+12+31&seasonNumber=2026&episodeNumber=12%2F31&" + tail,
+		},
+		"a category that the site does not have": {tracker, core.IndexerQuery{Mode: core.IndexerSearchText, Categories: []int{7000}}, ""},
+		"a text in the path": {
+			"  paths: [{path: 'search/{{ re_replace .Keywords \"\\s+\" \"-\" }}/{{ .Query.Q }}?sort={{ .Config.sort }}', response: {type: json}}]\n  inputs: {page: 1}\n",
+			core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a  b/c?"},
+			"GET https://tracker.test/search/a-b%2Fc%3F/a%20%20b%2Fc%3F?sort=created_at&page=1  []",
+		},
+		"a form": {
+			"  paths: [{path: /api/search, method: '{{ if .Keywords }}post{{ else }}get{{ end }}', response: {type: json}}]\n  inputs: {q: '{{ .Keywords }}'}\n",
+			core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a b"},
+			"POST https://tracker.test/api/search q=a+b []",
+		},
+		"one path for each category": {
+			"  paths:\n    - {path: films, categories: [1], response: {type: json}, inputs: {own: 1}}\n    - {path: others, categories: ['!', 1], response: {type: json}, inheritinputs: false, inputs: {own: 2}}\n  inputs: {all: 3}\n",
+			core.IndexerQuery{Mode: core.IndexerSearchText, Categories: []int{2000, 5000}},
+			"GET https://tracker.test/films?all=3&own=1  []\nGET https://tracker.test/others?own=2  []",
+		},
+		"only films": {
+			"  paths:\n    - {path: films, categories: [1], response: {type: json}}\n    - {path: others, categories: ['!', 1], response: {type: json}}\n",
+			core.IndexerQuery{Mode: core.IndexerSearchText, Categories: []int{2040}},
+			"GET https://tracker.test/films  []",
+		},
+		"empty inputs that the site needs": {
+			"  paths: [{path: a, response: {type: json}}]\n  allowEmptyInputs: true\n  inputs: {q: '{{ .Keywords }}', x: 1}\n",
+			core.IndexerQuery{Mode: core.IndexerSearchText},
+			"GET https://tracker.test/a?q=&x=1  []",
+		},
+		"another host": {
+			"  paths: [{path: 'https://api.test/a', response: {type: json}}]\n", core.IndexerQuery{Mode: core.IndexerSearchText}, "GET https://api.test/a  []",
+		},
+	} {
+		requests, _, err := requestSite(t, test.search).Requests(t.Context(), test.query, testNow)
+		if got := requestLines(requests); err != nil || got != test.want {
+			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, got, test.want)
+		}
+	}
+}
+
+// A site that can only search for a text still finds an episode, and gets no numbers. A
+// checkbox that is off is empty.
+func TestRequestOfASiteWithoutShows(t *testing.T) {
+	t.Parallel()
+	season := 1
+	site := requestSite(t, "  paths: [{path: a, response: {type: json}}]\n  inputs: {t: '{{ .Query.Type }}', q: '{{ .Keywords }}', s: '{{ .Query.Season }}', id: '{{ .Query.TVDBID }}', f: '{{ .Config.free }}'}\n")
+	delete(site.Definition.Capabilities.Modes, "tv-search")
+	site.Settings["free"] = "false"
+	requests, _, err := site.Requests(t.Context(), core.IndexerQuery{Mode: core.IndexerSearchSeries, Text: "Show", TVDBID: "7", Season: &season}, testNow)
+	if got := requestLines(requests); err != nil || got != "GET https://tracker.test/a?t=search&q=Show+S01  []" {
+		t.Errorf("%s, %v", got, err)
+	}
+}
+
+// A search goes the whole way: the run of the request reads its answer.
+func TestSD3RequestAndAnswer(t *testing.T) {
+	t.Parallel()
+	site := Site{Definition: answerDefinition(t, "tracker"), Address: "https://tracker.test", Settings: map[string]string{"apikey": "key"}}
+	requests, run, err := site.Requests(t.Context(), core.IndexerQuery{Mode: core.IndexerSearchText, Text: "film"}, testNow)
+	if err != nil || len(requests) != 1 {
+		t.Fatal(requests, err)
+	}
+	answer, err := NewReader().ReadAnswer(t.Context(), site.Definition, requests[0].Path, run, []byte(trackerAnswer))
+	if err != nil || len(answer.Results) != 2 || answer.Results[0].Details != "https://tracker.test/torrents/7" {
+		t.Errorf("%+v, %v", answer, err)
+	}
+}
+
+func TestOffersOfASite(t *testing.T) {
+	t.Parallel()
+	offers := requestSite(t, "  paths: [{path: a, response: {type: json}}]\n").Definition.Offers()
+	if got := fmt.Sprint(offers.Categories, offers.Modes[core.IndexerSearchSeries], offers.Modes[core.IndexerSearchMovie], len(offers.Modes)); got != "[2000 3000 5000] [q season ep tmdbid] [q imdbid] 3" {
+		t.Error(got)
+	}
+}
+
+// A request can have the key in its address, and an error must not show it.
+func TestRequestErrorsHaveNoKey(t *testing.T) {
+	t.Parallel()
+	site := requestSite(t, "  paths: [{path: 'http://[{{ .Config.sitelink }}', response: {type: json}}]\n  inputs: {key: '{{ .Config.apikey }}'}\n")
+	site.Settings["apikey"] = "secret-key"
+	if _, _, err := site.Requests(t.Context(), core.IndexerQuery{Mode: core.IndexerSearchText}, testNow); err == nil || strings.Contains(err.Error(), "secret-key") {
+		t.Error(err)
+	}
+}
+
+// A wrong key is the most common mistake. The site sends its login page, or a message.
+func TestRefusedLogin(t *testing.T) {
+	t.Parallel()
+	source := strings.Replace(fixture(t, "tracker"), "search:\n  paths:", `login:
+  path: api/torrents
+  method: get
+  error:
+    - selector: a[href*="/login"]
+    - selector: ":root:contains(\"Unauthenticated\")"
+search:
+  paths:`, 1)
+	d, err := Read([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for answer, want := range map[string]bool{
+		`{"message":"Unauthenticated."}`: true, `<html><body><a href="https://tracker.test/login">Sign in</a></body></html>`: true,
+		`{"message":"Too many requests"}`: false, trackerAnswer: false, "": false,
+	} {
+		if got, err := NewReader().RefusesLogin(t.Context(), d, answerRun(), []byte(answer)); err != nil || got != want {
+			t.Errorf("%.60s: %v, %v", answer, got, err)
+		}
+	}
+	if got, err := NewReader().RefusesLogin(t.Context(), answerDefinition(t, "feed"), answerRun(), []byte("x")); err != nil || got {
+		t.Errorf("without a login: %v, %v", got, err)
+	}
+}
+
+// A file can bring a key of its own as the default of a setting. It is a credential too,
+// until the operator enters another one or none.
+func TestSecretsOfASite(t *testing.T) {
+	t.Parallel()
+	source := strings.Replace(fixture(t, "tracker"), "  - {name: apikey, type: text, label: Key}\n",
+		"  - {name: apikey, type: text, label: Key, default: shared-key}\n  - {name: pin, type: password, label: Pin}\n  - {name: username, type: text, label: User}\n", 1)
+	d, err := Read([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, settings := range map[string]map[string]string{
+		"shared-key": nil, "own 1234": {"apikey": "own", "pin": "1234", "username": "me"}, "": {"apikey": ""},
+	} {
+		var got []string
+		for _, secret := range (Site{Definition: d, Settings: settings}).Secrets() {
+			got = append(got, secret.Reveal())
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("secrets with %v = %q, want %q", settings, got, want)
+		}
+	}
+}
