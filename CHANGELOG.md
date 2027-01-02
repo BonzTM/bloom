@@ -131,6 +131,8 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- `bloom restore` says that a file is damaged also when the damage made a value that the database
+  refuses, such as a date. The exit code is 6. Before, it could be 1 or 8.
 - A form that checks a service before it saves takes no changes while it does. Before, what
   was typed during a slow save of a site, a media server, a download manager, a notification
   channel or a metadata key was lost with the form. Cancel still works.

@@ -69,6 +69,9 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
       every Bloom makes it first. So its unique name decides between two that come at the same time.
     A private place has a lock as long as its restore runs. The next restore removes the ones without.
     No other command of Bloom has to know about restores.
+    The file comes from a pipe, so its checksum is known only at the end. When the database refuses a
+    record, the restore reads the rest first. Then it says whether the file was changed, or whether the
+    fault is one of the database.
 12. **One record is added:** when the restore happened, and from which backup. It tells later work
     what waited in the backup and can have happened since.
 
