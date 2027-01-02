@@ -3,6 +3,7 @@ package definition
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,6 +38,19 @@ func (s Site) DownloadHeader(ctx context.Context, run Run) (http.Header, error) 
 	return s.headerFrom(ctx, run, s.Definition.Download.Headers)
 }
 
+// forBefore is for the path of the call before a download. That can be the whole link of the
+// result, so its signs stay as they are. A single value of the query is decoded in run, so it is
+// encoded again.
+func (r Run) forBefore() Run {
+	r.Values = maps.Clone(r.Values)
+	for name, value := range r.Values {
+		if strings.HasPrefix(name, "DownloadUri.Query.") {
+			r.Values[name] = strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+		}
+	}
+	return r
+}
+
 // BeforeRequest is the one that the site wants before the download, such as a "thank you".
 // It returns false when there is none.
 func (s Site) BeforeRequest(ctx context.Context, run Run) (Request, bool, error) {
@@ -44,8 +58,7 @@ func (s Site) BeforeRequest(ctx context.Context, run Run) (Request, bool, error)
 		return Request{}, false, nil
 	}
 	before := s.Definition.Download.Before
-	// The path can be the whole link of the result, so its signs stay as they are.
-	address, err := run.Fill(ctx, before.Path)
+	address, err := run.forBefore().Fill(ctx, before.Path)
 	if err != nil {
 		return Request{}, false, fmt.Errorf("path before the download: %w", err)
 	}

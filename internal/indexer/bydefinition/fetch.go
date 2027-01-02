@@ -71,10 +71,14 @@ func (f *fetch) start(ctx context.Context, link string) (core.IndexerFile, error
 	if err != nil {
 		return core.IndexerFile{}, err
 	}
+	hasHash := download.InfoHash != nil && download.InfoHash.FromBefore && page.Body != nil
+	if !hasHash {
+		f.forgetPages() // The next answer can need that memory.
+	}
 	if download.InfoHash == nil && len(download.Selectors) == 0 {
 		return f.file(ctx, link)
 	}
-	if download.InfoHash == nil || !download.InfoHash.FromBefore || page.Body == nil {
+	if !hasHash {
 		if page, err = f.page(ctx, definition.Request{Method: http.MethodGet, URL: link, Header: f.header}); err != nil {
 			return core.IndexerFile{}, err
 		}

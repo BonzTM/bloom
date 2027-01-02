@@ -53,6 +53,18 @@ func secretPattern(secret string) *regexp.Regexp {
 	return regexp.MustCompile(pattern.String())
 }
 
+// addSecret looks for the value of a cookie from now on.
+func (c *Client) addSecret(value string) {
+	for _, secret := range CookieSecrets(value) {
+		pattern := secretPattern(secret.Reveal())
+		c.secretsMu.Lock()
+		if !slices.ContainsFunc(c.secrets, func(known *regexp.Regexp) bool { return known.String() == pattern.String() }) {
+			c.secrets = append(c.secrets, pattern)
+		}
+		c.secretsMu.Unlock()
+	}
+}
+
 // byByte makes one character of each byte, so that a letter of several bytes is
 // found when only some of them are encoded.
 func byByte(text string) string {
@@ -89,6 +101,8 @@ func (c *Client) HoldsSecret(text string) bool { return c.holdsSecret(text) }
 // turns its first characters into another one. Text with more levels than anybody
 // needs counts as a credential.
 func (c *Client) holdsSecret(text string) bool {
+	c.secretsMu.RLock()
+	defer c.secretsMu.RUnlock()
 	for range maxEncodedLevels {
 		bytes := byByte(text)
 		if slices.ContainsFunc(c.secrets, func(secret *regexp.Regexp) bool { return secret.MatchString(bytes) }) {

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -56,6 +57,9 @@ type Policy struct {
 	// Gate starts each call and each redirect, when it is set. A client that makes several
 	// calls for one task needs it, because the module can go off between them (ADR 0013).
 	Gate core.ModuleGate
+	// Cookies are the ones of the origin, which also sets them. They stand in place of a Cookie
+	// header of the caller. Nil keeps none.
+	Cookies *Cookies
 	// Timeout limits a call with its redirects and answer. The default is 30 seconds.
 	Timeout time.Duration
 	// Resolver and Dialer replace the network in tests.
@@ -118,9 +122,12 @@ type call struct {
 
 // Client makes calls under one policy.
 type Client struct {
-	origin    *url.URL
-	hosts     []string
+	origin  *url.URL
+	hosts   []string
+	cookies *Cookies
+	// secrets grows with each cookie that the origin sets.
 	secrets   []*regexp.Regexp
+	secretsMu sync.RWMutex
 	redirects int
 	magnet    bool
 	admit     func(context.Context) error
@@ -152,8 +159,23 @@ func New(policy Policy) (*Client, error) {
 	for _, host := range policy.Hosts {
 		client.hosts = append(client.hosts, strings.ToLower(strings.TrimSuffix(host, ".")))
 	}
+	if client.cookies = policy.Cookies; client.cookies != nil {
+		kept, _ := client.cookies.Kept()
+		for _, cookie := range kept {
+			client.addSecret(cookie.Value)
+		}
+	}
 	client.transport = newTransport(dialWithinCall(SafeDialContext(policy.Resolver, policy.Dialer, client.checkAddress)))
 	return client, nil
+}
+
+// ReplaceCookies puts others in the place of the ones of the policy, for example those that
+// another process has stored. Their values are secrets from now on, and so are the old ones.
+func (c *Client) ReplaceCookies(kept []Cookie, changed bool) {
+	for _, cookie := range kept {
+		c.addSecret(cookie.Value)
+	}
+	c.cookies.replace(kept, changed)
 }
 
 // Origin returns the scheme, host, and port of an address in one spelling. A
@@ -348,8 +370,15 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 	if err != nil {
 		return Response{}, &Error{Reason: RefusedAddress}
 	}
-	if one.header != nil && sameOrigin(target, c.origin) {
+	atOrigin := sameOrigin(target, c.origin)
+	if one.header != nil && atOrigin {
 		request.Header = one.header.Clone()
+	}
+	if c.cookies != nil {
+		request.Header.Del("Cookie")
+		if cookie := c.cookies.header(target); atOrigin && cookie != "" {
+			request.Header.Set("Cookie", cookie)
+		}
 	}
 	if request.Header.Get("User-Agent") == "" {
 		request.Header.Set("User-Agent", "Bloom")
@@ -362,6 +391,11 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 		return Response{}, err
 	}
 	defer func() { _ = answer.Body.Close() }()
+	if c.cookies != nil && atOrigin {
+		for _, value := range c.cookies.take(target, answer.Header) {
+			c.addSecret(value)
+		}
+	}
 	response := Response{Status: answer.StatusCode, Header: answer.Header}
 	if redirectOf(response) != "" {
 		return response, nil
