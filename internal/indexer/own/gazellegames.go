@@ -93,34 +93,39 @@ func readGazelleGames(a account, data []byte) (listing, error) {
 		return listing{}, errUnknownAnswer
 	}
 	all := newListing()
-	for _, number := range slices.SortedFunc(maps.Keys(groups), newestFirst) {
-		all = all.with(readGame(a, number, groups[number]))
+	releases := map[string]listing{} // by their numbers, which are of the whole site
+	for groupID, group := range groups {
+		if !readGame(a, groupID, group, releases) {
+			all = all.with(unreadable())
+		}
+	}
+	for _, number := range slices.SortedFunc(maps.Keys(releases), newestFirst) {
+		all = all.with(releases[number])
 	}
 	if all.rows == 0 {
 		return listing{}, errUnknownAnswer // It has groups and no release.
 	}
-	return all.known()
+	return all.byTime().known()
 }
 
-// readGame reads the releases of one group. They are an object with a name for each too, and
-// an empty list when there is none.
-func readGame(a account, groupID string, raw json.RawMessage) listing {
+// readGame adds the releases of one group. They are an object with a name for each too, and an
+// empty list when there is none. It returns false when the group cannot be read.
+func readGame(a account, groupID string, raw json.RawMessage, releases map[string]listing) bool {
 	var group gamesGroup
 	if json.Unmarshal(raw, &group) != nil {
-		return unreadable()
+		return false
 	}
-	all := newListing()
 	if string(group.Torrents) == "[]" {
-		return all
+		return true
 	}
 	var named map[string]json.RawMessage
 	if json.Unmarshal(group.Torrents, &named) != nil || named == nil {
-		return unreadable()
+		return false
 	}
-	for _, number := range slices.SortedFunc(maps.Keys(named), newestFirst) {
-		all = all.with(read([]json.RawMessage{named[number]}, func(one gamesTorrent) row { return rowOfGames(a, group, groupID, number, one) }))
+	for number, one := range named {
+		releases[number] = read([]json.RawMessage{one}, func(one gamesTorrent) row { return rowOfGames(a, group, groupID, number, one) })
 	}
-	return all
+	return true
 }
 
 func rowOfGames(a account, group gamesGroup, groupID, number string, one gamesTorrent) row {

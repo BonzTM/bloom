@@ -3,6 +3,7 @@ package own
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,13 @@ func (l listing) with(found listing) listing {
 	l.releases = append(l.releases, found.releases...)
 	l.rows += found.rows
 	l.elsewhere += found.elsewhere
+	return l
+}
+
+// byTime is for an answer that has its results as an object, which has no order. The newest come
+// first, and those without a time come last. Where that decides nothing, they stay as they are.
+func (l listing) byTime() listing {
+	slices.SortStableFunc(l.releases, func(one, other core.IndexerRelease) int { return other.PublishedAt.Compare(one.PublishedAt) })
 	return l
 }
 

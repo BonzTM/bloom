@@ -680,6 +680,41 @@ func TestTitlesOfGazelle(t *testing.T) {
 	}
 }
 
+// An object has no order, so the newest releases come first by their time. The limit then takes
+// away the oldest ones, and not a new release of an old group.
+func TestTheLimitKeepsTheNewestReleases(t *testing.T) {
+	added := func(hours int) string { return testNow.Add(time.Duration(hours) * time.Hour).Format(time.DateTime) }
+	old := []string{`"7000":{"ReleaseTitle":"Newest","Time":"` + added(1) + `"}`}
+	recent := make([]string, 0, maxResults)
+	for index := range maxResults {
+		recent = append(recent, fmt.Sprintf(`"%d":{"ReleaseTitle":"Recent %d","Time":"%s"}`, 5000+index, index, added(index-maxResults)))
+	}
+	games := `{"status":"success","response":{"3":{"Torrents":{` + strings.Join(old, ",") + `}},"900":{"Torrents":{` + strings.Join(recent, ",") + `}}}}`
+	shows := make([]string, 0, maxResults+1)
+	for index := range maxResults + 1 { // The newest one has the lowest number.
+		shows = append(shows, fmt.Sprintf(`"%d":{"ReleaseName":"%d","DownloadURL":"http://site.test/f","Time":"%d"}`, 5000+index, index, testNow.Add(-time.Duration(index)*time.Hour).Unix()))
+	}
+	for id, test := range map[string]struct{ answer, first, last string }{
+		"gazellegames":   {games, "Newest", "Recent 1"},
+		"broadcasthenet": {`{"result":{"results":"101","torrents":{` + strings.Join(shows, ",") + `}}}`, "0", "99"},
+	} {
+		results, err := newClient(t, newWorld(t, says(http.StatusOK, test.answer)), id).Search(t.Context(), core.IndexerQuery{})
+		if err != nil || len(results.Releases) != maxResults || results.Releases[0].Title != test.first || results.Releases[maxResults-1].Title != test.last {
+			t.Errorf("%s: %d results, %v", id, len(results.Releases), err)
+		}
+	}
+	// Without a time, or with the same one, the number decides, also across groups.
+	same := `{"status":"success","response":{"900":{"Torrents":{"5":{"ReleaseTitle":"5"},"8":{"ReleaseTitle":"8","Time":"` + added(0) + `"}}},"3":{"Torrents":{"6":{"ReleaseTitle":"6"},"10":{"ReleaseTitle":"10","Time":"` + added(0) + `"}}}}}`
+	results, err := newClient(t, newWorld(t, says(http.StatusOK, same)), "gazellegames").Search(t.Context(), core.IndexerQuery{})
+	titles := make([]string, 0, len(results.Releases))
+	for _, release := range results.Releases {
+		titles = append(titles, release.Title)
+	}
+	if err != nil || !slices.Equal(titles, []string{"10", "8", "6", "5"}) {
+		t.Errorf("the same time: %q, %v", titles, err)
+	}
+}
+
 // SD-6: an answer with too many parts, or a very large one, ends this search and no more.
 func TestSD6HostileAnswers(t *testing.T) {
 	parts := `[` + strings.Repeat(`{},`, 200_000) + `{}]`

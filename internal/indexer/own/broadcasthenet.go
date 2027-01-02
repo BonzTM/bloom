@@ -120,7 +120,7 @@ func readBroadcastheNet(a account, data []byte) (listing, error) {
 			size: string(one.Size), seeders: string(one.Seeders), leechers: string(one.Leechers),
 			published: unix(string(one.Time)), categories: a.about.Definition.CommonNumbers("tv", ""),
 		}
-	}).known()
+	}).byTime().known()
 }
 
 // newestFirst orders the numbers of releases, because an object has no order.
