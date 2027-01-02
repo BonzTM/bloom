@@ -125,8 +125,12 @@ func (s *site) person(ctx context.Context, t *testing.T, name string, permission
 	return client
 }
 
-// inDays is the day that many days from today.
-func inDays(days int) string { return time.Now().UTC().AddDate(0, 0, days).Format(time.DateOnly) }
+// startedAt is when this run began. Its day stays today for every check, because a run
+// can pass midnight.
+var startedAt = time.Now().UTC()
+
+// inDays is the day that many days from the day of startedAt.
+func inDays(days int) string { return startedAt.AddDate(0, 0, days).Format(time.DateOnly) }
 
 func calendarPath() string { return "/calendar?from=" + inDays(-10) + "&to=" + inDays(50) }
 

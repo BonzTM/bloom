@@ -45,12 +45,19 @@ type upgrade struct {
 	withPages bool
 }
 
+// oneDay is longer than the time between the pages of the older version and the same pages
+// of the newer one. The statistics list the last 30 days, so a midnight takes one away.
+const oneDay = 5 * time.Minute
+
 func TestUpgrade(t *testing.T) {
 	if *older == "" {
 		return // TestWorkers is the one that runs.
 	}
 	t.Parallel() // The upgrade and the step back have their own installations.
-	ctx := expect(t, (len(upgradeChecks)+len(workers)+1)*len(strings.Split(*engines, ",")), 10*time.Minute)
+	ctx := expect(t, (len(upgradeChecks)+len(workers)+1)*len(strings.Split(*engines, ",")), 10*time.Minute+oneDay)
+	if err := harness.WaitPastMidnight(ctx, oneDay); err != nil {
+		t.Fatal(err)
+	}
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
