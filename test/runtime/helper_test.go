@@ -161,6 +161,15 @@ func (s *site) waitForHelper(ctx context.Context, t *testing.T, name, want strin
 	})
 }
 
+// leaveHelpedSite is a site that may use the helper, and has a pass.
+func (s *site) leaveHelpedSite(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.indexer.BotCheck(standin.CheckedPath, true)
+	body := s.newDefinedSite(ctx, t, "pagetable", "Helped site", standin.CheckedPath)
+	body["use_helper"] = true
+	s.do(ctx, t, http.StatusCreated, "helped-site", http.MethodPost, "/indexers/sites", body, nil)
+}
+
 // checkHelperAfterReturn: SD-12 for the helper. The older version kept it and made no call.
 func checkHelperAfterReturn(ctx context.Context, t *testing.T, s *site, state *rollback) {
 	t.Helper()
@@ -176,5 +185,11 @@ func checkHelperAfterReturn(ctx context.Context, t *testing.T, s *site, state *r
 			}
 		}
 	}
+	id := text(find(state.before["indexer_sites"], "name", "Helped site")["id"])
+	was, is := find(state.before["indexer_site_definitions"], "site_id", id), find(s.snapshot(ctx, t)["indexer_site_definitions"], "site_id", id)
+	if len(state.before["indexer_site_passes"].Rows) != 1 || was == nil || is["use_helper"] != was["use_helper"] || was["use_helper"] == "0" || was["use_helper"] == "FALSE" {
+		t.Errorf("the site used the helper: %v, and now: %v, and %d passes were stored", was["use_helper"], is["use_helper"], len(state.before["indexer_site_passes"].Rows))
+	}
+	s.do(ctx, t, http.StatusOK, "helped-after-return", http.MethodPost, "/indexers/sites/"+id+"/test", nil, nil)
 	s.waitForHelper(ctx, t, "it works after the second upgrade", "ok")
 }

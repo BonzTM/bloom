@@ -105,6 +105,7 @@ func TestRollback(t *testing.T) {
 			s.leaveTrackers(ctx, t)
 			s.helperSaved(ctx, t, s.helper.URL)
 			s.leaveOwnSites(ctx, t)
+			s.leaveHelpedSite(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")
 			s.leaveDownloads(ctx, t, state)

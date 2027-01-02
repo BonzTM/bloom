@@ -22,7 +22,7 @@ WHERE site_id = $4 AND indexer_site_definitions.free_at <= $2
       WHERE site.connection = $6
         AND (site.wait_until IS NULL OR site.wait_until <= $2
              OR site.wait_until <= $7
-                AND ($1 = 0 OR site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper')))
+                AND ($1 = 0 OR site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper', 'helper_unreachable', 'helper_failed', 'bot_check_stays')))
   )
 `
 
@@ -256,7 +256,7 @@ const endIndexerFailure = `-- name: EndIndexerFailure :exec
 UPDATE indexer_sites
 SET failures = 0, needs_search = FALSE, failed_since = NULL, failure_reason = '', failure_host = '', wait_until = NULL
 WHERE id = $1
-  AND (wait_until <= $2 OR failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper'))
+  AND (wait_until <= $2 OR failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper', 'helper_unreachable', 'helper_failed', 'bot_check_stays'))
 `
 
 type EndIndexerFailureParams struct {
@@ -702,7 +702,7 @@ SELECT used.site_id FROM indexer_site_definitions AS used
 JOIN indexer_sites AS site ON site.id = used.site_id
 WHERE used.turned_off_at IS NULL
   AND (site.wait_until IS NULL OR site.wait_until <= $1
-       OR used.judged_set_id <> $2 AND site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper'))
+       OR used.judged_set_id <> $2 AND site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper', 'helper_unreachable', 'helper_failed', 'bot_check_stays'))
   AND (used.judged_set_id <> $2 OR used.update_state = 'waiting')
   AND (used.update_at IS NULL OR used.update_at <= $1)
 ORDER BY used.site_id

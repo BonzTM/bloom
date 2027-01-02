@@ -60,7 +60,7 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 		}
 		return search, nil
 	})
-	foundNothing := len(answer.Results.Releases)+len(answer.Results.Skipped) == 0
+	foundNothing := func() bool { return len(answer.Results.Releases)+len(answer.Results.Skipped) == 0 }
 	if err = s.settleDoubt(ctx, answer.Site, doubt{client, core.IndexerUseSearch, deadline, foundNothing, err, search}); err != nil {
 		return SiteAnswer{}, s.noteFailure(ctx, site, err)
 	}

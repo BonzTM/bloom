@@ -27,6 +27,8 @@ func waitAfter(count int, failed *core.IndexerError) time.Duration {
 	switch {
 	case failed.RetryAfter > 0:
 		return min(failed.RetryAfter, maxWait)
+	case failed.Kind == core.IndexerHelperAway:
+		return waitSteps()[0] // The site has done nothing wrong, and works as soon as the helper does.
 	case failed.Kind == core.IndexerUnauthorized || failed.Kind == core.IndexerMissingCredentials || failed.Kind == core.IndexerNeedsCookie ||
 		failed.Kind == core.IndexerLoginRefused || failed.Kind == core.IndexerNeedsCode ||
 		failed.Kind == core.IndexerNeedsPicture || failed.Kind == core.IndexerLoginOrPictureRefused:
@@ -54,7 +56,7 @@ func FailureReason(err error) string {
 // failure. Most sites give that list for any key, and a bot check can stand before the search alone.
 func showsOnlyInSearch(kind core.IndexerErrorKind) bool {
 	return kind == core.IndexerUnauthorized || kind == core.IndexerWrongProtocol || kind == core.IndexerRejected ||
-		kind == core.IndexerNeedsHelper
+		kind == core.IndexerNeedsHelper || kind == core.IndexerHelperAway || kind == core.IndexerHelperFailed || kind == core.IndexerCheckStays
 }
 
 // noteFailure stores a failed call of a site, and returns the error of the call. A call

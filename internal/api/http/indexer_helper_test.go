@@ -123,3 +123,37 @@ func TestSD11TheHelperNeedsThePermission(t *testing.T) {
 		t.Errorf("%d changes arrived", h.indexerHelper.changes)
 	}
 }
+
+// SD-9 in the API: a site uses the helper only when somebody says so. A change that does not
+// mention it changes nothing, and a pass that takes long is no failure.
+func TestSD9SiteThatUsesTheHelper(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1", UsesHelper: true}
+	yes, no := true, false
+	for text, want := range map[string]*bool{"": nil, `,"use_helper":true`: &yes, `,"use_helper":false`: &no} {
+		body := `{"definition_id":"alpha","definition_checksum":"c0ffee","name":"Alpha","address":"https://alpha.test/"` + text + `}`
+		response := h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie)
+		if got := h.indexerSites.settings.UseHelper; response.Code != http.StatusCreated || (got == nil) != (want == nil) || got != nil && *got != *want || !strings.Contains(response.Body.String(), `"uses_helper":true`) {
+			t.Errorf("%q = %d %s, and the service got %v", text, response.Code, response.Body, got)
+		}
+		assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
+	}
+	for name, test := range map[string]struct {
+		err    error
+		status int
+		want   string
+	}{
+		"the pass takes long": {core.ErrIndexerPassing, 409, `"code":"indexer_bot_check_running"`},
+		"the check stays":     {&core.IndexerError{Operation: "pass the bot check", Kind: core.IndexerCheckStays}, 422, `"reason":"bot_check_stays"`},
+		"the helper is away":  {&core.IndexerError{Operation: "pass the bot check", Kind: core.IndexerHelperAway}, 422, `"reason":"helper_unreachable"`},
+		"the helper failed":   {&core.IndexerError{Operation: "pass the bot check", Kind: core.IndexerHelperFailed}, 422, `"reason":"helper_failed"`},
+		"there is no helper":  {&core.IndexerError{Operation: "call", Kind: core.IndexerNeedsHelper}, 422, `"reason":"needs_helper"`},
+	} {
+		h.indexerSites.err = test.err
+		response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", "", cookie)
+		if response.Code != test.status || !strings.Contains(response.Body.String(), test.want) {
+			t.Errorf("%s = %d %s", name, response.Code, response.Body)
+		}
+		assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/ErrorResponse")
+	}
+}

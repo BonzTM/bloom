@@ -39,6 +39,7 @@ func indexersModule(parts indexersParts) module {
 		workers: []worker{
 			{name: "indexer sites", run: parts.sites.Run},
 			{name: "indexer sign-ins", run: parts.sites.RunSignIns},
+			{name: "indexer bot checks", run: parts.sites.RunPasses},
 			{name: "release searches", run: parts.searches.Run},
 			{name: "definition sets", run: parts.loader.Run},
 			{name: "definition updates", run: parts.sites.RunUpdates},
@@ -76,6 +77,7 @@ func wireIndexers(
 		Store: store, Cipher: cipher, Gate: gate, Clock: clock, Logger: logger, NewSite: indexer.NewSiteClient,
 		SwitchedAt:  func(ctx context.Context) (time.Time, error) { return switchedAt(ctx, switches, moduleIndexers) },
 		Definitions: parts.catalog, NewDefinitionSite: indexer.NewDefinitionSites(definition.NewReader(logger), clock, logger),
+		Helper: parts.helper,
 	})
 	if err != nil {
 		return indexersParts{}, fmt.Errorf("build indexer service: %w", err)

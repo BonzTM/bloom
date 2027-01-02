@@ -58,7 +58,8 @@ func (s *Service) siteCause(site core.IndexerSite) core.AlertCause {
 	}
 	if failure := site.Failure; failure != nil {
 		cause.Presence, cause.Reason, cause.Since = core.AlertPresent, failure.Reason, failure.Since
-		cause.Held = failure.Count < 2 && !s.now().Before(failure.WaitUntil)
+		cause.Held = failure.Count < 2 && !s.now().Before(failure.WaitUntil) ||
+			failure.Reason == string(core.IndexerHelperAway) // The alert for the helper tells it for all of its sites.
 	}
 	return cause
 }

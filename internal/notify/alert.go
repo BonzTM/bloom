@@ -33,6 +33,9 @@ var alertReasons = map[string]string{
 	string(core.IndexerNeedsPicture):          "It shows a picture that a person has to read.",
 	string(core.IndexerPictureUnusable):       "Its login has no picture that Bloom can show.",
 	string(core.IndexerLoginOrPictureRefused): "It refuses the login or the answer to its picture.",
+	string(core.IndexerHelperAway):            "The helper for its bot check does not answer.",
+	string(core.IndexerHelperFailed):          "The helper could not pass its bot check.",
+	string(core.IndexerCheckStays):            "Its bot check stands there again right after the helper has passed it.",
 }
 
 // alertWords are the words for one kind of alert.

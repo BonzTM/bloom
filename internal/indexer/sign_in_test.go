@@ -148,7 +148,7 @@ func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
 	}
 	defer func() { s.shows, s.answered = false, nil }()
 	if err := s.call(ctx, "signin"); err != nil {
-		return true, err
+		return kindOfError(err) != core.IndexerNeedsHelper, err
 	}
 	select {
 	case <-time.After(takes):

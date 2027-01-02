@@ -25,6 +25,9 @@ const (
 	versionLimit = 10 * time.Second
 	// passLimit bounds a call that opens a page, with the start of the browser.
 	passLimit = 30 * time.Second
+	// answerLimit bounds the question after that, whether the helper is there at all. Both fit
+	// into the turn of the site.
+	answerLimit = 5 * time.Second
 )
 
 // Config is one helper.

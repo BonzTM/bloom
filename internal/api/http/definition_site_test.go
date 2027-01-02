@@ -20,7 +20,7 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 	body := `{"definition_id":"alpha","definition_checksum":"c0ffee","name":"Alpha","address":"https://alpha.test/","settings":{"apikey":"` + indexerSiteKey + `","sort":"new","free":null}}`
 	response := h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie)
 	got := response.Body.String()
-	if response.Code != http.StatusCreated || !strings.Contains(got, `"definition":{"id":"alpha","version":"v1","settings":{"sort":"new"},"stored_settings":["apikey"]}`) || strings.Contains(got, indexerSiteKey) {
+	if response.Code != http.StatusCreated || !strings.Contains(got, `"definition":{"id":"alpha","version":"v1","settings":{"sort":"new"},"stored_settings":["apikey"],"uses_helper":false}`) || strings.Contains(got, indexerSiteKey) {
 		t.Errorf("create = %d %s", response.Code, got)
 	}
 	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
@@ -79,6 +79,10 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 	h.indexerSites.err = &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, "must be the one of the form that you read") {
 		t.Errorf("without a form: %s", got)
+	}
+	h.indexerSites.err = &core.IndexerSiteFieldError{Field: "use_helper", Code: "not_supported"}
+	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, `"field":"use_helper"`) || !strings.Contains(got, "not possible for this site") {
+		t.Errorf("a site that takes no helper: %s", got)
 	}
 	h.indexerSites.err = core.ErrIndexerDefinitionChanged
 	if response = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"indexer_definition_changed"`) {

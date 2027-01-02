@@ -22,7 +22,10 @@ const (
 	// maxAnswer is longer than what a picture shows.
 	maxAnswer = 100
 	// ticketFrame is more than a ticket has beside the form, with its seal.
-	ticketFrame = 1 << 10
+	ticketFrame = 1<<10 + maxTicketPass
+	// maxTicketPass is longer than most passes for a bot check. Without it in the ticket, the
+	// helper opens the page once more.
+	maxTicketPass = 3 << 10
 	// longestTicket is the length of a ticket with the longest form, which is base64 in it.
 	longestTicket = ((core.MaxIndexerPictureForm+2)/3*4 + ticketFrame + 2) / 3 * 4
 	// newSite stands for a site that is not stored yet, so each check of it has another ID.
@@ -88,6 +91,8 @@ type ticket struct {
 	Version    string    `json:"version"`
 	Ends       time.Time `json:"ends"`
 	Form       []byte    `json:"form"`
+	// Pass is the one for the bot check of a site that is not stored yet.
+	Pass *ticketPass `json:"pass,omitempty"`
 }
 
 // signInAs sends the login once. For a person, a site with a picture shows it first.
@@ -98,19 +103,21 @@ func (s *Service) signInAs(ctx context.Context, client SiteClient, wish loginWis
 	}
 	shows, hasPicture := picturedOf(client)
 	if hasPicture && wish.AccountID != "" {
-		if form := s.openTicket(wish); form == nil || shows.AnswerPicture(form, wish.Answer) != nil {
+		if opened := s.openTicket(wish); opened == nil || shows.AnswerPicture(opened.Form, wish.Answer) != nil {
 			shows.ShowPicture()
+		} else {
+			useTicketPass(client, opened.Pass)
 		}
 	}
 	sent, err = signs.SignIn(ctx)
 	if picture, ok := errors.AsType[*core.IndexerPictureError](err); ok {
-		return false, s.withTicket(picture, wish)
+		return false, s.withTicket(picture, wish, passForTicket(client))
 	}
 	return sent, err
 }
 
 // openTicket returns nil for every ticket that does not fit. Then the person gets another picture.
-func (s *Service) openTicket(wish loginWish) []byte {
+func (s *Service) openTicket(wish loginWish) *ticket {
 	answer := strings.TrimSpace(wish.Answer)
 	if answer == "" || utf8.RuneCountInString(answer) > maxAnswer || len(wish.Ticket) > core.MaxIndexerPictureTicket {
 		return nil
@@ -131,12 +138,12 @@ func (s *Service) openTicket(wish loginWish) []byte {
 	if opened.AccountID != expected.AccountID || opened.Connection != expected.Connection || opened.Version != expected.Version || !s.now().Before(opened.Ends) {
 		return nil
 	}
-	return opened.Form
+	return &opened
 }
 
-func (s *Service) withTicket(picture *core.IndexerPictureError, wish loginWish) error {
+func (s *Service) withTicket(picture *core.IndexerPictureError, wish loginWish, pass *ticketPass) error {
 	made := s.ticketOf(wish)
-	made.Form = picture.Form
+	made.Form, made.Pass = picture.Form, pass
 	text, err := json.Marshal(made)
 	if err != nil {
 		return fmt.Errorf("write the ticket of a picture: %w", err)

@@ -210,7 +210,7 @@ func (s *site) checkBotCheck(ctx context.Context, t *testing.T) {
 	}
 	before := passwords()
 	for _, isOn := range []bool{true, false} {
-		s.indexer.BotCheck(isOn)
+		s.indexer.BotCheck("/own", isOn)
 		var group sync.WaitGroup
 		for _, id := range ids {
 			group.Go(func() {
