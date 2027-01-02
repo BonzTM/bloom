@@ -126,7 +126,7 @@ func (s *Service) countAndCall(
 	if err = s.Store.AddIndexerUse(ctx, core.IndexerUse{ID: id, SiteID: claim.SiteID, Kind: kind, At: s.now()}); err != nil {
 		return false, err
 	}
-	err = s.Gate.Do(ctx, func(ctx context.Context) error {
+	err = s.withinClaim(ctx, claim, func(ctx context.Context) error {
 		started = true
 		return call(ctx)
 	})

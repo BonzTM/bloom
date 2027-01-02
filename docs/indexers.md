@@ -19,10 +19,26 @@ then. It keeps your sites and their keys.
 
 ## Add a site
 
-1. Choose **Add site**.
+A site has an API that speaks Newznab or Torznab, or Bloom knows how to read it from a list.
+
+For a site with an API:
+
+1. Choose **Add site**, then **A site with an API**.
 2. Choose the kind: **Usenet (Newznab)** or **Torrents (Torznab)**.
 3. Enter a name, the address, and the API key from your account at the site.
 4. Choose **Check and save**.
+
+For a site of the list:
+
+1. Choose **Add site**, then **Choose from the list**.
+2. Enter a part of its name. You can also choose the kind and the language.
+3. Choose the site.
+4. Enter what its form asks for, such as an API key. A text with links says where you find it.
+   Bloom shows the host beside each link, because these texts come with the definition.
+5. Choose **Check and save**.
+
+Bloom cannot use every site of the list yet. **Show sites that Bloom cannot use yet** also shows
+those, each with the reason.
 
 Bloom asks the site what it offers, and searches it once, because many sites accept a wrong key
 until somebody searches. This can take 30 seconds. A site that does not pass is not saved:
@@ -120,7 +136,11 @@ waits.
 ## Definitions of sites without an API
 
 Many sites have no API. A definition tells Bloom how to read the pages of one of them. Bloom keeps
-the definitions, but you cannot add such a site yet.
+the definitions, and lists these sites when you choose [**Add site**](#add-a-site). Each site keeps its
+own copy of its definition, so it goes on when you take another set.
+
+When the definitions change while you fill in a form, Bloom sends and saves nothing. Choose **Open the
+form again**, and enter your settings anew.
 
 Bloom downloads a public set from GitHub after you turn Indexers on. **Definitions**, below your
 sites, shows where the set comes from, its version, date, and license, and how many definitions it

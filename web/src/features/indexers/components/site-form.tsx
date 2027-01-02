@@ -8,7 +8,6 @@ import {
 } from "react";
 import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { ApiError } from "../../../lib/api/errors.js";
-import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
   indexerProtocolSchema,
   type IndexerSite,
@@ -17,10 +16,15 @@ import {
 import { describeSiteError } from "./indexer-errors.js";
 import { protocolLabel } from "./indexer-format.js";
 import {
+  AllowHost,
+  LimitFields,
+  SiteFormEnd,
+  siteFields,
+} from "./site-fields.js";
+import {
   firstSiteError,
   readSiteInput,
   serverFieldErrors,
-  type SiteField,
   type SiteFieldErrors,
 } from "./site-input.js";
 
@@ -82,20 +86,7 @@ export function SiteForm({
     }
   }
 
-  const field = (name: SiteField) => ({
-    id: `${formId}-${name}`,
-    name,
-    "aria-invalid": shown[name] !== undefined,
-    "aria-describedby": `${fieldErrorId(formId, name)} ${formId}-${name}-hint`,
-  });
-  const after = (name: SiteField, hint?: string) => (
-    <>
-      <p id={`${formId}-${name}-hint`} className="field-hint">
-        {hint}
-      </p>
-      <FieldError formId={formId} field={name} message={shown[name]} />
-    </>
-  );
+  const { field, after } = siteFields(formId, shown);
   return (
     <form
       ref={form}
@@ -175,95 +166,9 @@ export function SiteForm({
             </label>
           </div>
         ) : null}
-        <div>
-          <label htmlFor={`${formId}-searches_per_day`}>
-            Searches in 24 hours
-          </label>
-          <input
-            {...field("searches_per_day")}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            defaultValue={site?.searches_per_day}
-          />
-          {after("searches_per_day", "Empty means no limit.")}
-        </div>
-        <div>
-          <label htmlFor={`${formId}-fetches_per_day`}>
-            Downloaded files in 24 hours
-          </label>
-          <input
-            {...field("fetches_per_day")}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            defaultValue={site?.fetches_per_day}
-          />
-          {after("fetches_per_day", "Empty means no limit.")}
-        </div>
-        <div>
-          <label htmlFor={`${formId}-allowed_hosts`}>Other allowed hosts</label>
-          <textarea
-            {...field("allowed_hosts")}
-            rows={3}
-            spellCheck={false}
-            defaultValue={site?.allowed_hosts.join("\n")}
-          />
-          {after(
-            "allowed_hosts",
-            "Some sites keep their files at another host. Enter one on each line. They never get the API key.",
-          )}
-        </div>
+        <LimitFields formId={formId} errors={shown} site={site} />
       </FormFields>
-      <div className="form-actions">
-        <button {...saving.submit} type="submit" className="btn-primary">
-          {pending ? "Checking the site…" : "Check and save"}
-        </button>
-        <button type="button" className="btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-      <p role="status">
-        {pending
-          ? "Bloom asks the site and searches it once. This can take 30 seconds."
-          : ""}
-      </p>
+      <SiteFormEnd saving={saving} pending={pending} onCancel={onCancel} />
     </form>
-  );
-}
-
-// A site that leads to another host names it, so the operator need not copy it.
-function AllowHost({
-  error,
-  form,
-}: Readonly<{
-  error: unknown;
-  form: React.RefObject<HTMLFormElement | null>;
-}>): ReactNode {
-  const host =
-    error instanceof ApiError && error.siteCheck?.reason === "host_not_allowed"
-      ? error.siteCheck.host
-      : undefined;
-  if (host === undefined) {
-    return null;
-  }
-  return (
-    <span className="row-actions">
-      <button
-        type="button"
-        onClick={() => {
-          const hosts = form.current?.elements.namedItem("allowed_hosts");
-          if (hosts instanceof HTMLTextAreaElement) {
-            const lines = hosts.value.split("\n").map((line) => line.trim());
-            hosts.value = [...new Set([...lines, host])]
-              .filter((line) => line !== "")
-              .join("\n");
-            hosts.focus();
-          }
-        }}
-      >
-        Allow {host}
-      </button>
-    </span>
   );
 }

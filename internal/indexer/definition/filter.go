@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/dlclark/regexp2/v2"
@@ -79,12 +80,16 @@ func newFilter(rules map[string]filterRule, name string, args []Template) (Filte
 	return filter, nil
 }
 
+// setMatchClock changes the library for all expressions, so it comes before the first one.
+var setMatchClock = sync.OnceFunc(func() { regexp2.SetTimeoutCheckPeriod(matchClock) })
+
 // compileExpression reads an expression in the syntax of .NET, in which the files
 // are written. Each match of the result has a limit of time and memory.
 func compileExpression(source string) (*regexp2.Regexp, error) {
 	if len(source) > maxExpressionBytes {
 		return nil, fmt.Errorf("the expression is longer than %d bytes", maxExpressionBytes)
 	}
+	setMatchClock()
 	expression, err := regexp2.Compile(source, regexp2.None, regexp2.OptionMaxNestingDepth(maxExpressionDepth))
 	if err != nil {
 		return nil, errors.New("the expression is not valid")

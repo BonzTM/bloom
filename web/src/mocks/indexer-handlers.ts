@@ -2,7 +2,9 @@ import { http, HttpResponse, type HttpResponseResolver } from "msw";
 import { z } from "zod/v4";
 import {
   indexerProtocolSchema,
+  type AvailableSite,
   type DefinitionState,
+  type SiteFormFields,
   type IndexerSite,
 } from "../features/indexers/api/indexer-schemas.js";
 import type { Module } from "../features/modules/api/modules-api.js";
@@ -60,6 +62,68 @@ export const mockDefinitions: DefinitionState = {
     problems: [{ site_id: "oldsite", problem: "the filter x is not known" }],
   },
 };
+
+export const mockTrackerKey = "right-tracker-key";
+
+export const mockTrackerForm: SiteFormFields = {
+  id: "tracker",
+  name: "Tracker",
+  definition_checksum: "checksum-1",
+  type: "private",
+  language: "en-US",
+  media_kinds: ["movies"],
+  addresses: ["https://tracker.example.com/", "https://old.example.com/"],
+  settings: [
+    { name: "apikey", type: "text", label: "API key", secret: true },
+    {
+      name: "help",
+      type: "info",
+      label: "Where to find it",
+      secret: false,
+      note: [
+        { text: "1. Open your profile\n2. See " },
+        {
+          text: "the help",
+          url: "https://help.example.org/a",
+          host: "help.example.org",
+        },
+      ],
+    },
+    { name: "free", type: "checkbox", label: "Only free", secret: false },
+    {
+      name: "sort",
+      type: "select",
+      label: "Sort",
+      secret: false,
+      default: "new",
+      options: [
+        { value: "new", label: "Newest" },
+        { value: "big", label: "Largest" },
+      ],
+    },
+    { name: "user", type: "text", label: "User", secret: false },
+  ],
+};
+
+// As many as the public set has.
+export const mockAvailableSites: readonly AvailableSite[] = [
+  mockTrackerForm,
+  {
+    id: "pages",
+    name: "Pages",
+    type: "public",
+    language: "de-DE",
+    media_kinds: [],
+    problem: "Bloom cannot read web pages yet",
+  },
+  ...Array.from({ length: 600 }, (_, index) => ({
+    id: `site${String(index)}`,
+    name: `Site ${String(index)}`,
+    type: index % 2 === 0 ? "public" : "private",
+    language: "fr-FR",
+    media_kinds: ["series"],
+  })),
+];
 
 let module = OFF;
 let downloaders = DOWNLOADERS_OFF;
@@ -191,12 +255,72 @@ const bodySchema = z.strictObject({
   revision: z.number().int().optional(),
 });
 
+const trackerSchema = z.strictObject({
+  definition_id: z.literal("tracker"),
+  definition_checksum: z.string(),
+  name: z.string().min(1),
+  address: z.url(),
+  settings: z.record(z.string(), z.string().nullable()),
+  allowed_hosts: z.array(z.string()),
+  searches_per_day: z.number().int().nullable(),
+  fetches_per_day: z.number().int().nullable(),
+  revision: z.number().int().optional(),
+});
+
+// A site of the list. Its secret is only in the names of what is stored.
+function saveTracker(
+  body: z.output<typeof trackerSchema>,
+  stored: StoredSite | undefined,
+): Response {
+  if (body.definition_checksum !== mockTrackerForm.definition_checksum) {
+    return indexerRefusal(409, "indexer_definition_changed");
+  }
+  const { apikey, ...readable } = body.settings;
+  if (typeof apikey === "string" && apikey !== mockTrackerKey) {
+    return indexerRefusal(422, "indexer_check_failed", {
+      reason: "unauthorized",
+    });
+  }
+  const settings = { ...stored?.definition?.settings };
+  for (const [name, value] of Object.entries(readable)) {
+    if (value !== null) {
+      settings[name] = value;
+    }
+  }
+  const hasKey =
+    apikey === undefined ? (stored?.has_api_key ?? false) : apikey !== null;
+  const site: StoredSite = {
+    ...TIMES,
+    id: stored?.id ?? crypto.randomUUID(),
+    protocol: "torznab",
+    name: body.name,
+    address: body.address,
+    has_api_key: hasKey,
+    allowed_hosts: body.allowed_hosts,
+    media_kinds: ["movies"],
+    enabled: stored?.enabled ?? true,
+    revision: (stored?.revision ?? 0) + 1,
+    definition: {
+      id: "tracker",
+      settings,
+      stored_settings: hasKey ? ["apikey"] : [],
+    },
+  };
+  sites = [...sites.filter(({ id }) => id !== site.id), site];
+  return HttpResponse.json(site, { status: stored === undefined ? 201 : 200 });
+}
+
 // Saves as the server does: only after the key was right.
 async function save(
   request: Request,
   stored: StoredSite | undefined,
 ): Promise<Response> {
-  const body = bodySchema.parse(await request.json());
+  const sent: unknown = await request.json();
+  const tracker = trackerSchema.safeParse(sent);
+  if (tracker.success) {
+    return saveTracker(tracker.data, stored);
+  }
+  const body = bodySchema.parse(sent);
   const key = body.api_key;
   if (typeof key === "string" && key !== "" && key !== mockIndexerKey) {
     return indexerRefusal(422, "indexer_check_failed", {
@@ -253,6 +377,32 @@ export function createIndexerHandlers({
     http.get(
       definitionsPath,
       jsonApi(() => refused() ?? HttpResponse.json(definitions)),
+    ),
+    http.get(
+      `${definitionsPath}/sites`,
+      jsonApi(
+        () => refused() ?? HttpResponse.json({ items: mockAvailableSites }),
+      ),
+    ),
+    http.get(
+      `${definitionsPath}/sites/:id`,
+      jsonApi(
+        ({ params }) =>
+          refused() ??
+          (params.id === "tracker"
+            ? HttpResponse.json(mockTrackerForm)
+            : missing()),
+      ),
+    ),
+    http.get(
+      `${path}/:id/form`,
+      jsonApi(
+        ({ params }) =>
+          refused() ??
+          (find(params.id)?.definition === undefined
+            ? missing()
+            : HttpResponse.json(mockTrackerForm)),
+      ),
     ),
     http.put(
       `${definitionsPath}/source`,

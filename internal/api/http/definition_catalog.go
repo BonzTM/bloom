@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
@@ -44,6 +45,14 @@ type siteSettingResponse struct {
 	Secret  bool                `json:"secret"`
 	Default string              `json:"default,omitempty"`
 	Options []siteSettingOption `json:"options,omitempty"`
+	Note    []siteNotePart      `json:"note,omitempty"`
+}
+
+// siteNotePart is a text, or a link with the host to which it leads.
+type siteNotePart struct {
+	Text string `json:"text"`
+	URL  string `json:"url,omitempty"`
+	Host string `json:"host,omitempty"`
 }
 
 type siteSettingOption struct {
@@ -76,6 +85,12 @@ func siteFormDTO(form sets.SiteForm) siteFormResponse {
 func siteSettingDTO(setting definition.Setting) siteSettingResponse {
 	response := siteSettingResponse{
 		Name: setting.Name, Type: setting.Type, Label: setting.Label, Secret: setting.Secret(), Default: setting.Default,
+	}
+	if strings.HasPrefix(setting.Type, "info") {
+		response.Default = "" // Its text can have HTML in it. Note has the clean form.
+	}
+	for _, part := range setting.Note() {
+		response.Note = append(response.Note, siteNotePart(part))
 	}
 	for _, option := range setting.Options {
 		response.Options = append(response.Options, siteSettingOption(option))

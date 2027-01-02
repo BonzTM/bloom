@@ -38,6 +38,8 @@ func TestAvailableSitesHaveTheirContract(t *testing.T) {
 		Addresses: []string{"https://alpha.test/"},
 		Settings: []definition.Setting{
 			{Name: "apikey", Type: "text", Label: "API key"},
+			{Name: "help", Type: "info", Label: "Help", Default: `Read <b>this</b>: <a href="https://alpha.test/help">help</a><script>alert(1)</script>`},
+			{Name: "empty", Type: "info", Label: "Empty", Default: `<img src="https://alpha.test/x.png"><br>`},
 			{Name: "sort", Type: "select", Label: "Sort", Default: "new", Options: []definition.Option{{Value: "new", Label: "Newest"}}},
 		},
 	}
@@ -45,6 +47,8 @@ func TestAvailableSitesHaveTheirContract(t *testing.T) {
 	for path, want := range map[string]struct{ schema, body string }{
 		"/sites": {"AvailableSitesResponse", `{"items":[{` + site + `},{"id":"redacted","name":"Redacted","media_kinds":[],"problem":"not yet"}]}`},
 		"/sites/alpha": {"SiteForm", `{` + site + `,"definition_checksum":"c0ffee","addresses":["https://alpha.test/"],"settings":[{"name":"apikey","type":"text","label":"API key","secret":true},` +
+			`{"name":"help","type":"info","label":"Help","secret":false,"note":[{"text":"Read this: "},{"text":"help","url":"https://alpha.test/help","host":"alpha.test"}]},` +
+			`{"name":"empty","type":"info","label":"Empty","secret":false},` +
 			`{"name":"sort","type":"select","label":"Sort","secret":false,"default":"new","options":[{"value":"new","label":"Newest"}]}]}`},
 	} {
 		response := h.request(t, http.MethodGet, definitionsPath+path, "", cookie)

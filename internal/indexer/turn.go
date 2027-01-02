@@ -9,6 +9,10 @@ import (
 )
 
 const (
+	// claimReserve is how long before the end of its claim a call ends at the latest. One
+	// request takes 30 seconds at most, also for a large file, so only a search with several
+	// requests gets there.
+	claimReserve = 5 * time.Second
 	// callLease is how long a site stays claimed when a process dies during a call. It is
 	// longer than a call with its redirects can take.
 	callLease = 40 * time.Second
@@ -89,7 +93,19 @@ func (s *Service) newClaim(site core.IndexerSite) core.IndexerCallClaim {
 // callClaimed asks the gate, makes the call, and lets the next one follow after the gap.
 func (s *Service) callClaimed(ctx context.Context, claim core.IndexerCallClaim, call func(context.Context) error) error {
 	defer s.release(ctx, claim)
-	return s.Gate.Do(ctx, call)
+	return s.withinClaim(ctx, claim, call)
+}
+
+// withinClaim makes every call to a stored site. It ends before its claim does, because then
+// somebody else can call the site.
+func (s *Service) withinClaim(ctx context.Context, claim core.IndexerCallClaim, call func(context.Context) error) error {
+	limited, cancel := context.WithTimeout(ctx, claim.Until.Add(-claimReserve).Sub(s.now()))
+	defer cancel()
+	err := s.Gate.Do(limited, call)
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		return &core.IndexerError{Operation: "call", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
+	}
+	return err
 }
 
 func (s *Service) release(ctx context.Context, claim core.IndexerCallClaim) {

@@ -1,4 +1,10 @@
-import { useCallback, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import { AsyncStatus } from "../components/async-status.js";
 import {
@@ -13,11 +19,17 @@ import {
   useSession,
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
-import type { IndexerSite } from "../features/indexers/api/indexer-schemas.js";
+import type {
+  IndexerSite,
+  SiteFormFields,
+} from "../features/indexers/api/indexer-schemas.js";
+import { AddSite } from "../features/indexers/components/add-site.js";
+import { DefinitionSiteForm } from "../features/indexers/components/definition-site-form.js";
 import { DefinitionsSection } from "../features/indexers/components/definitions-section.js";
 import { describeSiteError } from "../features/indexers/components/indexer-errors.js";
 import { SiteForm } from "../features/indexers/components/site-form.js";
 import { SitesTable } from "../features/indexers/components/sites-table.js";
+import { useSiteForm } from "../features/indexers/hooks/available-sites-queries.js";
 import {
   useIndexerSites,
   useRemoveIndexerSite,
@@ -98,12 +110,44 @@ function IndexersPage({
             subject === undefined ? "Add a site" : `Change ${subject.name}`
           }
         >
-          <SiteEditor
-            accountId={accountId}
-            site={subject}
-            onSaved={flow.finish}
-            onCancel={flow.cancel}
-          />
+          {subject === undefined ? (
+            <AddSite
+              accountId={accountId}
+              onCancel={flow.cancel}
+              withAPI={
+                <SiteEditor
+                  accountId={accountId}
+                  site={undefined}
+                  onSaved={flow.finish}
+                  onCancel={flow.cancel}
+                />
+              }
+              fromList={({ id }) => (
+                <DefinitionSiteEditor
+                  accountId={accountId}
+                  definitionId={id}
+                  site={undefined}
+                  onSaved={flow.finish}
+                  onCancel={flow.cancel}
+                />
+              )}
+            />
+          ) : subject.definition === undefined ? (
+            <SiteEditor
+              accountId={accountId}
+              site={subject}
+              onSaved={flow.finish}
+              onCancel={flow.cancel}
+            />
+          ) : (
+            <DefinitionSiteEditor
+              accountId={accountId}
+              definitionId={subject.definition.id}
+              site={subject}
+              onSaved={flow.finish}
+              onCancel={flow.cancel}
+            />
+          )}
         </CreatePanel>
       )}
       <CreateNote flow={flow} />
@@ -177,17 +221,14 @@ const NOTHING_SENT = { isPending: false, reset: () => undefined };
 
 // A form with what it sent. Closing it drops its error and its waiting, so that the
 // answer to one form never shows in the next one.
-function SiteEditor({
-  accountId,
-  site,
-  onSaved,
-  onCancel,
-}: Readonly<{
+type EditorProps = Readonly<{
   accountId: string;
   site: IndexerSite | undefined;
   onSaved: (note: string) => void;
   onCancel: () => void;
-}>): ReactNode {
+}>;
+
+function useSiteSave({ accountId, site, onSaved }: EditorProps) {
   const saved = useCallback(
     ({ name }: IndexerSite) => {
       onSaved(`Saved ${name}.`);
@@ -196,6 +237,12 @@ function SiteEditor({
   );
   const save = useSaveIndexerSite(accountId, site, saved);
   useSessionRecheck(accessDenial(save.error) !== undefined, save.submittedAt);
+  return save;
+}
+
+function SiteEditor(props: EditorProps): ReactNode {
+  const { site, onCancel } = props;
+  const save = useSiteSave(props);
   return (
     <SiteForm
       site={site}
@@ -203,6 +250,89 @@ function SiteEditor({
       serverError={save.error}
       onSubmit={save.save}
       onCancel={onCancel}
+    />
+  );
+}
+
+function DefinitionSiteEditor({
+  definitionId,
+  ...props
+}: EditorProps & Readonly<{ definitionId: string }>): ReactNode {
+  const { accountId, site, onCancel } = props;
+  const [outdated, setOutdated] = useState<string>();
+  const form = useSiteForm(
+    accountId,
+    site === undefined ? { definitionId } : { siteId: site.id },
+  );
+  useSessionRecheck(
+    accessDenial(form.error) !== undefined,
+    form.errorUpdatedAt,
+  );
+  const { data } = form;
+  if (data === undefined || data.problem !== undefined || form.isError) {
+    return (
+      <>
+        {form.isError ? (
+          <LoadFailed noun="fields of the site" onRetry={form.refetch} />
+        ) : data !== undefined ? (
+          <p role="alert">{data.problem}.</p>
+        ) : (
+          <AsyncStatus>Loading the fields of the site…</AsyncStatus>
+        )}
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </>
+    );
+  }
+  // Another definition is another form. What was entered for the one before goes away with it,
+  // because a password of that one can be an ordinary text here.
+  return (
+    <div key={data.definition_checksum}>
+      {outdated === undefined ||
+      outdated === data.definition_checksum ? null : (
+        <ReopenedNote />
+      )}
+      <DefinitionSiteSaver
+        {...props}
+        form={data}
+        onReopen={() => {
+          setOutdated(data.definition_checksum);
+          void form.refetch();
+        }}
+      />
+    </div>
+  );
+}
+
+function ReopenedNote(): ReactNode {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <p tabIndex={-1} ref={ref}>
+      These are the fields of the definition of now. Enter your settings anew.
+    </p>
+  );
+}
+
+function DefinitionSiteSaver({
+  form,
+  onReopen,
+  ...props
+}: EditorProps &
+  Readonly<{ form: SiteFormFields; onReopen: () => void }>): ReactNode {
+  const save = useSiteSave(props);
+  return (
+    <DefinitionSiteForm
+      form={form}
+      site={props.site}
+      pending={save.isPending}
+      serverError={save.error}
+      onSubmit={save.save}
+      onCancel={props.onCancel}
+      onReopen={onReopen}
     />
   );
 }

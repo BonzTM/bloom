@@ -359,6 +359,8 @@ contracts) gets an entry here.
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, with
   the key or password that its definition asks for. Migration 00064 adds a table. An older version
   shows these sites as off and does not call them.
+- **Settings → Indexers** adds and changes such a site too. **Add site** has a list that you can
+  search by name, kind, and language.
 - New areas of Bloom start off, and an administrator turns each one on. `GET /api/v1/modules`
   lists them, and `PUT /api/v1/modules/{name}` switches one, with `admin.settings`. The answer
   takes about 4 seconds, because then every process knows the change. While a module is off,

@@ -53,7 +53,7 @@ export function SitesTable({
                 {site.name} <SiteBadge site={site} />
                 <span className="row-detail">{site.address}</span>
                 <SiteFailure site={site} />
-                {site.has_api_key ? null : (
+                {site.has_api_key || site.definition !== undefined ? null : (
                   <span className="row-detail">Without an API key</span>
                 )}
                 {site.allowed_hosts.length === 0 ? null : (
@@ -62,7 +62,11 @@ export function SitesTable({
                   </span>
                 )}
               </th>
-              <td>{protocolLabel(site.protocol)}</td>
+              <td>
+                {site.definition === undefined
+                  ? protocolLabel(site.protocol)
+                  : "Torrents, from the list"}
+              </td>
               <td>{mediaText(site)}</td>
               <td>
                 {limitText(site.searches_per_day, "searches")}

@@ -68,8 +68,8 @@ export function DefinitionsSection({
       <section aria-label="Definitions" className="card definitions">
         <h2>Definitions</h2>
         <p>
-          A definition tells Bloom how to read a site without an API. You cannot
-          add such a site yet.
+          A definition tells Bloom how to read a site without an API. Choose{" "}
+          <strong>Add site</strong> to find one of them.
         </p>
         {state === undefined ? (
           definitions.isError ? (

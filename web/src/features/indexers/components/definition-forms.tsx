@@ -227,7 +227,7 @@ export function UploadForm({
 }
 
 // What the server said belongs to what was sent. It goes away with the first change.
-function useAnswer(serverError: unknown) {
+export function useAnswer(serverError: unknown) {
   const [forgotten, setForgotten] = useState<unknown>(null);
   return {
     error: serverError === forgotten ? null : serverError,

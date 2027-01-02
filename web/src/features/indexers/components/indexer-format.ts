@@ -17,7 +17,9 @@ const MEDIA: Readonly<Record<string, string>> = {
   games: "Games",
 };
 
-export function mediaText({ media_kinds }: IndexerSite): string {
+export function mediaText({
+  media_kinds,
+}: Pick<IndexerSite, "media_kinds">): string {
   return media_kinds.length === 0
     ? "The site does not say"
     : media_kinds.map((kind) => MEDIA[kind] ?? kind).join(", ");

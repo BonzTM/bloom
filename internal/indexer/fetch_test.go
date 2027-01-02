@@ -426,3 +426,56 @@ func TestOnlyWhoSearchedSavesAFile(t *testing.T) {
 		}
 	})
 }
+
+// The light call of a site whose definition has no login is a search with two paths, and each
+// answer takes 25 seconds. Nobody else calls the site before it has ended. The same holds for
+// the other calls that take a turn.
+func TestNoCallOutlivesItsTurn(t *testing.T) {
+	for name, first := range map[string]func(*testing.T, *searchHarness, core.FoundRelease){
+		"a light call": func(t *testing.T, h *searchHarness, _ core.FoundRelease) {
+			t.Helper()
+			h.watch(t, 2*time.Minute)
+		},
+		"a search": func(t *testing.T, h *searchHarness, release core.FoundRelease) {
+			t.Helper()
+			if _, err := h.service.SearchSite(t.Context(), release.SiteID, anything, time.Now().Add(2*time.Minute)); err == nil {
+				t.Error("the search works")
+			}
+		},
+		"a file": func(t *testing.T, h *searchHarness, release core.FoundRelease) {
+			t.Helper()
+			if _, err := h.searches.FetchRelease(t.Context(), release.Ref); err == nil {
+				t.Error("the fetch works")
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newSearchHarness(t, "good")
+				release := h.foundLink(t, "https://good.test/get?id=1", siteKey)
+				time.Sleep(20 * time.Minute)
+				before := len(h.world.all())
+				h.world.delay = 2 * 25 * time.Second
+				var group sync.WaitGroup
+				group.Go(func() { first(t, h, release) })
+				time.Sleep(38 * time.Second)
+				if _, err := h.service.Test(t.Context(), release.SiteID); err == nil {
+					t.Error("the site works")
+				}
+				group.Wait()
+				calls := h.world.all()[before:]
+				if len(calls) < 2 {
+					t.Fatalf("the calls are %+v", calls)
+				}
+				for index := 1; index < len(calls); index++ {
+					if gap := calls[index].at.Sub(calls[index-1].ended); gap < core.IndexerCallGap {
+						t.Errorf("call %d begins %s after the end of the one before", index+1, gap)
+					}
+				}
+				if failure := h.failure(t, release.SiteID); failure.Count < 2 {
+					t.Errorf("the failure is %+v", failure)
+				}
+			})
+		})
+	}
+}
