@@ -343,9 +343,9 @@ contracts) gets an entry here.
   API from GitHub, and keeps them in the database. It needs `github.com` and
   `codeload.github.com` over HTTPS. While the module is off, it makes no call. Nothing uses the
   definitions yet. Migration 00058 adds the tables.
-- An administrator can see that set, name another source, or upload a `.zip` archive, under
-  **Settings → Indexers** or through `/api/v1/indexers/definitions`. Each change is in the security
-  log as `definition_source.update`, `definition_source.retry`, or `definition_set.upload`.
+- An administrator can see that set, name another source, or upload a `.zip` archive, through
+  `/api/v1/indexers/definitions`. Each change is in the security log as
+  `definition_source.update`, `definition_source.retry`, or `definition_set.upload`.
 - New areas of Bloom start off, and an administrator turns each one on. `GET /api/v1/modules`
   lists them, and `PUT /api/v1/modules/{name}` switches one, with `admin.settings`. The answer
   takes about 4 seconds, because then every process knows the change. While a module is off,
@@ -920,6 +920,8 @@ contracts) gets an entry here.
   `stats.read.all`): what is playing now on every media server, refreshed
   every ten seconds, and the recent finished watches with their watch time,
   paged and filterable by server.
+- **Settings → Indexers** shows the set of site definitions, changes where it comes from, and takes a
+  `.zip` archive.
 - Media servers page in the administration area (`/admin/media-servers`,
   guarded by `admin.settings`): register a Jellyfin server with its API key,
   see the capabilities Bloom detected, and remove it.
