@@ -19,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/pages"
 )
 
 // page is one page of the older version, as a browser shows it.
@@ -29,11 +31,8 @@ type page struct {
 	problem       string
 }
 
-// pagePattern finds the pages in the router. The ones below /admin are deeper.
-var pagePattern = regexp.MustCompile(`(?m)^( +)path: "([^"]+)"`)
-
 // olderPages returns every page of the older version, with real values for the
-// parameters. A page without a value here stops the check.
+// parameters. CheckPages finds a page without a value here before a run does.
 func (s *site) olderPages(ctx context.Context, t *testing.T) []*page {
 	t.Helper()
 	source, err := os.ReadFile(*router)
@@ -60,30 +59,24 @@ func (s *site) olderPages(ctx context.Context, t *testing.T) []*page {
 		values["/problem-reports/:reportId"] = "/problem-reports/" + s.firstID(ctx, t, "/problem-reports")
 		values["/confirm-email/:code"] = "/confirm-email/" + s.emailCode
 	}
-	matches := pagePattern.FindAllStringSubmatch(string(source), -1)
-	pages := make([]*page, 0, len(matches)+1)
-	pages = append(pages, &page{pattern: "/", path: "/"})
-	for _, match := range matches {
-		pattern := "/" + strings.TrimPrefix(match[2], "/")
-		if len(match[1]) > 8 {
-			pattern = "/admin" + pattern
-		}
+	patterns := pages.Patterns(source)
+	opened := make([]*page, 0, len(patterns)+1)
+	opened = append(opened, &page{pattern: "/", path: "/"})
+	for _, pattern := range patterns {
 		path, known := values[pattern]
 		switch {
-		case pattern == "/" || pattern == "/*":
-			continue
 		case !known && strings.ContainsAny(pattern, ":*"):
 			t.Fatalf("no value for the page %s", pattern)
 		case !known:
 			path = pattern
 		}
 		visitor := strings.HasPrefix(pattern, "/reset/") || strings.HasPrefix(pattern, "/invite/") || pattern == "/login"
-		pages = append(pages, &page{pattern: pattern, path: path, visitor: visitor})
+		opened = append(opened, &page{pattern: pattern, path: path, visitor: visitor})
 	}
-	if len(pages) < 30 {
-		t.Fatalf("found %d pages in the router, want all", len(pages))
+	if len(opened) < 30 {
+		t.Fatalf("found %d pages in the router, want all", len(opened))
 	}
-	return pages
+	return opened
 }
 
 // loadAll opens each page in its own browser, a few at a time. On a busy machine a

@@ -86,9 +86,11 @@ jobs:
 
   upgrade:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # two runs of about 6 minutes, one after the other
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge of a pull request, and the commit that it goes onto
       - uses: ./.github/actions/setup-go
         with:
           cache-name: upgrade
@@ -100,6 +102,13 @@ jobs:
       - run: make web-ci # frontend dependencies from the lockfile
       - run: make web-build # the binary embeds it
       - run: make verify-upgrade # an installation of an older version, upgraded to this one
+      # CI checks out the merge of the pull request into its base branch. So the version
+      # directly before is the first parent, also for a pull request on top of another one.
+      # Nothing is skipped in silence: a checkout that is no merge is an error.
+      - if: github.event_name == 'pull_request'
+        run: |
+          git rev-parse --quiet --verify 'HEAD^2' >/dev/null || { echo "::error::The checkout is not the merge of the pull request."; exit 1; }
+          make verify-upgrade-before BRANCH='HEAD^1' # only after a change to a migration
       - name: Keep the evidence of a failed check # the logs of each installation; there are only stand-ins, so no real key
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -66,8 +66,12 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 			s.leaveFinished(ctx, t, client.ID)
 		}
 	}
+	if olderHas(t, storedFormPath) {
+		s.uploadTrackers(ctx, t)
+		s.addTracker(ctx, t, "Old tracker")
+	}
 	if olderHas(t, uploadPath) {
-		s.uploadDefinitions(ctx, t)
+		s.uploadDefinitions(ctx, t) // It replaces the set of the trackers, and their sites keep a copy.
 	}
 	s.fillAlerts(ctx, t)
 	state.people = s.signInEverybody(ctx, t)

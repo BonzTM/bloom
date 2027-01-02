@@ -101,7 +101,7 @@ func (s *site) workerChanges(before, after records.Snapshot, sent ...int) []reco
 	}, records.Expected{
 		Table: "trail_steps", What: records.Changed, Reason: "it still has none", Columns: []string{"last_seen_at"}, Only: goesOn,
 	})
-	expected := slices.Concat(common, countedChanges(before), waitingChanges(before), interruptedChanges(before), releasedLocks(before))
+	expected := slices.Concat(common, countedChanges(before), downloadChanges(after), waitingChanges(before), interruptedChanges(before), releasedLocks(before))
 	for _, number := range sent {
 		expected = append(expected, s.sentChanges(after, number)...)
 	}
@@ -130,6 +130,50 @@ func countedChanges(before records.Snapshot) []records.Expected {
 			Only: func(old, after records.Row) bool {
 				watched := number(after["watch_seconds"]) - number(old["watch_seconds"])
 				return find(before["watches"], "item_id", old["item_id"], "ended_at", "NULL") != nil && watched >= 0 && watched <= 120
+			},
+		},
+	}
+}
+
+// awayClient is the download client that leaveDownloads leaves without an answer.
+const awayClient = "Away"
+
+// downloadChanges: a version with downloads asks their clients all the time. What waits for
+// a client that is away is tried again, and is not sent.
+func downloadChanges(after records.Snapshot) []records.Expected {
+	away := func(id string) bool {
+		return text(find(after["download_clients"], "id", id)["name"]) == awayClient
+	}
+	return []records.Expected{
+		{
+			Table: "connection_health", What: records.Changed, Reason: "the client that is away is asked again, and does not answer",
+			Columns: []string{"checked_at", "failed_since", "failure"},
+			Only: func(before, after records.Row) bool {
+				return text(before["kind"]) == "download_client" && away(before["connection_id"]) && isLater(before, after, "checked_at") &&
+					text(after["failure"]) != "" && after["answered_at"] == before["answered_at"]
+			},
+		},
+		{
+			Table: "downloads", What: records.Changed, Reason: "what waits for that client is tried again, and waits on",
+			Columns: []string{"claim_until", "next_try_at", "updated_at"},
+			Only: func(before, after records.Row) bool {
+				return away(before["client_id"]) && text(before["phase"]) == "waiting" && text(after["phase"]) == "waiting" &&
+					after["intent_at"] == "NULL" && isLater(before, after, "claim_until")
+			},
+		},
+		{
+			Table: "download_clients", What: records.Changed, Reason: "Bloom looks at the jobs of a client again",
+			Columns: []string{"next_look_at", "look_number"},
+			Only: func(before, after records.Row) bool {
+				return number(after["look_number"]) > number(before["look_number"])
+			},
+		},
+		{
+			Table: "downloads", What: records.Changed, Reason: "its job is still there",
+			Columns: []string{"look", "looked_at", "look_number"},
+			Only: func(before, after records.Row) bool {
+				return text(before["phase"]) == "following" && text(after["phase"]) == "following" &&
+					after["job_id"] == before["job_id"] && number(after["look_number"]) > number(before["look_number"])
 			},
 		},
 	}
