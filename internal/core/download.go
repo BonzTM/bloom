@@ -244,5 +244,6 @@ type DownloadLooks interface {
 	ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (int64, error)
 	// RecordDownloadJob stores a look at the job with a mark. An older look than the stored
 	// one, and a mark that no download of this client has, change nothing.
+	// Without a folder in the look, the last one stays.
 	RecordDownloadJob(ctx context.Context, clientID string, mark DownloadMark, jobID string, look DownloadLook) error
 }

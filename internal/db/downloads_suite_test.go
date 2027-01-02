@@ -52,6 +52,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"downloads go on when the clock was set back":     testClockSetBack,
 		"download follows its job from each phase":        testDownloadJobSeen,
 		"download ignores an old look and a broken job":   testDownloadLooks,
+		"download keeps the last folder of its job":       testDownloadFolder,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"download client is removed while somebody sends": testClientRemovedDuringASend,
@@ -738,6 +739,25 @@ func testDownloadJobSeen(t *testing.T, s *downloadSuite) {
 	}
 }
 
+// NZBGet names no folder for a job that somebody hid, and SABnzbd none for one that began again.
+// The person still has to find the files.
+func testDownloadFolder(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	for number, look := range []struct{ said, want string }{
+		{"", ""}, {"/data/one", "/data/one"}, {"", "/data/one"}, {"/data/two", "/data/two"}, {"", "/data/two"},
+	} {
+		now := core.DownloadLook{Number: int64(number) + 1, At: siteStart.Add(time.Duration(number) * time.Minute), State: core.DownloadFinished, Location: look.said}
+		if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "job", now); err != nil {
+			t.Fatal(err)
+		}
+		now.Location = look.want
+		if got := s.get(t, download.ID).Look; got != now {
+			t.Errorf("look %d says %q, and the download has %+v, want %+v", number+1, look.said, got, now)
+		}
+	}
+}
+
 func testDownloadLooks(t *testing.T, s *downloadSuite) {
 	t.Helper()
 	download := s.create(t, "print")
@@ -765,7 +785,7 @@ func testDownloadLooks(t *testing.T, s *downloadSuite) {
 		t.Errorf("a broken record changed it to %s %+v", got.JobID, got.Look)
 	}
 	// Another process stores a full look, while this one is between reading and writing.
-	newer := core.DownloadLook{Number: 7, At: at.Add(2 * time.Minute), State: core.DownloadFailed, Failure: "missing articles"}
+	newer := core.DownloadLook{Number: 7, At: at.Add(2 * time.Minute), State: core.DownloadFailed, Location: "/data/failed", Failure: "missing articles"}
 	skipped := core.DownloadLook{Number: 8, At: at.Add(3 * time.Minute), Skipped: core.DownloadSkipSize}
 	if err := db.RecordSkippedLook(t.Context(), s.store, s.client.ID, download.Mark, skipped, func() { record(s.client.ID, download.Mark, "newer", newer) }); err != nil {
 		t.Fatal(err)
