@@ -2291,7 +2291,7 @@ paths:
       summary: Get the file of a result, or its magnet link.
       description: |
         Requires `releases.search`, and works only for a result of an own search. Bloom gets the file from
-        the site, which counts for the daily limit of files. So this is not a GET. A file can have 100 MiB.
+        the site, which counts for the daily limit of files. So this is not a GET. A file can have 32 MiB. A larger one is refused with `too_large`.
         When the site has a magnet link instead, the answer is JSON with the link, and the site gets no call.
 
         `422` with `indexer_check_failed` says in `reason` why there is no file, such as `gone`, or `malformed`

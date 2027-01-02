@@ -1086,7 +1086,7 @@ func TestQueueStopsDuringALook(t *testing.T) {
 	}
 }
 
-// A file can have 100 MiB. So Bloom has one at a time, from before the fetch until the client
+// A file can have 32 MiB. So Bloom has one at a time, from before the fetch until the client
 // has answered, also with three clients. The looks at other clients do not wait for it.
 func TestQueueHasOneFileAtATime(t *testing.T) {
 	t.Parallel()

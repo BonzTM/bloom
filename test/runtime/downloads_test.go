@@ -3,6 +3,7 @@
 package runtime_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,7 @@ var downloadChecks = map[string][]downloadCheck{
 		{"used-id", checkUsedID},
 	},
 	"follow": {
+		{"largest-file", checkLargestFile},
 		{"stalled-and-missing", checkStalledAndMissing},
 		{"left-and-handled", checkLeftAndHandled},
 		{"removed-once", checkRemovedOnce},
@@ -351,6 +353,36 @@ func checkSendOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 	wrong, _ := s.next(t, "qbittorrent")
 	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, downloadsPath, object{"release_id": wrong, "client_id": s.clients["sabnzbd"]}); status != http.StatusUnprocessableEntity || refused.Code != "validation_failed" {
 		t.Errorf("a torrent for SABnzbd: %d %+v", status, refused)
+	}
+}
+
+// checkLargestFile: the limit of IX-9 in spec 0004 on the way to a client. SABnzbd gets the file
+// as it is, and NZBGet inside a longer call.
+func checkLargestFile(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	s.do(ctx, t, http.StatusCreated, "download-site-sizes", http.MethodPost, "/indexers/sites", s.newIndexer("Sizes", "newznab", "/files/api", standin.IndexerKey), nil)
+	found := map[string]string{}
+	s.eachResult(ctx, t, anyRelease, func(one foundRelease) {
+		if one.SiteName == "Sizes" {
+			found[one.Title] = one.ID
+		}
+	})
+	send := func(kind, title string) string {
+		var sent download
+		s.do(ctx, t, http.StatusCreated, "download-send", http.MethodPost, downloadsPath, object{"release_id": found[title], "client_id": s.clients[kind]}, &sent)
+		return sent.ID
+	}
+	for _, kind := range []string{"sabnzbd", "nzbget"} {
+		s.wanted[kind+" largest"], s.wanted[kind+" large"] = 1, 0
+		s.until(ctx, t, kind+" has the largest file", send(kind, "largest"), "following")
+		for _, job := range s.downloadClients.Jobs(kind) {
+			if len(job.File) != standin.LargestFile || !bytes.HasPrefix(job.File, []byte(standin.NZB)) {
+				t.Errorf("%s got %d bytes of %s", kind, len(job.File), job.Name)
+			}
+		}
+		if refused := s.until(ctx, t, "a larger file is refused", send(kind, "large"), "failed"); refused.Reason != "site_too_large" {
+			t.Errorf("one byte more for %s: %+v", kind, refused)
+		}
 	}
 }
 

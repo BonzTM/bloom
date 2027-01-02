@@ -9,7 +9,7 @@ import (
 
 const (
 	// MaxFileBytes limits the file of a release.
-	MaxFileBytes = 100 << 20
+	MaxFileBytes = 32 << 20
 	// largeFileBytes is from where on a file needs the one place for large ones. Most files
 	// are far below it.
 	largeFileBytes = 4 << 20

@@ -42,7 +42,7 @@ func withoutLength(w http.ResponseWriter) {
 // Sites give the length of a file or not, and many compress it.
 func TestReceiveFile(t *testing.T) {
 	t.Parallel()
-	for name, size := range map[string]int{"none": 0, "an nzb": 300_000, "as large as a small one can be": largeFileBytes, "a large nzb": 20_000_000} {
+	for name, size := range map[string]int{"none": 0, "an nzb": 300_000, "as large as a small one can be": largeFileBytes, "a large nzb": 20_000_000, "the largest one": MaxFileBytes} {
 		file := bytes.Repeat([]byte("0123456789"), size/10+1)[:size]
 		for way, handler := range map[string]http.HandlerFunc{
 			"compressed when that is fine": func(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +94,12 @@ func TestReceiveFileRefuses(t *testing.T) {
 		"a length over the limit": {func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", strconv.Itoa(MaxFileBytes+1))
 			sendAll(w, part)
+		}, FailedTooLarge},
+		"one byte over the limit without a length": {func(w http.ResponseWriter, _ *http.Request) {
+			withoutLength(w)
+			if _, err := w.Write(make([]byte, MaxFileBytes+1)); err != nil {
+				return // The client can leave before the end.
+			}
 		}, FailedTooLarge},
 		"more than the limit without a length": {func(w http.ResponseWriter, _ *http.Request) { withoutLength(w); endless(w) }, FailedTooLarge},
 		"a connection that breaks": {func(w http.ResponseWriter, _ *http.Request) {

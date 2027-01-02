@@ -116,7 +116,7 @@ func TestSaveAFileFails(t *testing.T) {
 	}
 }
 
-// A file can have 100 MiB, so only two are on their way at a time. A third one waits.
+// A file can have 32 MiB, so only two are on their way at a time. A third one waits.
 func TestFilesDoNotFillTheMemory(t *testing.T) {
 	h, cookie := newIndexerHarness(t)
 	h.releaseSearches.saved = core.FoundRelease{ID: savedRelease, SiteID: savedSite, Title: "a", Protocol: core.IndexerNewznab}

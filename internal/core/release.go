@@ -75,7 +75,7 @@ type ReleaseSource interface {
 	// limit of ctx, also while it waits, and after one minute without a limit. The error is
 	// then the one of ctx, or ErrIndexerBusy when the minute ended before the turn came.
 	//
-	// The file can have 100 MiB, and nothing bounds how many a caller holds. So keep Data only
+	// The file can have 32 MiB, and nothing bounds how many a caller holds. So keep Data only
 	// for the one call that hands it on, drop it before the next FetchRelease, and never
 	// store or copy it.
 	//

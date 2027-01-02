@@ -86,7 +86,7 @@ type Service struct {
 	mu      sync.Mutex
 	// busy has the work of this process, so that a slow client gets no second one.
 	busy map[string]bool
-	// file has room for the one file that this process holds in memory. It can have 100 MiB.
+	// file has room for the one file that this process holds in memory. It can have 32 MiB.
 	file chan struct{}
 }
 

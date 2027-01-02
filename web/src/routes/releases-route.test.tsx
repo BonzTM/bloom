@@ -663,6 +663,12 @@ it.each([
   [
     422,
     "indexer_check_failed",
+    { reason: "too_large" },
+    "Alpha sent a file that is too large. Bloom takes at most 32 MiB.",
+  ],
+  [
+    422,
+    "indexer_check_failed",
     { reason: "malformed" },
     "Alpha sent something else, such as a web page.",
   ],

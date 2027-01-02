@@ -19,7 +19,7 @@ import (
 
 const (
 	auditSaveRelease = "release.save"
-	// savingAtOnce bounds the memory, because a file can have 100 MiB until its last byte
+	// savingAtOnce bounds the memory, because a file can have 32 MiB until its last byte
 	// has left.
 	savingAtOnce = 2
 	// saveFileLimit bounds the wait for a place and for the file.

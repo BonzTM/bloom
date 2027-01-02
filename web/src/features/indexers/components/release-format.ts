@@ -72,7 +72,7 @@ export function skippedText(skipped: SearchedSite["skipped"]): string {
 const NO_FILE: Readonly<Record<string, string>> = {
   gone: "does not have this file any more.",
   malformed: "sent something else, such as a web page.",
-  too_large: "sent more than 100 MiB, which Bloom does not take.",
+  too_large: "sent a file that is too large. Bloom takes at most 32 MiB.",
   rejected: "refuses this file.",
   unauthorized: "refuses the API key of Bloom.",
   limited: "says that there were too many calls.",
