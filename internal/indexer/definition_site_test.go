@@ -683,28 +683,30 @@ func TestTheGapThatADefinitionAsksFor(t *testing.T) {
 // Only the exact line counts. Everything else that is no definition stays unreadable, which an
 // operator has to hear. And a set cannot make a site that Bloom itself reaches.
 func TestOnlyTheExactLineIsAnOwnSite(t *testing.T) {
-	const line = "bloom-own-site: some-site 1"
-	for _, content := range []string{
-		line + "\n", " " + line, line + "\nid: alpha", "# a comment\n" + line, "bloom-own-site: some-site", "bloom-own-site: some-site 0",
-		"bloom-own-site: some-site 1 2", "bloom-own-site: Some-Site 1", "bloom-own-site: ../x 1", "Bloom-own-site: some-site 1", "",
-	} {
-		h := newHarness(t)
-		site := h.createAlpha(t)
-		row := h.store.rows[site.ID]
-		row.DefinitionContent = []byte(content)
-		h.store.rows[site.ID] = row
-		if _, err := h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "unreadable_definition" {
-			t.Errorf("%q: %v", content, err)
+	synctest.Test(t, func(t *testing.T) { // Two calls of a site are two seconds apart.
+		const line = "bloom-own-site: some-site 1"
+		for _, content := range []string{
+			line + "\n", " " + line, line + "\nid: alpha", "# a comment\n" + line, "bloom-own-site: some-site", "bloom-own-site: some-site 0",
+			"bloom-own-site: some-site 1 2", "bloom-own-site: Some-Site 1", "bloom-own-site: ../x 1", "Bloom-own-site: some-site 1", "",
+		} {
+			h := newHarness(t)
+			site := h.createAlpha(t)
+			row := h.store.rows[site.ID]
+			row.DefinitionContent = []byte(content)
+			h.store.rows[site.ID] = row
+			if _, err := h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "unreadable_definition" {
+				t.Errorf("%q: %v", content, err)
+			}
 		}
-	}
-	h := newHarness(t)
-	h.definitions["alpha"] = line
-	settings := usualAlpha()
-	settings.DefinitionChecksum = checksum(line)
-	_, err := h.service.Create(t.Context(), settings)
-	if wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err); !ok || wrong.Code != "not_supported" || len(h.store.rows) != 0 || len(h.world.all()) != 0 {
-		t.Errorf("a set with that line: %v, %d sites, %d calls", err, len(h.store.rows), len(h.world.all()))
-	}
+		h := newHarness(t)
+		h.definitions["alpha"] = line
+		settings := usualAlpha()
+		settings.DefinitionChecksum = checksum(line)
+		_, err := h.service.Create(t.Context(), settings)
+		if wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err); !ok || wrong.Code != "not_supported" || len(h.store.rows) != 0 || len(h.world.all()) != 0 {
+			t.Errorf("a set with that line: %v, %d sites, %d calls", err, len(h.store.rows), len(h.world.all()))
+		}
+	})
 }
 
 // An operator has a site from a file, and a later version of Bloom can reach a site with the
