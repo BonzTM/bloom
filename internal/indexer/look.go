@@ -39,7 +39,11 @@ type doubt struct {
 
 // isRefused tells that the site refused the account, and isOpen that the answer can mean this:
 // nothing was found, or something else came than a list or a file.
-func (d doubt) isRefused() bool { return kindOf(d.err) == core.IndexerNeedsCookie }
+func (d doubt) isRefused() bool {
+	return kindOf(d.err) == core.IndexerNeedsCookie || d.isSignedOut()
+}
+
+func (d doubt) isSignedOut() bool { return kindOf(d.err) == core.IndexerSignedOut }
 
 func (d doubt) isOpen() bool {
 	return d.isRefused() || d.err == nil && d.foundNothing || kindOf(d.err) == core.IndexerMalformed
@@ -65,11 +69,26 @@ func (s *Service) settleDoubt(ctx context.Context, site core.IndexerSite, call d
 	}
 	ctx, cancel := context.WithDeadline(ctx, call.deadline)
 	defer cancel()
+	if call.isSignedOut() {
+		return s.settleSignedOut(ctx, site, call)
+	}
 	if !looks {
 		return s.beginAndRepeat(ctx, site, call)
 	}
 	looked, begun, err := s.lookInTurn(ctx, site, looker)
+	if !looked && err == nil {
+		// Somebody else has looked just before, and can have found out that the session is over.
+		over, sessionErr := s.isSessionOver(ctx, call.client)
+		if sessionErr != nil {
+			return sessionErr
+		}
+		if over {
+			return s.settleSignedOut(ctx, site, call)
+		}
+	}
 	switch {
+	case kindOf(err) == core.IndexerSignedOut:
+		return s.settleSignedOut(ctx, site, call)
 	case kindOf(err) == core.IndexerNeedsCookie, asksToWait(err): // An empty list before it is no success.
 		return err
 	case err != nil:

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"slices"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/secrets"
@@ -67,6 +69,8 @@ type sessionClient struct {
 	keeper  sessionKeeper
 	service *Service
 	site    core.IndexerSite
+	// began is the start of the session that the last call had.
+	began time.Time
 }
 
 // withSession is for a stored site only: the check of new settings keeps its session until
@@ -139,6 +143,10 @@ func (c *sessionClient) inSession(ctx context.Context, call func() error) error 
 	if err != nil {
 		return err
 	}
+	c.began = stored.BeganAt
+	if _, signs := signerOf(c); signs && c.service.tooOld(stored) {
+		stored.text = nil
+	}
 	if err = c.keeper.UseSession(stored.text); err != nil {
 		return err
 	}
@@ -180,7 +188,7 @@ func (s *Service) keepSession(ctx context.Context, site core.IndexerSite, keeper
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
 	defer cancel()
-	if text == nil {
+	if len(text) == 0 {
 		return s.Store.DeleteIndexerSession(ctx, site.ID, site.Connection)
 	}
 	session, err := s.sealSession(site, text)
@@ -217,7 +225,7 @@ func sessionContext(site core.IndexerSite) secrets.Context {
 
 // keepsSession reports whether the changed site goes on with the session of today: while the
 // login and the origin stay, as when somebody allows a host.
-func (s *Service) keepsSession(stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials) (bool, error) {
+func (s *Service) keepsSession(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials, client SiteClient) (bool, error) {
 	if next.Definition == nil || !sameOrigin(stored.Address, next.Address) {
 		return false, nil
 	}
@@ -225,5 +233,32 @@ func (s *Service) keepsSession(stored core.IndexerSiteRecord, next core.IndexerS
 	if kindOf(err) == core.IndexerMissingCredentials {
 		return false, nil
 	}
-	return err == nil && maps.Equal(have.secrets, entered.secrets), err
+	signs, ok := signerOf(client)
+	if err != nil || !ok {
+		return err == nil && maps.Equal(have.secrets, entered.secrets), err
+	}
+	return s.sameLogin(ctx, stored, have, signs)
+}
+
+// sameLogin compares what the site gets, because the name of an account is no secret.
+func (s *Service) sameLogin(ctx context.Context, stored core.IndexerSiteRecord, have credentials, next signer) (bool, error) {
+	before, err := s.client(stored.IndexerSite, have, s.admitTo(stored.IndexerSite))
+	if err != nil {
+		return false, err
+	}
+	signs, ok := signerOf(before)
+	if !ok {
+		return false, nil
+	}
+	one, oneErr := signs.Login(ctx)
+	other, otherErr := next.Login(ctx)
+	return one == other, errors.Join(oneErr, otherErr)
+}
+
+// entersSecret tells that somebody has filled in a secret field of the site.
+func entersSecret(stored core.IndexerSiteRecord, settings Settings) bool {
+	return stored.Definition != nil && slices.ContainsFunc(stored.Definition.SecretNames, func(name string) bool {
+		value := settings.Values[name]
+		return value != nil && *value != ""
+	})
 }

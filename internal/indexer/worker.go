@@ -76,7 +76,7 @@ func (s *Service) checkLightly(ctx context.Context, id string, since time.Time) 
 		s.Logger.DebugContext(ctx, "indexer site answered", "site_id", id)
 	case errors.As(err, &failed): // noteFailure logs the first one of a row.
 	case errors.As(err, &waits): // A test failed between the two calls of a check.
-	case errors.Is(err, core.ErrIndexerBusy): // The other calls tell as much.
+	case errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain): // The other calls tell as much.
 	case errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrIndexerSiteOff) ||
 		errors.Is(err, core.ErrModuleOff) || ctx.Err() != nil:
 	default:
@@ -93,7 +93,7 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 	if s.waitsForItsRepair(ctx, stored) {
 		return nil
 	}
-	claim := s.newClaim(stored.IndexerSite)
+	claim := s.newClaim(stored.IndexerSite, callLease)
 	claim.QuietSince, claim.WaitsUntil = since, claim.At
 	claimed, err := s.Store.ClaimIndexerCall(ctx, claim)
 	if err != nil || !claimed {
@@ -115,9 +115,9 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 // failure that only a search can show needs the whole check.
 func (s *Service) lightAnswer(ctx context.Context, site core.IndexerSite, client SiteClient, take turn) (core.IndexerCapabilities, error) {
 	if site.Failure != nil && site.Failure.NeedsSearch {
-		return s.check(ctx, site.Protocol, client, take)
+		return s.check(ctx, site.Protocol, client, take, s.signInOfWorker(client))
 	}
-	return capabilities(ctx, client, take)
+	return s.capabilitiesSignedIn(ctx, client, take, s.signInOfWorker(client))
 }
 
 // turnWith uses a claim for the first call, and waits for a turn for each later one. They

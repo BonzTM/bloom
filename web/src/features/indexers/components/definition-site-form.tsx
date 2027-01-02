@@ -19,7 +19,7 @@ import {
   readDefinitionSiteInput,
   type DefinitionSiteErrors,
 } from "./definition-site-input.js";
-import { describeSiteError } from "./indexer-errors.js";
+import { asksToConfirmLogin, describeSiteError } from "./indexer-errors.js";
 import { SettingFields } from "./setting-fields.js";
 import {
   AllowHost,
@@ -55,6 +55,7 @@ export function DefinitionSiteForm({
   const form = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const saving = useSavingForm(pending);
+  const confirmed = useRef(false);
   const answer = useAnswer(serverError);
   const [errors, setErrors] = useState<DefinitionSiteErrors>({});
   const shown =
@@ -78,6 +79,8 @@ export function DefinitionSiteForm({
     if (pending) {
       return;
     }
+    const confirms = confirmed.current;
+    confirmed.current = false;
     const result = readDefinitionSiteInput(
       new FormData(event.currentTarget),
       known,
@@ -86,7 +89,9 @@ export function DefinitionSiteForm({
     if ("input" in result) {
       setErrors({});
       saving.hold();
-      onSubmit(result.input);
+      onSubmit(
+        confirms ? { ...result.input, confirm_login: true } : result.input,
+      );
       return;
     }
     setErrors(result.errors);
@@ -121,6 +126,18 @@ export function DefinitionSiteForm({
           answer.error.code === "indexer_definition_changed" ? (
             <button type="button" onClick={onReopen}>
               Open the form again
+            </button>
+          ) : null}
+          {asksToConfirmLogin(answer.error) ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                confirmed.current = true;
+                form.current?.requestSubmit();
+              }}
+            >
+              Send this login again
             </button>
           ) : null}
         </div>

@@ -31,6 +31,14 @@ var ErrIndexerSiteOff = errors.New("the indexer site is turned off")
 // was not made.
 var ErrIndexerBusy = errors.New("other calls to the indexer site took the whole time")
 
+// ErrIndexerSignedInAgain reports that the site had forgotten the account, and that signing in
+// takes longer than this call may. It goes on, so the next call works.
+var ErrIndexerSignedInAgain = errors.New("signing in at the indexer site took the time of this call")
+
+// ErrIndexerLoginWasRefused reports that the site has refused this name and password before.
+// Nothing was sent. A person can confirm that they go out once more.
+var ErrIndexerLoginWasRefused = errors.New("the indexer site has refused this login before")
+
 // IndexerFailure is what the last calls of a site have in common: they failed.
 type IndexerFailure struct {
 	// Count is the number of failures in a row, and Since the time of the first one.
@@ -182,6 +190,17 @@ type IndexerSessions interface {
 	SaveIndexerSession(ctx context.Context, siteID string, connection int64, session IndexerSession) error
 	// DeleteIndexerSession leaves the session of another connection alone.
 	DeleteIndexerSession(ctx context.Context, siteID string, connection int64) error
+}
+
+// IndexerLogins remembers that a site has refused a name and a password. Bloom never sends
+// them again by itself. Another login begins without that, and without the uses of its
+// sign-ins.
+type IndexerLogins interface {
+	IndexerLoginRefused(ctx context.Context, siteID string, connection int64) (bool, error)
+	// RefuseIndexerLogin changes nothing when the site is gone or has another connection.
+	RefuseIndexerLogin(ctx context.Context, siteID string, connection int64, at time.Time) error
+	// AcceptIndexerLogin is for a login that the site has taken after all.
+	AcceptIndexerLogin(ctx context.Context, siteID string, connection int64) error
 }
 
 // IndexerSiteReader reads the sites.

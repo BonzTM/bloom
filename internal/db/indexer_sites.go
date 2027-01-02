@@ -25,6 +25,7 @@ type IndexerSiteStore interface {
 	core.IndexerSiteUses
 	core.IndexerSiteUpdates
 	core.IndexerSessions
+	core.IndexerLogins
 }
 
 type indexerSites struct {

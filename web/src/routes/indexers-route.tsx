@@ -26,7 +26,10 @@ import type {
 import { AddSite } from "../features/indexers/components/add-site.js";
 import { DefinitionSiteForm } from "../features/indexers/components/definition-site-form.js";
 import { DefinitionsSection } from "../features/indexers/components/definitions-section.js";
-import { describeSiteError } from "../features/indexers/components/indexer-errors.js";
+import {
+  asksToConfirmLogin,
+  describeSiteError,
+} from "../features/indexers/components/indexer-errors.js";
 import { SiteForm } from "../features/indexers/components/site-form.js";
 import { SitesTable } from "../features/indexers/components/sites-table.js";
 import { useSiteForm } from "../features/indexers/hooks/available-sites-queries.js";
@@ -98,7 +101,7 @@ function IndexersPage({
   const button = <CreateButton flow={flow}>Add site</CreateButton>;
   const { site: subject, newer = false } = flow.draft?.subject ?? {};
   // A test says nothing about a site that was changed or removed after it.
-  const tested = test.variables;
+  const tested = test.variables?.site;
   const isCurrent = items.some(
     ({ id, revision }) => id === tested?.id && revision === tested.revision,
   );
@@ -185,7 +188,13 @@ function IndexersPage({
                 onRetry={sites.refetch}
               />
             ) : null}
-            <TestResult test={test} isCurrent={isCurrent} />
+            <TestResult
+              test={test}
+              isCurrent={isCurrent}
+              onConfirm={(site) => {
+                test.mutate({ site, confirmed: true });
+              }}
+            />
             <ActionFailed
               summary={describeSiteError(
                 change.error ?? remove.error ?? again.error,
@@ -199,7 +208,7 @@ function IndexersPage({
             ) : (
               <SitesTable
                 sites={items}
-                testing={test.isPending ? test.variables.id : undefined}
+                testing={test.isPending ? test.variables.site.id : undefined}
                 removing={remove.isPending ? remove.variables.id : undefined}
                 switching={change.isPending ? change.variables.id : undefined}
                 onEdit={(site) => {
@@ -217,7 +226,7 @@ function IndexersPage({
                   change.mutate(site);
                 }}
                 onTest={(site) => {
-                  test.mutate(site);
+                  test.mutate({ site });
                 }}
                 onRemove={(site) => {
                   remove.mutate(site);
@@ -391,26 +400,42 @@ function IndexersAreOff(): ReactNode {
 function TestResult({
   test,
   isCurrent,
+  onConfirm,
 }: Readonly<{
   test: ReturnType<typeof useTestIndexerSite>;
   isCurrent: boolean;
+  onConfirm: (site: IndexerSite) => void;
 }>): ReactNode {
-  const name = test.variables?.name ?? "";
+  const site = test.variables?.site;
+  const name = site?.name ?? "";
+  const time = site?.definition === undefined ? "30 seconds" : "two minutes";
   return (
     <>
       <p role="status" className="create-note">
         {!isCurrent
           ? ""
           : test.isPending
-            ? `Testing ${name}. This can take 30 seconds.`
+            ? `Testing ${name}. This can take ${time}.`
             : test.isSuccess
               ? `${test.data.name} works.`
               : ""}
       </p>
       {isCurrent && test.isError ? (
-        <p role="alert">
-          {name}: {describeSiteError(test.error)}
-        </p>
+        <div role="alert">
+          <p>
+            {name}: {describeSiteError(test.error)}
+          </p>
+          {site !== undefined && asksToConfirmLogin(test.error) ? (
+            <button
+              type="button"
+              onClick={() => {
+                onConfirm(site);
+              }}
+            >
+              Send this login again
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </>
   );

@@ -383,6 +383,10 @@ contracts) gets an entry here.
   Bloom opens the page of a result when only that leads to the file.
   When a site changes its cookie, Bloom goes on with the new one. Migration 00069 adds two tables. A backup
   does not have these sessions.
+  A site can also take a name and a password. Bloom signs in by itself, and never sends a refused password again
+  without a confirmation: `409` with `login_was_refused`, and `confirm_login` for a test or a change. The new reasons
+  are `login_refused`, `login_unclear`, `login_paused`, when it went out as often as it may in a
+  day, and `needs_code`, when the site also wants a new code of an app. `409` with `indexer_signed_in_again` says that signing in took the whole time.
   `indexer_check_failed` has the new reason `needs_cookie`. Migration 00064 adds a table. An older version
   shows these sites as off and does not call them.
 - **Settings → Indexers** adds and changes such a site too. **Add site** has a list that you can

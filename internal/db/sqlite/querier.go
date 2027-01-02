@@ -10,6 +10,7 @@ import (
 )
 
 type Querier interface {
+	AcceptIndexerLogin(ctx context.Context, arg AcceptIndexerLoginParams) error
 	AccountSessionExists(ctx context.Context, arg AccountSessionExistsParams) (bool, error)
 	AcquireMediaUserLock(ctx context.Context, arg AcquireMediaUserLockParams) (int64, error)
 	AddAlertChannel(ctx context.Context, arg AddAlertChannelParams) error
@@ -204,6 +205,7 @@ type Querier interface {
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
 	DeleteDownloadClient(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
+	DeleteEarlierIndexerLogins(ctx context.Context, arg DeleteEarlierIndexerLoginsParams) error
 	DeleteEarlierIndexerSessions(ctx context.Context, arg DeleteEarlierIndexerSessionsParams) error
 	DeleteEmailConfirmations(ctx context.Context, accountID string) error
 	DeleteExpiredEmailConfirmations(ctx context.Context, expiredAt string) error
@@ -212,6 +214,7 @@ type Querier interface {
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
 	DeleteIndexerHelper(ctx context.Context) error
 	DeleteIndexerSession(ctx context.Context, arg DeleteIndexerSessionParams) error
+	DeleteIndexerSignIns(ctx context.Context, siteID string) error
 	DeleteIndexerSite(ctx context.Context, id string) (int64, error)
 	// Played marks, also those that a Bloom export brought. One with a playing time is a
 	// real watch, whatever its origin says. ListStoredPlays explains the || ''.
@@ -387,6 +390,8 @@ type Querier interface {
 	// The client has something new, so nobody waits for the next look.
 	HurryDownloadClientLook(ctx context.Context, arg HurryDownloadClientLookParams) error
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
+	// A refusal of an earlier login counts no more.
+	IndexerLoginRefused(ctx context.Context, arg IndexerLoginRefusedParams) (int64, error)
 	InsertImportUploadChunk(ctx context.Context, arg InsertImportUploadChunkParams) error
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)
 	InsertInviteProvisioningFailureIfAbsent(ctx context.Context, arg InsertInviteProvisioningFailureIfAbsentParams) error
@@ -607,6 +612,7 @@ type Querier interface {
 	// True while an operation that changes the media user is still running.
 	MediaUserIsLocked(ctx context.Context, arg MediaUserIsLockedParams) (bool, error)
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
+	MoveIndexerLogin(ctx context.Context, arg MoveIndexerLoginParams) error
 	MoveIndexerSession(ctx context.Context, arg MoveIndexerSessionParams) error
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	NotificationRequesterOptedOut(ctx context.Context, eventID string) (bool, error)
@@ -662,6 +668,8 @@ type Querier interface {
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
 	// The steps of requests, which the platform keeps. Both engines use these queries.
 	RecordTrailStep(ctx context.Context, arg RecordTrailStepParams) error
+	// It stores nothing for a site that is gone or has another connection by now.
+	RefuseIndexerLogin(ctx context.Context, arg RefuseIndexerLoginParams) error
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseBackupSchedule(ctx context.Context, arg ReleaseBackupScheduleParams) (int64, error)
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)

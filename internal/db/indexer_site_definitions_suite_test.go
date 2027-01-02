@@ -55,6 +55,7 @@ func runDefinitionSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		"turned off and on":                     {defined, withoutPool(testIndexerSiteSwitch)},
 		"keeps its definition":                  {store, withoutPool(testSiteKeepsItsDefinition)},
 		"keeps its session":                     {store, withoutPool(testSiteKeepsItsSession)},
+		"remembers a refused login":             {store, withoutPool(testSiteRemembersARefusedLogin)},
 		"SD-12 an older version sees it as off": {store, testOlderVersionSeesOff},
 		"SD-7 stands to the set in use":         {store, withoutPool(testDefinitionUpdates)},
 		"SD-7 takes the newer definition":       {store, testUseNewerDefinition},
@@ -470,6 +471,70 @@ func testTryKeepsToWaits(t *testing.T, store db.IndexerSiteStore, siteID string,
 	}
 }
 
+// A refusal and the sign-ins of a day belong to one login. They go on with it when another
+// setting changes, and end with another password.
+func testSiteRemembersARefusedLogin(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	site, other := withDefinition(newIndexerSite(t, "Site")), withDefinition(newIndexerSite(t, "Other"))
+	for _, created := range []core.IndexerSiteRecord{site, other} {
+		if err := store.CreateIndexerSite(t.Context(), created); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored, err := store.GetIndexerSite(t.Context(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := stored.Connection
+	check := func(when, id string, connection int64, refused, used bool) {
+		t.Helper()
+		got, readErr := store.IndexerLoginRefused(t.Context(), id, connection)
+		sent, useErr := store.IndexerUsedSince(t.Context(), id, core.IndexerUseSignIn, siteStart.Add(-time.Hour))
+		if readErr != nil || useErr != nil || got != refused || sent != used {
+			t.Errorf("%s: refused %t, sent %t, %v, %v; want %t and %t", when, got, sent, readErr, useErr, refused, used)
+		}
+	}
+	check("before", site.ID, connection, false, false)
+	for _, id := range []string{site.ID, other.ID} {
+		useID, idErr := core.NewID()
+		if idErr != nil {
+			t.Fatal(idErr)
+		}
+		use := core.IndexerUse{ID: useID, SiteID: id, Kind: core.IndexerUseSignIn, At: siteStart}
+		if err = errors.Join(store.AddIndexerUse(t.Context(), use), store.RefuseIndexerLogin(t.Context(), id, connection, siteStart)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = store.RefuseIndexerLogin(t.Context(), site.ID, connection, siteStart.Add(time.Minute)); err != nil {
+		t.Errorf("a second refusal: %v", err)
+	}
+	check("refused", site.ID, connection, true, true)
+	site.KeepsSession, site.Revision, site.UpdatedAt = true, 2, siteStart
+	if err = store.UpdateIndexerSite(t.Context(), site, true); err != nil {
+		t.Fatal(err)
+	}
+	check("with another setting", site.ID, connection+1, true, true)
+	check("a late process", site.ID, connection, false, true)
+	if err = store.AcceptIndexerLogin(t.Context(), site.ID, connection); err != nil {
+		t.Fatal(err)
+	}
+	check("after the success of a late process", site.ID, connection+1, true, true)
+	site.KeepsSession, site.Revision = false, 3
+	if err = store.UpdateIndexerSite(t.Context(), site, true); err != nil {
+		t.Fatal(err)
+	}
+	check("with another password", site.ID, connection+2, false, false)
+	if err = store.RefuseIndexerLogin(t.Context(), site.ID, connection+1, siteStart); err != nil {
+		t.Errorf("a late refusal: %v", err)
+	}
+	check("after a late refusal", site.ID, connection+2, false, false)
+	check("the other site", other.ID, connection, true, true)
+	if err = store.AcceptIndexerLogin(t.Context(), other.ID, connection); err != nil {
+		t.Fatal(err)
+	}
+	check("the other site, taken after all", other.ID, connection, false, true)
+}
+
 // A session belongs to one login: another connection begins without it, or with the one that
 // its check began. A process that is late with the old one changes nothing.
 func testSiteKeepsItsSession(t *testing.T, store db.IndexerSiteStore) {
@@ -478,6 +543,9 @@ func testSiteKeepsItsSession(t *testing.T, store db.IndexerSiteStore) {
 		t.Helper()
 		session, err := store.IndexerSession(t.Context(), id, connection)
 		if errors.Is(err, core.ErrNotFound) {
+			if session.Sealed != nil || !session.BeganAt.IsZero() {
+				t.Errorf("no session is %+v", session)
+			}
 			return ""
 		}
 		if err != nil || !session.BeganAt.Equal(siteStart) {

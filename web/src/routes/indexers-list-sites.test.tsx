@@ -359,6 +359,43 @@ it("opens the form again when the definition has changed, without what was enter
   expect(await screen.findByText("Saved Tracker.")).toBeVisible();
 });
 
+it("saves a refused login again only after a person says so", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([tracker]);
+  signInMockSession();
+  const sent: unknown[] = [];
+  server.use(
+    http.put(
+      "*/api/v1/indexers/sites/:id",
+      jsonApi(async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        sent.push(body.confirm_login);
+        return indexerRefusal(409, "login_was_refused");
+      }),
+    ),
+  );
+  renderApp("/admin/indexers");
+  await user.click(
+    await screen.findByRole("button", { name: "Edit My tracker" }),
+  );
+  const form = within(
+    await screen.findByRole("form", { name: "Change My tracker" }),
+  );
+  await user.type(form.getByLabelText("API key"), "the same one");
+  await user.click(form.getByRole("button", { name: "Check and save" }));
+  await user.click(
+    await form.findByRole("button", { name: "Send this login again" }),
+  );
+  await waitFor(() => {
+    expect(sent).toEqual([undefined, true]);
+  });
+  // The next ordinary save asks again.
+  await user.click(await form.findByRole("button", { name: "Check and save" }));
+  await waitFor(() => {
+    expect(sent).toEqual([undefined, true, undefined]);
+  });
+});
+
 it("says that a site needs a newer version, and not that it is broken", async () => {
   setMockIndexerSites([
     {

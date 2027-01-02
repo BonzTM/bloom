@@ -88,6 +88,8 @@ type world struct {
 	steps int
 	// afterCapabilities runs once, after the next list of what a site offers.
 	afterCapabilities func()
+	// accounts makes each site with a definition one that takes a name and a password.
+	accounts *accounts
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {

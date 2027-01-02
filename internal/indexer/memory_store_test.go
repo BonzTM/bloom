@@ -22,6 +22,8 @@ type memoryStore struct {
 	lookTime time.Duration
 	// sessions are for the connection that is in their key.
 	sessions map[string]map[int64]core.IndexerSession
+	// refused has the connection of a refused login by the ID of the site.
+	refused map[string]int64
 	// claimedAtUpdate is for how long the site was still claimed when its settings changed.
 	claimedAtUpdate time.Duration
 }
@@ -314,6 +316,16 @@ func (s *memoryStore) beginSession(site core.IndexerSiteRecord, connection int64
 	if s.sessions == nil {
 		s.sessions = map[string]map[int64]core.IndexerSession{}
 	}
+	if refused, ok := s.refused[site.ID]; ok && site.KeepsSession {
+		s.refused[site.ID] = refused + 1
+	} else {
+		delete(s.refused, site.ID)
+	}
+	if !site.KeepsSession {
+		s.uses = slices.DeleteFunc(s.uses, func(use core.IndexerUse) bool {
+			return use.SiteID == site.ID && (use.Kind == core.IndexerUseSignIn || use.Kind == core.IndexerUseUnsure)
+		})
+	}
 	before, had := s.sessions[site.ID][connection-1]
 	delete(s.sessions, site.ID)
 	if site.KeepsSession && had {
@@ -348,5 +360,34 @@ func (s *memoryStore) DeleteIndexerSession(_ context.Context, id string, connect
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sessions[id], connection)
+	return nil
+}
+
+func (s *memoryStore) IndexerLoginRefused(_ context.Context, id string, connection int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	refused, ok := s.refused[id]
+	return ok && refused == connection && s.rows[id].Connection == connection, nil
+}
+
+func (s *memoryStore) RefuseIndexerLogin(_ context.Context, id string, connection int64, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rows[id].Connection != connection {
+		return nil
+	}
+	if s.refused == nil {
+		s.refused = map[string]int64{}
+	}
+	s.refused[id] = connection
+	return nil
+}
+
+func (s *memoryStore) AcceptIndexerLogin(_ context.Context, id string, connection int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refused[id] == connection {
+		delete(s.refused, id)
+	}
 	return nil
 }

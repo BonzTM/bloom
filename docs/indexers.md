@@ -129,7 +129,7 @@ The list says why, since when, and when Bloom tries again. The other sites go on
 | the first failure | 1 minute |
 | more failures in a row | 5, 10, 20, 40, and then 60 minutes |
 | a site that says how long to wait | as long as it says, up to 24 hours |
-| a refused or missing API key, or an old cookie | 6 hours |
+| a refused or missing API key, an old cookie, a refused name and password, or a missing code of an app | 6 hours |
 
 Bloom then checks the site with its next regular call, which can be up to 15 minutes later. **Test**
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
@@ -154,6 +154,38 @@ up to you and the site. A session can end, and then the site often shows an empt
 So Bloom also opens a page that only a signed-in person sees: in each test and regular check, and after a search
 without results, or when something else comes than a list or a file, at most once in 15 minutes. This does not count for your limit in Bloom, but the site may count
 it. When the site does not know you any more, it says that it needs a new cookie, and Bloom waits.
+
+## Sites that need your name and password
+
+WARNING: Many sites lock an account after a few wrong passwords. Check your name and password at the site with
+your browser before you enter them here.
+
+Bloom signs in when you save such a site, and again when the site has forgotten it. Bloom stores the password
+encrypted, and sends it only to the address of the site. A session lasts 30 days at most, and a backup does not
+have it.
+
+| The site | Bloom |
+|---|---|
+| takes the password | goes on with the session, in every process |
+| refuses it | says so, and never sends it again by itself |
+| gives an answer that says neither | says so, and tries it again after the usual wait |
+| cannot be reached | tries it again after the usual wait. That does not count as a sending |
+
+- To send a refused login again, choose **Test**, and then **Send this login again**. You can also enter another
+  password.
+- A login goes out at most three times in 24 hours without a success, and ten times in all. This holds for you too:
+  after that, Bloom sends nothing, and says from when it can again. Another name or password goes out at once.
+  Bloom itself waits 15 minutes between two.
+- Signing in can take longer than a search. The search then says that Bloom had to sign in first. Search once more.
+- When Bloom cannot tell what an answer means, sign in with your browser. The site can want something else from
+  you, such as a new password or an answer to a question.
+
+Some sites also ask for a code of an app, such as **2FA code**. Such a code works once, so Bloom does not store
+it. When the site has forgotten Bloom, it says that it needs a new code: edit the site, and enter the code of
+that moment. Leave the field empty when your account does not use an app. When you have
+turned the app off at the site, enter your password again and leave the code empty.
+
+Bloom cannot use sites yet that need the page of their login form first, or a picture that a person has to read.
 
 ## Sites that Bloom knows without a definition
 
@@ -210,7 +242,8 @@ the wait. Your sites with an API do not need the definitions, and work all the t
 
 - Bloom looks once a day for newer definitions at the source. Each site tries its newer one with the login
   that you entered, and uses it only when it works. That costs the site 2 or 3 calls, which do not count
-  for your limit. Until then the site goes on with its own copy.
+  for your limit. Until then the site goes on with its own copy. A try never sends your password: when the site
+  has forgotten Bloom, the try waits until the site is signed in again.
 - The list says below a site why it is not on the newest definition yet. That is no failure: the site goes
   on with its copy. **Try again** is there after a newer definition did not work.
 - Bloom does not call a new address of a site, and does not give it your login. Choose **Review** beside

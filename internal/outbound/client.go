@@ -266,15 +266,24 @@ func (c *Client) Post(ctx context.Context, post Post) (Response, error) {
 }
 
 func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
+	response, _, refused := c.postOnce(ctx, post)
+	if refused == nil && redirectOf(response) != "" {
+		return Response{}, &Error{Reason: RefusedRedirects, Arrived: true}
+	}
+	return response, refused
+}
+
+// postOnce returns the first answer, which can be a redirect, and where it came from.
+func (c *Client) postOnce(ctx context.Context, post Post) (Response, *url.URL, *Error) {
 	if len(post.Body) > maxBodyBytes {
-		return Response{}, &Error{Reason: RefusedBody}
+		return Response{}, nil, &Error{Reason: RefusedBody}
 	}
 	target, refused := c.target(c.origin, post.URL, c.origin.Scheme == "https")
 	if refused != nil {
-		return Response{}, refused
+		return Response{}, nil, refused
 	}
 	if !sameOrigin(target, c.origin) {
-		return Response{}, &Error{Reason: RefusedHost, Host: target.Hostname()}
+		return Response{}, nil, &Error{Reason: RefusedHost, Host: target.Hostname()}
 	}
 	arrived := false
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { arrived = true }})
@@ -284,16 +293,42 @@ func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
 	}
 	header.Set("Content-Type", post.ContentType)
 	response, err := c.send(ctx, target, call{method: http.MethodPost, header: header, body: post.Body, maxBytes: post.MaxBytes, receive: post.Receive})
-	if err == nil && redirectOf(response) != "" {
-		err = &Error{Reason: RefusedRedirects}
-	}
 	if err != nil {
 		failed := *safeError(ctx, err)
 		failed.Arrived = arrived
-		return Response{}, &failed
+		return Response{}, nil, &failed
 	}
 	response.Address = core.NewSecretText(target.String())
-	return response, nil
+	return response, target, nil
+}
+
+// SignIn sends a password to the origin, once, and returns the page that the origin leads to.
+// A good sign-in is often a redirect, whose cookies count: that goes on with a GET by the
+// ordinary rules, without the body. A redirect that wants the body again is refused. Every
+// error after the origin has got the password has Arrived.
+func (c *Client) SignIn(ctx context.Context, post Post) (Response, error) {
+	return c.traced(ctx, http.MethodPost, func(ctx context.Context) (Response, *Error) {
+		answer, target, refused := c.postOnce(ctx, post)
+		if refused != nil {
+			return Response{}, refused
+		}
+		next := redirectOf(answer)
+		switch {
+		case next == "":
+			return answer, nil
+		case answer.Status == http.StatusTemporaryRedirect || answer.Status == http.StatusPermanentRedirect:
+			return Response{}, &Error{Reason: RefusedRedirects, Arrived: true}
+		}
+		header := post.Header.Clone()
+		header.Del("Content-Type")
+		page, refused := c.followFrom(ctx, target, next, 1, call{method: http.MethodGet, header: header, maxBytes: post.MaxBytes, receive: post.Receive})
+		if refused != nil {
+			failed := *refused
+			failed.Arrived = true
+			return Response{}, &failed
+		}
+		return page, nil
+	})
 }
 
 func (c *Client) traced(ctx context.Context, method string, send func(context.Context) (Response, *Error)) (Response, error) {
@@ -315,9 +350,13 @@ func (c *Client) traced(ctx context.Context, method string, send func(context.Co
 // follow handles redirects itself. The standard client would put the address of
 // the call, with its key, into the Referer header for the next host.
 func (c *Client) follow(ctx context.Context, first string, get call) (Response, *Error) {
-	base, next := c.origin, first
+	return c.followFrom(ctx, c.origin, first, 0, get)
+}
+
+// followFrom begins at a link of base, after some redirects of the same call.
+func (c *Client) followFrom(ctx context.Context, base *url.URL, next string, redirects int, get call) (Response, *Error) {
 	afterHTTPS := c.origin.Scheme == "https"
-	for redirects := 0; ; redirects++ {
+	for ; ; redirects++ {
 		if c.magnet && redirects > 0 && IsMagnet(next) {
 			return Response{Magnet: core.NewSecretText(next)}, nil
 		}

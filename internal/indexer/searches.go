@@ -178,6 +178,8 @@ func (s *Searches) outcome(ctx context.Context, site core.ReleaseSearchSite, ans
 		site.State = core.ReleaseSearchNone
 	case errors.Is(err, core.ErrIndexerBusy):
 		site.State = core.ReleaseSearchBusy
+	case errors.Is(err, core.ErrIndexerSignedInAgain):
+		site.State, site.Reason = core.ReleaseSearchBusy, "signed_in_again"
 	case endedByBloom(err) || errors.Is(err, context.Canceled) || ctx.Err() != nil:
 		site.State = core.ReleaseSearchStopped
 	case errors.As(err, &failed):

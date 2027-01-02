@@ -107,6 +107,9 @@ function NotAsked({ site }: Readonly<{ site: SearchedSite }>): ReactNode {
     case "no_search":
       return "The site offers no search for this.";
     case "busy":
+      if (site.reason === "signed_in_again") {
+        return "Bloom had to sign in at the site first. Search once more.";
+      }
       return "Other calls to the site took the whole time.";
     default:
       return "Bloom could not ask the site.";

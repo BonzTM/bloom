@@ -30,6 +30,9 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if outbound.IsMagnet(link.Reveal()) {
 		return reply.Magnet(fetchOperation, link)
 	}
+	if c.isSignedOut() {
+		return core.IndexerFile{}, reply.Failure(fetchOperation, core.IndexerSignedOut)
+	}
 	run, err := c.site.DownloadRun(link.Reveal(), c.clock.Now())
 	if err != nil {
 		return core.IndexerFile{}, err

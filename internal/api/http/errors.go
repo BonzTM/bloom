@@ -75,6 +75,8 @@ const (
 	codeIndexerDefinitionChanged  = "indexer_definition_changed"
 	codeIndexerSiteOff            = "indexer_site_off"
 	codeIndexerSiteBusy           = "indexer_site_busy"
+	codeIndexerSignedInAgain      = "indexer_signed_in_again"
+	codeLoginWasRefused           = "login_was_refused"
 	codeIndexerSiteWaits          = "indexer_site_waits"
 	codeReleaseMoved              = "release_moved"
 	codeSearchExpired             = "search_expired"

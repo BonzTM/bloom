@@ -58,7 +58,11 @@ func (w *world) took() []string {
 
 func (*world) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
 	addresses := map[string]string{"site.test": "10.0.0.5", "api.test": "203.0.113.5", "files.test": "203.0.113.6"}
-	return []netip.Addr{netip.MustParseAddr(addresses[host])}, nil
+	address, ok := addresses[host]
+	if !ok {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return []netip.Addr{netip.MustParseAddr(address)}, nil
 }
 
 func (w *world) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {

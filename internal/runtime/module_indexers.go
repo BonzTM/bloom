@@ -38,6 +38,7 @@ func indexersModule(parts indexersParts) module {
 		permissions: []core.Permission{core.PermissionReleasesSearch},
 		workers: []worker{
 			{name: "indexer sites", run: parts.sites.Run},
+			{name: "indexer sign-ins", run: parts.sites.RunSignIns},
 			{name: "release searches", run: parts.searches.Run},
 			{name: "definition sets", run: parts.loader.Run},
 			{name: "definition updates", run: parts.sites.RunUpdates},

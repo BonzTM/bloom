@@ -237,7 +237,7 @@ func (s Site) assemble(address, method, inputs string) (Request, error) {
 }
 
 // LoginRequest is how the definition asks whether the login is right, which costs the site
-// less than a search. For a cookie, this is a page that looks different for a signed-in
+// less than a search. For a cookie and a password, this is a page that looks different for a signed-in
 // person. It returns false when the definition has no such request.
 func (s Site) LoginRequest(ctx context.Context, now time.Time) (Request, Run, bool, error) {
 	login := s.Definition.Login
@@ -246,7 +246,7 @@ func (s Site) LoginRequest(ctx context.Context, now time.Time) (Request, Run, bo
 	case login == nil:
 	case login.Method == loginByRequest:
 		path.Path, path.Inputs = login.Path, login.Inputs
-	case login.Method == loginByCookie && login.Test != nil:
+	case (login.Method == loginByCookie || login.Method == loginByPost) && login.Test != nil:
 		path.Path = login.Test.Path
 	}
 	if path.Path.Source == "" {
@@ -375,7 +375,7 @@ func (s Site) inputs(ctx context.Context, run Run, path Path) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("input %s: %w", input.Name, err)
 		}
-		if value == "" && !search.AllowEmptyInputs {
+		if value == "" && !search.AllowEmptyInputs && !path.KeepsEmpty {
 			continue
 		}
 		if value, err = run.changeURL("urlencode", value); err != nil {
@@ -405,6 +405,12 @@ func (s Setting) Secret() bool {
 	return s.Type == "password" || s.Type == "text" && secretName.MatchString(s.Name)
 }
 
+// oneTimeName finds the codes of an app. A PIN or a token for the same purpose lasts.
+var oneTimeName = regexp.MustCompile(`(?i)^2fa_?code$`)
+
+// OneTime reports whether the value of a setting works only once.
+func (s Setting) OneTime() bool { return s.Secret() && oneTimeName.MatchString(s.Name) }
+
 // Secrets returns the credentials. A call to another host must not have them.
 func (s Site) Secrets() []core.SecretText {
 	var secrets []core.SecretText
@@ -422,15 +428,21 @@ func (s Site) Secrets() []core.SecretText {
 	return secrets
 }
 
-// loginByRequest is a login that only needs the key in each request, and no page.
-const loginByRequest = "get"
+const (
+	// loginByRequest is a login that only needs the key in each request, and no page.
+	loginByRequest = "get"
+	// loginByPost sends the name and the password at once, without the page of the form.
+	loginByPost = "post"
+)
 
 // Missing says what Bloom cannot do yet for a site with this definition, for an operator.
 // It is empty when the site can work.
 func (d *Definition) Missing() string {
 	switch {
-	case d.Login != nil && d.Login.Method != loginByRequest && d.Login.Method != loginByCookie:
+	case d.Login != nil && !slices.Contains([]string{loginByRequest, loginByCookie, loginByPost}, d.Login.Method):
 		return "Bloom cannot fill in a login form yet"
+	case d.Login != nil && d.Login.Method == loginByPost && (len(d.Login.Errors) == 0 || d.Login.Test == nil || d.Login.Test.Selector == nil):
+		return "Bloom cannot tell whether a sign-in at this site was good"
 	case d.Search.Answer != AnswerHTML && (d.Search.Rows.After > 0 || d.Search.Rows.DateHeaders != nil):
 		return "Bloom cannot read results with several rows yet"
 	default:

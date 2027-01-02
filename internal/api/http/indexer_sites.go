@@ -27,6 +27,7 @@ type indexerSites interface {
 	Update(ctx context.Context, id string, revision int64, settings indexer.Settings) (core.IndexerSite, error)
 	Delete(ctx context.Context, id string) error
 	Test(ctx context.Context, id string) (core.IndexerSite, error)
+	TestConfirmed(ctx context.Context, id string) (core.IndexerSite, error)
 	Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error)
 	// Form is for a site with a definition.
 	Form(ctx context.Context, id string, newer bool) (sets.SiteForm, error)
@@ -47,6 +48,8 @@ type indexerSiteRequest struct {
 	// DefinitionChecksum is the one of the form that the caller read.
 	DefinitionChecksum string             `json:"definition_checksum"`
 	Settings           map[string]*string `json:"settings"`
+	// ConfirmLogin sends a name and a password again that the site has refused.
+	ConfirmLogin bool `json:"confirm_login"`
 	// Revision is the one that the caller saw. Only a change has it.
 	Revision *int64 `json:"revision"`
 }
@@ -159,7 +162,7 @@ func (request indexerSiteRequest) settings() indexer.Settings {
 		Protocol: request.Protocol, Name: request.Name, Address: request.Address, Hosts: request.AllowedHosts,
 		SearchesPerDay: request.SearchesPerDay, FetchesPerDay: request.FetchesPerDay,
 		APIKey: core.NewSecretText(request.APIKey.entered), RemoveKey: request.APIKey.remove,
-		DefinitionID: request.DefinitionID, DefinitionChecksum: request.DefinitionChecksum, Values: request.Settings,
+		DefinitionID: request.DefinitionID, DefinitionChecksum: request.DefinitionChecksum, ConfirmLogin: request.ConfirmLogin, Values: request.Settings,
 	}
 }
 
@@ -214,10 +217,22 @@ func (s *Server) handleUpdateIndexerSite(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleTestIndexerSite(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(w, r)
-	if !ok || !s.allowIndexerCheck(w, r) {
+	if !ok {
 		return
 	}
-	site, err := s.indexerSites.Test(r.Context(), id)
+	test := s.indexerSites.Test
+	switch r.URL.Query().Get("confirm_login") {
+	case "", "false":
+	case "true":
+		test = s.indexerSites.TestConfirmed
+	default:
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "confirm_login", Code: "invalid", Message: "must be true or false"}})
+		return
+	}
+	if !s.allowIndexerCheck(w, r) {
+		return
+	}
+	site, err := test(r.Context(), id)
 	s.answerIndexerSite(w, r, "test", http.StatusOK, site, err)
 }
 
@@ -362,6 +377,10 @@ func indexerErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeIndexerSiteOff, true
 	case errors.Is(err, core.ErrIndexerBusy):
 		return http.StatusConflict, codeIndexerSiteBusy, true
+	case errors.Is(err, core.ErrIndexerSignedInAgain):
+		return http.StatusConflict, codeIndexerSignedInAgain, true
+	case errors.Is(err, core.ErrIndexerLoginWasRefused):
+		return http.StatusConflict, codeLoginWasRefused, true
 	case errors.Is(err, core.ErrIndexerSiteChanged):
 		return http.StatusConflict, codeIndexerSiteChanged, true
 	case errors.Is(err, core.ErrDefinitionSetChanged):

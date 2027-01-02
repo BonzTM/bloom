@@ -1,5 +1,4 @@
 import {
-  PROBE_TIMEOUT_MS,
   type ApiClient,
   type DownloadedFile,
 } from "../../../lib/api/http-client.js";
@@ -30,6 +29,8 @@ import {
 const PATH = "api/v1/indexers/sites";
 const DEFINITIONS_PATH = "api/v1/indexers/definitions";
 
+// A check can have to sign in first, and the server gives it two minutes.
+const CHECK_TIMEOUT_MS = 150_000;
 // As long as the server waits for a file by default, and then reads it.
 const UPLOAD_TIMEOUT_MS = 11 * 60_000;
 const SEARCHES_PATH = "api/v1/indexers/searches";
@@ -66,7 +67,7 @@ export class IndexersApi {
     return this.#client.requestJson(PATH, indexerSiteSchema, {
       method: "POST",
       body: input,
-      timeoutMs: PROBE_TIMEOUT_MS,
+      timeoutMs: CHECK_TIMEOUT_MS,
     });
   }
 
@@ -77,15 +78,17 @@ export class IndexersApi {
     return this.#client.requestJson(`${PATH}/${id}`, indexerSiteSchema, {
       method: "PUT",
       body: { ...input, revision },
-      timeoutMs: PROBE_TIMEOUT_MS,
+      timeoutMs: CHECK_TIMEOUT_MS,
     });
   }
 
-  test(id: string): Promise<IndexerSite> {
-    return this.#client.requestJson(`${PATH}/${id}/test`, indexerSiteSchema, {
-      method: "POST",
-      timeoutMs: PROBE_TIMEOUT_MS,
-    });
+  // confirmed sends a login once more that the site has refused.
+  test(id: string, confirmed: boolean): Promise<IndexerSite> {
+    return this.#client.requestJson(
+      `${PATH}/${id}/test${confirmed ? "?confirm_login=true" : ""}`,
+      indexerSiteSchema,
+      { method: "POST", timeoutMs: CHECK_TIMEOUT_MS },
+    );
   }
 
   switch(id: string, enabled: boolean): Promise<IndexerSite> {

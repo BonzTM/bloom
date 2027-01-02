@@ -46,6 +46,11 @@ const (
 	// IndexerUseLook is a look whether the site still knows its account. It has no daily
 	// limit, and is stored so that all processes know when the last one was.
 	IndexerUseLook IndexerUseKind = "look"
+	// IndexerUseSignIn is a password that Bloom has sent, and IndexerUseUnsure the same one
+	// until the site has taken it. Both are stored before the call, so a process that dies
+	// leaves them behind.
+	IndexerUseSignIn IndexerUseKind = "signin"
+	IndexerUseUnsure IndexerUseKind = "signin_unsure"
 )
 
 // IndexerUse is one call that counts for a daily limit.

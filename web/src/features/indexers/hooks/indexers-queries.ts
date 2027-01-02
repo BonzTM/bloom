@@ -84,7 +84,11 @@ export function useTestIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (site: IndexerSite) => api.test(site.id),
+    mutationFn: ({
+      site,
+      confirmed = false,
+    }: Readonly<{ site: IndexerSite; confirmed?: boolean }>) =>
+      api.test(site.id, confirmed),
     onError: news,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: sitesKey(accountId) }),

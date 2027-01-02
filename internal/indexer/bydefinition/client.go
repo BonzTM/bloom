@@ -79,7 +79,7 @@ func New(config Config) (*Client, error) {
 		return nil, err
 	}
 	var cookies *outbound.Cookies
-	if config.Site.ByCookie() {
+	if config.Site.ByCookie() || config.Site.SignsIn() {
 		cookies = outbound.NewCookies(pasted, config.Clock.Now)
 	}
 	guard, err := outbound.New(outbound.Policy{
@@ -100,7 +100,10 @@ func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text
 // the site answers and takes the key: the one of the definition for that, or else a search
 // for what is new.
 func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, error) {
-	offered := c.site.Definition.Offers()
+	offered := c.Offers()
+	if c.isSignedOut() {
+		return core.IndexerCapabilities{}, reply.Failure("login", core.IndexerSignedOut)
+	}
 	request, run, ok, err := c.site.LoginRequest(ctx, c.clock.Now())
 	if err != nil {
 		return core.IndexerCapabilities{}, fmt.Errorf("build the login: %w", err)
@@ -119,11 +122,16 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 // LooksAtLogin reports whether a page of the site shows if it still knows the account. A
 // search does not show that when the site knows it by the cookie of a browser: with an old
 // one, it can look like an empty list.
-func (c *Client) LooksAtLogin() bool { return c.site.ByCookie() && c.site.Definition.Login.Test != nil }
+func (c *Client) LooksAtLogin() bool {
+	return (c.site.ByCookie() || c.site.SignsIn()) && c.site.Definition.Login.Test != nil
+}
 
 // LookAtLogin makes one call to that page, and a second one when the site only takes what the
 // operator entered and not what it has changed since. begun says that this was so.
 func (c *Client) LookAtLogin(ctx context.Context) (begun bool, err error) {
+	if c.isSignedOut() {
+		return false, reply.Failure("login", core.IndexerSignedOut)
+	}
 	request, run, _, err := c.site.LoginRequest(ctx, c.clock.Now())
 	if err != nil {
 		return false, fmt.Errorf("build the look at the login: %w", err)
@@ -142,7 +150,7 @@ func (c *Client) look(ctx context.Context, request definition.Request, run defin
 	if c.stays {
 		return false, err
 	}
-	canBeginAgain := changed && !c.begunAgain
+	canBeginAgain := changed && !c.begunAgain && !c.site.SignsIn()
 	c.guard.ReplaceCookies(c.pasted, changed)
 	if !canBeginAgain {
 		return false, err
@@ -159,7 +167,7 @@ func (c *Client) look(ctx context.Context, request definition.Request, run defin
 
 func (c *Client) needsCookie(err error) bool {
 	failed, ok := errors.AsType[*core.IndexerError](err)
-	return ok && failed.Kind == core.IndexerNeedsCookie && c.cookies != nil
+	return ok && (failed.Kind == core.IndexerNeedsCookie || failed.Kind == core.IndexerSignedOut) && c.cookies != nil
 }
 
 // login looks only for a refusal. What else the answer has does not matter.
@@ -171,7 +179,7 @@ func (c *Client) login(ctx context.Context, request definition.Request, run defi
 		return reply.GuardFailure(operation, err)
 	}
 	kind := reply.StatusKind(response.Status)
-	if c.site.ByCookie() {
+	if c.site.ByCookie() || c.site.SignsIn() {
 		if kind == "" {
 			kind = c.kindOfLook(ctx, run, response.Body)
 		}
@@ -205,11 +213,14 @@ func (c *Client) kindOfLook(ctx context.Context, run definition.Run, page []byte
 	return ""
 }
 
-// failure is the error of an answer. A refused cookie has its own kind, because the operator
-// has to do something else than for a key.
+// failure is the error of an answer. A refused cookie or session has its own kind, because
+// something else has to be done than for a key.
 func (c *Client) failure(operation string, kind core.IndexerErrorKind, response outbound.Response) *core.IndexerError {
 	if kind == core.IndexerUnauthorized && c.site.ByCookie() {
 		kind = core.IndexerNeedsCookie
+	}
+	if kind == core.IndexerUnauthorized && c.site.SignsIn() {
+		kind = core.IndexerSignedOut
 	}
 	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
@@ -220,6 +231,9 @@ func (c *Client) failure(operation string, kind core.IndexerErrorKind, response 
 // it has them. When one of several requests fails, the search fails, because nobody would
 // know that a part is missing.
 func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
+	if c.isSignedOut() {
+		return core.IndexerResults{}, reply.Failure("search", core.IndexerSignedOut)
+	}
 	requests, run, err := c.site.Requests(ctx, query, c.clock.Now())
 	if err != nil {
 		return core.IndexerResults{}, fmt.Errorf("build the search: %w", err)

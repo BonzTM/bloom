@@ -83,6 +83,7 @@ function saveErrors(site: string): Readonly<Record<string, string>> {
     release_moved: `The settings of ${site} have changed since this search. Search again.`,
     indexer_site_off: `${site} is turned off.`,
     indexer_site_busy: busy,
+    indexer_signed_in_again: `Bloom had to sign in at ${site} first. Try again in a minute.`,
     indexer_site_changed: busy,
     not_found: "This result is not there any more. Search again.",
   };

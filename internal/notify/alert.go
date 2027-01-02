@@ -22,6 +22,10 @@ var alertReasons = map[string]string{
 	string(core.IndexerRejected):           "It refuses the search.",
 	string(core.IndexerMissingCredentials): "Bloom has no key for it any more.",
 	string(core.IndexerNeedsCookie):        "It needs a new cookie of your browser.",
+	string(core.IndexerLoginRefused):       "It refuses the name and the password.",
+	string(core.IndexerNeedsCode):          "It needs a new code of your app.",
+	string(core.IndexerLoginPaused):        "Bloom has sent the password as often as it does in a day.",
+	string(core.IndexerLoginUnclear):       "Bloom cannot tell whether it took the password.",
 	string(core.IndexerUnreadable):         "This version of Bloom cannot use its definition.",
 }
 

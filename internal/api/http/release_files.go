@@ -168,5 +168,9 @@ func pauseEnd(err error) *time.Time {
 	if pause, ok := errors.AsType[*core.IndexerPauseError](err); ok {
 		return &pause.Until
 	}
+	if failed, ok := errors.AsType[*core.IndexerError](err); ok && failed.Kind == core.IndexerLoginPaused {
+		until := core.NormalizeTime(time.Now().Add(failed.RetryAfter))
+		return &until
+	}
 	return nil
 }

@@ -140,6 +140,8 @@ export type IndexerSiteInput = Readonly<{
   allowed_hosts: readonly string[];
   searches_per_day: number | null;
   fetches_per_day: number | null;
+  // Sends a login once more that the site has refused.
+  confirm_login?: true;
 }> &
   (
     | Readonly<{ protocol: IndexerProtocol; api_key?: string | null }>

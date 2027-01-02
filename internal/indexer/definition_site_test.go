@@ -85,6 +85,9 @@ func (w *world) newDefinitionSite(site core.IndexerSite, content []byte, values 
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		parts = append(parts, name+"="+values[name])
 	}
+	if w.accounts != nil {
+		return newPasswordSite(w, site.Address, admit, values, string(content)), nil
+	}
 	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit}, values, string(content), "", false, false}, nil
 }
 

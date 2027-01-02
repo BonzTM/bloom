@@ -7,6 +7,8 @@ const REASONS: Readonly<Record<string, string>> = {
   unauthorized: "the site refuses the stored login with it",
   needs_cookie: "the site does not know the stored cookie with it",
   empty: "it finds nothing at the site",
+  signed_out: "the site does not know Bloom any more",
+  login_not_found: "it does not find the login that the copy finds",
   gap_too_long: "it wants longer pauses than Bloom can test",
   malformed: "Bloom cannot read the answer of the site with it",
   rejected: "the site refuses the search with it",

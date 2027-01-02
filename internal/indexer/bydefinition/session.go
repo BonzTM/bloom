@@ -23,11 +23,11 @@ func (c *Client) Session() (text []byte, changed bool, err error) {
 	return text, changed, err
 }
 
-// UseSession goes on with the cookies of an earlier call, also of another process. Nil begins
+// UseSession goes on with the cookies of an earlier call, also of another process. No text begins
 // with what the operator entered.
 func (c *Client) UseSession(text []byte) error {
 	kept := c.pasted
-	if text != nil {
+	if len(text) > 0 {
 		kept = nil
 		if err := json.Unmarshal(text, &kept); err != nil {
 			return errors.New("the session is not valid JSON") // Without its text.
@@ -47,9 +47,9 @@ func (c *Client) hasChangedSession() bool {
 }
 
 // BeginAgain goes back to what the operator entered, for the next call. It returns false when
-// the site has not changed that, and after the first time.
+// the site has not changed that, after the first time, and for a password.
 func (c *Client) BeginAgain() bool {
-	if c.stays || c.begunAgain || !c.hasChangedSession() {
+	if c.stays || c.site.SignsIn() || c.begunAgain || !c.hasChangedSession() {
 		return false
 	}
 	c.begunAgain = true
