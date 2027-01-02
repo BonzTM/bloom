@@ -249,7 +249,7 @@ func (r *restoreRun) differences(ctx context.Context, t *testing.T, g target) []
 		t.Errorf("%d sessions after the restore, %v", sessions, err)
 	}
 	for name, digest := range r.want {
-		if name != unsavedTable && found[name] != digest {
+		if name != unsavedTable && name != unsavedPasses && found[name] != digest {
 			different = append(different, fmt.Sprintf("%s (%d records, want %d)", name, found[name].Records, digest.Records))
 		}
 	}

@@ -21,7 +21,7 @@ func set(t *testing.T, jar *Cookies, address string, cookies ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jar.take(target, http.Header{"Set-Cookie": cookies})
+	jar.take(target, http.Header{"Set-Cookie": cookies}, nil)
 }
 
 func sent(t *testing.T, jar *Cookies, address string) string {
@@ -30,7 +30,7 @@ func sent(t *testing.T, jar *Cookies, address string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return jar.header(target)
+	return jar.header(target, nil)
 }
 
 // Each rule for a cookie that a site sets: when it replaces another one, where it goes, and

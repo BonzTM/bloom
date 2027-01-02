@@ -113,8 +113,34 @@ func (s *Service) CheckConnection(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *Service) client(address string) (*Client, error) {
-	return New(Config{Address: address, Gate: s.Gate, Resolver: s.Resolver, Dialer: s.Dialer})
+func (s *Service) client(address string) (*Client, error) { return s.clientFor(address, versionLimit) }
+
+func (s *Service) clientFor(address string, limit time.Duration) (*Client, error) {
+	return New(Config{Address: address, Gate: s.Gate, Timeout: limit, Resolver: s.Resolver, Dialer: s.Dialer})
+}
+
+// Pass asks the helper to pass the bot check of a site. It returns core.ErrNotFound while
+// there is no helper.
+func (s *Service) Pass(ctx context.Context, check Check) (outbound.Pass, time.Time, error) {
+	stored, err := s.Store.IndexerHelper(ctx)
+	if err != nil {
+		return outbound.Pass{}, time.Time{}, err
+	}
+	client, err := s.clientFor(stored.Address, passLimit)
+	if err != nil {
+		return outbound.Pass{}, time.Time{}, err
+	}
+	return client.Pass(ctx, check, s.Clock.Now())
+}
+
+// Works returns why the helper does not answer, or core.ErrNotFound while there is none. It
+// opens no browser.
+func (s *Service) Works(ctx context.Context) error {
+	stored, err := s.Store.IndexerHelper(ctx)
+	if err != nil {
+		return err
+	}
+	return s.CheckConnection(ctx, stored.ID)
 }
 
 // wrongAddress tells an address that Bloom never calls from one that is none.

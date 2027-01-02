@@ -38,7 +38,7 @@ func siteDefinition(row postgres.GetIndexerSiteRow) (*core.IndexerSiteDefinition
 	if !row.DefinitionID.Valid {
 		return nil, nil //nolint:nilnil // Most sites have none.
 	}
-	used := &core.IndexerSiteDefinition{ID: row.DefinitionID.String, Format: int(row.Format.Int64), Version: row.Version.String, Delay: time.Duration(row.RequestDelayMs.Int64) * time.Millisecond, Source: row.Source.String}
+	used := &core.IndexerSiteDefinition{ID: row.DefinitionID.String, Format: int(row.Format.Int64), Version: row.Version.String, Delay: time.Duration(row.RequestDelayMs.Int64) * time.Millisecond, Source: row.Source.String, UsesHelper: row.UseHelper.Bool}
 	used.Update = core.DefinitionUpdate{
 		State: core.DefinitionUpdateState(row.UpdateState.String), Checksum: row.UpdateChecksum.String, Version: row.UpdateVersion.String,
 		Source: row.UpdateSource.String, Reason: row.UpdateReason.String, Host: row.UpdateHost.String, Tries: int(row.UpdateTries.Int64),
@@ -70,14 +70,14 @@ func (s *indexerSites) addDefinition(ctx context.Context, site core.IndexerSiteR
 	values := postgres.CreateIndexerSiteDefinitionParams{
 		SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version, Source: site.Definition.Source,
 		RequestDelayMs: site.Definition.Delay.Milliseconds(),
-		Content:        site.DefinitionContent, Settings: settings, SecretNames: names, CalledAt: calledAt, FreeAt: freeAt,
+		Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UseHelper: site.Definition.UsesHelper, CalledAt: calledAt, FreeAt: freeAt,
 	}
 	if s.postgres != nil {
 		err = s.postgres.CreateIndexerSiteDefinition(ctx, values)
 	} else {
 		err = s.sqlite.CreateIndexerSiteDefinition(ctx, sqlite.CreateIndexerSiteDefinitionParams{
 			SiteID: values.SiteID, DefinitionID: values.DefinitionID, Format: values.Format, Version: values.Version, Source: values.Source, RequestDelayMs: values.RequestDelayMs, Content: values.Content,
-			Settings: settings, SecretNames: names, CalledAt: formatSQLiteTime(calledAt), FreeAt: formatSQLiteTime(freeAt),
+			Settings: settings, SecretNames: names, UseHelper: boolInt64(site.Definition.UsesHelper), CalledAt: formatSQLiteTime(calledAt), FreeAt: formatSQLiteTime(freeAt),
 		})
 	}
 	if err != nil {
@@ -96,13 +96,13 @@ func (s *indexerSites) changeDefinition(ctx context.Context, site core.IndexerSi
 		changed, err = s.postgres.UpdateIndexerSiteDefinition(ctx, postgres.UpdateIndexerSiteDefinitionParams{
 			SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version, Source: site.Definition.Source,
 			RequestDelayMs: site.Definition.Delay.Milliseconds(),
-			Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UpdateChecksum: site.Definition.Update.Checksum,
+			Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UseHelper: site.Definition.UsesHelper, UpdateChecksum: site.Definition.Update.Checksum,
 		})
 	} else {
 		changed, err = s.sqlite.UpdateIndexerSiteDefinition(ctx, sqlite.UpdateIndexerSiteDefinitionParams{
 			SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version, Source: site.Definition.Source,
 			RequestDelayMs: site.Definition.Delay.Milliseconds(),
-			Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UpdateChecksum: site.Definition.Update.Checksum,
+			Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UseHelper: boolInt64(site.Definition.UsesHelper), UpdateChecksum: site.Definition.Update.Checksum,
 		})
 	}
 	if err == nil && changed == 0 {

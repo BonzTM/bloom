@@ -2178,6 +2178,7 @@ func expectedForeignKeys() []string {
 		"imports:requested_by:accounts:id:RESTRICT",
 		"indexer_site_definitions:site_id:indexer_sites:id:CASCADE",
 		"indexer_site_logins:site_id:indexer_sites:id:CASCADE",
+		"indexer_site_passes:site_id:indexer_sites:id:CASCADE",
 		"indexer_site_sessions:site_id:indexer_sites:id:CASCADE",
 		"indexer_site_uses:site_id:indexer_sites:id:CASCADE",
 		"invite_libraries:invite_id:invites:id:CASCADE",

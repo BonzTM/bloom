@@ -74,6 +74,7 @@ The number is the migration that a version brings.
 | 00072 removed downloads | Nothing. An older version shows a job that you removed with Bloom as missing when it was not finished, and keeps what Bloom knows about it. A down migration deletes that, and not the downloads. |
 | 00073 blocked releases | It adds an empty table. An older version ignores it, and sends a blocked release again when somebody asks for it. A down migration deletes it, and nothing is blocked any more. |
 | 00074 seeding wishes | Nothing. Bloom keeps what a site asks for from the next search on. An older version ignores it. A down migration deletes it. |
+| 00075 passes for bot checks | No site uses a helper until you allow it. An older version calls none, keeps your choice, and says that such a site refuses its key or does not work. A down migration forgets the choice. |
 
 ### Modules that are turned on
 

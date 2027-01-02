@@ -24,6 +24,7 @@ type memoryStore struct {
 	sessions map[string]map[int64]core.IndexerSession
 	// refused has the connection of a refused login by the ID of the site.
 	refused map[string]int64
+	passes  map[string]core.IndexerPass
 	// claimedAtUpdate is for how long the site was still claimed when its settings changed.
 	claimedAtUpdate time.Duration
 }
@@ -74,6 +75,9 @@ func (s *memoryStore) UpdateIndexerSite(_ context.Context, site core.IndexerSite
 		s.beginSession(site, site.Connection)
 	}
 	s.rows[site.ID] = site
+	if site.Definition != nil && !site.Definition.UsesHelper {
+		delete(s.passes, site.ID)
+	}
 	return nil
 }
 
@@ -388,6 +392,48 @@ func (s *memoryStore) AcceptIndexerLogin(_ context.Context, id string, connectio
 	defer s.mu.Unlock()
 	if s.refused[id] == connection {
 		delete(s.refused, id)
+	}
+	return nil
+}
+
+func (s *memoryStore) IndexerPass(_ context.Context, id string) (core.IndexerPass, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pass, ok := s.passes[id]
+	if !ok {
+		return pass, core.ErrNotFound
+	}
+	return pass, nil
+}
+
+func (s *memoryStore) SaveIndexerPass(_ context.Context, id string, pass core.IndexerPass) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.rows[id]; !ok {
+		return core.ErrIndexerSiteChanged
+	}
+	if s.passes == nil {
+		s.passes = map[string]core.IndexerPass{}
+	}
+	s.passes[id] = pass
+	return nil
+}
+
+func (s *memoryStore) ChangeIndexerPass(_ context.Context, id string, passedAt time.Time, sealed []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pass, ok := s.passes[id]; ok && pass.PassedAt.Equal(passedAt) {
+		pass.Sealed = sealed
+		s.passes[id] = pass
+	}
+	return nil
+}
+
+func (s *memoryStore) DeleteIndexerPass(_ context.Context, id string, passedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.passes[id].PassedAt.Equal(passedAt) {
+		delete(s.passes, id)
 	}
 	return nil
 }

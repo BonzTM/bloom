@@ -62,7 +62,7 @@ func testBackupSchema(t *testing.T, pool *sql.DB, driver config.Driver, source c
 	for _, name := range backupStrings(t, pool, tables) {
 		_, found := position[name]
 		// A session at a site is a credential that Bloom soon has anew, so no file has it.
-		if left := strings.HasPrefix(name, "sqlite_") || name == "goose_db_version" || name == "indexer_site_sessions"; found == left {
+		if left := strings.HasPrefix(name, "sqlite_") || name == "goose_db_version" || name == "indexer_site_sessions" || name == "indexer_site_passes"; found == left {
 			t.Errorf("table %s in the backup = %t", name, found)
 		}
 	}

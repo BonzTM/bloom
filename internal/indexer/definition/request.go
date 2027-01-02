@@ -412,6 +412,20 @@ var oneTimeName = regexp.MustCompile(`(?i)^2fa_?code$`)
 // OneTime reports whether the value of a setting works only once.
 func (s Setting) OneTime() bool { return s.Secret() && oneTimeName.MatchString(s.Name) }
 
+// WithOtherSecrets is the site for somebody with other credentials, in which each sign is another
+// one. What both sites have in common depends on no credential.
+func (s Site) WithOtherSecrets() Site {
+	settings := map[string]string{}
+	maps.Copy(settings, s.Settings)
+	for _, setting := range s.Definition.Settings {
+		if setting.Secret() || slices.Contains(s.SecretNames, setting.Name) {
+			settings[setting.Name] = strings.Map(func(sign rune) rune { return sign ^ 1 }, s.entered(setting))
+		}
+	}
+	s.Settings = settings
+	return s
+}
+
 // Secrets returns the credentials. A call to another host must not have them.
 func (s Site) Secrets() []core.SecretText {
 	var secrets []core.SecretText

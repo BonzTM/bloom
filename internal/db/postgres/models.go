@@ -435,12 +435,20 @@ type IndexerSiteDefinition struct {
 	UpdateHost     string
 	UpdateTries    int64
 	UpdateAt       sql.NullTime
+	UseHelper      bool
 }
 
 type IndexerSiteLogin struct {
 	SiteID     string
 	Connection int64
 	RefusedAt  time.Time
+}
+
+type IndexerSitePass struct {
+	SiteID   string
+	Sealed   []byte
+	PassedAt time.Time
+	EndsAt   time.Time
 }
 
 type IndexerSiteSession struct {

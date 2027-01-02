@@ -52,7 +52,7 @@ func (s *Service) client(site core.IndexerSite, entered credentials, admit func(
 		for name, value := range site.Definition.Settings {
 			values[name], texts["settings."+name] = value, []string{value}
 		}
-		client, err = s.NewDefinitionSite(site, entered.content, values, admit)
+		client, err = s.NewDefinitionSite(site, entered.content, values, admit, s.passesFor(site))
 	}
 	if err != nil {
 		return nil, err

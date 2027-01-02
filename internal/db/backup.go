@@ -46,7 +46,7 @@ var backupTables = []string{
 
 // unsavedTables are in no backup, and empty after a restore: what they have is soon made anew.
 // A session at a site is a credential that a file of last month should not have.
-var unsavedTables = []string{"indexer_site_sessions"}
+var unsavedTables = []string{"indexer_site_sessions", "indexer_site_passes"}
 
 // backupLockWait bounds the wait for a migration that runs at the same time.
 const backupLockWait = 30 * time.Second

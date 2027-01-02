@@ -28,6 +28,7 @@ type Store interface {
 	core.IndexerSiteUpdates
 	core.IndexerSessions
 	core.IndexerLogins
+	core.IndexerPasses
 }
 
 type credentialCipher interface {
@@ -121,6 +122,10 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	}
 	wish := loginWish{PictureWish: settings.Picture, about: site}
 	wish.about.ID = ""
+	passes, _, uses := passesOf(client)
+	if uses {
+		passes.isNew = true
+	}
 	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()), wish)
 	if err != nil {
 		return core.IndexerSite{}, err
@@ -129,6 +134,11 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	record.UpdatedAt = record.CreatedAt
 	if err := s.Store.CreateIndexerSite(ctx, record); err != nil {
 		return core.IndexerSite{}, err
+	}
+	if uses {
+		if err := passes.saveUnsaved(ctx); err != nil {
+			passes.warn(ctx, "the pass for a bot check was not stored", err) // The next call gets another one.
+		}
 	}
 	return record.IndexerSite, nil
 }

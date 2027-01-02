@@ -18,6 +18,7 @@ type IndexerHelper struct {
 type IndexerHelperStore interface {
 	// IndexerHelper returns ErrNotFound while there is none.
 	IndexerHelper(ctx context.Context) (IndexerHelper, error)
+	// SaveIndexerHelper and DeleteIndexerHelper also forget every pass of the one before.
 	SaveIndexerHelper(ctx context.Context, helper IndexerHelper) error
 	DeleteIndexerHelper(ctx context.Context) error
 }

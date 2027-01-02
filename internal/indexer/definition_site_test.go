@@ -16,6 +16,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/bydefinition"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
 	"github.com/BonzTM/bloom/internal/indexer/own"
 	"github.com/BonzTM/bloom/internal/secrets"
@@ -78,18 +79,23 @@ func usualDefinitions() definitionShelf {
 
 // newDefinitionSite puts the values that the site gets in the place of the key. The real
 // client is made too, because it reads the copy of the definition.
-func (w *world) newDefinitionSite(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (indexer.SiteClient, error) {
-	if _, err := indexer.NewDefinitionSites(definition.NewReader(slog.New(slog.DiscardHandler)), bubbleClock{}, slog.New(slog.DiscardHandler))(site, content, values, admit); err != nil {
+func (w *world) newDefinitionSite(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error, passes bydefinition.Passes) (indexer.SiteClient, error) {
+	if _, err := indexer.NewDefinitionSites(definition.NewReader(slog.New(slog.DiscardHandler)), bubbleClock{}, slog.New(slog.DiscardHandler))(site, content, values, admit, passes); err != nil {
 		return nil, err
 	}
+	w.mu.Lock()
+	w.passes = passes
+	w.mu.Unlock()
 	parts := make([]string, 0, len(values))
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		parts = append(parts, name+"="+values[name])
 	}
 	if w.accounts != nil {
-		return newPasswordSite(w, site.Address, admit, values, string(content)), nil
+		made := newPasswordSite(w, site.Address, admit, values, string(content))
+		made.passes = passes
+		return made, nil
 	}
-	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit}, values, string(content), "", false, false}, nil
+	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit, passes: passes}, values, string(content), "", false, false}, nil
 }
 
 type definedSite struct {
