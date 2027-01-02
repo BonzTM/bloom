@@ -148,7 +148,7 @@ Some sites know you only by the cookie of your browser. For such a site:
 Bloom stores the cookie encrypted, and sends it only to the address of the site. It does not keep a new
 cookie that the site sends. A session can end, and then the site often shows an empty list and no error.
 So Bloom also opens a page that only a signed-in person sees: in each test and regular check, and after a search
-without results, at most once in 15 minutes. This does not count for your limit in Bloom, but the site may count
+without results or a file that is none, at most once in 15 minutes. This does not count for your limit in Bloom, but the site may count
 it. When the site does not know you any more, it says that it needs a new cookie, and Bloom waits.
 
 ## Definitions of sites without an API

@@ -59,7 +59,7 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 		}, nil
 	})
 	if err == nil && len(answer.Results.Releases)+len(answer.Results.Skipped) == 0 {
-		err = s.lookAfterNothing(ctx, answer.Site, client, deadline)
+		err = s.lookAtDoubt(ctx, answer.Site, client, deadline)
 	}
 	if err != nil {
 		return SiteAnswer{}, s.noteFailure(ctx, site, err)

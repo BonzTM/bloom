@@ -1,6 +1,7 @@
 package indexer_test
 
 import (
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -153,6 +154,50 @@ func TestLookWithoutAnAnswer(t *testing.T) {
 					if row.Failure != nil {
 						t.Errorf("%s has the failure %+v", row.Name, row.Failure)
 					}
+				}
+			})
+		})
+	}
+}
+
+// The session ends between a search and the saving of a file, so the site sends its page for
+// guests. Only the look tells that from a file that is broken at the site.
+func TestLookAfterSomethingElseThanAFile(t *testing.T) {
+	for name, test := range map[string]struct {
+		look error
+		want core.IndexerErrorKind
+	}{
+		"the cookie is old":      {&core.IndexerError{Operation: "login", Kind: core.IndexerNeedsCookie}, core.IndexerNeedsCookie},
+		"the file is broken":     {nil, core.IndexerMalformed},
+		"the look does not help": {&core.IndexerError{Operation: "login", Kind: core.IndexerUnavailable}, core.IndexerMalformed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newCookieHarness(t)
+				h.world.answers["https://alpha.test/"] = found("two")
+				stop := h.work(t, h.searches)
+				id := h.start(t)
+				time.Sleep(core.ReleaseSearchTime)
+				stop()
+				var ref core.ReleaseRef
+				for _, release := range h.kept.results[id] {
+					if release.SiteName == "Alpha" {
+						ref = release.Ref
+					}
+				}
+				h.world.refuses = map[string]error{"fetch": &core.IndexerError{Operation: "fetch", Kind: core.IndexerMalformed}, "look": test.look}
+				for range 2 {
+					_, err := h.searches.FetchRelease(t.Context(), ref)
+					failed, _ := errors.AsType[*core.IndexerError](err)
+					if pause, waits := errors.AsType[*core.IndexerPauseError](err); waits && test.want == core.IndexerNeedsCookie && pause.Reason == string(test.want) {
+						break // The site waits after the first time.
+					}
+					if failed == nil || failed.Kind != test.want {
+						t.Errorf("%v, want %s", err, test.want)
+					}
+				}
+				if h.looks() != 1 {
+					t.Errorf("%d looks for two files, want 1", h.looks())
 				}
 			})
 		})

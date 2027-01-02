@@ -20,11 +20,11 @@ func lookerOf(client SiteClient) (loginLooker, bool) {
 	return looker, ok && looker.LooksAtLogin()
 }
 
-// lookAfterNothing finds out whether an empty list is one, or whether the site does not know
-// the account any more. That is one more call to the site, in an ordinary turn, and at most
-// one in quietTime for all processes together. Only a refused account is an error: after
-// every other end, the site still found nothing.
-func (s *Service) lookAfterNothing(ctx context.Context, site core.IndexerSite, client SiteClient, deadline time.Time) error {
+// lookAtDoubt finds out whether the site does not know the account any more, after an answer
+// that can mean this: an empty list, or something else than a file. That is one more call to
+// the site, in an ordinary turn, and at most one in quietTime for all processes together. Only
+// a refused account is an error: after every other end, the answer stays what it was.
+func (s *Service) lookAtDoubt(ctx context.Context, site core.IndexerSite, client SiteClient, deadline time.Time) error {
 	looker, ok := lookerOf(client)
 	if !ok {
 		return nil
