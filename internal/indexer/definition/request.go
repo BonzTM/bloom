@@ -447,6 +447,8 @@ const noProofOfLogin = "Bloom cannot tell whether a sign-in at this site was goo
 // It is empty when the site can work.
 func (d *Definition) Missing() string {
 	switch {
+	case d.Login != nil && d.Login.Method == loginByPost && d.Login.Captcha != nil:
+		return "Bloom can show a picture only for a login form"
 	case d.Login != nil && d.Login.Captcha != nil:
 		return "Bloom cannot show the picture yet that a person has to read"
 	case d.Login != nil && d.Login.Method == loginByPost && (len(d.Login.Errors) == 0 || d.Login.Test == nil || d.Login.Test.Selector == nil):
