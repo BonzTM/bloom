@@ -45,6 +45,8 @@ type downloadResponse struct {
 	SentAt *time.Time `json:"sent_at,omitempty"`
 	// Stalled says that it downloads, and no byte came for the time of its client.
 	Stalled bool `json:"stalled,omitempty"`
+	// IdleSeconds is how long it downloaded without a byte.
+	IdleSeconds int64 `json:"idle_seconds,omitempty"`
 	// LastByteAt is absent while no byte came at all.
 	LastByteAt *time.Time `json:"last_byte_at,omitempty"`
 	// MissingSince is the first look without the job, once it is missing.
@@ -120,6 +122,7 @@ func downloadDTO(download core.Download) downloadResponse {
 	if response.Stalled = download.Stalled(); !download.ByteAt.IsZero() {
 		response.LastByteAt = &download.ByteAt
 	}
+	response.IdleSeconds = int64(download.Idle / time.Second)
 	if download.Missing {
 		response.MissingSince = &download.AbsentSince
 	}

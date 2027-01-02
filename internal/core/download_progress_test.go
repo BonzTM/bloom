@@ -61,9 +61,14 @@ func TestDownloadBeginsAnew(t *testing.T) {
 		look DownloadLook
 	}{
 		"another ID":  {"other", DownloadLook{}},
+		"it failed":   {"job", DownloadLook{}},
+		"it was held": {"job", DownloadLook{}},
 		"it has data": {"job", DownloadLook{Size: 9, Left: 9}},
 	} {
 		download := idle
+		if before, ended := map[string]DownloadState{"it failed": DownloadFailed, "it was held": DownloadNeedsAttention}[name]; ended {
+			download.Look.State = before // And now it runs again with the same ID.
+		}
 		next.look.Number, next.look.At, next.look.State = 2, at.Add(time.Second), DownloadDownloading
 		if download = download.Seen(next.id, next.look); download.Idle != 0 || download.Stalled() || download.JobID != next.id || download.Look.Location != "/data" {
 			t.Errorf("%s: %+v", name, download)

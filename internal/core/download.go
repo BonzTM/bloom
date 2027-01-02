@@ -174,12 +174,17 @@ func (d Download) Stalled() bool {
 	return d.Phase == DownloadFollowing && d.Look.State == DownloadDownloading && !d.Missing && !d.ClientGone && d.Idle >= d.StalledAfter
 }
 
+// hasEnded reports whether the client is done with a job in this state, or holds it for a person.
+func hasEnded(state DownloadState) bool {
+	return state == DownloadFinished || state == DownloadFailed || state == DownloadNeedsAttention
+}
+
 // Seen returns the download with what a later look says about its job.
 func (d Download) Seen(jobID string, now DownloadLook) Download {
 	before := d.Look
 	bytes := now.Left < before.Left || before.Size == 0 && now.Size > 0
 	switch {
-	case d.JobID != "" && jobID != d.JobID:
+	case d.JobID != "" && jobID != d.JobID, hasEnded(before.State) && !hasEnded(now.State): // It begins again.
 		d.Idle = 0
 	case bytes && !before.At.IsZero():
 		d.Idle, d.ByteAt = 0, now.At

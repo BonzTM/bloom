@@ -8830,6 +8830,7 @@ components:
         next_try_at: { type: string, format: date-time, description: Only while it waits. }
         sent_at: { type: string, format: date-time, description: When the call to the client began. It is absent while there was no such call. }
         stalled: { type: boolean, description: "The client says that it downloads, and no byte came for `stalled_after_minutes` of the client. It is absent otherwise." }
+        idle_seconds: { type: integer, format: int64, description: "How long the client said that it downloads, and no byte came. A byte sets it to 0, and then it is absent." }
         last_byte_at: { type: string, format: date-time, description: When the client last had more of it than before. It is absent while no byte came. }
         missing_since: { type: string, format: date-time, description: Since when the client does not have the job any more. It is there after 5 minutes. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }

@@ -142,6 +142,15 @@ func TestDownloadNamesItsJob(t *testing.T) {
 	}
 }
 
+// Somebody sees how long nothing came, also when Bloom never saw a byte come.
+func TestDownloadSaysHowLongItIsIdle(t *testing.T) {
+	t.Parallel()
+	idle := core.Download{Phase: core.DownloadFollowing, StalledAfter: time.Hour, Idle: 61*time.Minute + 900*time.Millisecond, Look: core.DownloadLook{State: core.DownloadDownloading, At: time.Now()}}
+	if got := downloadDTO(idle); !got.Stalled || got.IdleSeconds != 3660 || got.LastByteAt != nil {
+		t.Errorf("stalled %t for %d seconds, the last byte at %v", got.Stalled, got.IdleSeconds, got.LastByteAt)
+	}
+}
+
 func TestDownloadRefusals(t *testing.T) {
 	h, cookie := newDownloadClientHarness(t)
 	for name, test := range map[string]struct {

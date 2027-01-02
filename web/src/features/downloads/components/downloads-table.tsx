@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatDuration } from "../../../components/charts/chart-data.js";
 import { When } from "../../../components/when.js";
 import { releaseKind } from "../../indexers/components/release-format.js";
 import { kindOf } from "../../download-clients/components/download-client-kinds.js";
@@ -150,11 +151,12 @@ function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
   }
   return stalled === true ? (
     <span className="row-detail">
+      No new part for {formatDuration(download.idle_seconds ?? 0)}.{" "}
       {byte === undefined ? (
-        "No part of it came yet."
+        "None came since Bloom follows it."
       ) : (
         <>
-          The last part came <When at={byte} past />.
+          The last one came <When at={byte} past />.
         </>
       )}
       {client.kind === "qbittorrent"
