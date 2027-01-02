@@ -357,37 +357,6 @@ func whole(start, link string) string {
 	return base.ResolveReference(reference).String()
 }
 
-// Fetch gets the file behind the link of a release. The site gets the same headers as in a
-// search, because some have the key only there.
-func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
-	const operation = "fetch"
-	if outbound.IsMagnet(link.Reveal()) {
-		return reply.Magnet(operation, link)
-	}
-	header, run, err := c.site.Header(ctx, c.clock.Now())
-	if err != nil {
-		return core.IndexerFile{}, fmt.Errorf("build the fetch: %w", err)
-	}
-	header.Del("Accept") // It is for the answer to a search.
-	response, err := c.guard.Get(ctx, outbound.Request{
-		URL: link.Reveal(), Header: header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true,
-	})
-	if err != nil {
-		return core.IndexerFile{}, reply.GuardFailure(operation, err)
-	}
-	kind := reply.FileKind(response.Status)
-	if kind == "" || response.Magnet != (core.SecretText{}) {
-		file, err := reply.File(operation, core.IndexerTorznab, response)
-		if err == nil || !c.refuses(ctx, run, response.Body) {
-			return file, err
-		}
-		kind = core.IndexerUnauthorized
-	} else if c.refuses(ctx, run, response.Body) {
-		kind = core.IndexerUnauthorized
-	}
-	return core.IndexerFile{}, c.failure(operation, kind, response)
-}
-
 // refuses reports whether an answer that is no file is what the site shows for a wrong key.
 // When it cannot be read, the call keeps the reason that it has.
 func (c *Client) refuses(ctx context.Context, run definition.Run, body []byte) bool {

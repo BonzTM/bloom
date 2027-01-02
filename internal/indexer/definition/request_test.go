@@ -219,7 +219,11 @@ func TestSD3CookieOfABrowser(t *testing.T) {
 		site := cookieSite(t, entered)
 		requests, _, err := site.Requests(t.Context(), core.IndexerQuery{Mode: core.IndexerSearchText}, testNow)
 		look, _, ok, lookErr := site.LoginRequest(t.Context(), testNow)
-		header, _, headerErr := site.Header(t.Context(), testNow)
+		run, runErr := site.DownloadRun("https://browse.test/get.php?id=7", testNow)
+		if runErr != nil {
+			t.Fatal(runErr)
+		}
+		header, headerErr := site.DownloadHeader(t.Context(), run)
 		if err != nil || lookErr != nil || headerErr != nil || !ok || look.URL != "https://browse.test/index.php" || look.Method != http.MethodGet || site.Definition.Missing() != "" {
 			t.Fatalf("%q: %v, %v, %v, look %s", entered, err, lookErr, headerErr, look.URL)
 		}

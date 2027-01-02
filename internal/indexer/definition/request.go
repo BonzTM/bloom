@@ -209,7 +209,18 @@ func (s Site) request(ctx context.Context, run Run, path Path) (Request, error) 
 	if err != nil {
 		return Request{}, err
 	}
-	request := Request{Path: path, Method: http.MethodGet}
+	request, err := s.assemble(address, method, inputs)
+	if err != nil {
+		return Request{}, err
+	}
+	request.Path = path
+	request.Header, err = s.header(ctx, run)
+	return request, err
+}
+
+// assemble puts the inputs into the address of a GET or into the body of a POST.
+func (s Site) assemble(address, method, inputs string) (Request, error) {
+	request := Request{Method: http.MethodGet}
 	if strings.EqualFold(method, http.MethodPost) {
 		request.Method, request.Form = http.MethodPost, []byte(inputs)
 	} else if inputs != "" {
@@ -219,10 +230,8 @@ func (s Site) request(ctx context.Context, run Run, path Path) (Request, error) 
 		}
 		address += separator + inputs
 	}
-	if request.URL, err = s.resolve(address); err != nil {
-		return Request{}, err
-	}
-	request.Header, err = s.header(ctx, run)
+	var err error
+	request.URL, err = s.resolve(address)
 	return request, err
 }
 
@@ -250,17 +259,14 @@ func (s Site) LoginRequest(ctx context.Context, now time.Time) (Request, Run, bo
 	return request, run, true, err
 }
 
-// Header returns the headers that the site wants in every call, such as the key, and the
-// values to read its answer with.
-func (s Site) Header(ctx context.Context, now time.Time) (http.Header, Run, error) {
-	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
-	header, err := s.header(ctx, run)
-	return header, run, err
+func (s Site) header(ctx context.Context, run Run) (http.Header, error) {
+	return s.headerFrom(ctx, run, s.Definition.Search.Headers)
 }
 
-func (s Site) header(ctx context.Context, run Run) (http.Header, error) {
+// headerFrom also has the cookie.
+func (s Site) headerFrom(ctx context.Context, run Run, from []Input) (http.Header, error) {
 	headers := http.Header{}
-	if err := fillHeaders(ctx, run, s.Definition.Search.Headers, headers); err != nil {
+	if err := fillHeaders(ctx, run, from, headers); err != nil {
 		return headers, err
 	}
 	if input, ok := s.Definition.cookieInput(); ok {
@@ -427,8 +433,6 @@ func (d *Definition) Missing() string {
 	switch {
 	case d.Login != nil && d.Login.Method != loginByRequest && d.Login.Method != loginByCookie:
 		return "Bloom cannot fill in a login form yet"
-	case d.Download != nil:
-		return "Bloom cannot open a page before a download yet"
 	case d.Search.Answer != AnswerHTML && (d.Search.Rows.After > 0 || d.Search.Rows.DateHeaders != nil):
 		return "Bloom cannot read results with several rows yet"
 	default:

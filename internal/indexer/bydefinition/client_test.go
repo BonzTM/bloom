@@ -837,8 +837,7 @@ func TestPageThatReportsAFailure(t *testing.T) {
 func TestSitesThatAreNotSupportedYet(t *testing.T) {
 	t.Parallel()
 	for want, text := range map[string]string{
-		"cannot fill in a login form":          strings.Replace(source, "  method: get\n", "  method: form\n", 1),
-		"cannot open a page before a download": source + "download:\n  selectors:\n    - selector: a\n      attribute: href\n",
+		"cannot fill in a login form": strings.Replace(source, "  method: get\n", "  method: form\n", 1),
 	} {
 		d, err := definition.Read([]byte(text))
 		if err != nil {

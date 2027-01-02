@@ -157,23 +157,31 @@ func (r *Reader) KnowsLogin(ctx context.Context, d *Definition, run Run, data []
 
 // pageHas looks for the elements of these rules.
 func (r *Reader) pageHas(ctx context.Context, d *Definition, run Run, data []byte, rules []ErrorRule) (found bool, err error) {
-	if err = r.turns.take(ctx, false); err != nil {
-		return false, err
+	err = r.onPage(ctx, d, run, data, func(ctx context.Context, reader *answerReader, root xmlElement) error {
+		var readErr error
+		found, readErr = reader.matchesRule(ctx, root.node, rules)
+		return readErr
+	})
+	return found, err
+}
+
+// onPage does work on a web page within the limits for one answer.
+func (r *Reader) onPage(ctx context.Context, d *Definition, run Run, data []byte, work func(context.Context, *answerReader, xmlElement) error) error {
+	if err := r.turns.take(ctx, false); err != nil {
+		return err
 	}
 	defer r.turns.give()
 	ctx, cancel := context.WithTimeout(ctx, maxWork)
 	defer cancel()
 	run.Budget, run.Encoding = NewBudget(maxOutputBytes), d.Charset
 	reader := answerReader{definition: d, run: run}
-	err = r.readSafely(d, func() error {
-		page, readErr := parsePage(ctx, reader.inUTF8(data))
-		if readErr != nil {
-			return readErr
+	return r.readSafely(d, func() error {
+		page, err := parsePage(ctx, reader.inUTF8(data))
+		if err != nil {
+			return err
 		}
-		found, readErr = reader.matchesRule(ctx, page, rules)
-		return readErr
+		return work(ctx, &reader, xmlElement{page})
 	})
-	return found, err
 }
 
 // answerReader reads one answer.
