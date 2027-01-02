@@ -17,11 +17,12 @@ const FAILURES: Readonly<Record<string, string>> = {
   last_file_missing:
     "The newest backup is not in the directory. The volume may not be mounted.",
   interrupted: "Bloom ended before the backup was complete.",
+  too_old: "The last good backup is older than two days.",
   timed_out:
     "The backup was not complete after 50 minutes. The volume may not answer.",
 };
 
-function failureText(reason: string): string {
+export function backupFailureText(reason: string): string {
   return FAILURES[reason] ?? "The log of Bloom says why.";
 }
 
@@ -188,7 +189,7 @@ function Failure({
             (<When at={failure.at} past />)
           </>
         )}
-        . {failureText(failure.reason)}
+        . {backupFailureText(failure.reason)}
       </AsyncStatus>
       {confirmation !== undefined ? (
         <>

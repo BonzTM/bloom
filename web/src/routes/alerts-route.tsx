@@ -34,7 +34,8 @@ function AlertsPage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
         intro={
           <>
             Media servers, download managers, and indexers that have failed for
-            some time. An alert ends after 15 minutes without the failure. A{" "}
+            some time, and the daily backup. An alert ends after 15 minutes
+            without the failure. A{" "}
             <Link to="/admin/notifications">notification channel</Link> can get
             a message about both.
           </>

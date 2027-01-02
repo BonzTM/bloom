@@ -183,6 +183,7 @@ func checkScheduleKilled(ctx context.Context, t *testing.T, s *scheduleSite) {
 func checkSchedulePage(ctx context.Context, t *testing.T, s *scheduleSite) {
 	t.Helper()
 	s.nextDay(ctx, t)
+	s.addAlertChannel(ctx, t, "alerts-wanted", true)
 	parent := t.TempDir()
 	empty := filepath.Join(parent, "empty")
 	if err := os.Mkdir(empty, 0o700); err != nil {
@@ -223,6 +224,9 @@ func checkSchedulePage(ctx context.Context, t *testing.T, s *scheduleSite) {
 	if finished, unfinished := backupsIn(t, empty); len(finished)+len(unfinished) != 0 {
 		t.Errorf("Bloom wrote %q and %q before the operator confirmed the directory", finished, unfinished)
 	}
+	// OP-6: two different failures in a row are one alert, and the good backup ends it. After a
+	// kill, the next process watches the alerts only when nobody did for a minute.
+	s.wait(ctx, t, minutePass, "the alert opens", s.gotAlerts("alert.opened"))
 	var schedule struct{ Confirmation object }
 	s.do(ctx, t, http.StatusOK, "schedule", http.MethodGet, "/backup/schedule", nil, &schedule)
 	s.do(ctx, t, http.StatusOK, "confirm-directory", http.MethodPost, "/backup/schedule/confirm-directory", schedule.Confirmation, nil)
@@ -230,6 +234,8 @@ func checkSchedulePage(ctx context.Context, t *testing.T, s *scheduleSite) {
 		t.Fatal(err)
 	}
 	waitBackups(ctx, t, s.site, empty, 1)
+	s.count(ctx, t, "Daily backup", "quiet = TRUE", 15*time.Minute-time.Second)
+	s.wait(ctx, t, shortPass, "the alert ends", s.gotAlerts("alert.opened", "alert.ended"))
 }
 
 // addUploads makes the database larger, so that a backup takes a moment.

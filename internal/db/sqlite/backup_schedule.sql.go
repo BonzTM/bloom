@@ -39,6 +39,9 @@ const claimBackupSchedule = `-- name: ClaimBackupSchedule :execrows
 INSERT INTO backup_schedule (id, lease_token, lease_expires_at, started_at)
 VALUES (1, ?1, ?2, ?3)
 ON CONFLICT (id) DO UPDATE SET lease_token = excluded.lease_token, lease_expires_at = excluded.lease_expires_at,
+    failure = CASE WHEN backup_schedule.started_at IS NULL THEN backup_schedule.failure ELSE 'interrupted' END,
+    failed_at = CASE WHEN backup_schedule.started_at IS NULL OR backup_schedule.failure = 'interrupted'
+        THEN backup_schedule.failed_at ELSE backup_schedule.started_at END,
     started_at = excluded.started_at
 WHERE backup_schedule.lease_expires_at IS NULL OR backup_schedule.lease_expires_at <= ?3
    OR backup_schedule.lease_expires_at > ?4
@@ -52,6 +55,8 @@ type ClaimBackupScheduleParams struct {
 }
 
 // One process at a time. A lease that ends after latest_expiry comes from a wrong clock.
+// A start that is still there means that the run before was cut off. failed_at then stays
+// the one of the first such run in a row.
 func (q *Queries) ClaimBackupSchedule(ctx context.Context, arg ClaimBackupScheduleParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimBackupSchedule,
 		arg.LeaseToken,

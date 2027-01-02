@@ -80,6 +80,15 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"an indexer works once in between", alertIndexerWorksOnce},
 		{"database away after a failure", alertDatabaseAwayAfterFailure},
 		{"database away after the indexers recovered", alertDatabaseAwayWhileQuiet},
+		{"backup fails", alertBackupFails},
+		{"backup fails, with two processes and a clock that moves", alertBackupUnderTwo},
+		{"backups off", alertBackupsOff},
+		{"backup after a long stop", alertBackupAfterLongStop},
+		{"backup is too old", alertBackupTooOld},
+		{"backup was cut off", alertBackupCutOff},
+		{"backup fails, and then a restore", alertBackupRestored},
+		{"restore, and a slow first backup", alertBackupRestoredSlowly},
+		{"first backup", alertFirstBackup},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)
@@ -115,6 +124,8 @@ type alertRig struct {
 	indexers *indexer.Service
 	down     map[string]*core.IndexerError
 	useSites bool
+
+	backups *backupRig // the daily backup, for the scenarios about it
 
 	mu       sync.Mutex
 	on       bool
@@ -324,7 +335,9 @@ func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
 	if r.useSites {
 		r.addIndexers(&trial, clock, logger)
 	}
-	modules := []module{{name: "platform", alerts: []core.AlertSource{monitor}}, trial}
+	platform := module{name: "platform", alerts: []core.AlertSource{monitor}}
+	more := r.backups.join(r, &platform, clock)
+	modules := []module{platform, trial}
 	monitor.Watch(moduleConnections(modules))
 	store, err := db.NewAlertStore(r.pool, r.driver)
 	must(err)
@@ -342,7 +355,7 @@ func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
 		Channels: r, Accounts: accounts, Clock: clock, Metrics: noAlertMetrics{}, Logger: logger,
 	})
 	must(err)
-	return []func(context.Context) error{monitor.Run, alerts.Run, messages.Run, superviseModule(trial, logger).run}
+	return append(more, monitor.Run, alerts.Run, messages.Run, superviseModule(trial, logger).run)
 }
 
 // want compares everything that any channel got.
