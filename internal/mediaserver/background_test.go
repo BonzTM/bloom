@@ -58,17 +58,17 @@ func finished(done <-chan error) bool {
 	return len(done) > 0
 }
 
-func TestBackgroundCallWaitsForASlotAndAPageCallDoesNot(t *testing.T) {
+func TestBackgroundCallWaitsLongerThanAPageCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		busy := newBusyServer(t)
 		background := busy.start(t.Context())
 		asked := time.Now()
 		_, err := busy.Libraries(t.Context(), busy.id)
 		assertSaturated(t, err)
-		if time.Since(asked) != 0 {
+		if time.Since(asked) != personSlotWait {
 			t.Fatalf("the page call waited %s", time.Since(asked))
 		}
-		time.Sleep(core.BackgroundSlotWait - time.Second)
+		time.Sleep(core.BackgroundSlotWait - personSlotWait - time.Second)
 		if finished(background) {
 			t.Fatal("the background call ended before a slot was free")
 		}
@@ -254,8 +254,8 @@ func TestBackgroundGrantMeetsTheBeginningOfAWait(t *testing.T) {
 func TestBackgroundQueueIsBoundedAndSeparate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		busy := newBusyServer(t)
-		waiting := make([]<-chan error, 0, maxQueuedBackgroundCallsPerServer)
-		for range maxQueuedBackgroundCallsPerServer {
+		waiting := make([]<-chan error, 0, maxWaitingCalls[backgroundCall])
+		for range maxWaitingCalls[backgroundCall] {
 			waiting = append(waiting, busy.start(t.Context()))
 		}
 		synctest.Wait()
@@ -265,10 +265,11 @@ func TestBackgroundQueueIsBoundedAndSeparate(t *testing.T) {
 			t.Fatal("a call beyond the bound waited")
 		}
 		busy.adapters.mu.Lock()
-		queued := busy.adapters.limiters[busy.id].queued
+		limiter := busy.adapters.limiters[busy.id]
+		queued := len(limiter.waiting[personCall]) + len(limiter.waiting[imageCall])
 		busy.adapters.mu.Unlock()
 		if queued != 0 {
-			t.Fatalf("background calls hold %d places in the queue of the people", queued)
+			t.Fatalf("background calls hold %d places in the queues of the people", queued)
 		}
 		busy.free(4)
 		for _, done := range waiting {
@@ -280,7 +281,7 @@ func TestBackgroundQueueIsBoundedAndSeparate(t *testing.T) {
 	})
 }
 
-// Each operation of a worker waits, and its twin for people does not.
+// Each operation of a worker waits for long, and its twin for people briefly.
 func TestEveryBackgroundOperationWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		busy := newBusyServer(t)

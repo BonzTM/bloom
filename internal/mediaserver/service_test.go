@@ -461,6 +461,7 @@ func TestServiceUsersUsesPerServerBulkhead(t *testing.T) {
 	for range maxConcurrentCallsPerServer {
 		<-started
 	}
+	service.personSlotWait = 10 * time.Millisecond
 	_, err := service.Users(context.Background(), id)
 	var mediaErr *core.MediaServerError
 	if !errors.As(err, &mediaErr) || mediaErr.Kind != core.MediaServerSaturated || adapter.userCalls.Load() != 0 {
@@ -628,7 +629,7 @@ func TestServiceItemImageSaturatesAtOnceWhenTheQueueIsFull(t *testing.T) {
 	service.imageSlotWait = time.Hour
 	errs := make(chan error, maxConcurrentCallsPerServer)
 	fillImageSlots(t, service, id, adapter, errs)
-	setQueuedCalls(service, id, maxQueuedCallsPerServer)
+	setQueuedCalls(service, id, maxWaitingCalls[imageCall])
 	assertSaturated(t, itemImage(context.Background(), service, id))
 	setQueuedCalls(service, id, 0)
 	finishImageSlots(t, adapter, errs)
@@ -720,7 +721,7 @@ func waitForQueuedCalls(t *testing.T, service *Service, id string, want int) {
 	for time.Now().Before(deadline) {
 		service.adapters.mu.Lock()
 		limiter := service.adapters.limiters[id]
-		got := limiter != nil && limiter.queued == want
+		got := limiter != nil && len(limiter.waiting[imageCall]) == want
 		service.adapters.mu.Unlock()
 		if got {
 			return
@@ -733,7 +734,7 @@ func waitForQueuedCalls(t *testing.T, service *Service, id string, want int) {
 func setQueuedCalls(service *Service, id string, queued int) {
 	service.adapters.mu.Lock()
 	defer service.adapters.mu.Unlock()
-	service.adapters.limiters[id].queued = queued
+	service.adapters.limiters[id].waiting[imageCall] = make([]*adapterCall, queued)
 }
 
 func assertSaturated(t *testing.T, err error) {
@@ -749,7 +750,13 @@ func assertLimiterIdle(t *testing.T, service *Service, id string) {
 	service.adapters.mu.Lock()
 	defer service.adapters.mu.Unlock()
 	limiter := service.adapters.limiters[id]
-	if limiter == nil || limiter.queued != 0 || limiter.references != 0 || len(limiter.slots) != 0 {
+	waiting := 0
+	if limiter != nil {
+		for _, queue := range limiter.waiting {
+			waiting += len(queue)
+		}
+	}
+	if limiter == nil || waiting != 0 || limiter.references != 0 || limiter.slots != 0 {
 		t.Fatalf("limiter = %+v, want idle", limiter)
 	}
 	if item := service.adapters.entries[id]; item == nil || item.entry.active != 0 {
@@ -806,6 +813,7 @@ func TestServiceBulkheadRejectsExcessWithoutOutboundCall(t *testing.T) {
 	for range maxConcurrentCallsPerServer {
 		<-started
 	}
+	service.personSlotWait = 10 * time.Millisecond
 	_, err := service.Libraries(context.Background(), id)
 	var mediaErr *core.MediaServerError
 	if !errors.As(err, &mediaErr) || mediaErr.Kind != core.MediaServerSaturated ||
@@ -869,6 +877,7 @@ func startBlockedProbes(
 
 func assertSaturatedProbe(t *testing.T, service *Service, id string) {
 	t.Helper()
+	service.personSlotWait = 10 * time.Millisecond
 	_, err := service.Probe(context.Background(), id)
 	var mediaErr *core.MediaServerError
 	if !errors.As(err, &mediaErr) || mediaErr.Kind != core.MediaServerSaturated {

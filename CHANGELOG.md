@@ -131,6 +131,9 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- Opening a library, a list of people, or the test of a media server no longer fails with `503` when another
+  page loads its posters at that moment. Such a call now waits up to 2 seconds for its turn at the media
+  server, a signup up to 1 second, and both come before the posters that wait.
 - **Settings → Indexers** says when the state of the bot-check helper could not be refreshed, and from
   when the shown one is, as the pages of the other connections do.
 - A web page of a site without an API that takes Bloom too long to read now has the reason `timeout`,
