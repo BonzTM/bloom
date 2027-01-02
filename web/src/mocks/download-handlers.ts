@@ -233,7 +233,7 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
         if (no !== undefined || old === undefined) {
           return no;
         }
-        if (old.retry !== undefined) {
+        if (old.retry !== undefined || old.removed_at !== undefined) {
           const ended: Download = {
             ...old,
             phase: old.phase === "failed" ? "given_up" : "following",

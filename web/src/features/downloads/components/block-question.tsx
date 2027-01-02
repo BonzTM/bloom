@@ -49,14 +49,18 @@ export function BlockQuestion({
   );
 }
 
-// The server handles a failed or missing one with the block. Those are the ones with `retry`.
+// The server handles a failed, missing or removed one with the block. The first two have `retry`.
 export function afterBlockText({
   client,
   retry,
-}: Pick<Download, "client" | "retry">): string {
+  removed_at: removed,
+  handled_at: handled,
+}: Download): string {
+  const handles =
+    retry !== undefined || (removed !== undefined && handled === undefined);
   return `Nothing changes at ${client.name}.${
-    retry === undefined
-      ? ""
-      : " This download then counts as handled, and you find it under Ended."
+    handles
+      ? " This download then counts as handled, and you find it under Ended."
+      : ""
   }`;
 }

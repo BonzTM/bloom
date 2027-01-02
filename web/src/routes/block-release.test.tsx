@@ -93,6 +93,52 @@ it("blocks a failed download after a question, which handles it", async () => {
   expect(within(row).queryByRole("button")).toBeNull();
 });
 
+it("handles a removed download with the block, also one that had finished", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    following(1, {
+      ...ended("finished"),
+      removed_at: "2027-01-02T12:00:00Z",
+    }),
+  ]);
+  renderApp("/downloads?view=attention");
+  await user.click(
+    await screen.findByRole("button", { name: "Block… Release.1" }),
+  );
+  const question = screen.getByRole("dialog");
+  expect(question).toHaveTextContent(
+    "Nothing changes at Alpha. This download then counts as handled, and you find it under Ended.",
+  );
+  await user.click(within(question).getByRole("button", { name: "Block" }));
+  await user.click(screen.getByRole("link", { name: "Ended" }));
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent("Removed");
+  expect(row).toHaveTextContent("Blocked just now");
+});
+
+it("puts the actions of a failed job in one order, the last one removes it", async () => {
+  signIn();
+  setMockDownloads([
+    following(1, {
+      ...ended("failed"),
+      retry: "possible",
+      client: { ...mockDownload(1).client, kind: "nzbget" },
+    }),
+  ]);
+  renderApp("/downloads?view=attention");
+  expect(
+    within(await rowOf(/^Release\.1/u))
+      .getAllByRole("button")
+      .map(({ textContent }) => textContent),
+  ).toEqual([
+    "Retry Release.1",
+    "Handled Release.1",
+    "Block… Release.1",
+    "Remove… Release.1",
+  ]);
+});
+
 it("offers Block for what ended or does not run well, and says what stays", async () => {
   const user = userEvent.setup();
   signIn();

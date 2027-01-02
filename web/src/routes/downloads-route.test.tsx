@@ -351,7 +351,9 @@ it("pauses what the client would delete with its folder", async () => {
   const row = await rowOf(/^Release\.1/u);
   expect(row).toHaveTextContent(/Paused.*Bloom paused it just now/u);
   expect(row).toHaveTextContent("The job and its folder stay at Alpha.");
-  expect(within(row).queryByRole("button")).toBeNull();
+  expect(
+    within(row).queryByRole("button", { name: /^(Handled|Remove)/u }),
+  ).toBeNull();
 });
 
 it.each([
@@ -750,7 +752,7 @@ it("retries a failed one that was removed before, and keeps Handled for it", asy
     within(row)
       .getAllByRole("button")
       .map(({ textContent }) => textContent),
-  ).toEqual(["Retry Release.1", "Handled Release.1"]);
+  ).toEqual(["Retry Release.1", "Handled Release.1", "Block… Release.1"]);
   await user.click(within(row).getByRole("button", { name: /^Retry/u }));
   expect(
     await screen.findByText("Bloom sends Release.1 again. See Running."),

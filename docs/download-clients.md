@@ -162,7 +162,8 @@ Bloom never blocks anything by itself.
 2. Choose **Block**.
 
 - It changes nothing at the client, and removes no files.
-- A download that failed or is missing then counts as handled, and goes to **Ended**.
+- A download that failed, is missing, or was removed then counts as handled, and goes to **Ended**. Its row still has the
+  folder of the files.
 - Other downloads of this release that wait are not sent any more. They go to **Needs you** as **Not sent**, because
   somebody else can have sent them.
 - You can still save the file of a blocked release from the results.
