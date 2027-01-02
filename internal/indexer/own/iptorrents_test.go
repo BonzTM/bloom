@@ -35,7 +35,7 @@ var ipTorrentsOfTests = known{
 		ipHead + ipFoot, `<a href="/lout.php">out</a>`, ipHead + `<tr><td>Something else</td></tr>` + ipFoot,
 		`<a href="/lout.php">out</a><table id="torrents"><tr><td>No Torrents Found</td></tr></table>`,
 	},
-	stranger: core.IndexerNeedsCookie,
+	strange: core.IndexerNeedsCookie, stranger: core.IndexerNeedsCookie,
 }
 
 // The columns are found by their headings, because an account can hide some. Without one, or with

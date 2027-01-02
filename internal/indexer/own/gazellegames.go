@@ -40,7 +40,7 @@ var gazelleGames = site{
 func searchGazelleGames(a account, query core.IndexerQuery) []request {
 	values := url.Values{"request": {"search"}, "search_type": {"torrents"}, "empty_groups": {"filled"}, "order_by": {"time"}, "order_way": {"desc"}}
 	if query.Text != "" {
-		values.Set("searchstr", query.Text)
+		values.Set("searchstr", strings.ReplaceAll(query.Text, ".", " ")) // The titles have no dots.
 	}
 	return []request{{url: a.at("api.php", values)}}
 }

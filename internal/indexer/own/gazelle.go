@@ -1,6 +1,7 @@
 package own
 
 import (
+	"cmp"
 	"encoding/json"
 	"html"
 	"net/http"
@@ -13,43 +14,68 @@ import (
 	"github.com/BonzTM/bloom/internal/indexer/definition"
 )
 
-// Orpheus and Redacted run the same software, which publishes its interface. They differ in
-// the header for the key.
+// The sites of this file run the same software, which publishes its interface. They differ in the
+// login, and in what the fields of gazelle say.
 var (
-	orpheus  = gazelleSite("Orpheus", "https://orpheus.network/", 0, "token ")
-	redacted = gazelleSite("Redacted", "https://redacted.sh/", 3*time.Second, "")
+	orpheus = gazelle{}.site(definition.Definition{
+		Name: "Orpheus", Description: "A tracker for music", Links: []string{"https://orpheus.network/"},
+		Capabilities: definition.Capabilities{Modes: textOnly, Categories: categoriesOfMusic},
+	}, "token ")
+	redacted = gazelle{}.site(definition.Definition{
+		Name: "Redacted", Description: "A tracker for music", Links: []string{"https://redacted.sh/"}, RequestDelay: 3 * time.Second,
+		Capabilities: definition.Capabilities{Modes: textOnly, Categories: categoriesOfMusic},
+	}, "")
+	desiGaane = gazelle{}.site(definition.Definition{
+		Name: "DesiGaane", Description: "A tracker for the music of South Asia", Links: []string{"https://desigaane.rocks/"},
+		Capabilities: definition.Capabilities{Modes: textOnly, Categories: []definition.Category{{ID: "1", Common: "Audio", Description: "Music"}}},
+	}, "")
 )
 
-func gazelleSite(name, address string, gap time.Duration, scheme string) site {
-	return site{
-		number: 1,
-		about: definition.Definition{
-			Name: name, Description: "A tracker for music", Links: []string{address}, RequestDelay: gap,
-			Settings: []definition.Setting{{Name: "key", Type: "password", Label: "API key, from the access settings of your account"}},
-			Capabilities: definition.Capabilities{
-				Modes: map[string][]string{"search": {"q"}},
-				Categories: []definition.Category{
-					{ID: "1", Common: "Audio", Description: "Music"},
-					{ID: "2", Common: "PC", Description: "Applications"},
-					{ID: "3", Common: "Books/EBook", Description: "E-Books"},
-					{ID: "4", Common: "Audio/Audiobook", Description: "Audiobooks"},
-					{ID: "5", Common: "Other", Description: "E-Learning Videos"},
-					{ID: "6", Common: "Other", Description: "Comedy"},
-					{ID: "7", Common: "Books/Comics", Description: "Comics"},
-				},
-			},
-		},
-		speaks: speaker{
-			search: searchGazelle, read: readGazelle,
-			header: func(a account) http.Header { return http.Header{"Authorization": {scheme + a.values["key"]}} },
-		},
+var (
+	textOnly          = map[string][]string{"search": {"q"}}
+	categoriesOfMusic = []definition.Category{
+		{ID: "1", Common: "Audio", Description: "Music"},
+		{ID: "2", Common: "PC", Description: "Applications"},
+		{ID: "3", Common: "Books/EBook", Description: "E-Books"},
+		{ID: "4", Common: "Audio/Audiobook", Description: "Audiobooks"},
+		{ID: "5", Common: "Other", Description: "E-Learning Videos"},
+		{ID: "6", Common: "Other", Description: "Comedy"},
+		{ID: "7", Common: "Books/Comics", Description: "Comics"},
 	}
+)
+
+// gazelle is what one of these sites does in another way than the others. Each field has its
+// usual value when it is empty.
+type gazelle struct {
+	// imdbIn is the parameter for an ID of IMDb.
+	imdbIn string
+	// file is the page that gives a file.
+	file string
+	// zone is the one of its dates.
+	zone *time.Location
+	// title names a release of a group.
+	title func(gazelleGroup, gazelleTorrent) string
 }
 
-func searchGazelle(a account, query core.IndexerQuery) []request {
+// site is one with a key, which goes after scheme into the header.
+func (g gazelle) site(about definition.Definition, scheme string) site {
+	about.Settings = []definition.Setting{{Name: "key", Type: "password", Label: "API key, from the access settings of your account"}}
+	return site{number: 1, about: about, speaks: speaker{
+		search: g.search, read: g.read,
+		header: func(a account) http.Header { return http.Header{"Authorization": {scheme + a.values["key"]}} },
+	}}
+}
+
+func (g gazelle) search(a account, query core.IndexerQuery) []request {
 	values := url.Values{"action": {"browse"}, "order_by": {"time"}, "order_way": {"desc"}}
-	if query.Text != "" {
-		values.Set("searchstr", query.Text)
+	words := query.Text
+	if query.IMDbID != "" && g.imdbIn != "" {
+		values.Set(g.imdbIn, fullIMDb(query.IMDbID))
+		words = ""
+	}
+	// The titles have no dots.
+	if words = strings.TrimSpace(strings.ReplaceAll(words, ".", " ") + " " + episodeName(query)); words != "" {
+		values.Set("searchstr", words)
 	}
 	for _, category := range a.about.Categories(query.Categories) {
 		values.Set("filter_cat["+category+"]", "1")
@@ -72,6 +98,8 @@ type gazelleGroup struct {
 
 type gazelleTorrent struct {
 	TorrentID    text   `json:"torrentId"`
+	FileName     string `json:"fileName"`
+	Kind         string `json:"category"`
 	Format       string `json:"format"`
 	Encoding     string `json:"encoding"`
 	Media        string `json:"media"`
@@ -86,9 +114,9 @@ type gazelleTorrent struct {
 	Leechers     text   `json:"leechers"`
 }
 
-// readGazelle: a failure has an error, whose words are not published. Only the one that other
+// read: a failure has an error, whose words are not published. Only the one that other
 // programs know for a wrong key counts as that.
-func readGazelle(a account, data []byte) (listing, error) {
+func (g gazelle) read(a account, data []byte) (listing, error) {
 	var answer struct {
 		Status   string `json:"status"`
 		Error    string `json:"error"`
@@ -110,7 +138,7 @@ func readGazelle(a account, data []byte) (listing, error) {
 		if json.Unmarshal(raw, &group) == nil && group.Torrents != nil {
 			torrents = *group.Torrents
 		}
-		all = all.with(read(torrents, func(one gazelleTorrent) row { return rowOfGazelle(a, group, one) }))
+		all = all.with(read(torrents, func(one gazelleTorrent) row { return g.row(a, group, one) }))
 	}
 	return all.byTime().known()
 }
@@ -122,19 +150,29 @@ func refusedByGazelle(words string) *refusal {
 	return &refusal{core.IndexerRejected}
 }
 
-func rowOfGazelle(a account, group gazelleGroup, one gazelleTorrent) row {
+func (g gazelle) row(a account, group gazelleGroup, one gazelleTorrent) row {
 	found := row{
-		size: string(one.Size), seeders: string(one.Seeders), leechers: string(one.Leechers), published: when(one.Added, time.UTC),
+		size: string(one.Size), seeders: string(one.Seeders), leechers: string(one.Leechers), published: when(one.Added, cmp.Or(g.zone, time.UTC)),
 		title: html.UnescapeString(group.Name), categories: a.about.Definition.CommonNumbers("", group.Category),
 	}
 	if group.Torrents != nil && group.Name != "" {
-		found.title, found.categories = titleOfMusic(group, one), a.about.Definition.CommonNumbers("1", "")
+		title := titleOfMusic
+		if g.title != nil {
+			title = g.title
+		}
+		found.title = title(group, one)
+		if found.categories = a.about.Definition.CommonNumbers("", one.Kind); one.Kind == "" || len(found.categories) == 0 {
+			found.categories = a.about.Definition.CommonNumbers("1", "")
+		}
 	}
 	if found.published.IsZero() {
 		found.published = unix(string(group.Time))
 	}
+	if found.published.IsZero() { // The same field is a date at some sites.
+		found.published = when(string(group.Time), cmp.Or(g.zone, time.UTC))
+	}
 	if one.TorrentID != "" {
-		found.link = a.at("ajax.php", url.Values{"action": {"download"}, "id": {string(one.TorrentID)}})
+		found.link = a.at(cmp.Or(g.file, "ajax.php"), url.Values{"action": {"download"}, "id": {string(one.TorrentID)}})
 		found.details = a.at("torrents.php", url.Values{"id": {string(group.ID)}, "torrentid": {string(one.TorrentID)}})
 	}
 	return found

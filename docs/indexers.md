@@ -209,6 +209,11 @@ also before the first download, and work in the same way as the others:
 | GazelleGames | API key with the rights User and Torrents | name. It has games, and some music and books |
 | Orpheus | API key | name. It has music, and some programs and books |
 | Redacted | API key | name. It has music, and some programs and books |
+| DesiGaane | API key | name. It has music only |
+| AlphaRatio | [user name and password](#sites-that-need-your-name-and-password) | name, IMDb ID for movies, season and episode |
+| BrokenStones | user name and password | name. It has programs and games for macOS and iOS |
+| DICMusic | user name and password, or a [cookie](#sites-that-need-the-cookie-of-your-browser) | name. It has music, and some programs |
+| GreatPosterWall | user name and password, or a cookie | name, IMDb ID. It has movies only |
 | IPTorrents | [cookie](#sites-that-need-the-cookie-of-your-browser) and User-Agent of the same browser | name, IMDb ID, season and episode |
 
 Most of these sites do not publish how their interface works. Bloom follows what other public programs do,
@@ -228,6 +233,11 @@ It makes a call only for a search, a file, a test, and its check after 15 quiet 
 IPTorrents has no API, so Bloom reads its page. Set **Torrents - Category column** to **Icons** in your settings at
 the site. With words in its place, results come without a category. When the page does not show your account,
 Bloom asks for a new cookie. Nothing public says what the site answers after too many calls.
+
+When your account at DICMusic or GreatPosterWall has a second factor, enter the cookie of your browser and leave the
+name and the password empty. With a cookie, Bloom never sends a password. AlphaRatio and BrokenStones only take a name
+and a password. Nothing public says in which time zone most of these sites give their dates, so Bloom reads them as
+UTC.
 
 A site that you added from a definition goes on with definitions, also when a later version of Bloom knows
 the same site without one. To change over, remove it and add it again.
