@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade verify-upgrade-before verify-backup definitions-report web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-access verify-workers-without-access verify-upgrade verify-upgrade-before verify-backup definitions-report web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -98,6 +98,12 @@ verify-runtime: ## Start the built binary on an empty database and use it (needs
 
 verify-workers: ## Show that all background work of the built binary goes on, on both databases (needs web-build, Docker and Chrome).
 	scripts/verify-workers.sh
+
+verify-access: ## Show what every person gets from every route (a part of verify-workers).
+	scripts/verify-workers.sh --access
+
+verify-workers-without-access: ## The other part of verify-workers. CI runs the two side by side.
+	scripts/verify-workers.sh --without-access
 
 verify-upgrade: ## Show that an installation of an older version works after an upgrade and after the step back, on both databases (needs web-build, Docker and Chrome).
 	scripts/verify-workers.sh --upgrade
