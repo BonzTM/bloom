@@ -33,10 +33,14 @@ func (c Call) WithStronger() Call {
 
 const (
 	password = "plum-orbit-lantern-46-quiet" //nolint:gosec // Fixed value for throwaway databases.
-	quota    = `{"movie_limit":3,"movie_period_days":7,"season_limit":3,"season_period_days":7}`
-	profile  = `{"name":"Another profile","kinds":["movie"],"download_manager_kind":"radarr","download_manager_instance":"radarr","quality_profile":"7","root_folder":"/media","tags":["3"]}`
-	role     = `{"name":"another role","permissions":["stats.read.own"]}`
-	channel  = `{"kind":"webhook","name":"Another channel","enabled":true,"subscriptions":["created"],"subject_template":"","body_template":"","webhook":{"url":"{webhook}/other","shared_secret":"another-stand-in-secret","allow_insecure":true,"allow_private":true}}`
+	// anotherServer is where nobody watches. Bloom can find it before the check removes it, and
+	// a watch there would leave an event for a worker that comes once an hour.
+	anotherServer = `{"kind":"jellyfin","name":"Another server","base_url":"{spare jellyfin}","api_key":"{jellyfin key}","allow_insecure":true}`
+
+	quota   = `{"movie_limit":3,"movie_period_days":7,"season_limit":3,"season_period_days":7}`
+	profile = `{"name":"Another profile","kinds":["movie"],"download_manager_kind":"radarr","download_manager_instance":"radarr","quality_profile":"7","root_folder":"/media","tags":["3"]}`
+	role    = `{"name":"another role","permissions":["stats.read.own"]}`
+	channel = `{"kind":"webhook","name":"Another channel","enabled":true,"subscriptions":["created"],"subject_template":"","body_template":"","webhook":{"url":"{webhook}/other","shared_secret":"another-stand-in-secret","allow_insecure":true,"allow_private":true}}`
 	// Each of these gives stats.read.all to somebody.
 	strongRole    = `{"name":"another role","permissions":["stats.read.all"]}`
 	strongChannel = `{"kind":"webhook","name":"Another channel","enabled":true,"subscriptions":["playback.session_started"],"subject_template":"","body_template":"","webhook":{"url":"{webhook}/other","shared_secret":"another-stand-in-secret","allow_insecure":true,"allow_private":true}}`
@@ -91,7 +95,7 @@ var Calls = map[string]Call{
 	"PUT /me/password":                                                      {Body: `{"current_password":"{password}","new_password":"` + password + `"}`},
 	"DELETE /me/sessions":                                                   {},
 	"DELETE /me/sessions/{id}":                                              {},
-	"POST /media-servers":                                                   {Body: `{"kind":"jellyfin","name":"Another server","base_url":"{jellyfin}","api_key":"{jellyfin key}","allow_insecure":true}`},
+	"POST /media-servers":                                                   {Body: anotherServer},
 	"DELETE /media-servers/{id}":                                            {Path: "/media-servers/{spare server}"},
 	"POST /media-servers/{id}/catalog/sync":                                 {},
 	"PUT /media-servers/{id}/exclusions":                                    {Body: `{"excluded_media_user_ids":["{viewer}"],"excluded_library_ids":[]}`},
