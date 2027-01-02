@@ -121,7 +121,16 @@ func (c *Client) login(ctx context.Context, request definition.Request, run defi
 		return reply.GuardFailure(operation, err)
 	}
 	kind := reply.StatusKind(response.Status)
-	refused, err := c.refusesLook(ctx, run, response.Body)
+	if c.site.ByCookie() {
+		if kind == "" {
+			kind = c.kindOfLook(ctx, run, response.Body)
+		}
+		if kind == "" {
+			return nil
+		}
+		return c.failure(operation, kind, response)
+	}
+	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
 	switch {
 	case err == nil && refused:
 		kind = core.IndexerUnauthorized
@@ -133,12 +142,17 @@ func (c *Client) login(ctx context.Context, request definition.Request, run defi
 	return c.failure(operation, kind, response)
 }
 
-func (c *Client) refusesLook(ctx context.Context, run definition.Run, page []byte) (bool, error) {
-	if !c.site.ByCookie() {
-		return c.reader.RefusesLogin(ctx, c.site.Definition, run, page)
-	}
+// kindOfLook judges a good answer to a look at the login. Only a page that Bloom has read
+// whole can show that the site does not know the account.
+func (c *Client) kindOfLook(ctx context.Context, run definition.Run, page []byte) core.IndexerErrorKind {
 	known, err := c.reader.KnowsLogin(ctx, c.site.Definition, run, page)
-	return !known, err
+	switch {
+	case err != nil:
+		return kindOfReading(err)
+	case !known:
+		return core.IndexerUnauthorized
+	}
+	return ""
 }
 
 // failure is the error of an answer. A refused cookie has its own kind, because the operator

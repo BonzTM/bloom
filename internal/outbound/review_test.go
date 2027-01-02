@@ -360,7 +360,7 @@ func TestCredentialLimits(t *testing.T) {
 		key   string
 		valid bool
 	}{
-		"longest": {strings.Repeat("%+", maxSecretBytes/2), true}, "too long": {strings.Repeat("a", maxSecretBytes+1), false},
+		"longest": {strings.Repeat("%+", MaxSecretBytes/2), true}, "too long": {strings.Repeat("a", MaxSecretBytes+1), false},
 		"no text": {"a\xff", true},
 	} {
 		_, err := New(Policy{Address: "http://site.test", Secrets: []core.SecretText{core.NewSecretText(row.key)}})

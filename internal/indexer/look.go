@@ -20,14 +20,17 @@ func lookerOf(client SiteClient) (loginLooker, bool) {
 	return looker, ok && looker.LooksAtLogin()
 }
 
-// lookAtDoubt finds out whether the site does not know the account any more, after an answer
-// that can mean this: an empty list, or something else than a file. That is one more call to
-// the site, in an ordinary turn, and at most one in quietTime for all processes together. Only
-// a refused account is an error: after every other end, the answer stays what it was.
-func (s *Service) lookAtDoubt(ctx context.Context, site core.IndexerSite, client SiteClient, deadline time.Time) error {
-	looker, ok := lookerOf(client)
-	if !ok {
-		return nil
+// settleDoubt returns the error of a call, or a better one when the answer can mean that the
+// site does not know the account any more: nothing was found, or something else came than a
+// list or a file. Then it looks at the login. That is one more call to the site, in an
+// ordinary turn, and at most one in quietTime for all processes together. Only a refused
+// account changes the error.
+func (s *Service) settleDoubt(ctx context.Context, site core.IndexerSite, client SiteClient, deadline time.Time, foundNothing bool, callErr error) error {
+	failedCall, ok := errors.AsType[*core.IndexerError](callErr)
+	isDoubtful := callErr == nil && foundNothing || ok && failedCall.Kind == core.IndexerMalformed
+	looker, looks := lookerOf(client)
+	if !isDoubtful || !looks {
+		return callErr
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -38,7 +41,7 @@ func (s *Service) lookAtDoubt(ctx context.Context, site core.IndexerSite, client
 	if err != nil {
 		s.Logger.LogAttrs(ctx, slog.LevelInfo, "look at the login of an indexer site did not end", slog.String("site_id", site.ID), slog.Any("error", err))
 	}
-	return nil
+	return callErr
 }
 
 func (s *Service) lookInTurn(ctx context.Context, site core.IndexerSite, looker loginLooker) error {

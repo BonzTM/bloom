@@ -764,6 +764,20 @@ func TestSD3SearchWithACookie(t *testing.T) {
 	}
 }
 
+// A browser can have a long cookie, of up to the 8 KB that the form takes.
+func TestLongCookieGoesToTheSite(t *testing.T) {
+	t.Parallel()
+	long := "session=" + strings.Repeat("a", 8<<10-len("session="))
+	got := ""
+	client := newClient(t, newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Cookie")
+		write(writer, `<a class=logout>Sign out</a>`)
+	}), cookieSource, func(config *Config) { config.Site.Settings = map[string]string{"cookie": long} })
+	if err := client.LookAtLogin(t.Context()); err != nil || got != long {
+		t.Errorf("the site got %d bytes, %v", len(got), err)
+	}
+}
+
 // SD-4: what a site does with an old cookie. Each time, the operator has to enter a new one.
 func TestSD4SiteWithAnOldCookie(t *testing.T) {
 	t.Parallel()
@@ -790,10 +804,20 @@ func TestSD4SiteWithAnOldCookie(t *testing.T) {
 	if _, err := cookieClient(t, newWorld(t, status(http.StatusForbidden, "no"))).Search(t.Context(), text("a")); kindOf(err) != core.IndexerNeedsCookie {
 		t.Errorf("a refused search: %v", err)
 	}
-	// Control: the page of a site that is away says nothing about the cookie.
-	client := cookieClient(t, newWorld(t, status(http.StatusServiceUnavailable, signIn)))
-	if err := client.LookAtLogin(t.Context()); kindOf(err) == "" {
-		t.Errorf("control: %v", err)
+	// An answer that is no good page says nothing about the cookie.
+	for name, test := range map[string]struct {
+		answer http.HandlerFunc
+		want   core.IndexerErrorKind
+	}{
+		"the site is away":     {status(http.StatusServiceUnavailable, signIn), core.IndexerUnavailable},
+		"too many calls":       {status(http.StatusTooManyRequests, signIn), core.IndexerLimited},
+		"no such page":         {status(http.StatusNotFound, signIn), core.IndexerMalformed},
+		"a page without end":   {status(http.StatusOK, strings.Repeat("<p>", 200_000)), core.IndexerMalformed},
+		"a page that is large": {status(http.StatusOK, strings.Repeat("x", 11<<20)), core.IndexerTooLarge},
+	} {
+		if err := cookieClient(t, newWorld(t, test.answer)).LookAtLogin(t.Context()); kindOf(err) != test.want {
+			t.Errorf("%s: %v, want %s", name, err, test.want)
+		}
 	}
 	if newClient(t, newWorld(t, status(http.StatusOK, "")), pageSource, nil).LooksAtLogin() {
 		t.Error("a site without a login has a look at it")

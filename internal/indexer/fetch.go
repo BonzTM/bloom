@@ -1,7 +1,6 @@
 package indexer
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,11 +42,7 @@ func (s *Searches) FetchRelease(ctx context.Context, ref core.ReleaseRef) (core.
 		client, call, clientErr = s.fetchCall(now, link, &file)
 		return call, clientErr
 	})
-	if failed, ok := errors.AsType[*core.IndexerError](err); ok && failed.Kind == core.IndexerMalformed {
-		// Something else than a file came, such as the page for a guest.
-		err = cmp.Or(s.sites.lookAtDoubt(ctx, stored.IndexerSite, client, deadline), err)
-	}
-	if err != nil {
+	if err = s.sites.settleDoubt(ctx, stored.IndexerSite, client, deadline, false, err); err != nil {
 		return core.IndexerFile{}, s.noteFetchFailure(ctx, stored.IndexerSite, err)
 	}
 	return file, s.noteGoodFile(ctx, stored.IndexerSite)

@@ -203,3 +203,36 @@ func TestLookAfterSomethingElseThanAFile(t *testing.T) {
 		})
 	}
 }
+
+// A site with an API behind a cookie answers a search with its page for guests, which is no
+// list. The look tells an old cookie from a site that has changed.
+func TestLookAfterSomethingElseThanAList(t *testing.T) {
+	for name, test := range map[string]struct {
+		look error
+		want string
+	}{
+		"the cookie is old":      {&core.IndexerError{Operation: "login", Kind: core.IndexerNeedsCookie}, "needs_cookie"},
+		"the site has changed":   {nil, "malformed"},
+		"the look does not help": {&core.IndexerError{Operation: "login", Kind: core.IndexerUnavailable}, "malformed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newCookieHarness(t)
+				h.world.failures = map[string]error{"https://alpha.test/": &core.IndexerError{Operation: "search", Kind: core.IndexerMalformed}}
+				h.world.refuses = map[string]error{"look": test.look}
+				states := h.searchAt(t, h.searches)
+				if alpha := states["Alpha"]; alpha.State != core.ReleaseSearchFailed || alpha.Reason != test.want || states["good"].Found != 1 || h.looks() != 1 {
+					t.Errorf("%+v after %d looks, want %s", states, h.looks(), test.want)
+				}
+			})
+		})
+	}
+	// Another failure leaves no doubt.
+	synctest.Test(t, func(t *testing.T) {
+		h := newCookieHarness(t)
+		h.world.failures = map[string]error{"https://alpha.test/": &core.IndexerError{Operation: "search", Kind: core.IndexerUnavailable}}
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Reason != "unavailable" || h.looks() != 0 {
+			t.Errorf("%+v after %d looks", alpha, h.looks())
+		}
+	})
+}

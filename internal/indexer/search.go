@@ -58,10 +58,8 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 			return callErr
 		}, nil
 	})
-	if err == nil && len(answer.Results.Releases)+len(answer.Results.Skipped) == 0 {
-		err = s.lookAtDoubt(ctx, answer.Site, client, deadline)
-	}
-	if err != nil {
+	foundNothing := len(answer.Results.Releases)+len(answer.Results.Skipped) == 0
+	if err = s.settleDoubt(ctx, answer.Site, client, deadline, foundNothing, err); err != nil {
 		return SiteAnswer{}, s.noteFailure(ctx, site, err)
 	}
 	// The answer can have come after the module went off. It counts all the same.

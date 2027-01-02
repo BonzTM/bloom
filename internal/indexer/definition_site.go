@@ -24,8 +24,8 @@ import (
 // one, and send them to the site. With another purpose it cannot open them.
 const settingsPurpose = "indexer-site-settings"
 
-// maxSettingBytes bounds one setting. A cookie is the longest one.
-const maxSettingBytes = 8 << 10
+// maxSettingBytes bounds one setting, so that each of them can be a credential.
+const maxSettingBytes = outbound.MaxSecretBytes
 
 // Definitions has the files of the set in use. *sets.Catalog satisfies it.
 type Definitions interface {
