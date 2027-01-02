@@ -154,32 +154,24 @@ func (q *Queries) DeleteImportUploadForJob(ctx context.Context, importID sql.Nul
 	return err
 }
 
-const deleteOrphanImportUploadChunks = `-- name: DeleteOrphanImportUploadChunks :execrows
+const deleteUnlinkedImportUploadChunks = `-- name: DeleteUnlinkedImportUploadChunks :execrows
 DELETE FROM import_uploads
-WHERE import_id IS NULL
-  AND (id, chunk_index) IN (
-    SELECT chunks.id, chunks.chunk_index
-    FROM import_uploads AS chunks
-    JOIN (
-        SELECT candidate.id, MAX(candidate.created_at) AS newest_at
-        FROM import_uploads AS candidate
-        WHERE candidate.import_id IS NULL
-        GROUP BY candidate.id
-        HAVING MAX(candidate.created_at) < ?1
-    ) AS orphans ON orphans.id = chunks.id
-    WHERE chunks.import_id IS NULL
-    ORDER BY orphans.newest_at, chunks.id, chunks.chunk_index
+WHERE import_uploads.import_id IS NULL AND import_uploads.id = ?1
+  AND import_uploads.chunk_index IN (
+    SELECT chunks.chunk_index FROM import_uploads AS chunks
+    WHERE chunks.id = ?1
+    ORDER BY chunks.chunk_index
     LIMIT ?2
   )
 `
 
-type DeleteOrphanImportUploadChunksParams struct {
-	Before   string
+type DeleteUnlinkedImportUploadChunksParams struct {
+	ID       string
 	PageSize int64
 }
 
-func (q *Queries) DeleteOrphanImportUploadChunks(ctx context.Context, arg DeleteOrphanImportUploadChunksParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteOrphanImportUploadChunks, arg.Before, arg.PageSize)
+func (q *Queries) DeleteUnlinkedImportUploadChunks(ctx context.Context, arg DeleteUnlinkedImportUploadChunksParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnlinkedImportUploadChunks, arg.ID, arg.PageSize)
 	if err != nil {
 		return 0, err
 	}

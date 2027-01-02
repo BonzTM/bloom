@@ -223,7 +223,6 @@ type Querier interface {
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
 	DeleteNotificationPreferences(ctx context.Context, accountID string) error
 	DeleteNotificationSubscriptions(ctx context.Context, channelID string) error
-	DeleteOrphanImportUploadChunks(ctx context.Context, arg DeleteOrphanImportUploadChunksParams) (int64, error)
 	DeleteOverlappingImportedWatches(ctx context.Context, arg DeleteOverlappingImportedWatchesParams) error
 	DeleteRequestProfile(ctx context.Context, id string) (int64, error)
 	DeleteRequestProfileTags(ctx context.Context, profileID string) error
@@ -234,6 +233,7 @@ type Querier interface {
 	DeleteTitleSubscription(ctx context.Context, arg DeleteTitleSubscriptionParams) error
 	DeleteTitleSubscriptionKind(ctx context.Context, arg DeleteTitleSubscriptionKindParams) error
 	DeleteTombstonedNotificationChannel(ctx context.Context, arg DeleteTombstonedNotificationChannelParams) (int64, error)
+	DeleteUnlinkedImportUploadChunks(ctx context.Context, arg DeleteUnlinkedImportUploadChunksParams) (int64, error)
 	DeleteUnusedDefinitionSets(ctx context.Context) error
 	DeleteWatch(ctx context.Context, id string) (int64, error)
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
@@ -453,6 +453,8 @@ type Querier interface {
 	ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
 	ListDownloads(ctx context.Context, arg ListDownloadsParams) ([]ListDownloadsRow, error)
+	// Uploads without an import to which nothing was added since then.
+	ListExpiredImportUploads(ctx context.Context, arg ListExpiredImportUploadsParams) ([]string, error)
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
 	ListHealthAlertChannels(ctx context.Context) ([]ListHealthAlertChannelsRow, error)

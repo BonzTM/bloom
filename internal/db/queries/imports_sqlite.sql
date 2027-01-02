@@ -40,3 +40,14 @@ WHERE id = sqlc.arg(id) AND state = 'running' AND lease_token = sqlc.arg(token);
 
 -- name: LockWatchDedup :one
 SELECT CAST(1 AS INTEGER);
+
+-- name: ListExpiredImportUploads :many
+-- Uploads without an import to which nothing was added since then. This index has the time
+-- of each chunk. SQLite would take the one of import_id, and then read past the content of
+-- each chunk to find its time.
+SELECT id FROM import_uploads INDEXED BY import_uploads_orphan_idx
+WHERE import_id IS NULL
+GROUP BY id
+HAVING MAX(created_at) < sqlc.arg(before)
+ORDER BY MAX(created_at), id
+LIMIT sqlc.arg(page_size);

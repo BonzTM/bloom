@@ -179,6 +179,8 @@ contracts) gets an entry here.
   for. Before, a finished answer became an error. The log has the warning `renew session idle
   expiry failed`, and the next request tries again. A failed sign-in, sign-out or password
   change is still an error.
+- On SQLite, the search for old uploads of imports no longer makes other changes wait. It ran
+  every 10 seconds, and read through each upload that had no import yet.
 - On SQLite, a change that was stored no longer answers `503` when the disk needs longer
   than the time limit of the request. Before, deleting a media server could fail in the
   answer and in the audit stream although it was gone.

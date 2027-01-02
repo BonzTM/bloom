@@ -36,21 +36,13 @@ WHERE id = sqlc.arg(id) AND import_id IS NULL;
 DELETE FROM import_uploads
 WHERE id = sqlc.arg(id) AND import_id IS NULL;
 
--- name: DeleteOrphanImportUploadChunks :execrows
+-- name: DeleteUnlinkedImportUploadChunks :execrows
 DELETE FROM import_uploads
-WHERE import_id IS NULL
-  AND (id, chunk_index) IN (
-    SELECT chunks.id, chunks.chunk_index
-    FROM import_uploads AS chunks
-    JOIN (
-        SELECT candidate.id, MAX(candidate.created_at) AS newest_at
-        FROM import_uploads AS candidate
-        WHERE candidate.import_id IS NULL
-        GROUP BY candidate.id
-        HAVING MAX(candidate.created_at) < sqlc.arg(before)
-    ) AS orphans ON orphans.id = chunks.id
-    WHERE chunks.import_id IS NULL
-    ORDER BY orphans.newest_at, chunks.id, chunks.chunk_index
+WHERE import_uploads.import_id IS NULL AND import_uploads.id = sqlc.arg(id)
+  AND import_uploads.chunk_index IN (
+    SELECT chunks.chunk_index FROM import_uploads AS chunks
+    WHERE chunks.id = sqlc.arg(id)
+    ORDER BY chunks.chunk_index
     LIMIT sqlc.arg(page_size)
   );
 
