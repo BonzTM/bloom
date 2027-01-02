@@ -28,7 +28,9 @@ type availableSiteResponse struct {
 	Language    string                  `json:"language,omitempty"`
 	Description string                  `json:"description,omitempty"`
 	MediaKinds  []core.IndexerMediaKind `json:"media_kinds"`
-	Problem     string                  `json:"problem,omitempty"`
+	// MayNeedHelper is a hint of the definition. Only an answer of the site shows a bot check.
+	MayNeedHelper bool   `json:"may_need_helper,omitempty"`
+	Problem       string `json:"problem,omitempty"`
 }
 
 type siteFormResponse struct {
@@ -36,6 +38,7 @@ type siteFormResponse struct {
 
 	DefinitionChecksum string                `json:"definition_checksum"`
 	Addresses          []string              `json:"addresses"`
+	TakesHelper        bool                  `json:"takes_helper,omitempty"`
 	Settings           []siteSettingResponse `json:"settings"`
 }
 
@@ -68,13 +71,13 @@ func availableSiteDTO(site sets.AvailableSite) availableSiteResponse {
 	}
 	return availableSiteResponse{
 		ID: site.ID, Name: site.Name, Type: site.Type, Language: site.Language, Description: site.Description,
-		MediaKinds: kinds, Problem: site.Problem,
+		MediaKinds: kinds, MayNeedHelper: site.MayNeedHelper, Problem: site.Problem,
 	}
 }
 
 func siteFormDTO(form sets.SiteForm) siteFormResponse {
 	response := siteFormResponse{
-		availableSiteResponse: availableSiteDTO(form.AvailableSite), DefinitionChecksum: form.Checksum, Addresses: append([]string{}, form.Addresses...),
+		availableSiteResponse: availableSiteDTO(form.AvailableSite), DefinitionChecksum: form.Checksum, Addresses: append([]string{}, form.Addresses...), TakesHelper: form.TakesHelper,
 		Settings: make([]siteSettingResponse, 0, len(form.Settings)),
 	}
 	for _, setting := range form.Settings {

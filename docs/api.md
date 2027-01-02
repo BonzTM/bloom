@@ -102,6 +102,10 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   more, at most three times in 24 hours without a success. After that, the reason is `login_paused`, and `until` says
   when they can again. Another name or password goes out at once.
 - `409` with `indexer_signed_in_again` means that signing in took the whole time. Try again in a minute.
+- `PUT /api/v1/indexers/helper` with `{"address":"http://192.168.1.20:8191"}` names the [helper for bot
+  checks](indexers.md#sites-with-a-bot-check). Bloom asks it first: `422` with `indexer_helper_check_failed` has a
+  `reason`. `DELETE` turns it off. A site of the list uses it only with `"use_helper":true`. `409` with
+  `indexer_bot_check_running` means that the helper is still at the site. Try again in a minute.
 
 Bloom keeps to the daily limits, and calls each site once after 15 minutes without another call.
 

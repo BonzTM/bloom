@@ -137,11 +137,8 @@ Bloom then checks the site with its next regular call, which can be up to 15 min
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
 waits.
 
-Some sites check that a person with a browser is there before they answer. Bloom cannot pass such a bot check
-yet. It says so, and your key or cookie is not the cause. The check can end by itself, so Bloom tries again
-after the usual waits. Bloom recognizes the check of Cloudflare. This holds for the
-[sites that Bloom knows without a definition](#sites-that-bloom-knows-without-a-definition) too: such a check ends no session,
-and Bloom sends no password because of it.
+Some sites check that a person with a browser is there before they answer. Bloom says so, and your key or
+cookie is not the cause. See [Sites with a bot check](#sites-with-a-bot-check).
 
 **Needs a newer version of Bloom** is no failure. It stands at a site whose definition only a later version
 can use, for example after you went back one version. Bloom does not call the site, and tries it again after
@@ -279,6 +276,53 @@ UTC.
 
 A site that you added from a definition goes on with definitions, also when a later version of Bloom knows
 the same site without one. To change over, remove it and add it again.
+
+## Sites with a bot check
+
+Some sites check that a person with a browser is there before they answer. Bloom recognizes the check of
+Cloudflare. The check can end by itself, so Bloom tries again after the usual waits. It ends no session, and
+Bloom sends no password because of it.
+
+A helper can pass the check for a site of the list: it opens the site in a real browser. The helper is
+[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), which you install and run yourself. Bloom was
+tested with version 3.5.2. The helper does not always succeed, because a site can want something that only a person can do.
+
+WARNING: The helper opens pages of sites that you do not control. Run it where it cannot reach your private
+services. Let only Bloom reach the helper, because it has no password.
+
+1. Open **Settings → Indexers**, and choose **Set up a helper** under **Bot-check helper**.
+2. Enter its address, such as `http://192.168.1.20:8191`. `localhost` and `127.0.0.1` do not work, also when
+   the helper runs on the same machine: enter the address of that machine in your network.
+3. Choose **Check and save**. Bloom asks the helper for its version, and saves it only when it answers.
+4. Edit the site, and choose **Use the helper for bot checks**. In the list for a new site, **Can need the
+   bot-check helper** marks the sites whose definition says so. The
+   [sites that Bloom knows without a definition](#sites-that-bloom-knows-without-a-definition) have no such choice.
+   They work again when their check ends.
+5. Choose **Check and save**.
+
+- **When it is used.** Bloom asks the helper only after the site has shown its check, and only when somebody uses the
+  site: when you save or test it, search, or get a file. A regular check of Bloom starts no browser. What the
+  helper gets is good for some time, often 30 minutes and at most a day, for all searches and all processes of Bloom.
+- **What it gets.** The address of the page. That can have the words of a search in it. When the address depends on
+  a key, a password, or a cookie, the helper gets only the address that you entered for the site. It never gets
+  your login.
+- **With a picture.** A site can also show a [picture at its login](#sites-that-show-a-picture-at-their-login). The helper passes the check first, and then
+  Bloom shows you the picture.
+- **How long it takes.** The first search after a check can end before the helper does. Bloom then says that the helper
+  is still at the site. Search once more.
+- **Where it runs.** The helper must reach the site by itself. A firewall can stop a container. Most sites take what the helper got only from the same public address. So the helper and Bloom must
+  reach the site the same way, with the same public address, and both with IPv4 or both with IPv6.
+
+| Bloom says | What to do |
+|---|---|
+| the helper does not answer | start the helper. The site waits only one minute after each failure, and one alert tells about the helper and its sites |
+| the helper could not pass the check | read the log of the helper. The helper may not reach the site, may need an update, or the check can want something from a person |
+| the site shows the check again | let the helper and Bloom use the same public address |
+| another host that the site uses has a check | nothing helps yet. The helper passes only the check of the site itself |
+
+**Bot-check helper** shows whether the helper works, and since when it does not. **Remove the helper** ends its use for all
+sites, and keeps the choice of each one. A backup has the address of the helper and these choices, and not
+what the helper got.
 
 ## Definitions of sites without an API
 

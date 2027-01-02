@@ -4,6 +4,7 @@ import {
   indexerProtocolSchema,
   type AvailableSite,
   type DefinitionState,
+  type Helper,
   type SiteFormFields,
   type IndexerSite,
 } from "../features/indexers/api/indexer-schemas.js";
@@ -74,6 +75,7 @@ export const mockTrackerForm: SiteFormFields = {
   language: "en-US",
   media_kinds: ["movies"],
   addresses: ["https://tracker.example.com/", "https://old.example.com/"],
+  takes_helper: true,
   settings: [
     { name: "apikey", type: "text", label: "API key", secret: true },
     {
@@ -137,6 +139,24 @@ let module = OFF;
 let downloaders = DOWNLOADERS_OFF;
 let sites: StoredSite[] = [];
 let definitions = mockDefinitions;
+let helper: Helper | undefined;
+
+export const mockHelper: Helper = {
+  id: "0b6c1a52-93f0-4a6e-9d4c-3f2a7f1c00aa",
+  address: "http://helper.example.com:8191",
+  changed_at: "2027-01-01T12:00:00Z",
+};
+
+export function setMockHelper(next: Helper | undefined): void {
+  helper = next;
+}
+
+// The helper is one of the connections while there is one.
+export function mockHelperConnections() {
+  return helper === undefined || !module.enabled
+    ? []
+    : [{ kind: "indexer_helper", id: helper.id, name: "Bot-check helper" }];
+}
 
 export function setMockDefinitions(next: DefinitionState): void {
   definitions = next;
@@ -151,6 +171,7 @@ export function resetMockIndexers(): void {
   downloaders = DOWNLOADERS_OFF;
   sites = [];
   definitions = mockDefinitions;
+  helper = undefined;
 }
 
 export function setMockModule(status: Module["status"]): void {
@@ -282,6 +303,31 @@ async function upload(request: Request): Promise<Response> {
   return HttpResponse.json(definitions);
 }
 
+// Only the address of the helper passes, as at the server.
+async function saveHelper(request: Request): Promise<Response> {
+  const { address } = z
+    .strictObject({ address: z.url() })
+    .parse(await request.json());
+  if (new URL(address).hostname === "localhost") {
+    return indexerRefusal(422, "validation_failed", {
+      fields: [
+        {
+          field: "address",
+          code: "forbidden_address",
+          message: "leads to the machine of Bloom itself",
+        },
+      ],
+    });
+  }
+  if (address !== mockHelper.address) {
+    return indexerRefusal(422, "indexer_helper_check_failed", {
+      reason: "not_a_helper",
+    });
+  }
+  helper = mockHelper;
+  return HttpResponse.json({ helper, version: "3.5.2" });
+}
+
 const bodySchema = z.strictObject({
   protocol: indexerProtocolSchema,
   name: z.string().min(1),
@@ -299,6 +345,7 @@ const trackerSchema = z.strictObject({
   name: z.string().min(1),
   address: z.url(),
   settings: z.record(z.string(), z.string().nullable()),
+  use_helper: z.boolean(),
   allowed_hosts: z.array(z.string()),
   searches_per_day: z.number().int().nullable(),
   fetches_per_day: z.number().int().nullable(),
@@ -348,6 +395,7 @@ function saveTracker(
       id: "tracker",
       settings,
       stored_settings: hasKey ? ["apikey"] : [],
+      uses_helper: body.use_helper,
     },
   };
   sites = [...sites.filter(({ id }) => id !== site.id), site];
@@ -417,7 +465,30 @@ export function createIndexerHandlers({
   const missing = () => indexerRefusal(404, "not_found");
   const path = "*/api/v1/indexers/sites";
   const definitionsPath = "*/api/v1/indexers/definitions";
+  const helperPath = "*/api/v1/indexers/helper";
   return [
+    http.get(
+      helperPath,
+      jsonApi(
+        () =>
+          refused() ??
+          HttpResponse.json(helper === undefined ? {} : { helper }),
+      ),
+    ),
+    http.put(
+      helperPath,
+      jsonApi(({ request }) => refused() ?? saveHelper(request)),
+    ),
+    http.delete(
+      helperPath,
+      jsonApi(() => {
+        const no = refused();
+        if (no === undefined) {
+          helper = undefined;
+        }
+        return no ?? new HttpResponse(null, { status: 204 });
+      }),
+    ),
     http.get(
       definitionsPath,
       jsonApi(() => refused() ?? HttpResponse.json(definitions)),

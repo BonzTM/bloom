@@ -572,7 +572,7 @@ GET /indexers/definitions/sites
 	almost owner, owner | 200 | lists .items 69, .items[].media_kinds 41
 GET /indexers/definitions/sites/{id}
 	needs: admin.settings
-	fields: .addresses .definition_checksum .id .media_kinds .name .settings .settings[].label .settings[].name .settings[].secret .settings[].type .type
+	fields: .addresses .definition_checksum .id .media_kinds .name .settings .settings[].label .settings[].name .settings[].secret .settings[].type .takes_helper .type
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .addresses 1, .media_kinds 1, .settings 1
@@ -656,7 +656,7 @@ PUT /indexers/sites/{id}
 	almost owner, owner | 200 | sees «indexer site», «indexer» | lists .allowed_hosts 0, .media_kinds 2 | changes ~indexer_sites(«indexer site») credential_ciphertext=<new bytes 1> name=Another name name_key=another name revision=2 searches_per_day=5 updated_at=<now> | logs indexer_site.update success
 GET /indexers/sites/{id}/form
 	needs: admin.settings
-	fields: .addresses .definition_checksum .id .language .media_kinds .name .settings .settings[].default .settings[].label .settings[].name .settings[].options .settings[].options[].label .settings[].options[].value .settings[].secret .settings[].type .type
+	fields: .addresses .definition_checksum .id .language .media_kinds .name .settings .settings[].default .settings[].label .settings[].name .settings[].options .settings[].options[].label .settings[].options[].value .settings[].secret .settings[].type .takes_helper .type
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .addresses 1, .media_kinds 2, .settings 2, .settings[].options 2

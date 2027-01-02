@@ -62,6 +62,7 @@ export function readDefinitionSiteInput(
           definition_id: form.id,
           definition_checksum: form.definition_checksum,
           settings: changed,
+          use_helper: data.get("use_helper") === "on",
         },
       };
 }

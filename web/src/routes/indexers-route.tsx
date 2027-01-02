@@ -26,6 +26,7 @@ import type {
 import { AddSite } from "../features/indexers/components/add-site.js";
 import { DefinitionSiteForm } from "../features/indexers/components/definition-site-form.js";
 import { DefinitionsSection } from "../features/indexers/components/definitions-section.js";
+import { HelperSection } from "../features/indexers/components/helper-section.js";
 import {
   asksToConfirmLogin,
   describeSiteError,
@@ -255,6 +256,7 @@ function IndexersPage({
           </>
         )}
       </section>
+      <HelperSection accountId={accountId} />
       <DefinitionsSection accountId={accountId} />
     </>
   );

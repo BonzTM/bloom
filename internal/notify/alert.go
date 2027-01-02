@@ -27,7 +27,7 @@ var alertReasons = map[string]string{
 	string(core.IndexerNeedsCode):             "It needs a new code of your app.",
 	string(core.IndexerLoginPaused):           "Bloom has sent the password as often as it does in a day.",
 	string(core.IndexerLoginUnclear):          "Bloom cannot tell whether it took the password.",
-	string(core.IndexerNeedsHelper):           "A bot check stands before it, which Bloom cannot pass yet.",
+	string(core.IndexerNeedsHelper):           "A bot check stands before it, which Bloom cannot pass without a helper.",
 	"bot_check_elsewhere":                     "A bot check stands before another host that it uses.",
 	string(core.IndexerUnreadable):            "This version of Bloom cannot use its definition.",
 	string(core.IndexerNeedsPicture):          "It shows a picture that a person has to read.",

@@ -62,7 +62,7 @@ An alert says that something stays broken:
 
 | Alert | Opens when |
 |---|---|
-| a service fails | a media server, a download manager, or a download client has failed for 10 minutes |
+| a service fails | a media server, a download manager, a download client, or the [helper for bot checks](indexers.md#sites-with-a-bot-check) has failed for 10 minutes |
 | no indexer answers | no [indexer](indexers.md) that is on has given a good answer for 30 minutes |
 | one indexer fails | that lasts 24 hours for one of them, while another one works |
 | downloads are stuck | a download client works, but it refused the last 3 releases, or Bloom has not known for 10 minutes whether it took one |
