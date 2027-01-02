@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -171,23 +170,13 @@ func (h *queueHarness) Use(ctx context.Context, id string) (queue.Client, core.R
 	return h.programs[id], stored.RegisteredDownloadClient, err
 }
 
-// emptyDatabase is a migrated database. Each test copies it, because the migrations take most
-// of the time.
-var emptyDatabase = sync.OnceValues(func() ([]byte, error) {
-	folder, err := os.MkdirTemp("", "bloom-queue")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(folder)
-	path := filepath.Join(folder, "empty.db")
+// emptyDatabase is a migrated database.
+var emptyDatabase = testutil.NewFileTemplate(func(path string) error {
 	pool, err := openQueueDatabase(context.Background(), path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := errors.Join(db.Migrate(context.Background(), pool, config.DriverSQLite), pool.Close()); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
+	return errors.Join(db.Migrate(context.Background(), pool, config.DriverSQLite), pool.Close())
 })
 
 func openQueueDatabase(ctx context.Context, path string) (*sql.DB, error) {
@@ -198,11 +187,8 @@ func openQueueDatabase(ctx context.Context, path string) (*sql.DB, error) {
 
 func newQueueHarness(t *testing.T) *queueHarness {
 	t.Helper()
-	empty, err := emptyDatabase()
 	path := filepath.Join(t.TempDir(), "bloom.db")
-	if err = errors.Join(err, os.WriteFile(path, empty, 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	emptyDatabase.Copy(t, path)
 	pool, err := openQueueDatabase(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)

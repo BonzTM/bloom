@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -72,10 +73,28 @@ type scheduledBloom struct {
 	limit  time.Duration
 }
 
+// migratedFile has no record. A new SQLite file begins as its copy.
+var migratedFile = testutil.NewFileTemplate(func(path string) error {
+	pool, err := db.Open(context.Background(), restoreConfig(config.DriverSQLite, "file:"+path), discardLogger())
+	if err != nil {
+		return err
+	}
+	return errors.Join(db.Migrate(context.Background(), pool, config.DriverSQLite), pool.Close())
+})
+
+func beginMigrated(t *testing.T, cfg config.DatabaseConfig) {
+	t.Helper()
+	path, _, _ := strings.Cut(strings.TrimPrefix(cfg.DSN, "file:"), "?")
+	if _, err := os.Stat(path); cfg.Driver == config.DriverSQLite && errors.Is(err, fs.ErrNotExist) {
+		migratedFile.Copy(t, path)
+	}
+}
+
 func newScheduledBloom(t *testing.T, cfg config.DatabaseConfig, clock *testutil.FakeClock, directory string) *scheduledBloom {
 	t.Helper()
 	cfg.MaxOpenConns = 4
 	cfg.DSN = strings.Replace(cfg.DSN, "busy_timeout(300)", "busy_timeout(5000)", 1) // As the image has it.
+	beginMigrated(t, cfg)
 	pool := openRestored(t, cfg)
 	if err := db.Migrate(t.Context(), pool, cfg.Driver); err != nil {
 		t.Fatal(err)

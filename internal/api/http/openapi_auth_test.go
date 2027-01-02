@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -455,27 +456,36 @@ func TestRoleCursorOpenAPIBoundsMatchParser(t *testing.T) {
 	t.Fatal("cursor parameter is missing")
 }
 
+// loadOpenAPI returns the contract. All tests share it, so none may change it.
 func loadOpenAPI(t *testing.T) openAPIDocument {
 	t.Helper()
-	data, err := os.ReadFile("../../../api/openapi.yaml")
+	document, err := sharedOpenAPI()
 	if err != nil {
-		t.Fatalf("read OpenAPI: %v", err)
+		t.Fatal(err)
 	}
-	var document openAPIDocument
-	if parseErr := yaml.Unmarshal(data, &document); parseErr != nil {
-		t.Fatalf("parse OpenAPI: %v", parseErr)
-	}
-	validator, err := openapi3.NewLoader().LoadFromData(data)
-	if err != nil {
-		t.Fatalf("load OpenAPI validator: %v", err)
-	}
-	validator.SetStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC9562))
-	if err := validator.Validate(context.Background(), openapi3.EnableSchemaFormatValidation()); err != nil {
-		t.Fatalf("validate OpenAPI document: %v", err)
-	}
-	document.validator = validator
 	return document
 }
+
+// sharedOpenAPI reads the contract once, because that takes longer than most tests.
+var sharedOpenAPI = sync.OnceValues(func() (openAPIDocument, error) {
+	var document openAPIDocument
+	data, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		return document, fmt.Errorf("read OpenAPI: %w", err)
+	}
+	if err = yaml.Unmarshal(data, &document); err != nil {
+		return document, fmt.Errorf("parse OpenAPI: %w", err)
+	}
+	document.validator, err = openapi3.NewLoader().LoadFromData(data)
+	if err != nil {
+		return document, fmt.Errorf("load OpenAPI validator: %w", err)
+	}
+	document.validator.SetStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC9562))
+	if err = document.validator.Validate(context.Background(), openapi3.EnableSchemaFormatValidation()); err != nil {
+		return document, fmt.Errorf("validate OpenAPI document: %w", err)
+	}
+	return document, nil
+})
 
 func assertHandlerContract(
 	t *testing.T,

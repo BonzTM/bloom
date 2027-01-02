@@ -22,6 +22,7 @@ import (
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/indexer"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
+	"github.com/BonzTM/bloom/internal/testutil"
 )
 
 // These tests run the real monitor, alert worker, notification worker and database in
@@ -34,13 +35,24 @@ const (
 	alertLate    = "00000000-0000-4000-8000-0000000000c3"
 )
 
+// migratedDatabase has no record. The tests copy it, and then have no migration left to run.
+var migratedDatabase = testutil.NewFileTemplate(func(path string) error {
+	pool, err := db.Open(context.Background(), config.DatabaseConfig{Driver: config.DriverSQLite, DSN: "file:" + path, MaxOpenConns: 1, MaxIdleConns: 1}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return err
+	}
+	return errors.Join(db.Migrate(context.Background(), pool, config.DriverSQLite), pool.Close())
+})
+
 func TestOP6AlertsSQLite(t *testing.T) {
 	runAlertSuite(t, func(t *testing.T) config.DatabaseConfig {
 		t.Helper()
 		t.Parallel()
+		path := filepath.Join(t.TempDir(), "alerts.db")
+		migratedDatabase.Copy(t, path)
 		// With more connections, SQLite waits for a lock, and virtual time is over at once.
 		return config.DatabaseConfig{
-			Driver: config.DriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "alerts.db") + "?_pragma=synchronous(off)&_pragma=journal_mode(memory)", MaxOpenConns: 1, MaxIdleConns: 1,
+			Driver: config.DriverSQLite, DSN: "file:" + path + "?_pragma=synchronous(off)&_pragma=journal_mode(memory)", MaxOpenConns: 1, MaxIdleConns: 1,
 			ConnMaxLifetime: 1000 * time.Hour, ConnMaxIdleTime: 1000 * time.Hour,
 		}
 	})
