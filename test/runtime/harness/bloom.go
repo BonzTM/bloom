@@ -82,6 +82,28 @@ func (b *Bloom) Kill() error {
 	return nil
 }
 
+// Dump ends the process so that it writes what each part of it does into server.log.
+// It is for a check that has already failed.
+func (b *Bloom) Dump() error {
+	if b.process == nil {
+		return errors.New("bloom does not run")
+	}
+	process := b.process
+	b.process = nil
+	if err := process.Process.Signal(syscall.SIGQUIT); err != nil {
+		return fmt.Errorf("end bloom with a dump: %w", err)
+	}
+	select {
+	case err := <-b.done:
+		if err == nil {
+			return errors.New("bloom ended well and without a dump")
+		}
+		return nil
+	case <-time.After(20 * time.Second):
+		return errors.Join(errors.New("bloom ignored SIGQUIT"), process.Process.Kill(), <-b.done)
+	}
+}
+
 // NewBloom prepares an installation. Settings are
 // environment variables, and Bloom gets no others.
 func NewBloom(ctx context.Context, database *Database, evidence string, settings ...string) (*Bloom, error) {
