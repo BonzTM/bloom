@@ -116,7 +116,7 @@ func (s *site) readAfterKill(ctx context.Context, t *testing.T, id string) {
 	t.Helper()
 	test := "/indexers/sites/" + id + "/test"
 	first, shown := s.asked(ctx, t, test, nil)
-	second, _ := s.asked(ctx, t, test, nil)
+	second, _ := s.asked(ctx, t, test, object{}) // An empty object is no picture.
 	if shown.Picture.SendingsLeft != 3 {
 		t.Errorf("%d sendings are left, want 3", shown.Picture.SendingsLeft)
 	}

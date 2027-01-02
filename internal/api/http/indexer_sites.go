@@ -81,10 +81,12 @@ func (p *pictureAnswer) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// wrong is what a picture lacks, or nil. A test with a body is for a picture, so it needs one.
+// wrong is what a picture lacks. It is nil for a complete one, and when nobody sent one.
 func (p pictureAnswer) wrong() []httputil.FieldError {
 	switch {
-	case !p.isSent || p.isNull:
+	case !p.isSent:
+		return nil
+	case p.isNull:
 		return []httputil.FieldError{{Field: "picture", Code: "required", Message: "must be an object with a ticket and an answer"}}
 	case p.ticket == "" || len(p.ticket) > core.MaxIndexerPictureTicket:
 		return []httputil.FieldError{{Field: "picture.ticket", Code: "invalid", Message: "must be the one of the picture"}}
@@ -375,7 +377,7 @@ func (s *Server) decodeIndexerSite(w http.ResponseWriter, r *http.Request) (inde
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "api_key", Code: "invalid", Message: "must be a key without spaces around it, or empty"}})
 		return request, false
 	}
-	if wrong := request.Picture.wrong(); request.Picture.isSent && wrong != nil {
+	if wrong := request.Picture.wrong(); wrong != nil {
 		s.writeValidation(w, r, wrong)
 		return request, false
 	}

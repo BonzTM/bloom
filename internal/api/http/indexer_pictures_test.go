@@ -74,7 +74,7 @@ func TestPictureWithoutItsParts(t *testing.T) {
 			}
 		}
 	}
-	for body, field := range map[string]string{"{}": "picture", "null": "picture", "[": "body", `{"account_id":"x"}`: "body"} {
+	for body, field := range map[string]string{`{"picture":null}`: "picture", "[": "body", `{"account_id":"x"}`: "body"} {
 		if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", body, cookie); response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"field":"`+field+`"`) {
 			t.Errorf("the body %s: %d %s, want 422 for %s", body, response.Code, response.Body, field)
 		}
@@ -100,8 +100,9 @@ func TestPictureWithoutItsParts(t *testing.T) {
 	}
 }
 
-// A test without a body needs no content type, also when the client does not say how long its
-// body is. One with a body needs it.
+// A script can send an empty object with a test, as some clients do by themselves. That is no
+// picture, and no mistake. A test without a body needs no content type, also when the client does
+// not say how long its body is. One with a body needs it.
 func TestBodyOfATest(t *testing.T) {
 	h, cookie := newIndexerHarness(t)
 	const good = `{"picture":{"ticket":"t","answer":"x"}}`
@@ -114,6 +115,8 @@ func TestBodyOfATest(t *testing.T) {
 		"none":                            {status: http.StatusOK},
 		"none, of an unknown length":      {chunked: true, status: http.StatusOK},
 		"none, with a type":               {kind: "application/json", chunked: true, status: http.StatusOK},
+		"an empty object":                 {body: "{}", kind: "application/json", status: http.StatusOK},
+		"nothing in it":                   {body: "null", kind: "application/json", status: http.StatusOK},
 		"a picture":                       {body: good, kind: "application/json", status: http.StatusOK, answer: "x"},
 		"a picture, of an unknown length": {body: good, kind: "application/json", chunked: true, status: http.StatusOK, answer: "x"},
 		"a picture without a type":        {body: good, status: http.StatusUnsupportedMediaType},
@@ -134,5 +137,14 @@ func TestBodyOfATest(t *testing.T) {
 		if response.Code != test.status || h.indexerSites.picture.Answer != test.answer {
 			t.Errorf("%s: %d %s, and the service got %+v", name, response.Code, response.Body, h.indexerSites.picture)
 		}
+	}
+}
+
+// An unknown site is not there, whatever the body says.
+func TestEmptyBodyForAnUnknownSite(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	h.indexerSites.err = core.ErrNotFound
+	if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", "{}", cookie); response.Code != http.StatusNotFound {
+		t.Errorf("%d %s, want 404", response.Code, response.Body)
 	}
 }

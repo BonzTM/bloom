@@ -1791,13 +1791,12 @@ paths:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: confirm_login, in: query, schema: { type: boolean, default: false }, description: Send a refused login once more. }
       requestBody:
-        description: Only for what a person has read in a picture. A test without one needs no body and no content type.
+        description: Only for what a person has read in a picture. A test without one needs no body and no content type. An empty object is the same as no body.
         required: false
         content:
           application/json:
             schema:
               type: object
-              required: [picture]
               additionalProperties: false
               properties:
                 picture: { $ref: "#/components/schemas/PictureAnswer" }
