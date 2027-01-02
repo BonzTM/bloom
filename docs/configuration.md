@@ -92,6 +92,12 @@ The required values are required only when single sign-on is on.
 | `BLOOM_IMPORT_TRANSFER_TIMEOUT` | `10m` | Limit for one import upload, history export, or download of a backup. `30s`-`2h`. |
 | `BLOOM_IMPORT_WORKER_INTERVAL` | `10s` | Time between checks for import jobs. `1s`-`1h`. |
 
+## Backup
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BLOOM_BACKUP_DIR` | — | Full path of a directory for one backup a day. Bloom keeps the newest 14. Without it, there is no daily backup. Every process needs the same directory. See [Back up every day](install.md#back-up-every-day). |
+
 ## Requests and metadata
 
 | Variable | Default | Purpose |

@@ -191,6 +191,36 @@ backup.
   belong to another key, it makes the backup and warns.
 - In PostgreSQL, a migration waits until the backup ends.
 
+### Back up every day
+
+Bloom can write one backup a day into a directory that you choose, and keep the newest 14.
+
+1. Mount a volume or a folder of the host, for example at `/backups`. Use another disk than the one
+   with the database. Its file system must be able to rename a file in one step, as the usual local
+   ones do.
+2. Let the user of the container write there. In the image, this is the user 65532:
+   `sudo chown 65532:65532 /srv/bloom-backups`.
+3. Set `BLOOM_BACKUP_DIR=/backups` for every process of Bloom, and start it again.
+4. Look into the directory after a minute. It has the first file, such as
+   `bloom-backup-2027-01-31T040000Z-<series>.zip`.
+
+- Bloom reads each file back before it gets its name. A name that begins with a dot and ends with
+  `.partial` is a file that is not finished.
+- Bloom deletes only files that are on its own list. It compares the name, the size, and the checksum
+  at the end, so a file that you put in the place of one stays. It does not read old files again, and
+  does not find one that the disk damaged later.
+- When a file cannot be deleted, for example because the storage locks it, Bloom still makes each new
+  backup, and tries the old file again after it. The log names the file.
+- The order of writing decides which 14 files stay, also after a change of the clock.
+- When a backup fails, the log says why, and Bloom tries again after an hour. When the machine stops
+  during a backup, the next try comes within about an hour.
+- A backup has at most 50 minutes. When the volume stops answering, Bloom gives the backup up after that
+  time and goes on with everything else. It begins no other one while the volume hangs.
+- When the newest backup is not in the directory any more, Bloom writes nothing. The volume may not be
+  mounted.
+- After a restore, Bloom begins a new series of files. It never deletes the ones from before the
+  restore. Delete them yourself when you do not need them any more.
+
 ### Restore a backup
 
 A backup of either kind of database fits into both, in the same version of Bloom or a newer

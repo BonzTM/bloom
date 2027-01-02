@@ -22,6 +22,7 @@ var runningWorker = regexp.MustCompile(`bloom/internal/(\w+\.\(\*\w+\)\.[Rr]un)\
 func TestRunStartsEveryWorker(t *testing.T) {
 	want := []string{
 		"alert.(*Worker).Run",
+		"backup.(*Schedule).Run",
 		"calendar.(*Worker).Run",
 		"catalog.(*Worker).Run",
 		"connection.(*Monitor).Run",
@@ -39,6 +40,7 @@ func TestRunStartsEveryWorker(t *testing.T) {
 	}
 	cfg := baseConfig(t, "127.0.0.1:0")
 	cfg.Database.MigrateOnStartup = true
+	cfg.BackupDirectory = t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)

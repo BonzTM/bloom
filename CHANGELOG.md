@@ -394,6 +394,10 @@ contracts) gets an entry here.
   permission `admin.backup`. Migration 00054 gives it to the `owner` role only, because anyone who has
   the file can read the personal data and password hashes of everybody. The security events have each
   download and each refusal. A script can download it with an API key.
+- `BLOOM_BACKUP_DIR` names a directory for one backup a day. Bloom reads each one back before it gets
+  its name, keeps the newest 14, and deletes only files that it wrote. Without the setting, there is no
+  daily backup. See [Back up every day](docs/install.md#back-up-every-day). Migration 00059 adds the
+  schedule and the list of its files.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.

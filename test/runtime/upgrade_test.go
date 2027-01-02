@@ -136,6 +136,8 @@ func (s *site) snapshot(ctx context.Context, t *testing.T) records.Snapshot {
 // emptyTables have no record in the older installation, each for its reason.
 var emptyTables = map[string]string{
 	"account_username_migration_backup": "only migration 00004 writes it, for usernames of a version before that",
+	"backup_files":                      "only an installation with a directory for backups writes it, as in TestRollback",
+	"backup_schedule":                   "the same",
 }
 
 // checkFilled: a comparison of empty tables proves nothing.

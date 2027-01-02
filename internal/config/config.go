@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -62,6 +63,8 @@ type Config struct {
 	// PublicURL is the externally visible Bloom origin used to validate OAuth
 	// redirects. It contains no path, query, or fragment.
 	PublicURL string
+	// BackupDirectory is where the daily backup goes. Without it, there is none.
+	BackupDirectory string
 	// OIDC configures the optional generic OpenID Connect sign-in provider.
 	OIDC OIDCConfig
 	// Playback configures adaptive media-server session polling.
@@ -384,26 +387,26 @@ func Load(args []string) (Config, error) {
 // rawFlags holds the parsed flag pointers between bindFlags and build. It exists
 // so Load stays short and each step is testable in isolation.
 type rawFlags struct {
-	addr, dsn, driver, logLevel, logFormat, otlpEndpoint, publicURL *string
-	bootstrapUsername                                               *string
-	secretKey, bootstrapPassword                                    string
-	readHeaderTimeout, readTimeout, writeTimeout, idleTimeout       *time.Duration
-	importTransferTimeout                                           *time.Duration
-	connMaxLifetime, connMaxIdleTime, shutdownGrace                 *time.Duration
-	maxBodyBytes                                                    *int64
-	maxOpenConns, maxIdleConns                                      *int
-	migrateOnStartup, otlpInsecure, migrateMode                     *bool
-	traceSampleRatio                                                *float64
-	auth                                                            authRawFlags
-	oidc                                                            oidcRawFlags
-	playback                                                        playbackRawFlags
-	stats                                                           statsRawFlags
-	requests                                                        requestRawFlags
-	notifications                                                   notificationRawFlags
-	invites                                                         inviteRawFlags
-	imports                                                         importRawFlags
-	catalog                                                         catalogRawFlags
-	metadataRegion                                                  *string
+	addr, dsn, driver, logLevel, logFormat, otlpEndpoint, publicURL, backupDirectory *string
+	bootstrapUsername                                                                *string
+	secretKey, bootstrapPassword                                                     string
+	readHeaderTimeout, readTimeout, writeTimeout, idleTimeout                        *time.Duration
+	importTransferTimeout                                                            *time.Duration
+	connMaxLifetime, connMaxIdleTime, shutdownGrace                                  *time.Duration
+	maxBodyBytes                                                                     *int64
+	maxOpenConns, maxIdleConns                                                       *int
+	migrateOnStartup, otlpInsecure, migrateMode                                      *bool
+	traceSampleRatio                                                                 *float64
+	auth                                                                             authRawFlags
+	oidc                                                                             oidcRawFlags
+	playback                                                                         playbackRawFlags
+	stats                                                                            statsRawFlags
+	requests                                                                         requestRawFlags
+	notifications                                                                    notificationRawFlags
+	invites                                                                          inviteRawFlags
+	imports                                                                          importRawFlags
+	catalog                                                                          catalogRawFlags
+	metadataRegion                                                                   *string
 }
 
 type authRawFlags struct {
@@ -475,6 +478,7 @@ func bindFlags(fs *flag.FlagSet, env *envReader) rawFlags {
 			env.string("BLOOM_BOOTSTRAP_USERNAME", defaultBootstrapUsername), "username for automatic first-administrator bootstrap"),
 		bootstrapPassword: env.string("BLOOM_BOOTSTRAP_PASSWORD", ""),
 		publicURL:         fs.String("public-url", env.string("BLOOM_PUBLIC_URL", defaultPublicURL), "externally visible Bloom origin"),
+		backupDirectory:   fs.String("backup-dir", env.string("BLOOM_BACKUP_DIR", ""), "directory for the daily backup; empty makes none"),
 
 		logLevel:         fs.String("log-level", env.string("BLOOM_LOG_LEVEL", "info"), "log level (debug|info|warn|error)"),
 		logFormat:        fs.String("log-format", env.string("BLOOM_LOG_FORMAT", string(LogFormatJSON)), "log format (json|text)"),
@@ -616,10 +620,13 @@ func (r rawFlags) build() (Config, error) {
 		Auth:      r.authConfig(trustedProxyCIDRs),
 		Bootstrap: bootstrap,
 		PublicURL: *r.publicURL,
-		OIDC:      r.oidcConfig(roleMap),
-		Playback:  r.playbackConfig(),
-		Stats:     StatsConfig{CacheTTL: *r.stats.cacheTTL},
-		Requests:  r.requestConfig(),
+
+		BackupDirectory: *r.backupDirectory,
+
+		OIDC:     r.oidcConfig(roleMap),
+		Playback: r.playbackConfig(),
+		Stats:    StatsConfig{CacheTTL: *r.stats.cacheTTL},
+		Requests: r.requestConfig(),
 		Notifications: NotificationConfig{
 			Retention: *r.notifications.retention, WorkerInterval: *r.notifications.workerInterval,
 		},
@@ -793,6 +800,9 @@ func (c Config) Validate() error {
 	}
 	if c.Metadata.Region != "" && !core.ValidRegionCode(c.Metadata.Region) {
 		return fmt.Errorf("config: BLOOM_METADATA_REGION must be a two-letter uppercase country code, got %q", c.Metadata.Region)
+	}
+	if c.BackupDirectory != "" && !filepath.IsAbs(c.BackupDirectory) {
+		return fmt.Errorf("config: BLOOM_BACKUP_DIR must be an absolute path, got %q", c.BackupDirectory)
 	}
 	if err := c.Bootstrap.validate(); err != nil {
 		return err
