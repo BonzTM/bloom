@@ -13,6 +13,8 @@ const RefusedSendsInRow = 3
 const (
 	AlertReasonSendsRefused   = "refused"
 	AlertReasonSendsUncertain = "uncertain"
+	// AlertReasonTakesNothing is a setting at the client, which a person has to change.
+	AlertReasonTakesNothing = "takes_nothing"
 )
 
 // ClientSends is how the sends to one registered client ended.
@@ -23,6 +25,9 @@ type ClientSends struct {
 	Refused int
 	// UncertainSince is when the oldest send that is uncertain now became so, or zero.
 	UncertainSince time.Time
+	// WaitsSince is when somebody sent the oldest release that waits because the client works
+	// and takes nothing, or zero.
+	WaitsSince time.Time
 }
 
 // ClientSendsReader reads the sends of every registered client.

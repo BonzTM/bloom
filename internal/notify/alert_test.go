@@ -122,6 +122,7 @@ func TestOP6MessagesAboutStuckSends(t *testing.T) {
 	}{
 		"refused":           {core.NotificationEventAlertOpened, "SAB", "refused", "Downloads are stuck: SAB", "Downloads for SAB have been stuck since " + since + ". It refused the last 3 releases."},
 		"uncertain":         {core.NotificationEventAlertOpened, "SAB", "uncertain", "Downloads are stuck: SAB", "Downloads for SAB have been stuck since " + since + ". Bloom does not know whether the client took a release, and does not send it again by itself. Send it again, or give it up."},
+		"takes nothing":     {core.NotificationEventAlertOpened, "SAB", "takes_nothing", "Downloads are stuck: SAB", "Downloads for SAB have been stuck since " + since + ". The client works, but a setting there stops every release. The download names it."},
 		"of a later one":    {core.NotificationEventAlertOpened, "SAB", "other", "Downloads are stuck: SAB", "Downloads for SAB have been stuck since " + since + "."},
 		"named like a host": {core.NotificationEventAlertOpened, "", "refused", "Downloads are stuck: a download client", "Downloads for a download client have been stuck since " + since + ". It refused the last 3 releases."},
 		"ended":             {core.NotificationEventAlertEnded, "SAB", "refused", "Downloads are no longer stuck: SAB", "No download for SAB has been stuck for 15 minutes. The first one was stuck at " + since + "."},

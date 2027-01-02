@@ -47,6 +47,10 @@ export function OpenAlerts({
 const stuckSends: ReadonlyMap<string, string> = new Map([
   ["refused", "The client refused the last 3 releases."],
   [
+    "takes_nothing",
+    "The client works, but a setting there stops every release. The download names it.",
+  ],
+  [
     "uncertain",
     "Bloom does not know whether the client took a release. Send it again, or give it up.",
   ],

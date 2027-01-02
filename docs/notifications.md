@@ -65,7 +65,7 @@ An alert says that something stays broken:
 | a service fails | a media server, a download manager, a download client, or the [helper for bot checks](indexers.md#sites-with-a-bot-check) has failed for 10 minutes |
 | no indexer answers | no [indexer](indexers.md) that is on has given a good answer for 30 minutes |
 | one indexer fails | that lasts 24 hours for one of them, while another one works |
-| downloads are stuck | a download client works, but it refused the last 3 releases, or Bloom has not known for 10 minutes whether it took one |
+| downloads are stuck | a download client works, but it refused the last 3 releases, or for 10 minutes Bloom has not known whether it took one, or a setting there has stopped every release |
 | the backup fails | the [daily backup](install.md#back-up-every-day) fails, or the last good one is too old |
 
 Turn on **Alerts** for a channel to get two messages for each alert:

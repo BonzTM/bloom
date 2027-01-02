@@ -315,3 +315,9 @@ ORDER BY c.id;
 
 -- name: UncertainDownloads :many
 SELECT client_id, updated_at FROM downloads WHERE phase = 'uncertain' ORDER BY updated_at;
+
+-- The reasons are settings of a client that works, so its connection is good.
+-- name: DownloadsNotTaken :many
+SELECT client_id, created_at FROM downloads
+WHERE phase = 'waiting' AND reason IN (CAST(sqlc.arg(merges) AS TEXT), CAST(sqlc.arg(category) AS TEXT))
+ORDER BY created_at;

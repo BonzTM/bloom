@@ -105,6 +105,7 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"clock was ahead while a client refused", alertRefusedWhileClockAhead},
 		{"client away between two uncertain sends", alertAwayBetweenUncertain},
 		{"clock goes back between two uncertain sends", alertClockBackBetweenUncertain},
+		{"client works and takes nothing", alertClientTakesNothing},
 		{"sends that wait or fail for another reason", alertOtherSends},
 		{"downloaders off, and client deleted", alertSendsModuleOff},
 		{"backup fails", alertBackupFails},

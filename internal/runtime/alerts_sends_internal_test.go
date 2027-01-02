@@ -29,6 +29,7 @@ type sendRig struct {
 	hidden map[core.DownloadMark]bool
 	jobs   []core.DownloadJob
 	away   bool
+	stops  core.DownloadClientReason // a setting of the client that stops every release
 	site   error
 }
 
@@ -106,7 +107,7 @@ func (s *sendRig) Test(context.Context, string) (core.DownloadClientInfo, error)
 	if s.away {
 		return core.DownloadClientInfo{}, s.failure("test", core.DownloadClientUnreachable, "")
 	}
-	return core.DownloadClientInfo{Version: "5"}, nil
+	return core.DownloadClientInfo{Version: "5", Refuses: s.stops}, nil
 }
 
 func (*sendRig) PlanRemoval(context.Context, core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
@@ -434,6 +435,29 @@ func alertSendsAfterRestore(r *alertRig) {
 	time.Sleep(3 * time.Minute)
 	r.want("12 minutes after the start", "wants opened")
 	r.wantOpen(1)
+}
+
+// alertClientTakesNothing: the connection is good, so no other alert says it.
+func alertClientTakesNothing(r *alertRig) {
+	s := r.useSends()
+	defer r.start(&movedClock{})()
+	s.set(func() { s.stops = core.DownloadClientMergesTrackers })
+	id := r.send(takes)
+	s.set(func() { s.stops = "" })
+	time.Sleep(time.Hour)
+	r.phase(id, core.DownloadFollowing)
+	r.want("somebody changed the setting after 4 minutes")
+	s.set(func() { s.stops = core.DownloadClientMergesTrackers })
+	r.send(takes)
+	id = r.send(takes)
+	time.Sleep(time.Minute)
+	r.want("9 minutes")
+	time.Sleep(3 * time.Minute)
+	r.want("12 minutes", "wants opened")
+	s.set(func() { s.stops = "" })
+	time.Sleep(30 * time.Minute)
+	r.phase(id, core.DownloadFollowing)
+	r.want("the setting was changed", "wants opened", "wants ended")
 }
 
 // alertOtherSends: a limit and a site that is away have their own alerts, or need none.

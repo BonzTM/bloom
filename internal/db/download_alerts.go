@@ -10,7 +10,7 @@ import (
 	"github.com/BonzTM/bloom/internal/db/sqlite"
 )
 
-// ClientSends reads the two halves one after the other. A send that ends in between shows in
+// ClientSends reads its parts one after the other. A send that ends in between shows in
 // the next look.
 func (s *downloads) ClientSends(ctx context.Context) ([]core.ClientSends, error) {
 	sends, err := s.refusedSends(ctx)
@@ -21,8 +21,12 @@ func (s *downloads) ClientSends(ctx context.Context) ([]core.ClientSends, error)
 	if err != nil {
 		return nil, fmt.Errorf("read the uncertain sends: %w", err)
 	}
+	waits, err := s.waitsSince(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the sends that no client takes: %w", err)
+	}
 	for index := range sends {
-		sends[index].UncertainSince = since[sends[index].ClientID]
+		sends[index].UncertainSince, sends[index].WaitsSince = since[sends[index].ClientID], waits[sends[index].ClientID]
 	}
 	return sends, nil
 }
@@ -46,29 +50,49 @@ func (s *downloads) refusedSends(ctx context.Context) ([]core.ClientSends, error
 
 // uncertainSince has the time of the oldest uncertain send of each client.
 func (s *downloads) uncertainSince(ctx context.Context) (map[string]time.Time, error) {
-	oldest := make(map[string]time.Time)
-	keep := func(clientID string, at time.Time) {
-		if _, found := oldest[clientID]; !found {
-			oldest[clientID] = at
-		}
-	}
 	if s.postgres != nil {
 		rows, err := s.postgres.UncertainDownloads(ctx)
-		for _, row := range rows {
-			keep(row.ClientID, row.UpdatedAt.UTC())
-		}
-		return oldest, err
+		return oldestOfEach(rows, err, func(row postgres.UncertainDownloadsRow) (string, time.Time, error) {
+			return row.ClientID, row.UpdatedAt.UTC(), nil
+		})
 	}
 	rows, err := s.sqlite.UncertainDownloads(ctx)
+	return oldestOfEach(rows, err, func(row sqlite.UncertainDownloadsRow) (string, time.Time, error) {
+		at, err := parseSQLiteTime(row.UpdatedAt)
+		return row.ClientID, at, err
+	})
+}
+
+// waitsSince has the time of the oldest send that a client does not take for a setting.
+func (s *downloads) waitsSince(ctx context.Context) (map[string]time.Time, error) {
+	const merges, category = string(core.DownloadClientMergesTrackers), string(core.DownloadClientUnknownCategory)
+	if s.postgres != nil {
+		rows, err := s.postgres.DownloadsNotTaken(ctx, postgres.DownloadsNotTakenParams{Merges: merges, Category: category})
+		return oldestOfEach(rows, err, func(row postgres.DownloadsNotTakenRow) (string, time.Time, error) {
+			return row.ClientID, row.CreatedAt.UTC(), nil
+		})
+	}
+	rows, err := s.sqlite.DownloadsNotTaken(ctx, sqlite.DownloadsNotTakenParams{Merges: merges, Category: category})
+	return oldestOfEach(rows, err, func(row sqlite.DownloadsNotTakenRow) (string, time.Time, error) {
+		at, err := parseSQLiteTime(row.CreatedAt)
+		return row.ClientID, at, err
+	})
+}
+
+// oldestOfEach keeps the first time of each client. The rows come in the order of their times.
+func oldestOfEach[Row any](rows []Row, err error, read func(Row) (clientID string, at time.Time, err error)) (map[string]time.Time, error) {
 	if err != nil {
 		return nil, err
 	}
+	oldest := make(map[string]time.Time)
 	for _, row := range rows {
-		at, err := parseSQLiteTime(row.UpdatedAt)
+		clientID, at, err := read(row)
 		if err != nil {
 			return nil, err
 		}
-		keep(row.ClientID, at)
+		if _, found := oldest[clientID]; !found {
+			oldest[clientID] = at
+		}
 	}
 	return oldest, nil
 }
