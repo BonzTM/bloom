@@ -49,6 +49,7 @@ import {
 } from "../features/modules/hooks/modules-queries.js";
 import { PROVIDER_ID_PATTERN } from "../features/requests/api/metadata-schemas.js";
 import {
+  ActionFailed,
   LoadFailed,
   Pager,
   SignInNotConfirmed,
@@ -95,12 +96,16 @@ type Sending = Readonly<{
 function useSending(
   accountId: string,
   mayManage: boolean,
-): Sending | undefined {
+): Readonly<{ sending: Sending | undefined; lost: boolean }> {
   const maySend = useModulesOn().includes("downloaders") && mayManage;
   const targets = useDownloadTargets(accountId, maySend);
   const send = useSendRelease(accountId);
   useSessionRecheck(accessDenial(send.error) !== undefined, send.submittedAt);
-  return maySend ? { targets, send } : undefined;
+  return {
+    sending: maySend ? { targets, send } : undefined,
+    // The button goes with the permission, so its row cannot say why.
+    lost: accessDenial(send.error) === "forbidden",
+  };
 }
 
 function ReleasesPage({
@@ -108,7 +113,7 @@ function ReleasesPage({
   mayChangeSites,
   mayManage,
 }: PageProps & Readonly<{ mayManage: boolean }>): ReactNode {
-  const sending = useSending(accountId, mayManage);
+  const { sending, lost } = useSending(accountId, mayManage);
   const { id } = useParams();
   const navigate = useNavigate();
   const moduleOn = useModuleOn(accountId, "indexers");
@@ -191,6 +196,7 @@ function ReleasesPage({
           mayChangeSites={mayChangeSites}
           takesFocus={startedId === id}
           sending={sending}
+          lostSending={lost}
         />
       )}
     </>
@@ -270,12 +276,14 @@ function SearchOutcome({
   mayChangeSites,
   takesFocus,
   sending,
+  lostSending,
 }: PageProps &
   Readonly<{
     search: ReturnType<typeof useReleaseSearch>;
     unconfirmed: boolean;
     takesFocus: boolean;
     sending: Sending | undefined;
+    lostSending: boolean;
   }>): ReactNode {
   const heading = useRef<HTMLHeadingElement>(null);
   // The form that had the focus is a new one now. A reload leaves the focus alone.
@@ -305,13 +313,22 @@ function SearchOutcome({
           <AsyncStatus>Loading the search…</AsyncStatus>
         )
       ) : (
-        <Found
-          accountId={accountId}
-          search={search.data}
-          lost={search.isError && !search.data.finished}
-          mayChangeSites={mayChangeSites}
-          sending={sending}
-        />
+        <>
+          <ActionFailed
+            summary={
+              lostSending
+                ? "You may not send releases any more. Nothing was sent."
+                : undefined
+            }
+          />
+          <Found
+            accountId={accountId}
+            search={search.data}
+            lost={search.isError && !search.data.finished}
+            mayChangeSites={mayChangeSites}
+            sending={sending}
+          />
+        </>
       )}
     </section>
   );

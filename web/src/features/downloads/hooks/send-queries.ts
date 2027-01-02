@@ -45,6 +45,12 @@ export function useSendRelease(accountId: string) {
     mutationFn: ({ release, target }: Send) => api.send(release.id, target.id),
     networkMode: "always", // As useChange explains.
     onMutate: ({ release, target }) => {
+      // What came of an earlier send says nothing about this one.
+      setSent((before) =>
+        Object.fromEntries(
+          Object.entries(before).filter(([id]) => id !== release.id),
+        ),
+      );
       setLast((before) => ({ ...before, [release.protocol]: target.id }));
     },
     onSuccess: (answer, { release }) => {

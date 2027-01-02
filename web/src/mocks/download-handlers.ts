@@ -3,8 +3,8 @@ import { z } from "zod/v4";
 import type {
   Download,
   DownloadTarget,
-  DownloadView,
 } from "../features/downloads/api/download-schemas.js";
+import { viewOf } from "../features/downloads/components/download-format.js";
 import { indexerRefusal, mockDownloadersWork } from "./indexer-handlers.js";
 
 type DownloadsMock = Readonly<{
@@ -74,24 +74,6 @@ export function mockDownload(
     created_at: "2027-01-02T12:00:00Z",
     ...more,
   };
-}
-
-// As the server: each download is in one view.
-function viewOf({ phase, job, client }: Download): DownloadView {
-  const state = phase === "following" ? job?.state : undefined;
-  if (
-    phase === "given_up" ||
-    state === "finished" ||
-    (phase === "following" && client.removed)
-  ) {
-    return "ended";
-  }
-  return phase === "uncertain" ||
-    phase === "failed" ||
-    state === "failed" ||
-    state === "needs_attention"
-    ? "attention"
-    : "running";
 }
 
 export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {

@@ -5,7 +5,12 @@ import { accessDenial } from "../../../lib/api/errors.js";
 import type { Release } from "../../indexers/api/release-schemas.js";
 import type { DownloadTarget } from "../api/download-schemas.js";
 import type { Sent, useSendRelease } from "../hooks/send-queries.js";
-import { describeSendError, stateOf } from "./download-format.js";
+import {
+  canHaveArrived,
+  describeSendRefusal,
+  stateOf,
+  viewOf,
+} from "./download-format.js";
 
 // Sends one result. With one client that takes it, the button names the client and asks
 // nothing. What came of it stays beside the button.
@@ -56,13 +61,18 @@ export function SendRelease({
         <span className="visually-hidden">: {release.title}</span>
       </button>
       <span role="status">
-        {sent !== undefined && !(mine && send.isPending) ? (
-          <SentText {...sent} />
-        ) : null}
+        {sent === undefined ? null : <SentText {...sent} />}
       </span>
       {mine && send.isError && accessDenial(send.error) === undefined ? (
         <span role="alert" className="row-detail release-failed">
-          {describeSendError(send.error, send.variables.target.name)}
+          {canHaveArrived(send.error) ? (
+            <>
+              No clear answer came, so it can be on its way. Look under{" "}
+              <Link to="/downloads">Downloads</Link> before you send it again.
+            </>
+          ) : (
+            describeSendRefusal(send.error, send.variables.target.name)
+          )}
         </span>
       ) : null}
       {asks ? (
@@ -86,7 +96,7 @@ function SentText({ download, isNew }: Sent): ReactNode {
       {isNew
         ? `On its way to ${download.client.name}.`
         : `Already added for ${download.client.name}: ${stateOf(download).label}.`}{" "}
-      <Link to="/downloads">
+      <Link to={`/downloads?view=${viewOf(download)}`}>
         See it<span className="visually-hidden"> under Downloads</span>
       </Link>
     </span>

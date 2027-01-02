@@ -3,8 +3,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import {
+  mockDownload,
   mockDownloadsActed,
   mockTarget,
+  setMockDownloads,
   setMockTargets,
 } from "../mocks/download-handlers.js";
 import { setMockPermissions, signInMockSession } from "../mocks/handlers.js";
@@ -62,7 +64,7 @@ it("sends with one click to the one client that takes it, and names it", async (
   expect(first).toHaveFocus();
   expect(
     screen.getByRole("link", { name: "See it under Downloads" }),
-  ).toHaveAttribute("href", "/downloads");
+  ).toHaveAttribute("href", "/downloads?view=running");
 
   await user.click(await sendButton(2));
   await waitFor(() => {
@@ -111,7 +113,7 @@ it("locks every button while it sends, and keeps the focus", async () => {
   );
   expect(row.getByRole("rowheader")).toHaveTextContent("Release 1");
   expect(row.getByRole("alert")).toHaveTextContent(
-    "This result is from yesterday. Search again.",
+    "Nothing was sent. This result is from yesterday. Search again.",
   );
 });
 
@@ -187,29 +189,73 @@ it("offers nothing to send without the permission or the module", async () => {
   expect(screen.queryByRole("button", { name: /^Send/u })).toBeNull();
 });
 
-it("says what to do when no answer came, and when the client was removed", async () => {
+it("says where to look when the release can be on its way, and keeps no old result", async () => {
   const user = userEvent.setup();
   signIn();
-  server.use(http.post(SEND, () => HttpResponse.error(), { once: true }));
   await open();
   await user.click(await sendButton(1));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "No answer came. Try again: the same release is not sent twice.",
-  );
-  server.use(
-    http.post(SEND, () => indexerRefusal(500, "internal"), { once: true }),
-  );
-  await user.click(await sendButton(1));
-  await waitFor(() => {
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "That did not work. Try again: the same release is not sent twice.",
+  await screen.findByText(/^On its way/u);
+  for (const answer of [
+    () => HttpResponse.error(),
+    () => new HttpResponse("bad gateway", { status: 502 }),
+  ]) {
+    server.use(http.post(SEND, answer, { once: true }));
+    await user.click(await sendButton(1));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "No clear answer came, so it can be on its way. Look under Downloads before you send it again.",
     );
-  });
+    expect(
+      within(alert).getByRole("link", { name: "Downloads" }),
+    ).toHaveAttribute("href", "/downloads");
+    expect(screen.queryByText(/^On its way/u)).toBeNull();
+  }
+});
+
+it("says that nothing was sent when Bloom refused", async () => {
+  const user = userEvent.setup();
+  signIn();
+  await open();
   setMockTargets([]);
   await user.click(await sendButton(1));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "Nothing was sent. This result or Torrents is not there any more. Search again.",
+  );
+  expect(within(alert).queryByRole("link")).toBeNull();
+});
+
+it("keeps the results and says why, when the permission to send is taken away", async () => {
+  const user = userEvent.setup();
+  signIn();
+  await open();
+  const button = await sendButton(1);
+  setMockPermissions(["releases.search"]);
+  await user.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "You may not send releases any more. Nothing was sent.",
+  );
   await waitFor(() => {
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "This result or Torrents is not there any more. Search again.",
-    );
+    expect(screen.queryByRole("button", { name: /^Send/u })).toBeNull();
   });
+  expect(screen.getByRole("alert")).toHaveFocus();
+  expect(screen.getByRole("rowheader", { name: "Release 1" })).toBeVisible();
+});
+
+it("leads to the view in which the download is", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    mockDownload(1, {
+      phase: "uncertain",
+      release: { name: "Release 1", site_name: "Site", protocol: "torznab" },
+      client: { ...mockDownload(1).client, id: torrents.id, name: "Torrents" },
+    }),
+  ]);
+  await open();
+  await user.click(await sendButton(1));
+  await screen.findByText(/^Already added for Torrents: Uncertain\./u);
+  expect(
+    screen.getByRole("link", { name: "See it under Downloads" }),
+  ).toHaveAttribute("href", "/downloads?view=attention");
 });
