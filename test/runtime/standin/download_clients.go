@@ -79,12 +79,19 @@ func (d *DownloadClients) isAway(kind string) bool {
 }
 
 func (d *DownloadClients) answerSABnzbd(w http.ResponseWriter, r *http.Request, version string) {
+	// The file is the one part with a name, and the next line begins with the boundary.
+	boundary, _, _ := strings.Cut(strings.TrimPrefix(r.Header.Get("Content-Type"), "multipart/form-data; boundary="), ";")
+	file, err := takeFile(r, "Content-Type: application/octet-stream\r\n\r\n", "\r\n--"+boundary)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	mode, key := r.FormValue("mode"), r.FormValue("apikey")
 	switch {
 	case mode == "version":
 		writeText(w, "application/json", `{"version":"`+version+`"}`)
 	case mode == "addfile" && (key == ClientKey || key == ClientNZBKey):
-		d.addSABnzbd(w, r)
+		d.addSABnzbd(w, r, file)
 	case key != ClientKey:
 		answerStatus(w, http.StatusForbidden, "API Key Incorrect")
 	case mode == "get_cats":
@@ -114,11 +121,15 @@ func (d *DownloadClients) answerNZBGet(w http.ResponseWriter, r *http.Request) {
 		Method string
 		Params []json.RawMessage
 	}
-	if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+	file, err := takeFile(r, `.nzb","`, `"`)
+	if err == nil {
+		err = json.NewDecoder(r.Body).Decode(&call)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	d.callNZBGet(w, call.Method, call.Params, ended)
+	d.callNZBGet(w, call.Method, call.Params, file, ended)
 }
 
 func (d *DownloadClients) login(w http.ResponseWriter, r *http.Request) {

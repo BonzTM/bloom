@@ -3,6 +3,7 @@
 package runtime_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -56,6 +57,7 @@ var downloadChecks = map[string][]downloadCheck{
 		{"removal-unclear", checkRemovalWithoutAnswer},
 		{"only-searching", checkOnlySearching},
 		{"secret-of-a-torrent", checkTrackerSecret},
+		{"largest-file", checkLargestFile}, // Last, because in CI most other checks have ended by then.
 	},
 }
 
@@ -343,14 +345,48 @@ func checkSendOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 		}
 		s.assertJobs(t, "after two clicks", kind, name, 1)
 		for _, job := range s.downloadClients.Jobs(kind) {
-			if job.Category != standin.ClientCategory || job.Mark() == "" || len(job.File) == 0 {
-				t.Errorf("%s got the job %q in %q with %d bytes", kind, job.Name, job.Category, len(job.File))
+			if file, err := job.Content(); job.Category != standin.ClientCategory || job.Mark() == "" || len(file) == 0 || err != nil {
+				t.Errorf("%s got the job %q in %q with %d bytes, %v", kind, job.Name, job.Category, len(file), err)
 			}
 		}
 	}
 	wrong, _ := s.next(t, "qbittorrent")
 	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, downloadsPath, object{"release_id": wrong, "client_id": s.clients["sabnzbd"]}); status != http.StatusUnprocessableEntity || refused.Code != "validation_failed" {
 		t.Errorf("a torrent for SABnzbd: %d %+v", status, refused)
+	}
+}
+
+// checkLargestFile: the limit of IX-9 in spec 0004 on the way to a client. SABnzbd gets the file
+// as it is, and NZBGet inside a longer call.
+func checkLargestFile(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	s.do(ctx, t, http.StatusCreated, "download-site-sizes", http.MethodPost, "/indexers/sites", s.newIndexer("Sizes", "newznab", "/files/api", standin.IndexerKey), nil)
+	found := map[string]string{}
+	s.eachResult(ctx, t, anyRelease, func(one foundRelease) {
+		if one.SiteName == "Sizes" {
+			found[one.Title] = one.ID
+		}
+	})
+	send := func(kind, title string) string {
+		var sent download
+		s.do(ctx, t, http.StatusCreated, "download-send", http.MethodPost, downloadsPath, object{"release_id": found[title], "client_id": s.clients[kind]}, &sent)
+		return sent.ID
+	}
+	for _, kind := range []string{"sabnzbd", "nzbget"} {
+		s.wanted[kind+" largest"], s.wanted[kind+" large"] = 1, 0
+		s.until(ctx, t, kind+" has the largest file", send(kind, "largest"), "following")
+		s.assertJobs(t, "after the largest file", kind, "largest", 1)
+		for _, job := range s.downloadClients.Jobs(kind) {
+			if !strings.HasPrefix(job.Name, "largest ") {
+				continue // of a check before this one
+			}
+			if file, err := job.Content(); err != nil || !bytes.Equal(file, standin.LargestNZB()) {
+				t.Errorf("%s got %d bytes of %s, and not the whole file: %v", kind, len(file), job.Name, err)
+			}
+		}
+		if refused := s.until(ctx, t, "a larger file is refused", send(kind, "large"), "failed"); refused.Reason != "site_too_large" {
+			t.Errorf("one byte more for %s: %+v", kind, refused)
+		}
 	}
 }
 

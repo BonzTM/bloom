@@ -2,7 +2,7 @@
 
 - Status: approved, not shipped
 - Owner: BonzTM
-- Criteria approved by, on: BonzTM, 2027-01-01
+- Criteria approved by, on: BonzTM, 2027-01-01. IX-9 (limit of a file) changed by BonzTM, 2027-01-02
 
 Slice 3 of [spec 0002](0002-modules-and-engines.md) has four specs: this one,
 [0005](0005-downloaders.md) for downloads, [0006](0006-trail-alerts-keys-and-backup.md) for the
@@ -70,7 +70,7 @@ Proofs use the built binary with test sites on both databases, unless they say o
 | IX-6 | a site sends 100 results: one has no link, one a size that is no number, one a broken title. Another sends no XML, and one sends 11 MiB | 97 results, and "3 skipped" with each reason. The other two sites fail alone | count |
 | IX-7 | a site has a limit of 5 searches and 2 file fetches. Two processes start 10 searches at once, Bloom restarts, and a person fetches 3 files | exactly 5 searches and 2 fetches arrive, never closer than 2 seconds. The page says which limit is reached, and until when | times of the calls. Control: without a limit, all 10 arrive within 30 seconds |
 | IX-8 | one site works, one answers `429` with 600 seconds, and one refuses the key. Later all work | 0 calls to the second for 600 seconds, and to the third for 6 hours or until **Test**. Each shows its failure and since when, until its next good call. The first works all the time, and `/readyz` stays `200` | moved clock |
-| IX-9 | a person saves a Usenet result, a torrent, and a magnet link | they get the `.nzb`, the `.torrent`, and the link, and each is in the security log. A result older than 24 hours gets `410`, not `404`. A web page, or more than 100 MiB, is refused with the reason | file contents |
+| IX-9 | a person saves a Usenet result, a torrent, and a magnet link | they get the `.nzb`, the `.torrent`, and the link, and each is in the security log. A result older than 24 hours gets `410`, not `404`. A web page, or more than 32 MiB, is refused with the reason | file contents |
 | IX-10 | save, test, search, fetch, and redirect to each row of the second table. Also to a name that turns private after the check, a name with one public and one private address, and the IPv6 form of a private address | refused: 0 connections at the target. Allowed other hosts: the file arrives, with 0 credentials and cookies | table test, and real private addresses. Control: the origin gets its credential |
 | IX-11 | test secrets are in a key, a link, and a redirect, also percent-encoded. Every action works once and fails once | they are in no API answer, log, security event, metric, trace, or readable column. Only a file or link that a person saves can hold one | Control: the same search finds the site's name there, and the secret at the site |
 | IX-12 | the upgrade runs, then one step back, then the upgrade again | only `owner` gets `releases.search`. A member gets `403` and no menu entry. [One step back](#rules-for-every-pull-request) holds. Then the switch, sites, limits, and custom roles are as they were | `make verify-upgrade` |
@@ -106,6 +106,7 @@ no restart, and each process checks the switch before each outside call.
 |---|---|
 | May a switch cancel a search that a person waits for? | Yes, with its results kept. This is an exception to AC-5. Recorded work is never lost: see 0005 |
 | Who gets the new permissions of slice 3? | Only `owner`. Others need a custom role |
+| How large can the file of a release be? | 32 MiB, decided on 2027-01-02. It was 100 MiB |
 
 ## Rules For Every Pull Request
 

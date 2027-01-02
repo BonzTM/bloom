@@ -57,10 +57,10 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
   Empty means no limit. At the limit, Bloom makes no more such calls until the oldest one is 24
   hours ago, and a search still shows the results of the other sites. Calls of other programs with
   the same account are not in this count.
-- **Large files.** Bloom reads the file of a release into memory, up to 100 MiB. Most have less than
-  5 MB, and one of a very large release has about 20 MB, which fits into a container with 128 MiB. A file near
-  100 MiB needs about 300 MiB for a moment, and about 700 MiB when Bloom sends it to a download client. With less
-  memory, the system can stop Bloom, and it starts again. Give the container 1 GiB when you want files of that size.
+- **Large files.** Bloom takes the file of a release up to 32 MiB, and says so when one is too large. It reads the
+  file into memory. Most have less than 5 MB, and one of a very large release has about 20 MB. To send a file of
+  32 MB to a download client, Bloom needed at most 256 MiB in all. With less memory, the system can stop Bloom, and
+  it starts again.
 - **Other allowed hosts.** Some sites keep their files at another host. It never gets the API key.
   When a site failed for such a host and you allow it, Bloom checks the site at once.
   Bloom does not follow a site to another address in a private network.

@@ -63,6 +63,15 @@ it.each([
   expect(viewOf(at(state, true))).toBe("ended");
 });
 
+it("says that the file of the site was too large, and what Bloom takes", () => {
+  expect(
+    reasonText({
+      ...mockDownload(1, { phase: "failed", reason: "site_too_large" }),
+      release: { name: "Release.1", site_name: "Site", protocol: "newznab" },
+    }),
+  ).toBe("Site sent a file that is too large. Bloom takes at most 32 MiB.");
+});
+
 it("speaks of other sites only for a torrent that was blocked", () => {
   const blocked = (protocol: "newznab" | "torznab") =>
     reasonText({

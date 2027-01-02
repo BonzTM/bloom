@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -33,7 +34,7 @@ func (s *searchSite) fileSites(ctx context.Context, t *testing.T, person *harnes
 	}
 	s.onlySites(ctx, t, "Files", "Torrents")
 	id := s.search(ctx, t, person).ID
-	s.until(ctx, t, person, id, "both sites answered", func(search releaseSearch) bool { return search.Found == 7 })
+	s.until(ctx, t, person, id, "both sites answered", func(search releaseSearch) bool { return search.Found == 8 })
 	var page struct {
 		Items []struct{ ID, Title string }
 	}
@@ -86,6 +87,7 @@ func checkSaveFiles(ctx context.Context, t *testing.T, s *searchSite) {
 			t.Errorf("%s: %d %q, want %q", title, status, body, want)
 		}
 	}
+	s.saveLargest(ctx, t, person, releases["largest"])
 	for title, want := range map[string]refusal{
 		"page": {Code: "indexer_check_failed", Reason: "malformed"}, "gone": {Code: "indexer_check_failed", Reason: "gone"}, "large": {Code: "indexer_check_failed", Reason: "too_large"},
 		"elsewhere": {Code: "indexer_check_failed", Reason: "host_not_allowed", Host: "elsewhere.example.com"},
@@ -107,6 +109,26 @@ func checkSaveFiles(ctx context.Context, t *testing.T, s *searchSite) {
 		t.Errorf("a day later: %d %+v", status, refused)
 	}
 	s.keepMetrics(ctx, t, "saved", s.bloom, s.second)
+}
+
+// saveLargest gets a file of exactly the limit. It stays out of the evidence, and the client of
+// the other checks reads only the beginning of an answer.
+func (s *searchSite) saveLargest(ctx context.Context, t *testing.T, person *harness.Client, release string) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.bloom.URL+"/api/v1/indexers/releases/"+release+"/file", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Cookie", person.Cookie())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIt(t, response.Body.Close)
+	file, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || !bytes.Equal(file, standin.LargestNZB()) {
+		t.Errorf("a file of exactly the limit: %d with %d bytes, %v", response.StatusCode, len(file), err)
+	}
 }
 
 func (s *searchSite) withoutFileLimit(ctx context.Context, t *testing.T) {
@@ -131,7 +153,7 @@ func (s *searchSite) checkSaveLog(t *testing.T, releases map[string]string) {
 		}
 	}
 	for title, want := range map[string]string{
-		"whole": "success saved;", "torrent": "success saved;", "linked": "success saved;", "page": "failure malformed;", "gone": "failure gone;",
+		"whole": "success saved;", "torrent": "success saved;", "linked": "success saved;", "largest": "success saved;", "page": "failure malformed;", "gone": "failure gone;",
 		"large": "failure too_large;", "elsewhere": "failure host_not_allowed;",
 	} {
 		site := "Files"

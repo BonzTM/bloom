@@ -23,7 +23,7 @@ import (
 
 const (
 	maxAnswerBytes = 10 << 20
-	callTimeout    = time.Minute // An upload can be 100 MB.
+	callTimeout    = time.Minute // An upload can be 32 MiB.
 	// defaultCategory is the name that SABnzbd has for no category.
 	defaultCategory = "*"
 )
