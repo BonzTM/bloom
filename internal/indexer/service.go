@@ -24,6 +24,7 @@ type Store interface {
 	core.IndexerSiteAnswers
 	core.IndexerSiteCalls
 	core.IndexerSiteUses
+	core.IndexerSiteUpdates
 }
 
 type credentialCipher interface {
@@ -224,8 +225,14 @@ func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error)
 		return core.IndexerSite{}, err
 	}
 	// Somebody can have changed the name in the meantime.
-	stored, err = s.Store.GetIndexerSite(ctx, id)
-	return stored.IndexerSite, err
+	if stored, err = s.Store.GetIndexerSite(ctx, id); err != nil {
+		return core.IndexerSite{}, err
+	}
+	sites, err := s.shown(ctx, stored.IndexerSite)
+	if err != nil {
+		return core.IndexerSite{}, err
+	}
+	return sites[0], nil
 }
 
 func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }

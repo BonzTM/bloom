@@ -23,6 +23,7 @@ type IndexerSiteStore interface {
 	core.IndexerSiteAnswers
 	core.IndexerSiteCalls
 	core.IndexerSiteUses
+	core.IndexerSiteUpdates
 }
 
 type indexerSites struct {
@@ -114,14 +115,16 @@ func (s *indexerSites) GetIndexerSite(ctx context.Context, id string) (core.Inde
 func sqliteIndexerSiteRow(row sqlite.GetIndexerSiteRow) (postgres.GetIndexerSiteRow, error) {
 	created, createdErr := parseSQLiteTime(row.CreatedAt)
 	updated, updatedErr := parseSQLiteTime(row.UpdatedAt)
-	optional, optionalErr := sqliteNullTimes(row.FailedSince, row.WaitUntil, row.TurnedOffAt, row.DefinitionOffAt)
+	optional, optionalErr := sqliteNullTimes(row.FailedSince, row.WaitUntil, row.TurnedOffAt, row.DefinitionOffAt, row.UpdateAt)
 	return postgres.GetIndexerSiteRow{
 		ID: row.ID, Protocol: row.Protocol, Name: row.Name, Address: row.Address, AllowedHosts: row.AllowedHosts,
 		SearchesPerDay: row.SearchesPerDay, FetchesPerDay: row.FetchesPerDay, Capabilities: row.Capabilities,
 		CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID, Revision: row.Revision,
 		CreatedAt: created, UpdatedAt: updated, Connection: row.Connection, Failures: row.Failures, NeedsSearch: row.NeedsSearch != 0, FailureReason: row.FailureReason, FailureHost: row.FailureHost,
 		FailedSince: optional[0], WaitUntil: optional[1], TurnedOffAt: optional[2], DefinitionOffAt: optional[3],
-		DefinitionID: row.DefinitionID, Format: row.Format, Version: row.Version, RequestDelayMs: row.RequestDelayMs, Settings: row.Settings, SecretNames: row.SecretNames,
+		DefinitionID: row.DefinitionID, Format: row.Format, Version: row.Version, RequestDelayMs: row.RequestDelayMs, Settings: row.Settings, SecretNames: row.SecretNames, Source: row.Source,
+		UpdateState: row.UpdateState, UpdateChecksum: row.UpdateChecksum, UpdateVersion: row.UpdateVersion, UpdateSource: row.UpdateSource,
+		UpdateReason: row.UpdateReason, UpdateHost: row.UpdateHost, UpdateTries: row.UpdateTries, UpdateAt: optional[4],
 	}, errors.Join(createdErr, updatedErr, optionalErr)
 }
 
@@ -327,7 +330,7 @@ func (s *indexerSites) ClaimIndexerCall(ctx context.Context, claim core.IndexerC
 		})
 	}
 	if err == nil && claimed == 0 { // Only a site without a definition is in the table above.
-		claimed, err = s.claimDefinitionSite(ctx, values)
+		claimed, err = s.claimDefinitionSite(ctx, values, boolInt64(claim.IsTry))
 	}
 	if err != nil {
 		return false, fmt.Errorf("claim a call to an indexer site: %w", err)

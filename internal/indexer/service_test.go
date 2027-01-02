@@ -74,6 +74,8 @@ type world struct {
 	// byCookie is for sites with a definition. lookTakes is how long one look at the login is.
 	byCookie  bool
 	lookTakes time.Duration
+	// versions are the answers to a definition with this word in it.
+	versions map[string]versionAnswer
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {

@@ -67,9 +67,12 @@ type Querier interface {
 	ClaimBackupSchedule(ctx context.Context, arg ClaimBackupScheduleParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
+	// A try goes over no wait that the site asked for.
 	ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error)
 	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
+	// One process judges a site at a time. The claim ends at until_at when that process dies.
+	ClaimDefinitionUpdate(ctx context.Context, arg ClaimDefinitionUpdateParams) (int64, error)
 	ClaimDownload(ctx context.Context, arg ClaimDownloadParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
 	// login_free_at when its process dies. One after unreal_at is longer than any claim: the clock
@@ -242,6 +245,8 @@ type Querier interface {
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
+	// It ends a failure, but no wait that the site asked for.
+	EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error
 	// Whether a definition can be read depends only on the version of Bloom, so a new start tries
 	// again. The reason stays until the site works.
 	EndUnreadableWaits(ctx context.Context, reason string) error
@@ -365,6 +370,8 @@ type Querier interface {
 	HideDefinitionSites(ctx context.Context, neverAt string) error
 	// The change of the row keeps every other claim away until the transaction ends.
 	HoldBackupSchedule(ctx context.Context, leaseToken string) (int64, error)
+	// It changes nothing, but keeps the set in use until the end of the transaction.
+	HoldDefinitionSet(ctx context.Context, setID sql.NullString) (int64, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
 	// The client has something new, so nobody waits for the next look.
@@ -385,6 +392,8 @@ type Querier interface {
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
 	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
 	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
+	// A file that this version could not use can be one for the next version.
+	JudgeUnusableAgain(ctx context.Context) error
 	// The source has nothing new. The set in use stays, and the lease ends.
 	KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error)
 	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
@@ -617,6 +626,8 @@ type Querier interface {
 	// An older answer changes nothing and returns no row. A stored time after the limit comes from a wrong
 	// clock. Without that exception it would refuse every answer until the clock gets there.
 	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
+	// A change of the site in between makes the result worthless.
+	RecordDefinitionUpdate(ctx context.Context, arg RecordDefinitionUpdateParams) (int64, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
 	// The job exists, whatever Bloom believed before.
@@ -693,6 +704,11 @@ type Querier interface {
 	// What was not sent in a backup can have been sent after it. Restores are counted, because the
 	// clock of the new host can be behind.
 	SettleRestoredDownloads(ctx context.Context, arg SettleRestoredDownloadsParams) (int64, error)
+	// The sites whose copy was not compared with this set yet, or whose next try is due. One that is
+	// off is not among them. One that waits after a failure is there only for the first look at this
+	// set, because the new file can be its repair, and only when the site itself did not ask for the
+	// wait, or was away.
+	SitesToUpdate(ctx context.Context, arg SitesToUpdateParams) ([]string, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StartBackupSeries(ctx context.Context, series string) error
 	StartDownload(ctx context.Context, arg StartDownloadParams) (int64, error)

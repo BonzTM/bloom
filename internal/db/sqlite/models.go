@@ -391,6 +391,16 @@ type IndexerSiteDefinition struct {
 	TurnedOffAt    sql.NullString
 	CalledAt       string
 	FreeAt         string
+	Source         string
+	JudgedSetID    string
+	UpdateState    string
+	UpdateChecksum string
+	UpdateVersion  string
+	UpdateSource   string
+	UpdateReason   string
+	UpdateHost     string
+	UpdateTries    int64
+	UpdateAt       sql.NullString
 }
 
 type IndexerSiteUse struct {

@@ -8376,6 +8376,27 @@ components:
         settings: { type: object, additionalProperties: { type: string }, description: "What the operator entered, without secrets." }
         stored_settings: { type: array, items: { type: string }, description: "The names of the stored secret settings." }
         needs_newer_version: { type: boolean, description: "True when only a later version of Bloom can use the definition, for example after you went back one version. Bloom does not call the site, and it has no failure." }
+        update:
+          type: object
+          description: |
+            Why the site is not on the definition of the set in use. Absent when it is. The site goes on with its
+            own copy, and nothing here says that the copy has a problem.
+          required: [state, version]
+          additionalProperties: false
+          properties:
+            state:
+              type: string
+              enum: [waiting, broken, moved, settings, gone, unusable]
+              description: |
+                `waiting`: a try said nothing yet, and there is another one. `broken`: the site did not work with
+                the newer definition. `moved`: the site has another address there. `settings`: it asks for
+                something that you have not entered. `gone`: the set does not have the site. `unusable`: this
+                version of Bloom cannot use the newer definition.
+            version: { type: string, description: "The set that has the newer definition." }
+            source: { type: string, description: "Where that set is from. Absent for an upload." }
+            reason: { type: string, description: "For `waiting` and `broken`, a reason of `indexer_check_failed`, `empty` when the newer definition finds nothing and the copy does not say that this is right, or `gap_too_long`. For `unusable`, a text." }
+            host: { type: string, description: "The other host of a refused address." }
+            next_at: { type: string, format: date-time, description: "The next try." }
     AvailableSitesResponse:
       type: object
       required: [items]

@@ -1,6 +1,10 @@
 package standin
 
-import "net/http"
+import (
+	"net/http"
+	"sync/atomic"
+	"time"
+)
 
 const (
 	// TrackerID is the definition of /tracker, which takes IndexerKey in a header.
@@ -64,18 +68,28 @@ const trackerReleases = `{"data":[{"name":"Release","file":"dl/1","size":1000}]}
 
 // addTracker gives Indexer two sites without its API, which the definitions above describe. It
 // answers as many trackers do: a wrong key has status 200 and a message.
-func addTracker(mux *http.ServeMux) {
+func addTracker(mux *http.ServeMux, hold *atomic.Bool) {
 	answer := func(text string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer "+IndexerKey {
 				writeText(w, "application/json", `{"message":"Unauthenticated."}`)
 				return
 			}
+			for hold.Load() {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
 			writeText(w, "application/json", text)
 		}
 	}
 	mux.HandleFunc("GET /tracker/api/me", answer(`{"user":"me"}`))
 	mux.HandleFunc("GET /tracker/api/torrents", answer(trackerReleases))
+	mux.HandleFunc("GET /tracker/api/page", func(w http.ResponseWriter, _ *http.Request) {
+		writeText(w, "text/html", "<html>We have moved on</html>")
+	})
 	mux.HandleFunc("GET /open-tracker/api/torrents", func(w http.ResponseWriter, _ *http.Request) {
 		writeText(w, "application/json", trackerReleases)
 	})

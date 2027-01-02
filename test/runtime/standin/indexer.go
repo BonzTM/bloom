@@ -32,6 +32,8 @@ type Indexer struct {
 	size    atomic.Int64
 	// session is the number of the session that /cookies knows.
 	session atomic.Int64
+	// HoldTracker keeps the answers of /tracker back until the caller has gone.
+	HoldTracker atomic.Bool
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
@@ -95,12 +97,12 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 		answerIndexer(w, r, torrent)
 	})
 	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
-	addTracker(mux)
 	mux.HandleFunc("GET /many-nzb/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-nzb")) })
 	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
 	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)
 	addPageSites(mux)
 	addCookieSite(mux, sites)
+	addTracker(mux, &sites.HoldTracker)
 	server, err := serve(ctx, host, mux)
 	if err != nil {
 		return nil, err

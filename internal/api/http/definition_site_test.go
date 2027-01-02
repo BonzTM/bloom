@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -40,6 +41,17 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, `"needs_newer_version":true`) {
 		t.Errorf("a site of a later version: %s", got)
 	}
+
+	// It works with its copy, and a newer definition did not.
+	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1", Update: core.DefinitionUpdate{
+		State: core.DefinitionBroken, Checksum: "c0ffee", Version: "v2", Source: "https://sets.test/set.zip", Reason: "host_not_allowed", Host: "new.test", NextAt: &at,
+	}}
+	response = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie)
+	if got = response.Body.String(); !strings.Contains(got, `"update":{"state":"broken","version":"v2","source":"https://sets.test/set.zip","reason":"host_not_allowed","host":"new.test","next_at":"2027-01-01T12:00:00Z"}`) {
+		t.Errorf("a newer definition that does not work: %s", got)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
 
 	// A site without any setting.
 	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1"}

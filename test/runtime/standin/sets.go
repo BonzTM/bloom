@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -74,6 +75,16 @@ func PackTrackers() ([]byte, error) {
 	files := map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition), CookieSiteID: []byte(cookieSiteDefinition)}
 	for id, site := range PageSites {
 		files[id] = []byte(site.definition(id))
+	}
+	return packSites(time.Time{}, files)
+}
+
+// PackTrackerVersion returns an archive with another version of the tracker: each pair is a text
+// of its definition and what stands there now. Without a pair, the set does not have it.
+func PackTrackerVersion(pairs ...string) ([]byte, error) {
+	files := map[string][]byte{PublicTrackerID: []byte(publicTrackerDefinition)}
+	if len(pairs) > 0 {
+		files[TrackerID] = []byte(strings.NewReplacer(pairs...).Replace(trackerDefinition))
 	}
 	return packSites(time.Time{}, files)
 }

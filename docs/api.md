@@ -144,6 +144,8 @@ Many sites have no API. A definition says how Bloom reads the answers of one of 
   `protocol` and `api_key`. Bloom checks it first, and keeps its own copy of the definition. Send the
   `definition_checksum` of the form too. `409` with `indexer_definition_changed` means that the
   definition is another one since then: read the form again, because other settings can be secret.
+- A site takes a newer definition by itself after that one has worked for it. Otherwise `update` in its
+  `definition` says why not, and the site goes on with its copy.
 - `PUT /api/v1/indexers/definitions/source` names another `.zip` archive, and the hosts that it may
   redirect to. `null` is the public one. The set in use stays until the new one is there.
 - `POST /api/v1/indexers/definitions/retry` ends the wait after a failure. It takes no body and changes

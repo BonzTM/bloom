@@ -167,7 +167,11 @@ has. It also lists the first 100 that Bloom cannot use, each with the reason.
 When a download fails, the page says why and when Bloom tries again. Choose **Try again now** to end
 the wait. Your sites with an API do not need the definitions, and work all the time.
 
-- Bloom looks once a day for newer definitions at the source. Your sites keep their own copies.
+- Bloom looks once a day for newer definitions at the source. Each site tries its newer one with the login
+  that you entered, and uses it only when it works. That costs the site 2 or 3 calls, which do not count
+  for your limit. Until then the site goes on with its own copy.
+- Bloom does not call a new address of a site, and does not give it your login. The site goes on with its
+  copy.
 - **Use the set before** goes back to the last set, for example when a new one is bad. Bloom skips the
   version that you left, and takes the next one.
 - **Change source** names another `.zip` file, or the public source again. When the source sends
