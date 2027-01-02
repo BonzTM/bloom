@@ -41,11 +41,13 @@ var rollbackChecks = []struct {
 	{"back-alerts", checkAlertsBack},
 	{"back-trail", checkTrailBack},
 	{"back-calendar", checkCalendarBack},
+	{"back-schedule", checkScheduleBack},
 	{"forward-trail", checkTrailForward},
 	{"again-keys", checkKeysAfterSecondUpgrade},
 	{"forward-modules", checkModulesAfterReturn},
 	{"alerts-up-again", checkAlertsUpAgain},
 	{"forward-definitions", checkDefinitionsAfterReturn},
+	{"forward-schedule", checkScheduleForward},
 }
 
 // rollback is one installation that goes back to the older version.
@@ -56,6 +58,7 @@ type rollback struct {
 	key       string         // An API key of the newer version.
 	before    records.Snapshot
 	source    *definitionSource
+	backups   string // The directory for the scheduled ones.
 	// backAt is when the older version started again.
 	backAt time.Time
 	// forwardAt is when the newer version started once more.
@@ -71,13 +74,14 @@ func TestRollback(t *testing.T) {
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
-			s := newSite(ctx, t, engine, engine+"-back", *older)
+			backups := t.TempDir()
+			s := newSite(ctx, t, engine, engine+"-back", *older, "BLOOM_BACKUP_DIR="+backups)
 			filled := &upgrade{}
 			s.fill(ctx, t, filled, time.Hour)
 			if err := s.bloom.Start(ctx, *binary); err != nil {
 				t.Fatal(err)
 			}
-			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}}
+			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}, backups: backups}
 			state.key = s.leaveKey(ctx, t)
 			state.source = s.useDefinitionSource(ctx, t)
 			s.switchModule(ctx, t, "indexers", true)
@@ -88,6 +92,7 @@ func TestRollback(t *testing.T) {
 			s.addClient(ctx, t, "New client")
 			s.leaveRequests(ctx, t, state)
 			s.leaveAlerts(ctx, t)
+			waitBackups(ctx, t, s, backups, 1)
 			state.before = s.stoppedSnapshot(ctx, t)
 			for _, check := range rollbackChecks {
 				t.Run(check.name, func(t *testing.T) {

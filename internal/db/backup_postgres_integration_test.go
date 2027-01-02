@@ -315,3 +315,14 @@ func sameBackupSchemas(t *testing.T, one, other core.BackupSchema) {
 		t.Errorf("%d and %d columns, versions %d and %d", len(a), len(b), one.Version, other.Version)
 	}
 }
+
+func TestPostgresBackupSchedule(t *testing.T) {
+	dsn := os.Getenv("BLOOM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("BLOOM_TEST_POSTGRES_DSN not set; skipping the schedule of a live PostgreSQL")
+	}
+	runBackupScheduleSuite(t, func(t *testing.T) config.DatabaseConfig {
+		t.Helper()
+		return restoreConfig(config.DriverPostgres, ownDatabase(t, dsn))
+	})
+}

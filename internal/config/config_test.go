@@ -865,6 +865,7 @@ func TestLoadMalformedEnvRejected(t *testing.T) {
 		{"malformed bool", "BLOOM_DB_MIGRATE_ON_STARTUP", "maybe"},
 		{"malformed auth bool", "BLOOM_SESSION_COOKIE_SECURE", "maybe"},
 		{"malformed float", "BLOOM_TRACE_SAMPLE_RATIO", "half"},
+		{"relative backup directory", "BLOOM_BACKUP_DIR", "backups"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

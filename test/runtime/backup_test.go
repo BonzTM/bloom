@@ -108,6 +108,10 @@ var laterRecords = []string{
 		SELECT '00000000-0000-4000-8000-0000000000bb', id, 'movie', 'tmdb', '1', 'A "title"', 'audio', 'Line 1' || chr(10) || 'Zoë', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'
 		FROM accounts LIMIT 1`,
 	`INSERT INTO problem_report_comments (id, report_id, body, created_at) SELECT '00000000-0000-4000-8000-0000000000cc', id, 'Seen', created_at FROM problem_reports LIMIT 1`,
+	`INSERT INTO backup_schedule (id, series, handled_restores, lease_token, lease_expires_at, started_at, last_good_at, last_good_size, failure, failed_at, retry_at, leftovers, leftover_reason, confirmed)
+		VALUES (1, '0123456789abcdef0123456789abcdef', 1, 'token', '2026-03-04T05:06:07.000000Z', '2026-03-04T04:06:07.000000Z', '2026-03-03T05:06:07.000000Z', 5000000000, 'directory_full', '2026-03-04T05:06:07.100000Z', '2026-03-04T06:06:07.100000Z', 2, 'directory_not_writable', TRUE)`,
+	`INSERT INTO backup_files (name, number, state, size, checksum, created_at)
+		VALUES ('bloom-backup-2026-03-03T050607Z-0123456789abcdef0123456789abcdef.zip', 5000000000, 'deleting', 5000000000, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '2026-03-03T05:06:07.000000Z')`,
 	`INSERT INTO restores (id, backup_created_at, restored_at) VALUES ('00000000-0000-4000-8000-0000000000dd', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.100000Z')`,
 	`INSERT INTO trail_steps (id, request_id, step, occurred_at) SELECT '00000000-0000-4000-8000-0000000000dd', id, 'requested', created_at FROM requests LIMIT 1`,
 	`INSERT INTO title_subscription_kinds (account_id, provider, provider_id, kind, created_at)

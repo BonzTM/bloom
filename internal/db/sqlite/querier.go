@@ -52,9 +52,12 @@ type Querier interface {
 	CatalogLibraryActivityRows(ctx context.Context, arg CatalogLibraryActivityRowsParams) ([]CatalogLibraryActivityRowsRow, error)
 	CatalogLibraryTypeRows(ctx context.Context, arg CatalogLibraryTypeRowsParams) ([]CatalogLibraryTypeRowsRow, error)
 	ChangeAccountPassword(ctx context.Context, arg ChangeAccountPasswordParams) (int64, error)
+	ChangeBackupFile(ctx context.Context, arg ChangeBackupFileParams) (int64, error)
 	CheckpointImport(ctx context.Context, arg CheckpointImportParams) (int64, error)
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
+	// One process at a time. A lease that ends after latest_expiry comes from a wrong clock.
+	ClaimBackupSchedule(ctx context.Context, arg ClaimBackupScheduleParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
 	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
@@ -100,6 +103,7 @@ type Querier interface {
 	CountRequestProfilesForDownloadManager(ctx context.Context, arg CountRequestProfilesForDownloadManagerParams) (int64, error)
 	CountRequestedMoviesSince(ctx context.Context, arg CountRequestedMoviesSinceParams) (int64, error)
 	CountRequestedSeasonsSince(ctx context.Context, arg CountRequestedSeasonsSinceParams) (int64, error)
+	CountRestores(ctx context.Context) (int64, error)
 	// Role and account management queries are shared by SQLite and PostgreSQL.
 	// internal/db/authority.go runs them inside one serialized transaction.
 	CountRoleAdministrators(ctx context.Context, arg CountRoleAdministratorsParams) (int64, error)
@@ -123,6 +127,7 @@ type Querier interface {
 	CreateAccount(ctx context.Context, arg CreateAccountParams) error
 	CreateAccountIdentity(ctx context.Context, arg CreateAccountIdentityParams) error
 	CreateAccountMediaUserIfAbsent(ctx context.Context, arg CreateAccountMediaUserIfAbsentParams) (int64, error)
+	CreateBackupFile(ctx context.Context, arg CreateBackupFileParams) error
 	CreateCalendarDate(ctx context.Context, arg CreateCalendarDateParams) error
 	CreateDefinition(ctx context.Context, arg CreateDefinitionParams) error
 	CreateDefinitionSet(ctx context.Context, arg CreateDefinitionSetParams) error
@@ -165,6 +170,8 @@ type Querier interface {
 	DeleteAccountSessions(ctx context.Context, accountID sql.NullString) error
 	DeleteAlert(ctx context.Context, id string) error
 	DeleteArchivedLibraryItemGenres(ctx context.Context, targetMediaServerID string) (int64, error)
+	DeleteBackupFile(ctx context.Context, name string) error
+	DeleteBackupFiles(ctx context.Context) error
 	DeleteCalendarDates(ctx context.Context, arg DeleteCalendarDatesParams) error
 	DeleteCalendarTitle(ctx context.Context, arg DeleteCalendarTitleParams) error
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
@@ -254,6 +261,7 @@ type Querier interface {
 	GetAdminAccount(ctx context.Context, id string) (GetAdminAccountRow, error)
 	GetAlertWatch(ctx context.Context) (GetAlertWatchRow, error)
 	GetAuthorizationSnapshot(ctx context.Context, accountID string) ([]GetAuthorizationSnapshotRow, error)
+	GetBackupSchedule(ctx context.Context) (GetBackupScheduleRow, error)
 	// The age of the calendar: the oldest dates among the titles that are read every day. A skipped
 	// title and a series that has ended have their own age, and count only when there is nothing else.
 	GetCalendarAge(ctx context.Context) (sql.NullString, error)
@@ -303,6 +311,8 @@ type Querier interface {
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
 	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
 	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)
+	// The change of the row keeps every other claim away until the transaction ends.
+	HoldBackupSchedule(ctx context.Context, leaseToken string) (int64, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
@@ -341,6 +351,8 @@ type Querier interface {
 	// The servers whose answer decides whether a role administrator can sign in.
 	ListAdministratorSignInServers(ctx context.Context, arg ListAdministratorSignInServersParams) ([]string, error)
 	ListAlerts(ctx context.Context) ([]Alert, error)
+	// The newest first, in the order of writing.
+	ListBackupFiles(ctx context.Context) ([]BackupFile, error)
 	// The dates that one account may see (OP-4): series in the library, what it follows, and what it
 	// requested. An approver sees what everybody requested.
 	ListCalendarEntries(ctx context.Context, arg ListCalendarEntriesParams) ([]ListCalendarEntriesRow, error)
@@ -550,6 +562,7 @@ type Querier interface {
 	// The steps of requests, which the platform keeps. Both engines use these queries.
 	RecordTrailStep(ctx context.Context, arg RecordTrailStepParams) error
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
+	ReleaseBackupSchedule(ctx context.Context, arg ReleaseBackupScheduleParams) (int64, error)
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
 	ReleaseDefinitionSource(ctx context.Context, arg ReleaseDefinitionSourceParams) (int64, error)
 	// The end of a claim names it, so a late one never ends the claim of somebody else.
@@ -595,6 +608,7 @@ type Querier interface {
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
+	StartBackupSeries(ctx context.Context, series string) error
 	// The record of a library starts when a walk that read it completes.
 	StartLibraryTitleRecords(ctx context.Context, arg StartLibraryTitleRecordsParams) error
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)

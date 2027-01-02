@@ -122,6 +122,26 @@ func (m *backupMaker) WriteBackup(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
+// newBackupSchedule returns nil when the operator chose no directory.
+func newBackupSchedule(
+	pool *sql.DB, cfg config.Config, maker *backupMaker, clock core.Clock, logger *slog.Logger,
+) (*backup.Schedule, error) {
+	if cfg.BackupDirectory == "" {
+		return nil, nil
+	}
+	store, err := db.NewBackupScheduleStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build backup schedule store: %w", err)
+	}
+	schedule, err := backup.NewSchedule(backup.ScheduleDependencies{
+		Directory: cfg.BackupDirectory, Maker: maker, Schedule: store, Series: store, Files: store, Clock: clock, Logger: logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build backup schedule: %w", err)
+	}
+	return schedule, nil
+}
+
 func backupIdentity(secret []byte) (backup.Identity, error) {
 	installation, err := secrets.DeviceID(secret)
 	if err != nil {

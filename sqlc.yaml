@@ -31,6 +31,7 @@ sql:
       - internal/db/queries/download_clients.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/connection_health.sql
+      - internal/db/queries/backup_schedule.sql
       - internal/db/queries/calendar.sql
       - internal/db/queries/definition_sets.sql
       - internal/db/queries/module_switches.sql
@@ -100,6 +101,7 @@ sql:
       - internal/db/queries/download_clients.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/connection_health.sql
+      - internal/db/queries/backup_schedule.sql
       - internal/db/queries/calendar.sql
       - internal/db/queries/definition_sets.sql
       - internal/db/queries/module_switches.sql

@@ -127,6 +127,32 @@ type ApiKey struct {
 	ExpiresAt sql.NullString
 }
 
+type BackupFile struct {
+	Name      string
+	Number    int64
+	State     string
+	Size      int64
+	Checksum  string
+	CreatedAt string
+}
+
+type BackupSchedule struct {
+	ID              int64
+	Series          string
+	HandledRestores int64
+	LeaseToken      string
+	LeaseExpiresAt  sql.NullString
+	StartedAt       sql.NullString
+	LastGoodAt      sql.NullString
+	LastGoodSize    int64
+	Failure         string
+	FailedAt        sql.NullString
+	RetryAt         sql.NullString
+	Leftovers       int64
+	LeftoverReason  string
+	Confirmed       int64
+}
+
 type CalendarDate struct {
 	Kind          string
 	Provider      string

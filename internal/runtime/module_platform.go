@@ -9,6 +9,7 @@ import (
 	"github.com/BonzTM/bloom/internal/accountmedia"
 	"github.com/BonzTM/bloom/internal/alert"
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
+	"github.com/BonzTM/bloom/internal/backup"
 	"github.com/BonzTM/bloom/internal/calendar"
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/connection"
@@ -32,6 +33,7 @@ type platformParts struct {
 	accountMediaUsers   *accountmedia.Service
 	signupHelp          core.SignupHelpStore
 	backups             *backupMaker
+	backupSchedule      *backup.Schedule // Or nil, when the operator chose no directory.
 	metadata            *metadata.Service
 	ratings             *ratings.Service
 	notifications       *notifyapp.Service
@@ -55,7 +57,7 @@ type platformParts struct {
 // platformModule is what every area relies on: accounts, roles, sign-in, media
 // servers, metadata, notifications, and the calendar. It is always on.
 func platformModule(parts platformParts) module {
-	return module{
+	platform := module{
 		name:   "platform",
 		routes: httpapi.PlatformRoutes(),
 		permissions: []core.Permission{
@@ -80,6 +82,10 @@ func platformModule(parts platformParts) module {
 		provides: []capability{capabilityMetadata, capabilityRatings, capabilityMediaServers, capabilityAccountGuard},
 		needs:    []capability{capabilityRequestStates, capabilityOwnedRatings},
 	}
+	if parts.backupSchedule != nil {
+		platform.workers = append(platform.workers, worker{name: "backups", run: parts.backupSchedule.Run})
+	}
+	return platform
 }
 
 func (p *platformParts) addHandlers(deps *httpapi.Deps) {
@@ -154,6 +160,10 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, err
 	}
+	schedule, err := newBackupSchedule(pool, cfg, backups, deps.Clock, logger)
+	if err != nil {
+		return platformParts{}, err
+	}
 	connections, err := connectionMonitor(pool, cfg, deps.Clock, logger)
 	if err != nil {
 		return platformParts{}, err
@@ -180,7 +190,8 @@ func wireAccounts(
 		mediaIdentity: mediaIdentity, mediaSessions: mediaSessions,
 		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp, backups: backups,
 		connections: connections, switches: switches,
-		trails: trails,
+		trails:         trails,
+		backupSchedule: schedule,
 	}, nil
 }
 

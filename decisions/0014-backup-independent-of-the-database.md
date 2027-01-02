@@ -72,6 +72,29 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
 12. **One record is added:** when the restore happened, and from which backup. It tells later work
     what waited in the backup and can have happened since.
 
+**The daily backup.** It writes into a directory that the operator chose.
+
+13. **One process at a time, by a lease in the database.** It lasts an hour, and a run has at most 50
+    minutes, so nothing renews it. Each step of a run needs the lease.
+14. **The list says first what happens next to a file.** A short transaction sets `writing`,
+    `publishing`, `complete`, or `deleting`. The work in the directory comes after it, and never inside
+    a transaction: a volume can stop answering, and SQLite has one writer. The next run finishes what a
+    kill left. It first removes the unfinished file. After that, no late run can give it its name.
+15. **Nothing can cancel a call that hangs in the operating system.** So Bloom gives a run up after its
+    limit, and begins no other one in this process until the call returns. A stop does not wait.
+    - Bloom reads each file back completely before it gets its name.
+    - Bloom writes the backup that is due first, and only then removes old files. One that cannot be
+      removed stays on the list and is counted. It never stops a backup, and never makes a good one a
+      failure. A run tries at most 50, and the next one goes on from there.
+    - The order of writing decides which files stay. The clock can go back.
+    - When the file that was written last is missing, the directory may be another one, and Bloom
+      writes nothing until the operator confirms it. That counts for the next run only. For this, and before it deletes a file, it compares
+      the size and the checksum at the end. It does not read old files again.
+16. **A restore begins a new series.** The restored database has the list of the original. A copy for a
+    test, with the same directory, would delete the backups of the original. Each restore adds one
+    record, so another number of them shows that the list is not only ours. The first run then takes a
+    new ID and an empty list. Nobody deletes the files from before a restore.
+
 ## Consequences
 
 - **Good:** one file moves an installation between the databases, and a person can read it with
@@ -85,8 +108,8 @@ The container can write only to `/tmp`, which can be memory. A backup of 1 GB mu
   command says so.
 - **Bad:** a restore needs a new database. In PostgreSQL, the user must be allowed to create a schema.
   In SQLite, the file system must have hard links.
-- **Bad:** two installations with the same secret key have the same installation ID. Whoever deletes
-  old backups must also know which ones it wrote itself.
+- **Bad:** two installations with the same secret key have the same installation ID. So the daily
+  backup has its own random ID.
 - **Review when:** a backup takes too long for its interval, or a table needs generated values.
 
 A change of the layout gets a new format number, and a restore must still read the older ones.

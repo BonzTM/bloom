@@ -311,3 +311,6 @@ func (c *countingReader) ReadByte() (byte, error) {
 	}
 	return value, err
 }
+
+// Checksum is the SHA-256 at the end of the file, after ReadRecords has checked it.
+func (r *Reader) Checksum() string { return r.whole.text() }
