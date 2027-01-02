@@ -359,7 +359,7 @@ func (d *DownloadClients) categories(kind string) {
 func (d *DownloadClients) preferences() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return fmt.Sprintf(`{"merge_trackers":%t,"save_path":"/downloads"}`, d.merges)
+	return fmt.Sprintf(`{"merge_trackers":%t,"save_path":"/downloads","torrent_content_remove_option":"Delete"}`, d.merges)
 }
 
 // wholeNumber reads a number that Bloom or this stand-in wrote, or 0.

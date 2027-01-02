@@ -184,6 +184,9 @@ func canHaveWorked(err error) bool {
 	if errors.Is(err, core.ErrInvalidArgument) || errors.Is(err, core.ErrDownloadFilesChanged) {
 		return false
 	}
+	if failed, ok := errors.AsType[*core.DownloadClientError](err); ok && failed.Delivery == core.DownloadNotSent {
+		return false
+	}
 	return slices.Contains([]core.DownloadClientReason{
 		"", core.DownloadClientUnreachable, core.DownloadClientTimeout, core.DownloadClientMalformed, core.DownloadClientUnavailable,
 	}, downloader.ReasonOf(err))

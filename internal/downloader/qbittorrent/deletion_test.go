@@ -351,6 +351,8 @@ func TestDeletionToTheTrash(t *testing.T) {
 
 // A disk that is not mounted looks like one whose files are gone. Then nobody may read that they were
 // deleted, because they are there again when the disk is.
+// One file that is there is enough for the offer. The other one was not seen, so nobody can say
+// afterwards that it has gone.
 func TestDeletionNeedsTheFilesThere(t *testing.T) {
 	t.Parallel()
 	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
@@ -386,8 +388,105 @@ func TestDeletionNeedsTheFilesThere(t *testing.T) {
 			t.Errorf("%s: the question is %+v, %v", name, plan, err)
 		}
 		_, err = s.client().RemoveWithFiles(t.Context(), ref, free.Fingerprint)
-		if calls := len(s.received("torrents/delete")); (calls == 1) != test.offers || (err == nil) != test.offers || test.no != "" && !errors.Is(err, core.ErrDownloadFilesChanged) {
+		if calls := len(s.received("torrents/delete")); (calls == 1) != test.offers || test.offers && !errors.Is(err, core.ErrDownloadFilesLeft) || err == nil || test.no != "" && !errors.Is(err, core.ErrDownloadFilesChanged) {
 			t.Errorf("%s: %d calls, %v", name, calls, err)
+		}
+	}
+}
+
+// Clients with many torrents have automatic clean-ups. When one leaves between two pages, the ones
+// behind it move up, and one of them is in no page.
+func TestDeletionReadsAllTorrentsAtOnce(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	shares := neighbor("b", "/downloads/tv/x", "/downloads/tv/x/Film")
+	others := append(crowd(pageSize-1, "/downloads/tv", "/downloads/tv/%"), shares)
+	s := deletionCase{others: others, files: map[string]string{hashA: filmFiles, "b": filmFiles}}.standin(t)
+	all := s.torrents
+	s.answers["torrents/info"] = func(w http.ResponseWriter, r *http.Request) {
+		found := all
+		if hash := r.Form.Get("hashes"); hash != "" {
+			found = all[:1]
+		}
+		if limit, err := strconv.Atoi(r.Form.Get("limit")); err == nil {
+			offset, _ := strconv.Atoi(r.Form.Get("offset")) //nolint:errcheck // Absent is 0.
+			if offset > 0 {
+				found = slices.Concat(all[:1], all[2:]) // One left since the first page.
+			}
+			found = found[min(offset, len(found)):min(offset+limit, len(found))]
+		}
+		body, err := json.Marshal(found)
+		if err != nil {
+			t.Error(err)
+		}
+		text(http.StatusOK, string(body))(w, r)
+	}
+	if plan, err := s.client().PlanDeletion(t.Context(), ref); err != nil || plan.Refusal != core.DownloadFilesShared {
+		t.Errorf("another torrent has the files, and the question is %q, %v", plan.Refusal, err)
+	}
+}
+
+// The answer about a folder that nobody may read is an empty list, as if its files were gone. Only
+// what was there before, and is not there after, has gone.
+func TestDeletionKnowsOnlyWhatItSaw(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	const folder = "/downloads/tv/x/Film"
+	for name, test := range map[string]struct {
+		files  string
+		before string
+		left   bool
+	}{
+		"both were there": {files: `[{"name":"Film/a.mkv","size":7,"progress":1},{"name":"Film/b.srt","size":3,"progress":1}]`, before: `["` + folder + `/a.mkv","` + folder + `/b.srt"]`},
+		"one was hidden before, such as .nfo": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":1},{"name":"Film/.nfo","size":3,"progress":1}]`, before: `["` + folder + `/a.mkv"]`, left: true,
+		},
+		"one was never written, because nobody wants it": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":1},{"name":"Film/sample.mkv","size":3,"progress":0}]`, before: `["` + folder + `/a.mkv"]`,
+		},
+		"a part of one was not seen": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":1},{"name":"Film/b.srt","size":3,"progress":0.1}]`, before: `["` + folder + `/a.mkv"]`, left: true,
+		},
+		"nobody says whether one was written": {
+			files: `[{"name":"Film/a.mkv","size":7},{"name":"Film/b.srt","size":3}]`, before: `["` + folder + `/a.mkv"]`, left: true,
+		},
+		"another folder cannot be read": {
+			files: `[{"name":"Film/a.mkv","size":7,"progress":1},{"name":"Film/sub/b.srt","size":3,"progress":1}]`, before: `["` + folder + `/a.mkv"]`, left: true,
+		},
+	} {
+		s := deletionCase{files: map[string]string{hashA: test.files}}.standin(t)
+		s.answers["app/getDirectoryContent"] = func(w http.ResponseWriter, r *http.Request) {
+			if r.Form.Get("dirPath") != folder || s.hasDeleted() {
+				text(http.StatusOK, `[]`)(w, r)
+				return
+			}
+			text(http.StatusOK, test.before)(w, r)
+		}
+		client := s.client()
+		client.lookWait = time.Millisecond
+		plan, err := client.PlanDeletion(t.Context(), ref)
+		if err != nil || plan.Refusal != "" {
+			t.Fatalf("%s: %+v, %v", name, plan, err)
+		}
+		if _, err = client.RemoveWithFiles(t.Context(), ref, plan.Fingerprint); errors.Is(err, core.ErrDownloadFilesLeft) != test.left || (err != nil) != test.left {
+			t.Errorf("%s: %v, want the files left: %t", name, err, test.left)
+		}
+	}
+}
+
+// Nobody knows what another word of this setting does to the files.
+func TestDeletionNeedsAKnownSetting(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	for option, want := range map[string]core.DownloadDeletionRefusal{
+		`"torrent_content_remove_option":"Delete"`: "", `"torrent_content_remove_option":"MoveToTrash"`: "",
+		`"torrent_content_remove_option":"Archive"`: core.DownloadFilesUnknown, `"torrent_content_remove_option":1`: "", `"merge_trackers":false`: core.DownloadFilesUnknown,
+	} {
+		s := deletionCase{}.standin(t)
+		s.answers["app/preferences"] = text(http.StatusOK, `{"save_path":"/downloads",`+option+`}`)
+		plan, err := s.client().PlanDeletion(t.Context(), ref)
+		if broken := strings.HasSuffix(option, ":1"); (err != nil) != broken || plan.Refusal != want || broken && plan.Fingerprint != "" {
+			t.Errorf("%s: %+v, %v", option, plan, err)
 		}
 	}
 }

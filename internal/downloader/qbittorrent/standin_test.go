@@ -110,7 +110,7 @@ func (s *standin) answer(one request) http.HandlerFunc {
 	case "app/version":
 		return text(http.StatusOK, "v"+s.version)
 	case "app/preferences":
-		return text(http.StatusOK, `{"merge_trackers":false,"save_path":"/downloads","proxy_password":"somebody's"}`)
+		return text(http.StatusOK, `{"merge_trackers":false,"save_path":"/downloads","torrent_content_remove_option":"Delete","proxy_password":"somebody's"}`)
 	case "torrents/categories":
 		return text(http.StatusOK, `{"bloom-tv":{"name":"bloom-tv","savePath":"/downloads/tv"},"plain":{"name":"plain","savePath":""}}`)
 	case "torrents/info":

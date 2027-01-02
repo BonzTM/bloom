@@ -25,10 +25,13 @@ const maxNeighbors = 50
 
 // examined is what Bloom knows directly before a deletion. files has the whole paths.
 type examined struct {
-	files       []core.DownloadFile
-	trash       bool
-	fingerprint string
-	refusal     core.DownloadDeletionRefusal
+	files []core.DownloadFile
+	// seen has the place of each file that is on the disk now. written are those that must be there,
+	// because qBittorrent has a part of them.
+	seen, written map[string]bool
+	trash         bool
+	fingerprint   string
+	refusal       core.DownloadDeletionRefusal
 }
 
 // PlanDeletion names the files that would be gone, or says why they must stay.
@@ -50,7 +53,7 @@ func (c *Client) RemoveWithFiles(ctx context.Context, ref core.DownloadJobRef, w
 	const operation = "remove with its files"
 	now, err := c.examine(ctx, operation, ref)
 	if err != nil {
-		return false, err
+		return false, downloader.WithDelivery(err, core.DownloadNotSent)
 	}
 	if wanted == "" || now.refusal != "" || now.fingerprint != wanted {
 		return false, fmt.Errorf("%s: %w", operation, core.ErrDownloadFilesChanged)
@@ -59,7 +62,7 @@ func (c *Client) RemoveWithFiles(ctx context.Context, ref core.DownloadJobRef, w
 	if _, err = c.post(ctx, operation, "torrents/delete", formType, []byte(values.Encode())); err != nil {
 		return false, downloader.WithDelivery(err, "")
 	}
-	if !c.seesGone(ctx, operation, now.files) {
+	if !c.seesGone(ctx, operation, now) {
 		return false, fmt.Errorf("%s: %w", operation, core.ErrDownloadFilesLeft)
 	}
 	return now.trash, nil
@@ -67,62 +70,87 @@ func (c *Client) RemoveWithFiles(ctx context.Context, ref core.DownloadJobRef, w
 
 // examine reads all that a deletion depends on.
 func (c *Client) examine(ctx context.Context, operation string, ref core.DownloadJobRef) (examined, error) {
+	if err := checkRef(ref); err != nil {
+		return examined{}, err
+	}
 	// Somebody can have gone back to an older image since the test of the connection.
 	if _, err := c.version(ctx, operation); err != nil {
 		return examined{}, err
 	}
-	var preferences struct {
-		Removal string `json:"torrent_content_remove_option"`
-	}
-	if err := c.read(ctx, operation, "app/preferences", nil, &preferences); err != nil {
-		return examined{}, err
-	}
-	files, err := c.Files(ctx, ref)
+	trash, known, err := c.usesTrash(ctx, operation)
 	if err != nil {
 		return examined{}, err
+	}
+	if !known {
+		return examined{refusal: core.DownloadFilesUnknown}, nil
 	}
 	all, err := c.everyTorrent(ctx, operation)
 	if err != nil {
 		return examined{}, err
 	}
 	own := slices.IndexFunc(all, func(one torrent) bool { return one.Hash == ref.ID })
-	if own < 0 || all[own].mark() != ref.Mark {
+	if own < 0 {
+		return examined{}, failure(operation, core.DownloadClientJobGone)
+	}
+	if all[own].mark() != ref.Mark {
 		return examined{}, failure(operation, core.DownloadClientJobChanged)
 	}
-	refusal, err := c.refusesDeletion(ctx, operation, files, all, own)
-	trash := preferences.Removal == "MoveToTrash"
-	return examined{files: files, trash: trash, fingerprint: fingerprint(ref, files, trash), refusal: refusal}, err
+	records, err := c.fileNames(ctx, operation, ref.ID)
+	if err != nil {
+		return examined{}, err
+	}
+	now := examined{trash: trash, written: map[string]bool{}}
+	if now.files, err = c.filesOf(operation, all[own], records); err != nil {
+		return examined{}, err
+	}
+	for index, record := range records {
+		now.written[place(now.files[index].Path)] = record.Progress == nil || *record.Progress > 0
+	}
+	if now.seen, err = c.onDisk(ctx, operation, now.files); err != nil {
+		return examined{}, err
+	}
+	now.fingerprint = fingerprint(ref, now.files, trash)
+	now.refusal, err = c.refusesDeletion(ctx, operation, now, all, own)
+	return now, err
+}
+
+// usesTrash is not known for another word than the two that qBittorrent has today.
+func (c *Client) usesTrash(ctx context.Context, operation string) (trash, known bool, err error) {
+	var preferences struct {
+		Removal string `json:"torrent_content_remove_option"`
+	}
+	err = c.read(ctx, operation, "app/preferences", nil, &preferences)
+	trash = preferences.Removal == "MoveToTrash"
+	return trash, trash || preferences.Removal == "Delete", err
 }
 
 // refusesDeletion says why the files must stay, or nothing.
-func (c *Client) refusesDeletion(ctx context.Context, operation string, files []core.DownloadFile, all []torrent, own int) (core.DownloadDeletionRefusal, error) {
+func (c *Client) refusesDeletion(ctx context.Context, operation string, now examined, all []torrent, own int) (core.DownloadDeletionRefusal, error) {
 	if all[own].State == "moving" || strings.HasPrefix(all[own].State, "checking") {
 		return core.DownloadFilesBusy, nil
 	}
 	content := all[own].Content
-	if len(files) == 0 || content == "" || slices.ContainsFunc(files, func(file core.DownloadFile) bool { return !lies(content, file.Path) }) {
+	if len(now.files) == 0 || content == "" || slices.ContainsFunc(now.files, func(file core.DownloadFile) bool { return !lies(content, file.Path) }) {
 		return core.DownloadFilesUnknown, nil
 	}
 	// A disk that is not mounted would look afterwards as if the files were gone.
-	found, err := c.findsOne(ctx, operation, files)
-	if err != nil {
-		return "", err
-	}
-	if !found {
+	if len(now.seen) == 0 {
 		return core.DownloadFilesMissing, nil
 	}
-	return c.sharing(ctx, operation, files, neighbors(all, own))
+	return c.sharing(ctx, operation, now.files, neighbors(all, own))
 }
 
 // goneLooks is how often Bloom looks whether the files are gone, a second apart.
 const goneLooks = 8
 
 // seesGone looks into the folders, because qBittorrent says yes before it deletes, and writes only
-// into its log when it cannot. Without an answer, nobody has seen it.
-func (c *Client) seesGone(ctx context.Context, operation string, files []core.DownloadFile) bool {
-	folders := byFolder(files)
-	if len(folders) > maxNeighbors {
-		return false
+// into its log when it cannot. A folder that nobody may read looks like an empty one. So a file has
+// gone only when it was there before. One that was never written has nothing that could be left.
+func (c *Client) seesGone(ctx context.Context, operation string, before examined) bool {
+	for file, written := range before.written {
+		if written && !before.seen[file] {
+			return false
+		}
 	}
 	for look := range goneLooks {
 		if look > 0 {
@@ -132,35 +160,36 @@ func (c *Client) seesGone(ctx context.Context, operation string, files []core.Do
 			case <-time.After(c.lookWait):
 			}
 		}
-		for folder, ours := range folders {
-			left, err := c.inFolder(ctx, operation, folder)
-			if err != nil {
-				return false
-			}
-			if !hasAny(left, ours) {
-				delete(folders, folder)
-			}
+		left, err := c.onDisk(ctx, operation, before.files)
+		if err != nil {
+			return false
 		}
-		if len(folders) == 0 {
+		if len(left) == 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// findsOne reports whether at least one of the files is on the disk. It looks into a few folders.
-func (c *Client) findsOne(ctx context.Context, operation string, files []core.DownloadFile) (bool, error) {
-	folders := byFolder(files)
+// onDisk returns the place of each of the files that is there. It looks into a few folders, and
+// what lies in the others counts as not seen.
+func (c *Client) onDisk(ctx context.Context, operation string, files []core.DownloadFile) (map[string]bool, error) {
+	folders, seen := byFolder(files), map[string]bool{}
 	for index, folder := range slices.Sorted(maps.Keys(folders)) {
 		if index == maxNeighbors {
 			break
 		}
 		names, err := c.inFolder(ctx, operation, folder)
-		if err != nil || hasAny(names, folders[folder]) {
-			return err == nil, err
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			if file := place(strings.TrimSuffix(name, unfinishedEnding)); folders[folder][file] {
+				seen[file] = true
+			}
 		}
 	}
-	return false, nil
+	return seen, nil
 }
 
 // byFolder has the place of each file below its folder.
@@ -174,10 +203,6 @@ func byFolder(files []core.DownloadFile) map[string]map[string]bool {
 		folders[folder][place(file.Path)] = true
 	}
 	return folders
-}
-
-func hasAny(names []string, ours map[string]bool) bool {
-	return slices.ContainsFunc(names, func(name string) bool { return ours[place(strings.TrimSuffix(name, unfinishedEnding))] })
 }
 
 // unfinishedEnding is what qBittorrent can add to the name of a file while parts are missing.
@@ -211,19 +236,17 @@ func trimFolder(folder string) string {
 }
 
 // everyTorrent is also for those of others. One that cannot be read can have any file, so then
-// nobody knows enough to delete one.
+// nobody knows enough to delete one. All are in one answer: between two pages, a torrent can leave,
+// and another one is then in neither. The bound has room for some thousand, and above it this fails.
 func (c *Client) everyTorrent(ctx context.Context, operation string) ([]torrent, error) {
 	var all []torrent
-	broken := false
-	err := c.pages(ctx, operation, func(record json.RawMessage) {
-		var one torrent
-		broken = broken || json.Unmarshal(record, &one) != nil || !downloader.IsTorrentHash(one.Hash)
-		all = append(all, one)
-	})
-	if err == nil && broken {
-		err = failure(operation, core.DownloadClientMalformed)
+	if err := c.read(ctx, operation, "torrents/info", nil, &all); err != nil {
+		return nil, err
 	}
-	return all, err
+	if slices.ContainsFunc(all, func(one torrent) bool { return !downloader.IsTorrentHash(one.Hash) }) {
+		return nil, failure(operation, core.DownloadClientMalformed)
+	}
+	return all, nil
 }
 
 // neighbors are the other torrents whose content lies in that of this one, or around it. Most

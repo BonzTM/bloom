@@ -215,6 +215,11 @@ func (c *Client) Files(ctx context.Context, ref core.DownloadJobRef) ([]core.Dow
 	if err != nil {
 		return nil, err
 	}
+	return c.filesOf(operation, one, records)
+}
+
+// filesOf has the whole path of each file, in the same order.
+func (c *Client) filesOf(operation string, one torrent, records []fileName) ([]core.DownloadFile, error) {
 	files := make([]core.DownloadFile, 0, len(records))
 	for _, record := range records {
 		if record.Name == "" || record.Size < 0 || one.Folder == "" {
@@ -229,6 +234,8 @@ func (c *Client) Files(ctx context.Context, ref core.DownloadJobRef) ([]core.Dow
 type fileName struct {
 	Name string
 	Size int64
+	// Progress is 0 for a file of which nothing was ever written, and nil when nobody says it.
+	Progress *float64
 }
 
 func (c *Client) fileNames(ctx context.Context, operation, hash string) ([]fileName, error) {

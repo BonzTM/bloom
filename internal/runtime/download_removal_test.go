@@ -160,6 +160,9 @@ func TestRemoveDownloadOutlastsItsReader(t *testing.T) {
 	}
 }
 
+// errLookFailed stands for each failure of the client.
+var errLookFailed = errors.New("the client refused")
+
 // DL-12: files go only after the question about exactly these files, and never by a second call.
 func TestRemoveDownloadWithItsFiles(t *testing.T) {
 	t.Parallel()
@@ -186,6 +189,7 @@ func TestRemoveDownloadWithItsFiles(t *testing.T) {
 			p.plan = core.DownloadRemovalPlan{Refusal: core.DownloadRemovalBusy}
 		}, want: core.ErrDownloadRemovalChanged},
 		"the answer is lost":        {answer: lost, works: true, calls: 1, unclear: true},
+		"nobody could look before":  {answer: clientFailure(core.DownloadClientTimeout, core.DownloadNotSent), want: errLookFailed, calls: 1},
 		"the files are still there": {answer: core.ErrDownloadFilesLeft, works: true, calls: 1, unclear: true},
 		"the call is lost":          {answer: lost, calls: 1},
 	} {
@@ -202,7 +206,7 @@ func TestRemoveDownloadWithItsFiles(t *testing.T) {
 				test.between(h, client)
 			}
 			client.answer, client.accepts = test.answer, test.works
-			if _, err := h.remover(t).Remove(t.Context(), download.ID, deletes, cmp.Or(test.forge, plan.Deletion.Fingerprint)); !errors.Is(err, test.want) {
+			if _, err := h.remover(t).Remove(t.Context(), download.ID, deletes, cmp.Or(test.forge, plan.Deletion.Fingerprint)); !errors.Is(err, test.want) && (err == nil || !errors.Is(test.want, errLookFailed)) {
 				t.Fatalf("Remove = %v, want %v", err, test.want)
 			}
 			for range 9 {
