@@ -21,6 +21,7 @@ type definitionSets interface {
 	State(ctx context.Context) (sets.State, error)
 	SetSource(ctx context.Context, address string, hosts []string) (sets.State, error)
 	Retry(ctx context.Context) (sets.State, error)
+	UseBefore(ctx context.Context, setID string) (sets.State, error)
 	Upload(ctx context.Context, receive func() ([]byte, error)) (sets.State, error)
 }
 
@@ -44,8 +45,26 @@ func (a *definitionAddress) UnmarshalJSON(data []byte) error {
 type definitionStateResponse struct {
 	Source  definitionSourceResponse   `json:"source"`
 	Loading bool                       `json:"loading"`
+	Looking bool                       `json:"looking"`
 	Failure *definitionFailureResponse `json:"failure,omitempty"`
 	Set     *definitionSetResponse     `json:"set,omitempty"`
+	// Before is the set that an operator can go back to.
+	Before *definitionSetBeforeResponse `json:"before,omitempty"`
+}
+
+type definitionSetBeforeResponse struct {
+	ID          string     `json:"id"`
+	Uploaded    bool       `json:"uploaded"`
+	IsDefault   bool       `json:"is_default"`
+	Address     string     `json:"address,omitempty"`
+	Version     string     `json:"version"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+	AddedAt     time.Time  `json:"added_at"`
+	Sites       int        `json:"sites"`
+}
+
+type definitionSetBeforeRequest struct {
+	ID string `json:"id"`
 }
 
 type definitionSourceResponse struct {
@@ -86,7 +105,7 @@ func definitionStateDTO(state sets.State) definitionStateResponse {
 	}
 	response := definitionStateResponse{
 		Source:  definitionSourceResponse{Address: state.Source.Address, AllowedHosts: hosts, IsDefault: state.IsDefault},
-		Loading: state.Source.Wanted,
+		Loading: state.Source.Wanted, Looking: state.IsLooking,
 	}
 	if state.Source.Failures > 0 {
 		response.Failure = &definitionFailureResponse{
@@ -95,6 +114,12 @@ func definitionStateDTO(state sets.State) definitionStateResponse {
 	}
 	if state.Set != nil {
 		response.Set = definitionSetDTO(*state.Set)
+	}
+	if before := state.Before; before != nil {
+		response.Before = &definitionSetBeforeResponse{
+			ID: before.Set.ID, Uploaded: before.Set.Address == "", IsDefault: before.Set.Address == sets.DefaultAddress, Address: before.Set.Address,
+			Version: before.Set.Version, PublishedAt: before.Set.Date, AddedAt: before.Set.AddedAt, Sites: before.Sites,
+		}
 	}
 	return response
 }
@@ -139,6 +164,22 @@ func (s *Server) handleSetDefinitionSource(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleRetryDefinitions(w http.ResponseWriter, r *http.Request) {
 	state, err := s.definitionSets.Retry(r.Context())
 	s.auditDefinitions(r, "definition_source.retry", err)
+	s.answerDefinitions(w, r, state, err)
+}
+
+// handleUseDefinitionsBefore names the set, so that two people who go back at once do not go
+// forward again.
+func (s *Server) handleUseDefinitionsBefore(w http.ResponseWriter, r *http.Request) {
+	request, ok := decodeRequest[definitionSetBeforeRequest](s, w, r)
+	if !ok {
+		return
+	}
+	if !core.ValidID(request.ID) {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "id", Code: "invalid", Message: "must be the one of the set before"}})
+		return
+	}
+	state, err := s.definitionSets.UseBefore(r.Context(), request.ID)
+	s.auditDefinitions(r, "definition_set.restore", err)
 	s.answerDefinitions(w, r, state, err)
 }
 

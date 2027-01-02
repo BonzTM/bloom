@@ -28,9 +28,11 @@ func (d postgresDefinitionQueries) source(ctx context.Context) (core.DefinitionS
 	if err != nil {
 		return core.DefinitionSourceState{}, err
 	}
-	return storedDefinitionSource(
+	state := storedDefinitionSource(
 		row.Address, row.Hosts, row.LoadWanted, row.CurrentSetID, int64(row.Failures), row.Failure, pointerTime(row.RetryAt),
-	), nil
+	)
+	state.SetAddress, state.SetSHA256, state.SkippedSHA256, state.NextLookAt = row.SetAddress.String, row.SetSha256.String, row.SkippedSha256, pointerTime(row.NextLookAt)
+	return state, nil
 }
 
 func (d postgresDefinitionQueries) claim(
@@ -68,9 +70,9 @@ func (d postgresDefinitionQueries) createDefinition(
 	})
 }
 
-func (d postgresDefinitionQueries) use(ctx context.Context, token, setID string) (int64, error) {
+func (d postgresDefinitionQueries) use(ctx context.Context, token string, set core.DefinitionSet) (int64, error) {
 	return d.q.UseDefinitionSet(ctx, postgres.UseDefinitionSetParams{
-		LeaseToken: token, SetID: sql.NullString{String: setID, Valid: true},
+		LeaseToken: token, SetID: sql.NullString{String: set.ID, Valid: true}, NextLookAt: postgresNullableTime(set.NextLookAt),
 	})
 }
 
@@ -92,6 +94,7 @@ func (d postgresDefinitionQueries) state(
 	source := storedDefinitionSource(
 		first.SourceAddress, first.Hosts, first.LoadWanted, first.CurrentSetID, int64(first.Failures), first.Failure, pointerTime(first.RetryAt),
 	)
+	source.NextLookAt = pointerTime(first.NextLookAt)
 	if !first.CurrentSetID.Valid {
 		return source, nil, nil
 	}
@@ -143,4 +146,23 @@ func (d postgresDefinitionQueries) definition(ctx context.Context, setID, siteID
 	return core.SiteDefinition{
 		SiteID: row.SiteID, Name: row.Name, Type: row.SiteType, Format: int(row.Format), Content: row.Content, Problem: row.Problem,
 	}, err
+}
+
+func (d postgresDefinitionQueries) setBefore(ctx context.Context) (core.DefinitionSetBefore, error) {
+	row, err := d.q.GetDefinitionSetBefore(ctx)
+	if err != nil {
+		return core.DefinitionSetBefore{}, err
+	}
+	return core.DefinitionSetBefore{Sites: int(row.Sites), Set: core.DefinitionSet{
+		ID: row.ID, Address: row.Address, Version: row.Version, SHA256: row.Sha256, License: row.License,
+		Date: pointerTime(row.PublishedAt), AddedAt: core.NormalizeTime(row.AddedAt),
+	}}, nil
+}
+
+func (d postgresDefinitionQueries) useBefore(ctx context.Context, setID string) (int64, error) {
+	return d.q.UseDefinitionSetBefore(ctx, sql.NullString{String: setID, Valid: true})
+}
+
+func (d postgresDefinitionQueries) keep(ctx context.Context, token string, nextLook time.Time) (int64, error) {
+	return d.q.KeepDefinitionSet(ctx, postgres.KeepDefinitionSetParams{LeaseToken: token, NextLookAt: postgresNullableTime(&nextLook)})
 }

@@ -23,11 +23,14 @@ type definitionQueries interface {
 	release(ctx context.Context, token string, state core.DefinitionSourceState) (int64, error)
 	createSet(ctx context.Context, set core.DefinitionSet) error
 	createDefinition(ctx context.Context, setID string, definition core.SiteDefinition) error
-	use(ctx context.Context, token, setID string) (int64, error)
+	use(ctx context.Context, token string, set core.DefinitionSet) (int64, error)
+	keep(ctx context.Context, token string, nextLook time.Time) (int64, error)
 	deleteUnused(ctx context.Context) error
 	state(ctx context.Context, problems int) (core.DefinitionSourceState, *core.DefinitionSetSummary, error)
 	setSource(ctx context.Context, address, hosts string) error
 	retry(ctx context.Context) error
+	setBefore(ctx context.Context) (core.DefinitionSetBefore, error)
+	useBefore(ctx context.Context, setID string) (int64, error)
 	useUploaded(ctx context.Context, setID string) error
 	definitions(ctx context.Context, setID, afterSiteID string, pageSize int) ([]core.SiteDefinition, error)
 	definition(ctx context.Context, setID, siteID string) (core.SiteDefinition, error)
@@ -110,12 +113,27 @@ func (s *DefinitionSetStore) UseDefinitionSet(ctx context.Context, token string,
 		return core.ErrInvalidArgument
 	}
 	return s.store(ctx, set, func(queries definitionQueries) error {
-		used, err := queries.use(ctx, token, set.ID)
+		used, err := queries.use(ctx, token, set)
 		if err == nil && used == 0 {
 			err = core.ErrDefinitionLeaseLost
 		}
 		return err
 	})
+}
+
+// KeepDefinitionSet implements core.DefinitionSetWriter.
+func (s *DefinitionSetStore) KeepDefinitionSet(ctx context.Context, token string, nextLook time.Time) error {
+	if !core.ValidID(token) {
+		return core.ErrInvalidArgument
+	}
+	kept, err := s.queries.keep(ctx, token, nextLook)
+	if err != nil {
+		return fmt.Errorf("keep the definition set: %w", err)
+	}
+	if kept == 0 {
+		return core.ErrDefinitionLeaseLost
+	}
+	return nil
 }
 
 // UploadDefinitionSet implements core.DefinitionSettings.
@@ -178,6 +196,30 @@ func (s *DefinitionSetStore) DefinitionState(
 		return core.DefinitionSourceState{}, nil, fmt.Errorf("get definition state: %w", err)
 	}
 	return source, set, nil
+}
+
+// DefinitionSetBefore implements core.DefinitionSettings.
+func (s *DefinitionSetStore) DefinitionSetBefore(ctx context.Context) (*core.DefinitionSetBefore, error) {
+	before, err := s.queries.setBefore(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // There is none before the second set.
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get the definition set before: %w", err)
+	}
+	return &before, nil
+}
+
+// UseDefinitionSetBefore implements core.DefinitionSettings.
+func (s *DefinitionSetStore) UseDefinitionSetBefore(ctx context.Context, setID string) error {
+	used, err := s.queries.useBefore(ctx, setID)
+	if err != nil {
+		return fmt.Errorf("go back to the definition set before: %w", err)
+	}
+	if used == 0 {
+		return core.ErrDefinitionSetChanged
+	}
+	return nil
 }
 
 // Definitions implements core.DefinitionReader.

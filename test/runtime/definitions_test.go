@@ -90,7 +90,12 @@ type definitionsState struct {
 		Tries   int
 		RetryAt time.Time `json:"retry_at"`
 	}
+	Before *struct {
+		ID    string
+		Sites int
+	}
 	Set *struct {
+		SHA256      string
 		Uploaded    bool
 		Address     string
 		Version     string
@@ -165,7 +170,7 @@ func (s *site) checkDefinitions(ctx context.Context, t *testing.T) {
 	t.Helper()
 	source := s.useDefinitionSource(ctx, t)
 	source.Cut.Store(true)
-	s.startSecond(ctx, t)
+	second := s.startSecond(ctx, t)
 	callsAre := func(want int, when string) {
 		t.Helper()
 		select {
@@ -195,7 +200,98 @@ func (s *site) checkDefinitions(ctx context.Context, t *testing.T) {
 	}
 	callsAre(2, "after a restart")
 	s.checkStoredSet(ctx, t, source.URL+"/set.zip")
+	s.checkDailyLook(ctx, t, source, second)
 	s.checkOwnSet(ctx, t, source)
+}
+
+// checkDailyLook is SD-7 for the set itself. The process that loads the newer set is killed
+// while the source answers, and the other one loads it when the lease has ended.
+func (s *site) checkDailyLook(ctx context.Context, t *testing.T, source *definitionSource, second *harness.Bloom) {
+	t.Helper()
+	first := s.definitions(ctx, t, "definitions-first").Set.SHA256
+	dayIsOver := func() time.Time {
+		s.changeSource(ctx, t, "UPDATE definition_source SET next_look_at = '2020-01-01T00:00:00.000000Z'")
+		return time.Now()
+	}
+	looked := func(since time.Time, calls int, sha256, when string) {
+		t.Helper()
+		select {
+		case <-time.After(loaderPass):
+		case <-ctx.Done():
+		}
+		state := s.definitions(ctx, t, "definitions-"+when)
+		if got := source.callsSince(since); got != calls || state.Set.SHA256 != sha256 || state.Loading || state.Failure != nil {
+			t.Errorf("%s: %d calls, want %d, and %+v", when, got, calls, state)
+		}
+	}
+	looked(dayIsOver(), 1, first, "nothing-new")
+	if err := source.Publish(s.definition(t), "second"); err != nil {
+		t.Fatal(err)
+	}
+	s.killWhileItLoads(ctx, t, source, second, dayIsOver)
+	s.wait(ctx, t, shortPass, "the newer set is used", func(ctx context.Context) error {
+		if state := s.definitions(ctx, t, "definitions-second"); state.Set.SHA256 == first || state.Before == nil {
+			return fmt.Errorf("the state is %+v", state)
+		}
+		return nil
+	})
+	state := s.definitions(ctx, t, "definitions-second")
+	newer := state.Set.SHA256
+	body := object{"id": state.Before.ID}
+	s.do(ctx, t, http.StatusOK, "definitions-back", http.MethodPost, "/indexers/definitions/before", body, &state)
+	if state.Set.SHA256 != first {
+		t.Errorf("after going back: %+v", state)
+	}
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/definitions/before", body); status != http.StatusConflict || refused.Code != "definition_set_changed" {
+		t.Errorf("going back a second time gets %d %+v", status, refused)
+	}
+	looked(dayIsOver(), 1, first, "bad-one-skipped")
+	if newer == first {
+		t.Error("both sets are the same")
+	}
+}
+
+// killWhileItLoads lets only one process run, so that it is the one with the lease. The other
+// one starts before the kill.
+func (s *site) killWhileItLoads(ctx context.Context, t *testing.T, source *definitionSource, second *harness.Bloom, dayIsOver func() time.Time) {
+	t.Helper()
+	if err := second.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	sets := len(s.snapshot(ctx, t)["definition_sets"].Rows)
+	source.Hold.Store(true)
+	began := dayIsOver()
+	s.wait(ctx, t, loaderPass, "the process asks the source", func(context.Context) error {
+		if calls := source.callsSince(began); calls != 1 {
+			return fmt.Errorf("%d calls", calls)
+		}
+		return nil
+	})
+	if err := errors.Join(second.Start(ctx, *binary), s.bloom.Kill()); err != nil {
+		t.Fatal(err)
+	}
+	source.Hold.Store(false)
+	select {
+	case <-time.After(loaderPass):
+	case <-ctx.Done():
+	}
+	lease := find(s.snapshot(ctx, t)["definition_source"], "id", "1")
+	if calls := source.callsSince(began); calls != 1 || text(lease["lease_token"]) == "" {
+		t.Errorf("%d calls during the lease of the killed process, and its token is %q", calls, text(lease["lease_token"]))
+	}
+	s.changeSource(ctx, t, "UPDATE definition_source SET lease_expires_at = '2020-01-01T00:00:00.000000Z'")
+	s.wait(ctx, t, loaderPass, "the other process loads the set", func(ctx context.Context) error {
+		if stored := len(s.snapshot(ctx, t)["definition_sets"].Rows); source.callsSince(began) != 2 || stored != sets+1 {
+			return fmt.Errorf("%d calls and %d sets, before %d", source.callsSince(began), stored, sets)
+		}
+		return nil
+	})
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	if calls := source.callsSince(began); calls != 2 {
+		t.Errorf("%d calls in all, want one of each process", calls)
+	}
 }
 
 // checkOwnSet does what an operator does without the public source: another one that is
@@ -228,7 +324,7 @@ func (s *site) checkOwnSet(ctx context.Context, t *testing.T, source *definition
 	}
 }
 
-func (s *site) startSecond(ctx context.Context, t *testing.T) {
+func (s *site) startSecond(ctx context.Context, t *testing.T) *harness.Bloom {
 	t.Helper()
 	folder := filepath.Join(s.evidence, "second")
 	if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -242,6 +338,7 @@ func (s *site) startSecond(ctx context.Context, t *testing.T) {
 	if err := second.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
+	return second
 }
 
 func (s *site) checkStoredSet(ctx context.Context, t *testing.T, address string) {

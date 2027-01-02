@@ -1,10 +1,12 @@
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { AsyncStatus } from "../../../components/async-status.js";
 import {
   CreateNote,
   CreatePanel,
   useCreateFlow,
 } from "../../../components/create-flow.js";
+import { ConfirmPanel } from "../../../components/confirm-panel.js";
+import { When } from "../../../components/when.js";
 import { accessDenial } from "../../../lib/api/errors.js";
 import { useSessionRecheck } from "../../auth/hooks/auth-queries.js";
 import {
@@ -12,7 +14,10 @@ import {
   LoadFailed,
   RefreshFailed,
 } from "../../requests/components/list-states.js";
-import type { DefinitionState } from "../api/indexer-schemas.js";
+import type {
+  DefinitionSetBefore,
+  DefinitionState,
+} from "../api/indexer-schemas.js";
 import {
   useDefinitionChange,
   useDefinitions,
@@ -24,7 +29,7 @@ import { describeDefinitionError } from "./definition-input.js";
 // The section itself sends nothing. Each form sends for itself.
 const NOTHING_SENT = { isPending: false, reset: () => undefined };
 
-type Change = "source" | "upload";
+type Change = "source" | "upload" | "before";
 
 // The definitions of sites without an API: where they come from, and what is there.
 export function DefinitionsSection({
@@ -41,7 +46,19 @@ export function DefinitionsSection({
   const change = flow.draft?.subject;
   return (
     <>
-      {state === undefined || change === undefined ? null : (
+      {state?.before !== undefined && change === "before" ? (
+        <GoBack
+          key={flow.draft?.key}
+          accountId={accountId}
+          before={state.before}
+          current={state.set?.version}
+          onSaved={flow.finish}
+          onCancel={flow.cancel}
+        />
+      ) : null}
+      {state === undefined ||
+      change === undefined ||
+      change === "before" ? null : (
         <CreatePanel
           key={flow.draft?.key}
           heading={
@@ -121,6 +138,16 @@ export function DefinitionsSection({
               >
                 Upload a file
               </button>
+              {state.before === undefined ? null : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    flow.open("before");
+                  }}
+                >
+                  Use the set before
+                </button>
+              )}
             </div>
           </>
         )}
@@ -134,6 +161,64 @@ type EditorProps = Readonly<{
   onSaved: (note: string) => void;
   onCancel: () => void;
 }>;
+
+function sitesText(sites: number): string {
+  switch (sites) {
+    case 0:
+      return "None of your sites uses a definition.";
+    case 1:
+      return "1 of your sites uses a definition, and keeps its copy.";
+    default:
+      return `${sites.toLocaleString("en")} of your sites use a definition, and keep their copies.`;
+  }
+}
+
+// The question keeps the set that it was asked for, also when the state changes behind it.
+function GoBack({
+  accountId,
+  onSaved,
+  onCancel,
+  ...props
+}: EditorProps &
+  Readonly<{
+    before: DefinitionSetBefore;
+    current: string | undefined;
+  }>): ReactNode {
+  const [{ before, current }] = useState(props);
+  const change = useDefinitionChange(accountId);
+  useSessionRecheck(
+    accessDenial(change.error) !== undefined,
+    change.submittedAt,
+  );
+  return (
+    <ConfirmPanel
+      title={`Go back to version ${before.version}?`}
+      confirmLabel="Go back"
+      danger={false}
+      pending={change.isPending}
+      error={describeDefinitionError(change.error)}
+      onConfirm={() => {
+        change.mutate(
+          (api) => api.useDefinitionsBefore(before.id),
+          () => {
+            onSaved(`Bloom uses version ${before.version} now.`);
+          },
+        );
+      }}
+      onCancel={onCancel}
+    >
+      It is{" "}
+      {before.uploaded
+        ? "an uploaded file"
+        : before.is_default
+          ? "the public set"
+          : `from ${before.address ?? "another source"}`}
+      , in Bloom since <When at={before.added_at} />. Bloom skips version{" "}
+      {current ?? "in use"} from now on, and takes the next one.{" "}
+      {sitesText(before.sites)}
+    </ConfirmPanel>
+  );
+}
 
 // A form with what it sent, so that closing it drops its error.
 function SourceEditor({

@@ -148,6 +148,8 @@ Many sites have no API. A definition says how Bloom reads the answers of one of 
   redirect to. `null` is the public one. The set in use stays until the new one is there.
 - `POST /api/v1/indexers/definitions/retry` ends the wait after a failure. It takes no body and changes
   nothing in the source.
+- `POST /api/v1/indexers/definitions/before` goes back to the set before, with its `id` from `before`. Bloom
+  skips the version that you left, and takes the next one.
 - `PUT /api/v1/indexers/definitions/set` uploads a `.zip` archive of at most 16 MB with `.yml` files.
   Bloom never replaces an uploaded set by itself.
 

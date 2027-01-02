@@ -50,6 +50,7 @@ export const mockDefinitions: DefinitionState = {
     is_default: true,
   },
   loading: false,
+  looking: false,
   set: {
     uploaded: false,
     is_default: true,
@@ -206,8 +207,38 @@ async function saveSource(request: Request): Promise<Response> {
   return HttpResponse.json(definitions);
 }
 
+async function useBefore(request: Request): Promise<Response> {
+  const { id } = z.strictObject({ id: z.uuid() }).parse(await request.json());
+  const { before, set } = definitions;
+  if (before?.id !== id || set === undefined) {
+    return indexerRefusal(409, "definition_set_changed");
+  }
+  definitions = {
+    source: definitions.source,
+    loading: false,
+    set: {
+      ...set,
+      uploaded: before.uploaded,
+      version: before.version,
+      added_at: before.added_at,
+    },
+    before: {
+      ...before,
+      id: crypto.randomUUID(),
+      uploaded: set.uploaded,
+      version: set.version,
+      added_at: set.added_at,
+    },
+  };
+  return HttpResponse.json(definitions);
+}
+
 function retry(): Response {
-  definitions = { ...definitions, failure: undefined };
+  definitions = {
+    ...definitions,
+    failure: undefined,
+    looking: !definitions.loading,
+  };
   return HttpResponse.json(definitions);
 }
 
@@ -411,6 +442,10 @@ export function createIndexerHandlers({
     http.post(
       `${definitionsPath}/retry`,
       jsonApi(() => refused() ?? retry()),
+    ),
+    http.post(
+      `${definitionsPath}/before`,
+      jsonApi(({ request }) => refused() ?? useBefore(request)),
     ),
     http.put(
       `${definitionsPath}/set`,

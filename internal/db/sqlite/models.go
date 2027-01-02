@@ -240,6 +240,8 @@ type DefinitionSource struct {
 	RetryAt        sql.NullString
 	LeaseToken     string
 	LeaseExpiresAt sql.NullString
+	NextLookAt     sql.NullString
+	SkippedSha256  string
 }
 
 type DeletedWatch struct {

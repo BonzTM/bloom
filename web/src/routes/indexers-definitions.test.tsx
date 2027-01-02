@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { DefinitionState } from "../features/indexers/api/indexer-schemas.js";
+import { readAgainAfter } from "../features/indexers/hooks/definitions-queries.js";
 import { jsonApi, signInMockSession } from "../mocks/handlers.js";
 import {
   indexerRefusal,
@@ -316,3 +317,118 @@ it("keeps the sites usable when the definitions cannot be read", async () => {
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Add site" })).toBeVisible();
 }, 10_000);
+
+const newest = mockDefinitions.set ?? {
+  uploaded: false,
+  is_default: true,
+  version: "",
+  added_at: "",
+  definitions: 0,
+  unreadable: 0,
+  problems: [],
+};
+
+const before = {
+  id: "0b8f3c1e-5d0a-4f53-9d5e-2f1f6c0a7b11",
+  uploaded: false,
+  is_default: true,
+  address: "https://source.example.com/definitions.zip",
+  version: "aaa1111",
+  added_at: "2026-12-20T12:00:00Z",
+  sites: 3,
+};
+
+it("goes back to the set before, after a question", async () => {
+  const user = userEvent.setup();
+  const section = await openDefinitions({ ...mockDefinitions, before });
+  await user.click(
+    within(section).getByRole("button", { name: "Use the set before" }),
+  );
+  const heading = await screen.findByRole("heading", {
+    name: "Go back to version aaa1111?",
+  });
+  expect(heading).toHaveFocus();
+  expect(screen.getByText(/skips version ed76c8a/)).toHaveTextContent(
+    "3 of your sites use a definition",
+  );
+  expect(fact(section, "Version")).toBe("ed76c8a");
+  await user.click(screen.getByRole("button", { name: "Go back" }));
+  expect(
+    await screen.findByText("Bloom uses version aaa1111 now."),
+  ).toHaveFocus();
+  expect(fact(section, "Version")).toBe("aaa1111");
+});
+
+it("does not go forward again when somebody else went back first", async () => {
+  const user = userEvent.setup();
+  const section = await openDefinitions({ ...mockDefinitions, before });
+  await user.click(
+    within(section).getByRole("button", { name: "Use the set before" }),
+  );
+  setMockDefinitions({
+    ...mockDefinitions,
+    before: { ...before, id: "1b8f3c1e-5d0a-4f53-9d5e-2f1f6c0a7b11" },
+  });
+  await user.click(screen.getByRole("button", { name: "Go back" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Somebody else changed the definitions in the meantime",
+  );
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(
+    within(section).getByRole("button", { name: "Use the set before" }),
+  ).toHaveFocus();
+});
+
+it("has no way back without a set before", async () => {
+  const section = await openDefinitions();
+  expect(
+    within(section).queryByRole("button", { name: "Use the set before" }),
+  ).toBeNull();
+});
+
+it("says that only the look for newer definitions failed", async () => {
+  const section = await openDefinitions({
+    ...mockDefinitions,
+    failure: { message: "the source cannot be reached" },
+  });
+  expect(within(section).getByRole("alert")).toHaveTextContent(
+    "Bloom could not look for newer definitions at the public set on GitHub: the source cannot be reached. It keeps the ones below.",
+  );
+});
+
+it("tries a failed look again when asked, and shows what came of it without a reload", async () => {
+  const user = userEvent.setup();
+  const section = await openDefinitions({
+    ...mockDefinitions,
+    failure: { message: "the source cannot be reached" },
+  });
+  await user.click(
+    within(section).getByRole("button", { name: "Try again now" }),
+  );
+  await waitFor(() => {
+    expect(within(section).getByRole("status")).toHaveTextContent(
+      "Bloom looks for newer definitions at the public set on GitHub.",
+    );
+  });
+  setMockDefinitions({
+    ...mockDefinitions,
+    set: { ...newest, version: "bbb2222" },
+  });
+  await waitFor(
+    () => {
+      expect(fact(section, "Version")).toBe("bbb2222");
+    },
+    { timeout: 4_000 },
+  );
+  expect(within(section).getByRole("status")).toBeEmptyDOMElement();
+});
+
+it.each([
+  ["a failure", { failure: { message: "away" } }, 30_000],
+  ["a look", { looking: true }, 3_000],
+  ["a first load", { loading: true }, 3_000],
+  ["a load that failed", { loading: true, failure: { message: "x" } }, 30_000],
+  ["nothing", {}, false],
+])("asks again during %s", (_, part, want) => {
+  expect(readAgainAfter({ ...mockDefinitions, ...part })).toBe(want);
+});

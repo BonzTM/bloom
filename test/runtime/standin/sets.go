@@ -23,6 +23,17 @@ type Sets struct {
 	// Cut makes it send only the first half, as a broken connection or a full disk at
 	// the source does.
 	Cut atomic.Bool
+	// Hold keeps every answer back until the caller has gone or it is false again.
+	Hold atomic.Bool
+	// archive is the version that it has now.
+	archive atomic.Pointer[[]byte]
+}
+
+// Publish puts a newer version with this definition there. Its SHA-256 is another one.
+func (s *Sets) Publish(definition []byte, version string) error {
+	archive, err := packSites(time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC), map[string][]byte{"api": append(bytes.Clone(definition), "\n# "+version+"\n"...)})
+	s.archive.Store(&archive)
+	return err
 }
 
 // NewSets starts a source on a private address. Its archive has one definition.
@@ -32,10 +43,18 @@ func NewSets(ctx context.Context, host string, definition []byte) (*Sets, error)
 		return nil, fmt.Errorf("pack the set: %w", err)
 	}
 	s := &Sets{}
-	s.Server, err = serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		answer := archive
+	s.archive.Store(&archive)
+	s.Server, err = serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for s.Hold.Load() {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		answer := *s.archive.Load()
 		if s.Cut.Load() {
-			answer = archive[:len(archive)/2]
+			answer = answer[:len(answer)/2]
 		}
 		if _, sendErr := w.Write(answer); sendErr != nil {
 			return // Bloom has stopped.

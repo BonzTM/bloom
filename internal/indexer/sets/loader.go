@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
@@ -34,6 +35,10 @@ const (
 	saveLimit     = 30 * time.Second
 	leaseTime     = 3 * time.Minute
 	maxRedirects  = 5
+	// lookInterval is the time between two looks for a newer set. lookSpread keeps
+	// installations that started together from asking together.
+	lookInterval = 24 * time.Hour
+	lookSpread   = time.Hour
 )
 
 // Dependencies are the boundaries of the loader.
@@ -48,8 +53,8 @@ type Dependencies struct {
 	Dialer   outbound.Dialer
 }
 
-// Loader gets the first set. A lease lets one process load at a time. Later versions
-// of a set are not its work.
+// Loader gets the first set, and looks for a newer one once a day. A lease lets one process
+// load at a time.
 type Loader struct{ deps Dependencies }
 
 // NewLoader validates dependencies and returns a stopped loader.
@@ -76,9 +81,10 @@ func (l *Loader) Run(ctx context.Context) error {
 	}
 }
 
-// RunOnce loads a set when there is none, no wait, and no other process that does it.
+// RunOnce loads a set when one is wanted or the day is over, without a wait, and while no other
+// process does it.
 func (l *Loader) RunOnce(ctx context.Context) error {
-	if state, err := l.state(ctx); err != nil || !l.isDue(state) {
+	if state, err := l.state(ctx); err != nil || !isDue(state, l.deps.Clock.Now()) {
 		return err
 	}
 	token, claimed, err := l.claim(ctx)
@@ -87,7 +93,7 @@ func (l *Loader) RunOnce(ctx context.Context) error {
 	}
 	// Another process can have loaded it, or failed, just before the claim.
 	state, err := l.state(ctx)
-	if err != nil || !l.isDue(state) {
+	if err != nil || !isDue(state, l.deps.Clock.Now()) {
 		return errors.Join(err, l.release(ctx, token, state))
 	}
 	err = l.deps.Gate.Do(ctx, func(ctx context.Context) error { return l.load(ctx, token, state) })
@@ -107,8 +113,10 @@ func wasStopped(ctx context.Context, err error) bool {
 		errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrModuleCallEnded)
 }
 
-func (l *Loader) isDue(state core.DefinitionSourceState) bool {
-	return state.Wanted && (state.RetryAt == nil || !state.RetryAt.After(l.deps.Clock.Now()))
+// isDue tells that a set is wanted, or that the day is over, and no wait holds it.
+func isDue(state core.DefinitionSourceState, now time.Time) bool {
+	isOver := func(wait *time.Time) bool { return wait == nil || !wait.After(now) }
+	return isOver(state.RetryAt) && (state.Wanted || state.SetAddress != "" && isOver(state.NextLookAt))
 }
 
 func (l *Loader) state(ctx context.Context) (core.DefinitionSourceState, error) {
@@ -148,10 +156,15 @@ func (l *Loader) load(ctx context.Context, token string, state core.DefinitionSo
 	if err != nil {
 		return fmt.Errorf("read the set: %w", err)
 	}
+	next := l.now().Add(lookInterval + rand.N(lookSpread)) //nolint:gosec // It is no secret.
+	if found.SHA256 == state.SkippedSHA256 || found.SHA256 == state.SetSHA256 && address == state.SetAddress {
+		return l.keep(ctx, token, next)
+	}
 	set, err := newSet(address, found, l.now())
 	if err != nil {
 		return err
 	}
+	set.NextLookAt = &next
 	saveCtx, cancel := context.WithTimeout(ctx, saveLimit)
 	defer cancel()
 	if err := l.deps.Writer.UseDefinitionSet(saveCtx, token, set); err != nil {
@@ -160,6 +173,13 @@ func (l *Loader) load(ctx context.Context, token string, state core.DefinitionSo
 	l.deps.Logger.InfoContext(ctx, "definitions loaded", "version", set.Version,
 		"definitions", len(set.Definitions), "unreadable", countProblems(set.Definitions))
 	return nil
+}
+
+// keep ends a look that found nothing new.
+func (l *Loader) keep(ctx context.Context, token string, nextLook time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, storeLimit)
+	defer cancel()
+	return l.deps.Writer.KeepDefinitionSet(ctx, token, nextLook)
 }
 
 func (l *Loader) download(ctx context.Context, state core.DefinitionSourceState) (address string, archive []byte, err error) {

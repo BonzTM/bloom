@@ -39,6 +39,12 @@ func (f *fakeDefinitionSets) Retry(context.Context) (sets.State, error) {
 	return f.state, f.err
 }
 
+func (f *fakeDefinitionSets) UseBefore(_ context.Context, setID string) (sets.State, error) {
+	f.address = setID
+	f.changes++
+	return f.state, f.err
+}
+
 func (f *fakeDefinitionSets) Upload(_ context.Context, receive func() ([]byte, error)) (sets.State, error) {
 	if _, err := receive(); err != nil {
 		return sets.State{}, err
@@ -64,11 +70,16 @@ func TestDefinitionStateHasItsContract(t *testing.T) {
 	}{
 		"before the first set": {
 			sets.State{Source: core.DefinitionSourceState{Address: "https://sets.test/set.zip", Wanted: true}, IsDefault: true},
-			`"is_default":true},"loading":true}`, `"set"`,
+			`"is_default":true},"loading":true,"looking":false}`, `"set"`,
 		},
 		"the source is away": {
 			sets.State{Source: core.DefinitionSourceState{Wanted: true, Failures: 2, Failure: "the source cannot be reached", RetryAt: &at}},
 			`"failure":{"message":"the source cannot be reached","tries":2,"retry_at":"2027-01-01T12:00:00Z"}`, `"set"`,
+		},
+		"a look for a newer one": {sets.State{Set: summary, IsLooking: true}, `"loading":false,"looking":true`, `"failure"`},
+		"one to go back to": {
+			sets.State{Set: summary, Before: &core.DefinitionSetBefore{Set: core.DefinitionSet{ID: testSetID, Version: "abb", AddedAt: at}, Sites: 3}},
+			`"before":{"id":"` + testSetID + `","uploaded":true,"is_default":false,"version":"abb","added_at":"2027-01-01T12:00:00Z","sites":3}`, `"failure"`,
 		},
 		"a download":                {sets.State{Set: summary}, `"uploaded":false,"is_default":false,"address":"https://sets.test/set.zip"`, `"license"`},
 		"an upload":                 {sets.State{Set: &uploaded}, `"uploaded":true,"is_default":false,"version":"abc"`, `"failure"`},
@@ -152,11 +163,39 @@ func TestDefinitionRetryKeepsTheSource(t *testing.T) {
 	}
 }
 
+const testSetID = "00000000-0000-4000-8000-0000000000aa"
+
+func TestGoingBackToTheSetBefore(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	for name, test := range map[string]struct {
+		body   string
+		err    error
+		status int
+		want   string
+		result telemetry.AuditResult
+	}{
+		"the set before":      {`{"id":"` + testSetID + `"}`, nil, 200, `"loading"`, telemetry.AuditSuccess},
+		"somebody was faster": {`{"id":"` + testSetID + `"}`, core.ErrDefinitionSetChanged, 409, `"code":"definition_set_changed"`, telemetry.AuditFailure},
+		"no set":              {`{}`, nil, 422, `"field":"id"`, ""},
+	} {
+		h.definitionSets.err, h.definitionSets.address = test.err, ""
+		h.audit.reset()
+		response := h.sendJSON(t, http.MethodPost, definitionsPath+"/before", test.body, cookie)
+		if response.Code != test.status || !strings.Contains(response.Body.String(), test.want) || test.status != 422 && h.definitionSets.address != testSetID {
+			t.Errorf("%s = %d %s", name, response.Code, response.Body)
+		}
+		if events := h.audit.snapshot(); test.result == "" && len(events) != 0 ||
+			test.result != "" && (len(events) != 1 || events[0].Action != "definition_set.restore" || events[0].Result != test.result) {
+			t.Errorf("%s: the security log has %+v", name, events)
+		}
+	}
+}
+
 // SD-11 for sets: a change by somebody without the permission, or by a visitor.
 func TestSD11DefinitionsNeedThePermission(t *testing.T) {
 	h, cookie := newIndexerHarness(t)
 	h.authorization.permissions[h.store.accounts["alice"].ID] = []core.Permission{core.PermissionRequestsApprove}
-	for _, call := range [][2]string{{http.MethodGet, definitionsPath}, {http.MethodPut, definitionsPath + "/source"}, {http.MethodPut, definitionsPath + "/set"}, {http.MethodPost, definitionsPath + "/retry"}} {
+	for _, call := range [][2]string{{http.MethodGet, definitionsPath}, {http.MethodPut, definitionsPath + "/source"}, {http.MethodPut, definitionsPath + "/set"}, {http.MethodPost, definitionsPath + "/retry"}, {http.MethodPost, definitionsPath + "/before"}} {
 		h.audit.reset()
 		if got := h.sendJSON(t, call[0], call[1], `{"address":null}`, cookie); got.Code != http.StatusForbidden {
 			t.Errorf("%s %s without the permission = %d", call[0], call[1], got.Code)

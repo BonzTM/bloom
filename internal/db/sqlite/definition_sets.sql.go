@@ -147,19 +147,62 @@ func (q *Queries) GetDefinition(ctx context.Context, arg GetDefinitionParams) (G
 	return i, err
 }
 
+const getDefinitionSetBefore = `-- name: GetDefinitionSetBefore :one
+SELECT before.id, before.address, before.version, before.sha256, before.published_at, before.license, before.added_at,
+       (SELECT COUNT(*) FROM indexer_site_definitions) AS sites
+FROM definition_source AS source
+JOIN definition_sets AS before ON before.id = source.previous_set_id
+WHERE source.id = 1
+`
+
+type GetDefinitionSetBeforeRow struct {
+	ID          string
+	Address     string
+	Version     string
+	Sha256      string
+	PublishedAt sql.NullString
+	License     string
+	AddedAt     string
+	Sites       int64
+}
+
+func (q *Queries) GetDefinitionSetBefore(ctx context.Context) (GetDefinitionSetBeforeRow, error) {
+	row := q.db.QueryRowContext(ctx, getDefinitionSetBefore)
+	var i GetDefinitionSetBeforeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Address,
+		&i.Version,
+		&i.Sha256,
+		&i.PublishedAt,
+		&i.License,
+		&i.AddedAt,
+		&i.Sites,
+	)
+	return i, err
+}
+
 const getDefinitionSource = `-- name: GetDefinitionSource :one
 
-SELECT address, hosts, load_wanted, current_set_id, failures, failure, retry_at FROM definition_source WHERE id = 1
+SELECT source.address, source.hosts, source.load_wanted, source.current_set_id, source.failures, source.failure, source.retry_at,
+       source.next_look_at, source.skipped_sha256, used.address AS set_address, used.sha256 AS set_sha256
+FROM definition_source AS source
+LEFT JOIN definition_sets AS used ON used.id = source.current_set_id
+WHERE source.id = 1
 `
 
 type GetDefinitionSourceRow struct {
-	Address      string
-	Hosts        string
-	LoadWanted   int64
-	CurrentSetID sql.NullString
-	Failures     int64
-	Failure      string
-	RetryAt      sql.NullString
+	Address       string
+	Hosts         string
+	LoadWanted    int64
+	CurrentSetID  sql.NullString
+	Failures      int64
+	Failure       string
+	RetryAt       sql.NullString
+	NextLookAt    sql.NullString
+	SkippedSha256 string
+	SetAddress    sql.NullString
+	SetSha256     sql.NullString
 }
 
 // The sets of definitions of spec 0007, and the source that they come from.
@@ -174,13 +217,17 @@ func (q *Queries) GetDefinitionSource(ctx context.Context) (GetDefinitionSourceR
 		&i.Failures,
 		&i.Failure,
 		&i.RetryAt,
+		&i.NextLookAt,
+		&i.SkippedSha256,
+		&i.SetAddress,
+		&i.SetSha256,
 	)
 	return i, err
 }
 
 const getDefinitionState = `-- name: GetDefinitionState :many
 SELECT source.address AS source_address, source.hosts, source.load_wanted, source.current_set_id, source.failures, source.failure,
-       source.retry_at, used.address, used.version, used.sha256, used.published_at, used.license, used.added_at,
+       source.retry_at, source.next_look_at, used.address, used.version, used.sha256, used.published_at, used.license, used.added_at,
        (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id) AS definitions,
        (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id AND counted.problem <> '') AS unreadable,
        broken.site_id, broken.problem
@@ -200,6 +247,7 @@ type GetDefinitionStateRow struct {
 	Failures      int64
 	Failure       string
 	RetryAt       sql.NullString
+	NextLookAt    sql.NullString
 	Address       sql.NullString
 	Version       sql.NullString
 	Sha256        sql.NullString
@@ -231,6 +279,7 @@ func (q *Queries) GetDefinitionState(ctx context.Context, rowLimit int64) ([]Get
 			&i.Failures,
 			&i.Failure,
 			&i.RetryAt,
+			&i.NextLookAt,
 			&i.Address,
 			&i.Version,
 			&i.Sha256,
@@ -253,6 +302,27 @@ func (q *Queries) GetDefinitionState(ctx context.Context, rowLimit int64) ([]Get
 		return nil, err
 	}
 	return items, nil
+}
+
+const keepDefinitionSet = `-- name: KeepDefinitionSet :execrows
+UPDATE definition_source
+SET load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL, next_look_at = ?1,
+    lease_token = '', lease_expires_at = NULL
+WHERE id = 1 AND lease_token = ?2
+`
+
+type KeepDefinitionSetParams struct {
+	NextLookAt sql.NullString
+	LeaseToken string
+}
+
+// The source has nothing new. The set in use stays, and the lease ends.
+func (q *Queries) KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, keepDefinitionSet, arg.NextLookAt, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listDefinitions = `-- name: ListDefinitions :many
@@ -349,7 +419,7 @@ const setDefinitionSource = `-- name: SetDefinitionSource :exec
 INSERT INTO definition_source (id, address, hosts) VALUES (1, ?1, ?2)
 ON CONFLICT (id) DO UPDATE SET
     address = excluded.address, hosts = excluded.hosts, load_wanted = TRUE, failures = 0, failure = '', retry_at = NULL,
-    lease_token = '', lease_expires_at = NULL
+    lease_token = '', lease_expires_at = NULL, skipped_sha256 = ''
 `
 
 type SetDefinitionSourceParams struct {
@@ -366,18 +436,38 @@ func (q *Queries) SetDefinitionSource(ctx context.Context, arg SetDefinitionSour
 const useDefinitionSet = `-- name: UseDefinitionSet :execrows
 UPDATE definition_source
 SET previous_set_id = current_set_id, current_set_id = ?1, load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL,
-    lease_token = '', lease_expires_at = NULL
-WHERE id = 1 AND lease_token = ?2
+    lease_token = '', lease_expires_at = NULL, next_look_at = ?2, skipped_sha256 = ''
+WHERE id = 1 AND lease_token = ?3
 `
 
 type UseDefinitionSetParams struct {
 	SetID      sql.NullString
+	NextLookAt sql.NullString
 	LeaseToken string
 }
 
 // It ends the lease, so a process without it changes nothing.
 func (q *Queries) UseDefinitionSet(ctx context.Context, arg UseDefinitionSetParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, useDefinitionSet, arg.SetID, arg.LeaseToken)
+	result, err := q.db.ExecContext(ctx, useDefinitionSet, arg.SetID, arg.NextLookAt, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const useDefinitionSetBefore = `-- name: UseDefinitionSetBefore :execrows
+UPDATE definition_source
+SET current_set_id = previous_set_id, previous_set_id = current_set_id,
+    skipped_sha256 = COALESCE((SELECT sha256 FROM definition_sets WHERE definition_sets.id = definition_source.current_set_id), ''),
+    load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL
+WHERE id = 1 AND previous_set_id = ?1
+`
+
+// Both sets change places. The one that was in use is skipped from now on. It ends the lease
+// of a process that loads, and the wish for a set of another source, because both are a step
+// forward again. The daily look goes on for a set of a source.
+func (q *Queries) UseDefinitionSetBefore(ctx context.Context, setID sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, useDefinitionSetBefore, setID)
 	if err != nil {
 		return 0, err
 	}
@@ -388,7 +478,7 @@ const useUploadedDefinitionSet = `-- name: UseUploadedDefinitionSet :exec
 INSERT INTO definition_source (id, current_set_id, load_wanted) VALUES (1, ?1, FALSE)
 ON CONFLICT (id) DO UPDATE SET
     previous_set_id = definition_source.current_set_id, current_set_id = excluded.current_set_id, load_wanted = FALSE,
-    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL
+    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL, next_look_at = NULL, skipped_sha256 = ''
 `
 
 func (q *Queries) UseUploadedDefinitionSet(ctx context.Context, setID sql.NullString) error {

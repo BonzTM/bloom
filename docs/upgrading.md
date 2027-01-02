@@ -65,6 +65,7 @@ The number is the migration that a version brings.
 | 00063 downloads | It adds an empty table for what Bloom sends to the download clients. An older version sends nothing, and keeps the table. What waited is sent after the next upgrade, and what was accepted is found there. A down migration deletes the table. The jobs at the clients go on. |
 | 00064 sites with a definition | An older version shows every site with a definition as off and makes no call to it. Do not turn one on there, and do not change its key: it does not work, and you have to enter the key again after the next upgrade. Otherwise each one is on or off as before then. A down migration deletes these sites. |
 | 00065 downloads permission | Only the `owner` role gets `downloads.manage`, and the rules of [automatic approval](#automatic-approval) apply to it too. |
+| 00066 daily look for definitions | Nothing. Bloom now looks once a day for a newer set at its source. An older version does not. A down migration forgets which set you went back from. |
 
 ### Modules that are turned on
 

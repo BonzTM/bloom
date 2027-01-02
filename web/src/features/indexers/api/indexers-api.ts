@@ -132,6 +132,14 @@ export class IndexersApi {
   }
 
   // It names no source, so a page with an older one cannot bring it back.
+  useDefinitionsBefore(id: string): Promise<DefinitionState> {
+    return this.#client.requestJson(
+      `${DEFINITIONS_PATH}/before`,
+      definitionStateSchema,
+      { method: "POST", body: { id } },
+    );
+  }
+
   retryDefinitions(): Promise<DefinitionState> {
     return this.#client.requestJson(
       `${DEFINITIONS_PATH}/retry`,

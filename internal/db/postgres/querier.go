@@ -316,6 +316,7 @@ type Querier interface {
 	GetCatalogItemLibrary(ctx context.Context, arg GetCatalogItemLibraryParams) (string, error)
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
 	GetDefinition(ctx context.Context, arg GetDefinitionParams) (GetDefinitionRow, error)
+	GetDefinitionSetBefore(ctx context.Context) (GetDefinitionSetBeforeRow, error)
 	// The sets of definitions of spec 0007, and the source that they come from.
 	GetDefinitionSource(ctx context.Context) (GetDefinitionSourceRow, error)
 	// The source, the set in use, and the first files with a problem, one in each row, so that all
@@ -392,6 +393,8 @@ type Querier interface {
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
 	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
 	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
+	// The source has nothing new. The set in use stays, and the lease ends.
+	KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error)
 	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountAPIKeys(ctx context.Context, arg ListAccountAPIKeysParams) ([]ListAccountAPIKeysRow, error)
@@ -789,6 +792,10 @@ type Querier interface {
 	UpsertWatchPosition(ctx context.Context, arg UpsertWatchPositionParams) error
 	// It ends the lease, so a process without it changes nothing.
 	UseDefinitionSet(ctx context.Context, arg UseDefinitionSetParams) (int64, error)
+	// Both sets change places. The one that was in use is skipped from now on. It ends the lease
+	// of a process that loads, and the wish for a set of another source, because both are a step
+	// forward again. The daily look goes on for a set of a source.
+	UseDefinitionSetBefore(ctx context.Context, setID sql.NullString) (int64, error)
 	UseUploadedDefinitionSet(ctx context.Context, setID sql.NullString) error
 	UsernamesByAccountIDs(ctx context.Context, accountIdsJson json.RawMessage) ([]UsernamesByAccountIDsRow, error)
 	// Somebody repaired the client, so nothing waits for its next try.

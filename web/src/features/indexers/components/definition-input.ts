@@ -70,6 +70,9 @@ export function describeDefinitionError(error: unknown): string | undefined {
     if (error.code === "module_disabled") {
       return "Indexers was turned off in the meantime, so nothing was saved.";
     }
+    if (error.code === "definition_set_changed") {
+      return "Somebody else changed the definitions in the meantime, so nothing was changed now. Cancel, and look at them again.";
+    }
     if (error.code === "validation_failed") {
       return "Nothing was changed. Correct the field below.";
     }

@@ -241,6 +241,8 @@ type DefinitionSource struct {
 	RetryAt        sql.NullTime
 	LeaseToken     string
 	LeaseExpiresAt sql.NullTime
+	NextLookAt     sql.NullTime
+	SkippedSha256  string
 }
 
 type DeletedWatch struct {

@@ -23,7 +23,7 @@ function SourceName({
 
 // What Bloom does about the definitions now. Nothing, when it has them.
 export function DefinitionProgress({
-  state: { source, loading, failure, set },
+  state: { source, loading, looking, failure, set },
 }: Readonly<{ state: DefinitionState }>): ReactNode {
   const from = (
     <SourceName
@@ -37,11 +37,17 @@ export function DefinitionProgress({
       <p role="status" className="create-note">
         {loading && failure === undefined ? (
           <>Bloom gets the definitions from {from}. This can take 2 minutes.</>
+        ) : looking === true && failure === undefined ? (
+          <>Bloom looks for newer definitions at {from}.</>
         ) : null}
       </p>
       {failure === undefined ? null : (
         <p role="alert">
-          Bloom has no definitions from {from}: {failure.message}.
+          {loading
+            ? "Bloom has no definitions from "
+            : "Bloom could not look for newer definitions at "}
+          {from}: {failure.message}.
+          {loading ? null : " It keeps the ones below."}
           {failure.retry_at === undefined ? null : (
             <>
               {" "}

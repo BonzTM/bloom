@@ -86,11 +86,30 @@ export const definitionStateSchema = z.object({
     is_default: z.boolean(),
   }),
   loading: z.boolean(),
+  // Bloom asks for a newer set now.
+  looking: z.boolean().optional(),
   failure: z
     .object({ message: z.string(), retry_at: momentSchema.optional() })
     .optional(),
   set: definitionSetSchema.optional(),
+  // The set that one can go back to.
+  before: z
+    .object({
+      id: z.uuid(),
+      uploaded: z.boolean(),
+      is_default: z.boolean(),
+      address: z.string().optional(),
+      version: z.string(),
+      published_at: momentSchema.optional(),
+      added_at: momentSchema,
+      sites: countSchema,
+    })
+    .optional(),
 });
+
+export type DefinitionSetBefore = NonNullable<
+  z.output<typeof definitionStateSchema>["before"]
+>;
 
 export type DefinitionState = z.output<typeof definitionStateSchema>;
 
