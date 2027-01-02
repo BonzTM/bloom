@@ -22,16 +22,52 @@ func (s Site) UsedCode() bool {
 	})
 }
 
-// Login has the settings that the login sends, such as the name and the password.
+// Login has the settings that the sign-in sends, such as the name and the password, wherever the
+// definition puts them.
 func (s Site) Login() map[string]string {
-	login := map[string]string{}
+	sent, login := s.Definition.Login.templates(), map[string]string{}
 	for _, setting := range s.Definition.Settings {
-		isSent := slices.ContainsFunc(s.Definition.Login.Inputs, func(input Input) bool { return input.Value.uses(setting.Name) })
+		isSent := slices.ContainsFunc(sent, func(template Template) bool { return template.uses(setting.Name) })
 		if isSent && !setting.OneTime() {
 			login[setting.Name] = s.entered(setting)
 		}
 	}
 	return login
+}
+
+// templates are all that decide what a sign-in sends, and where.
+func (l Login) templates() []Template {
+	all := []Template{l.Path, l.SubmitPath}
+	for _, input := range slices.Concat(l.Inputs, l.Headers) {
+		all = append(all, input.Value)
+	}
+	for _, field := range l.SelectorInputs {
+		all = append(all, field.Block.templates()...)
+	}
+	return all
+}
+
+func (b Block) templates() []Template {
+	var all []Template
+	for _, text := range []*Template{b.Text, b.Default} {
+		if text != nil {
+			all = append(all, *text)
+		}
+	}
+	for _, selector := range []*Selector{b.Selector, b.Remove} {
+		if selector != nil {
+			all = append(all, selector.Source)
+		}
+	}
+	for _, one := range b.Case {
+		if all = append(all, one.Value); one.Selector != nil {
+			all = append(all, one.Selector.Source)
+		}
+	}
+	for _, filter := range b.Filters {
+		all = append(all, filter.Args...)
+	}
+	return all
 }
 
 // With is the same site with other settings.

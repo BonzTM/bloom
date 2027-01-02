@@ -852,6 +852,24 @@ func TestReviewKeepsToTheLimitsOfTheLogin(t *testing.T) {
 	})
 }
 
+// The site asks for a wait during a review. That can be the fault of the newer definition, so the
+// session of the site stays, and no password goes out.
+func TestReviewThatIsAskedToWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPasswordHarness(t)
+		defer signIns(t, h.service)()
+		h.world.accounts.quiet, h.world.accounts.wait = true, 2*time.Hour
+		newer := version("misreads")
+		h.publish("2", newer)
+		if _, err := h.service.Update(t.Context(), site.ID, 1, reviewed(newer)); indexer.FailureReason(err) != "limited" {
+			t.Errorf("the review: %v", err)
+		}
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 1 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		}
+	})
+}
+
 // A review that fails leaves the site as it was: with its copy, and with the session that works.
 func TestFailedReviewLeavesTheSiteAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
