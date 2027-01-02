@@ -468,3 +468,33 @@ func TestAC3MessageToOnePersonReplacesTheChannelRecipients(t *testing.T) {
 		t.Fatalf("SMTP server: %v", err)
 	}
 }
+
+// A mail server takes the connection and goes silent. The end of the context, as at a stop
+// of Bloom, must end the call at once, and not after the time limit of the connection.
+func TestSendEndsWithItsContextWhenTheServerIsSilent(t *testing.T) {
+	t.Parallel()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := make(chan net.Conn, 1)
+	go func() {
+		if connection, err := listener.Accept(); err == nil {
+			connected <- connection
+		}
+	}()
+	client := fixtureClient(t, &smtpFixture{address: listener.Addr().String()}, core.NotificationTLSStartTLS, core.NotificationAuthPlain)
+	client.config.Timeout = 10 * time.Second
+	ctx, cancel := context.WithCancel(t.Context())
+	sent := make(chan error, 1)
+	go func() { sent <- client.Send(ctx, testMessage()) }()
+	connection := <-connected
+	began := time.Now()
+	cancel()
+	if err := <-sent; err == nil || time.Since(began) > 2*time.Second {
+		t.Errorf("Send returned %v, %s after the end of its context", err, time.Since(began))
+	}
+	if err := errors.Join(connection.Close(), listener.Close()); err != nil {
+		t.Error(err)
+	}
+}

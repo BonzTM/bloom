@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -322,6 +323,43 @@ func TestServePropagatesPlaybackStartupFailure(t *testing.T) {
 	want := []string{"playback", "media", "database", "tracer"}
 	if got := order.snapshot(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("startup failure shutdown order = %v, want %v", got, want)
+	}
+}
+
+// A worker can hang in a call that ignores the end of its context. The process must end
+// all the same after the time for a stop, and say why.
+func TestServeEndsWithoutAWorkerThatHangs(t *testing.T) {
+	order := &shutdownOrder{}
+	pool := sql.OpenDB(shutdownDBConnector{order: order, closed: &atomic.Bool{}})
+	srv := httpapi.New(config.HTTPConfig{
+		Addr: "127.0.0.1:0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 1 << 20,
+	}, httpapi.Deps{
+		Logger: slog.New(slog.DiscardHandler), Metrics: telemetry.NopMetrics{},
+		Readiness: telemetry.NewReadiness(true), Pinger: pool,
+	})
+	release := make(chan struct{})
+	defer close(release)
+	ctx, stop := context.WithCancel(t.Context())
+	logs := &messages{}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := serve(
+			ctx, srv, nil, nil, []worker{{name: "hangs", run: func(context.Context) error { <-release; return nil }}},
+			&recordingMediaCloser{order: order}, pool, &recordingTracer{order: order}, slog.New(logs),
+			time.Second, func(net.Addr) { stop() },
+			func(ctx context.Context, network, address string) (net.Listener, error) {
+				return (&net.ListenConfig{}).Listen(ctx, network, address)
+			},
+		)
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err == nil || !strings.Contains(err.Error(), "wait for workers") || !slices.Contains(logs.snapshot(), "workers did not end in time") {
+			t.Errorf("serve = %v, log %q", err, logs.snapshot())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the process still waits for the worker, 5 seconds after a stop with a grace of 1 second")
 	}
 }
 

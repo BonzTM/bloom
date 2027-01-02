@@ -18,12 +18,13 @@ const (
 	maxRetryDelay          = 6 * time.Hour
 	defaultDegradedAfter   = 3
 	defaultRetentionBatch  = 500
-	// recordLimit is how long the result of a sent message can take to store, also after
-	// Bloom was told to stop.
-	recordLimit = 3 * time.Second
-	// stopLimit is how long a message that is under way can go on after that. With
-	// recordLimit it stays below 10 seconds, after which Docker kills a container.
-	stopLimit = 5 * time.Second
+	// recordInterval is the time between two tries to store the answer of a channel.
+	recordInterval = time.Second
+	// After Bloom was told to stop, a message that is under way can go on for stopSendLimit,
+	// and its answer has stopRecordLimit to be stored. Together they stay below 10 seconds,
+	// after which Docker kills a container.
+	stopSendLimit   = 5 * time.Second
+	stopRecordLimit = 3 * time.Second
 )
 
 // ChannelResolver resolves a channel for one claimed delivery.
@@ -229,13 +230,14 @@ func (w *Worker) deliver(ctx context.Context, delivery core.NotificationDelivery
 	return w.complete(ctx, delivery)
 }
 
-// complete records an answer also when Bloom stops. Otherwise a restart sends the message
-// again, although the channel has it.
+// complete stores the answer of a channel. Without it, the channel would get the message
+// again after the lease. So it tries for as long as the lease lasts when the database is
+// busy, and for a short time also when Bloom stops.
 func (w *Worker) complete(ctx context.Context, delivery core.NotificationDelivery) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+	ctx, cancel := outlast(ctx, max(w.config.LeaseDuration-w.config.SendTimeout, stopRecordLimit), stopRecordLimit)
 	defer cancel()
 	now := core.NormalizeTime(w.deps.Clock.Now())
-	if err := w.deps.Store.CompleteNotificationDelivery(ctx, delivery.ID, delivery.LeaseToken, now); err != nil {
+	if err := w.storeAnswer(ctx, delivery, now); err != nil {
 		return fmt.Errorf("complete notification delivery: %w", err)
 	}
 	if err := w.recordHealth(ctx, delivery, true, false, now); err != nil {
@@ -243,6 +245,20 @@ func (w *Worker) complete(ctx context.Context, delivery core.NotificationDeliver
 	}
 	w.deps.Metrics.ObserveNotificationDelivery(string(delivery.ChannelKind), "sent")
 	return nil
+}
+
+func (w *Worker) storeAnswer(ctx context.Context, delivery core.NotificationDelivery, at time.Time) error {
+	for {
+		err := w.deps.Store.CompleteNotificationDelivery(ctx, delivery.ID, delivery.LeaseToken, at)
+		if err == nil || errors.Is(err, core.ErrNotFound) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(recordInterval):
+		}
+	}
 }
 
 // errLeaseLost ends the work on a personal message without a change to it.
@@ -265,23 +281,25 @@ func (w *Worker) send(
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	sendCtx, cancel := w.sendContext(ctx)
+	// The channel can have a message that is under way already, and would get it again after
+	// a restart. So a stop leaves it a while for the answer.
+	sendCtx, cancel := outlast(ctx, w.config.SendTimeout, stopSendLimit)
 	defer cancel()
 	return channel.Send(sendCtx, message)
 }
 
-// sendContext lets a message that is under way wait for its answer for a while when Bloom
-// stops. The channel can have it already, and would get it again after the restart.
-func (w *Worker) sendContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.config.SendTimeout)
+// outlast returns a context that ends after limit, and not together with ctx: it then has
+// afterStop left.
+func outlast(ctx context.Context, limit, afterStop time.Duration) (context.Context, context.CancelFunc) {
+	longer, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	forget := context.AfterFunc(ctx, func() {
 		select {
-		case <-time.After(stopLimit):
+		case <-time.After(afterStop):
 			cancel()
-		case <-sendCtx.Done():
+		case <-longer.Done():
 		}
 	})
-	return sendCtx, func() {
+	return longer, func() {
 		forget()
 		cancel()
 	}

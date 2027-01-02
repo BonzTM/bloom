@@ -96,6 +96,8 @@ func (c *Client) Send(ctx context.Context, message core.RenderedNotification) er
 		return err
 	}
 	defer func() { _ = connection.Close() }()
+	// SMTP knows no context. Without this, a silent server holds the call until the deadline.
+	defer context.AfterFunc(ctx, func() { _ = connection.Close() })()
 	client, err := c.smtpClient(connection)
 	if err != nil {
 		return smtpFailure("connect", true, err)

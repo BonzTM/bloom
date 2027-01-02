@@ -69,6 +69,7 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"quiet hours", alertQuietHours},
 		{"restart right after an answer", alertRestartAfterAnswer},
 		{"stop while a channel does not answer", alertStopWithADeadChannel},
+		{"database busy right after an answer", alertDatabaseBusy},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)
@@ -619,6 +620,42 @@ func alertRestartAfterAnswer(r *alertRig) {
 	defer r.start(&movedClock{})()
 	time.Sleep(5 * time.Minute)
 	r.want("no second copy after a clear answer", "wants opened")
+}
+
+// alertDatabaseBusy: other work keeps every connection to the database for 12 seconds, from
+// the moment at which the channel has the message. Nobody restarts Bloom.
+func alertDatabaseBusy(r *alertRig) {
+	defer r.start(&movedClock{})()
+	held := false
+	r.set(func() {
+		r.answered = func() {
+			connections := make([]*sql.Conn, 0, r.pool.Stats().MaxOpenConnections)
+			for range cap(connections) {
+				connection, err := r.pool.Conn(r.Context())
+				if err != nil {
+					r.Error(err)
+					return
+				}
+				connections = append(connections, connection)
+			}
+			held = true
+			time.AfterFunc(12*time.Second, func() {
+				for _, connection := range connections {
+					if err := connection.Close(); err != nil {
+						r.Error(err)
+					}
+				}
+			})
+		}
+	})
+	r.breaks()
+	time.Sleep(14 * time.Minute)
+	r.want("the channel answered once, and the database was busy", "wants opened")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !held {
+		r.Error("the database was never busy, so nothing is proven")
+	}
 }
 
 // alertStopWithADeadChannel: Docker kills a container 10 seconds after it asked it to stop.

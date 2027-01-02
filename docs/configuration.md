@@ -41,7 +41,7 @@ variable with its default.
 | `BLOOM_HTTP_WRITE_TIMEOUT` | `15s` | Bound on writing a response. |
 | `BLOOM_HTTP_IDLE_TIMEOUT` | `60s` | Idle keep-alive connection lifetime. |
 | `BLOOM_HTTP_MAX_BODY_BYTES` | `1048576` | Cap on non-streaming request bodies. |
-| `BLOOM_SHUTDOWN_GRACE` | `15s` | Total time for a clean stop. Keep it below the limit of your platform, and above twice your longest request. |
+| `BLOOM_SHUTDOWN_GRACE` | `15s` | Total time for a clean stop. Bloom ends at most a second later, also when something in it hangs. Keep it below the limit of your platform, and above twice your longest request. |
 | `BLOOM_TRUSTED_PROXY_CIDRS` | — | Address ranges of your reverse proxies, with commas. Bloom reads `X-Forwarded-For` only from them. |
 
 ## Sign-in and sessions

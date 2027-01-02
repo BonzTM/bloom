@@ -43,22 +43,47 @@ func serve(
 		}
 	}()
 	g, gctx := errgroup.WithContext(ctx)
-	serving := make(chan struct{})
+	serving, stopped := make(chan struct{}), make(chan error, 1)
 	startRuntimeWorkers(
-		gctx, g, serving, listener, srv, oidcProvider, playbackManager, workers,
+		gctx, g, serving, stopped, listener, srv, oidcProvider, playbackManager, workers,
 		media, pool, tp, logger, grace, listenerReady,
 	)
 	<-serving
 	listenerOwned = false
-	if err := g.Wait(); err != nil {
+	if err := waitUntilEnded(gctx, g, stopped, logger); err != nil {
 		return true, fmt.Errorf("run: %w", err)
 	}
 	logger.Info("stopped")
 	return true, nil
 }
 
+// endLimit is the time for the last goroutines after the shutdown, which has waited for the
+// workers already.
+const endLimit = time.Second
+
+// waitUntilEnded returns when everything has ended, or soon after the shutdown. A worker that
+// ignores the end of its context must not keep the process alive.
+func waitUntilEnded(ctx context.Context, g *errgroup.Group, stopped <-chan error, logger *slog.Logger) error {
+	ended := make(chan error, 1)
+	go func() { ended <- g.Wait() }()
+	var shutdownErr error
+	select {
+	case err := <-ended:
+		return err
+	case shutdownErr = <-stopped:
+	}
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(endLimit):
+		// The cause is the signal, or the failure of another worker that began the stop.
+		logger.Error("workers did not end in time", "error", shutdownErr, "cause", context.Cause(ctx))
+		return errors.Join(errors.New("workers did not end in time"), shutdownErr)
+	}
+}
+
 func startRuntimeWorkers(
-	ctx context.Context, g *errgroup.Group, serving chan struct{}, listener net.Listener,
+	ctx context.Context, g *errgroup.Group, serving chan struct{}, stopped chan<- error, listener net.Listener,
 	srv *httpapi.Server, oidcProvider oidcLifecycle, playbackManager playbackLifecycle,
 	workers []worker,
 	media mediaConnectionCloser, pool *sql.DB,
@@ -80,7 +105,9 @@ func startRuntimeWorkers(
 	})
 	g.Go(func() error {
 		<-ctx.Done()
-		return shutdown(srv, oidcProvider, playbackManager, &working, media, pool, tp, logger, grace)
+		err := shutdown(srv, oidcProvider, playbackManager, &working, media, pool, tp, logger, grace)
+		stopped <- err
+		return err
 	})
 	for _, worker := range workers {
 		g.Go(func() error {
