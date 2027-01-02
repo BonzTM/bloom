@@ -552,7 +552,7 @@ func TestPlaybackHistoryRejectsInvalidQuery(t *testing.T) {
 	}
 }
 
-func TestPlaybackGETDoesNotUseCSRFAuditResourceTable(t *testing.T) {
+func TestAPlaybackGETFromAnotherSiteIsNotRejected(t *testing.T) {
 	h := newAuthHarness(t, nil)
 	request := httptest.NewRequest(http.MethodGet, "https://bloom.test/api/v1/playback/now", nil)
 	request.Header.Set("Origin", "https://evil.example")
@@ -561,8 +561,8 @@ func TestPlaybackGETDoesNotUseCSRFAuditResourceTable(t *testing.T) {
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("cross-origin GET = %d, want authentication response", recorder.Code)
 	}
-	if got := csrfAuditResource(apiRouteInventory, "/api/v1/playback/now"); got != auditResourceRouteUnmatched {
-		t.Fatalf("playback GET CSRF resource = %q, want unmatched", got)
+	if got := csrfAuditResource(apiRouteInventory, "/api/v1/playback/now"); got != auditResourcePlayback {
+		t.Fatalf("playback CSRF resource = %q, want %q", got, auditResourcePlayback)
 	}
 }
 
