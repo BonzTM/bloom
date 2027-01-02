@@ -2,7 +2,11 @@ package bydefinition
 
 import (
 	"context"
+	"errors"
+	"net/url"
+	"slices"
 
+	"github.com/BonzTM/bloom/internal/indexer/definition"
 	"github.com/BonzTM/bloom/internal/indexer/reply"
 	"github.com/BonzTM/bloom/internal/outbound"
 )
@@ -47,13 +51,33 @@ func (c *Client) pastBotCheck(ctx context.Context, call func() (outbound.Respons
 		return response, checked // Nobody can pass the check of another host for the site.
 	}
 	c.checkedPage = ""
-	if response.Redirects == 0 && !c.followsLink {
-		c.checkedPage = response.Address.Reveal()
+	if page := response.Address.Reveal(); c.isForEverybody(ctx, page) {
+		c.checkedPage = page
 	}
 	if c.passes != nil {
 		c.passes.Drop(ctx)
 	}
 	return response, checked
+}
+
+// isForEverybody reports whether somebody with other credentials would call this same address.
+// So no credential is in it, also not a part that a template has changed. A link or a redirect of
+// the site is no such address: it can have a key that nobody knows as one.
+func (c *Client) isForEverybody(ctx context.Context, address string) bool {
+	other, now := c.site.WithOtherSecrets(), c.clock.Now()
+	requests, _, err := other.Requests(ctx, c.query, now)
+	if look, _, ok, lookErr := other.LoginRequest(ctx, now); ok && lookErr == nil {
+		requests = append(requests, look)
+	}
+	if other.SignsIn() {
+		signIn, _, signInErr := other.SignInRequest(ctx, now)
+		requests, err = append(requests, signIn), errors.Join(err, signInErr)
+	}
+	page, pageErr := url.Parse(address)
+	return errors.Join(err, pageErr) == nil && slices.ContainsFunc(requests, func(request definition.Request) bool {
+		theirs, err := url.Parse(request.URL)
+		return err == nil && theirs.RequestURI() == page.RequestURI()
+	})
 }
 
 func (c *Client) keepPass(ctx context.Context) {
@@ -69,7 +93,7 @@ func (c *Client) keepPass(ctx context.Context) {
 func (c *Client) Passes() Passes { return c.passes }
 
 // CheckedPage is the address that met the last bot check, when Bloom has built it from the
-// definition. It is empty for a link or a redirect of the site.
+// definition without any credential. It is empty for a link or a redirect of the site.
 func (c *Client) CheckedPage() string { return c.checkedPage }
 
 // HoldsSecretInAddress reports whether an address has a credential of the site in it.

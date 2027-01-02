@@ -110,6 +110,30 @@ func TestSD9PassOfAStoredSite(t *testing.T) {
 	})
 }
 
+// The site can give its proof a later end with each answer. The pass is over at its own time all
+// the same.
+func TestSD9RenewedProofDoesNotLengthenAPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		h.letUseHelper(site.ID, true)
+		h.storePass(t, site.ID, "https://alpha.test", "Chrome")
+		passes := h.passesOfSite(t, site.ID)
+		for range 6 { // one answer in 10 minutes
+			pass := passes.Open(t.Context())
+			if pass.Browser != "Chrome" {
+				t.Fatalf("the pass is over after %s", time.Since(h.store.passes[site.ID].PassedAt))
+			}
+			pass.Cookies[0].Expires = time.Now().Add(10 * time.Hour)
+			passes.Keep(t.Context(), pass)
+			time.Sleep(10 * time.Minute)
+		}
+		if pass := passes.Open(t.Context()); pass.Browser != "" {
+			t.Errorf("after an hour: %+v", pass)
+		}
+	})
+}
+
 // What the site changes is stored sealed for the same pass. A client that is late neither
 // changes nor drops the pass that another process has since.
 func TestSD9PassOfManyProcesses(t *testing.T) {

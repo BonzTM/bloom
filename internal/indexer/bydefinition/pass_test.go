@@ -1,11 +1,14 @@
 package bydefinition
 
 import (
+	"bytes"
 	"context"
+	"image/png"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/outbound"
@@ -135,5 +138,127 @@ func TestSD9ChangedPassIsKept(t *testing.T) {
 	}
 	if len(held.kept) != 1 || !slices.Equal(held.kept[0].Cookies, []outbound.Cookie{{Name: "cf_clearance", Value: "another-proof-01", Path: "/"}}) || held.kept[0].Browser != "Chrome" {
 		t.Errorf("kept %+v, want only the new proof", held.kept)
+	}
+}
+
+// SD-9: a template can change a credential, so that nobody finds it in the address as a text.
+// The page goes out only when somebody with other credentials would get the same address.
+func TestSD9PageThatDependsOnACredential(t *testing.T) {
+	t.Parallel()
+	const input = `inputs: {q: "{{ .Keywords }}"}`
+	for name, test := range map[string]struct {
+		input, words, want string
+	}{
+		"no credential":             {input, "a film", "http://site.test/api/search?q=a+film"},
+		"a word like a setting":     {input, "apikey", "http://site.test/api/search?q=apikey"},
+		"a part of it":              {`inputs: {q: "{{ .Keywords }}", part: "{{ re_replace .Config.apikey \"^(.{6}).*$\" \"$1\" }}"}`, "a", ""},
+		"its end, with other signs": {`inputs: {q: "{{ .Keywords }}", part: "{{ re_replace .Config.apikey \"^.*(.)(.)(.)$\" \"$3-$2-$1\" }}"}`, "a", ""},
+		"all of it":                 {`inputs: {q: "{{ .Keywords }}", key: "{{ .Config.apikey }}"}`, "a", ""},
+		"only whether there is one": {`inputs: {q: "{{ .Keywords }}", own: "{{ if .Config.apikey }}1{{ else }}0{{ end }}"}`, "a", "http://site.test/api/search?q=a&own=1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			text := strings.Replace(source, input, test.input, 1)
+			if test.input != input && text == source {
+				t.Fatal("the definition is unchanged")
+			}
+			w := newWorld(t, checked)
+			client := quickClient(t, w, text, withPasses(&heldPass{}))
+			if _, err := client.Search(t.Context(), core.IndexerQuery{Mode: core.IndexerSearchText, Text: test.words}); kindOf(err) != needsHelper || client.CheckedPage() != test.want {
+				t.Errorf("%v with the page %q, want %q; the site got %q", err, client.CheckedPage(), test.want, w.took())
+			}
+		})
+	}
+	// The page that receives a password, and the look at a login, have addresses of their own.
+	w := newWorld(t, checked)
+	client := quickClient(t, w, postSource, func(config *Config) {
+		config.Passes = &heldPass{}
+		config.Site.Settings = map[string]string{"username": "me", "password": sitePassword}
+	})
+	if _, err := client.SignIn(t.Context()); kindOf(err) != needsHelper || client.CheckedPage() != "http://site.test/takelogin.php" {
+		t.Errorf("a sign-in: %v with the page %q", err, client.CheckedPage())
+	}
+}
+
+// A site with a login form can show its check at the page of the form, or when the form goes
+// out. Bloom has built the address of the page itself. Where the form leads, the site has said, and
+// a key can be in that.
+func TestSD9CheckBeforeALoginForm(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		before, want string
+	}{
+		"before the page": {http.MethodGet, "http://site.test/login.php"}, "before the form": {http.MethodPost, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+				if r.Method == test.before {
+					checked(writer, r)
+					return
+				}
+				write(writer, `<form id=login action="take.php?key=of-the-site"><input name=user><input type=password name=pass></form>`)
+			})
+			client := newClient(t, w, formSource(usualForm+usualEnd), func(config *Config) {
+				config.Site.Settings, config.CallGap = map[string]string{"username": "me", "password": sitePassword}, time.Nanosecond
+				config.Passes = &heldPass{}
+			})
+			sent, err := client.SignIn(t.Context())
+			if kindOf(err) != needsHelper || sent || client.CheckedPage() != test.want {
+				t.Errorf("%v with the page %q, and the password counts as sent: %t; want %q", err, client.CheckedPage(), sent, test.want)
+			}
+		})
+	}
+}
+
+// A site can show a picture at its login, behind its bot check. Each call has the pass beside
+// the cookies of the site. So the form for the answer has only those of the site, and the answer
+// goes out with the pass of its own moment.
+func TestSD9PictureBehindABotCheck(t *testing.T) {
+	t.Parallel()
+	var got []string
+	w := newWorld(t, past(func(writer http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Path+" "+r.Header.Get("Cookie"))
+		switch r.URL.Path {
+		case "/login.php":
+			writer.Header().Set("Set-Cookie", "guest=abcdefgh12345678; Path=/")
+			write(writer, pictureForm)
+		case "/image.php":
+			write(writer, string(pictureOf(t, png.Encode, 120)))
+		case "/takelogin.php":
+			writer.Header().Set("Set-Cookie", "session=0123456789abcdef; Path=/")
+		default:
+			write(writer, signedOut)
+		}
+	}))
+	behind := func(held *heldPass) *Client {
+		return newClient(t, w, formSource(usualForm+usualPicture+usualEnd), func(config *Config) {
+			config.Site.Settings, config.CallGap, config.Passes = nameAndPassword(), time.Nanosecond, held
+		})
+	}
+	held := &heldPass{}
+	client := behind(held)
+	client.ShowPicture()
+	if sent, err := client.SignIn(t.Context()); sent || kindOf(err) != needsHelper || len(got) != 0 {
+		t.Fatalf("without a pass: sent %t, %v, and the site got %q", sent, err, got)
+	}
+	held.give()
+	picture := askForPicture(t, client)
+	if bytes.Contains(picture.Form, []byte(proof)) || !bytes.Contains(picture.Form, []byte("abcdefgh12345678")) {
+		t.Errorf("the form of the picture is %s", picture.Form)
+	}
+	other := behind(held)
+	if err := other.AnswerPicture(picture.Form, "aB3x"); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := other.SignIn(t.Context()); !sent || err != nil {
+		t.Errorf("with the answer: sent %t, %v", sent, err)
+	}
+	want := []string{
+		"/login.php cf_clearance=" + proof, "/image.php guest=abcdefgh12345678; cf_clearance=" + proof,
+		"/takelogin.php guest=abcdefgh12345678; cf_clearance=" + proof, "/index.php guest=abcdefgh12345678; session=0123456789abcdef; cf_clearance=" + proof,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the site got %q, want %q", got, want)
 	}
 }

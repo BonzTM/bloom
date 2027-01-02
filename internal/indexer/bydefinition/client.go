@@ -70,9 +70,10 @@ type Client struct {
 	showsPicture bool
 	answered     *answeredPicture
 	passes       Passes
-	// checkedPage is for CheckedPage. followsLink says that a link of the site is being followed.
+	// checkedPage is for CheckedPage.
 	checkedPage string
-	followsLink bool
+	// query is the one of the last search.
+	query core.IndexerQuery
 }
 
 var _ core.Indexer = (*Client)(nil)
@@ -253,6 +254,7 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 	if c.isSignedOut() {
 		return core.IndexerResults{}, reply.Failure("search", core.IndexerSignedOut)
 	}
+	c.query = query
 	requests, run, err := c.site.Requests(ctx, query, c.clock.Now())
 	if err != nil {
 		return core.IndexerResults{}, fmt.Errorf("build the search: %w", err)

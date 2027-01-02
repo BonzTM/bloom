@@ -70,16 +70,16 @@ func TestSD9WhatTheHelperGets(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := `POST /v1 application/json {"cmd":"request.get","url":"` + test.want + `","maxTimeout":25000,"returnOnlyCookies":true}`
-			if !slices.Equal(f.calls, []string{want}) {
-				t.Errorf("the helper got %q, want %q", f.calls, want)
+			if !slices.Equal(f.calls(), []string{want}) {
+				t.Errorf("the helper got %q, want %q", f.calls(), want)
 			}
 		})
 	}
 	f := passing(t, solution(nil))
 	check := checkOf("")
 	check.Home = siteAddress + "/" + passkey
-	if _, _, err := f.Pass(t.Context(), check); reasonOf(err) != "helper_failed" || len(f.calls) != 0 {
-		t.Errorf("a site with a credential in its own address: %v, and the calls %q", err, f.calls)
+	if _, _, err := f.Pass(t.Context(), check); reasonOf(err) != "helper_failed" || len(f.calls()) != 0 {
+		t.Errorf("a site with a credential in its own address: %v, and the calls %q", err, f.calls())
 	}
 }
 
@@ -158,8 +158,8 @@ func TestSD9AnswersWithoutAPass(t *testing.T) {
 			t.Parallel()
 			f := passing(t, test.answer)
 			pass, _, err := f.Pass(t.Context(), checkOf(""))
-			if reasonOf(err) != test.want || pass.Browser != "" || len(pass.Cookies) != 0 || len(f.calls) != 1 || strings.Contains(err.Error(), "site.test") {
-				t.Errorf("%v with %+v after %d calls, want %s", err, pass, len(f.calls), test.want)
+			if reasonOf(err) != test.want || pass.Browser != "" || len(pass.Cookies) != 0 || len(f.calls()) != 1 || strings.Contains(err.Error(), "site.test") {
+				t.Errorf("%v with %+v after %d calls, want %s", err, pass, len(f.calls()), test.want)
 			}
 		})
 	}
@@ -170,7 +170,7 @@ func TestSD9PassKeepsTheAddressRules(t *testing.T) {
 	t.Parallel()
 	f := passing(t, solution(nil))
 	f.names["helper.test"] = []string{"127.0.0.1"}
-	if _, _, err := f.Pass(t.Context(), checkOf("")); reasonOf(err) != "forbidden_address" || len(f.dialed) != 0 {
-		t.Errorf("%v, and connections to %q", err, f.dialed)
+	if _, _, err := f.Pass(t.Context(), checkOf("")); reasonOf(err) != "forbidden_address" || len(f.dialed()) != 0 {
+		t.Errorf("%v, and connections to %q", err, f.dialed())
 	}
 }

@@ -42,8 +42,6 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 		return core.IndexerFile{}, fmt.Errorf("build the fetch: %w", err)
 	}
 	header.Del("Accept") // It is for the answer to a search.
-	c.followsLink = true
-	defer func() { c.followsLink = false }()
 	fetch := &fetch{Client: c, run: run, header: header}
 	defer fetch.forgetPages()
 	return fetch.start(ctx, link.Reveal())
