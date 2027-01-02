@@ -73,8 +73,11 @@ type DownloadClientRecordReader interface {
 type DownloadClientRecordWriter interface {
 	CreateDownloadClient(ctx context.Context, client DownloadClientRecord) error
 	// UpdateDownloadClient replaces the settings when the stored revision is the one before
-	// client.Revision. Otherwise it returns ErrDownloadClientChanged or ErrNotFound.
+	// client.Revision. Otherwise it returns ErrDownloadClientChanged or ErrNotFound. Another
+	// kind gives ErrDownloadClientInUse while a download is open.
 	UpdateDownloadClient(ctx context.Context, client DownloadClientRecord) error
+	// DeleteDownloadClient returns ErrDownloadClientInUse while a download waits, is being
+	// sent, or is uncertain. Jobs that the client has do not hold it.
 	DeleteDownloadClient(ctx context.Context, id string) error
 }
 

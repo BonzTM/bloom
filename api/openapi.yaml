@@ -1735,6 +1735,7 @@ paths:
         Without `credential`, or with an empty one, the stored one stays, and `null` removes it. It belongs to the
         kind, the user, and the scheme, host, and port of the address: for other ones, enter it again.
         When somebody else changed the client after you read it, the answer is `409` with `download_client_changed`.
+        Another `kind` gets `409` with `download_client_in_use` while a download of this client is open.
         A client that does not pass is not saved: `422` with `download_client_check_failed` and a `reason`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
@@ -1754,7 +1755,9 @@ paths:
       tags: [downloaders]
       operationId: deleteDownloadClient
       summary: Remove a download client with its credential.
-      description: Requires `admin.settings`. The client itself goes on with its jobs.
+      description: |
+        Requires `admin.settings`. The client itself goes on with its jobs. While Bloom still has something to send
+        there, or does not know whether a send arrived, the answer is `409` with `download_client_in_use`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
@@ -1762,6 +1765,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
@@ -8600,6 +8604,7 @@ components:
         - module_disabled
         - download_client_check_failed
         - download_client_changed
+        - download_client_in_use
         - indexer_check_failed
         - indexer_site_changed
         - indexer_site_off

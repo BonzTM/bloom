@@ -12,7 +12,7 @@ import (
 const claimDownloadClientLogin = `-- name: ClaimDownloadClientLogin :execrows
 UPDATE download_clients SET login_free_at = ?1
 WHERE id = ?2 AND revision = ?3 AND login_refused = ?4
-  AND login_free_at <= ?5
+  AND (login_free_at <= ?5 OR login_free_at > ?6)
 `
 
 type ClaimDownloadClientLoginParams struct {
@@ -21,10 +21,12 @@ type ClaimDownloadClientLoginParams struct {
 	Revision     int64
 	LoginRefused int64
 	ClaimedAt    string
+	UnrealAt     string
 }
 
 // Only one caller gets the row, because the first one moves the time. A claim ends at
-// login_free_at when its process dies.
+// login_free_at when its process dies. One after unreal_at is longer than any claim: the clock
+// was set back, such as by a restore on another host.
 func (q *Queries) ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloadClientLoginParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimDownloadClientLogin,
 		arg.UntilAt,
@@ -32,6 +34,7 @@ func (q *Queries) ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloa
 		arg.Revision,
 		arg.LoginRefused,
 		arg.ClaimedAt,
+		arg.UnrealAt,
 	)
 	if err != nil {
 		return 0, err

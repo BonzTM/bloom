@@ -80,6 +80,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runConnectionHealthEngineTests(t, pool, driver)
 	runModuleSwitchEngineTests(t, pool, driver)
 	runDownloadClientEngineTests(t, pool, driver)
+	runDownloadEngineTests(t, pool, driver)
 	runIndexerSiteEngineTests(t, pool, driver)
 	runReleaseSearchEngineTests(t, pool, driver, store)
 	runAlertEngineTests(t, pool, driver)
@@ -2169,6 +2170,7 @@ func expectedForeignKeys() []string {
 		"definition_source:previous_set_id:definition_sets:id:RESTRICT",
 		"definitions:set_id:definition_sets:id:CASCADE",
 		"deleted_watches:media_server_id:media_servers:id:CASCADE",
+		"downloads:account_id:accounts:id:SET NULL",
 		"import_uploads:import_id:imports:id:CASCADE",
 		"imports:media_server_id:media_servers:id:CASCADE",
 		"imports:requested_by:accounts:id:RESTRICT",

@@ -390,7 +390,7 @@ POST /downloaders/clients
 	fields: .address .category .created_at .has_credential .id .kind .login_refused .name .revision .updated_at .username
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 201 | sees «download clients» | changes +download_clients(address=«download clients»/sabnzbd category=bloom-tv created_at=<now> credential_ciphertext=<new bytes 1> id=<new download_clients 1> key_id=ab21b19c523c711e kind=sabnzbd login_free_at=<now> name=Another client name_key=another client revision=1 updated_at=<now>) | logs download_client.create success
+	almost owner, owner | 201 | sees «download clients» | changes +download_clients(address=«download clients»/sabnzbd category=bloom-tv created_at=<now> credential_ciphertext=<new bytes 1> id=<new download_clients 1> key_id=ab21b19c523c711e kind=sabnzbd login_free_at=<now> name=Another client name_key=another client next_look_at=<time> revision=1 updated_at=<now>) | logs download_client.create success
 POST /downloaders/clients/check
 	needs: admin.settings
 	fields: .categories .version

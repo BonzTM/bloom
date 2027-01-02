@@ -375,6 +375,9 @@ contracts) gets an entry here.
 - **Settings → Download clients** adds, changes, tests, and removes them, and shows the categories that a
   client has. It is in the menu while the module works ([guide](docs/download-clients.md)). **Settings →
   Modules** names what to turn on when a module is on but does not work.
+- Migration 00063 adds the table `downloads` and the column `download_clients.next_look_at`. Nothing uses them
+  yet. Deleting a download client, or choosing another kind for it, gets `409` with the new code
+  `download_client_in_use` while Bloom still has something to send there.
 - An administrator can add the sites that Bloom will search for releases, with the protocols
   Newznab for Usenet and Torznab for torrents, through `/api/v1/indexers/sites`. Bloom saves a
   site only after it answered a search with the entered key and in the entered protocol, and

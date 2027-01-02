@@ -176,6 +176,8 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `login_refused` means that qBittorrent refused the password. Bloom does not try it again, because
   qBittorrent bans an address after a few wrong ones. Repair it, and then change the client, or call
   `POST /api/v1/downloaders/clients/{id}/test`.
+- `409` with `download_client_in_use` means that downloads still need the client: for a deletion, those that wait,
+  are being sent, or are uncertain, and for another `kind` also those that it has not finished.
 
 Bloom sends no releases to a client yet. It only watches them.
 

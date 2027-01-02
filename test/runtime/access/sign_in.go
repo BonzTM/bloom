@@ -27,6 +27,7 @@ var keyMayChange = map[string]keyMay{
 	"backup_schedule":                    {columns: []string{"confirmed", "retry_at"}},
 	"deleted_watches":                    anything,
 	"download_clients":                   anything,
+	"downloads":                          anything,
 	"download_managers":                  anything,
 	"definition_sets":                    anything,
 	"definition_source":                  anything,

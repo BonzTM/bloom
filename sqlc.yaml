@@ -29,6 +29,7 @@ sql:
       - internal/db/queries/problem_reports.sql
       - internal/db/queries/problem_report_messages.sql
       - internal/db/queries/download_clients.sql
+      - internal/db/queries/downloads.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/connection_health.sql
       - internal/db/queries/backup_schedule.sql
@@ -101,6 +102,7 @@ sql:
       - internal/db/queries/problem_reports.sql
       - internal/db/queries/problem_report_messages.sql
       - internal/db/queries/download_clients.sql
+      - internal/db/queries/downloads.sql
       - internal/db/queries/download_managers.sql
       - internal/db/queries/connection_health.sql
       - internal/db/queries/backup_schedule.sql

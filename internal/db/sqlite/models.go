@@ -254,6 +254,41 @@ type DeletedWatch struct {
 	DeletedAt            string
 }
 
+type Download struct {
+	ID           string
+	AccountID    sql.NullString
+	ClientID     string
+	ClientKind   string
+	ClientName   string
+	Category     string
+	SiteID       string
+	SiteName     string
+	Protocol     string
+	Fingerprint  string
+	ReleaseName  string
+	Size         int64
+	Title        string
+	SealedRef    []byte
+	Mark         string
+	Replaces     string
+	Phase        string
+	Reason       string
+	Tries        int64
+	NextTryAt    string
+	ClaimUntil   string
+	IntentAt     sql.NullString
+	HashOne      string
+	HashTwo      string
+	JobID        string
+	JobState     string
+	Look         string
+	LookedAt     sql.NullString
+	LookNumber   int64
+	RestoresSeen int64
+	CreatedAt    string
+	UpdatedAt    string
+}
+
 type DownloadClient struct {
 	ID                   string
 	Kind                 string
@@ -269,6 +304,8 @@ type DownloadClient struct {
 	Revision             int64
 	CreatedAt            string
 	UpdatedAt            string
+	LookNumber           int64
+	NextLookAt           string
 }
 
 type DownloadManager struct {

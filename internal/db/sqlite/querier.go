@@ -67,9 +67,14 @@ type Querier interface {
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
 	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
+	ClaimDownload(ctx context.Context, arg ClaimDownloadParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
-	// login_free_at when its process dies.
+	// login_free_at when its process dies. One after unreal_at is longer than any claim: the clock
+	// was set back, such as by a restore on another host.
 	ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloadClientLoginParams) (int64, error)
+	// The number orders the looks of all processes. A next look after unreal_at is later than any
+	// pause: the clock was set back.
+	ClaimDownloadClientLook(ctx context.Context, arg ClaimDownloadClientLookParams) ([]int64, error)
 	ClaimImport(ctx context.Context, arg ClaimImportParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
 	// free_at when its process dies.
@@ -102,6 +107,8 @@ type Querier interface {
 	CountActiveRequestSeason(ctx context.Context, arg CountActiveRequestSeasonParams) (int64, error)
 	CountLibraryTitlesAt(ctx context.Context, arg CountLibraryTitlesAtParams) (int64, error)
 	CountManualAccountRoles(ctx context.Context, accountID string) (int64, error)
+	// What a client must still get, and every open job of it.
+	CountOpenDownloads(ctx context.Context, clientID string) (CountOpenDownloadsRow, error)
 	CountPendingNotificationMessages(ctx context.Context) (int64, error)
 	CountProblemReportComments(ctx context.Context, reportID string) (int64, error)
 	CountRecentProblemReportComments(ctx context.Context, arg CountRecentProblemReportCommentsParams) (int64, error)
@@ -138,6 +145,7 @@ type Querier interface {
 	CreateCalendarDate(ctx context.Context, arg CreateCalendarDateParams) error
 	CreateDefinition(ctx context.Context, arg CreateDefinitionParams) error
 	CreateDefinitionSet(ctx context.Context, arg CreateDefinitionSetParams) error
+	CreateDownload(ctx context.Context, arg CreateDownloadParams) error
 	CreateDownloadClient(ctx context.Context, arg CreateDownloadClientParams) error
 	// Download-manager registration queries shared by both engines.
 	CreateDownloadManager(ctx context.Context, arg CreateDownloadManagerParams) error
@@ -223,7 +231,11 @@ type Querier interface {
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
+	DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error)
 	DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error)
+	// A late result still counts for an uncertain download, because nobody else sends it.
+	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
+	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
 	EnsureLibrarySyncRows(ctx context.Context) error
 	// A failed try keeps everything from the last good one.
 	FailCalendarTitle(ctx context.Context, arg FailCalendarTitleParams) error
@@ -249,6 +261,9 @@ type Querier interface {
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
 	// A site finishes once. A late answer after the end of its time changes nothing.
 	FinishReleaseSearchSite(ctx context.Context, arg FinishReleaseSearchSiteParams) (int64, error)
+	// A job can exist after an intent, and after a restore also without one. After Give up, somebody
+	// who waits for it has some time to see it.
+	FollowedDownloadClients(ctx context.Context, givenUpAfter string) ([]FollowedDownloadClientsRow, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	// A channel that turns alerts off hears nothing more of the open ones, also after it
 	// turned them on again.
@@ -289,6 +304,8 @@ type Querier interface {
 	// The source, the set in use, and the first files with a problem, one in each row, so that all
 	// of it is from one moment. Without a set or a problem there is one row with NULL.
 	GetDefinitionState(ctx context.Context, rowLimit int64) ([]GetDefinitionStateRow, error)
+	GetDownload(ctx context.Context, id string) (GetDownloadRow, error)
+	GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkParams) (GetDownloadByMarkRow, error)
 	GetDownloadClient(ctx context.Context, id string) (GetDownloadClientRow, error)
 	GetDownloadManager(ctx context.Context, id string) (GetDownloadManagerRow, error)
 	GetDownloadManagerByName(ctx context.Context, nameKey string) (GetDownloadManagerByNameRow, error)
@@ -329,6 +346,7 @@ type Querier interface {
 	GetUnfannedNotificationEvent(ctx context.Context) (NotificationEvent, error)
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
+	GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) (int64, error)
 	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
 	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)
 	// The change of the row keeps every other claim away until the transaction ends.
@@ -351,6 +369,7 @@ type Querier interface {
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
 	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
 	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
+	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountAPIKeys(ctx context.Context, arg ListAccountAPIKeysParams) ([]ListAccountAPIKeysRow, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)
@@ -419,6 +438,7 @@ type Querier interface {
 	ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysParams) ([]ListDeletedPlaysRow, error)
 	ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
+	ListDownloads(ctx context.Context, arg ListDownloadsParams) ([]ListDownloadsRow, error)
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
 	ListHealthAlertChannels(ctx context.Context) ([]ListHealthAlertChannelsRow, error)
@@ -515,6 +535,9 @@ type Querier interface {
 	ListWantedCalendarTitles(ctx context.Context, arg ListWantedCalendarTitlesParams) ([]ListWantedCalendarTitlesRow, error)
 	ListWatchPositions(ctx context.Context, watchID string) ([]WatchPosition, error)
 	LockAccountRequestQuota(ctx context.Context, accountID string) error
+	// Keeps the row of a client until the end of the transaction. So nobody adds a download to a
+	// client while somebody else removes it, and two clicks come one after the other.
+	LockDownloadClient(ctx context.Context, id string) (int64, error)
 	LockDueMediaUserExpiry(ctx context.Context, dueAt string) (string, error)
 	LockInviteByCodeHash(ctx context.Context, codeHash []byte) (Invite, error)
 	LockInviteByID(ctx context.Context, id string) (LockInviteByIDRow, error)
@@ -537,6 +560,7 @@ type Querier interface {
 	MetadataRequestStates(ctx context.Context, arg MetadataRequestStatesParams) ([]MetadataRequestStatesRow, error)
 	NotificationOutboxDepth(ctx context.Context) (int64, error)
 	NotificationRequesterOptedOut(ctx context.Context, eventID string) (bool, error)
+	OpenDownloadOfRelease(ctx context.Context, arg OpenDownloadOfReleaseParams) ([]string, error)
 	// Only a library that this walk read gets titles: a walk that failed can have left
 	// others in the catalog. What the first completed walk of a library finds is its
 	// starting stock.
@@ -570,6 +594,8 @@ type Querier interface {
 	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
+	// The job exists, whatever Bloom believed before.
+	RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error)
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)
 	// An older version notes no library that it read, and can leave a walk that this one
@@ -635,9 +661,15 @@ type Querier interface {
 	SetNotificationChannelMessages(ctx context.Context, arg SetNotificationChannelMessagesParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
+	// A turn that ends after unreal_at is longer than any turn: the clock was set back.
+	SettleInterruptedDownloads(ctx context.Context, arg SettleInterruptedDownloadsParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
+	// What was not sent in a backup can have been sent after it. Restores are counted, because the
+	// clock of the new host can be behind.
+	SettleRestoredDownloads(ctx context.Context, arg SettleRestoredDownloadsParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StartBackupSeries(ctx context.Context, series string) error
+	StartDownload(ctx context.Context, arg StartDownloadParams) (int64, error)
 	// The record of a library starts when a walk that read it completes.
 	StartLibraryTitleRecords(ctx context.Context, arg StartLibraryTitleRecordsParams) error
 	StatsClients(ctx context.Context, arg StatsClientsParams) ([]StatsClientsRow, error)

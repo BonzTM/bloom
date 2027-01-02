@@ -39,11 +39,12 @@ UPDATE download_clients SET login_refused = sqlc.arg(login_refused)
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision);
 
 -- Only one caller gets the row, because the first one moves the time. A claim ends at
--- login_free_at when its process dies.
+-- login_free_at when its process dies. One after unreal_at is longer than any claim: the clock
+-- was set back, such as by a restore on another host.
 -- name: ClaimDownloadClientLogin :execrows
 UPDATE download_clients SET login_free_at = sqlc.arg(until_at)
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision) AND login_refused = sqlc.arg(login_refused)
-  AND login_free_at <= sqlc.arg(claimed_at);
+  AND (login_free_at <= sqlc.arg(claimed_at) OR login_free_at > sqlc.arg(unreal_at));
 
 -- The end of a claim names it, so a late one never ends the claim of somebody else.
 -- name: ReleaseDownloadClientLogin :exec
