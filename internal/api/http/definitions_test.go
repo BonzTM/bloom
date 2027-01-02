@@ -34,6 +34,11 @@ func (f *fakeDefinitionSets) SetSource(_ context.Context, address string, hosts 
 	return f.state, f.err
 }
 
+func (f *fakeDefinitionSets) Retry(context.Context) (sets.State, error) {
+	f.changes++
+	return f.state, f.err
+}
+
 func (f *fakeDefinitionSets) Upload(_ context.Context, receive func() ([]byte, error)) (sets.State, error) {
 	if _, err := receive(); err != nil {
 		return sets.State{}, err
@@ -51,6 +56,8 @@ func TestDefinitionStateHasItsContract(t *testing.T) {
 	}
 	uploaded := *summary
 	uploaded.Set.Address, uploaded.Set.Date, uploaded.Set.License = "", &at, "The Test License"
+	public := *summary
+	public.Set.Address = sets.DefaultAddress
 	for name, test := range map[string]struct {
 		state      sets.State
 		want, deny string
@@ -63,9 +70,14 @@ func TestDefinitionStateHasItsContract(t *testing.T) {
 			sets.State{Source: core.DefinitionSourceState{Wanted: true, Failures: 2, Failure: "the source cannot be reached", RetryAt: &at}},
 			`"failure":{"message":"the source cannot be reached","tries":2,"retry_at":"2027-01-01T12:00:00Z"}`, `"set"`,
 		},
-		"a download":                {sets.State{Set: summary}, `"uploaded":false,"address":"https://sets.test/set.zip"`, `"license"`},
-		"an upload":                 {sets.State{Set: &uploaded}, `"uploaded":true,"version":"abc"`, `"failure"`},
+		"a download":                {sets.State{Set: summary}, `"uploaded":false,"is_default":false,"address":"https://sets.test/set.zip"`, `"license"`},
+		"an upload":                 {sets.State{Set: &uploaded}, `"uploaded":true,"is_default":false,"version":"abc"`, `"failure"`},
 		"a file that is unreadable": {sets.State{Set: summary}, `"definitions":2,"unreadable":1,"problems":[{"site_id":"broken",`, `"published_at"`},
+		// The operator named another source, and its set is not there yet.
+		"the public set after a change": {
+			sets.State{Source: core.DefinitionSourceState{Address: "https://sets.test/set.zip", Wanted: true}, Set: &public},
+			`"uploaded":false,"is_default":true,`, `"failure"`,
+		},
 	} {
 		h.definitionSets.state = test.state
 		response := h.request(t, http.MethodGet, definitionsPath, "", cookie)
@@ -122,11 +134,29 @@ func TestDefinitionChanges(t *testing.T) {
 	}
 }
 
+func TestDefinitionRetryKeepsTheSource(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	h.definitionSets.address = "https://sets.test/somebody-else.zip"
+	h.audit.reset()
+	// What the page knows does not matter, also when it sends it.
+	response := h.sendJSON(t, http.MethodPost, definitionsPath+"/retry", `{"address":"https://sets.test/old.zip"}`, cookie)
+	if response.Code != http.StatusOK || h.definitionSets.changes != 1 || h.definitionSets.address != "https://sets.test/somebody-else.zip" {
+		t.Errorf("%d %s, %+v", response.Code, response.Body, h.definitionSets)
+	}
+	if events := h.audit.snapshot(); len(events) != 1 || events[0].Action != "definition_source.retry" || events[0].Result != telemetry.AuditSuccess {
+		t.Errorf("the security log has %+v", events)
+	}
+	h.definitionSets.err = errors.New("connection refused")
+	if response = h.sendJSON(t, http.MethodPost, definitionsPath+"/retry", "", cookie); response.Code != http.StatusInternalServerError {
+		t.Errorf("a lost database = %d", response.Code)
+	}
+}
+
 // SD-11 for sets: a change by somebody without the permission, or by a visitor.
 func TestSD11DefinitionsNeedThePermission(t *testing.T) {
 	h, cookie := newIndexerHarness(t)
 	h.authorization.permissions[h.store.accounts["alice"].ID] = []core.Permission{core.PermissionRequestsApprove}
-	for _, call := range [][2]string{{http.MethodGet, definitionsPath}, {http.MethodPut, definitionsPath + "/source"}, {http.MethodPut, definitionsPath + "/set"}} {
+	for _, call := range [][2]string{{http.MethodGet, definitionsPath}, {http.MethodPut, definitionsPath + "/source"}, {http.MethodPut, definitionsPath + "/set"}, {http.MethodPost, definitionsPath + "/retry"}} {
 		h.audit.reset()
 		if got := h.sendJSON(t, call[0], call[1], `{"address":null}`, cookie); got.Code != http.StatusForbidden {
 			t.Errorf("%s %s without the permission = %d", call[0], call[1], got.Code)

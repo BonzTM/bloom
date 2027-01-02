@@ -250,6 +250,17 @@ func (q *Queries) ReleaseDefinitionSource(ctx context.Context, arg ReleaseDefini
 	return result.RowsAffected()
 }
 
+const retryDefinitionSource = `-- name: RetryDefinitionSource :exec
+UPDATE definition_source SET failures = 0, failure = '', retry_at = NULL WHERE id = 1 AND failures > 0
+`
+
+// An operator does not want to wait any longer. Everything else stays, also a source that
+// somebody else entered in the meantime, and the lease of a process that loads right now.
+func (q *Queries) RetryDefinitionSource(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, retryDefinitionSource)
+	return err
+}
+
 const setDefinitionSource = `-- name: SetDefinitionSource :exec
 INSERT INTO definition_source (id, address, hosts) VALUES (1, $1, $2)
 ON CONFLICT (id) DO UPDATE SET

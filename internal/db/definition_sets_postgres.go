@@ -113,6 +113,10 @@ func (d postgresDefinitionQueries) setSource(ctx context.Context, address, hosts
 	return d.q.SetDefinitionSource(ctx, postgres.SetDefinitionSourceParams{Address: address, Hosts: hosts})
 }
 
+func (d postgresDefinitionQueries) retry(ctx context.Context) error {
+	return d.q.RetryDefinitionSource(ctx)
+}
+
 func (d postgresDefinitionQueries) useUploaded(ctx context.Context, setID string) error {
 	return d.q.UseUploadedDefinitionSet(ctx, sql.NullString{String: setID, Valid: true})
 }

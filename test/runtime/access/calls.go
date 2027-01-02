@@ -118,6 +118,7 @@ var Calls = map[string]Call{
 	"PUT /downloaders/clients/{id}":                                         {Body: `{"kind":"sabnzbd","name":"Another name","address":"{download clients}/sabnzbd","category":"bloom-tv","revision":1}`},
 	"DELETE /downloaders/clients/{id}":                                      {Path: "/downloaders/clients/{spare download client}"},
 	"POST /downloaders/clients/{id}/test":                                   {},
+	"POST /indexers/definitions/retry":                                      {},
 	"PUT /indexers/definitions/source":                                      {Body: `{"address":"https://sets.invalid/set.zip","allowed_hosts":["files.invalid"]}`},
 	"PUT /indexers/definitions/set":                                         {Body: "{definitions}", Archive: true},
 	"POST /indexers/sites":                                                  {Body: `{"protocol":"newznab","name":"Another site","address":"{indexer}/newznab/api","api_key":"{indexer key}"}`},

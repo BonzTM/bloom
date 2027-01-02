@@ -67,6 +67,11 @@ ON CONFLICT (id) DO UPDATE SET
     address = excluded.address, hosts = excluded.hosts, load_wanted = TRUE, failures = 0, failure = '', retry_at = NULL,
     lease_token = '', lease_expires_at = NULL;
 
+-- An operator does not want to wait any longer. Everything else stays, also a source that
+-- somebody else entered in the meantime, and the lease of a process that loads right now.
+-- name: RetryDefinitionSource :exec
+UPDATE definition_source SET failures = 0, failure = '', retry_at = NULL WHERE id = 1 AND failures > 0;
+
 -- name: UseUploadedDefinitionSet :exec
 INSERT INTO definition_source (id, current_set_id, load_wanted) VALUES (1, sqlc.arg(set_id), FALSE)
 ON CONFLICT (id) DO UPDATE SET

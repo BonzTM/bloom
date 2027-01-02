@@ -591,6 +591,9 @@ type Querier interface {
 	RescheduleNotificationMessage(ctx context.Context, arg RescheduleNotificationMessageParams) (int64, error)
 	RescheduleNotificationOutbox(ctx context.Context, arg RescheduleNotificationOutboxParams) (int64, error)
 	ResolveProblemReport(ctx context.Context, arg ResolveProblemReportParams) (int64, error)
+	// An operator does not want to wait any longer. Everything else stays, also a source that
+	// somebody else entered in the meantime, and the lease of a process that loads right now.
+	RetryDefinitionSource(ctx context.Context) error
 	RevokeInvite(ctx context.Context, arg RevokeInviteParams) (RevokeInviteRow, error)
 	SaveAlert(ctx context.Context, arg SaveAlertParams) error
 	SaveCalendarTitle(ctx context.Context, arg SaveCalendarTitleParams) error

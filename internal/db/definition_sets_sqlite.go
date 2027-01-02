@@ -114,6 +114,10 @@ func (d sqliteDefinitionQueries) setSource(ctx context.Context, address, hosts s
 	return d.q.SetDefinitionSource(ctx, sqlite.SetDefinitionSourceParams{Address: address, Hosts: hosts})
 }
 
+func (d sqliteDefinitionQueries) retry(ctx context.Context) error {
+	return d.q.RetryDefinitionSource(ctx)
+}
+
 func (d sqliteDefinitionQueries) useUploaded(ctx context.Context, setID string) error {
 	return d.q.UseUploadedDefinitionSet(ctx, sql.NullString{String: setID, Valid: true})
 }

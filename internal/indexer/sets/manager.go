@@ -81,6 +81,15 @@ func (m *Manager) SetSource(ctx context.Context, address string, hosts []string)
 	return m.State(ctx)
 }
 
+// Retry ends the wait after a failure, so that Bloom soon loads from the source that is
+// stored now. Somebody else can have entered another one since the operator looked.
+func (m *Manager) Retry(ctx context.Context) (State, error) {
+	if err := m.store.RetryDefinitionSource(ctx); err != nil {
+		return State{}, err
+	}
+	return m.State(ctx)
+}
+
 // Upload uses an archive instead of a download. Bloom does not replace it by itself.
 // receive gets the archive only when it is the turn of this upload, so a second one waits
 // without one in memory. An upload belongs to the time in which the module was on when it

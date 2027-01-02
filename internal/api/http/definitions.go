@@ -20,6 +20,7 @@ import (
 type definitionSets interface {
 	State(ctx context.Context) (sets.State, error)
 	SetSource(ctx context.Context, address string, hosts []string) (sets.State, error)
+	Retry(ctx context.Context) (sets.State, error)
 	Upload(ctx context.Context, receive func() ([]byte, error)) (sets.State, error)
 }
 
@@ -61,6 +62,7 @@ type definitionFailureResponse struct {
 
 type definitionSetResponse struct {
 	Uploaded    bool                        `json:"uploaded"`
+	IsDefault   bool                        `json:"is_default"`
 	Address     string                      `json:"address,omitempty"`
 	Version     string                      `json:"version"`
 	SHA256      string                      `json:"sha256"`
@@ -100,7 +102,7 @@ func definitionStateDTO(state sets.State) definitionStateResponse {
 func definitionSetDTO(summary core.DefinitionSetSummary) *definitionSetResponse {
 	set := summary.Set
 	response := &definitionSetResponse{
-		Uploaded: set.Address == "", Address: set.Address, Version: set.Version, SHA256: set.SHA256, PublishedAt: set.Date,
+		Uploaded: set.Address == "", IsDefault: set.Address == sets.DefaultAddress, Address: set.Address, Version: set.Version, SHA256: set.SHA256, PublishedAt: set.Date,
 		License: set.License, AddedAt: set.AddedAt, Definitions: summary.Definitions, Unreadable: summary.Unreadable,
 		Problems: make([]definitionProblemResponse, 0, len(summary.Problems)),
 	}
@@ -130,6 +132,13 @@ func (s *Server) handleSetDefinitionSource(w http.ResponseWriter, r *http.Reques
 	}
 	state, err := s.definitionSets.SetSource(r.Context(), address, request.AllowedHosts)
 	s.auditDefinitions(r, "definition_source.update", err)
+	s.answerDefinitions(w, r, state, err)
+}
+
+// handleRetryDefinitions takes no body, so a page with an older source cannot bring it back.
+func (s *Server) handleRetryDefinitions(w http.ResponseWriter, r *http.Request) {
+	state, err := s.definitionSets.Retry(r.Context())
+	s.auditDefinitions(r, "definition_source.retry", err)
 	s.answerDefinitions(w, r, state, err)
 }
 

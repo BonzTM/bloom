@@ -86,8 +86,8 @@ type DefinitionSetSummary struct {
 // DefinitionProblem is why Bloom cannot use a file.
 type DefinitionProblem struct{ SiteID, Problem string }
 
-// DefinitionSettings is what an operator sees and changes. Both changes end the lease of a
-// process that loads a set, so its result never replaces them.
+// DefinitionSettings is what an operator sees and changes. Another source and an upload end
+// the lease of a process that loads a set, so its result never replaces them.
 type DefinitionSettings interface {
 	// DefinitionState returns the source and the set in use, both from the same moment. The
 	// set is nil before the first one, and has at most this many problems.
@@ -95,6 +95,8 @@ type DefinitionSettings interface {
 	// SetDefinitionSource asks for a set of another source. The current one stays until the
 	// new one is there. An empty address is the source that Bloom knows by itself.
 	SetDefinitionSource(ctx context.Context, address string, hosts []string) error
+	// RetryDefinitionSource ends the wait after a failure. The source stays as it is.
+	RetryDefinitionSource(ctx context.Context) error
 	// UploadDefinitionSet stores a set and uses it at once.
 	UploadDefinitionSet(ctx context.Context, set DefinitionSet) error
 }

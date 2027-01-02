@@ -1459,6 +1459,22 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/retry:
+    post:
+      tags: [indexers]
+      operationId: retryDefinitions
+      summary: Try the source of the definitions again now.
+      description: |
+        Requires `admin.settings`. It ends the wait after a failure and takes no body. Bloom uses the
+        source that is stored now and changes nothing in it. Without a failure nothing happens.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "The definitions and their source.", content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/definitions/set:
     put:
       tags: [indexers]
@@ -7942,10 +7958,11 @@ components:
     DefinitionSet:
       type: object
       description: The set in use. Absent before the first one.
-      required: [uploaded, version, sha256, added_at, definitions, unreadable, problems]
+      required: [uploaded, is_default, version, sha256, added_at, definitions, unreadable, problems]
       additionalProperties: false
       properties:
         uploaded: { type: boolean }
+        is_default: { type: boolean, description: "True for the public set." }
         address: { type: string, description: "Where Bloom downloaded it." }
         version: { type: string, description: "The commit that the archive names, or the start of its SHA-256." }
         sha256: { type: string }

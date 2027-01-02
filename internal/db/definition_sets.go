@@ -27,6 +27,7 @@ type definitionQueries interface {
 	deleteUnused(ctx context.Context) error
 	state(ctx context.Context, problems int) (core.DefinitionSourceState, *core.DefinitionSetSummary, error)
 	setSource(ctx context.Context, address, hosts string) error
+	retry(ctx context.Context) error
 	useUploaded(ctx context.Context, setID string) error
 }
 
@@ -147,6 +148,14 @@ func (s *DefinitionSetStore) store(ctx context.Context, set core.DefinitionSet, 
 func (s *DefinitionSetStore) SetDefinitionSource(ctx context.Context, address string, hosts []string) error {
 	if err := s.queries.setSource(ctx, address, strings.Join(hosts, " ")); err != nil {
 		return fmt.Errorf("set definition source: %w", err)
+	}
+	return nil
+}
+
+// RetryDefinitionSource implements core.DefinitionSettings.
+func (s *DefinitionSetStore) RetryDefinitionSource(ctx context.Context) error {
+	if err := s.queries.retry(ctx); err != nil {
+		return fmt.Errorf("retry definition source: %w", err)
 	}
 	return nil
 }

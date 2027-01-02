@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ func runDefinitionLoaderEngineTests(t *testing.T, pool *sql.DB, driver config.Dr
 		"SD-1 a failed source is tried again after waits": testDefinitionsFailures,
 		"SD-1 an address that Bloom never calls":          testDefinitionsRefusedAddress,
 		"SD-1 another source, and a source that is wrong": testDefinitionsAnotherSource,
+		"SD-1 trying again keeps the newest source":       testDefinitionsRetry,
 		"SD-1 an upload is used and never replaced":       testDefinitionsUpload,
 		"one upload at a time is in memory":               testDefinitionsTwoUploads,
 		"the page shows one moment":                       testDefinitionsOneMoment,
@@ -416,6 +418,53 @@ func testDefinitionsAnotherSource(t *testing.T, s *loaderSuite) {
 			t.Errorf("the public source: %+v, %v", state, err)
 		}
 		s.wantTexts(t, map[string]string{"SELECT address FROM definition_source": ""})
+	}
+}
+
+// Two administrators: one still sees that the old source failed, and the other has entered
+// a new one, which failed too. The first one chooses "Try again now".
+func testDefinitionsRetry(t *testing.T, s *loaderSuite) {
+	t.Helper()
+	loader, manager := s.loader(t), s.manager(t)
+	if _, err := manager.Retry(t.Context()); err != nil {
+		t.Errorf("without a failure: %v", err)
+	}
+	away := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+	s.respond(away)
+	if err := loader.RunOnce(t.Context()); err == nil {
+		t.Fatal("the source is not away")
+	}
+	if _, err := manager.SetSource(t.Context(), "http://new.test/other.zip", []string{"files.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := loader.RunOnce(t.Context()); err == nil || s.state(t).RetryAt == nil {
+		t.Fatalf("%+v, %v, want a wait", s.state(t), err)
+	}
+	s.takeCalls()
+	s.serve(goodSet(t))
+	if err := loader.RunOnce(t.Context()); err != nil || s.takeCalls() != 0 {
+		t.Errorf("a call during the wait, %v", err)
+	}
+	state, err := manager.Retry(t.Context())
+	if err != nil || state.Source.Failures != 0 || state.Source.Failure != "" || state.Source.RetryAt != nil || !state.Source.Wanted ||
+		state.Source.Address != "http://new.test/other.zip" || !slices.Equal(state.Source.Hosts, []string{"files.test"}) {
+		t.Errorf("after trying again: %+v, %v", state, err)
+	}
+	// A process that loads meanwhile keeps its turn, so the source gets no second call.
+	busy := s.claim(t)
+	if _, err = manager.Retry(t.Context()); err != nil || s.claim(t) != "" {
+		t.Errorf("trying again ends the load of another process: %v", err)
+	}
+	if err = s.store.ReleaseDefinitionSource(t.Context(), busy, s.state(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err = loader.RunOnce(t.Context()); err != nil || s.takeCalls() != 1 {
+		t.Errorf("the load after trying again: %v", err)
+	}
+	s.wantTexts(t, map[string]string{"SELECT address FROM definition_sets": "http://new.test/other.zip"})
+	// With a set, there is nothing to try again.
+	if state, err := manager.Retry(t.Context()); err != nil || state.Source.Wanted {
+		t.Errorf("with a set: %+v, %v", state, err)
 	}
 }
 

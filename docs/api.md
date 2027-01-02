@@ -108,8 +108,9 @@ definitions yet.
   count, and which definitions Bloom cannot read. After a failure it says why, and when Bloom tries
   again: after 1, 5, 10, 20, and 40 minutes, and then each hour.
 - `PUT /api/v1/indexers/definitions/source` names another `.zip` archive, and the hosts that it may
-  redirect to. `null` is the public one. The set in use stays until the new one is there. The same
-  address again ends a wait.
+  redirect to. `null` is the public one. The set in use stays until the new one is there.
+- `POST /api/v1/indexers/definitions/retry` ends the wait after a failure. It takes no body and changes
+  nothing in the source.
 - `PUT /api/v1/indexers/definitions/set` uploads a `.zip` archive of at most 16 MB with `.yml` files.
   Bloom never replaces an uploaded set by itself.
 

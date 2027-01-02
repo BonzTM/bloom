@@ -445,9 +445,15 @@ GET /indexers/definitions
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .source.allowed_hosts 1
+POST /indexers/definitions/retry
+	needs: admin.settings
+	fields: .loading .source .source.address .source.allowed_hosts .source.is_default
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .source.allowed_hosts 1 | logs definition_source.retry success
 PUT /indexers/definitions/set
 	needs: admin.settings
-	fields: .loading .set .set.added_at .set.definitions .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
+	fields: .loading .set .set.added_at .set.definitions .set.is_default .set.problems .set.sha256 .set.unreadable .set.uploaded .set.version .source .source.address .source.allowed_hosts .source.is_default
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .set.problems 0, .source.allowed_hosts 1 | changes +definition_sets(added_at=<now> id=<new definition_sets 1> sha256=90ee2b8dae11ca81bf34e7c5b236d29eea35b51ad1180f10da4cbadcd079fbb8 version=0123456789abcdef0123456789abcdef01234567), +definitions(content=<new bytes 1> format=11 name=Api set_id=<new definition_sets 1> site_id=api site_type=public), ~definition_source(id=1) current_set_id=<new definition_sets 1> load_wanted=0 | logs definition_set.upload success
