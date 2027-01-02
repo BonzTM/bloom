@@ -84,7 +84,7 @@ func (c *Client) Jobs(ctx context.Context) (core.DownloadJobs, error) {
 	if slices.ContainsFunc(found.Jobs, silent) && c.sessionPaused(ctx) {
 		for index := range found.Jobs {
 			if found.Jobs[index].State == core.DownloadDownloading {
-				found.Jobs[index].State = core.DownloadPaused
+				found.Jobs[index].State, found.Jobs[index].QueuePaused = core.DownloadPaused, true
 			}
 		}
 	}

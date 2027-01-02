@@ -74,7 +74,7 @@ func (s *Service) jobs(ctx context.Context, clientID string) (core.DownloadJobs,
 
 func lookOf(job core.DownloadJob) core.DownloadLook {
 	look := core.DownloadLook{
-		State: job.State, ClientState: job.ClientState, Size: job.Size, Left: job.Left, Location: job.Location, Failure: job.Failure,
+		State: job.State, QueuePaused: job.QueuePaused, ClientState: job.ClientState, Size: job.Size, Left: job.Left, Location: job.Location, Failure: job.Failure,
 	}
 	if !job.EndedAt.IsZero() {
 		ended := core.NormalizeTime(job.EndedAt)

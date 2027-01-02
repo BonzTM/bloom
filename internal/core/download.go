@@ -95,14 +95,16 @@ type DownloadLook struct {
 	// records to a host whose clock is behind.
 	Number int64 `json:"-"`
 	// At is when the question was asked. It is zero before the first look.
-	At          time.Time     `json:"-"`
-	State       DownloadState `json:"-"`
-	ClientState string        `json:"client_state,omitempty"`
-	Size        int64         `json:"size,omitempty"`
-	Left        int64         `json:"left,omitempty"`
-	Location    string        `json:"location,omitempty"`
-	Failure     string        `json:"failure,omitempty"`
-	EndedAt     *time.Time    `json:"ended_at,omitempty"`
+	At    time.Time     `json:"-"`
+	State DownloadState `json:"-"`
+	// QueuePaused says that only the whole client is paused, and not this job.
+	QueuePaused bool       `json:"queue_paused,omitempty"`
+	ClientState string     `json:"client_state,omitempty"`
+	Size        int64      `json:"size,omitempty"`
+	Left        int64      `json:"left,omitempty"`
+	Location    string     `json:"location,omitempty"`
+	Failure     string     `json:"failure,omitempty"`
+	EndedAt     *time.Time `json:"ended_at,omitempty"`
 	// Skipped is why the job could not be read. The rest is from the look before.
 	Skipped DownloadSkip `json:"skipped,omitempty"`
 }
@@ -215,7 +217,7 @@ func (d Download) BeginsAnew(jobID string, now DownloadLook) bool {
 		known = &d.EndedAt
 	}
 	switch {
-	case d.HandledHow == DownloadHandledByPause && !d.HandledAt.IsZero() && now.State == DownloadPaused:
+	case d.HandledHow == DownloadHandledByPause && !d.HandledAt.IsZero() && now.State == DownloadPaused && !now.QueuePaused:
 		return false // It is as Bloom left it.
 	case d.JobID != "" && jobID != d.JobID, known != nil && now.EndedAt != nil && now.EndedAt.After(*known):
 		return true
@@ -229,7 +231,7 @@ func (d Download) BeginsAnew(jobID string, now DownloadLook) bool {
 // pausedByBloom reports whether a look sees the pause whose answer was lost. Somebody else did it
 // when Bloom saw the job go on after the turn.
 func (d Download) pausedByBloom(before, now DownloadLook) bool {
-	return d.Removal.Way == DownloadRemovalPauses && now.State == DownloadPaused && !now.At.Before(d.Removal.At) && !before.At.After(d.Removal.Until)
+	return d.Removal.Way == DownloadRemovalPauses && now.State == DownloadPaused && !now.QueuePaused && !now.At.Before(d.Removal.At) && !before.At.After(d.Removal.Until)
 }
 
 // Seen returns the download with what a later look says about its job.

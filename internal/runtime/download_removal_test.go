@@ -154,3 +154,33 @@ func TestRemoveDownloadOutlastsItsReader(t *testing.T) {
 		t.Errorf("the client removed it, and Bloom has %+v", got)
 	}
 }
+
+// NZBGet as a whole is paused, so each of its jobs shows as paused. Bloom wanted to pause one, and
+// its call never arrived. That job goes on with the others, so nobody may read that it is done.
+func TestPauseIsNotTheOneOfTheWholeQueue(t *testing.T) {
+	t.Parallel()
+	for name, queuePaused := range map[string]bool{"the whole queue is paused": true, "the job itself is paused": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newQueueHarness(t)
+			client, download := h.followed(t, core.DownloadClientNZBGet, core.DownloadRemovalPauses)
+			client.set(func(p *program) { p.jobs[0].State, p.jobs[0].QueuePaused = core.DownloadPaused, queuePaused })
+			client.answer = clientFailure(core.DownloadClientTimeout, "")
+			if _, err := h.remover(t).Remove(t.Context(), download.ID, core.DownloadRemovalPauses); err != nil {
+				t.Fatal(err)
+			}
+			h.pass(t, 3*time.Second)
+			got := h.assert(t, "after the next look", download, core.DownloadFollowing, "")
+			if done := got.HandledHow == core.DownloadHandledByPause; done == queuePaused || got.Look.State != core.DownloadPaused {
+				t.Errorf("the pause is done: %t, and the download is %+v", done, got)
+			}
+			for range 9 {
+				h.pass(t, 10*time.Second)
+			}
+			got = h.assert(t, "after the turn", download, core.DownloadFollowing, "")
+			if failed := got.RemovalState(h.clock.Now()) == core.DownloadRemovalFailed; failed != queuePaused {
+				t.Errorf("after the turn: %+v", got)
+			}
+		})
+	}
+}
