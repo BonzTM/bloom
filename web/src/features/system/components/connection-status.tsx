@@ -17,7 +17,7 @@ const FAILURES: Readonly<Record<string, string>> = {
     "The address answers, but not like this kind of service. A login page or a proxy can be in the way.",
 };
 
-function failureText(failure: string | undefined): string {
+export function failureText(failure: string | undefined): string {
   return FAILURES[failure ?? ""] ?? "Its last checks failed.";
 }
 

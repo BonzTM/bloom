@@ -21,6 +21,7 @@ const stored: NotificationChannel = {
   enabled: true,
   subscriptions: ["approved"],
   problem_reports: false,
+  health_alerts: false,
   subject_template: "",
   body_template: "",
   allow_insecure: false,
@@ -51,12 +52,22 @@ describe("readChannelInput", () => {
     });
   });
 
+  it("OP-6 sends the choice for alerts", () => {
+    const data = form(webhookForm);
+    data.set("health_alerts", "on");
+    expect(readChannelInput(data, undefined).input).toMatchObject({
+      health_alerts: true,
+      problem_reports: false,
+    });
+  });
+
   it("builds a webhook request and trims the name", () => {
     const result = readChannelInput(form(webhookForm), undefined);
     expect(result.input).toEqual({
       kind: "webhook",
       name: "ops",
       problem_reports: false,
+      health_alerts: false,
       enabled: true,
       subscriptions: ["approved", "failed"],
       subject_template: "",

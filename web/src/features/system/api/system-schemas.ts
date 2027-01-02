@@ -27,4 +27,21 @@ export const connectionsSchema = z.object({
 export type Connection = z.output<typeof connectionSchema>;
 export type Connections = z.output<typeof connectionsSchema>;
 
+// Wire contract for `GET /api/v1/alerts`. A newer server can send other kinds and
+// reasons.
+const alertSchema = z.object({
+  id: z.uuid(),
+  kind: z.string().max(100),
+  name: z.string(),
+  reason: z.string().max(100),
+  since: z.iso.datetime(),
+  opened_at: z.iso.datetime(),
+  quiet: z.boolean(),
+});
+
+export const alertsSchema = z.object({ items: z.array(alertSchema) });
+
+export type Alert = z.output<typeof alertSchema>;
+export type Alerts = z.output<typeof alertsSchema>;
+
 export type VersionInfo = z.output<typeof versionInfoSchema>;

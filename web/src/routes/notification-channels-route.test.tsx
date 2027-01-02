@@ -210,6 +210,7 @@ it("edits a channel without resending its stored secrets", async () => {
     kind: "webhook",
     name: "ops-hooks-2",
     problem_reports: true,
+    health_alerts: true,
     enabled: true,
     subscriptions: ["created", "approved", "declined", "available", "failed"],
     subject_template: "",
@@ -266,6 +267,48 @@ it("shows the deliveries of one channel", async () => {
       name: "Deliveries of ops-hooks, newest first",
     }),
   ).not.toBeInTheDocument();
+});
+
+it("names the service that an alert in the log is about", async () => {
+  const at = "2027-01-01T12:10:00Z";
+  const delivery = {
+    event_type: "alert.opened",
+    alert_id: "7d8e9f0a-0000-4000-8000-000000000001",
+    status: "pending",
+    attempts: 1,
+    last_error: "delivery unavailable",
+    next_attempt_at: at,
+    created_at: at,
+    updated_at: at,
+  };
+  server.use(
+    http.get("*/api/v1/notification-channels/:id/deliveries", () =>
+      HttpResponse.json({
+        items: [
+          {
+            ...delivery,
+            id: "7d8e9f0a-0000-4000-8000-000000000002",
+            alert_name: "Films",
+          },
+          {
+            ...delivery,
+            id: "7d8e9f0a-0000-4000-8000-000000000003",
+            event_type: "alert.ended",
+          },
+        ],
+        next_cursor: "",
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { table } = await openChannels();
+  await user.click(
+    within(table).getByRole("button", { name: "Deliveries of ops-hooks" }),
+  );
+  const opened = await screen.findByRole("row", { name: /^Alert opened / });
+  expect(opened).toHaveTextContent("Service Films");
+  const ended = screen.getByRole("row", { name: /^Alert ended / });
+  expect(ended).toHaveTextContent("Service without a name in the message");
 });
 
 it("removes a channel after confirmation", async () => {

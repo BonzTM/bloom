@@ -1,5 +1,8 @@
 import { http, HttpResponse, type HttpResponseResolver } from "msw";
-import type { Connection } from "../features/system/api/system-schemas.js";
+import type {
+  Alert,
+  Connection,
+} from "../features/system/api/system-schemas.js";
 
 type ConnectionsMock = Readonly<{
   jsonApi: (resolver: HttpResponseResolver) => HttpResponseResolver;
@@ -22,12 +25,23 @@ export function setMockConnectionState(id: string, state: State): void {
   states.set(id, state);
 }
 
+let alerts: readonly Alert[] = [];
+
+export function setMockAlerts(open: readonly Alert[]): void {
+  alerts = open;
+}
+
 export function resetMockConnections(): void {
+  alerts = [];
   states.clear();
 }
 
 export function createConnectionsHandlers(mock: ConnectionsMock) {
   return [
+    http.get(
+      "*/api/v1/alerts",
+      mock.jsonApi(() => mock.denial() ?? HttpResponse.json({ items: alerts })),
+    ),
     http.get(
       "*/api/v1/connections",
       mock.jsonApi(

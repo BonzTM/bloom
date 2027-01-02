@@ -148,6 +148,23 @@ export function ChannelForm({
           Templates do not apply to these messages.
         </p>
       </div>
+      <div className="checkbox-field">
+        <label htmlFor={`${formId}-health-alerts`}>
+          <input
+            id={`${formId}-health-alerts`}
+            name="health_alerts"
+            type="checkbox"
+            defaultChecked={channel?.health_alerts ?? false}
+            aria-describedby={`${formId}-health-alerts-hint`}
+          />{" "}
+          Alerts
+        </label>
+        <p id={`${formId}-health-alerts-hint`} className="field-hint">
+          One message when a media server or a download manager has failed for
+          10 minutes, and one when it has worked for 15 minutes again. Templates
+          do not apply to these messages.
+        </p>
+      </div>
       {kind === "webhook" ? (
         <WebhookFields
           formId={formId}

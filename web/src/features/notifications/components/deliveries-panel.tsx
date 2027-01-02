@@ -98,10 +98,19 @@ export function DeliveriesPanel({
   );
 }
 
-// The request or the watch the delivery is about, whichever the event has.
+// The request, the watch, or the service the delivery is about, whichever the
+// event has.
 function DeliverySource({
   delivery,
 }: Readonly<{ delivery: Delivery }>): ReactNode {
+  if (delivery.alert_id !== undefined) {
+    return (
+      <>
+        <span className="row-detail">Service </span>
+        {delivery.alert_name ?? "without a name in the message"}
+      </>
+    );
+  }
   const source =
     delivery.request_id !== undefined
       ? { label: "Request", id: delivery.request_id }

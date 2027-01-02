@@ -169,6 +169,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         anyOf: [permissions.adminSettings],
       },
       {
+        to: "/admin/alerts",
+        label: "Alerts",
+        anyOf: [permissions.adminSettings],
+      },
+      {
         to: "/admin/imports",
         label: "Imports",
         anyOf: [permissions.adminSettings],
