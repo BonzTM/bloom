@@ -2,13 +2,13 @@ package indexer_test
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer"
 )
 
 // brokenSite has a copy whose login the site refuses, so Bloom itself waits for 6 hours. A
@@ -65,17 +65,35 @@ func TestATryStopsWhenTheSiteAsksSomebodyElseToWait(t *testing.T) {
 	})
 }
 
-// This failure is none that the site asked to wait for, so the try goes on. But it came after
-// the start of the try, so it stays.
-func TestASwapKeepsALaterFailure(t *testing.T) {
+// A failure during the try is mostly one of the old copy, and ends with it. Only a wait that the
+// site asked for stays, or that says it is away.
+func TestWhichFailureASwapEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		site := h.brokenSite(t)
-		h.askDuringTheTry(t, site, refusal(core.IndexerMalformed))
-		if row := h.store.rows[site.ID]; row.Definition.Version != "2" || row.Failure == nil || row.Failure.Count != 2 {
-			t.Errorf("the site has %+v with %+v", row.Failure, row.Definition)
+		h.askDuringTheTry(t, site, refusal(core.IndexerUnauthorized))
+		if row := h.store.rows[site.ID]; row.Definition.Version != "2" || row.Failure != nil {
+			t.Errorf("after a refused key of the old copy the site has %+v with %+v", row.Failure, row.Definition)
 		}
 	})
+	for _, reason := range []string{"limited", "unavailable", "timeout"} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t)
+			site := h.brokenSite(t)
+			h.world.delay = 2 * time.Second
+			// The second call of the try is under way when another process notes this.
+			time.AfterFunc(6*time.Second, func() {
+				failure := core.IndexerFailure{Count: 2, Since: time.Now(), Reason: reason, WaitUntil: time.Now().Add(time.Hour)}
+				if err := h.store.RecordIndexerFailure(context.Background(), site.ID, 0, failure); err != nil {
+					t.Error(err)
+				}
+			})
+			calls := h.update(t, 50*time.Second)
+			if row := h.store.rows[site.ID]; calls != 2 || row.Definition.Version != "2" || row.Failure == nil || row.Failure.Reason != reason {
+				t.Errorf("%s: %d calls, and the site has %+v with %+v", reason, calls, row.Failure, row.Definition)
+			}
+		})
+	}
 }
 
 // Each answer takes 20 seconds and the gap is 10, so a try never gets to its second call.
@@ -103,8 +121,9 @@ func TestATryOfASlowSiteCounts(t *testing.T) {
 	})
 }
 
-// The site asks a try to wait. Nobody calls it before, not even its light check or a person.
-func TestTheSiteAsksATryToWait(t *testing.T) {
+// A limit is a fact about the site, and not about the file. So it counts as after every other
+// call: Bloom itself waits, and a person can go over it.
+func TestALimitThatATryGets(t *testing.T) {
 	for asked, want := range map[time.Duration]time.Duration{30 * time.Minute: 30 * time.Minute, 100 * time.Hour: 24 * time.Hour} {
 		synctest.Test(t, func(t *testing.T) {
 			h := newHarness(t)
@@ -117,23 +136,40 @@ func TestTheSiteAsksATryToWait(t *testing.T) {
 			defer stop()
 			h.both(ctx, t)
 			if calls := len(h.world.all()) - before; calls != 1 {
-				t.Errorf("%s: %d calls before the end of the wait, want the one of the try", asked, calls)
+				t.Errorf("%s: %d calls of Bloom before the end of the wait, want the one of the try", asked, calls)
 			}
-			if _, err := h.service.Test(t.Context(), site.ID); !errors.Is(err, core.ErrIndexerBusy) {
-				t.Errorf("%s: a person gets %v", asked, err)
+			failure := h.failure(t, site.ID)
+			if failure.Reason != "limited" || failure.Count != 1 || failure.WaitUntil.Sub(began).Round(time.Minute) != want {
+				t.Errorf("%s: the site has %+v", asked, failure)
 			}
-			if row := h.store.rows[site.ID]; row.Failure != nil {
-				t.Errorf("%s: the site has %+v", asked, row.Failure)
+			if next := h.updateOf(site.ID).NextAt; next == nil || next.Sub(began).Round(time.Minute) != want {
+				t.Errorf("%s: the next try is at %s", asked, next)
 			}
-			if free := h.store.free[site.ID].Sub(began).Round(time.Minute); free != want {
-				t.Errorf("%s: the site is free after %s, want %s", asked, free, want)
+			if pause := paused(h.searchAtOnce(t, site.ID, 1)[0]); pause.Reason != "limited" || !pause.Until.Equal(failure.WaitUntil) {
+				t.Errorf("%s: a search gets %+v", asked, pause)
 			}
-			time.Sleep(time.Minute)
-			if _, err := h.service.Test(t.Context(), site.ID); err != nil {
-				t.Errorf("%s: after the wait: %v", asked, err)
+			changed := indexer.Settings{Name: "Alpha", Address: site.Address, DefinitionChecksum: checksum(alpha), Values: given("apikey", "another-key")}
+			if _, err := h.service.Update(t.Context(), site.ID, 1, changed); err != nil {
+				t.Errorf("%s: a new key: %v", asked, err)
+			}
+			if _, err := h.service.Test(t.Context(), site.ID); err != nil || h.store.rows[site.ID].Failure != nil {
+				t.Errorf("%s: a person who tests gets %v", asked, err)
 			}
 		})
 	}
+}
+
+// The limit takes the place of the failure before, as after an ordinary call.
+func TestALimitAfterAnotherFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.brokenSite(t)
+		h.world.versions["newer"] = versionAnswer{search: &core.IndexerError{Operation: "search", Kind: core.IndexerLimited, RetryAfter: time.Hour}}
+		h.update(t, 50*time.Second)
+		if failure := h.failure(t, site.ID); failure.Reason != "limited" || failure.Count != 2 || time.Until(failure.WaitUntil) > time.Hour {
+			t.Errorf("the site has %+v", failure)
+		}
+	})
 }
 
 // Another set has the same file. Its try was made, so it keeps to the wait of 6 hours now.
@@ -148,21 +184,6 @@ func TestTheSameFileInAnotherSetIsNoFirstTry(t *testing.T) {
 		h.publish("3", version("newer"))
 		if calls := h.update(t, 2*time.Hour); calls != 0 {
 			t.Errorf("%d calls during the wait", calls)
-		}
-	})
-}
-
-// A wait after an ordinary call is a failure of the site, which a person can go over.
-func TestAPersonGoesOverTheWaitOfAnOrdinaryCall(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := newHarness(t)
-		site := h.createAlpha(t)
-		h.world.versions = map[string]versionAnswer{"alpha": {capabilities: &core.IndexerError{Operation: "login", Kind: core.IndexerLimited, RetryAfter: time.Hour}}}
-		time.Sleep(time.Minute)
-		for range 2 {
-			if _, err := h.service.Test(t.Context(), site.ID); errors.Is(err, core.ErrIndexerBusy) || err == nil {
-				t.Errorf("a person gets %v, want the answer of the site", err)
-			}
 		}
 	})
 }

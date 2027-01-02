@@ -113,17 +113,10 @@ func (s *Service) newClaim(site core.IndexerSite) core.IndexerCallClaim {
 	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, Gap: site.CallGap(), At: now, Until: core.NormalizeTime(now.Add(callLease))}
 }
 
-// callClaimed asks the gate, makes the call, and lets the next one follow after the gap. When a
-// site asks a try to wait, that is no failure of the site. So its next turn carries the wait, and
-// everybody keeps to it.
+// callClaimed asks the gate, makes the call, and lets the next one follow after the gap.
 func (s *Service) callClaimed(ctx context.Context, claim core.IndexerCallClaim, call func(context.Context) error) error {
-	pause := claim.Gap
-	defer func() { s.releaseAt(ctx, claim, s.now().Add(pause)) }()
-	err := s.withinClaim(ctx, claim, call)
-	if claim.IsTry {
-		pause = max(pause, s.askedWait(err))
-	}
-	return err
+	defer s.release(ctx, claim)
+	return s.withinClaim(ctx, claim, call)
 }
 
 // withinClaim makes every call to a stored site. It ends before its claim does, because then

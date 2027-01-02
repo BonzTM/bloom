@@ -176,11 +176,12 @@ SET judged_set_id = sqlc.arg(set_id), update_state = sqlc.arg(state), update_che
 WHERE site_id = sqlc.arg(site_id)
   AND site_id IN (SELECT id FROM indexer_sites WHERE revision = sqlc.arg(revision));
 
--- It ends the failure that somebody saw. A later one has another number or another beginning.
+-- It ends a failure, but no wait that the site asked for.
 -- name: EndIndexerFailure :exec
 UPDATE indexer_sites
 SET failures = 0, needs_search = FALSE, failed_since = NULL, failure_reason = '', failure_host = '', wait_until = NULL
-WHERE id = sqlc.arg(id) AND failures = sqlc.arg(failures) AND failed_since = sqlc.narg(failed_since);
+WHERE id = sqlc.arg(id)
+  AND (wait_until <= sqlc.arg(now_at) OR failure_reason NOT IN ('limited', 'unavailable', 'timeout'));
 
 -- It changes nothing, but keeps the set in use until the end of the transaction.
 -- name: HoldDefinitionSet :execrows

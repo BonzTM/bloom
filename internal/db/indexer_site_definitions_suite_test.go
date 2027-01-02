@@ -359,7 +359,6 @@ func testUseNewerDefinition(t *testing.T, pool *sql.DB, store db.IndexerSiteStor
 	site := withDefinition(newIndexerSite(t, "Site"))
 	createIndexerSite(t, store, site)
 	now := siteStart.Add(time.Hour)
-	seen := core.IndexerFailure{Count: 3, Since: now, Reason: "malformed", WaitUntil: now.Add(time.Hour)}
 	fail := func(failure core.IndexerFailure) {
 		t.Helper()
 		if err := store.RecordIndexerFailure(t.Context(), site.ID, 0, failure); err != nil {
@@ -367,7 +366,7 @@ func testUseNewerDefinition(t *testing.T, pool *sql.DB, store db.IndexerSiteStor
 		}
 	}
 	testTryKeepsToWaits(t, store, site.ID, now, fail)
-	fail(seen)
+	fail(core.IndexerFailure{Count: 3, Since: now, Reason: "malformed", WaitUntil: now.Add(time.Hour)})
 	// A try takes the turn, and does not count as a call of the site.
 	claim := core.IndexerCallClaim{SiteID: site.ID, IsTry: true, At: now, Until: now.Add(time.Minute), QuietSince: now, WaitsUntil: now.Add(2 * time.Hour)}
 	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || !claimed {
@@ -386,7 +385,6 @@ func testUseNewerDefinition(t *testing.T, pool *sql.DB, store db.IndexerSiteStor
 	newer.Version, newer.Update = "2", core.DefinitionUpdate{Checksum: "beef", Version: "2"}
 	next := site
 	next.Definition, next.DefinitionContent, next.Revision, next.UpdatedAt = &newer, []byte("id: alpha\nnew: 1"), 2, now
-	next.Failure = &seen // What the try read at its start.
 	if err := store.UseNewerDefinition(t.Context(), next, before); !errors.Is(err, core.ErrDefinitionSetChanged) {
 		t.Errorf("for a set that is not in use: %v", err)
 	}
@@ -406,16 +404,25 @@ func testUseNewerDefinition(t *testing.T, pool *sql.DB, store db.IndexerSiteStor
 	if err := store.UseNewerDefinition(t.Context(), next, inUse); !errors.Is(err, core.ErrIndexerSiteChanged) {
 		t.Errorf("a second time: %v", err)
 	}
-	// A call of somebody else failed during the next try. That failure stays.
-	later := core.IndexerFailure{Count: 4, Since: now, Reason: "limited", WaitUntil: now.Add(time.Hour)}
-	for _, read := range []*core.IndexerFailure{&seen, nil} {
-		fail(later)
-		next.Revision, next.Failure = next.Revision+1, read
+	// Somebody else's call failed during the next try. Only a wait that the site wants stays.
+	for _, test := range []struct {
+		reason string
+		ends   time.Duration
+		stays  bool
+	}{
+		{"limited", time.Hour, true},
+		{"unavailable", time.Hour, true},
+		{"timeout", time.Hour, true},
+		{"limited", -time.Second, false},
+		{"unauthorized", 6 * time.Hour, false},
+	} {
+		fail(core.IndexerFailure{Count: 4, Since: now, Reason: test.reason, WaitUntil: now.Add(test.ends)})
+		next.Revision++
 		if err := store.UseNewerDefinition(t.Context(), next, inUse); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := store.GetIndexerSite(t.Context(), site.ID); err != nil || got.Failure == nil || got.Failure.Count != 4 || got.Failure.Reason != "limited" {
-			t.Errorf("after a later failure the site has %+v, %v", got.Failure, err)
+		if got, err := store.GetIndexerSite(t.Context(), site.ID); err != nil || (got.Failure != nil) != test.stays {
+			t.Errorf("after %q with a wait of %s the site has %+v, %v", test.reason, test.ends, got.Failure, err)
 		}
 	}
 }

@@ -274,19 +274,16 @@ func (s *indexerSites) UseNewerDefinition(ctx context.Context, site core.Indexer
 		if err := s.RecordDefinitionUpdate(ctx, site.ID, site.Revision, setID, site.Definition.Update); err != nil {
 			return err
 		}
-		return s.endFailure(ctx, site.ID, site.Failure)
+		return s.endFailure(ctx, site.ID, core.NormalizeTime(site.UpdatedAt))
 	})
 }
 
-func (s *indexerSites) endFailure(ctx context.Context, id string, seen *core.IndexerFailure) error {
-	if seen == nil {
-		return nil
-	}
+func (s *indexerSites) endFailure(ctx context.Context, id string, now time.Time) error {
 	var err error
 	if s.postgres != nil {
-		err = s.postgres.EndIndexerFailure(ctx, postgres.EndIndexerFailureParams{ID: id, Failures: int64(seen.Count), FailedSince: postgresNullableTime(&seen.Since)})
+		err = s.postgres.EndIndexerFailure(ctx, postgres.EndIndexerFailureParams{ID: id, NowAt: nullableTime(&now)})
 	} else {
-		err = s.sqlite.EndIndexerFailure(ctx, sqlite.EndIndexerFailureParams{ID: id, Failures: int64(seen.Count), FailedSince: sqliteNullableTime(&seen.Since)})
+		err = s.sqlite.EndIndexerFailure(ctx, sqlite.EndIndexerFailureParams{ID: id, NowAt: sqliteNullableTime(&now)})
 	}
 	if err != nil {
 		return fmt.Errorf("end the failure of an indexer site: %w", err)

@@ -252,18 +252,18 @@ func (q *Queries) DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams
 const endIndexerFailure = `-- name: EndIndexerFailure :exec
 UPDATE indexer_sites
 SET failures = 0, needs_search = FALSE, failed_since = NULL, failure_reason = '', failure_host = '', wait_until = NULL
-WHERE id = ?1 AND failures = ?2 AND failed_since = ?3
+WHERE id = ?1
+  AND (wait_until <= ?2 OR failure_reason NOT IN ('limited', 'unavailable', 'timeout'))
 `
 
 type EndIndexerFailureParams struct {
-	ID          string
-	Failures    int64
-	FailedSince sql.NullString
+	ID    string
+	NowAt sql.NullString
 }
 
-// It ends the failure that somebody saw. A later one has another number or another beginning.
+// It ends a failure, but no wait that the site asked for.
 func (q *Queries) EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error {
-	_, err := q.db.ExecContext(ctx, endIndexerFailure, arg.ID, arg.Failures, arg.FailedSince)
+	_, err := q.db.ExecContext(ctx, endIndexerFailure, arg.ID, arg.NowAt)
 	return err
 }
 

@@ -251,7 +251,7 @@ type Querier interface {
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
-	// It ends the failure that somebody saw. A later one has another number or another beginning.
+	// It ends a failure, but no wait that the site asked for.
 	EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error
 	// Whether a definition can be read depends only on the version of Bloom, so a new start tries
 	// again. The reason stays until the site works.

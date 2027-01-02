@@ -285,7 +285,7 @@ func (s *memoryStore) UseNewerDefinition(ctx context.Context, site core.IndexerS
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row := s.rows[site.ID]
-	if seen := site.Failure; seen != nil && row.Failure != nil && row.Failure.Count == seen.Count && row.Failure.Since.Equal(seen.Since) {
+	if row.Failure != nil && (!waits(row, site.UpdatedAt) || !wantsToWait(row)) {
 		row.Failure = nil
 		s.rows[site.ID] = row
 	}

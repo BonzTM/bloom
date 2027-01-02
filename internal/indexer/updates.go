@@ -212,8 +212,8 @@ func carried(stored core.IndexerSiteRecord, have credentials, file core.SiteDefi
 	return candidate{site: site, entered: have}, fits
 }
 
-// try asks the site with the new definition, as Test does. Nothing of it counts for the health
-// of the site, because that is the one of its copy.
+// try asks the site with the new definition, as Test does. Only a limit counts for the health of
+// the site. Everything else can be the fault of the file, and the health is the one of the copy.
 func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next candidate, setID string, update core.DefinitionUpdate, isFirst bool) error {
 	// The first try of a file goes over a wait that Bloom set itself.
 	offered, isCalled, err := s.tryCalls(ctx, stored, next, isFirst)
@@ -221,6 +221,9 @@ func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next c
 		return s.swap(ctx, stored, next, setID, offered, update)
 	}
 	failed, isOfSite := errors.AsType[*core.IndexerError](err)
+	if isOfSite && failed.Kind == core.IndexerLimited {
+		err = s.noteFailure(ctx, stored.IndexerSite, err)
+	}
 	pause, waits := errors.AsType[*core.IndexerPauseError](err)
 	switch {
 	case ctx.Err() != nil: // Bloom or the module stops, which says nothing about the file.
@@ -361,8 +364,8 @@ func (s *Service) secondOpinion(ctx context.Context, stored core.IndexerSiteReco
 }
 
 // swap stores the new definition as the copy of the site, in one step. The connection stays, so
-// a download that waits goes on with its link. The failure from before the try was the one of the
-// old copy, and ends.
+// a download that waits goes on with its link. A failure was the one of the old copy, and ends. Only
+// a wait that the site asked for in the meantime stays.
 func (s *Service) swap(
 	ctx context.Context, stored core.IndexerSiteRecord, next candidate, setID string, offered core.IndexerCapabilities, update core.DefinitionUpdate,
 ) error {

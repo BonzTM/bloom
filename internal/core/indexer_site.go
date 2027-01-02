@@ -204,7 +204,7 @@ type IndexerSiteUpdates interface {
 	// RecordDefinitionUpdate returns ErrIndexerSiteChanged when the site has another revision.
 	RecordDefinitionUpdate(ctx context.Context, siteID string, revision int64, setID string, update DefinitionUpdate) error
 	// UseNewerDefinition stores the site with its newer definition, and that it is current, in one
-	// step. The connection stays. The failure that the site has here ends, and a later one stays. It returns
+	// step. The connection stays. Its failure ends, but not a wait that the site asked for. It returns
 	// ErrDefinitionSetChanged when another set is in use by now, and ErrIndexerSiteChanged when
 	// the site has another revision than the one before.
 	UseNewerDefinition(ctx context.Context, site IndexerSiteRecord, setID string) error

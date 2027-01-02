@@ -498,7 +498,7 @@ func TestOnlyAGoodAnswerIsASecondOpinion(t *testing.T) {
 			h.publish("2", version("newer"))
 			calls := h.update(t, 50*time.Second)
 			got := h.updateOf(site.ID)
-			if calls != 3 || got.State != test.state || (h.store.rows[site.ID].Revision == 1) != (test.state == core.DefinitionWaiting) || h.store.rows[site.ID].Failure != nil {
+			if calls != 3 || got.State != test.state || (h.store.rows[site.ID].Revision == 1) != (test.state == core.DefinitionWaiting) || (h.store.rows[site.ID].Failure != nil) != (name == "a limit") {
 				t.Errorf("%s: %d calls and %+v", name, calls, got)
 			}
 			if got.NextAt != nil && (got.Tries != 1 || got.NextAt.Sub(h.world.all()[len(h.world.all())-1].ended).Round(time.Second) != test.nextAt) {
