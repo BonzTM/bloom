@@ -171,7 +171,7 @@ func (r *Reader) onPage(ctx context.Context, d *Definition, run Run, data []byte
 		return err
 	}
 	defer r.turns.give()
-	ctx, cancel := context.WithTimeout(ctx, maxWork)
+	ctx, cancel := context.WithTimeout(ctx, r.whole)
 	defer cancel()
 	run.Budget, run.Encoding = NewBudget(maxOutputBytes), d.Charset
 	reader := answerReader{definition: d, run: run}
