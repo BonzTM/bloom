@@ -139,6 +139,36 @@ func TestSD3FileBehindAPage(t *testing.T) {
 	}
 }
 
+// That a file is gone is final, so it takes an answer of each link. One that failed for another
+// reason can have the file later.
+func TestFileIsOnlyGoneAtEveryLink(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		first, second int
+		want          core.IndexerErrorKind
+	}{
+		"both":                 {http.StatusNotFound, http.StatusGone, core.IndexerGone},
+		"the site is away":     {http.StatusServiceUnavailable, http.StatusNotFound, core.IndexerUnavailable},
+		"and then it is away":  {http.StatusNotFound, http.StatusServiceUnavailable, core.IndexerUnavailable},
+		"the first is no file": {http.StatusOK, http.StatusNotFound, core.IndexerMalformed},
+	} {
+		w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/show/1":
+				write(writer, `<a class=first href="/first">get</a><a class=second href="/second">mirror</a>`)
+			case "/first":
+				writer.WriteHeader(test.first)
+			default:
+				writer.WriteHeader(test.second)
+			}
+		})
+		_, err := quickClient(t, w, withDownload(twoLinks), nil).Fetch(t.Context(), core.NewSecretText("http://site.test/show/1"))
+		if calls := w.took(); kindOf(err) != test.want || len(calls) != 3 {
+			t.Errorf("%s: %v after %q, want %q after both links", name, err, calls, test.want)
+		}
+	}
+}
+
 // SD-5: the page of a result names the next address. Another host needs the permission of the
 // operator, and never gets the cookie. An address with the secret in it is not called at all.
 func TestSD5PageThatLeadsElsewhere(t *testing.T) {

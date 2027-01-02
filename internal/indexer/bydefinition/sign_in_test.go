@@ -147,6 +147,39 @@ func TestSD5SessionOfAPassword(t *testing.T) {
 	}
 }
 
+// A page can have a link to the site and one to a mirror. When the site has ended the session,
+// a mirror without the file must not hide it, because then nobody would sign in again.
+func TestSignedOutBetweenTwoLinks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/takelogin.php":
+			writer.Header().Set("Set-Cookie", "session=0123456789abcdef; Path=/")
+		case "/index.php":
+			write(writer, signedOut)
+		case "/show/1":
+			write(writer, `<a class=first href="/get/1">get</a><a class=second href="/mirror/1">mirror</a>`)
+		case "/get/1":
+			writer.WriteHeader(http.StatusUnauthorized)
+		case "/mirror/1":
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	})
+	client := newClient(t, w, postSource+"download:\n"+twoLinks, func(config *Config) {
+		config.Site.Settings, config.CallGap = map[string]string{"username": "me", "password": sitePassword}, time.Nanosecond
+	})
+	if sent, err := client.SignIn(t.Context()); err != nil || !sent {
+		t.Fatal(sent, err)
+	}
+	w.took()
+	if _, err := client.Fetch(t.Context(), core.NewSecretText("http://site.test/show/1")); kindOf(err) != core.IndexerSignedOut {
+		t.Errorf("the file: %v, want %q", err, core.IndexerSignedOut)
+	}
+	if calls := w.took(); len(calls) != 2 {
+		t.Errorf("the site got %q, want the page and one link", calls)
+	}
+}
+
 // Only a failure that is certain to come before the password is none of the sendings. What
 // breaks afterwards counts, because the site can have read the password.
 func TestPasswordThatMayHaveArrived(t *testing.T) {
