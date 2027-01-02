@@ -140,12 +140,12 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 				return core.IndexerResults{}, err
 			}
 		}
-		answer, size, err := c.ask(ctx, request, run, left)
+		answer, err := c.ask(ctx, request, run, left)
 		if err != nil {
 			return core.IndexerResults{}, err
 		}
-		left -= size
-		c.collect(&results, answer)
+		left -= answer.size
+		c.collect(&results, c.linkBase(answer.address), answer.Answer)
 	}
 	return results, nil
 }
@@ -164,22 +164,28 @@ func (c *Client) pause(ctx context.Context) error {
 	return nil
 }
 
-// ask makes one request of a search. It also returns the size of the answer, which is at
-// most maxBytes.
-func (c *Client) ask(ctx context.Context, request definition.Request, run definition.Run, maxBytes int64) (definition.Answer, int64, error) {
+// asked is the answer to one request of a search, with its size and where it came from.
+type asked struct {
+	definition.Answer
+
+	size    int64
+	address string
+}
+
+// ask makes one request of a search. Its answer has at most maxBytes.
+func (c *Client) ask(ctx context.Context, request definition.Request, run definition.Run, maxBytes int64) (asked, error) {
 	const operation = "search"
 	response, done, err := c.receive(ctx, request, maxBytes)
 	defer done()
 	if err != nil {
-		return definition.Answer{}, 0, reply.GuardFailure(operation, err)
+		return asked{}, reply.GuardFailure(operation, err)
 	}
-	size := int64(len(response.Body))
 	kind := reply.StatusKind(response.Status)
-	var answer definition.Answer
+	answer := asked{size: int64(len(response.Body)), address: response.Address.Reveal()}
 	if kind == "" {
-		answer, err = c.reader.ReadAnswer(ctx, c.site.Definition, request.Path, run, response.Body)
+		answer.Answer, err = c.reader.ReadAnswer(ctx, c.site.Definition, request.Path, run, response.Body)
 		if ctx.Err() != nil || err == nil && len(answer.Results) > 0 {
-			return answer, size, err
+			return answer, err
 		}
 		if err != nil {
 			kind = kindOfReading(err)
@@ -191,13 +197,13 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 	case err == nil && refused:
 		kind = core.IndexerUnauthorized
 	case kind == "" && err != nil:
-		return definition.Answer{}, 0, fmt.Errorf("look for a refused login: %w", err)
+		return asked{}, fmt.Errorf("look for a refused login: %w", err)
 	case kind == "":
-		return answer, size, nil
+		return answer, nil
 	}
 	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
-	return definition.Answer{}, 0, failed
+	return asked{}, failed
 }
 
 // kindOfReading says why there are no results in an answer that arrived. Only an answer of
@@ -206,6 +212,8 @@ func kindOfReading(err error) core.IndexerErrorKind {
 	switch {
 	case errors.Is(err, definition.ErrTooSlow):
 		return core.IndexerTimeout
+	case errors.Is(err, definition.ErrSiteFailed):
+		return core.IndexerUnavailable
 	case errors.Is(err, definition.ErrTooMuchOutput):
 		return core.IndexerTooLarge
 	default:
@@ -234,7 +242,7 @@ func (c *Client) send(ctx context.Context, request definition.Request, maxBytes 
 
 // collect adds the results with whole links. One that shows a credential on a page is left
 // out. Its links may hold one.
-func (c *Client) collect(results *core.IndexerResults, answer definition.Answer) {
+func (c *Client) collect(results *core.IndexerResults, base string, answer definition.Answer) {
 	for skip, count := range answer.Skipped {
 		results.Skipped[skip] += count
 	}
@@ -242,14 +250,14 @@ func (c *Client) collect(results *core.IndexerResults, answer definition.Answer)
 		if len(results.Releases) == maxResults {
 			return
 		}
-		link := c.link(found)
+		link := c.link(base, found)
 		switch {
 		case link == "":
 			results.Skipped[core.IndexerSkipLink]++
 		case c.HoldsSecret(found.Title):
 			results.Skipped[core.IndexerSkipSecret]++
 		default:
-			id := c.whole(found.Details)
+			id := whole(base, found.Details)
 			if id == "" {
 				id = link
 			}
@@ -263,7 +271,7 @@ func (c *Client) collect(results *core.IndexerResults, answer definition.Answer)
 
 // link prefers the file. A private site wants only its own tracker in a torrent, so a hash
 // alone is no way to its file.
-func (c *Client) link(found definition.Result) string {
+func (c *Client) link(base string, found definition.Result) string {
 	for _, candidate := range []string{found.Download, found.Magnet} {
 		if outbound.IsMagnet(candidate) {
 			if reply.IsMagnet(candidate) {
@@ -271,8 +279,8 @@ func (c *Client) link(found definition.Result) string {
 			}
 			continue
 		}
-		if whole := c.whole(candidate); whole != "" {
-			return whole
+		if address := whole(base, candidate); address != "" {
+			return address
 		}
 	}
 	if c.site.Definition.Type == "private" {
@@ -281,12 +289,21 @@ func (c *Client) link(found definition.Result) string {
 	return reply.MagnetFor(found.InfoHash, found.Title)
 }
 
-// whole returns a link of a page with its host. It is empty for no link.
-func (c *Client) whole(link string) string {
+// linkBase is where a relative link of an answer starts: in a web page at the page that came,
+// as in a browser, and otherwise at the site.
+func (c *Client) linkBase(page string) string {
+	if c.site.Definition.Search.Answer == definition.AnswerHTML {
+		return page
+	}
+	return strings.TrimRight(c.site.Address, "/") + "/"
+}
+
+// whole returns a link with its host. It is empty for no link.
+func whole(start, link string) string {
 	if link == "" {
 		return ""
 	}
-	base, err := url.Parse(strings.TrimRight(c.site.Address, "/") + "/")
+	base, err := url.Parse(start)
 	if err != nil {
 		return ""
 	}

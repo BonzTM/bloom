@@ -50,7 +50,7 @@ func TestPostSendsTheBodyOnce(t *testing.T) {
 		answer("done")(w, r)
 	})
 	response, err := n.client(t, Policy{Address: "http://client.test"}).Post(t.Context(), send("a file"))
-	if err != nil || response.Status != http.StatusOK || string(response.Body) != "done" {
+	if err != nil || response.Status != http.StatusOK || string(response.Body) != "done" || response.Address.Reveal() != "http://client.test/api" {
 		t.Fatalf("answer %d %q, %v", response.Status, response.Body, err)
 	}
 	if got != "POST 6 text/plain a file" || len(origin.received()) != 1 {

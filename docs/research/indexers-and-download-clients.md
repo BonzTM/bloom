@@ -58,6 +58,19 @@ changes the date to UTC first.
 a factor of 1.0 as a text without a dot: 31 of them tell free results by
 `down_multiplier:contains(.)`. A list becomes one text with commas, as the description asks for genres.
 
+**Web pages.** The files are written for
+[Jackett at 5b90129](https://github.com/Jackett/Jackett/blob/5b90129dc31d25ebd17ab1dfec263124ac71ed08/src/Jackett.Common/Indexers/Definitions/CardigannIndexer.cs),
+which reads pages with AngleSharp. What the description of the format leaves open is from its source, read on
+2027-01-02:
+
+- `:contains` tells small and capital letters apart
+  ([AngleSharp](https://github.com/AngleSharp/AngleSharp/blob/main/src/AngleSharp/Css/Dom/Internal/TextContainsMatcher.cs)).
+  The Go library cascadia does not, so Bloom gives it an expression.
+- A selector can find the row itself, and not only what is in it.
+- `after` moves the content of the next rows into the row before the fields are read.
+- `dateheaders` looks at each element before the row, and then before the parent of the row.
+- A relative link starts at the page of the search.
+
 **What each filter means.** "Description" is the
 [description of the format](https://github.com/Jackett/Jackett/wiki/Definition-format#filters), read on
 2027-01-01. "Files" are the public definitions at the version above. "Bloom" is a choice that neither of them

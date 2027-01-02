@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -36,19 +37,20 @@ type Store interface {
 // Manager does what an operator asks for. It makes no call to the source: the loader
 // does that, in any process.
 type Manager struct {
-	store Store
-	gate  core.ModuleGate
-	clock core.Clock
+	store  Store
+	gate   core.ModuleGate
+	clock  core.Clock
+	logger *slog.Logger
 	// reading lets one upload at a time use the memory that a large archive needs.
 	reading chan struct{}
 }
 
 // NewManager validates dependencies.
-func NewManager(store Store, gate core.ModuleGate, clock core.Clock) (*Manager, error) {
-	if store == nil || gate == nil || clock == nil {
+func NewManager(store Store, gate core.ModuleGate, clock core.Clock, logger *slog.Logger) (*Manager, error) {
+	if store == nil || gate == nil || clock == nil || logger == nil {
 		return nil, errors.New("definition manager: all dependencies are required")
 	}
-	return &Manager{store: store, gate: gate, clock: clock, reading: make(chan struct{}, 1)}, nil
+	return &Manager{store: store, gate: gate, clock: clock, logger: logger, reading: make(chan struct{}, 1)}, nil
 }
 
 // UploadLimit is how long an upload can take after its last byte arrived.
@@ -142,7 +144,7 @@ func (m *Manager) replace(ctx context.Context, receive func() ([]byte, error)) e
 	if err != nil {
 		return fmt.Errorf("read the uploaded set: %w", err)
 	}
-	set, err := newSet("", found, core.NormalizeTime(m.clock.Now()))
+	set, err := newSet(m.logger, "", found, core.NormalizeTime(m.clock.Now()))
 	if err != nil {
 		return err
 	}

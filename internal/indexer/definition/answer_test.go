@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,9 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 )
+
+// quiet is for the tests that are not about the log.
+var quiet = slog.New(slog.DiscardHandler)
 
 func answerDefinition(t *testing.T, name string) *Definition {
 	t.Helper()
@@ -65,7 +69,7 @@ func TestSD3AnswerInJSON(t *testing.T) {
 	film := "A.Film.2026.mkv|https://tracker.test/torrents/7|https://tracker.test/dl/7|AB|5368709120|2026-12-15T19:52:15Z|[2000]|12/15\n"
 	show := "A Show S01|https://tracker.test/torrents/8|https://tracker.test/dl/8||1500|2026-12-15T19:52:15Z|[5000]|0/0\n"
 	d := answerDefinition(t, "tracker")
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(trackerAnswer))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(trackerAnswer))
 	if got := lines(answer); err != nil || got != film+show {
 		t.Errorf("%v\n%swant\n%s", err, got, film+show)
 	}
@@ -73,7 +77,7 @@ func TestSD3AnswerInJSON(t *testing.T) {
 		t.Errorf("skipped %v, want one without a title and one without a link", answer.Skipped)
 	}
 	// A setting changes the selector of the rows.
-	answer, err = NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Config.free", "True"), []byte(trackerAnswer))
+	answer, err = NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Config.free", "True"), []byte(trackerAnswer))
 	if got := lines(answer); err != nil || got != film {
 		t.Errorf("free only: %v\n%s", err, got)
 	}
@@ -116,7 +120,7 @@ func TestSD3ValuesInJSON(t *testing.T) {
 			t.Errorf("%s: %v", block, err)
 			continue
 		}
-		got, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(answer))
+		got, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(answer))
 		if err != nil || len(got.Results) != 1 || got.Results[0].Title != "<"+want+">" {
 			t.Errorf("%s: %+v, %v, want %s", block, got.Results, err, want)
 		}
@@ -127,7 +131,7 @@ func TestSD3ValuesInJSON(t *testing.T) {
 func TestSD3AnswerWithListsInResults(t *testing.T) {
 	t.Parallel()
 	d := answerDefinition(t, "movies")
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":{"movies":[
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":{"movies":[
 		{"title":"One","date_uploaded_unix":1700000000,"torrents":[{"quality":"1080p","hash":"AA","size_bytes":10,"seeds":5,"peers":2},{"quality":"3D","hash":"BB","size_bytes":20}]},
 		{"title":"Two","date_uploaded_unix":1700000000}]}}`))
 	want := "One.1080p|||AA|10|2023-11-14T22:13:20Z|[2000]|5/7\nOne.3D|||BB|20|2023-11-14T22:13:20Z|[2000]|1/1\n"
@@ -147,7 +151,7 @@ func TestSD3AnswerInXML(t *testing.T) {
 	}
 	feed := `<?xml version="1.0" encoding="UTF-8"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Feed</title>` +
 		item("Blade Runner 2049") + item("Blade Runner 1982") + `</channel></rss>`
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Query.Keywords", "blade runner 2049"), []byte(feed))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Query.Keywords", "blade runner 2049"), []byte(feed))
 	want := "Blade Runner 2049|https://feed.test/1|https://feed.test/1.torrent?a=1&b=2||1024|2026-01-15T15:24:34Z|[5070]|4/9\n"
 	if got := lines(answer); err != nil || got != want {
 		t.Errorf("%v\n%swant\n%s", err, got, want)
@@ -176,7 +180,7 @@ func TestAnswersWithoutResults(t *testing.T) {
 		"nothing at all":                {"tracker", ``, true},
 	} {
 		d := answerDefinition(t, test.definition)
-		answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
+		answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(test.answer))
 		if (err != nil) != test.fails || len(answer.Results) != 0 || err != nil && strings.Contains(err.Error(), "credentials") {
 			t.Errorf("%s: %+v, %v", name, answer, err)
 		}
@@ -186,7 +190,7 @@ func TestAnswersWithoutResults(t *testing.T) {
 // patientReader has so much time that only the other limits end its work, on any computer.
 // TestSD6SlowDefinitionsDoNotHoldUpAGoodOne proves the limit for the time.
 func patientReader() *Reader {
-	reader := NewReader()
+	reader := NewReader(quiet)
 	reader.short, reader.whole = time.Hour, 2*time.Hour
 	return reader
 }
@@ -237,7 +241,7 @@ func TestSD6SlowDefinitionsDoNotHoldUpAGoodOne(t *testing.T) {
 		}
 	}
 	answer := []byte(`{"data":[{"id":"1","attributes":{"name":"` + strings.Repeat("a", 60) + `!"}}],"total":1}`)
-	reader, good := NewReader(), answerDefinition(t, "tracker")
+	reader, good := NewReader(quiet), answerDefinition(t, "tracker")
 	started := time.Now()
 	if _, err = reader.ReadAnswer(t.Context(), slow, slow.Search.Paths[0], answerRun(), answer); !errors.Is(err, ErrTooSlow) || time.Since(started) > 2*maxWork {
 		t.Errorf("a slow one alone: %v after %s", err, time.Since(started))
@@ -348,7 +352,7 @@ func TestSD6DeepSearchesStop(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.Search.Rows.Selector = Selector{Answer: AnswerXML, CSS: css}
-		reader := NewReader()
+		reader := NewReader(quiet)
 		reader.short, reader.whole = test.short, test.whole
 		if _, err = reader.ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), deep); !errors.Is(err, test.want) {
 			t.Errorf("%s: %v, want %v", name, err, test.want)
@@ -377,7 +381,7 @@ func TestSD6ReadingStops(t *testing.T) {
 	if _, err = matchesBelow(ended, feed, feedRoot, 1); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("search: %v", err)
 	}
-	reader := NewReader()
+	reader := NewReader(quiet)
 	reader.short, reader.whole = time.Nanosecond, 2*time.Nanosecond
 	d := answerDefinition(t, "tracker")
 	if _, err := reader.ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(trackerAnswer)); !errors.Is(err, ErrTooSlow) {
@@ -396,7 +400,7 @@ func TestSD6WorkOnJSONStops(t *testing.T) {
 		want         error
 	}{
 		"conditions": {
-			NewReader(), "'" + strings.Repeat("$.data:has(", 7) + "$.data" + strings.Repeat(")", 7) + "'",
+			NewReader(quiet), "'" + strings.Repeat("$.data:has(", 7) + "$.data" + strings.Repeat(")", 7) + "'",
 			`{"data":[` + strings.Repeat("1,", 60) + `1]}`, ErrTooSlow,
 		},
 		"a long text": {patientReader(), "data", `{"text":"` + strings.Repeat("a", 1<<20) + `","data":[` + strings.Repeat("{},", 20) + `{}]}`, ErrTooMuchOutput},
@@ -429,7 +433,7 @@ func TestSD3AppendedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":[{"name":"A","year":2026,"first":1,"second":2},{"name":"B","first":2},{"year":2026}]}`))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":[{"name":"A","year":2026,"first":1,"second":2},{"name":"B","first":2},{"year":2026}]}`))
 	want := "A,2026||x||0|-|[2000 5000]|-/-\nB||x||0|-|[5000]|-/-\n2026||x||0|-|[]|-/-\n"
 	if got := lines(answer); err != nil || got != want {
 		t.Errorf("%v\n%swant\n%s", err, got, want)
@@ -441,7 +445,7 @@ func TestBrokenRowsCostOnlyThemselves(t *testing.T) {
 	t.Parallel()
 	d := answerDefinition(t, "tracker")
 	broken := strings.Replace(trackerAnswer, `{"data":[`, `{"data":[{"type":"torrent","id":"6"},{"type":"torrent","id":"5","attributes":null},`, 1)
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(broken))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(broken))
 	if err != nil || len(answer.Results) != 2 || answer.Skipped[core.IndexerSkipUnreadable] != 2 {
 		t.Errorf("%d results, skipped %v, %v", len(answer.Results), answer.Skipped, err)
 	}
@@ -451,7 +455,7 @@ func TestBrokenRowsCostOnlyThemselves(t *testing.T) {
 func TestTitleWithTheMessageForNoResults(t *testing.T) {
 	t.Parallel()
 	d := answerDefinition(t, "movies")
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":{"movies":[{"title":"Nothing: nothing found","torrents":[{"quality":"3D","hash":"AA"}]}]}}`))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":{"movies":[{"title":"Nothing: nothing found","torrents":[{"quality":"3D","hash":"AA"}]}]}}`))
 	if err != nil || len(answer.Results) != 1 {
 		t.Errorf("%+v, %v", answer, err)
 	}
@@ -476,7 +480,7 @@ func TestSD3CasesAndRemovedPartsInXML(t *testing.T) {
 		t.Fatal(err)
 	}
 	feed := `<rss><channel><item><title>A <span>new</span>Film</title><attr name="gold"/></item><item><title>B</title></item></channel></rss>`
-	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Config.kind", "gold"), []byte(feed))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Config.kind", "gold"), []byte(feed))
 	if want := "A Film free|A newFilm|x||0|-|[]|-/-\nB paid|B|x||0|-|[]|-/-\n"; err != nil || lines(answer) != want {
 		t.Errorf("%v\n%swant\n%s", err, lines(answer), want)
 	}

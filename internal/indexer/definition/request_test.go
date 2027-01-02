@@ -144,7 +144,7 @@ func TestSD3RequestAndAnswer(t *testing.T) {
 	if err != nil || len(requests) != 1 {
 		t.Fatal(requests, err)
 	}
-	answer, err := NewReader().ReadAnswer(t.Context(), site.Definition, requests[0].Path, run, []byte(trackerAnswer))
+	answer, err := NewReader(quiet).ReadAnswer(t.Context(), site.Definition, requests[0].Path, run, []byte(trackerAnswer))
 	if err != nil || len(answer.Results) != 2 || answer.Results[0].Details != "https://tracker.test/torrents/7" {
 		t.Errorf("%+v, %v", answer, err)
 	}
@@ -187,11 +187,11 @@ search:
 		`{"message":"Unauthenticated."}`: true, `<html><body><a href="https://tracker.test/login">Sign in</a></body></html>`: true,
 		`{"message":"Too many requests"}`: false, trackerAnswer: false, "": false,
 	} {
-		if got, err := NewReader().RefusesLogin(t.Context(), d, answerRun(), []byte(answer)); err != nil || got != want {
+		if got, err := NewReader(quiet).RefusesLogin(t.Context(), d, answerRun(), []byte(answer)); err != nil || got != want {
 			t.Errorf("%.60s: %v, %v", answer, got, err)
 		}
 	}
-	if got, err := NewReader().RefusesLogin(t.Context(), answerDefinition(t, "feed"), answerRun(), []byte("x")); err != nil || got {
+	if got, err := NewReader(quiet).RefusesLogin(t.Context(), answerDefinition(t, "feed"), answerRun(), []byte("x")); err != nil || got {
 		t.Errorf("without a login: %v, %v", got, err)
 	}
 }

@@ -49,7 +49,7 @@ func TestSlowUploadEndsWithItsModule(t *testing.T) {
 			t.Error(runErr)
 		}
 	}()
-	manager, err := sets.NewManager(store, gate, systemClock{})
+	manager, err := sets.NewManager(store, gate, systemClock{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

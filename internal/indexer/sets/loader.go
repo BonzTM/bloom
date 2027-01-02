@@ -160,7 +160,7 @@ func (l *Loader) load(ctx context.Context, token string, state core.DefinitionSo
 	if found.SHA256 == state.SkippedSHA256 || found.SHA256 == state.SetSHA256 && address == state.SetAddress {
 		return l.keep(ctx, token, next)
 	}
-	set, err := newSet(address, found, l.now())
+	set, err := newSet(l.deps.Logger, address, found, l.now())
 	if err != nil {
 		return err
 	}
@@ -207,7 +207,7 @@ func (l *Loader) admit(ctx context.Context) error {
 }
 
 // newSet is what Bloom keeps of an archive.
-func newSet(address string, found *definition.Set, now time.Time) (core.DefinitionSet, error) {
+func newSet(logger *slog.Logger, address string, found *definition.Set, now time.Time) (core.DefinitionSet, error) {
 	id, err := core.NewID()
 	if err != nil {
 		return core.DefinitionSet{}, fmt.Errorf("create definition set: %w", err)
@@ -223,6 +223,7 @@ func newSet(address string, found *definition.Set, now time.Time) (core.Definiti
 		stored := core.SiteDefinition{SiteID: file.ID, Name: file.Name, Type: file.Type, Format: file.Format, Content: file.Content}
 		if file.Problem != nil {
 			stored.Problem = file.Problem.Error()
+			definition.LogFault(logger, file.ID, file.Problem)
 		}
 		set.Definitions = append(set.Definitions, stored)
 	}

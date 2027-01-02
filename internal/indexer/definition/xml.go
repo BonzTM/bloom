@@ -61,7 +61,11 @@ func parseXML(ctx context.Context, data []byte) (*html.Node, error) {
 // xmlElement is an element of parseXML.
 type xmlElement struct{ node *html.Node }
 
+// find returns the element itself when it fits: the row of a site can be the link.
 func (e xmlElement) find(ctx context.Context, selector Selector) (element, bool, error) {
+	if e.node.Type == html.ElementNode && selector.CSS.Match(e.node) {
+		return e, true, nil
+	}
 	nodes, err := matchesBelow(ctx, e.node, selector.CSS, 1)
 	if err != nil || len(nodes) == 0 {
 		return nil, false, err

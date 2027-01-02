@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -51,7 +52,8 @@ type CatalogStore interface {
 // Catalog tells which sites the set in use has. It keeps the short result of reading all
 // files for one set.
 type Catalog struct {
-	store CatalogStore
+	store  CatalogStore
+	logger *slog.Logger
 	// reading lets one request at a time read all files.
 	reading chan struct{}
 	// setID and sites belong to whoever is reading. They are of the last set that was read.
@@ -60,11 +62,11 @@ type Catalog struct {
 }
 
 // NewCatalog validates the store.
-func NewCatalog(store CatalogStore) (*Catalog, error) {
-	if store == nil {
-		return nil, errors.New("definition catalog: the store is required")
+func NewCatalog(store CatalogStore, logger *slog.Logger) (*Catalog, error) {
+	if store == nil || logger == nil {
+		return nil, errors.New("definition catalog: all dependencies are required")
 	}
-	return &Catalog{store: store, reading: make(chan struct{}, 1)}, nil
+	return &Catalog{store: store, logger: logger, reading: make(chan struct{}, 1)}, nil
 }
 
 // Sites returns all sites in the order of their names. Before the first set, these are only
@@ -113,7 +115,8 @@ func (c *Catalog) read(ctx context.Context, setID string) ([]AvailableSite, erro
 			if ctx.Err() != nil {
 				return nil, context.Cause(ctx)
 			}
-			site, _ := available(file)
+			site, _, problem := available(file)
+			definition.LogFault(c.logger, file.SiteID, problem)
 			sites = append(sites, site)
 			inSet[file.SiteID] = true
 			last = file.SiteID
@@ -130,23 +133,24 @@ func (c *Catalog) read(ctx context.Context, setID string) ([]AvailableSite, erro
 }
 
 // available reads one file. The definition is nil when that is not possible.
-func available(file core.SiteDefinition) (AvailableSite, *definition.Definition) {
+func available(file core.SiteDefinition) (AvailableSite, *definition.Definition, *definition.Error) {
 	site := AvailableSite{ID: file.SiteID, Name: cmp.Or(file.Name, file.SiteID), Type: file.Type}
 	if file.Problem != "" {
 		site.Problem = unreadable(file.Problem)
-		return site, nil
+		return site, nil, nil
 	}
 	// The file was readable for the version of Bloom that stored it.
 	read, err := definition.Read(file.Content)
 	if err != nil {
+		problem, _ := errors.AsType[*definition.Error](err)
 		site.Problem = unreadable(err.Error())
-		return site, nil
+		return site, nil, problem
 	}
 	// The copy of a site comes without the two that the set has beside each file.
 	site.Name, site.Type = cmp.Or(read.Name, site.Name), read.Type
 	site.Language, site.Description, site.MediaKinds = read.Language, read.Description, read.Offers().MediaKinds()
 	site.Problem = read.Missing()
-	return site, read
+	return site, read, nil
 }
 
 func unreadable(reason string) string { return "Bloom cannot read its definition: " + reason }
@@ -181,7 +185,7 @@ func (c *Catalog) Form(ctx context.Context, siteID string) (SiteForm, error) {
 
 // FormOf reads one file. It is also for the copy of a definition that a site keeps.
 func FormOf(file core.SiteDefinition) SiteForm {
-	site, read := available(file)
+	site, read, _ := available(file) //nolint:errcheck // The list has logged it.
 	form := SiteForm{AvailableSite: site, Checksum: file.Checksum()}
 	if read != nil {
 		form.Addresses, form.Settings = read.Links, read.Settings

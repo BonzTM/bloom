@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"strconv"
 	"strings"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/andybalholm/cascadia"
 	"github.com/dlclark/regexp2/v2"
-	"golang.org/x/net/html"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -35,9 +35,6 @@ const (
 
 // ErrTooSlow reports that an answer needed more time than one may have.
 var ErrTooSlow = errors.New("reading the answer takes too long")
-
-// errNotYet is for a part of the format that Bloom cannot read yet.
-var errNotYet = errors.New("Bloom cannot read web pages yet") //nolint:staticcheck // The name of the program.
 
 // Answer is what one answer of a site has.
 type Answer struct {
@@ -68,17 +65,18 @@ type Reader struct {
 	room  *room
 	// short and whole are the limits for the first try at an answer, and for both together.
 	short, whole time.Duration
+	logger       *slog.Logger
 }
 
-// NewReader returns a reader without work.
-func NewReader() *Reader {
-	return NewReaderWithin(maxWork)
+// NewReader returns a reader without work. The logger gets the mistakes of Bloom itself.
+func NewReader(logger *slog.Logger) *Reader {
+	return NewReaderWithin(maxWork, logger)
 }
 
 // NewReaderWithin returns a reader with another limit for the time of one answer, for the
 // tests of a caller that are not about that limit: a computer can be slow.
-func NewReaderWithin(limit time.Duration) *Reader {
-	return &Reader{turns: newTurns(workers), room: newRoom(), short: min(shortWork, limit), whole: limit}
+func NewReaderWithin(limit time.Duration, logger *slog.Logger) *Reader {
+	return &Reader{turns: newTurns(workers), room: newRoom(), short: min(shortWork, limit), whole: limit, logger: logger}
 }
 
 func (r *Reader) waitingFor() int { return r.turns.waiting() }
@@ -106,15 +104,32 @@ func (r *Reader) ReadAnswer(ctx context.Context, d *Definition, path Path, run R
 	return Answer{}, ErrTooSlow
 }
 
-func (r *Reader) readWithin(ctx context.Context, limit time.Duration, long bool, d *Definition, path Path, run Run, data []byte) (Answer, error) {
-	if err := r.turns.take(ctx, long); err != nil {
+func (r *Reader) readWithin(ctx context.Context, limit time.Duration, long bool, d *Definition, path Path, run Run, data []byte) (answer Answer, err error) {
+	if err = r.turns.take(ctx, long); err != nil {
 		return Answer{}, err
 	}
 	defer r.turns.give()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	run.Budget = NewBudget(maxOutputBytes)
-	return (&answerReader{definition: d, run: run}).read(ctx, path, data)
+	err = r.readSafely(d, func() error {
+		var readErr error
+		answer, readErr = (&answerReader{definition: d, run: run}).read(ctx, path, data)
+		return readErr
+	})
+	return answer, err
+}
+
+// readSafely runs work on an answer. The selectors with a setting or with the words of a
+// search in them meet their parser only here.
+func (r *Reader) readSafely(d *Definition, work func() error) (err error) {
+	defer func() {
+		if problem, ok := errors.AsType[*Error](err); ok {
+			LogFault(r.logger, d.ID, problem)
+		}
+	}()
+	defer recovered(&err, "the answer cannot be read")
+	return work()
 }
 
 // maxLoginPage is how much of an answer RefusesLogin looks at. The pages and messages that
@@ -124,11 +139,11 @@ const maxLoginPage = 256 << 10
 // RefusesLogin reports whether an answer is what the site shows for a wrong key or
 // password. The definition describes it as a web page, and a message in JSON counts as the
 // text of one.
-func (r *Reader) RefusesLogin(ctx context.Context, d *Definition, run Run, data []byte) (bool, error) {
+func (r *Reader) RefusesLogin(ctx context.Context, d *Definition, run Run, data []byte) (refused bool, err error) {
 	if d.Login == nil || len(d.Login.Errors) == 0 {
 		return false, nil
 	}
-	if err := r.turns.take(ctx, false); err != nil {
+	if err = r.turns.take(ctx, false); err != nil {
 		return false, err
 	}
 	defer r.turns.give()
@@ -136,21 +151,15 @@ func (r *Reader) RefusesLogin(ctx context.Context, d *Definition, run Run, data 
 	defer cancel()
 	run.Budget, run.Encoding = NewBudget(maxOutputBytes), d.Charset
 	reader := answerReader{definition: d, run: run}
-	page, err := html.Parse(bytes.NewReader(reader.inUTF8(data[:min(len(data), maxLoginPage)])))
-	if err != nil {
-		return false, errors.New("the answer is not a web page")
-	}
-	for _, rule := range d.Login.Errors {
-		selector, err := reader.selector(ctx, rule.Selector)
-		if err != nil {
-			return false, err
+	err = r.readSafely(d, func() error {
+		page, readErr := parsePage(ctx, reader.inUTF8(data[:min(len(data), maxLoginPage)]))
+		if readErr != nil {
+			return readErr
 		}
-		found, err := matchesBelow(ctx, page, selector.CSS, 1)
-		if err != nil || len(found) > 0 {
-			return len(found) > 0, err
-		}
-	}
-	return false, nil
+		refused, readErr = reader.matchesRule(ctx, page, d.Login.Errors)
+		return readErr
+	})
+	return refused, err
 }
 
 // answerReader reads one answer.
@@ -168,7 +177,11 @@ func (a *answerReader) read(ctx context.Context, path Path, data []byte) (Answer
 	if ctx.Err() != nil {
 		return answer, ctx.Err()
 	}
-	// A title can have the words of the message too, so results come first.
+	// A title can have the words of the message too, so results come first. So does a failure
+	// that the definition knows, because the words can also be in a script.
+	if errors.Is(err, ErrSiteFailed) {
+		return answer, err
+	}
 	if len(rows) == 0 && path.NoResults != nil && hasNoResults(data, *path.NoResults) {
 		return answer, nil
 	}
@@ -245,7 +258,8 @@ func (a *answerReader) parse(ctx context.Context, data []byte) (element, error) 
 		root, err := parseXML(ctx, data)
 		return xmlElement{root}, err
 	default:
-		return nil, errNotYet
+		root, err := parsePage(ctx, data)
+		return pageElement{xmlElement{root}}, err
 	}
 }
 
@@ -298,14 +312,20 @@ func (a *answerReader) rows(ctx context.Context, root element) ([]element, error
 	if err != nil {
 		return nil, err
 	}
-	if document, ok := root.(xmlElement); ok {
-		return document.rows(ctx, selector)
+	switch root := root.(type) {
+	case pageElement:
+		found, err := root.rows(ctx, selector, rows.After)
+		if err == nil && len(found) == 0 {
+			err = a.reportsFailure(ctx, root)
+		}
+		return found, err
+	case xmlElement:
+		return root.rows(ctx, selector)
+	case jsonElement:
+		return root.rows(ctx, selector, rows)
+	default:
+		return nil, errNoRows
 	}
-	value, ok := root.(jsonElement)
-	if !ok {
-		return nil, errNotYet
-	}
-	return value.rows(ctx, selector, rows)
 }
 
 // result reads the fields of one row. It returns nothing when a filter leaves the row out.
@@ -341,6 +361,13 @@ func (a *answerReader) result(ctx context.Context, row element) (*Result, core.I
 			text = values[name] + "," + text
 		}
 		values[name] = text
+	}
+	if values["Result.date"] == "" {
+		date, err := reader.dateAbove(ctx, row)
+		if err != nil {
+			return nil, "", fmt.Errorf("date above the results: %w", err)
+		}
+		values["Result.date"] = date
 	}
 	if !a.wanted(values) {
 		return nil, "", nil

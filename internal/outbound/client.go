@@ -101,6 +101,8 @@ type Response struct {
 	Body   []byte
 	// Magnet is the link that a redirect led to, instead of an answer.
 	Magnet core.SecretText
+	// Address is where the answer came from, after the redirects. It can hold a key.
+	Address core.SecretText
 }
 
 // call is what Get and Post have in common.
@@ -267,6 +269,7 @@ func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
 		failed.Arrived = arrived
 		return Response{}, &failed
 	}
+	response.Address = core.NewSecretText(target.String())
 	return response, nil
 }
 
@@ -310,6 +313,7 @@ func (c *Client) follow(ctx context.Context, first string, get call) (Response, 
 		}
 		next = redirectOf(response)
 		if next == "" {
+			response.Address = core.NewSecretText(target.String())
 			return response, nil
 		}
 		if redirects == c.redirects {
