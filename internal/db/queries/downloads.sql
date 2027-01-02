@@ -1,0 +1,140 @@
+-- name: GetDownload :one
+SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
+       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
+       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
+       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+WHERE d.id = sqlc.arg(id);
+
+-- name: ListDownloads :many
+SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
+       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
+       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
+       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+WHERE (CAST(sqlc.arg(phase) AS TEXT) = '' OR d.phase = CAST(sqlc.arg(phase) AS TEXT))
+  AND (CAST(sqlc.arg(after_id) AS TEXT) = ''
+       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))
+       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))
+           AND d.id < CAST(sqlc.arg(after_id) AS TEXT)))
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT sqlc.arg(page_size);
+
+-- Keeps the row of a client until the end of the transaction. So nobody adds a download to a
+-- client while somebody else removes it, and two clicks come one after the other.
+-- name: LockDownloadClient :execrows
+UPDATE download_clients SET id = id WHERE id = sqlc.arg(id);
+
+-- name: OpenDownloadOfRelease :many
+SELECT id FROM downloads
+WHERE client_id = sqlc.arg(client_id) AND fingerprint = sqlc.arg(fingerprint)
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed')))
+LIMIT 1;
+
+-- What a client must still get, and every open job of it.
+-- name: CountOpenDownloads :one
+SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsent,
+       CAST(COUNT(*) AS INTEGER) AS all_open
+FROM downloads
+WHERE client_id = sqlc.arg(client_id)
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed')));
+
+-- name: KeepNameOfDownloadClient :exec
+UPDATE downloads SET client_name = (SELECT c.name FROM download_clients AS c WHERE c.id = downloads.client_id)
+WHERE client_id = sqlc.arg(client_id);
+
+-- name: CreateDownload :exec
+INSERT INTO downloads (
+    id, account_id, client_id, client_kind, client_name, category, site_id, site_name, protocol,
+    fingerprint, release_name, size, title, sealed_ref, mark, replaces, phase, next_try_at,
+    claim_until, created_at, updated_at
+) VALUES (
+    sqlc.arg(id), sqlc.narg(account_id), sqlc.arg(client_id), sqlc.arg(client_kind), sqlc.arg(client_name),
+    sqlc.arg(category), sqlc.arg(site_id), sqlc.arg(site_name), sqlc.arg(protocol), sqlc.arg(fingerprint),
+    sqlc.arg(release_name), sqlc.arg(size), sqlc.arg(title), sqlc.narg(sealed_ref), sqlc.arg(mark),
+    sqlc.arg(replaces), 'waiting', sqlc.arg(created_at), sqlc.arg(created_at), sqlc.arg(created_at),
+    sqlc.arg(created_at)
+);
+
+-- name: GiveUpDownload :execrows
+UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = sqlc.arg(given_up_at)
+WHERE id = sqlc.arg(id) AND (phase = 'uncertain'
+    OR (CAST(sqlc.arg(uncertain_only) AS INTEGER) = 0 AND phase IN ('waiting', 'failed')));
+
+-- name: SettleInterruptedDownloads :execrows
+UPDATE downloads SET phase = 'uncertain', reason = sqlc.arg(reason), updated_at = sqlc.arg(settled_at)
+WHERE phase = 'sending' AND claim_until <= sqlc.arg(settled_at);
+
+-- What waited in a backup can have been sent after it.
+-- name: SettleRestoredDownloads :execrows
+UPDATE downloads SET phase = 'uncertain', reason = sqlc.arg(reason), updated_at = sqlc.arg(settled_at)
+WHERE phase = 'waiting' AND EXISTS (SELECT 1 FROM restores AS r WHERE r.restored_at >= downloads.created_at);
+
+-- name: DueDownloads :many
+SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
+       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
+       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
+       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+WHERE d.phase = 'waiting' AND d.next_try_at <= sqlc.arg(due_at) AND d.claim_until <= sqlc.arg(due_at)
+ORDER BY d.next_try_at, d.id
+LIMIT sqlc.arg(page_size);
+
+-- name: ClaimDownload :execrows
+UPDATE downloads SET claim_until = sqlc.arg(until_at)
+WHERE downloads.id = sqlc.arg(id) AND phase = 'waiting' AND next_try_at <= sqlc.arg(claimed_at) AND claim_until <= sqlc.arg(claimed_at)
+  AND NOT EXISTS (SELECT 1 FROM restores AS r WHERE r.restored_at >= downloads.created_at);
+
+-- name: StartDownload :execrows
+UPDATE downloads
+SET phase = 'sending', reason = '', intent_at = sqlc.narg(intent_at), claim_until = sqlc.arg(until_at),
+    hash_one = sqlc.arg(hash_one), hash_two = sqlc.arg(hash_two), updated_at = sqlc.arg(started_at)
+WHERE id = sqlc.arg(id) AND phase = 'waiting' AND claim_until = sqlc.arg(claim_until) AND claim_until > sqlc.arg(started_at);
+
+-- name: EndDownloadTurn :execrows
+UPDATE downloads
+SET phase = sqlc.arg(phase), reason = sqlc.arg(reason), tries = sqlc.arg(tries), next_try_at = sqlc.arg(next_try_at),
+    claim_until = sqlc.arg(ended_at), updated_at = sqlc.arg(ended_at),
+    sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE id = sqlc.arg(id) AND phase = 'waiting' AND claim_until = sqlc.arg(claim_until);
+
+-- A late result still counts for an uncertain download, because nobody else sends it.
+-- name: EndDownloadSend :execrows
+UPDATE downloads
+SET phase = sqlc.arg(phase), reason = sqlc.arg(reason), tries = sqlc.arg(tries), next_try_at = sqlc.arg(next_try_at),
+    job_id = sqlc.arg(job_id), claim_until = sqlc.arg(ended_at), updated_at = sqlc.arg(ended_at),
+    intent_at = CASE WHEN CAST(sqlc.arg(keep_intent) AS INTEGER) = 1 THEN intent_at ELSE NULL END,
+    sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE id = sqlc.arg(id) AND phase IN ('sending', 'uncertain') AND intent_at = sqlc.narg(intent_at);
+
+-- A download without an intent has no job, so nobody looks for it.
+-- name: FollowedDownloadClients :many
+SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed'))) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
+FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
+WHERE d.phase IN ('sending', 'uncertain', 'following') OR d.intent_at IS NOT NULL
+GROUP BY c.id
+ORDER BY c.id;
+
+-- name: ClaimDownloadClientLook :execrows
+UPDATE download_clients SET next_look_at = sqlc.arg(next_at)
+WHERE id = sqlc.arg(id) AND next_look_at <= sqlc.arg(claimed_at);
+
+-- The job exists, whatever Bloom believed before.
+-- name: RecordDownloadJob :execrows
+UPDATE downloads
+SET phase = 'following', reason = '', job_id = sqlc.arg(job_id), job_state = sqlc.arg(job_state), look = sqlc.arg(look),
+    looked_at = sqlc.narg(looked_at),
+    sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND (looked_at IS NULL OR looked_at < sqlc.narg(looked_at));
+
+-- name: GetDownloadByMark :one
+SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
+       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
+       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
+       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+WHERE d.client_id = sqlc.arg(client_id) AND d.mark = sqlc.arg(mark);

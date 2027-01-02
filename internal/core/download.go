@@ -1,0 +1,233 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var (
+	// ErrDownloadClientInUse reports a client that still has to send, or whose jobs need it.
+	ErrDownloadClientInUse = errors.New("the download client has open downloads")
+	// ErrDownloadPhase reports an action that the phase of a download does not allow now.
+	ErrDownloadPhase = errors.New("the download is in another phase")
+)
+
+// DownloadPhase is what Bloom knows about the one job of a download (ADR 0018).
+type DownloadPhase string
+
+// The phases. A job that is seen with the mark always makes a download follow it.
+const (
+	// DownloadWaiting means that no job exists, and that Bloom sends it by itself.
+	DownloadWaiting DownloadPhase = "waiting"
+	// DownloadSending has an intent, and the call runs.
+	DownloadSending DownloadPhase = "sending"
+	// DownloadUnclear has an intent without a clear result, or waited in a restored backup.
+	// Bloom looks for its mark and never sends it again. A person decides.
+	DownloadUnclear DownloadPhase = "uncertain"
+	// DownloadFollowing means that the client has the job.
+	DownloadFollowing DownloadPhase = "following"
+	// DownloadNotAccepted means that the client or the site refused for good.
+	DownloadNotAccepted DownloadPhase = "failed"
+	// DownloadGivenUp was ended by a person.
+	DownloadGivenUp DownloadPhase = "given_up"
+)
+
+// Valid reports whether p belongs to the closed set.
+func (p DownloadPhase) Valid() bool {
+	switch p {
+	case DownloadWaiting, DownloadSending, DownloadUnclear, DownloadFollowing, DownloadNotAccepted, DownloadGivenUp:
+		return true
+	default:
+		return false
+	}
+}
+
+// The reasons that the store itself gives. The others are those of the client or the site.
+const (
+	DownloadReasonInterrupted = "interrupted"
+	DownloadReasonRestored    = "restored"
+)
+
+// KeepsReleaseRef is the one rule for how long the sealed reference to the file stays:
+// as long as the download can be sent or retried.
+func KeepsReleaseRef(phase DownloadPhase, job DownloadState) bool {
+	return phase != DownloadGivenUp && (phase != DownloadFollowing || job != DownloadFinished)
+}
+
+// DownloadSubject is the movie, series, or episode whose page the search came from. It is
+// empty after a free search.
+type DownloadSubject struct {
+	Kind    MediaKind `json:"kind,omitempty"`
+	TMDBID  int64     `json:"tmdb_id,omitempty"`
+	Name    string    `json:"name,omitempty"`
+	Year    int       `json:"year,omitempty"`
+	Season  *int      `json:"season,omitempty"`
+	Episode *int      `json:"episode,omitempty"`
+}
+
+// DownloadRelease is what somebody chose in a search.
+type DownloadRelease struct {
+	SiteID, SiteName string
+	Protocol         IndexerProtocol
+	// Fingerprint is the same for the same release at the same site in each search.
+	Fingerprint string
+	Name        string
+	Size        int64
+	Title       DownloadSubject
+	// SealedRef leads to the file. It never belongs into an answer or a log.
+	SealedRef []byte
+}
+
+// TorrentHashes are the names of a torrent. A hybrid one has both.
+type TorrentHashes struct{ One, Two string }
+
+// DownloadLook is what the client said about the job the last time. It stays while the
+// client is away.
+type DownloadLook struct {
+	// At is when the question was asked. It is zero before the first look.
+	At          time.Time     `json:"-"`
+	State       DownloadState `json:"-"`
+	ClientState string        `json:"client_state,omitempty"`
+	Size        int64         `json:"size,omitempty"`
+	Left        int64         `json:"left,omitempty"`
+	Location    string        `json:"location,omitempty"`
+	Failure     string        `json:"failure,omitempty"`
+	EndedAt     *time.Time    `json:"ended_at,omitempty"`
+	// Skipped is why the job could not be read. The rest is from the look before.
+	Skipped DownloadSkip `json:"skipped,omitempty"`
+}
+
+// Download is one release for one client. It has one mark, and at most one job.
+type Download struct {
+	ID string
+	// AccountID is who sent it. It is empty after the deletion of the account.
+	AccountID  string
+	ClientID   string
+	ClientKind DownloadClientKind
+	ClientName string
+	// ClientGone is true after somebody removed the client.
+	ClientGone bool
+	Category   string
+	Release    DownloadRelease
+	Mark       DownloadMark
+	// Replaces is the download that somebody gave up to send this one.
+	Replaces string
+
+	Phase DownloadPhase
+	// Reason is why it waits, failed, or is uncertain.
+	Reason    string
+	Tries     int
+	NextTryAt time.Time
+	// IntentAt is zero while no call was made that could have made a job.
+	IntentAt time.Time
+	Hashes   TorrentHashes
+	JobID    string
+	Look     DownloadLook
+
+	CreatedAt, UpdatedAt time.Time
+}
+
+// Open reports whether a second download of the same release at this client would be a
+// double one.
+func (d Download) Open() bool {
+	switch d.Phase {
+	case DownloadWaiting, DownloadSending, DownloadUnclear:
+		return true
+	case DownloadFollowing:
+		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed
+	default:
+		return false
+	}
+}
+
+// DownloadFilter selects a page, the newest first. AfterID is the last one of the page before.
+type DownloadFilter struct {
+	Phase    DownloadPhase
+	AfterID  string
+	PageSize int
+}
+
+// DownloadReader reads the downloads.
+type DownloadReader interface {
+	GetDownload(ctx context.Context, id string) (Download, error)
+	ListDownloads(ctx context.Context, filter DownloadFilter) ([]Download, error)
+}
+
+// DownloadWriter does what a person asks for.
+type DownloadWriter interface {
+	// CreateDownload stores a download that waits. When an open one has the same release and
+	// client, it returns that one and false. It returns ErrNotFound without the client, and
+	// ErrDownloadClientChanged when the client has another kind.
+	CreateDownload(ctx context.Context, download Download) (stored Download, created bool, err error)
+	// ReplaceDownload gives up an uncertain one and stores its successor, both or none.
+	ReplaceDownload(ctx context.Context, next Download) error
+	// GiveUpDownload ends one that waits, is uncertain, or failed.
+	GiveUpDownload(ctx context.Context, id string, at time.Time) error
+}
+
+// DownloadClaim is the turn of one process with a waiting download. Until names it.
+type DownloadClaim struct {
+	ID        string
+	At, Until time.Time
+}
+
+// DownloadIntent says that the call to the client starts now. At names it.
+type DownloadIntent struct {
+	ID        string
+	At, Until time.Time
+	Hashes    TorrentHashes
+}
+
+// DownloadOutcome is how a turn or a call ended.
+type DownloadOutcome struct {
+	Phase     DownloadPhase
+	Reason    string
+	Tries     int
+	NextTryAt time.Time
+	JobID     string
+	// RefUseless says that the reference to the file leads nowhere any more: the site was
+	// removed or moved, or it does not have the release.
+	RefUseless bool
+	At         time.Time
+}
+
+// DownloadTurns gives each waiting download to one process at a time.
+type DownloadTurns interface {
+	// SettleDownloads makes uncertain what nobody may send: a call whose time is over, and
+	// what waited in a backup that was restored.
+	SettleDownloads(ctx context.Context, at time.Time) (int, error)
+	// DueDownloads lists those that wait for their next try, the oldest first.
+	DueDownloads(ctx context.Context, at time.Time, limit int) ([]Download, error)
+	// ClaimDownload returns false when somebody else has the turn, or it waits no more.
+	ClaimDownload(ctx context.Context, claim DownloadClaim) (bool, error)
+}
+
+// DownloadSends keeps the intent and the result of each call.
+type DownloadSends interface {
+	// StartDownload stores the intent. It returns false when the turn is over, and then
+	// nobody may call the client.
+	StartDownload(ctx context.Context, claim DownloadClaim, intent DownloadIntent) (bool, error)
+	// EndDownloadTurn ends a turn without a call: waiting again, or failed.
+	EndDownloadTurn(ctx context.Context, claim DownloadClaim, outcome DownloadOutcome) error
+	// EndDownloadSend stores the result of the call. A job that was seen meanwhile, and a
+	// decision of a person, stay as they are.
+	EndDownloadSend(ctx context.Context, intent DownloadIntent, outcome DownloadOutcome) error
+}
+
+// FollowedClient is a client with downloads to look at.
+type FollowedClient struct {
+	ID string
+	// Open is false when only ended downloads are left.
+	Open bool
+}
+
+// DownloadLooks keeps what the clients say about the jobs.
+type DownloadLooks interface {
+	FollowedClients(ctx context.Context) ([]FollowedClient, error)
+	// ClaimClientLook lets one process ask the client, and returns false for the others.
+	ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (bool, error)
+	// RecordDownloadJob stores a look at the job with a mark. An older look than the stored
+	// one, and a mark that no download of this client has, change nothing.
+	RecordDownloadJob(ctx context.Context, clientID string, mark DownloadMark, jobID string, look DownloadLook) error
+}

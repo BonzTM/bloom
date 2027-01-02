@@ -216,6 +216,7 @@ func TestDL3EachFailedCheckHasItsReason(t *testing.T) {
 		"a bad certificate":    {failed(core.DownloadClientUnreachable, "certificate", nil), 422, `"reason":"certificate"`},
 		"the password again":   {&core.DownloadClientFieldError{Field: "credential", Code: "required"}, 422, `"field":"credential","code":"required"`},
 		"somebody else":        {core.ErrDownloadClientChanged, 409, `"code":"download_client_changed"`},
+		"open downloads":       {core.ErrDownloadClientInUse, 409, `"code":"download_client_in_use"`},
 		"the same name":        {core.ErrAlreadyExists, 409, `"code":"already_exists"`},
 		"a deleted client":     {core.ErrNotFound, 404, `"code":"not_found"`},
 		"off during the check": {failed(core.DownloadClientUnreachable, "stopped", core.ErrModuleOff), 404, `"code":"module_disabled"`},

@@ -1,0 +1,214 @@
+package db
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db/postgres"
+	"github.com/BonzTM/bloom/internal/db/sqlite"
+)
+
+const maxDueDownloads = 100
+
+func (s *downloads) SettleDownloads(ctx context.Context, at time.Time) (int, error) {
+	at = core.NormalizeTime(at)
+	var interrupted, restored int64
+	var interruptedErr, restoredErr error
+	if s.postgres != nil {
+		interrupted, interruptedErr = s.postgres.SettleInterruptedDownloads(ctx, postgres.SettleInterruptedDownloadsParams{Reason: core.DownloadReasonInterrupted, SettledAt: at})
+		restored, restoredErr = s.postgres.SettleRestoredDownloads(ctx, postgres.SettleRestoredDownloadsParams{Reason: core.DownloadReasonRestored, SettledAt: at})
+	} else {
+		text := formatSQLiteTime(at)
+		interrupted, interruptedErr = s.sqlite.SettleInterruptedDownloads(ctx, sqlite.SettleInterruptedDownloadsParams{Reason: core.DownloadReasonInterrupted, SettledAt: text})
+		restored, restoredErr = s.sqlite.SettleRestoredDownloads(ctx, sqlite.SettleRestoredDownloadsParams{Reason: core.DownloadReasonRestored, SettledAt: text})
+	}
+	return int(interrupted + restored), wrapDB("settle downloads", errors.Join(interruptedErr, restoredErr))
+}
+
+func (s *downloads) DueDownloads(ctx context.Context, at time.Time, limit int) ([]core.Download, error) {
+	const operation = "list due downloads"
+	if limit < 1 || limit > maxDueDownloads {
+		return nil, core.ErrInvalidArgument
+	}
+	if s.postgres != nil {
+		rows, err := s.postgres.DueDownloads(ctx, postgres.DueDownloadsParams{DueAt: core.NormalizeTime(at), PageSize: int32(limit)})
+		return downloadsOf(operation, rows, err, func(row postgres.DueDownloadsRow) (postgres.GetDownloadRow, error) {
+			return postgres.GetDownloadRow(row), nil
+		})
+	}
+	rows, err := s.sqlite.DueDownloads(ctx, sqlite.DueDownloadsParams{DueAt: formatSQLiteTime(at), PageSize: int64(limit)})
+	return downloadsOf(operation, rows, err, func(row sqlite.DueDownloadsRow) (postgres.GetDownloadRow, error) {
+		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
+	})
+}
+
+func (s *downloads) ClaimDownload(ctx context.Context, claim core.DownloadClaim) (bool, error) {
+	at, until := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until)
+	var rows int64
+	var err error
+	if s.postgres != nil {
+		rows, err = s.postgres.ClaimDownload(ctx, postgres.ClaimDownloadParams{ID: claim.ID, ClaimedAt: at, UntilAt: until})
+	} else {
+		rows, err = s.sqlite.ClaimDownload(ctx, sqlite.ClaimDownloadParams{ID: claim.ID, ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until)})
+	}
+	return rows == 1, wrapDB("claim download", err)
+}
+
+func (s *downloads) StartDownload(ctx context.Context, claim core.DownloadClaim, intent core.DownloadIntent) (bool, error) {
+	at, until, claimed := core.NormalizeTime(intent.At), core.NormalizeTime(intent.Until), core.NormalizeTime(claim.Until)
+	var rows int64
+	var err error
+	if s.postgres != nil {
+		rows, err = s.postgres.StartDownload(ctx, postgres.StartDownloadParams{
+			ID: claim.ID, ClaimUntil: claimed, IntentAt: postgresNullableTime(&at), StartedAt: at, UntilAt: until, HashOne: intent.Hashes.One, HashTwo: intent.Hashes.Two,
+		})
+	} else {
+		rows, err = s.sqlite.StartDownload(ctx, sqlite.StartDownloadParams{
+			ID: claim.ID, ClaimUntil: formatSQLiteTime(claimed), IntentAt: sqliteNullableTime(&at), StartedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until),
+			HashOne: intent.Hashes.One, HashTwo: intent.Hashes.Two,
+		})
+	}
+	return rows == 1, wrapDB("store the intent of a download", err)
+}
+
+// keepsRef is the rule of core for a result.
+func keepsRef(outcome core.DownloadOutcome) bool {
+	return !outcome.RefUseless && core.KeepsReleaseRef(outcome.Phase, "")
+}
+
+func (s *downloads) EndDownloadTurn(ctx context.Context, claim core.DownloadClaim, outcome core.DownloadOutcome) error {
+	const operation = "end the turn of a download"
+	if outcome.Phase != core.DownloadWaiting && outcome.Phase != core.DownloadNotAccepted {
+		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
+	}
+	until, next, at := core.NormalizeTime(claim.Until), core.NormalizeTime(outcome.NextTryAt), core.NormalizeTime(outcome.At)
+	var err error
+	if s.postgres != nil {
+		_, err = s.postgres.EndDownloadTurn(ctx, postgres.EndDownloadTurnParams{
+			ID: claim.ID, ClaimUntil: until, Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
+			NextTryAt: next, EndedAt: at, KeepRef: boolToInt32(keepsRef(outcome)),
+		})
+	} else {
+		_, err = s.sqlite.EndDownloadTurn(ctx, sqlite.EndDownloadTurnParams{
+			ID: claim.ID, ClaimUntil: formatSQLiteTime(until), Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
+			NextTryAt: formatSQLiteTime(next), EndedAt: formatSQLiteTime(at), KeepRef: boolToInt64(keepsRef(outcome)),
+		})
+	}
+	return wrapDB(operation, err)
+}
+
+// EndDownloadSend takes the intent away only after a clear answer that no job exists.
+func (s *downloads) EndDownloadSend(ctx context.Context, intent core.DownloadIntent, outcome core.DownloadOutcome) error {
+	const operation = "store the result of a send"
+	canHaveJob := outcome.Phase == core.DownloadFollowing || outcome.Phase == core.DownloadUnclear
+	if !canHaveJob && outcome.Phase != core.DownloadWaiting && outcome.Phase != core.DownloadNotAccepted ||
+		(outcome.Phase == core.DownloadFollowing) != (outcome.JobID != "") {
+		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
+	}
+	started, next, at := core.NormalizeTime(intent.At), core.NormalizeTime(outcome.NextTryAt), core.NormalizeTime(outcome.At)
+	var err error
+	if s.postgres != nil {
+		_, err = s.postgres.EndDownloadSend(ctx, postgres.EndDownloadSendParams{
+			ID: intent.ID, IntentAt: postgresNullableTime(&started), Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
+			NextTryAt: next, JobID: outcome.JobID, EndedAt: at, KeepIntent: boolToInt32(canHaveJob), KeepRef: boolToInt32(keepsRef(outcome)),
+		})
+	} else {
+		_, err = s.sqlite.EndDownloadSend(ctx, sqlite.EndDownloadSendParams{
+			ID: intent.ID, IntentAt: sqliteNullableTime(&started), Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
+			NextTryAt: formatSQLiteTime(next), JobID: outcome.JobID, EndedAt: formatSQLiteTime(at), KeepIntent: boolToInt64(canHaveJob), KeepRef: boolToInt64(keepsRef(outcome)),
+		})
+	}
+	return wrapDB(operation, err)
+}
+
+func (s *downloads) FollowedClients(ctx context.Context) ([]core.FollowedClient, error) {
+	var followed []core.FollowedClient
+	if s.postgres != nil {
+		rows, err := s.postgres.FollowedDownloadClients(ctx)
+		for _, row := range rows {
+			followed = append(followed, core.FollowedClient{ID: row.ID, Open: row.HasOpen != 0})
+		}
+		return followed, wrapDB("list followed download clients", err)
+	}
+	rows, err := s.sqlite.FollowedDownloadClients(ctx)
+	for _, row := range rows {
+		followed = append(followed, core.FollowedClient{ID: row.ID, Open: row.HasOpen != 0})
+	}
+	return followed, wrapDB("list followed download clients", err)
+}
+
+func (s *downloads) ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (bool, error) {
+	var rows int64
+	var err error
+	if s.postgres != nil {
+		rows, err = s.postgres.ClaimDownloadClientLook(ctx, postgres.ClaimDownloadClientLookParams{ID: clientID, ClaimedAt: core.NormalizeTime(at), NextAt: core.NormalizeTime(next)})
+	} else {
+		rows, err = s.sqlite.ClaimDownloadClientLook(ctx, sqlite.ClaimDownloadClientLookParams{ID: clientID, ClaimedAt: formatSQLiteTime(at), NextAt: formatSQLiteTime(next)})
+	}
+	return rows == 1, wrapDB("claim the look at a download client", err)
+}
+
+func (s *downloads) RecordDownloadJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook) error {
+	const operation = "record the job of a download"
+	if look.At.IsZero() || (jobID == "" || look.State == "") && look.Skipped == "" {
+		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
+	}
+	if look.Skipped != "" {
+		before, err := s.downloadByMark(ctx, clientID, mark)
+		if errors.Is(err, core.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		skipped, at := look.Skipped, look.At
+		look, jobID = before.Look, before.JobID
+		look.Skipped, look.At = skipped, at
+		if look.State == "" {
+			look.State = core.DownloadUnknown
+		}
+	}
+	encoded, err := json.Marshal(look)
+	if err != nil {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+	return wrapDB(operation, s.recordJob(ctx, clientID, mark, jobID, string(encoded), look))
+}
+
+func (s *downloads) recordJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID, encoded string, look core.DownloadLook) error {
+	at, keep := core.NormalizeTime(look.At), core.KeepsReleaseRef(core.DownloadFollowing, look.State)
+	var err error
+	if s.postgres != nil {
+		_, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
+			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: postgresNullableTime(&at), KeepRef: boolToInt32(keep),
+		})
+	} else {
+		_, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
+			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: sqliteNullableTime(&at), KeepRef: boolToInt64(keep),
+		})
+	}
+	return err
+}
+
+func (s *downloads) downloadByMark(ctx context.Context, clientID string, mark core.DownloadMark) (core.Download, error) {
+	var row postgres.GetDownloadRow
+	var err error
+	if s.postgres != nil {
+		var found postgres.GetDownloadByMarkRow
+		found, err = s.postgres.GetDownloadByMark(ctx, postgres.GetDownloadByMarkParams{ClientID: clientID, Mark: string(mark)})
+		row = postgres.GetDownloadRow(found)
+	} else {
+		var found sqlite.GetDownloadByMarkRow
+		if found, err = s.sqlite.GetDownloadByMark(ctx, sqlite.GetDownloadByMarkParams{ClientID: clientID, Mark: string(mark)}); err == nil {
+			row, err = sqliteDownloadRow(sqlite.GetDownloadRow(found))
+		}
+	}
+	if err != nil {
+		return core.Download{}, mapNotFound("get download by mark", err)
+	}
+	return downloadOf(row)
+}

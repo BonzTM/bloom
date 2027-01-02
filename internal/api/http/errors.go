@@ -77,6 +77,7 @@ const (
 	codeTooManySearches           = "too_many_searches"
 	codeDownloadClientCheckFailed = "download_client_check_failed"
 	codeDownloadClientChanged     = "download_client_changed"
+	codeDownloadClientInUse       = "download_client_in_use"
 	codeModuleSwitchedAgain       = "module_switched_again"
 	codeModuleMissing             = "module_missing"
 	codeModuleInUse               = "module_in_use"

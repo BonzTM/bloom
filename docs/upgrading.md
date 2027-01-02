@@ -62,6 +62,7 @@ The number is the migration that a version brings.
 | 00061 calls of indexer sites | Nothing. It counts the searches and files of the last 24 hours for the daily limits. An older version neither counts nor limits. A down migration forgets the count. |
 | 00059 backup schedule | Nothing. An older version makes no daily backup, and leaves the files alone. The schedule goes on after the next upgrade. A down migration deletes the list of the files, so Bloom never deletes the ones from before. |
 | 00062 searches for releases | Only the `owner` role gets `releases.search`, and the rules of [automatic approval](#automatic-approval) apply to it too. An older version does not search. It keeps the searches, and the next upgrade removes those that are too old. A down migration deletes them. |
+| 00063 downloads | It adds an empty table for what Bloom sends to the download clients. Nothing is sent yet. An older version ignores the table and keeps it. A down migration deletes it. |
 
 ### Modules that are turned on
 

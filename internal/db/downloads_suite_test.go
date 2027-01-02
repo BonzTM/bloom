@@ -1,0 +1,653 @@
+package db_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
+)
+
+// downloadSuite has a client, and the stores of one engine.
+type downloadSuite struct {
+	pool    *sql.DB
+	store   db.DownloadStore
+	clients db.DownloadClientStore
+	client  core.DownloadClientRecord
+}
+
+func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	store, err := db.NewDownloadStore(pool, driver)
+	if err != nil {
+		t.Fatalf("NewDownloadStore: %v", err)
+	}
+	clients, err := db.NewDownloadClientStore(pool, driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]func(*testing.T, *downloadSuite){
+		"download keeps what somebody chose":              testDownloadRecord,
+		"download that is not valid":                      testInvalidDownload,
+		"downloads in pages, the newest first":            testDownloadPages,
+		"download is made once by two clicks":             testDownloadTwoClicks,
+		"download that ended lets another one in":         testDownloadAfterAnEnd,
+		"download is sent by one process":                 testDownloadClaims,
+		"download waits, fails, and keeps its reference":  testDownloadTurns,
+		"download with each result of a send":             testDownloadSends,
+		"download whose process died is uncertain":        testInterruptedDownload,
+		"download that waited in a backup":                testRestoredDownload,
+		"download is given up and sent again":             testGiveUpDownload,
+		"download follows its job from each phase":        testDownloadJobSeen,
+		"download ignores an old look and a broken job":   testDownloadLooks,
+		"download clients are asked while they have some": testFollowedClients,
+		"download client stays while it has to send":      testClientInUse,
+		"download client is removed while somebody sends": testClientRemovedDuringASend,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &downloadSuite{pool: pool, store: store, clients: clients, client: newDownloadClient(t, "Client")}
+			t.Cleanup(func() {
+				for _, table := range []string{"downloads", "download_clients", "restores"} {
+					if _, err := pool.ExecContext(context.WithoutCancel(t.Context()), "DELETE FROM "+table); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			createDownloadClient(t, clients, s.client)
+			test(t, s)
+		})
+	}
+}
+
+func (s *downloadSuite) newDownload(t *testing.T, fingerprint string, at time.Time) core.Download {
+	t.Helper()
+	mark, err := core.NewDownloadMark()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return core.Download{
+		ID: mustID(t), ClientID: s.client.ID, ClientKind: s.client.Kind, Category: "tv", Mark: mark, CreatedAt: at,
+		Release: core.DownloadRelease{
+			SiteID: "site", SiteName: "Site Ä", Protocol: core.IndexerTorznab, Fingerprint: fingerprint, Name: "A.Release.2026", Size: 5 << 30, SealedRef: []byte{0, 255, 7},
+		},
+	}
+}
+
+// create stores a download that waits since siteStart.
+func (s *downloadSuite) create(t *testing.T, fingerprint string) core.Download {
+	t.Helper()
+	stored, created, err := s.store.CreateDownload(t.Context(), s.newDownload(t, fingerprint, siteStart))
+	if err != nil || !created {
+		t.Fatalf("CreateDownload = %t, %v", created, err)
+	}
+	return stored
+}
+
+func (s *downloadSuite) get(t *testing.T, id string) core.Download {
+	t.Helper()
+	found, err := s.store.GetDownload(t.Context(), id)
+	if err != nil {
+		t.Fatalf("GetDownload: %v", err)
+	}
+	return found
+}
+
+// claim takes the turn for one minute, some time after siteStart.
+func (s *downloadSuite) claim(t *testing.T, id string, after time.Duration) core.DownloadClaim {
+	t.Helper()
+	claim := core.DownloadClaim{ID: id, At: siteStart.Add(after), Until: siteStart.Add(after + time.Minute)}
+	if claimed, err := s.store.ClaimDownload(t.Context(), claim); err != nil || !claimed {
+		t.Fatalf("ClaimDownload = %t, %v", claimed, err)
+	}
+	return claim
+}
+
+// send stores the intent of a download that waits.
+func (s *downloadSuite) send(t *testing.T, id string, after time.Duration) core.DownloadIntent {
+	t.Helper()
+	claim := s.claim(t, id, after)
+	intent := core.DownloadIntent{ID: id, At: claim.At.Add(time.Second), Until: claim.Until, Hashes: core.TorrentHashes{One: "one", Two: "two"}}
+	if started, err := s.store.StartDownload(t.Context(), claim, intent); err != nil || !started {
+		t.Fatalf("StartDownload = %t, %v", started, err)
+	}
+	return intent
+}
+
+func (s *downloadSuite) saw(t *testing.T, download core.Download, after time.Duration, state core.DownloadState) {
+	t.Helper()
+	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "job", core.DownloadLook{At: siteStart.Add(after), State: state}); err != nil {
+		t.Fatalf("RecordDownloadJob: %v", err)
+	}
+}
+
+func (s *downloadSuite) assertPhase(t *testing.T, when, id string, want core.DownloadPhase, hasRef bool) core.Download {
+	t.Helper()
+	got := s.get(t, id)
+	if got.Phase != want || (len(got.Release.SealedRef) > 0) != hasRef {
+		t.Errorf("%s: %s with %d bytes of the reference, want %s with one: %t", when, got.Phase, len(got.Release.SealedRef), want, hasRef)
+	}
+	return got
+}
+
+func testDownloadRecord(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	account := mustID(t)
+	if _, err := s.pool.ExecContext(t.Context(), "INSERT INTO accounts (id, username, username_key, created_at) VALUES ('"+account+"', 'sender', 'sender', '2026-03-04T05:06:07.000000Z')"); err != nil {
+		t.Fatal(err)
+	}
+	want := s.newDownload(t, "print", siteStart)
+	special, episode := 0, 7
+	want.AccountID, want.Release.Title = account, core.DownloadSubject{Kind: core.MediaKindSeries, TMDBID: 42, Name: "Zoë", Year: 2026, Season: &special, Episode: &episode}
+	got, created, err := s.store.CreateDownload(t.Context(), want)
+	if err != nil || !created {
+		t.Fatalf("CreateDownload = %t, %v", created, err)
+	}
+	want.ClientName, want.Phase, want.NextTryAt, want.UpdatedAt = "Client", core.DownloadWaiting, siteStart, siteStart
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stored %+v\nwant   %+v", got, want)
+	}
+	if _, err := s.pool.ExecContext(t.Context(), "DELETE FROM accounts WHERE id = '"+account+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, want.ID); got.AccountID != "" {
+		t.Errorf("after the account was deleted, the download has %q", got.AccountID)
+	}
+	if _, err := s.store.GetDownload(t.Context(), mustID(t)); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a download that is not there: %v", err)
+	}
+}
+
+func testInvalidDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	for name, change := range map[string]func(*core.Download){
+		"no mark":           func(d *core.Download) { d.Mark = "" },
+		"no fingerprint":    func(d *core.Download) { d.Release.Fingerprint = "" },
+		"no reference":      func(d *core.Download) { d.Release.SealedRef = nil },
+		"no protocol":       func(d *core.Download) { d.Release.Protocol = "" },
+		"no name":           func(d *core.Download) { d.Release.Name = "" },
+		"a client of no ID": func(d *core.Download) { d.ClientID = "5" },
+	} {
+		download := s.newDownload(t, "print", siteStart)
+		change(&download)
+		if _, _, err := s.store.CreateDownload(t.Context(), download); !errors.Is(err, core.ErrInvalidArgument) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	removed, other := s.newDownload(t, "print", siteStart), s.newDownload(t, "print", siteStart)
+	removed.ClientID, other.ClientKind = mustID(t), core.DownloadClientSABnzbd
+	if _, _, err := s.store.CreateDownload(t.Context(), removed); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a client that is gone: %v", err)
+	}
+	if _, _, err := s.store.CreateDownload(t.Context(), other); !errors.Is(err, core.ErrDownloadClientChanged) {
+		t.Errorf("a client of another kind: %v", err)
+	}
+	if err := s.store.EndDownloadSend(t.Context(), core.DownloadIntent{ID: removed.ID}, core.DownloadOutcome{Phase: core.DownloadFollowing}); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Errorf("a job without an ID: %v", err)
+	}
+	if err := s.store.EndDownloadTurn(t.Context(), core.DownloadClaim{ID: removed.ID}, core.DownloadOutcome{Phase: core.DownloadFollowing}); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Errorf("a job without a send: %v", err)
+	}
+}
+
+func testDownloadPages(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	for index, fingerprint := range []string{"a", "b", "c", "d"} {
+		// Two of them have the same time.
+		if _, _, err := s.store.CreateDownload(t.Context(), s.newDownload(t, fingerprint, siteStart.Add(time.Duration(index/2)*time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]bool{}
+	var last core.Download
+	for range 4 {
+		page, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{AfterID: last.ID, PageSize: 1})
+		if err != nil || len(page) != 1 || (last.ID != "" && page[0].CreatedAt.After(last.CreatedAt)) {
+			t.Fatalf("the page after %s = %+v, %v", last.ID, page, err)
+		}
+		last = page[0]
+		seen[last.Release.Fingerprint] = true
+	}
+	if rest, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{AfterID: last.ID, PageSize: 5}); err != nil || len(rest) != 0 || len(seen) != 4 {
+		t.Errorf("%d of 4 downloads, and after them %+v, %v", len(seen), rest, err)
+	}
+	if err := s.store.GiveUpDownload(t.Context(), last.ID, siteStart); err != nil {
+		t.Fatal(err)
+	}
+	if given, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{Phase: core.DownloadGivenUp, PageSize: 5}); err != nil || len(given) != 1 || given[0].ID != last.ID {
+		t.Errorf("the downloads that are given up = %+v, %v", given, err)
+	}
+	for _, filter := range []core.DownloadFilter{{}, {PageSize: 102}, {PageSize: 1, Phase: "other"}} {
+		if _, err := s.store.ListDownloads(t.Context(), filter); !errors.Is(err, core.ErrInvalidArgument) {
+			t.Errorf("the filter %+v: %v", filter, err)
+		}
+	}
+}
+
+// DL-4: somebody clicks several times, also after a second search.
+func testDownloadTwoClicks(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	var mu sync.Mutex
+	ids, made := map[string]bool{}, 0
+	var clicks sync.WaitGroup
+	for range 8 {
+		download := s.newDownload(t, "print", siteStart)
+		clicks.Go(func() {
+			stored, created, err := s.store.CreateDownload(t.Context(), download)
+			if err != nil {
+				t.Errorf("CreateDownload: %v", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			ids[stored.ID] = true
+			if created {
+				made++
+			}
+		})
+	}
+	clicks.Wait()
+	if made != 1 || len(ids) != 1 {
+		t.Errorf("eight clicks made %d downloads and showed %d", made, len(ids))
+	}
+	second := newDownloadClient(t, "Second")
+	createDownloadClient(t, s.clients, second)
+	elsewhere := s.newDownload(t, "print", siteStart)
+	elsewhere.ClientID = second.ID
+	if _, created, err := s.store.CreateDownload(t.Context(), elsewhere); err != nil || !created {
+		t.Errorf("the same release for another client: %t, %v", created, err)
+	}
+}
+
+func testDownloadAfterAnEnd(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	again := func(when string, want bool) {
+		t.Helper()
+		if _, created, err := s.store.CreateDownload(t.Context(), s.newDownload(t, "print", siteStart)); err != nil || created != want {
+			t.Errorf("%s: another download was made: %t, %v; want %t", when, created, err, want)
+		}
+	}
+	first := s.create(t, "print")
+	again("it waits", false)
+	s.saw(t, first, time.Second, core.DownloadDownloading)
+	again("it downloads", false)
+	s.saw(t, first, 2*time.Second, core.DownloadFailed)
+	again("the job failed", true)
+	// Somebody starts the failed job again at the client, while the second one waits.
+	s.saw(t, first, 3*time.Second, core.DownloadDownloading)
+	if got := s.get(t, first.ID); got.Look.State != core.DownloadDownloading {
+		t.Errorf("the first job is %s", got.Look.State)
+	}
+}
+
+func testDownloadClaims(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	at := siteStart.Add(time.Second)
+	claim := core.DownloadClaim{ID: download.ID, At: at, Until: at.Add(time.Minute)}
+	won := make(chan bool, 10)
+	var processes sync.WaitGroup
+	for range cap(won) {
+		processes.Go(func() {
+			claimed, err := s.store.ClaimDownload(t.Context(), claim)
+			if err != nil {
+				t.Errorf("ClaimDownload: %v", err)
+			}
+			if claimed {
+				won <- true
+			}
+		})
+	}
+	processes.Wait()
+	if len(won) != 1 {
+		t.Errorf("%d processes have the turn", len(won))
+	}
+	if due, err := s.store.DueDownloads(t.Context(), at, 10); err != nil || len(due) != 0 {
+		t.Errorf("during the turn, %d downloads are due, %v", len(due), err)
+	}
+	late := claim.Until
+	if due, err := s.store.DueDownloads(t.Context(), late, 10); err != nil || len(due) != 1 {
+		t.Errorf("after a process died, %d downloads are due, %v", len(due), err)
+	}
+	// The first process was slow. Its turn is over, so it must not call the client.
+	if started, err := s.store.StartDownload(t.Context(), claim, core.DownloadIntent{ID: download.ID, At: late, Until: late.Add(time.Minute)}); err != nil || started {
+		t.Errorf("a send after the end of the turn: %t, %v", started, err)
+	}
+	s.claim(t, download.ID, 2*time.Minute)
+	if started, err := s.store.StartDownload(t.Context(), claim, core.DownloadIntent{ID: download.ID, At: at, Until: late}); err != nil || started {
+		t.Errorf("a send in the turn of somebody else: %t, %v", started, err)
+	}
+}
+
+// DL-9: a client that is away changes nothing but the next try.
+func testDownloadTurns(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	claim := s.claim(t, download.ID, time.Second)
+	end := func(claim core.DownloadClaim, outcome core.DownloadOutcome) {
+		t.Helper()
+		outcome.At = claim.At.Add(time.Second)
+		if err := s.store.EndDownloadTurn(t.Context(), claim, outcome); err != nil {
+			t.Fatalf("EndDownloadTurn: %v", err)
+		}
+	}
+	next := siteStart.Add(10 * time.Minute)
+	end(claim, core.DownloadOutcome{Phase: core.DownloadWaiting, Reason: "unreachable", Tries: 1, NextTryAt: next})
+	got := s.assertPhase(t, "a client that is away", download.ID, core.DownloadWaiting, true)
+	if got.Reason != "unreachable" || got.Tries != 1 || !got.NextTryAt.Equal(next) || !got.IntentAt.IsZero() {
+		t.Errorf("it waits with %+v", got)
+	}
+	if early, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: download.ID, At: next.Add(-time.Second), Until: next}); err != nil || early {
+		t.Errorf("a turn before the next try: %t, %v", early, err)
+	}
+	end(claim, core.DownloadOutcome{Phase: core.DownloadNotAccepted}) // The turn is over already.
+	s.assertPhase(t, "the end of an old turn", download.ID, core.DownloadWaiting, true)
+	end(s.claim(t, download.ID, 10*time.Minute), core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "too_large"})
+	s.assertPhase(t, "a file that is too large", download.ID, core.DownloadNotAccepted, true)
+	gone := s.create(t, "gone")
+	end(s.claim(t, gone.ID, time.Second), core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "site_removed", RefUseless: true})
+	s.assertPhase(t, "a site that was removed", gone.ID, core.DownloadNotAccepted, false)
+}
+
+func testDownloadSends(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	for name, test := range map[string]struct {
+		outcome   core.DownloadOutcome
+		hasIntent bool
+	}{
+		"accepted":           {core.DownloadOutcome{Phase: core.DownloadFollowing, JobID: "job"}, true},
+		"no connection":      {core.DownloadOutcome{Phase: core.DownloadWaiting, Reason: "unreachable", Tries: 1, NextTryAt: siteStart.Add(time.Hour)}, false},
+		"refused for good":   {core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "already_there"}, false},
+		"the answer is lost": {core.DownloadOutcome{Phase: core.DownloadUnclear, Reason: "timeout"}, true},
+	} {
+		download := s.create(t, name)
+		intent := s.send(t, download.ID, time.Second)
+		if got := s.assertPhase(t, name+", during the call", download.ID, core.DownloadSending, true); !got.IntentAt.Equal(intent.At) || got.Hashes != intent.Hashes {
+			t.Errorf("%s: the intent is %+v", name, got)
+		}
+		test.outcome.At = intent.At.Add(time.Second)
+		if err := s.store.EndDownloadSend(t.Context(), intent, test.outcome); err != nil {
+			t.Fatalf("EndDownloadSend: %v", err)
+		}
+		got := s.assertPhase(t, name, download.ID, test.outcome.Phase, true)
+		if got.IntentAt.IsZero() == test.hasIntent || got.JobID != test.outcome.JobID || got.Reason != test.outcome.Reason || got.Tries != test.outcome.Tries {
+			t.Errorf("%s: stored %+v", name, got)
+		}
+	}
+}
+
+// DL-5: Bloom is killed between the intent and the answer. Nobody sends it again.
+func testInterruptedDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	settle := func(at time.Time, want int) {
+		t.Helper()
+		if settled, err := s.store.SettleDownloads(t.Context(), at); err != nil || settled != want {
+			t.Errorf("SettleDownloads = %d, %v, want %d", settled, err, want)
+		}
+	}
+	killed, slow, ended := s.create(t, "killed"), s.create(t, "slow"), s.create(t, "ended")
+	intent := s.send(t, killed.ID, 0)
+	slowIntent, endedIntent := s.send(t, slow.ID, 0), s.send(t, ended.ID, 0)
+	settle(intent.Until.Add(-time.Second), 0)
+	settle(intent.Until, 3)
+	if got := s.assertPhase(t, "a process that died", killed.ID, core.DownloadUnclear, true); got.Reason != core.DownloadReasonInterrupted || got.IntentAt.IsZero() {
+		t.Errorf("after the end of its time: %+v", got)
+	}
+	dayLater := intent.Until.Add(24 * time.Hour)
+	if due, err := s.store.DueDownloads(t.Context(), dayLater, 10); err != nil || len(due) != 0 {
+		t.Errorf("a day later, %d are due, %v", len(due), err)
+	}
+	if claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: killed.ID, At: dayLater, Until: dayLater.Add(time.Minute)}); err != nil || claimed {
+		t.Errorf("a turn with an uncertain download: %t, %v", claimed, err)
+	}
+	// The process was only slow, and its answer came. It counts, but not against a person.
+	if err := s.store.EndDownloadSend(t.Context(), slowIntent, core.DownloadOutcome{Phase: core.DownloadWaiting, NextTryAt: dayLater, At: dayLater}); err != nil {
+		t.Fatal(err)
+	}
+	s.assertPhase(t, "a late answer that no job exists", slow.ID, core.DownloadWaiting, true)
+	if err := errors.Join(s.store.GiveUpDownload(t.Context(), ended.ID, dayLater),
+		s.store.EndDownloadSend(t.Context(), endedIntent, core.DownloadOutcome{Phase: core.DownloadWaiting, NextTryAt: dayLater, At: dayLater})); err != nil {
+		t.Fatal(err)
+	}
+	s.assertPhase(t, "a late answer after Give up", ended.ID, core.DownloadGivenUp, false)
+}
+
+// DL-6: what waited in the backup can have been sent after it.
+func testRestoredDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	before := s.create(t, "before")
+	restored := siteStart.Add(time.Hour)
+	text := restored.Format("2006-01-02T15:04:05.000000Z")
+	if _, err := s.pool.ExecContext(t.Context(), "INSERT INTO restores (id, backup_created_at, restored_at) VALUES ('"+mustID(t)+"', '"+text+"', '"+text+"')"); err != nil {
+		t.Fatal(err)
+	}
+	later, _, err := s.store.CreateDownload(t.Context(), s.newDownload(t, "later", restored.Add(time.Second)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := restored.Add(time.Minute)
+	if claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: before.ID, At: at, Until: at.Add(time.Minute)}); err != nil || claimed {
+		t.Errorf("a turn before anybody settled it: %t, %v", claimed, err)
+	}
+	if settled, err := s.store.SettleDownloads(t.Context(), at); err != nil || settled != 1 {
+		t.Errorf("SettleDownloads = %d, %v", settled, err)
+	}
+	if got := s.assertPhase(t, "a restored one", before.ID, core.DownloadUnclear, true); got.Reason != core.DownloadReasonRestored {
+		t.Errorf("the reason is %q", got.Reason)
+	}
+	s.assertPhase(t, "one after the restore", later.ID, core.DownloadWaiting, true)
+	s.claim(t, later.ID, time.Hour+time.Minute)
+}
+
+func testGiveUpDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	waiting := s.create(t, "waiting")
+	claim := s.claim(t, waiting.ID, 0)
+	if err := s.store.GiveUpDownload(t.Context(), waiting.ID, siteStart); err != nil {
+		t.Fatal(err)
+	}
+	s.assertPhase(t, "given up", waiting.ID, core.DownloadGivenUp, false)
+	if started, err := s.store.StartDownload(t.Context(), claim, core.DownloadIntent{ID: waiting.ID, At: claim.At.Add(time.Second), Until: claim.Until}); err != nil || started {
+		t.Errorf("a send after Give up: %t, %v", started, err)
+	}
+	sending := s.create(t, "sending")
+	intent := s.send(t, sending.ID, 0)
+	next := s.newDownload(t, "sending", siteStart.Add(time.Hour))
+	next.Replaces = sending.ID
+	for name, err := range map[string]error{
+		"Give up during the call":    s.store.GiveUpDownload(t.Context(), sending.ID, siteStart),
+		"Send again during the call": s.store.ReplaceDownload(t.Context(), next),
+		"Give up twice":              s.store.GiveUpDownload(t.Context(), waiting.ID, siteStart),
+	} {
+		if !errors.Is(err, core.ErrDownloadPhase) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := s.store.GiveUpDownload(t.Context(), mustID(t), siteStart); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Give up of nothing: %v", err)
+	}
+	if _, err := s.store.SettleDownloads(t.Context(), intent.Until); err != nil {
+		t.Fatal(err)
+	}
+	// Two people choose Send again.
+	other := s.newDownload(t, "sending", siteStart.Add(time.Hour))
+	other.Replaces = sending.ID
+	first, second := s.store.ReplaceDownload(t.Context(), next), s.store.ReplaceDownload(t.Context(), other)
+	if first != nil || !errors.Is(second, core.ErrDownloadPhase) {
+		t.Errorf("Send again twice: %v, then %v", first, second)
+	}
+	s.assertPhase(t, "the one that was sent again", sending.ID, core.DownloadGivenUp, false)
+	if got := s.assertPhase(t, "its successor", next.ID, core.DownloadWaiting, true); got.Replaces != sending.ID || got.Mark == sending.Mark {
+		t.Errorf("the successor is %+v", got)
+	}
+}
+
+// A job with the mark exists, whatever Bloom believed. So nobody sends this one again.
+func testDownloadJobSeen(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	givenUp := s.create(t, "given up")
+	intent := s.send(t, givenUp.ID, 0)
+	if _, err := s.store.SettleDownloads(t.Context(), intent.Until); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.GiveUpDownload(t.Context(), givenUp.ID, intent.Until); err != nil {
+		t.Fatal(err)
+	}
+	waiting, sending := s.create(t, "waiting"), s.create(t, "sending")
+	sendingIntent := s.send(t, sending.ID, 0)
+	for _, one := range []core.Download{givenUp, waiting, sending} {
+		s.saw(t, one, time.Hour, core.DownloadDownloading)
+		if got := s.assertPhase(t, one.Release.Fingerprint, one.ID, core.DownloadFollowing, one.ID != givenUp.ID); got.JobID != "job" || got.Look.State != core.DownloadDownloading {
+			t.Errorf("%s: %+v", one.Release.Fingerprint, got)
+		}
+	}
+	// The answer to the call comes after the look.
+	if err := s.store.EndDownloadSend(t.Context(), sendingIntent, core.DownloadOutcome{Phase: core.DownloadUnclear, At: siteStart}); err != nil {
+		t.Fatal(err)
+	}
+	s.assertPhase(t, "a lost answer after the look", sending.ID, core.DownloadFollowing, true)
+	s.saw(t, sending, 2*time.Hour, core.DownloadFailed)
+	s.assertPhase(t, "a job that failed", sending.ID, core.DownloadFollowing, true)
+	s.saw(t, sending, 3*time.Hour, core.DownloadFinished)
+	s.assertPhase(t, "a job that finished", sending.ID, core.DownloadFollowing, false)
+	if due, err := s.store.DueDownloads(t.Context(), siteStart.Add(24*time.Hour), 10); err != nil || len(due) != 0 {
+		t.Errorf("%d are due, %v", len(due), err)
+	}
+}
+
+func testDownloadLooks(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	record := func(clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook) {
+		t.Helper()
+		if err := s.store.RecordDownloadJob(t.Context(), clientID, mark, jobID, look); err != nil {
+			t.Fatalf("RecordDownloadJob: %v", err)
+		}
+	}
+	at := siteStart.Add(time.Hour)
+	full := core.DownloadLook{At: at, State: core.DownloadDownloading, ClientState: "stalledDL", Size: 9, Left: 4, Location: "/data/Zoë"}
+	record(mustID(t), download.Mark, "other", full)
+	s.assertPhase(t, "the same mark at another client", download.ID, core.DownloadWaiting, true)
+	record(s.client.ID, "bloom-"+core.DownloadMark(strings.Repeat("a", 26)), "other", full)
+	// qBittorrent gives one job a new ID.
+	record(s.client.ID, download.Mark, "old", core.DownloadLook{At: at.Add(-time.Second), State: core.DownloadQueued})
+	record(s.client.ID, download.Mark, "new", full)
+	record(s.client.ID, download.Mark, "old", core.DownloadLook{At: at.Add(-time.Minute), State: core.DownloadQueued})
+	if got := s.get(t, download.ID); got.JobID != "new" || got.Look != full {
+		t.Errorf("after an older look: %s %+v", got.JobID, got.Look)
+	}
+	record(s.client.ID, download.Mark, "", core.DownloadLook{At: at.Add(time.Minute), Skipped: core.DownloadSkipSize})
+	full.At, full.Skipped = at.Add(time.Minute), core.DownloadSkipSize
+	if got := s.get(t, download.ID); got.JobID != "new" || got.Look != full {
+		t.Errorf("a broken record changed it to %s %+v", got.JobID, got.Look)
+	}
+	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "", core.DownloadLook{At: at, State: core.DownloadQueued}); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Errorf("a job without an ID: %v", err)
+	}
+}
+
+func testFollowedClients(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	assert := func(when string, want ...core.FollowedClient) {
+		t.Helper()
+		if got, err := s.store.FollowedClients(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v, want %+v", when, got, err, want)
+		}
+	}
+	assert("without downloads")
+	download := s.create(t, "print")
+	assert("nothing was sent yet")
+	s.send(t, download.ID, 0)
+	assert("a send runs", core.FollowedClient{ID: s.client.ID, Open: true})
+	s.saw(t, download, time.Hour, core.DownloadFinished)
+	assert("only a finished one is left", core.FollowedClient{ID: s.client.ID})
+
+	at, next := siteStart, siteStart.Add(10*time.Second)
+	for index, want := range []bool{true, false} {
+		if claimed, err := s.store.ClaimClientLook(t.Context(), s.client.ID, at, next); err != nil || claimed != want {
+			t.Errorf("look %d of two processes: %t, %v", index+1, claimed, err)
+		}
+	}
+	if claimed, err := s.store.ClaimClientLook(t.Context(), s.client.ID, next, next.Add(time.Second)); err != nil || !claimed {
+		t.Errorf("the next look: %t, %v", claimed, err)
+	}
+	if err := s.clients.DeleteDownloadClient(t.Context(), s.client.ID); err != nil {
+		t.Fatal(err)
+	}
+	assert("the client was removed")
+}
+
+func testClientInUse(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	otherKind := s.client
+	otherKind.Kind, otherKind.Revision = core.DownloadClientNZBGet, 2
+	inUse := func(when string, deletion bool) {
+		t.Helper()
+		if err := s.clients.UpdateDownloadClient(t.Context(), otherKind); !errors.Is(err, core.ErrDownloadClientInUse) {
+			t.Errorf("%s: another kind: %v", when, err)
+		}
+		if err := s.clients.DeleteDownloadClient(t.Context(), s.client.ID); errors.Is(err, core.ErrDownloadClientInUse) != deletion {
+			t.Errorf("%s: the deletion: %v", when, err)
+		}
+	}
+	inUse("it waits", true)
+	s.send(t, download.ID, 0)
+	inUse("it is being sent", true)
+	if _, err := s.store.SettleDownloads(t.Context(), siteStart.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	inUse("it is uncertain", true)
+	renamed := s.client
+	renamed.Name, renamed.Address, renamed.Revision = "Renamed", "http://10.0.0.6:8080", 2
+	if err := s.clients.UpdateDownloadClient(t.Context(), renamed); err != nil {
+		t.Errorf("another name and address: %v", err)
+	}
+	otherKind.Revision = 3
+	s.saw(t, download, time.Hour, core.DownloadDownloading)
+	if got := s.get(t, download.ID); got.ClientName != "Renamed" || got.ClientGone {
+		t.Errorf("the client is %q, gone: %t", got.ClientName, got.ClientGone)
+	}
+	inUse("the client has the job", false)
+	if got := s.get(t, download.ID); got.ClientName != "Renamed" || !got.ClientGone || got.Look.State != core.DownloadDownloading {
+		t.Errorf("after the client was removed: %q, gone: %t, %s", got.ClientName, got.ClientGone, got.Look.State)
+	}
+	createDownloadClient(t, s.clients, s.client)
+	otherKind.Revision = 2
+	if err := s.clients.UpdateDownloadClient(t.Context(), otherKind); !errors.Is(err, core.ErrDownloadClientInUse) {
+		t.Errorf("another kind for an open job: %v", err)
+	}
+	s.saw(t, download, 2*time.Hour, core.DownloadFinished)
+	if err := s.clients.UpdateDownloadClient(t.Context(), otherKind); err != nil {
+		t.Errorf("another kind after the job finished: %v", err)
+	}
+}
+
+// One person sends, and another one removes the client. No download waits without a client.
+func testClientRemovedDuringASend(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	for range 20 {
+		client := newDownloadClient(t, "Short")
+		createDownloadClient(t, s.clients, client)
+		download := s.newDownload(t, client.ID, siteStart)
+		download.ClientID = client.ID
+		var sent, removed error
+		var people sync.WaitGroup
+		people.Go(func() { _, _, sent = s.store.CreateDownload(t.Context(), download) })
+		people.Go(func() { removed = s.clients.DeleteDownloadClient(t.Context(), client.ID) })
+		people.Wait()
+		if (sent == nil) == (removed == nil) || (sent != nil && !errors.Is(sent, core.ErrNotFound)) || (removed != nil && !errors.Is(removed, core.ErrDownloadClientInUse)) {
+			t.Fatalf("the send: %v, the removal: %v", sent, removed)
+		}
+		if sent == nil {
+			if err := errors.Join(s.store.GiveUpDownload(t.Context(), download.ID, siteStart), s.clients.DeleteDownloadClient(t.Context(), client.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

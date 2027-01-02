@@ -22,6 +22,7 @@ type DownloadClientStore interface {
 }
 
 type downloadClients struct {
+	pool     *sql.DB
 	sqlite   *sqlite.Queries
 	postgres *postgres.Queries
 }
@@ -30,9 +31,9 @@ type downloadClients struct {
 func NewDownloadClientStore(pool *sql.DB, driver config.Driver) (DownloadClientStore, error) {
 	switch driver {
 	case config.DriverSQLite:
-		return &downloadClients{sqlite: sqliteQueries(pool)}, nil
+		return &downloadClients{pool: pool, sqlite: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
-		return &downloadClients{postgres: postgres.New(pool)}, nil
+		return &downloadClients{pool: pool, postgres: postgres.New(pool)}, nil
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
@@ -153,11 +154,42 @@ func downloadClientWriteError(operation string, err error) error {
 	return fmt.Errorf("%s: %w", operation, err)
 }
 
+// locked runs work in a transaction that keeps the row of the client.
+func (s *downloadClients) locked(ctx context.Context, operation, id string, work func(tx *downloadClients) error) error {
+	all := &downloads{pool: s.pool, sqlite: s.sqlite, postgres: s.postgres}
+	err := all.locked(ctx, id, func(tx *downloads) error {
+		return work(&downloadClients{sqlite: tx.sqlite, postgres: tx.postgres})
+	})
+	return downloadClientWriteError(operation, err)
+}
+
 func (s *downloadClients) UpdateDownloadClient(ctx context.Context, client core.DownloadClientRecord) error {
 	const operation = "update download client"
 	if !validDownloadClient(client) {
 		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
 	}
+	return s.locked(ctx, operation, client.ID, func(tx *downloadClients) error {
+		if err := tx.keepKindWhileOpen(ctx, client); err != nil {
+			return err
+		}
+		return tx.update(ctx, operation, client)
+	})
+}
+
+// keepKindWhileOpen refuses another kind while a download needs this one.
+func (s *downloadClients) keepKindWhileOpen(ctx context.Context, next core.DownloadClientRecord) error {
+	stored, err := s.GetDownloadClient(ctx, next.ID)
+	if err != nil || stored.Kind == next.Kind {
+		return err
+	}
+	_, open, err := (&downloads{sqlite: s.sqlite, postgres: s.postgres}).openCounts(ctx, next.ID)
+	if err == nil && open > 0 {
+		err = core.ErrDownloadClientInUse
+	}
+	return err
+}
+
+func (s *downloadClients) update(ctx context.Context, operation string, client core.DownloadClientRecord) error {
 	at := core.NormalizeTime(client.UpdatedAt)
 	nameKey := core.MediaServerNameKey(client.Name)
 	var changed int64
@@ -189,18 +221,33 @@ func (s *downloadClients) changed(ctx context.Context, operation, id string, row
 	return fmt.Errorf("%s: %w", operation, core.ErrDownloadClientChanged)
 }
 
+// DeleteDownloadClient refuses while a download must still be sent or is uncertain. The ones
+// that the client has keep its last name.
 func (s *downloadClients) DeleteDownloadClient(ctx context.Context, id string) error {
-	var deleted int64
+	return s.locked(ctx, "delete download client", id, func(tx *downloadClients) error {
+		records := &downloads{sqlite: tx.sqlite, postgres: tx.postgres}
+		unsent, _, err := records.openCounts(ctx, id)
+		if err == nil && unsent > 0 {
+			err = core.ErrDownloadClientInUse
+		}
+		if err != nil {
+			return err
+		}
+		if err := records.keepClientName(ctx, id); err != nil {
+			return err
+		}
+		return tx.remove(ctx, id)
+	})
+}
+
+func (s *downloadClients) remove(ctx context.Context, id string) error {
 	var err error
 	if s.postgres != nil {
-		deleted, err = s.postgres.DeleteDownloadClient(ctx, id)
+		_, err = s.postgres.DeleteDownloadClient(ctx, id)
 	} else {
-		deleted, err = s.sqlite.DeleteDownloadClient(ctx, id)
+		_, err = s.sqlite.DeleteDownloadClient(ctx, id)
 	}
-	if err == nil && deleted == 0 {
-		err = core.ErrNotFound
-	}
-	return downloadClientWriteError("delete download client", err)
+	return err
 }
 
 func (s *downloadClients) RecordDownloadClientLogin(ctx context.Context, id string, revision int64, refused bool) error {
