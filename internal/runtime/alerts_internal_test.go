@@ -1,0 +1,657 @@
+package runtime
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/alert"
+	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/connection"
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
+	notifyapp "github.com/BonzTM/bloom/internal/notify"
+)
+
+// These tests run the real monitor, alert worker, notification worker and database in
+// virtual time. Only the service and the far end of each channel are fakes.
+
+const (
+	alertService = "00000000-0000-4000-8000-0000000000a1"
+	alertWants   = "00000000-0000-4000-8000-0000000000c1"
+	alertSilent  = "00000000-0000-4000-8000-0000000000c2"
+	alertLate    = "00000000-0000-4000-8000-0000000000c3"
+)
+
+func TestOP6AlertsSQLite(t *testing.T) {
+	runAlertSuite(t, func(t *testing.T) config.DatabaseConfig {
+		t.Helper()
+		t.Parallel()
+		// With more connections, SQLite waits for a lock, and virtual time is over at once.
+		return config.DatabaseConfig{
+			Driver: config.DriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "alerts.db") + "?_pragma=synchronous(off)&_pragma=journal_mode(memory)", MaxOpenConns: 1, MaxIdleConns: 1,
+			ConnMaxLifetime: 1000 * time.Hour, ConnMaxIdleTime: 1000 * time.Hour,
+		}
+	})
+}
+
+// runAlertSuite runs every scenario on a new database.
+func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig) {
+	t.Helper()
+	for _, scenario := range []struct {
+		name string
+		run  func(*alertRig)
+	}{
+		{"flaps", alertFlaps},
+		{"short failures open nothing", alertShortFailures},
+		{"restarts", alertRestarts},
+		{"two processes", alertTwoProcesses},
+		{"clock moves", alertClockMoves},
+		{"clock moves under two processes", alertClockMovesUnderTwo},
+		{"killed process", alertKilled},
+		{"deleted service", alertDeletedService},
+		{"module off", alertModuleOff},
+		{"unknown is not an answer", alertUnknown},
+		{"channels change", alertChannelsChange},
+		{"unclear answer", alertUnclearAnswer},
+		{"channel away while the service recovers", alertChannelAway},
+		{"channel away until Bloom gives up", alertChannelGone},
+		{"alerts off and on during a slow send", alertOffAndOnDuringSend},
+		{"quiet hours", alertQuietHours},
+		{"restart right after an answer", alertRestartAfterAnswer},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			cfg := database(t)
+			pool := openAlertPool(t, cfg)
+			if err := db.Migrate(t.Context(), pool, cfg.Driver); err != nil {
+				t.Fatal(err)
+			}
+			if err := pool.Close(); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Test(t, func(t *testing.T) { scenario.run(newAlertRig(t, cfg)) })
+		})
+	}
+}
+
+func openAlertPool(t *testing.T, cfg config.DatabaseConfig) *sql.DB {
+	t.Helper()
+	pool, err := db.Open(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+// alertRig is one installation with one service, and is also that service and all channels.
+type alertRig struct {
+	*testing.T
+	pool   *sql.DB
+	driver config.Driver
+	gate   *moduleGate
+
+	mu       sync.Mutex
+	on       bool
+	fails    error
+	deleted  bool
+	sent     []sentAlert
+	refuse   int           // how many more messages arrive without a clear answer
+	away     time.Duration // the channel is overloaded and asks to come back after this time
+	sending  func()        // what happens while a slow channel has the next message, before it fails
+	answered func()        // what happens when the channel has just taken the next message
+	cancel   func()        // tells the last started process to stop
+}
+
+type sentAlert struct {
+	channel, delivery string
+	event             core.RequestEventType
+	text              string
+}
+
+func newAlertRig(t *testing.T, cfg config.DatabaseConfig) *alertRig {
+	t.Helper()
+	rig := &alertRig{T: t, pool: openAlertPool(t, cfg), driver: cfg.Driver, on: true}
+	t.Cleanup(func() { _ = rig.pool.Close() })
+	rig.gate = trialGate(rig)
+	rig.addChannel(alertWants, true)
+	rig.addChannel(alertSilent, false)
+	return rig
+}
+
+func (r *alertRig) ModuleState(context.Context, string) (core.ModuleState, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return core.ModuleState{On: r.on}, nil
+}
+
+func (r *alertRig) Connections(context.Context) ([]core.Connection, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.deleted {
+		return nil, nil
+	}
+	return []core.Connection{{Kind: core.ConnectionDownloadManager, ID: alertService, Name: "Films"}}, nil
+}
+
+func (r *alertRig) CheckConnection(context.Context, string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.fails
+}
+
+func (r *alertRig) set(change func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	change()
+}
+
+func (r *alertRig) breaks() {
+	r.set(func() {
+		r.fails = &core.DownloadManagerError{Kind: core.DownloadManagerUnavailable, Err: errors.New("dial http://key:secret@10.9.8.7:7878")}
+	})
+}
+
+func (r *alertRig) works() { r.set(func() { r.fails = nil }) }
+
+func (r *alertRig) Channel(ctx context.Context, id string) (core.NotificationRegistration, core.NotificationChannel, error) {
+	record, err := r.channels().reader.GetNotificationChannel(ctx, id)
+	return record.NotificationRegistration, alertChannelEnd{r, id}, err
+}
+
+type alertChannelEnd struct {
+	rig *alertRig
+	id  string
+}
+
+func (alertChannelEnd) Kind() core.NotificationKind { return core.NotificationKindWebhook }
+func (alertChannelEnd) Probe(context.Context) error { return nil }
+func (c alertChannelEnd) Send(_ context.Context, message core.RenderedNotification) error {
+	c.rig.mu.Lock()
+	sending, away := c.rig.sending, c.rig.away
+	c.rig.sending = nil
+	c.rig.mu.Unlock()
+	if sending != nil {
+		sending()
+	}
+	if sending != nil || away > 0 {
+		return &core.NotificationError{Kind: core.NotificationUnavailable, Operation: "send", Retryable: true, RetryAfter: away}
+	}
+	c.rig.mu.Lock()
+	defer c.rig.mu.Unlock()
+	if c.rig.answered != nil {
+		c.rig.answered()
+		c.rig.answered = nil
+	}
+	c.rig.sent = append(c.rig.sent, sentAlert{
+		c.id, message.Payload.DeliveryID, message.Payload.EventType,
+		fmt.Sprintf("%s %s %+v", message.Subject, message.PlainBody, message.Payload),
+	})
+	if c.rig.refuse > 0 {
+		c.rig.refuse--
+		return &core.NotificationError{Kind: core.NotificationUnavailable, Operation: "send", Retryable: true}
+	}
+	return nil
+}
+
+type alertChannelStores struct {
+	reader core.NotificationChannelReader
+	writer core.NotificationChannelWriter
+}
+
+func (r *alertRig) channels() alertChannelStores {
+	reader, writer, _, _, _, _, err := db.NewNotificationStores(r.pool, r.driver)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return alertChannelStores{reader, writer}
+}
+
+func (r *alertRig) addChannel(id string, wants bool) {
+	r.Helper()
+	now := core.NormalizeTime(time.Now())
+	err := r.channels().writer.CreateNotificationChannel(r.Context(), core.NotificationRecord{
+		ID: id, Kind: core.NotificationKindWebhook, Name: "channel " + id, Enabled: true, HealthAlerts: wants,
+		Subscriptions: []core.RequestEventType{core.RequestEventCreated}, CreatedAt: now, UpdatedAt: now,
+		SecretCiphertext: []byte("secret"), KeyID: "key",
+	})
+	if err != nil {
+		r.Fatal(err)
+	}
+}
+
+func (r *alertRig) changeChannel(id string, change func(*core.NotificationRecord)) {
+	r.Helper()
+	record, err := r.channels().reader.GetNotificationChannel(r.Context(), id)
+	if err == nil {
+		change(&record)
+		err = r.channels().writer.UpdateNotificationChannel(r.Context(), record)
+	}
+	if err != nil {
+		r.Error(err)
+	}
+}
+
+// movedClock is a wall clock that somebody can set. It has no second, steady clock in
+// it, so that a test sees what two stored times would give.
+type movedClock struct {
+	mu   sync.Mutex
+	move time.Duration
+}
+
+func (c *movedClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Now().Add(c.move).Round(0)
+}
+
+func (c *movedClock) set(move time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.move = move
+}
+
+type noAlertMetrics struct{}
+
+func (noAlertMetrics) ObserveNotificationDelivery(string, string) {}
+func (noAlertMetrics) SetNotificationOutboxDepth(int64)           {}
+
+// start runs one process, and returns how to stop it.
+func (r *alertRig) start(clock core.Clock) (stop func()) {
+	r.Helper()
+	ctx, cancel := context.WithCancel(r.Context())
+	r.set(func() { r.cancel = cancel })
+	var running sync.WaitGroup
+	for _, run := range r.process(clock) {
+		running.Go(func() {
+			if err := run(ctx); err != nil {
+				r.Errorf("a worker ended: %v", err)
+			}
+		})
+	}
+	return func() {
+		cancel()
+		running.Wait()
+	}
+}
+
+func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
+	r.Helper()
+	must := func(err error) {
+		r.Helper()
+		if err != nil {
+			r.Fatal(err)
+		}
+	}
+	logger := slog.New(slog.NewTextHandler(r.Output(), &slog.HandlerOptions{Level: slog.LevelError}))
+	health, err := db.NewConnectionHealthStore(r.pool, r.driver)
+	must(err)
+	monitor, err := connection.NewMonitor(health, clock, logger)
+	must(err)
+	modules := []module{
+		{name: "platform", alerts: []core.AlertSource{monitor}},
+		{name: "trial", gate: r.gate, connections: []core.ConnectionChecker{r}},
+	}
+	monitor.Watch(moduleConnections(modules))
+	store, err := db.NewAlertStore(r.pool, r.driver)
+	must(err)
+	alerts, err := alert.NewWorker(store, clock, logger)
+	must(err)
+	alerts.Watch(moduleAlerts(modules))
+	_, _, events, deliveries, reader, maintenance, err := db.NewNotificationStores(r.pool, r.driver)
+	must(err)
+	audience, err := db.NewNotificationAudienceReader(r.pool, r.driver)
+	must(err)
+	accounts, _, err := db.NewAccountStores(r.pool, r.driver)
+	must(err)
+	messages, err := notifyapp.NewWorker(notifyapp.WorkerConfig{Interval: 15 * time.Second, Retention: 720 * time.Hour}, notifyapp.WorkerDependencies{
+		Events: events, Store: deliveries, Reader: reader, Audience: audience, Reporters: audience, Maintenance: maintenance,
+		Channels: r, Accounts: accounts, Clock: clock, Metrics: noAlertMetrics{}, Logger: logger,
+	})
+	must(err)
+	return []func(context.Context) error{monitor.Run, alerts.Run, messages.Run}
+}
+
+// want compares everything that any channel got.
+func (r *alertRig) want(when string, events ...string) {
+	r.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	names := map[string]string{alertWants: "wants", alertSilent: "silent", alertLate: "late"}
+	got := make([]string, 0, len(r.sent))
+	for _, message := range r.sent {
+		got = append(got, names[message.channel]+" "+strings.TrimPrefix(string(message.event), "alert."))
+		for _, secret := range []string{"10.9.8.7", "7878", "secret", "http"} {
+			if strings.Contains(message.text, secret) {
+				r.Errorf("a message has %q: %s", secret, message.text)
+			}
+		}
+		if !strings.Contains(message.text, "Films") { // The control for the search above.
+			r.Errorf("a message does not name the service: %s", message.text)
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(events)
+	if !slices.Equal(got, events) {
+		r.Fatalf("%s: messages = %q, want %q", when, got, events)
+	}
+}
+
+func (r *alertRig) flap() {
+	for range 10 {
+		r.works()
+		time.Sleep(3 * time.Minute)
+		r.breaks()
+		time.Sleep(3 * time.Minute)
+	}
+}
+
+func alertFlaps(r *alertRig) {
+	defer r.start(&movedClock{})()
+	time.Sleep(time.Minute)
+	r.breaks()
+	time.Sleep(10*time.Minute - time.Second)
+	r.want("before 10 minutes")
+	time.Sleep(2 * time.Minute)
+	r.want("after 12 minutes", "wants opened")
+	r.flap()
+	r.works()
+	time.Sleep(15*time.Minute - time.Second)
+	r.want("before 15 quiet minutes", "wants opened")
+	time.Sleep(2 * time.Minute)
+	r.want("after 17 quiet minutes", "wants opened", "wants ended")
+	time.Sleep(3 * time.Hour)
+	r.want("3 hours later", "wants opened", "wants ended")
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.want("the next failure", "wants opened", "wants ended", "wants opened")
+}
+
+func alertShortFailures(r *alertRig) {
+	defer r.start(&movedClock{})()
+	for range 5 {
+		r.breaks()
+		time.Sleep(8 * time.Minute)
+		r.works()
+		time.Sleep(2 * time.Minute)
+	}
+	r.want("five failures of 8 minutes")
+}
+
+func alertRestarts(r *alertRig) {
+	stop := r.start(&movedClock{})
+	r.breaks()
+	restart := func() {
+		stop()
+		time.Sleep(20 * time.Second)
+		stop = r.start(&movedClock{})
+	}
+	for range 4 {
+		time.Sleep(3 * time.Minute)
+		restart()
+	}
+	time.Sleep(2 * time.Minute)
+	r.want("a failure over 4 restarts", "wants opened")
+	r.works()
+	for range 5 {
+		time.Sleep(3 * time.Minute)
+		r.want("quiet time over restarts", "wants opened")
+		restart()
+	}
+	time.Sleep(3 * time.Minute)
+	r.want("the end", "wants opened", "wants ended")
+	stop()
+}
+
+func alertTwoProcesses(r *alertRig) {
+	first, second := r.start(&movedClock{}), r.start(&movedClock{})
+	r.breaks()
+	time.Sleep(10*time.Minute - time.Second)
+	r.want("two processes do not count twice")
+	time.Sleep(2 * time.Minute)
+	r.want("after 12 minutes", "wants opened")
+	first()
+	r.flap()
+	r.works()
+	time.Sleep(15*time.Minute - time.Second)
+	r.want("before 15 quiet minutes", "wants opened")
+	time.Sleep(2 * time.Minute)
+	r.want("after 17 quiet minutes", "wants opened", "wants ended")
+	second()
+}
+
+func alertClockMoves(r *alertRig) {
+	clock := &movedClock{}
+	defer r.start(clock)()
+	r.moveClock(clock)
+}
+
+func alertClockMovesUnderTwo(r *alertRig) {
+	clock := &movedClock{}
+	defer r.start(clock)()
+	defer r.start(clock)()
+	r.moveClock(clock)
+}
+
+// moveClock sets the clock at every stage, and each time back again.
+func (r *alertRig) moveClock(clock *movedClock) {
+	move := func(by time.Duration) {
+		clock.set(by)
+		time.Sleep(time.Minute)
+		clock.set(0)
+		time.Sleep(time.Minute)
+	}
+	r.breaks()
+	time.Sleep(2 * time.Minute)
+	move(2 * time.Hour)
+	r.want("the clock went ahead during a failure of 4 minutes")
+	move(-2 * time.Hour)
+	time.Sleep(9 * time.Minute)
+	r.want("a failure of 15 minutes", "wants opened")
+	r.works()
+	time.Sleep(2 * time.Minute)
+	move(2 * time.Hour)
+	r.want("the clock went ahead after 4 quiet minutes", "wants opened")
+	r.flap()
+	r.works()
+	time.Sleep(2 * time.Minute)
+	move(-2 * time.Hour)
+	time.Sleep(15 * time.Minute)
+	r.want("the end", "wants opened", "wants ended")
+}
+
+// alertKilled leaves a watch behind that nobody gave up.
+func alertKilled(r *alertRig) {
+	if _, err := r.pool.ExecContext(r.Context(), "UPDATE alert_watch SET holder = 'a killed process', beats = 7"); err != nil {
+		r.Fatal(err)
+	}
+	defer r.start(&movedClock{})()
+	r.breaks()
+	time.Sleep(13 * time.Minute)
+	r.want("after 13 minutes", "wants opened")
+}
+
+func alertDeletedService(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.set(func() { r.deleted = true })
+	time.Sleep(time.Hour)
+	r.want("an hour after the service was deleted", "wants opened")
+	r.wantOpen(0)
+}
+
+func alertModuleOff(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.wantOpen(1)
+	r.set(func() { r.on = false })
+	time.Sleep(time.Minute)
+	r.wantOpen(0)
+	time.Sleep(time.Hour)
+	r.want("an hour after the module went off", "wants opened")
+	r.set(func() { r.on = true })
+	time.Sleep(12 * time.Minute)
+	r.want("on again, and it still fails", "wants opened", "wants opened")
+}
+
+func alertUnknown(r *alertRig) {
+	defer r.start(&movedClock{})()
+	local := errors.New("cannot read the stored key")
+	r.set(func() { r.fails = local })
+	time.Sleep(time.Hour)
+	r.want("Bloom could not check")
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.set(func() { r.fails = local })
+	time.Sleep(time.Hour)
+	r.want("Bloom cannot check any more", "wants opened")
+	r.wantOpen(1)
+}
+
+func alertChannelsChange(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.addChannel(alertLate, true)
+	r.changeChannel(alertSilent, func(c *core.NotificationRecord) { c.HealthAlerts = true })
+	r.changeChannel(alertWants, func(c *core.NotificationRecord) { c.Name = "another name" })
+	r.works()
+	time.Sleep(17 * time.Minute)
+	r.want("only the channel that heard of it hears the end", "wants opened", "wants ended")
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.want("the next alert reaches all", "wants opened", "wants ended", "wants opened", "late opened", "silent opened")
+	r.changeChannel(alertLate, func(c *core.NotificationRecord) { c.HealthAlerts = false })
+	r.changeChannel(alertSilent, func(c *core.NotificationRecord) { c.Enabled = false })
+	r.works()
+	time.Sleep(17 * time.Minute)
+	r.want("no end for a channel that wants none any more",
+		"wants opened", "wants ended", "wants opened", "late opened", "silent opened", "wants ended")
+}
+
+func alertUnclearAnswer(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.set(func() { r.refuse = 1 })
+	r.breaks()
+	time.Sleep(13 * time.Minute)
+	r.want("a second copy", "wants opened", "wants opened")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sent[0].delivery == "" || r.sent[0].delivery != r.sent[1].delivery {
+		r.Errorf("delivery IDs = %q and %q, want the same", r.sent[0].delivery, r.sent[1].delivery)
+	}
+}
+
+// alertChannelAway: the network is down, so both the service and the channel fail. The
+// service comes back first. The channel then hears both messages, in their order.
+func alertChannelAway(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.set(func() { r.away = 40 * time.Minute })
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	r.works()
+	r.set(func() { r.away = 0 })
+	time.Sleep(20 * time.Minute)
+	r.want("the alert is over, and the channel asked for more time")
+	time.Sleep(30 * time.Minute)
+	r.want("the channel is back", "wants opened", "wants ended")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sent[0].event != core.NotificationEventAlertOpened {
+		r.Error("the end arrived before the opening")
+	}
+}
+
+func alertChannelGone(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.set(func() { r.away = time.Minute })
+	r.breaks()
+	time.Sleep(25 * time.Minute)
+	r.set(func() { r.away = 0 })
+	r.works()
+	time.Sleep(time.Hour)
+	r.want("the first message was given up, so there is no end")
+}
+
+func alertOffAndOnDuringSend(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.set(func() {
+		r.sending = func() {
+			r.changeChannel(alertWants, func(c *core.NotificationRecord) { c.HealthAlerts = false })
+			r.changeChannel(alertWants, func(c *core.NotificationRecord) { c.HealthAlerts = true })
+		}
+	})
+	r.breaks()
+	time.Sleep(15 * time.Minute)
+	r.works()
+	time.Sleep(time.Hour)
+	r.want("the channel left this alert")
+	if r.sending != nil {
+		r.Error("nothing was sent, so nothing is proven")
+	}
+}
+
+// alertRestartAfterAnswer: the operator restarts Bloom when the channel has the message,
+// and Bloom has not stored that yet.
+func alertRestartAfterAnswer(r *alertRig) {
+	stop := r.start(&movedClock{})
+	r.set(func() { r.answered = r.cancel })
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	stop()
+	r.want("before the restart", "wants opened")
+	defer r.start(&movedClock{})()
+	time.Sleep(5 * time.Minute)
+	r.want("no second copy after a clear answer", "wants opened")
+}
+
+// alertQuietHours counts the writes: each one moves the watch.
+func alertQuietHours(r *alertRig) {
+	defer r.start(&movedClock{})()
+	r.works()
+	time.Sleep(time.Minute)
+	writes := func() int64 {
+		store, err := db.NewAlertStore(r.pool, r.driver)
+		if err != nil {
+			r.Fatal(err)
+		}
+		before, beforeErr := store.AlertWatch(r.Context())
+		time.Sleep(time.Hour)
+		after, afterErr := store.AlertWatch(r.Context())
+		if err := errors.Join(beforeErr, afterErr); err != nil {
+			r.Fatal(err)
+		}
+		return after.Beats - before.Beats
+	}
+	const most = 81 // One each 45 seconds.
+	if got := writes(); got > most {
+		r.Errorf("%d writes in an hour without a failure, want at most %d", got, most)
+	}
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	if got := writes(); got > most {
+		r.Errorf("%d writes in an hour with an open alert, want at most %d", got, most)
+	}
+}
+
+func (r *alertRig) wantOpen(count int) {
+	r.Helper()
+	store, err := db.NewAlertStore(r.pool, r.driver)
+	if err != nil {
+		r.Fatal(err)
+	}
+	open, err := store.ListOpenAlerts(r.Context())
+	if err != nil || len(open) != count {
+		r.Fatalf("open alerts = %+v, %v, want %d", open, err, count)
+	}
+}

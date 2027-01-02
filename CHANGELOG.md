@@ -297,6 +297,7 @@ contracts) gets an entry here.
   recognises the HTML answer and says the address is not the instance.
 
 - Enabling an account that was enabled already no longer signs the person out everywhere.
+- A restart right after a channel took a message no longer sends that message a second time.
 - Something that was made a few seconds ago reads "just now", and no longer "in a moment".
 
 ### Added
@@ -334,6 +335,12 @@ contracts) gets an entry here.
   same version or a newer one. Everything that was removed after the backup comes back and works
   again. The new database is there only when all of it is ready. See
   [Back up](docs/install.md#back-up). Migration 00051 adds a table for the time of each restore.
+- Alerts. When a media server or a download manager has failed for 10 minutes, each notification
+  channel that wants alerts gets one message, and one more when it has worked for 15 minutes
+  again. This is off for every channel. The channel API has the field `health_alerts`, the
+  delivery log has the events `alert.opened` and `alert.ended`, and `GET /api/v1/alerts` lists
+  what is open. Webhook messages about alerts have `alert_id`, `alert_kind`, and `alert_since`.
+  Migration 00053 adds the tables. The web app has no page for them yet.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.
 - Bloom records when each movie and series comes to a library and leaves it.

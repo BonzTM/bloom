@@ -39,6 +39,7 @@ flowchart TB
 | `internal/mediaserver`, `downloadmanager`, `metadata`, `notify`, `oidc` | connections to other services |
 | `internal/connection` | whether each of these services answers, and since when not |
 | `internal/calendar` | the release dates of wanted titles |
+| `internal/alert` | which failures last, and the messages about them |
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
 | `internal/request`, `fulfilment`, `ratings` | requests |
 | `internal/invite`, `mediauser`, `accountmedia` | people and invites |
@@ -76,6 +77,10 @@ in the order in which the areas need each other.
   add it to `connections` in the entry of its area. One worker of the platform then checks
   each connection, and the API shows the result. Check only what costs nothing at the other
   end. Notification channels are not in it, because a check there sends a message.
+- **A cause of an alert:** implement `core.AlertSource` in the package that knows the cause, and
+  add it to `alerts` in the entry of its area. Report every cause each time, as present,
+  absent, or unknown. The platform counts the time, and tells the channels. When a wider cause
+  hides a narrower one, report the narrower one as unknown. Connections have alerts already.
 - **A module:** write its spec first. Then add `routes_<name>.go` in `internal/api/http`,
   `module_<name>.go` in `internal/runtime`, and one line in `listModules`. Add the routes to
   `routeAreas` in the tests of `internal/api/http` too.

@@ -215,6 +215,9 @@ func (s *Server) routeAvailable(route apiRoute) bool {
 	if route.path == "/api/v1/connections" && s.connections == nil {
 		return false
 	}
+	if route.path == "/api/v1/alerts" && s.alerts == nil {
+		return false
+	}
 	if strings.HasPrefix(route.path, "/api/v1/download-managers") && (s.downloadManagerReader == nil || s.downloadManagerManager == nil) {
 		return false
 	}

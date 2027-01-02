@@ -99,7 +99,9 @@ type NotificationRegistration struct {
 	Settings      NotificationSettings
 	Subscriptions []RequestEventType
 	// ProblemReports says that the channel gets a message for each new report.
-	ProblemReports      bool
+	ProblemReports bool
+	// HealthAlerts says that the channel gets a message when an alert opens and ends.
+	HealthAlerts        bool
 	Enabled             bool
 	DegradedAt          *time.Time
 	ConsecutiveFailures int
@@ -126,21 +128,26 @@ type NotificationPayload struct {
 	RequesterUsername string           `json:"requester_username"`
 	ActorUsername     string           `json:"actor_username"`
 	// ReportID and Link are set only for a problem report.
-	ReportID      string    `json:"report_id,omitempty"`
-	Link          string    `json:"link,omitempty"`
-	Reason        string    `json:"reason,omitempty"`
-	OccurredAt    time.Time `json:"occurred_at"`
-	Test          bool      `json:"test"`
-	WatchID       string    `json:"watch_id,omitempty"`
-	MediaServerID string    `json:"media_server_id,omitempty"`
-	MediaUserID   string    `json:"media_user_id,omitempty"`
-	MediaUsername string    `json:"media_username,omitempty"`
-	ItemID        string    `json:"item_id,omitempty"`
-	ItemName      string    `json:"item_name,omitempty"`
-	ItemType      string    `json:"item_type,omitempty"`
-	Client        string    `json:"client,omitempty"`
-	DeviceID      string    `json:"device_id,omitempty"`
-	DeviceName    string    `json:"device_name,omitempty"`
+	ReportID string `json:"report_id,omitempty"`
+	Link     string `json:"link,omitempty"`
+	// The next three are set only for an alert, whose Title is the name of what is
+	// wrong, or empty. Reason is then a code.
+	AlertID       string     `json:"alert_id,omitempty"`
+	AlertKind     AlertKind  `json:"alert_kind,omitempty"`
+	AlertSince    *time.Time `json:"alert_since,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+	OccurredAt    time.Time  `json:"occurred_at"`
+	Test          bool       `json:"test"`
+	WatchID       string     `json:"watch_id,omitempty"`
+	MediaServerID string     `json:"media_server_id,omitempty"`
+	MediaUserID   string     `json:"media_user_id,omitempty"`
+	MediaUsername string     `json:"media_username,omitempty"`
+	ItemID        string     `json:"item_id,omitempty"`
+	ItemName      string     `json:"item_name,omitempty"`
+	ItemType      string     `json:"item_type,omitempty"`
+	Client        string     `json:"client,omitempty"`
+	DeviceID      string     `json:"device_id,omitempty"`
+	DeviceName    string     `json:"device_name,omitempty"`
 }
 
 // WithoutRequester hides who asked, and the actor when it is the same person.
@@ -472,6 +479,9 @@ func ValidateNotificationPayload(value NotificationPayload) error {
 	if value.EventType.ProblemReport() {
 		return validateProblemNotificationPayload(value)
 	}
+	if value.EventType.Alert() {
+		return validateAlertNotificationPayload(value)
+	}
 	if !value.EventType.Valid() || value.OccurredAt.IsZero() {
 		return ErrInvalidArgument
 	}
@@ -493,6 +503,14 @@ func ValidateNotificationPayload(value NotificationPayload) error {
 func validateProblemNotificationPayload(value NotificationPayload) error {
 	if !ValidID(value.ReportID) || !value.Kind.Valid() || value.OccurredAt.IsZero() || value.Title == "" ||
 		len(value.Title) > MaxNotificationTemplateBytes || !utf8.ValidString(value.Title) {
+		return ErrInvalidArgument
+	}
+	return nil
+}
+
+func validateAlertNotificationPayload(value NotificationPayload) error {
+	if !ValidID(value.AlertID) || value.AlertKind == "" || value.AlertSince == nil || value.OccurredAt.IsZero() ||
+		len(value.Title) > maxAlertNameBytes || len(value.Reason) > maxAlertReasonBytes {
 		return ErrInvalidArgument
 	}
 	return nil

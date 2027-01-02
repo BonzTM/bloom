@@ -19,6 +19,8 @@ const EVENT_LABELS: Readonly<Record<DeliveryEventType, string>> = {
   "playback.session_started": "Playback started",
   "problem.reported": "Problem reported",
   "problem.resolved": "Problem resolved",
+  "alert.opened": "Alert opened",
+  "alert.ended": "Alert ended",
 };
 
 export function kindLabel(kind: NotificationKind): string {

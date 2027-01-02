@@ -37,9 +37,11 @@ var rollbackChecks = []struct {
 	{"back-keys", checkOlderRefusesKeys},
 	{"back-before-lease-end", checkBeforeLeaseEnd},
 	{"back-after-lease-end", checkAfterLeaseEnd},
+	{"back-alerts", checkAlertsBack},
 	{"back-calendar", checkCalendarBack},
 	{"again-keys", checkKeysAfterSecondUpgrade},
 	{"forward-modules", checkModulesAfterReturn},
+	{"alerts-up-again", checkAlertsUpAgain},
 }
 
 // rollback is one installation that goes back to the older version.
@@ -76,6 +78,7 @@ func TestRollback(t *testing.T) {
 			s.addIndexer(ctx, t, "New site")
 			s.switchModule(ctx, t, "downloaders", true)
 			s.leaveRequests(ctx, t, state)
+			s.leaveAlerts(ctx, t)
 			state.before = s.stoppedSnapshot(ctx, t)
 			for _, check := range rollbackChecks {
 				t.Run(check.name, func(t *testing.T) {

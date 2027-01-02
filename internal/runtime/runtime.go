@@ -136,6 +136,7 @@ func runService(
 	if err != nil {
 		return err
 	}
+	wiring.platform.alerts.Watch(moduleAlerts(modules))
 	srv, err := assembleHTTPServer(
 		cfg, auditSink, logger, metrics, pool, wiring, moduleRoutes(modules), switches, clock,
 	)

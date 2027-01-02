@@ -1,0 +1,54 @@
+package notify
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+func alertDelivery(event core.RequestEventType, name string) core.NotificationDelivery {
+	delivery := problemDelivery(event, core.NotificationKindEmail)
+	delivery.Personal, delivery.RecipientID = false, ""
+	delivery.Payload = core.NotificationPayload{
+		EventType: event, AlertID: audienceReport, AlertKind: core.AlertServiceFails, AlertSince: &audienceTime,
+		Title: name, Reason: "unreachable", OccurredAt: audienceTime,
+	}
+	return delivery
+}
+
+func TestOP6AlertMessages(t *testing.T) {
+	t.Parallel()
+	since := audienceTime.UTC().Format("2006-01-02 15:04") + " UTC"
+	for name, test := range map[string]struct {
+		event         core.RequestEventType
+		title         string
+		subject, body string
+	}{
+		"opened":         {core.NotificationEventAlertOpened, "Films", "Service fails: Films", "Films has given no good answer since " + since + ". It cannot be reached."},
+		"ended":          {core.NotificationEventAlertEnded, "Films", "Service works again: Films", "Films has worked for 15 minutes again. It failed first at " + since + "."},
+		"without a name": {core.NotificationEventAlertOpened, "", "Service fails: A connected service", "A connected service has given no good answer since " + since + ". It cannot be reached."},
+	} {
+		store := &workerStore{delivery: alertDelivery(test.event, test.title)}
+		message := deliverProblem(t, store, "https://bloom.example.test", false).message
+		if message.Subject != test.subject || message.PlainBody != test.body || message.Recipient != "" || len(message.Mentions) != 0 || !store.completed {
+			t.Errorf("%s = %+v", name, message)
+		}
+		if strings.Contains(message.PlainBody, "example.test") {
+			t.Errorf("%s has an address: %s", name, message.PlainBody)
+		}
+	}
+}
+
+func TestOP6AChannelThatWantsNoAlertsAnyMoreGetsNoWaitingOne(t *testing.T) {
+	t.Parallel()
+	store, channel := &workerStore{delivery: alertDelivery(core.NotificationEventAlertOpened, "Films")}, &workerChannel{}
+	worker := newTestWorker(t, audienceTime, store, channel, &workerMetrics{})
+	worker.deps.Channels = settingsResolver{channel: channel, noAlerts: true}
+	if err := worker.runOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if channel.sends != 0 || !store.terminal || store.healthSeen {
+		t.Errorf("sends = %d, ended = %t", channel.sends, store.terminal)
+	}
+}

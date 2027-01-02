@@ -9,7 +9,7 @@ import (
 
 // errRecipientGone ends a personal message that its recipient must not get any
 // more: the contact is gone, the message is turned off, or the account is disabled.
-// It also ends a problem report message for a channel that wants none any more.
+// It also ends a problem report or an alert for a channel that wants none any more.
 var errRecipientGone = errors.New("recipient cannot be reached")
 
 const (
@@ -29,6 +29,10 @@ func (w *Worker) address(
 	switch {
 	case delivery.EventType.ProblemReport():
 		recipient, mentions, err = w.addressProblem(ctx, &delivery, registration.ProblemReports)
+	case delivery.EventType.Alert():
+		if !registration.HealthAlerts {
+			err = errRecipientGone
+		}
 	case delivery.Personal:
 		recipient, err = w.addressPerson(ctx, delivery)
 	case delivery.RecipientID == "":

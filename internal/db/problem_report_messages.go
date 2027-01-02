@@ -147,17 +147,18 @@ func readPostgresReporter(ctx context.Context, queries *postgres.Queries, report
 	return reporter, nil
 }
 
-func (s *notifications) setChannelProblemReports(ctx context.Context, tx *sql.Tx, channelID string, wanted bool) error {
+// setChannelMessages stores which messages without a subscription a channel wants.
+func (s *notifications) setChannelMessages(ctx context.Context, tx *sql.Tx, channel core.NotificationRegistration) error {
 	var rows int64
 	var err error
 	if s.sqlite != nil {
-		rows, err = sqlite.New(tx).SetNotificationChannelProblemReports(ctx, sqlite.SetNotificationChannelProblemReportsParams{
-			ID: channelID, ProblemReports: boolToInt64(wanted),
+		rows, err = sqlite.New(tx).SetNotificationChannelMessages(ctx, sqlite.SetNotificationChannelMessagesParams{
+			ID: channel.ID, ProblemReports: boolToInt64(channel.ProblemReports), HealthAlerts: boolToInt64(channel.HealthAlerts),
 		})
 	} else {
-		rows, err = postgres.New(tx).SetNotificationChannelProblemReports(ctx, postgres.SetNotificationChannelProblemReportsParams{
-			ID: channelID, ProblemReports: wanted,
+		rows, err = postgres.New(tx).SetNotificationChannelMessages(ctx, postgres.SetNotificationChannelMessagesParams{
+			ID: channel.ID, ProblemReports: channel.ProblemReports, HealthAlerts: channel.HealthAlerts,
 		})
 	}
-	return requireOneRow(rows, err, "set problem reports of notification channel")
+	return requireOneRow(rows, err, "set the messages of notification channel")
 }

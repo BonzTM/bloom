@@ -121,8 +121,8 @@ func (s *notifications) CreateNotificationChannel(ctx context.Context, value cor
 	if err := s.createChannel(ctx, tx, value, settings); err != nil {
 		return err
 	}
-	if value.ProblemReports {
-		if err := s.setChannelProblemReports(ctx, tx, value.ID, true); err != nil {
+	if value.ProblemReports || value.HealthAlerts {
+		if err := s.setChannelMessages(ctx, tx, value.NotificationRegistration); err != nil {
 			return err
 		}
 	}
@@ -291,10 +291,13 @@ func (s *notifications) UpdateNotificationChannel(ctx context.Context, value cor
 	if rows != 1 {
 		return core.ErrNotFound
 	}
-	if err := s.setChannelProblemReports(ctx, tx, value.ID, value.ProblemReports); err != nil {
+	if err := s.setChannelMessages(ctx, tx, value.NotificationRegistration); err != nil {
 		return err
 	}
 	if err := s.replaceSubscriptions(ctx, tx, value.ID, value.Subscriptions, true); err != nil {
+		return err
+	}
+	if err := s.forgetAlerts(ctx, tx, value.NotificationRegistration); err != nil {
 		return err
 	}
 	if !value.Enabled {
@@ -1004,7 +1007,7 @@ func decodeNotificationSettings(value string) (core.NotificationSettings, error)
 }
 
 func (s *notifications) mapSQLiteChannel(ctx context.Context, row sqlite.GetNotificationChannelRow) (core.NotificationRecord, error) {
-	registration, err := s.sqliteRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports != 0)
+	registration, err := s.sqliteRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports != 0, row.HealthAlerts != 0)
 	if err != nil {
 		return core.NotificationRecord{}, err
 	}
@@ -1012,7 +1015,7 @@ func (s *notifications) mapSQLiteChannel(ctx context.Context, row sqlite.GetNoti
 }
 
 func (s *notifications) mapPostgresChannel(ctx context.Context, row postgres.GetNotificationChannelRow) (core.NotificationRecord, error) {
-	registration, err := s.postgresRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports)
+	registration, err := s.postgresRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports, row.HealthAlerts)
 	if err != nil {
 		return core.NotificationRecord{}, err
 	}
@@ -1020,16 +1023,16 @@ func (s *notifications) mapPostgresChannel(ctx context.Context, row postgres.Get
 }
 
 func (s *notifications) mapSQLiteListChannel(ctx context.Context, row sqlite.ListNotificationChannelsRow) (core.NotificationRegistration, error) {
-	return s.sqliteRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports != 0)
+	return s.sqliteRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports != 0, row.HealthAlerts != 0)
 }
 
 func (s *notifications) mapPostgresListChannel(ctx context.Context, row postgres.ListNotificationChannelsRow) (core.NotificationRegistration, error) {
-	return s.postgresRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports)
+	return s.postgresRegistration(ctx, row.ID, row.Kind, row.Name, row.Target, row.SettingsJson, row.Enabled, row.DegradedAt, row.ConsecutiveFailures, row.CreatedAt, row.UpdatedAt, row.ProblemReports, row.HealthAlerts)
 }
 
 func (s *notifications) sqliteRegistration(
 	ctx context.Context, id, kind, name, target, settingsJSON string, enabled int64,
-	degraded sql.NullString, failures int64, createdRaw, updatedRaw string, problemReports bool,
+	degraded sql.NullString, failures int64, createdRaw, updatedRaw string, problemReports, healthAlerts bool,
 ) (core.NotificationRegistration, error) {
 	settings, err := decodeNotificationSettings(settingsJSON)
 	if err != nil {
@@ -1053,14 +1056,14 @@ func (s *notifications) sqliteRegistration(
 	}
 	return core.NotificationRegistration{
 		ID: id, Kind: core.NotificationKind(kind), Name: name, Target: target, Settings: settings,
-		Subscriptions: subscriptions, ProblemReports: problemReports, Enabled: enabled != 0, DegradedAt: degradedAt,
+		Subscriptions: subscriptions, ProblemReports: problemReports, HealthAlerts: healthAlerts, Enabled: enabled != 0, DegradedAt: degradedAt,
 		ConsecutiveFailures: int(failures), SecretSet: true, CreatedAt: created, UpdatedAt: updated,
 	}, nil
 }
 
 func (s *notifications) postgresRegistration(
 	ctx context.Context, id, kind, name, target, settingsJSON string, enabled bool,
-	degraded sql.NullTime, failures int32, created, updated time.Time, problemReports bool,
+	degraded sql.NullTime, failures int32, created, updated time.Time, problemReports, healthAlerts bool,
 ) (core.NotificationRegistration, error) {
 	settings, err := decodeNotificationSettings(settingsJSON)
 	if err != nil {
@@ -1077,7 +1080,7 @@ func (s *notifications) postgresRegistration(
 	}
 	return core.NotificationRegistration{
 		ID: id, Kind: core.NotificationKind(kind), Name: name, Target: target, Settings: settings,
-		Subscriptions: subscriptions, ProblemReports: problemReports, Enabled: enabled, DegradedAt: degradedAt,
+		Subscriptions: subscriptions, ProblemReports: problemReports, HealthAlerts: healthAlerts, Enabled: enabled, DegradedAt: degradedAt,
 		ConsecutiveFailures: int(failures), SecretSet: true,
 		CreatedAt: core.NormalizeTime(created), UpdatedAt: core.NormalizeTime(updated),
 	}, nil

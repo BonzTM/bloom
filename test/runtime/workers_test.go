@@ -62,6 +62,7 @@ var workers = []struct {
 	{"fulfilment-dispatch", checkDispatch},
 	{"fulfilment-availability", checkAvailability},
 	{"notifications", checkNotifications},
+	{"alerts", checkAlerts},
 }
 
 // Settings with the shortest intervals that Bloom accepts.

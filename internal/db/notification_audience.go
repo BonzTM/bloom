@@ -16,6 +16,10 @@ var _ core.NotificationAudienceReader = (*notifications)(nil)
 
 // notificationOutboxRow is one delivery to create.
 type notificationOutboxRow struct {
+	// id is set by a caller that must know it. The second outbox makes its own without one.
+	id string
+	// follows is the message that must arrive first.
+	follows                         string
 	eventID, channelID, recipientID string
 	kind, event, payload            string
 	at                              time.Time

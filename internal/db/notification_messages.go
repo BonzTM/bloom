@@ -22,25 +22,35 @@ func (s *notifications) createMessage(ctx context.Context, tx *sql.Tx, row notif
 }
 
 func createSQLiteMessage(ctx context.Context, queries *sqlite.Queries, row notificationOutboxRow) error {
-	id, err := core.NewID()
+	id, err := row.messageID()
 	if err != nil {
-		return fmt.Errorf("create notification message id: %w", err)
+		return err
 	}
 	return wrapDB("create notification message", queries.CreateNotificationMessage(ctx, sqlite.CreateNotificationMessageParams{
 		ID: id, ChannelID: row.channelID, EventID: optionalText(row.eventID), RecipientAccountID: optionalText(row.recipientID),
 		ChannelKind: row.kind, EventType: row.event, PayloadJson: row.payload, At: formatSQLiteTime(row.at),
+		FollowsMessageID: optionalText(row.follows),
 	}))
 }
 
 func createPostgresMessage(ctx context.Context, queries *postgres.Queries, row notificationOutboxRow) error {
-	id, err := core.NewID()
+	id, err := row.messageID()
 	if err != nil {
-		return fmt.Errorf("create notification message id: %w", err)
+		return err
 	}
 	return wrapDB("create notification message", queries.CreateNotificationMessage(ctx, postgres.CreateNotificationMessageParams{
 		ID: id, ChannelID: row.channelID, EventID: optionalText(row.eventID), RecipientAccountID: optionalText(row.recipientID),
 		ChannelKind: row.kind, EventType: row.event, PayloadJson: row.payload, At: core.NormalizeTime(row.at),
+		FollowsMessageID: optionalText(row.follows),
 	}))
+}
+
+func (r notificationOutboxRow) messageID() (string, error) {
+	if r.id != "" {
+		return r.id, nil
+	}
+	id, err := core.NewID()
+	return id, wrapDB("create notification message id", err)
 }
 
 func optionalText(value string) sql.NullString {

@@ -32,8 +32,10 @@ type RegistrationInput struct {
 	Subscriptions []core.RequestEventType
 	// ProblemReports keeps the stored choice when it is nil.
 	ProblemReports *bool
-	Enabled        bool
-	Credentials    *Credentials
+	// HealthAlerts keeps the stored choice when it is nil.
+	HealthAlerts *bool
+	Enabled      bool
+	Credentials  *Credentials
 }
 
 // Service manages encrypted notification-channel registrations.
@@ -90,6 +92,7 @@ func (s *Service) newRecord(input RegistrationInput) (core.NotificationRecord, C
 		ID: id, Kind: input.Kind, Name: input.Name, Target: input.Target, Settings: input.Settings,
 		Subscriptions: append([]core.RequestEventType(nil), input.Subscriptions...), Enabled: input.Enabled,
 		ProblemReports: input.ProblemReports != nil && *input.ProblemReports,
+		HealthAlerts:   input.HealthAlerts != nil && *input.HealthAlerts,
 		SecretSet:      true, CreatedAt: now, UpdatedAt: now,
 	}
 	if validationErr := validateRegistrationInput(registration, *input.Credentials); validationErr != nil {
@@ -185,6 +188,9 @@ func (s *Service) Update(ctx context.Context, id string, input RegistrationInput
 	updated.Subscriptions = append([]core.RequestEventType(nil), input.Subscriptions...)
 	if input.ProblemReports != nil {
 		updated.ProblemReports = *input.ProblemReports
+	}
+	if input.HealthAlerts != nil {
+		updated.HealthAlerts = *input.HealthAlerts
 	}
 	updated.Enabled, updated.UpdatedAt = input.Enabled, core.NormalizeTime(s.clock.Now())
 	if validationErr := validateRegistrationInput(updated.NotificationRegistration, credentials); validationErr != nil {

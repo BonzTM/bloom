@@ -21,6 +21,8 @@ type module struct {
 	workers     []worker
 	// connections are the outside services that the platform checks for it.
 	connections []core.ConnectionChecker
+	// alerts are the causes that the module reports, for the alerts of the platform.
+	alerts []core.AlertSource
 	// provides and needs name the capabilities that modules share through
 	// interfaces in internal/core.
 	provides, needs []capability
@@ -108,9 +110,27 @@ func moduleWorkers(modules []module, logger *slog.Logger) []worker {
 func moduleConnections(modules []module) []core.ConnectionChecker {
 	var connections []core.ConnectionChecker
 	for _, module := range modules {
-		connections = append(connections, module.connections...)
+		for _, checker := range module.connections {
+			if module.gate != nil {
+				checker = gatedConnections{ConnectionChecker: checker, gate: module.gate}
+			}
+			connections = append(connections, checker)
+		}
 	}
 	return connections
+}
+
+func moduleAlerts(modules []module) []core.AlertSource {
+	var sources []core.AlertSource
+	for _, module := range modules {
+		for _, source := range module.alerts {
+			if module.gate != nil {
+				source = gatedAlerts{AlertSource: source, gate: module.gate}
+			}
+			sources = append(sources, source)
+		}
+	}
+	return sources
 }
 
 // validateModules reports every contradiction in the list, so that Bloom does not

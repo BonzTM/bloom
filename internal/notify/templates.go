@@ -111,6 +111,9 @@ func RenderMessage(payload core.NotificationPayload, settings core.NotificationS
 	if err := core.ValidateNotificationPayload(payload); err != nil {
 		return core.RenderedNotification{}, err
 	}
+	if payload.EventType.Alert() {
+		return renderAlert(payload), nil
+	}
 	subject, body := settings.SubjectTemplate, settings.BodyTemplate
 	if payload.EventType.ProblemReport() {
 		// Templates are written for requests and playback, and have no link.
