@@ -92,7 +92,7 @@ func backupValue(kind core.BackupKind, value any) (any, error) {
 		found = core.BackupReal
 	case []byte:
 		found = core.BackupBytes
-		if typed == nil { // SQLite returns an empty value like this. NULL is the first case.
+		if typed == nil { // An empty value, which must not become NULL. NULL is the first case.
 			value = []byte{}
 		}
 	}

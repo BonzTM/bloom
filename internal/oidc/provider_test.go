@@ -1,6 +1,7 @@
 package oidc_test
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -683,6 +684,38 @@ func TestProviderRejectsJWKAlgorithmAndUseMismatch(t *testing.T) {
 			)
 			if err == nil {
 				t.Fatal("Exchange accepted a JWK whose metadata forbids token verification")
+			}
+		})
+	}
+}
+
+// A provider can publish keys for other clients next to the one that signs for Bloom.
+func TestProviderSkipsSigningKeysItCannotUse(t *testing.T) {
+	tests := []struct {
+		name string
+		key  map[string]any
+	}{
+		{name: "unknown curve", key: map[string]any{
+			"kid": "other-key", "kty": "EC", "use": "sig", "alg": "ES256K", "crv": "secp256k1",
+			"x": base64.RawURLEncoding.EncodeToString(make([]byte, 32)), "y": base64.RawURLEncoding.EncodeToString(make([]byte, 32)),
+		}},
+		{name: "modulus too large", key: map[string]any{
+			"kid": "other-key", "kty": "RSA", "use": "sig", "alg": "RS256", "e": "AQAB",
+			"n": base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 4096)),
+		}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			fake := newFakeProvider(t)
+			body, err := json.Marshal(map[string]any{"keys": []any{testCase.key, jwk("test-key", &fake.key.PublicKey)}})
+			if err != nil {
+				t.Fatalf("encode signing keys: %v", err)
+			}
+			fake.jwksBody = string(body)
+			if _, err := newAdapter(t, fake).Exchange(
+				context.Background(), "code", strings.Repeat("v", 43), "expected-nonce",
+			); err != nil {
+				t.Fatalf("Exchange with a key that Bloom cannot use = %v, want the other key to verify the token", err)
 			}
 		})
 	}
