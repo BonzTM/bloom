@@ -293,9 +293,9 @@ func TestAnotherHostEndsNoSession(t *testing.T) {
 }
 
 // After the password, a site can lead to another host that the operator allowed. What that one
-// says is no answer to the login, so it refuses nothing.
+// says is no answer to the login: it gives no token, and refuses nothing.
 func TestAnotherHostAnswersNoLogin(t *testing.T) {
-	for id, there := range map[string]string{"alpharatio": loginForm} {
+	for id, there := range map[string]string{"avistaz": `{"token":"a-token-of-another-host"}`, "alpharatio": loginForm} {
 		w := newWorld(t, leadsTo(says(http.StatusOK, there)))
 		client := newClient(t, w, id, "files.test")
 		sent, err := client.SignIn(t.Context())

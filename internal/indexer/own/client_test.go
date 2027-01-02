@@ -106,7 +106,11 @@ func newClient(t *testing.T, w *world, id string, hosts ...string) *Client {
 		t.Fatal(err)
 	}
 	if client.SignsIn() { // As after a sign-in.
-		if err := client.UseSession([]byte(`[{"name":"session","value":"` + siteKey + `","path":"/"}]`)); err != nil {
+		text := []byte(`[{"name":"session","value":"` + siteKey + `","path":"/"}]`)
+		if client.cookies == nil {
+			text = []byte(siteKey)
+		}
+		if err := client.UseSession(text); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -156,6 +160,8 @@ type known struct {
 	// file is the call for it. Some sites have a call before it, with a ticket in its answer.
 	file       string
 	fileBefore []string
+	// isBareFile says that the call for it has no login.
+	isBareFile bool
 	ticket     string
 	// unknown are answers of another form.
 	unknown []string
@@ -183,8 +189,20 @@ func (k known) callsOf(calls ...string) []string {
 	return all
 }
 
+func (k known) callsOfFile() []string {
+	if k.isBareFile {
+		k.login = ""
+	}
+	return k.callsOf(append(slices.Clone(k.fileBefore), k.file)...)
+}
+
 var knownSites = map[string]known{
 	"iptorrents":      ipTorrentsOfTests,
+	"animez":          avistaZOfTests("The title", 5070, "limit=50&search=a+name"),
+	"avistaz":         avistaZOfTests("The.file", 5000, "in=1&limit=50&search=a+name&type=0"),
+	"cinemaz":         avistaZOfTests("The.file", 5000, "in=1&limit=50&search=a+name&type=0"),
+	"exoticaz":        avistaZOfTests("The.file", 6000, "in=1&limit=50&search=a+name&type=0"),
+	"privatehd":       avistaZOfTests("The.file", 5000, "in=1&limit=50&search=a+name&type=0"),
 	"alpharatio":      byAccount("session="+siteKey, 5000, core.IndexerSignedOut),
 	"brokenstones":    byAccount("session="+siteKey, 4000, core.IndexerSignedOut),
 	"dicmusic":        byAccount(siteKey, 3000, core.IndexerNeedsCookie),
@@ -380,7 +398,7 @@ func TestSD10SearchAndFetch(t *testing.T) {
 			if err != nil || string(file.Data) != torrent {
 				t.Errorf("the file is %q, %v", file.Data, err)
 			}
-			if calls := w.took(); !slices.Equal(calls, site.callsOf(append(site.fileBefore, site.file)...)) {
+			if calls := w.took(); !slices.Equal(calls, site.callsOfFile()) {
 				t.Errorf("the file: calls %q", calls)
 			}
 			answer = site.empty
@@ -428,6 +446,8 @@ func TestStatusOfAFailure(t *testing.T) {
 		"brokenstones":    {401: core.IndexerSignedOut, 403: core.IndexerSignedOut, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"dicmusic":        {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"greatposterwall": {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"animez":          {401: core.IndexerSignedOut, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"avistaz":         {429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"iptorrents":      {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"passthepopcorn":  {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 	} {

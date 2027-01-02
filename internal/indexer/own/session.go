@@ -21,7 +21,7 @@ import (
 	"github.com/BonzTM/bloom/internal/outbound"
 )
 
-// login is how a site knows the account by its cookies.
+// login is how a site knows the account by a session: by its cookies, or by a token.
 type login struct {
 	// ask sends the name and the password. It is nil for a site that only takes the cookie of a
 	// browser.
@@ -33,12 +33,19 @@ type login struct {
 	page string
 	// signedIn is in each page for somebody who is signed in.
 	signedIn string
+	// token reads the one that the site gives for the login. Such a site has no cookies, and
+	// needs no look after it. refused are the statuses for a login that it does not take.
+	token   func(data []byte) string
+	refused []int
 }
 
-// session is what the site knows the account by. A site with a key has an empty one.
+// session is what the site knows the account by. A site with a key has an empty one. The token
+// is in the account.
 type session struct {
 	login *login
-	// cookies is nil for a site with a key. pasted is how they began: with the cookie of a
+	// hasNewToken says that the last calls changed it.
+	hasNewToken bool
+	// cookies is nil for a site with a key or a token. pasted is how they began: with the cookie of a
 	// browser, which somebody can enter in place of a name and a password, or with none.
 	cookies *outbound.Cookies
 	pasted  []outbound.Cookie
@@ -52,6 +59,9 @@ func newSession(by *login, a account, clock core.Clock) session {
 	if by == nil {
 		return session{}
 	}
+	if by.token != nil {
+		return session{login: by}
+	}
 	pasted := outbound.PastedCookies(definition.PlainCookie(a.values[cookieSetting]))
 	return session{login: by, pasted: pasted, cookies: outbound.NewCookies(pasted, clock.Now)}
 }
@@ -60,13 +70,19 @@ func newSession(by *login, a account, clock core.Clock) session {
 // a browser.
 func (c *Client) SignsIn() bool { return c.login != nil && c.login.ask != nil && len(c.pasted) == 0 }
 
-// KeepsSession reports whether the site knows the account by cookies, which it can change
-// with each answer.
-func (c *Client) KeepsSession() bool { return c.cookies != nil }
+// KeepsSession reports whether the site knows the account by something else than what the
+// operator entered.
+func (c *Client) KeepsSession() bool { return c.login != nil }
 
-// Session returns the cookies in the form for UseSession, and whether the last calls changed
-// them. It is nil while they are only what the operator entered.
+// Session returns it in the form for UseSession, and whether the last calls changed it. It is
+// nil while it is only what the operator entered.
 func (c *Client) Session() (text []byte, changed bool, err error) {
+	if c.cookies == nil {
+		if c.account.token == "" {
+			return nil, c.hasNewToken, nil
+		}
+		return []byte(c.account.token), c.hasNewToken, nil
+	}
 	kept, changed := c.cookies.Kept()
 	if slices.Equal(kept, c.pasted) {
 		return nil, changed, nil
@@ -75,9 +91,13 @@ func (c *Client) Session() (text []byte, changed bool, err error) {
 	return text, changed, err
 }
 
-// UseSession goes on with the cookies of an earlier call, also of another process. No text
+// UseSession goes on with the session of an earlier call, also of another process. No text
 // begins with what the operator entered.
 func (c *Client) UseSession(text []byte) error {
+	if c.cookies == nil {
+		c.useToken(string(text), false)
+		return nil
+	}
 	kept := c.pasted
 	if len(text) > 0 {
 		kept = nil
@@ -89,11 +109,29 @@ func (c *Client) UseSession(text []byte) error {
 	return nil
 }
 
+func (c *Client) useToken(token string, isNew bool) {
+	c.account.token, c.hasNewToken = token, isNew
+	if token != "" {
+		c.guard.AddSecret(core.NewSecretText(token))
+	}
+}
+
+// endSession is for a login that did not work.
+func (c *Client) endSession() {
+	if c.cookies == nil {
+		c.useToken("", true)
+		return
+	}
+	c.guard.ReplaceCookies(nil, true)
+}
+
 // BeginAgain goes back to the cookie that the operator entered, for the next call. It returns
 // false when the site has not changed that, after the first time, and for a password.
 func (c *Client) BeginAgain() bool {
-	kept, _ := c.cookies.Kept()
-	if c.stays || c.SignsIn() || c.begunAgain || slices.Equal(kept, c.pasted) {
+	if c.stays || c.SignsIn() || c.begunAgain {
+		return false
+	}
+	if kept, _ := c.cookies.Kept(); slices.Equal(kept, c.pasted) {
 		return false
 	}
 	c.begunAgain = true
@@ -111,6 +149,9 @@ func (c *Client) Offers() core.IndexerCapabilities { return c.account.about.Defi
 func (c *Client) isSignedOut() bool {
 	if !c.SignsIn() {
 		return false
+	}
+	if c.cookies == nil {
+		return c.account.token == ""
 	}
 	kept, _ := c.cookies.Kept()
 	return len(kept) == 0
@@ -140,6 +181,14 @@ func (c *Client) kindOfPage(err error, response outbound.Response) core.IndexerE
 		return core.IndexerUnknownAnswer
 	}
 	return kind
+}
+
+// ofFile is ofAccount for a file. A link that is enough says nothing about the session.
+func (c *Client) ofFile(ctx context.Context, kind core.IndexerErrorKind, response outbound.Response) core.IndexerErrorKind {
+	if c.speaks.bareFiles {
+		return kind
+	}
+	return c.ofAccount(ctx, kind, response)
 }
 
 // isOfSite tells that the site itself gave the answer, and not another host after a redirect.
@@ -183,63 +232,85 @@ const cookieSetting = "cookie"
 // when the cookie of a browser stood in place of them.
 func (c *Client) SameLogin(values map[string]string) bool {
 	other := c.account
-	other.values = values
+	other.values = c.speaks.prepared(values)
 	return values[cookieSetting] == "" && bytes.Equal(c.login.ask(other).body, c.login.ask(c.account).body)
 }
 
 // SignIn sends the name and the password once, and then looks whether the site knows the
-// account. sent is false when the site never got them. Only the form for the login in the
-// answer counts as a refusal; the rest is IndexerLoginUnclear.
+// account. sent is false when the site never got them. Only what Bloom knows as a refusal counts
+// as one; the rest is IndexerLoginUnclear.
 func (c *Client) SignIn(ctx context.Context) (sent bool, err error) {
-	if c.account.values["username"] == "" || c.account.values["password"] == "" {
-		return false, reply.Failure(loginOperation, core.IndexerMissingCredentials)
+	for _, setting := range c.account.about.Definition.Settings {
+		if setting.Name != cookieSetting && c.account.values[setting.Name] == "" {
+			return false, reply.Failure(loginOperation, core.IndexerMissingCredentials)
+		}
 	}
-	c.guard.ReplaceCookies(nil, true)
-	if sent, err = c.sendPassword(ctx); err == nil {
+	c.endSession()
+	sent, page, err := c.sendPassword(ctx)
+	switch {
+	case err != nil:
+	case c.login.token != nil:
+		err = c.takeToken(ctx, page)
+	default:
 		if err = reply.Pause(ctx, c.gap, c.admit); err == nil {
 			err = c.lookAfterSignIn(ctx)
 		}
 	}
 	if err != nil {
-		c.guard.ReplaceCookies(nil, true)
+		c.endSession()
 	}
 	return sent, err
 }
 
-func (c *Client) sendPassword(ctx context.Context) (sent bool, err error) {
+// sendPassword returns the answer when it is no refusal.
+func (c *Client) sendPassword(ctx context.Context) (sent bool, page []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, signInCallTime)
 	defer cancel()
 	one := c.login.ask(c.account)
 	done := func() {}
 	defer func() { done() }()
 	response, err := c.guard.SignIn(ctx, outbound.Post{
-		URL: one.url, Header: http.Header{}, ContentType: formType, Body: one.body, MaxBytes: maxSearchBytes,
+		URL: one.url, Header: http.Header{}, ContentType: formType, Body: one.body, MaxBytes: maxTicketBytes,
 		Receive: func(ctx context.Context, body io.Reader) (data []byte, err error) {
 			data, done, err = c.reader.Receive(ctx, body)
 			return data, err
 		},
 	})
 	if refused, ok := errors.AsType[*outbound.Error](err); ok && !refused.Arrived {
-		return false, reply.GuardFailure(loginOperation, err)
+		return false, nil, reply.GuardFailure(loginOperation, err)
 	}
 	if err != nil {
-		return true, reply.Failure(loginOperation, core.IndexerLoginUnclear)
+		return true, nil, reply.Failure(loginOperation, core.IndexerLoginUnclear)
 	}
-	return true, c.judgeLogin(ctx, response)
+	return true, bytes.Clone(response.Body), c.judgeLogin(ctx, response)
 }
 
-// judgeLogin reads the page after the password. A wait comes first, whatever else it says.
+// judgeLogin reads the answer to the password. A wait comes first, whatever else it says.
 func (c *Client) judgeLogin(ctx context.Context, response outbound.Response) error {
 	switch {
 	case response.Status == http.StatusTooManyRequests || outbound.RetryAfter(response.Header, c.clock.Now()) > 0:
 		return reply.Refused(loginOperation, core.IndexerLimited, response.Header, c.clock.Now())
 	case !c.isOfSite(response):
 		return reply.Failure(loginOperation, core.IndexerLoginUnclear)
-	case response.Status < http.StatusInternalServerError && c.asksForPassword(ctx, response.Body):
+	case slices.Contains(c.login.refused, response.Status), response.Status < http.StatusInternalServerError && c.asksForPassword(ctx, response.Body):
 		return reply.Failure(loginOperation, core.IndexerLoginRefused)
 	case reply.StatusKind(response.Status) != "":
 		return reply.Failure(loginOperation, core.IndexerLoginUnclear)
 	}
+	return nil
+}
+
+// takeToken keeps the one in a good answer.
+func (c *Client) takeToken(ctx context.Context, data []byte) error {
+	token := ""
+	err := c.reader.ReadJSON(ctx, data, func() error {
+		token = c.login.token(data)
+		return nil
+	})
+	if err != nil || token == "" {
+		return reply.Failure(loginOperation, core.IndexerLoginUnclear)
+	}
+	c.useToken(token, true)
 	return nil
 }
 

@@ -386,9 +386,10 @@ contracts) gets an entry here.
   (`GET /api/v1/indexers/sites/{id}/form?version=newer`). **Try again** is
   `POST /api/v1/indexers/sites/{id}/definition/retry`, which the security log has as
   `indexer_site.retry_definition`.
-- AlphaRatio, BroadcastheNet, BrokenStones, DesiGaane, DICMusic, FileList, GazelleGames, GreatPosterWall, HDBits,
-  IPTorrents, Orpheus, PassThePopcorn, and Redacted can be added as sites. Bloom knows them without a definition,
-  so they are in the list before the first download too. They were not tried at the real sites: see the guide.
+- AlphaRatio, AnimeZ, AvistaZ, BroadcastheNet, BrokenStones, CinemaZ, DesiGaane, DICMusic, ExoticaZ, FileList,
+  GazelleGames, GreatPosterWall, HDBits, IPTorrents, Orpheus, PassThePopcorn, PrivateHD, and Redacted can be added
+  as sites. Bloom knows them without a definition, so they are in the list before the first download too. They
+  were not tried at the real sites: see the guide.
   The reasons `unknown_answer` and `limit_or_key` of `indexer_check_failed` and `indexer_site_waits`
   are new.
 - `GET /api/v1/indexers/definitions/sites` lists the sites without an API that Bloom knows, and why it

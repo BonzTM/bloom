@@ -34,7 +34,7 @@ type site struct {
 var sites = func() map[string]site {
 	byID := map[string]site{}
 	for _, one := range []site{
-		alphaRatio, broadcastheNet, brokenStones, desiGaane, dicMusic, fileList, gazelleGames, greatPosterWall, hdBits, ipTorrents, orpheus, passThePopcorn, redacted,
+		alphaRatio, animeZ, avistaZOfAsia, broadcastheNet, brokenStones, cinemaZ, desiGaane, dicMusic, exoticaZ, fileList, gazelleGames, greatPosterWall, hdBits, ipTorrents, orpheus, passThePopcorn, privateHD, redacted,
 	} {
 		one.about.ID = strings.ToLower(one.about.Name)
 		one.about.Type, one.about.Language = "private", cmp.Or(one.about.Language, "en-US")
