@@ -159,8 +159,7 @@ Each one that stores something extends OP-18. The lanes do not need each other, 
 
 ## Known differences
 
-Where Bloom does something else than the text above, or the text leaves something open. For each one, the
-decision of the owner is open.
+Where Bloom does something else than the text above. Each one is accepted by BonzTM, 2027-01-02.
 
 - **OP-6:** a backup that is too old opens its alert one hour after 2 intervals. So Bloom can first make the one that is
   due after a long stop. A backup that was cut off opens the alert only when the next one does not work either.

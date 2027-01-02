@@ -119,8 +119,7 @@ About 10 more follow beside slice 4.
 
 ## Known differences
 
-Where Bloom does something else than the text above, or the text leaves something open. For each one, the
-decision of the owner is open.
+Where Bloom does something else than the text above. Each one is accepted by BonzTM, 2027-01-02.
 
 - **SD-3:** the built program has 21 test sites with a definition, and not 42. Each pair of answer and login has one. The
   filters are proven one by one in tests of the code, and not with a site for each.

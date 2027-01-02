@@ -133,13 +133,10 @@ Each needs the one before it.
 
 ## Known differences
 
-Where Bloom does something else than the text above, or the text leaves something open. For each one, the
-decision of the owner is open.
+Where Bloom does something else than the text above. Each one is accepted by BonzTM, 2027-01-02.
 
 - **IX-7:** an account runs at most 3 searches at once. The fourth one gets `429` until one of them has ended. So
   10 searches at once need at least 4 accounts.
 - **IX-8:** the failure of a refused key stays until a search works, and not until the next good call. Most sites tell
   everybody what they offer, so a good answer to that says nothing about the key.
 - **IX-9:** a result gets `410` for 7 days. Then Bloom has forgotten its search, and the answer is `404`.
-- **IX-9:** the limit for a file is 100 MiB, as written. Bloom holds the file in memory, so a file of that size needs
-  about 300 MiB for a moment, and about 700 MiB when it goes to a download client. A lower limit is the open question.
