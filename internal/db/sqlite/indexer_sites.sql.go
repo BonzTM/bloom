@@ -45,6 +45,26 @@ func (q *Queries) ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefiniti
 	return result.RowsAffected()
 }
 
+const claimDefinitionUpdate = `-- name: ClaimDefinitionUpdate :execrows
+UPDATE indexer_site_definitions SET update_at = ?1
+WHERE site_id = ?2 AND (update_at IS NULL OR update_at <= ?3)
+`
+
+type ClaimDefinitionUpdateParams struct {
+	UntilAt sql.NullString
+	SiteID  string
+	NowAt   sql.NullString
+}
+
+// One process judges a site at a time. The claim ends at until_at when that process dies.
+func (q *Queries) ClaimDefinitionUpdate(ctx context.Context, arg ClaimDefinitionUpdateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimDefinitionUpdate, arg.UntilAt, arg.SiteID, arg.NowAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimIndexerCall = `-- name: ClaimIndexerCall :execrows
 UPDATE indexer_sites SET called_at = ?1, free_at = ?2
 WHERE id = ?3 AND connection = ?4
@@ -134,10 +154,10 @@ func (q *Queries) CreateIndexerSite(ctx context.Context, arg CreateIndexerSitePa
 
 const createIndexerSiteDefinition = `-- name: CreateIndexerSiteDefinition :exec
 INSERT INTO indexer_site_definitions (
-    site_id, definition_id, format, version, request_delay_ms, content, settings, secret_names, called_at, free_at
+    site_id, definition_id, format, version, source, request_delay_ms, content, settings, secret_names, called_at, free_at
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, ?8, ?9, ?10
+    ?1, ?2, ?3, ?4, ?5, ?6,
+    ?7, ?8, ?9, ?10, ?11
 )
 `
 
@@ -146,6 +166,7 @@ type CreateIndexerSiteDefinitionParams struct {
 	DefinitionID   string
 	Format         int64
 	Version        string
+	Source         string
 	RequestDelayMs int64
 	Content        []byte
 	Settings       string
@@ -161,6 +182,7 @@ func (q *Queries) CreateIndexerSiteDefinition(ctx context.Context, arg CreateInd
 		arg.DefinitionID,
 		arg.Format,
 		arg.Version,
+		arg.Source,
 		arg.RequestDelayMs,
 		arg.Content,
 		arg.Settings,
@@ -236,7 +258,8 @@ SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
        site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
-       used.turned_off_at AS definition_off_at
+       used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
+       used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
 LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
 WHERE site.id = ?1
@@ -271,6 +294,15 @@ type GetIndexerSiteRow struct {
 	Settings             sql.NullString
 	SecretNames          sql.NullString
 	DefinitionOffAt      sql.NullString
+	Source               sql.NullString
+	UpdateState          sql.NullString
+	UpdateChecksum       sql.NullString
+	UpdateVersion        sql.NullString
+	UpdateSource         sql.NullString
+	UpdateReason         sql.NullString
+	UpdateHost           sql.NullString
+	UpdateTries          sql.NullInt64
+	UpdateAt             sql.NullString
 }
 
 func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error) {
@@ -305,6 +337,15 @@ func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSite
 		&i.Settings,
 		&i.SecretNames,
 		&i.DefinitionOffAt,
+		&i.Source,
+		&i.UpdateState,
+		&i.UpdateChecksum,
+		&i.UpdateVersion,
+		&i.UpdateSource,
+		&i.UpdateReason,
+		&i.UpdateHost,
+		&i.UpdateTries,
+		&i.UpdateAt,
 	)
 	return i, err
 }
@@ -332,12 +373,23 @@ func (q *Queries) HideDefinitionSites(ctx context.Context, neverAt string) error
 	return err
 }
 
+const judgeUnusableAgain = `-- name: JudgeUnusableAgain :exec
+UPDATE indexer_site_definitions SET judged_set_id = '', update_checksum = '' WHERE update_state = 'unusable'
+`
+
+// A file that this version could not use can be one for the next version.
+func (q *Queries) JudgeUnusableAgain(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, judgeUnusableAgain)
+	return err
+}
+
 const listIndexerSites = `-- name: ListIndexerSites :many
 SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
        site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
-       used.turned_off_at AS definition_off_at
+       used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
+       used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
 LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
 WHERE site.name_key > ?1
@@ -379,6 +431,15 @@ type ListIndexerSitesRow struct {
 	Settings             sql.NullString
 	SecretNames          sql.NullString
 	DefinitionOffAt      sql.NullString
+	Source               sql.NullString
+	UpdateState          sql.NullString
+	UpdateChecksum       sql.NullString
+	UpdateVersion        sql.NullString
+	UpdateSource         sql.NullString
+	UpdateReason         sql.NullString
+	UpdateHost           sql.NullString
+	UpdateTries          sql.NullInt64
+	UpdateAt             sql.NullString
 }
 
 func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesParams) ([]ListIndexerSitesRow, error) {
@@ -419,6 +480,15 @@ func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesPara
 			&i.Settings,
 			&i.SecretNames,
 			&i.DefinitionOffAt,
+			&i.Source,
+			&i.UpdateState,
+			&i.UpdateChecksum,
+			&i.UpdateVersion,
+			&i.UpdateSource,
+			&i.UpdateReason,
+			&i.UpdateHost,
+			&i.UpdateTries,
+			&i.UpdateAt,
 		); err != nil {
 			return nil, err
 		}
@@ -446,6 +516,50 @@ type MakeUnreadableSitesDueParams struct {
 func (q *Queries) MakeUnreadableSitesDue(ctx context.Context, arg MakeUnreadableSitesDueParams) error {
 	_, err := q.db.ExecContext(ctx, makeUnreadableSitesDue, arg.LongAgo, arg.Reason)
 	return err
+}
+
+const recordDefinitionUpdate = `-- name: RecordDefinitionUpdate :execrows
+UPDATE indexer_site_definitions
+SET judged_set_id = ?1, update_state = ?2, update_checksum = ?3,
+    update_version = ?4, update_source = ?5, update_reason = ?6,
+    update_host = ?7, update_tries = ?8, update_at = ?9
+WHERE site_id = ?10
+  AND site_id IN (SELECT id FROM indexer_sites WHERE revision = ?11)
+`
+
+type RecordDefinitionUpdateParams struct {
+	SetID    string
+	State    string
+	Checksum string
+	Version  string
+	Source   string
+	Reason   string
+	Host     string
+	Tries    int64
+	NextAt   sql.NullString
+	SiteID   string
+	Revision int64
+}
+
+// A change of the site in between makes the result worthless.
+func (q *Queries) RecordDefinitionUpdate(ctx context.Context, arg RecordDefinitionUpdateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordDefinitionUpdate,
+		arg.SetID,
+		arg.State,
+		arg.Checksum,
+		arg.Version,
+		arg.Source,
+		arg.Reason,
+		arg.Host,
+		arg.Tries,
+		arg.NextAt,
+		arg.SiteID,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const recordIndexerAnswer = `-- name: RecordIndexerAnswer :execrows
@@ -536,6 +650,45 @@ type ReleaseIndexerCallParams struct {
 func (q *Queries) ReleaseIndexerCall(ctx context.Context, arg ReleaseIndexerCallParams) error {
 	_, err := q.db.ExecContext(ctx, releaseIndexerCall, arg.NextAt, arg.ID, arg.UntilAt)
 	return err
+}
+
+const sitesToUpdate = `-- name: SitesToUpdate :many
+SELECT used.site_id FROM indexer_site_definitions AS used
+JOIN indexer_sites AS site ON site.id = used.site_id
+WHERE used.turned_off_at IS NULL AND (site.wait_until IS NULL OR site.wait_until <= ?1)
+  AND (used.judged_set_id <> ?2 OR used.update_state = 'waiting')
+  AND (used.update_at IS NULL OR used.update_at <= ?1)
+ORDER BY used.site_id
+`
+
+type SitesToUpdateParams struct {
+	NowAt sql.NullString
+	SetID string
+}
+
+// The sites whose copy was not compared with this set yet, or whose next try is due. One that is
+// off, or waits after a failure, is not among them.
+func (q *Queries) SitesToUpdate(ctx context.Context, arg SitesToUpdateParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, sitesToUpdate, arg.NowAt, arg.SetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var site_id string
+		if err := rows.Scan(&site_id); err != nil {
+			return nil, err
+		}
+		items = append(items, site_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const turnDefinitionSiteOff = `-- name: TurnDefinitionSiteOff :execrows
@@ -675,18 +828,23 @@ func (q *Queries) UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSitePa
 
 const updateIndexerSiteDefinition = `-- name: UpdateIndexerSiteDefinition :execrows
 UPDATE indexer_site_definitions
-SET format = ?1, version = ?2, request_delay_ms = ?3, content = ?4,
-    settings = ?5, secret_names = ?6
-WHERE site_id = ?7 AND definition_id = ?8
+SET format = ?1, version = ?2, source = ?3, request_delay_ms = ?4, content = ?5,
+    settings = ?6, secret_names = ?7,
+    judged_set_id = CASE WHEN ?8 = '' THEN '' ELSE judged_set_id END,
+    update_at = CASE WHEN ?8 = '' THEN NULL ELSE update_at END,
+    update_checksum = ?8
+WHERE site_id = ?9 AND definition_id = ?10
 `
 
 type UpdateIndexerSiteDefinitionParams struct {
 	Format         int64
 	Version        string
+	Source         string
 	RequestDelayMs int64
 	Content        []byte
 	Settings       string
 	SecretNames    string
+	UpdateChecksum string
 	SiteID         string
 	DefinitionID   string
 }
@@ -695,10 +853,12 @@ func (q *Queries) UpdateIndexerSiteDefinition(ctx context.Context, arg UpdateInd
 	result, err := q.db.ExecContext(ctx, updateIndexerSiteDefinition,
 		arg.Format,
 		arg.Version,
+		arg.Source,
 		arg.RequestDelayMs,
 		arg.Content,
 		arg.Settings,
 		arg.SecretNames,
+		arg.UpdateChecksum,
 		arg.SiteID,
 		arg.DefinitionID,
 	)

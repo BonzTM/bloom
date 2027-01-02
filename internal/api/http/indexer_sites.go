@@ -91,6 +91,18 @@ type siteDefinitionResponse struct {
 	Settings       map[string]string `json:"settings"`
 	StoredSettings []string          `json:"stored_settings"`
 	NeedsNewer     bool              `json:"needs_newer_version,omitempty"`
+	// Update is absent for a site that is on the definition of the set in use.
+	Update *definitionUpdateResponse `json:"update,omitempty"`
+}
+
+// definitionUpdateResponse is why a site is not on the definition of the set in use.
+type definitionUpdateResponse struct {
+	State   core.DefinitionUpdateState `json:"state"`
+	Version string                     `json:"version"`
+	Source  string                     `json:"source,omitempty"`
+	Reason  string                     `json:"reason,omitempty"`
+	Host    string                     `json:"host,omitempty"`
+	NextAt  *time.Time                 `json:"next_at,omitempty"`
 }
 
 // indexerFailureResponse is why the last calls of a site failed.
@@ -124,6 +136,11 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 			NeedsNewer: used.NeedsNewer,
 		}
 		maps.Copy(response.Definition.Settings, used.Settings)
+		if update := used.Update; update.State != core.DefinitionCurrent {
+			response.Definition.Update = &definitionUpdateResponse{
+				State: update.State, Version: update.Version, Source: update.Source, Reason: update.Reason, Host: update.Host, NextAt: update.NextAt,
+			}
+		}
 	}
 	if failure := site.Failure; failure != nil {
 		response.Failure = &indexerFailureResponse{Reason: failure.Reason, Host: failure.Host, Since: failure.Since, WaitUntil: failure.WaitUntil}

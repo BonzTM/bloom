@@ -361,6 +361,9 @@ contracts) gets an entry here.
 - Bloom looks once a day for a newer set of definitions at its source. **Use the set before** and
   `POST /api/v1/indexers/definitions/before` go back to the last one (`definition_set.restore` in the
   security log). Migration 00066 adds two columns.
+- A site that comes from a definition takes a newer one by itself, after that one has worked with the login
+  that is stored. A site that fails with it, or has another address there, goes on with its copy, and the API
+  says why. Migration 00067 adds columns.
 - `GET /api/v1/indexers/definitions/sites` lists the sites without an API that Bloom knows, and why it
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, or
   with web pages, with the key, the password, or the cookie of a browser that its definition asks for.

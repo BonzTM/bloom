@@ -209,8 +209,8 @@ func TestFileOfASite(t *testing.T) {
 		t.Errorf("before the first set: %v", err)
 	}
 	store.setID = "1"
-	if found, version, err := catalog.File(t.Context(), "alpha"); err != nil || found.SiteID != "alpha" || version != "v1" {
-		t.Errorf("%+v of %s, %v", found, version, err)
+	if found, version, err := catalog.File(t.Context(), "alpha"); err != nil || found.SiteID != "alpha" || version.Version != "v1" {
+		t.Errorf("%+v of %s, %v", found, version.Version, err)
 	}
 	if _, _, err := catalog.File(t.Context(), "gone"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("a site that is not in the set: %v", err)

@@ -24,6 +24,7 @@ type Store interface {
 	core.IndexerSiteAnswers
 	core.IndexerSiteCalls
 	core.IndexerSiteUses
+	core.IndexerSiteUpdates
 }
 
 type credentialCipher interface {

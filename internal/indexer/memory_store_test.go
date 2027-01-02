@@ -16,6 +16,9 @@ type memoryStore struct {
 	called map[string]time.Time
 	free   map[string]time.Time
 	uses   []core.IndexerUse
+	judged map[string]string // The set that each site was compared with.
+	// lookTime lets two processes find the same sites due before one of them claims any.
+	lookTime time.Duration
 }
 
 func (s *memoryStore) ListIndexerSites(context.Context, string, int) ([]core.IndexerSite, error) {
@@ -206,5 +209,66 @@ func (s *memoryStore) RemoveIndexerUse(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.uses = slices.DeleteFunc(s.uses, func(use core.IndexerUse) bool { return use.ID == id })
+	return nil
+}
+
+func (s *memoryStore) SitesToUpdate(_ context.Context, setID string, now time.Time) ([]string, error) {
+	defer time.Sleep(s.lookTime) // After the lock.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var due []string
+	for id, row := range s.rows {
+		if row.Definition == nil || row.Off || waits(row, now) {
+			continue
+		}
+		update := row.Definition.Update
+		if (s.judged[id] != setID || update.Checksum == "" || update.State == core.DefinitionWaiting) && (update.NextAt == nil || !update.NextAt.After(now)) {
+			due = append(due, id)
+		}
+	}
+	slices.Sort(due)
+	return due, nil
+}
+
+func (s *memoryStore) ClaimDefinitionUpdate(_ context.Context, id string, now, until time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok || row.Definition.Update.NextAt != nil && row.Definition.Update.NextAt.After(now) {
+		return false, nil
+	}
+	used := *row.Definition
+	used.Update.NextAt, row.Definition = &until, &used
+	s.rows[id] = row
+	return true, nil
+}
+
+func (s *memoryStore) RecordDefinitionUpdate(_ context.Context, id string, revision int64, setID string, update core.DefinitionUpdate) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	if row.Revision != revision {
+		return core.ErrIndexerSiteChanged
+	}
+	used := *row.Definition
+	used.Update, row.Definition = update, &used
+	if s.judged == nil {
+		s.judged = map[string]string{}
+	}
+	s.rows[id], s.judged[id] = row, setID
+	return nil
+}
+
+func (s *memoryStore) JudgeUnusableAgain(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, row := range s.rows {
+		if row.Definition != nil && row.Definition.Update.State == core.DefinitionUnusable {
+			delete(s.judged, id)
+		}
+	}
 	return nil
 }

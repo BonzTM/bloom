@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func (s definedSites) UpdateIndexerSite(ctx context.Context, site core.IndexerSi
 func withDefinition(site core.IndexerSiteRecord) core.IndexerSiteRecord {
 	if site.Definition == nil {
 		site.Definition = &core.IndexerSiteDefinition{
-			ID: "alpha", Format: 11, Version: "abc", Delay: 2500 * time.Millisecond, Settings: map[string]string{"sort": "Größe"}, SecretNames: []string{"apikey"},
+			ID: "alpha", Format: 11, Version: "abc", Source: "https://sets.test/set.zip", Delay: 2500 * time.Millisecond, Settings: map[string]string{"sort": "Größe"}, SecretNames: []string{"apikey"},
 		}
 		site.DefinitionContent = []byte("id: alpha\x00")
 		site.HasAPIKey, site.CredentialCiphertext, site.KeyID = true, []byte("sealed"), "key"
@@ -53,6 +54,7 @@ func runDefinitionSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		"turned off and on":                     {defined, withoutPool(testIndexerSiteSwitch)},
 		"keeps its definition":                  {store, withoutPool(testSiteKeepsItsDefinition)},
 		"SD-12 an older version sees it as off": {store, testOlderVersionSeesOff},
+		"SD-7 stands to the set in use":         {store, withoutPool(testDefinitionUpdates)},
 		"SD-12 tried again after an upgrade":    {store, withoutPool(testUnreadableSiteIsTriedAgain)},
 	} {
 		t.Run("indexer site with a definition: "+name, func(t *testing.T) {
@@ -239,4 +241,76 @@ func testUnreadableSiteIsTriedAgain(t *testing.T, store db.IndexerSiteStore) {
 	if err != nil || site.Failure == nil || site.Failure.Count != 3 || site.Failure.Reason != "unreadable_definition" {
 		t.Errorf("the failure until it works: %+v, %v", site.Failure, err)
 	}
+}
+
+// Which sites are compared with a set, by one process at a time, and what stays of it.
+func testDefinitionUpdates(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	site, off, waits := withDefinition(newIndexerSite(t, "Site")), withDefinition(newIndexerSite(t, "Off")), withDefinition(newIndexerSite(t, "Waits"))
+	for _, one := range []core.IndexerSiteRecord{site, off, waits, newIndexerSite(t, "With an API")} {
+		createIndexerSite(t, store, one)
+	}
+	now := siteStart.Add(time.Hour)
+	if _, err := store.SwitchIndexerSite(t.Context(), off.ID, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordIndexerFailure(t.Context(), waits.ID, 0, core.IndexerFailure{Count: 1, Since: now, Reason: "limited", WaitUntil: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	due := func(setID string, at time.Time, want ...string) {
+		t.Helper()
+		if got, err := store.SitesToUpdate(t.Context(), setID, at); err != nil || !slices.Equal(got, want) {
+			t.Errorf("due for %s: %q, %v, want %q", setID, got, err, want)
+		}
+	}
+	claim := func(at time.Time, want bool) {
+		t.Helper()
+		if got, err := store.ClaimDefinitionUpdate(t.Context(), site.ID, at, at.Add(time.Minute)); err != nil || got != want {
+			t.Errorf("the claim: %t, %v, want %t", got, err, want)
+		}
+	}
+	due("set-1", now, site.ID)
+	claim(now, true)
+	claim(now, false)
+	due("set-1", now)
+	due("set-1", now.Add(time.Minute), site.ID) // That process was killed.
+
+	next := core.NormalizeTime(now.Add(5 * time.Minute))
+	update := core.DefinitionUpdate{State: core.DefinitionWaiting, Checksum: "beef", Version: "2", Source: "https://sets.test/2.zip", Reason: "timeout", Host: "new.test", Tries: 2, NextAt: &next}
+	if err := store.RecordDefinitionUpdate(t.Context(), site.ID, 9, "set-1", update); !errors.Is(err, core.ErrIndexerSiteChanged) {
+		t.Errorf("for another revision: %v", err)
+	}
+	record := func(update core.DefinitionUpdate) {
+		t.Helper()
+		if err := store.RecordDefinitionUpdate(t.Context(), site.ID, 1, "set-1", update); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.GetIndexerSite(t.Context(), site.ID); err != nil || !reflect.DeepEqual(got.Definition.Update, update) || got.Revision != 1 || got.Failure != nil {
+			t.Errorf("stored %+v, %v, want %+v", got.Definition.Update, err, update)
+		}
+	}
+	record(update)
+	due("set-1", now.Add(time.Minute))
+	due("set-1", next, site.ID)
+	update.State, update.NextAt = core.DefinitionUnusable, nil
+	record(update)
+	due("set-1", next)
+	due("set-2", next, site.ID)
+	if err := store.JudgeUnusableAgain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	due("set-1", next, site.ID)
+	update.State = core.DefinitionBroken
+	record(update)
+	if err := store.JudgeUnusableAgain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	due("set-1", next)
+	// A change that can matter for the newer definition has no checksum, so Bloom looks again.
+	changed := *site.Definition
+	changed.Update, site.Definition, site.Revision, site.UpdatedAt = core.DefinitionUpdate{}, &changed, 2, now
+	if err := store.UpdateIndexerSite(t.Context(), site, false); err != nil {
+		t.Fatal(err)
+	}
+	due("set-1", next, site.ID)
 }

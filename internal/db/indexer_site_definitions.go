@@ -38,7 +38,12 @@ func siteDefinition(row postgres.GetIndexerSiteRow) (*core.IndexerSiteDefinition
 	if !row.DefinitionID.Valid {
 		return nil, nil //nolint:nilnil // Most sites have none.
 	}
-	used := &core.IndexerSiteDefinition{ID: row.DefinitionID.String, Format: int(row.Format.Int64), Version: row.Version.String, Delay: time.Duration(row.RequestDelayMs.Int64) * time.Millisecond}
+	used := &core.IndexerSiteDefinition{ID: row.DefinitionID.String, Format: int(row.Format.Int64), Version: row.Version.String, Delay: time.Duration(row.RequestDelayMs.Int64) * time.Millisecond, Source: row.Source.String}
+	used.Update = core.DefinitionUpdate{
+		State: core.DefinitionUpdateState(row.UpdateState.String), Checksum: row.UpdateChecksum.String, Version: row.UpdateVersion.String,
+		Source: row.UpdateSource.String, Reason: row.UpdateReason.String, Host: row.UpdateHost.String, Tries: int(row.UpdateTries.Int64),
+		NextAt: pointerTime(row.UpdateAt),
+	}
 	return used, errors.Join(
 		json.Unmarshal([]byte(row.Settings.String), &used.Settings), json.Unmarshal([]byte(row.SecretNames.String), &used.SecretNames),
 	)
@@ -63,7 +68,7 @@ func (s *indexerSites) addDefinition(ctx context.Context, site core.IndexerSiteR
 		return err
 	}
 	values := postgres.CreateIndexerSiteDefinitionParams{
-		SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version,
+		SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version, Source: site.Definition.Source,
 		RequestDelayMs: site.Definition.Delay.Milliseconds(),
 		Content:        site.DefinitionContent, Settings: settings, SecretNames: names, CalledAt: calledAt, FreeAt: freeAt,
 	}
@@ -71,7 +76,7 @@ func (s *indexerSites) addDefinition(ctx context.Context, site core.IndexerSiteR
 		err = s.postgres.CreateIndexerSiteDefinition(ctx, values)
 	} else {
 		err = s.sqlite.CreateIndexerSiteDefinition(ctx, sqlite.CreateIndexerSiteDefinitionParams{
-			SiteID: values.SiteID, DefinitionID: values.DefinitionID, Format: values.Format, Version: values.Version, RequestDelayMs: values.RequestDelayMs, Content: values.Content,
+			SiteID: values.SiteID, DefinitionID: values.DefinitionID, Format: values.Format, Version: values.Version, Source: values.Source, RequestDelayMs: values.RequestDelayMs, Content: values.Content,
 			Settings: settings, SecretNames: names, CalledAt: formatSQLiteTime(calledAt), FreeAt: formatSQLiteTime(freeAt),
 		})
 	}
@@ -89,15 +94,15 @@ func (s *indexerSites) changeDefinition(ctx context.Context, site core.IndexerSi
 	var changed int64
 	if s.postgres != nil {
 		changed, err = s.postgres.UpdateIndexerSiteDefinition(ctx, postgres.UpdateIndexerSiteDefinitionParams{
-			SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version,
+			SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version, Source: site.Definition.Source,
 			RequestDelayMs: site.Definition.Delay.Milliseconds(),
-			Content:        site.DefinitionContent, Settings: settings, SecretNames: names,
+			Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UpdateChecksum: site.Definition.Update.Checksum,
 		})
 	} else {
 		changed, err = s.sqlite.UpdateIndexerSiteDefinition(ctx, sqlite.UpdateIndexerSiteDefinitionParams{
-			SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version,
+			SiteID: site.ID, DefinitionID: site.Definition.ID, Format: int64(site.Definition.Format), Version: site.Definition.Version, Source: site.Definition.Source,
 			RequestDelayMs: site.Definition.Delay.Milliseconds(),
-			Content:        site.DefinitionContent, Settings: settings, SecretNames: names,
+			Content:        site.DefinitionContent, Settings: settings, SecretNames: names, UpdateChecksum: site.Definition.Update.Checksum,
 		})
 	}
 	if err == nil && changed == 0 {
@@ -177,4 +182,76 @@ func (s *indexerSites) switchDefinitionSite(ctx context.Context, id string, on b
 	default:
 		return s.sqlite.TurnDefinitionSiteOff(ctx, sqlite.TurnDefinitionSiteOffParams{SiteID: id, TurnedOffAt: sqliteNullableTime(&at)})
 	}
+}
+
+// SitesToUpdate implements core.IndexerSiteUpdates.
+func (s *indexerSites) SitesToUpdate(ctx context.Context, setID string, now time.Time) ([]string, error) {
+	var found []string
+	var err error
+	if s.postgres != nil {
+		found, err = s.postgres.SitesToUpdate(ctx, postgres.SitesToUpdateParams{SetID: setID, NowAt: postgresNullableTime(&now)})
+	} else {
+		found, err = s.sqlite.SitesToUpdate(ctx, sqlite.SitesToUpdateParams{SetID: setID, NowAt: sqliteNullableTime(&now)})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the indexer sites to update: %w", err)
+	}
+	return found, nil
+}
+
+// ClaimDefinitionUpdate implements core.IndexerSiteUpdates.
+func (s *indexerSites) ClaimDefinitionUpdate(ctx context.Context, siteID string, now, until time.Time) (bool, error) {
+	var claimed int64
+	var err error
+	if s.postgres != nil {
+		claimed, err = s.postgres.ClaimDefinitionUpdate(ctx, postgres.ClaimDefinitionUpdateParams{
+			SiteID: siteID, NowAt: postgresNullableTime(&now), UntilAt: postgresNullableTime(&until),
+		})
+	} else {
+		claimed, err = s.sqlite.ClaimDefinitionUpdate(ctx, sqlite.ClaimDefinitionUpdateParams{
+			SiteID: siteID, NowAt: sqliteNullableTime(&now), UntilAt: sqliteNullableTime(&until),
+		})
+	}
+	if err != nil {
+		return false, fmt.Errorf("claim the definition update of an indexer site: %w", err)
+	}
+	return claimed == 1, nil
+}
+
+// RecordDefinitionUpdate implements core.IndexerSiteUpdates.
+func (s *indexerSites) RecordDefinitionUpdate(ctx context.Context, siteID string, revision int64, setID string, update core.DefinitionUpdate) error {
+	var changed int64
+	var err error
+	if s.postgres != nil {
+		changed, err = s.postgres.RecordDefinitionUpdate(ctx, postgres.RecordDefinitionUpdateParams{
+			SiteID: siteID, Revision: revision, SetID: setID, State: string(update.State), Checksum: update.Checksum, Version: update.Version,
+			Source: update.Source, Reason: update.Reason, Host: update.Host, Tries: int64(update.Tries), NextAt: postgresNullableTime(update.NextAt),
+		})
+	} else {
+		changed, err = s.sqlite.RecordDefinitionUpdate(ctx, sqlite.RecordDefinitionUpdateParams{
+			SiteID: siteID, Revision: revision, SetID: setID, State: string(update.State), Checksum: update.Checksum, Version: update.Version,
+			Source: update.Source, Reason: update.Reason, Host: update.Host, Tries: int64(update.Tries), NextAt: sqliteNullableTime(update.NextAt),
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("record the definition update of an indexer site: %w", err)
+	}
+	if changed == 0 {
+		return s.notChanged(ctx, "record the definition update of an indexer site", siteID)
+	}
+	return nil
+}
+
+// JudgeUnusableAgain implements core.IndexerSiteUpdates.
+func (s *indexerSites) JudgeUnusableAgain(ctx context.Context) error {
+	var err error
+	if s.postgres != nil {
+		err = s.postgres.JudgeUnusableAgain(ctx)
+	} else {
+		err = s.sqlite.JudgeUnusableAgain(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("look at unusable definitions again: %w", err)
+	}
+	return nil
 }

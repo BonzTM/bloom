@@ -29,8 +29,10 @@ const maxSettingBytes = outbound.MaxSecretBytes
 
 // Definitions has the files of the set in use. *sets.Catalog satisfies it.
 type Definitions interface {
-	// File returns the definition of a site and the version of its set, or ErrNotFound.
-	File(ctx context.Context, siteID string) (core.SiteDefinition, string, error)
+	// Set returns the set in use, or ErrNotFound.
+	Set(ctx context.Context) (core.DefinitionSet, error)
+	// File returns the definition of a site and its set, or ErrNotFound.
+	File(ctx context.Context, siteID string) (core.SiteDefinition, core.DefinitionSet, error)
 }
 
 // DefinitionSiteFactory returns the client for a site with a definition. values are all
@@ -161,7 +163,7 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	if settings.DefinitionChecksum == "" {
 		return site, credentials{}, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	}
-	file, version, err := s.Definitions.File(ctx, settings.DefinitionID)
+	file, set, err := s.Definitions.File(ctx, settings.DefinitionID)
 	if errors.Is(err, core.ErrNotFound) {
 		return site, credentials{}, refused("invalid")
 	}
@@ -175,7 +177,7 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	if err != nil || file.Problem != "" {
 		return site, credentials{}, refused("not_supported")
 	}
-	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: version, Delay: read.RequestDelay}
+	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: set.Version, Source: set.Address, Delay: read.RequestDelay}
 	return enter(site, credentials{content: file.Content}, read, settings.Values)
 }
 
@@ -195,15 +197,40 @@ func (s *Service) redefined(stored core.IndexerSiteRecord, next core.IndexerSite
 	if err != nil {
 		return next, credentials{}, false, err
 	}
+	stored = withoutGoneSettings(stored, read)
+	next.Definition = stored.Definition
 	have, err := s.keptCredentials(stored, next, settings)
 	if err != nil {
 		return next, credentials{}, false, err
 	}
+	maps.DeleteFunc(have.secrets, func(name string, _ core.SecretText) bool { return settingOf(read, name) == nil })
 	next, entered, err := enter(next, have, read, settings.Values)
 	connects := next.Address != stored.Address || !maps.Equal(next.Definition.Settings, stored.Definition.Settings) ||
 		!maps.Equal(entered.secrets, have.secrets) || !slices.Equal(next.Definition.SecretNames, stored.Definition.SecretNames) ||
 		opensRefusedHost(stored.IndexerSite, next)
+	if err == nil && (connects || !slices.Equal(next.Hosts, stored.Hosts)) {
+		next.Definition.Update = core.DefinitionUpdate{} // A newer definition can work now.
+	}
 	return next, entered, connects, err
+}
+
+// withoutGoneSettings leaves out what a definition before asked for. It stays stored until
+// somebody changes the site, so that the way back to that definition works.
+func withoutGoneSettings(stored core.IndexerSiteRecord, read *definition.Definition) core.IndexerSiteRecord {
+	used := *stored.Definition
+	isGone := func(name string) bool { return settingOf(read, name) == nil }
+	used.Settings, used.SecretNames = maps.Clone(used.Settings), slices.DeleteFunc(slices.Clone(used.SecretNames), isGone)
+	maps.DeleteFunc(used.Settings, func(name, _ string) bool { return isGone(name) })
+	stored.Definition = &used
+	return stored
+}
+
+func settingOf(read *definition.Definition, name string) *definition.Setting {
+	index := slices.IndexFunc(read.Settings, func(setting definition.Setting) bool { return setting.Name == name })
+	if index < 0 {
+		return nil
+	}
+	return &read.Settings[index]
 }
 
 // keptCredentials are the stored ones that the changed site goes on with. There are none at
@@ -274,11 +301,11 @@ func enter(site core.IndexerSite, have credentials, read *definition.Definition,
 	}
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		value := values[name]
-		index := slices.IndexFunc(read.Settings, func(setting definition.Setting) bool { return setting.Name == name })
-		if index < 0 || value != nil && !validSetting(read.Settings[index], *value) {
+		setting := settingOf(read, name)
+		if setting == nil || value != nil && !validSetting(*setting, *value) {
 			return site, credentials{}, &core.IndexerSiteFieldError{Field: "settings." + name, Code: "invalid"}
 		}
-		secret := read.Settings[index].Secret() || slices.Contains(site.Definition.SecretNames, name)
+		secret := setting.Secret() || slices.Contains(site.Definition.SecretNames, name)
 		switch {
 		case secret && value == nil:
 			delete(have.secrets, name)

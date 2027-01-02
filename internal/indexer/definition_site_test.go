@@ -1,6 +1,7 @@
 package indexer_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -40,15 +41,23 @@ search:
   fields: {title: {selector: name}, download: {selector: file}}
 `
 
-// definitionShelf is the set in use.
+// definitionShelf is the set in use. Its entry "version" is no file, but names the set.
 type definitionShelf map[string]string
 
-func (s definitionShelf) File(_ context.Context, siteID string) (core.SiteDefinition, string, error) {
+func (s definitionShelf) Set(context.Context) (core.DefinitionSet, error) {
+	return core.DefinitionSet{ID: "set-" + s["version"], Version: cmp.Or(s["version"], "v1"), Address: "https://sets.test/set.zip"}, nil
+}
+
+func (s definitionShelf) File(ctx context.Context, siteID string) (core.SiteDefinition, core.DefinitionSet, error) {
+	set, err := s.Set(ctx)
+	if err != nil {
+		return core.SiteDefinition{}, set, err
+	}
 	text, ok := s[siteID]
 	if !ok {
-		return core.SiteDefinition{}, "", core.ErrNotFound
+		return core.SiteDefinition{}, set, core.ErrNotFound
 	}
-	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text)}, "v1", nil
+	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text)}, set, nil
 }
 
 func usualDefinitions() definitionShelf {
@@ -65,13 +74,46 @@ func (w *world) newDefinitionSite(site core.IndexerSite, content []byte, values 
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		parts = append(parts, name+"="+values[name])
 	}
-	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit}, values}, nil
+	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit}, values, string(content)}, nil
 }
 
 type definedSite struct {
 	fakeSite
 
-	values map[string]string
+	values  map[string]string
+	content string
+}
+
+// versionAnswer is how a site answers to one version of its definition.
+type versionAnswer struct {
+	capabilities, search error
+	titles               []string
+}
+
+func (s *definedSite) answer() (versionAnswer, bool) {
+	s.world.mu.Lock()
+	defer s.world.mu.Unlock()
+	for word, answer := range s.world.versions {
+		if strings.Contains(s.content, word) {
+			return answer, true
+		}
+	}
+	return versionAnswer{}, false
+}
+
+func (s *definedSite) Capabilities(ctx context.Context) (core.IndexerCapabilities, error) {
+	offered, err := s.fakeSite.Capabilities(ctx)
+	answer, _ := s.answer()
+	return offered, cmp.Or(err, answer.capabilities)
+}
+
+func (s *definedSite) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
+	results, err := s.fakeSite.Search(ctx, query)
+	if answer, ok := s.answer(); ok {
+		results.Releases = found(answer.titles...).Releases
+		err = cmp.Or(err, answer.search)
+	}
+	return results, err
 }
 
 func (s *definedSite) LooksAtLogin() bool { return s.world.byCookie }

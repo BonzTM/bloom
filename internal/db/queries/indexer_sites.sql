@@ -3,7 +3,8 @@ SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
        site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
-       used.turned_off_at AS definition_off_at
+       used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
+       used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
 LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
 WHERE site.name_key > sqlc.arg(after_name_key)
@@ -15,7 +16,8 @@ SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
        site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
-       used.turned_off_at AS definition_off_at
+       used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
+       used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
 LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
 WHERE site.id = sqlc.arg(id);
@@ -101,16 +103,19 @@ WHERE id = sqlc.arg(id) AND turned_off_at IS NOT NULL
 -- The next ones are for a site with a definition. They do the same as the ones above.
 -- name: CreateIndexerSiteDefinition :exec
 INSERT INTO indexer_site_definitions (
-    site_id, definition_id, format, version, request_delay_ms, content, settings, secret_names, called_at, free_at
+    site_id, definition_id, format, version, source, request_delay_ms, content, settings, secret_names, called_at, free_at
 ) VALUES (
-    sqlc.arg(site_id), sqlc.arg(definition_id), sqlc.arg(format), sqlc.arg(version), sqlc.arg(request_delay_ms),
+    sqlc.arg(site_id), sqlc.arg(definition_id), sqlc.arg(format), sqlc.arg(version), sqlc.arg(source), sqlc.arg(request_delay_ms),
     sqlc.arg(content), sqlc.arg(settings), sqlc.arg(secret_names), sqlc.arg(called_at), sqlc.arg(free_at)
 );
 
 -- name: UpdateIndexerSiteDefinition :execrows
 UPDATE indexer_site_definitions
-SET format = sqlc.arg(format), version = sqlc.arg(version), request_delay_ms = sqlc.arg(request_delay_ms), content = sqlc.arg(content),
-    settings = sqlc.arg(settings), secret_names = sqlc.arg(secret_names)
+SET format = sqlc.arg(format), version = sqlc.arg(version), source = sqlc.arg(source), request_delay_ms = sqlc.arg(request_delay_ms), content = sqlc.arg(content),
+    settings = sqlc.arg(settings), secret_names = sqlc.arg(secret_names),
+    judged_set_id = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE judged_set_id END,
+    update_at = CASE WHEN sqlc.arg(update_checksum) = '' THEN NULL ELSE update_at END,
+    update_checksum = sqlc.arg(update_checksum)
 WHERE site_id = sqlc.arg(site_id) AND definition_id = sqlc.arg(definition_id);
 
 -- name: GetIndexerSiteDefinition :one
@@ -137,6 +142,34 @@ WHERE site_id = sqlc.arg(site_id) AND turned_off_at IS NULL;
 -- name: TurnDefinitionSiteOn :execrows
 UPDATE indexer_site_definitions SET turned_off_at = NULL, called_at = sqlc.arg(long_ago)
 WHERE site_id = sqlc.arg(site_id) AND turned_off_at IS NOT NULL;
+
+-- The sites whose copy was not compared with this set yet, or whose next try is due. One that is
+-- off, or waits after a failure, is not among them.
+-- name: SitesToUpdate :many
+SELECT used.site_id FROM indexer_site_definitions AS used
+JOIN indexer_sites AS site ON site.id = used.site_id
+WHERE used.turned_off_at IS NULL AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(now_at))
+  AND (used.judged_set_id <> sqlc.arg(set_id) OR used.update_state = 'waiting')
+  AND (used.update_at IS NULL OR used.update_at <= sqlc.arg(now_at))
+ORDER BY used.site_id;
+
+-- One process judges a site at a time. The claim ends at until_at when that process dies.
+-- name: ClaimDefinitionUpdate :execrows
+UPDATE indexer_site_definitions SET update_at = sqlc.narg(until_at)
+WHERE site_id = sqlc.arg(site_id) AND (update_at IS NULL OR update_at <= sqlc.arg(now_at));
+
+-- A change of the site in between makes the result worthless.
+-- name: RecordDefinitionUpdate :execrows
+UPDATE indexer_site_definitions
+SET judged_set_id = sqlc.arg(set_id), update_state = sqlc.arg(state), update_checksum = sqlc.arg(checksum),
+    update_version = sqlc.arg(version), update_source = sqlc.arg(source), update_reason = sqlc.arg(reason),
+    update_host = sqlc.arg(host), update_tries = sqlc.arg(tries), update_at = sqlc.narg(next_at)
+WHERE site_id = sqlc.arg(site_id)
+  AND site_id IN (SELECT id FROM indexer_sites WHERE revision = sqlc.arg(revision));
+
+-- A file that this version could not use can be one for the next version.
+-- name: JudgeUnusableAgain :exec
+UPDATE indexer_site_definitions SET judged_set_id = '', update_checksum = '' WHERE update_state = 'unusable';
 
 -- Whether a definition can be read depends only on the version of Bloom, so a new start tries
 -- again. The reason stays until the site works.

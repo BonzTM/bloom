@@ -155,18 +155,27 @@ func available(file core.SiteDefinition) (AvailableSite, *definition.Definition,
 
 func unreadable(reason string) string { return "Bloom cannot read its definition: " + reason }
 
-// File returns the definition of a site and the version of its set. It returns ErrNotFound
-// for a site that the set in use does not describe.
-func (c *Catalog) File(ctx context.Context, siteID string) (core.SiteDefinition, string, error) {
+// Set returns the set in use, without its files. It returns ErrNotFound before the first one.
+func (c *Catalog) Set(ctx context.Context) (core.DefinitionSet, error) {
 	_, set, err := c.store.DefinitionState(ctx, 1)
 	if err != nil {
-		return core.SiteDefinition{}, "", err
+		return core.DefinitionSet{}, err
 	}
 	if set == nil {
-		return core.SiteDefinition{}, "", core.ErrNotFound
+		return core.DefinitionSet{}, core.ErrNotFound
 	}
-	file, err := c.store.Definition(ctx, set.Set.ID, siteID)
-	return file, set.Set.Version, err
+	return set.Set, nil
+}
+
+// File returns the definition of a site, and the set that it is from. It returns ErrNotFound
+// for a site that the set in use does not describe.
+func (c *Catalog) File(ctx context.Context, siteID string) (core.SiteDefinition, core.DefinitionSet, error) {
+	set, err := c.Set(ctx)
+	if err != nil {
+		return core.SiteDefinition{}, core.DefinitionSet{}, err
+	}
+	file, err := c.store.Definition(ctx, set.ID, siteID)
+	return file, set, err
 }
 
 // Form returns what an operator enters for a site of the set in use. It returns

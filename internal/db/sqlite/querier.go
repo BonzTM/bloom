@@ -70,6 +70,8 @@ type Querier interface {
 	ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error)
 	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
+	// One process judges a site at a time. The claim ends at until_at when that process dies.
+	ClaimDefinitionUpdate(ctx context.Context, arg ClaimDefinitionUpdateParams) (int64, error)
 	ClaimDownload(ctx context.Context, arg ClaimDownloadParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
 	// login_free_at when its process dies. One after unreal_at is longer than any claim: the clock
@@ -385,6 +387,8 @@ type Querier interface {
 	InviteProvisioningFailureExists(ctx context.Context, id string) (bool, error)
 	InviteRedemptionExists(ctx context.Context, id string) (bool, error)
 	InviteSignupRunning(ctx context.Context, arg InviteSignupRunningParams) (bool, error)
+	// A file that this version could not use can be one for the next version.
+	JudgeUnusableAgain(ctx context.Context) error
 	// The source has nothing new. The set in use stays, and the lease ends.
 	KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error)
 	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
@@ -617,6 +621,8 @@ type Querier interface {
 	// An older answer changes nothing and returns no row. A stored time after the limit comes from a wrong
 	// clock. Without that exception it would refuse every answer until the clock gets there.
 	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
+	// A change of the site in between makes the result worthless.
+	RecordDefinitionUpdate(ctx context.Context, arg RecordDefinitionUpdateParams) (int64, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
 	// The job exists, whatever Bloom believed before.
@@ -693,6 +699,9 @@ type Querier interface {
 	// What was not sent in a backup can have been sent after it. Restores are counted, because the
 	// clock of the new host can be behind.
 	SettleRestoredDownloads(ctx context.Context, arg SettleRestoredDownloadsParams) (int64, error)
+	// The sites whose copy was not compared with this set yet, or whose next try is due. One that is
+	// off, or waits after a failure, is not among them.
+	SitesToUpdate(ctx context.Context, arg SitesToUpdateParams) ([]string, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StartBackupSeries(ctx context.Context, series string) error
 	StartDownload(ctx context.Context, arg StartDownloadParams) (int64, error)

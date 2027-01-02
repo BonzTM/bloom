@@ -29,6 +29,7 @@ type definedSite struct {
 		ID, Version    string
 		Settings       map[string]string
 		StoredSettings []string `json:"stored_settings"`
+		Update         *struct{ State, Reason, Host string }
 	}
 }
 
@@ -55,6 +56,11 @@ func (s *site) newDefinedSite(ctx context.Context, t *testing.T, id, name, path 
 func (s *site) uploadTrackers(ctx context.Context, t *testing.T) {
 	t.Helper()
 	archive, err := standin.PackTrackers()
+	s.uploadSet(ctx, t, archive, err)
+}
+
+func (s *site) uploadSet(ctx context.Context, t *testing.T, archive []byte, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,5 +327,93 @@ func checkTrackerAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 		if row := find(after["indexer_sites"], "name", name); row == nil || text(row["turned_off_at"]) == "NULL" || text(row["turned_off_at"]) == "" {
 			t.Errorf("an older version would see %s as on: %v", name, row)
 		}
+	}
+}
+
+// checkDefinitionUpdates is SD-7: the site works with version 1, is gone in 2, broken in 3, and
+// good in 4. It works all the time with its copy. Bloom is killed during the try of version 4,
+// and another process finishes it.
+func checkDefinitionUpdates(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	s.uploadTrackers(ctx, t)
+	site := s.addTracker(ctx, t, "Updated tracker")
+	stored := func() definedSite {
+		t.Helper()
+		var page struct{ Items []definedSite }
+		s.do(ctx, t, http.StatusOK, "updated-tracker", http.MethodGet, "/indexers/sites", nil, &page)
+		index := slices.IndexFunc(page.Items, func(one definedSite) bool { return one.ID == site.ID })
+		if index < 0 {
+			t.Fatal("the site is gone")
+		}
+		return page.Items[index]
+	}
+	const path = "path: api/torrents"
+	for _, step := range []struct {
+		name                string
+		pairs               []string
+		state, reason, host string
+		calls               []string
+	}{
+		{"gone", nil, "gone", "", "", nil},
+		{"broken", []string{path, "path: api/page"}, "broken", "malformed", "", []string{"/api/me?", "/api/page?sort=big"}},
+		{"another-host", []string{path, "path: https://elsewhere.example.com/api"}, "broken", "host_not_allowed", "elsewhere.example.com", []string{"/api/me?"}},
+	} {
+		began := time.Now()
+		archive, err := standin.PackTrackerVersion(step.pairs...)
+		s.uploadSet(ctx, t, archive, err)
+		s.wait(ctx, t, minutePass, "the site stands to the set: "+step.name, func(context.Context) error {
+			if got := stored().Definition.Update; got == nil || got.State != step.state || got.Reason != step.reason || got.Host != step.host {
+				return fmt.Errorf("it is %+v", got)
+			}
+			return nil
+		})
+		if calls := s.trackerCalls(began); !slices.Equal(calls, step.calls) {
+			t.Errorf("%s: the tracker got %q, want %q", step.name, calls, step.calls)
+		}
+		if got := stored(); got.Failure != nil || got.Revision != site.Revision {
+			t.Errorf("%s: the site is %+v with %+v", step.name, got, got.Failure)
+		}
+		s.do(ctx, t, http.StatusOK, "updated-tracker-"+step.name, http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
+	}
+	s.killDuringTheTry(ctx, t)
+	got := stored()
+	if got.Definition.Update != nil || got.Failure != nil || got.Revision != site.Revision+1 || !got.HasAPIKey || !maps.Equal(got.Definition.Settings, map[string]string{"sort": "big"}) {
+		t.Errorf("after version 4 the site is %+v with %+v", got, got.Definition.Update)
+	}
+	s.do(ctx, t, http.StatusNoContent, "updated-tracker-removed", http.MethodDelete, "/indexers/sites/"+site.ID, nil, nil)
+}
+
+// killDuringTheTry: the tracker does not answer until the first process is dead. The second one
+// waits for the end of its claim, and makes one try.
+func (s *site) killDuringTheTry(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.indexer.HoldTracker.Store(true)
+	began := time.Now()
+	archive, err := standin.PackTrackerVersion("path: api/torrents", "path: api/torrents?v=4")
+	s.uploadSet(ctx, t, archive, err)
+	s.wait(ctx, t, minutePass, "the try has begun", func(context.Context) error {
+		if calls := s.trackerCalls(began); len(calls) != 1 {
+			return fmt.Errorf("the tracker got %q", calls)
+		}
+		return nil
+	})
+	second := s.startSecond(ctx, t)
+	if err := s.bloom.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	s.indexer.HoldTracker.Store(false)
+	killed := time.Now()
+	s.wait(ctx, t, 3*time.Minute, "the other process uses version 4", func(ctx context.Context) error {
+		used := find(s.snapshot(ctx, t)["indexer_site_definitions"], "definition_id", standin.TrackerID)
+		if text(used["update_state"]) != "" || text(used["judged_set_id"]) != text(find(s.snapshot(ctx, t)["definition_source"], "id", "1")["current_set_id"]) {
+			return fmt.Errorf("it is %v", used["update_state"])
+		}
+		return nil
+	})
+	if calls := s.trackerCalls(killed); !slices.Equal(calls, []string{"/api/me?", "/api/torrents?sort=big&v=4"}) && !slices.Equal(calls, []string{"/api/me?", "/api/torrents?v=4&sort=big"}) {
+		t.Errorf("the tracker got %q from the other process", calls)
+	}
+	if err := errors.Join(second.Stop(), s.bloom.Start(ctx, *binary)); err != nil {
+		t.Fatal(err)
 	}
 }

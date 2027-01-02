@@ -101,6 +101,42 @@ type IndexerSiteDefinition struct {
 	// NeedsNewer says that only a later version of Bloom can use the definition, for example
 	// after one step back. It is no failure of the site. Only the service sets it.
 	NeedsNewer bool
+	// Source is the address of the set that the copy is from. It is empty for an upload.
+	Source string
+	// Update is how the copy stands to the set in use.
+	Update DefinitionUpdate
+}
+
+// DefinitionUpdateState says why a site is not on the definition of the set in use.
+type DefinitionUpdateState string
+
+const (
+	// DefinitionCurrent is a site whose copy is the file of the set.
+	DefinitionCurrent DefinitionUpdateState = ""
+	// DefinitionWaiting says: a try said nothing about the file, so there is another one.
+	DefinitionWaiting DefinitionUpdateState = "waiting"
+	// DefinitionBroken says: the site did not work with the file. The same file gets no second try.
+	DefinitionBroken DefinitionUpdateState = "broken"
+	// DefinitionMoved says: the site has another address now, and the operator has to approve it.
+	DefinitionMoved DefinitionUpdateState = "moved"
+	// DefinitionNeedsSettings says: the operator has to enter something for the file.
+	DefinitionNeedsSettings DefinitionUpdateState = "settings"
+	// DefinitionGone says: the set does not have the site.
+	DefinitionGone DefinitionUpdateState = "gone"
+	// DefinitionUnusable says: this version of Bloom cannot use the file.
+	DefinitionUnusable DefinitionUpdateState = "unusable"
+)
+
+// DefinitionUpdate is what Bloom found out about one file for one site.
+type DefinitionUpdate struct {
+	State DefinitionUpdateState
+	// Checksum is the one of the file, and Version and Source are of its set. Without it, Bloom
+	// looks at the file again.
+	Checksum, Version, Source string
+	// Reason is the one of IndexerFailure, or a text for DefinitionUnusable.
+	Reason, Host string
+	Tries        int
+	NextAt       *time.Time
 }
 
 // CallGap is the least time between the end of a call to the site and the next one.
@@ -155,6 +191,20 @@ type IndexerSiteAnswers interface {
 	// RetryUnreadableSites ends the waits of the sites whose definition an older version could
 	// not use, so that this one tries them at once.
 	RetryUnreadableSites(ctx context.Context) error
+}
+
+// IndexerSiteUpdates brings the sites to the definitions of a newer set. Nothing of it changes
+// the health of a site.
+type IndexerSiteUpdates interface {
+	// SitesToUpdate are the ones that Bloom did not compare with this set yet, or tries again now.
+	SitesToUpdate(ctx context.Context, setID string, now time.Time) ([]string, error)
+	// ClaimDefinitionUpdate returns false when another process judges the site, or a next try is
+	// not due yet. The claim ends with the record, or by itself.
+	ClaimDefinitionUpdate(ctx context.Context, siteID string, now, until time.Time) (bool, error)
+	// RecordDefinitionUpdate returns ErrIndexerSiteChanged when the site has another revision.
+	RecordDefinitionUpdate(ctx context.Context, siteID string, revision int64, setID string, update DefinitionUpdate) error
+	// JudgeUnusableAgain is for the start of a version that can know more.
+	JudgeUnusableAgain(ctx context.Context) error
 }
 
 // IndexerCallClaim is the turn for one call to a site. Each kind of call needs one.
