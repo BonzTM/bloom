@@ -44,7 +44,29 @@ func NewDatabase(ctx context.Context, engine, folder string, inMemory bool) (*Da
 	}
 }
 
+// starting lets one PostgreSQL server be made after the other. Linux gives each container
+// as much of the processor as all processes of the checks together. With 16 at once, a
+// password hash of Bloom took up to 6.7 seconds on a CI runner, and now less than one.
+var starting = make(turns, 1)
+
+type turns chan struct{}
+
+// take waits for a place, and returns the function that gives it back.
+func (t turns) take(ctx context.Context) (leave func(), err error) {
+	select {
+	case t <- struct{}{}:
+		return func() { <-t }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for a place to start PostgreSQL: %w", ctx.Err())
+	}
+}
+
 func (d *Database) startPostgres(ctx context.Context, inMemory bool) error {
+	leave, err := starting.take(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	// An interrupt must not stop this command halfway: Close could then miss the container.
 	run := []string{"run", "-d", "--rm", "--cidfile", d.idFile, "--name", "bloom-workers-" + strings.ToLower(rand.Text())}
 	if inMemory {
@@ -52,7 +74,7 @@ func (d *Database) startPostgres(ctx context.Context, inMemory bool) error {
 	}
 	run = append(run, "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=bloom", "-e", "POSTGRES_PASSWORD=bloom",
 		"-e", "POSTGRES_DB=bloom", postgresImage)
-	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, run...); err != nil {
+	if _, err = docker(context.WithoutCancel(ctx), 3*time.Minute, run...); err != nil {
 		return err
 	}
 	container, err := d.container()
