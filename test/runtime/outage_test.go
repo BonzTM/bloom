@@ -201,10 +201,10 @@ func (s *outageSite) stop(ctx context.Context, t *testing.T, stop func(*standin.
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.stoppedAt = time.Now()
 	if err := stop(s.radarr.Server); err != nil {
 		t.Fatal(err)
 	}
-	s.stoppedAt = time.Now()
 	for _, id := range s.waiting {
 		s.approve(ctx, t, id)
 	}

@@ -407,8 +407,8 @@ func (s *site) killDuringTheTry(ctx context.Context, t *testing.T) {
 	if err := s.bloom.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	s.indexer.HoldTracker.Store(false)
 	killed := time.Now()
+	s.indexer.HoldTracker.Store(false)
 	s.wait(ctx, t, 3*time.Minute, "the other process uses version 4", func(ctx context.Context) error {
 		used := find(s.snapshot(ctx, t)["indexer_site_definitions"], "definition_id", standin.TrackerID)
 		if text(used["update_state"]) != "" || text(used["judged_set_id"]) != text(find(s.snapshot(ctx, t)["definition_source"], "id", "1")["current_set_id"]) {

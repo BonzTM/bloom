@@ -319,10 +319,10 @@ func checkNoClientCallsWhileOff(ctx context.Context, t *testing.T, s *site) {
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
+	before := len(s.downloadClients.Calls("", ""))
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
-	before := len(s.downloadClients.Calls("", ""))
 	select {
 	case <-time.After(*moduleOff):
 	case <-ctx.Done():

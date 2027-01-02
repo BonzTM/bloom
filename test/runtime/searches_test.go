@@ -381,8 +381,8 @@ func checkModuleOffDuringSearches(ctx context.Context, t *testing.T, s *searchSi
 	if calls := slices.DeleteFunc(s.indexer.Calls("", ""), func(call standin.Call) bool { return call.At.Before(answered) }); len(calls) != 0 {
 		t.Errorf("the sites got %d calls after the off", len(calls))
 	}
+	on := time.Now() // The switch takes some seconds, and a search could run again in them.
 	s.switchModule(ctx, t, "indexers", true)
-	on := time.Now()
 	person := s.person(ctx, t, s.bloom, s.people[1])
 	for _, id := range ids {
 		// A process that stops stores the end of its search first, so nobody waits for the 40 seconds.
