@@ -180,6 +180,18 @@ func (c *Client) ReplaceCookies(kept []Cookie, changed bool) {
 	c.cookies.replace(kept, changed)
 }
 
+// IsFrom tells whether the answer came from the origin of this address, and not from another host
+// after a redirect. Only the origin gets a credential, so only its answer can judge one.
+func (r Response) IsFrom(address string) bool {
+	from, err := url.Parse(r.Address.Reveal())
+	if err != nil {
+		return false
+	}
+	answered, err := Origin(from.Scheme + "://" + from.Host)
+	own, ownErr := Origin(address)
+	return err == nil && ownErr == nil && answered == own
+}
+
 // Origin returns the scheme, host, and port of an address in one spelling. A
 // credential belongs to one origin.
 func Origin(address string) (string, error) {

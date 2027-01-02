@@ -36,17 +36,15 @@ func (c *Client) pastBotCheck(response outbound.Response, err error) (outbound.R
 	failed := &core.IndexerError{
 		Operation: "call", Kind: core.IndexerNeedsHelper, RetryAfter: outbound.RetryAfter(response.Header, c.clock.Now()),
 	}
-	if host := c.otherHost(response.Address.Reveal()); host != "" {
-		failed.Kind, failed.Reason, failed.Host = core.IndexerBlocked, reasonElsewhere, host
+	if !response.IsFrom(c.site.Address) {
+		failed.Kind, failed.Reason, failed.Host = core.IndexerBlocked, reasonElsewhere, hostOf(response.Address.Reveal())
 	}
 	return response, failed
 }
 
-// otherHost is empty for an address at the origin of the site.
-func (c *Client) otherHost(address string) string {
-	own, ownErr := outbound.Origin(c.site.Address)
+func hostOf(address string) string {
 	parsed, err := url.Parse(address)
-	if err != nil || ownErr != nil || parsed.Scheme+"://"+parsed.Host == own {
+	if err != nil {
 		return ""
 	}
 	return parsed.Hostname()

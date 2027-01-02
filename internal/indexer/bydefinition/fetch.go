@@ -145,7 +145,7 @@ func (f *fetch) askBefore(ctx context.Context) (outbound.Response, error) {
 	switch {
 	case kind == "":
 		return answer, nil
-	case answer.Status == http.StatusUnauthorized || kind == core.IndexerLimited || kind == core.IndexerUnavailable:
+	case answer.Status == http.StatusUnauthorized && answer.IsFrom(f.site.Address) || kind == core.IndexerLimited || kind == core.IndexerUnavailable:
 		return outbound.Response{}, f.failure(fetchOperation, kind, answer)
 	}
 	return outbound.Response{}, nil
@@ -275,7 +275,7 @@ func (f *fetch) file(ctx context.Context, link string) (core.IndexerFile, error)
 		return core.IndexerFile{}, f.refusal(ctx, kind, response)
 	}
 	file, err := reply.File(fetchOperation, core.IndexerTorznab, response)
-	if err != nil && f.refuses(ctx, f.run, response.Body) {
+	if err != nil && f.refuses(ctx, f.run, response) {
 		err = f.failure(fetchOperation, core.IndexerUnauthorized, response)
 	}
 	return file, err
@@ -283,8 +283,8 @@ func (f *fetch) file(ctx context.Context, link string) (core.IndexerFile, error)
 
 // refusal says why an answer with a bad status is no file.
 func (f *fetch) refusal(ctx context.Context, kind core.IndexerErrorKind, response outbound.Response) error {
-	if f.refuses(ctx, f.run, response.Body) {
+	if f.refuses(ctx, f.run, response) {
 		kind = core.IndexerUnauthorized
 	}
-	return f.failure(fetchOperation, kind, response)
+	return f.failure(fetchOperation, f.judged(kind, response), response)
 }
