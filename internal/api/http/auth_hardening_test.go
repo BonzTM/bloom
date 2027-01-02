@@ -372,6 +372,33 @@ func TestIdentityAndLiveAccountCallsUseBoundedContexts(t *testing.T) {
 	})
 }
 
+// A database that never answers costs a request no more than the limit of one lookup.
+func TestPermissionLookupsHaveTheirOwnLimit(t *testing.T) {
+	for path, block := range map[string]func(*authAuthorization, func(context.Context, string)){
+		"/api/v1/accounts": func(a *authAuthorization, wait func(context.Context, string)) { a.beforePermissions = wait },
+		"/api/v1/auth/me":  func(a *authAuthorization, wait func(context.Context, string)) { a.beforeSnapshot = wait },
+	} {
+		t.Run(path, func(t *testing.T) {
+			h := newAuthHarness(t, nil)
+			cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+			if code := h.request(t, http.MethodGet, path, "", cookie).Code; code != http.StatusOK {
+				t.Fatalf("control: status = %d, want 200", code)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				deadlines := make(chan time.Duration, 1)
+				block(h.authorization, func(ctx context.Context, _ string) {
+					deadlines <- remainingDeadline(ctx)
+					if _, limited := ctx.Deadline(); limited {
+						<-ctx.Done()
+					}
+				})
+				rec := h.request(t, http.MethodGet, path, "", cookie)
+				assertBoundedDependencyCall(t, rec, <-deadlines, h.server.authOperationTimeout)
+			})
+		})
+	}
+}
+
 func assertBoundedDependencyCall(
 	t *testing.T,
 	rec interface{ Result() *http.Response },
