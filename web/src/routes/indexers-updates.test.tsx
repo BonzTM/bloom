@@ -73,6 +73,29 @@ it.each([
   },
 );
 
+it.each([
+  [
+    { state: "waiting", reason: "signed_out" },
+    "Bloom signs in with it once",
+    false,
+  ],
+  [
+    { state: "broken", reason: "login_not_found" },
+    "does not find the login that the copy finds",
+    true,
+  ],
+])(
+  "offers a review when only that can sign in: %j",
+  async (update, text, triesAgain) => {
+    const row = await openSite(update);
+    expect(row).toHaveTextContent(text);
+    expect(within(row).getByRole("button", { name: /^Review/ })).toBeVisible();
+    expect(
+      within(row).queryAllByRole("button", { name: /^Try again/ }),
+    ).toHaveLength(triesAgain ? 1 : 0);
+  },
+);
+
 it("tries a newer definition again", async () => {
   const row = await openSite({ reason: "malformed" });
   await userEvent.click(

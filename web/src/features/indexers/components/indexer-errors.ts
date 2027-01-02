@@ -18,6 +18,8 @@ const REASONS: Readonly<Record<string, string>> = {
     "The site refuses this name or this password. Enter them again. Bloom does not send them again by itself, because many sites lock an account after a few wrong ones.",
   login_unclear:
     "The site got the name and the password, but its answer does not show whether it took them. Sign in there with your browser to see what it wants, then test the site again.",
+  no_login_form:
+    "The page of the site does not have the login form that Bloom expects, so nothing was sent. Open the site with your browser: it may first want a check that you are no robot.",
   needs_code:
     "The site has forgotten Bloom, and your account there needs a code of your app. Edit the site, and enter the code of this moment. Nothing was sent. When your account does not use an app any more, enter your password again without a code.",
   needs_helper:
@@ -107,6 +109,9 @@ export function describeCheck({
   const other = host ?? "another address";
   if (reason === "host_not_allowed") {
     return `The site sends Bloom to ${other}, which you have not allowed. Allow it below when you trust it. It never gets the API key.`;
+  }
+  if (reason === "login_elsewhere") {
+    return `The login form of the site leads to ${other}. Bloom sends your password only to the address of the site, so nothing was sent. Check the address.`;
   }
   if (reason === "use_https_address") {
     return `The site sends Bloom to https at ${other}. Enter that address, so that the API key is never sent unprotected.`;

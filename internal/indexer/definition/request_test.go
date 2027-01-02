@@ -210,6 +210,25 @@ func cookieSite(t *testing.T, cookie string) Site {
 	return Site{Definition: d, Address: "https://browse.test/", Settings: map[string]string{"cookie": cookie}}
 }
 
+// The public set has no login by post with a picture. Pictures are for forms only: a login by post
+// has no page that could show one, so Bloom would send the password without the answer.
+func TestLoginByPostWithAPictureIsNotUsable(t *testing.T) {
+	t.Parallel()
+	const login = "path: in.php, method: post, inputs: {pass: x}, error: [{selector: b}], test: {path: index.php, selector: a.logout}"
+	for entered, want := range map[string]string{
+		login: "",
+		login + ", captcha: {type: image, selector: img, input: code}": "Bloom can show a picture only for a login form",
+	} {
+		d, err := Read([]byte(strings.Replace(fixture(t, "browse"), "search:\n  paths", "login: {"+entered+"}\nsearch:\n  paths", 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.Missing(); got != want {
+			t.Errorf("%s: %q, want %q", entered, got, want)
+		}
+	}
+}
+
 // SD-3: the cookie goes along with each request, as the operator copied it from a browser.
 func TestSD3CookieOfABrowser(t *testing.T) {
 	t.Parallel()

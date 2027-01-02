@@ -258,7 +258,6 @@ func TestCodeOfAnApp(t *testing.T) {
 			}
 		})
 	}
-	logins := map[core.SecretText]bool{}
 	for _, test := range []struct {
 		code []string
 		sent bool
@@ -268,13 +267,41 @@ func TestCodeOfAnApp(t *testing.T) {
 		if sent, err := one.SignIn(t.Context()); sent != test.sent || kindOf(err) != test.want || test.want == "" && err != nil {
 			t.Errorf("%q: sent %t, %v", test.code, sent, err)
 		}
-		login, err := one.Login(t.Context())
-		if err != nil {
-			t.Error(err)
+		if !one.SameLogin(map[string]string{"username": "me", "password": sitePassword, "2fa_code": "1"}) || one.SameLogin(map[string]string{"username": "you", "password": sitePassword}) {
+			t.Errorf("%q: the login is not the name and the password", test.code)
 		}
-		logins[login] = true
 	}
-	if !slices.Equal(got, []string{"481516", ""}) || len(logins) != 1 {
-		t.Errorf("the site got the codes %q, and these are %d logins", got, len(logins))
+	if !slices.Equal(got, []string{"481516", ""}) {
+		t.Errorf("the site got the codes %q", got)
+	}
+}
+
+// Wherever the login has the name, another one is another account. Otherwise the site would go on
+// with the session of the account before.
+func TestAnotherNameIsAnotherLogin(t *testing.T) {
+	t.Parallel()
+	const name = "{{ .Config.username }}"
+	for place, login := range map[string]string{
+		"the form":      "path: in.php, method: post, inputs: {user: \"" + name + "\", pass: \"{{ .Config.password }}\"}",
+		"the path":      "path: \"in/" + name + "\", method: post, inputs: {pass: \"{{ .Config.password }}\"}",
+		"a header":      "path: in.php, method: post, headers: {X-User: [\"" + name + "\"]}, inputs: {pass: \"{{ .Config.password }}\"}",
+		"where it goes": "path: in.php, method: form, submitpath: \"in/" + name + "\", inputs: {pass: \"{{ .Config.password }}\"}",
+		"a selector":    "path: in.php, method: form, selectorinputs: {user: {selector: \"option:contains('" + name + "')\"}}, inputs: {pass: \"{{ .Config.password }}\"}",
+		"a fixed text":  "path: in.php, method: form, selectorinputs: {user: {text: \"" + name + "\"}}, inputs: {pass: \"{{ .Config.password }}\"}",
+		"a filter":      "path: in.php, method: form, selectorinputs: {user: {selector: b, filters: [{name: prepend, args: \"" + name + "\"}]}}, inputs: {pass: \"{{ .Config.password }}\"}",
+	} {
+		source := strings.Replace(postSource, "login: {path: takelogin.php, method: post, inputs: {user: \"{{ .Config.username }}\", pass: \"{{ .Config.password }}\", back: \"\"}", "login: {"+login, 1)
+		if source == postSource {
+			t.Fatal("the login of the source was not replaced")
+		}
+		client := newClient(t, newWorld(t, nil), source, func(config *Config) {
+			config.Site.Settings = map[string]string{"username": "me", "password": sitePassword}
+		})
+		if !client.SameLogin(map[string]string{"username": "me", "password": sitePassword}) {
+			t.Errorf("%s: the same login is another one", place)
+		}
+		if client.SameLogin(map[string]string{"username": "you", "password": sitePassword}) {
+			t.Errorf("%s: another name is the same login", place)
+		}
 	}
 }

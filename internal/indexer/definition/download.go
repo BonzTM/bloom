@@ -6,6 +6,8 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,12 +54,16 @@ func (r Run) forBefore() Run {
 }
 
 // BeforeRequest is the one that the site wants before the download, such as a "thank you".
-// It returns false when there is none.
+// It returns false when there is none, and for one that signs in again: Bloom has a session, and
+// a password goes out only within its own limits.
 func (s Site) BeforeRequest(ctx context.Context, run Run) (Request, bool, error) {
 	if s.Definition.Download == nil || s.Definition.Download.Before == nil {
 		return Request{}, false, nil
 	}
 	before := s.Definition.Download.Before
+	if s.sendsLogin(before.Path, before.Inputs) {
+		return Request{}, false, nil
+	}
 	address, err := run.forBefore().Fill(ctx, before.Path)
 	if err != nil {
 		return Request{}, false, fmt.Errorf("path before the download: %w", err)
@@ -107,4 +113,19 @@ func (r *Reader) ReadFileLinks(ctx context.Context, d *Definition, run Run, page
 		return nil
 	})
 	return links, err
+}
+
+// sendsLogin tells that a request has a secret of a login with a name and a password.
+func (s Site) sendsLogin(path Template, inputs []Input) bool {
+	if !s.SignsIn() {
+		return false
+	}
+	return slices.ContainsFunc(s.Definition.Settings, func(setting Setting) bool {
+		return setting.Secret() && (path.uses(setting.Name) || slices.ContainsFunc(inputs, func(input Input) bool { return input.Value.uses(setting.Name) }))
+	})
+}
+
+// uses tells that a template has the value of this setting in it.
+func (t Template) uses(setting string) bool {
+	return regexp.MustCompile(`\.Config\.` + regexp.QuoteMeta(setting) + `\b`).MatchString(t.Source)
 }

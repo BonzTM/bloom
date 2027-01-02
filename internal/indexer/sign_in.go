@@ -25,8 +25,8 @@ const (
 // signer is a client whose site takes a name and a password.
 type signer interface {
 	SignsIn() bool
-	// Login is what the site gets for them.
-	Login(ctx context.Context) (core.SecretText, error)
+	// SameLogin tells that these values have the same name and password for this site.
+	SameLogin(values map[string]string) bool
 	// SignIn sends them once. sent is false when the site never got them.
 	SignIn(ctx context.Context) (sent bool, err error)
 	Offers() core.IndexerCapabilities
@@ -156,8 +156,10 @@ func later(one, other time.Time) time.Time {
 
 // sendLogin stores the sending before it, so that one whose process dies counts as unclear.
 func (s *Service) sendLogin(ctx context.Context, job signInJob) error {
-	if err := s.Store.DeleteIndexerSession(ctx, job.site.ID, job.site.Connection); err != nil {
-		return err
+	if !job.client.isReview {
+		if err := s.Store.DeleteIndexerSession(ctx, job.site.ID, job.site.Connection); err != nil {
+			return err
+		}
 	}
 	ids := map[core.IndexerUseKind]string{}
 	for _, kind := range []core.IndexerUseKind{core.IndexerUseUnsure, core.IndexerUseSignIn} {

@@ -1,6 +1,7 @@
 package definition
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -246,7 +247,7 @@ func (s Site) LoginRequest(ctx context.Context, now time.Time) (Request, Run, bo
 	case login == nil:
 	case login.Method == loginByRequest:
 		path.Path, path.Inputs = login.Path, login.Inputs
-	case (login.Method == loginByCookie || login.Method == loginByPost) && login.Test != nil:
+	case (login.Method == loginByCookie || s.SignsIn()) && login.Test != nil:
 		path.Path = login.Test.Path
 	}
 	if path.Path.Source == "" {
@@ -433,16 +434,27 @@ const (
 	loginByRequest = "get"
 	// loginByPost sends the name and the password at once, without the page of the form.
 	loginByPost = "post"
+	// loginByForm gets the page of the form first. It is also the one without a name.
+	loginByForm = "form"
 )
+
+func (l Login) method() string { return cmp.Or(l.Method, loginByForm) }
+
+// noProofOfLogin is for a definition that does not say what a good sign-in looks like.
+const noProofOfLogin = "Bloom cannot tell whether a sign-in at this site was good"
 
 // Missing says what Bloom cannot do yet for a site with this definition, for an operator.
 // It is empty when the site can work.
 func (d *Definition) Missing() string {
 	switch {
-	case d.Login != nil && !slices.Contains([]string{loginByRequest, loginByCookie, loginByPost}, d.Login.Method):
-		return "Bloom cannot fill in a login form yet"
+	case d.Login != nil && d.Login.Method == loginByPost && d.Login.Captcha != nil:
+		return "Bloom can show a picture only for a login form"
+	case d.Login != nil && d.Login.Captcha != nil:
+		return "Bloom cannot show the picture yet that a person has to read"
 	case d.Login != nil && d.Login.Method == loginByPost && (len(d.Login.Errors) == 0 || d.Login.Test == nil || d.Login.Test.Selector == nil):
-		return "Bloom cannot tell whether a sign-in at this site was good"
+		return noProofOfLogin
+	case d.Login != nil && d.Login.method() == loginByForm && d.Login.Test != nil && d.Login.Test.Selector == nil:
+		return noProofOfLogin
 	case d.Search.Answer != AnswerHTML && (d.Search.Rows.After > 0 || d.Search.Rows.DateHeaders != nil):
 		return "Bloom cannot read results with several rows yet"
 	default:

@@ -189,7 +189,11 @@ it. When the site has forgotten Bloom, it says that it needs a new code: edit th
 that moment. Leave the field empty when your account does not use an app. When you have
 turned the app off at the site, enter your password again and leave the code empty.
 
-Bloom cannot use sites yet that need the page of their login form first, or a picture that a person has to read.
+When Bloom does not find the login form of a site, the site often wants something else first, such as a check that
+you are no robot. Open the site with your browser to see it. Bloom never sends the password to another host, also
+when you have allowed that host.
+
+Bloom cannot use sites yet that show a picture that a person has to read.
 
 ## Sites that Bloom knows without a definition
 
@@ -253,6 +257,9 @@ the wait. Your sites with an API do not need the definitions, and work all the t
 - Bloom does not call a new address of a site, and does not give it your login. Choose **Review** beside
   the site to see the new address. Check that it is right, enter your login again, and choose **Check and
   save**. **Review** is also there when a newer definition asks for other settings.
+- When a site changes its login form, Bloom cannot sign in with its copy any more, and a try never sends your
+  password. Choose **Review**, and then **Check and save**. Bloom signs in once with the newer definition and
+  the password that it has. When that fails, the site stays as it was.
 - **Use the set before** goes back to the last set, for example when a new one is bad. Bloom skips the
   version that you left, and takes the next one.
 - **Change source** names another `.zip` file, or the public source again. When the source sends

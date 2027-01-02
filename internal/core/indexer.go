@@ -146,6 +146,9 @@ const (
 	// IndexerLoginUnclear reports that the site got the name and the password, and that its
 	// answer shows neither a success nor a refusal.
 	IndexerLoginUnclear IndexerErrorKind = "login_unclear"
+	// IndexerNoLoginForm reports that the page of the site does not have the form that the
+	// definition describes, so nothing was sent. Often, the site wants something else first.
+	IndexerNoLoginForm IndexerErrorKind = "no_login_form"
 	// IndexerNeedsCode reports that the site also wants a code of an app, which works once.
 	// Only a person can enter a new one, so nothing was sent.
 	IndexerNeedsCode IndexerErrorKind = "needs_code"

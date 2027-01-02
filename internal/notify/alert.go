@@ -23,6 +23,7 @@ var alertReasons = map[string]string{
 	string(core.IndexerMissingCredentials): "Bloom has no key for it any more.",
 	string(core.IndexerNeedsCookie):        "It needs a new cookie of your browser.",
 	string(core.IndexerLoginRefused):       "It refuses the name and the password.",
+	string(core.IndexerNoLoginForm):        "Its page does not have the login form that Bloom expects.",
 	string(core.IndexerNeedsCode):          "It needs a new code of your app.",
 	string(core.IndexerLoginPaused):        "Bloom has sent the password as often as it does in a day.",
 	string(core.IndexerLoginUnclear):       "Bloom cannot tell whether it took the password.",

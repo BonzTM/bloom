@@ -122,7 +122,7 @@ export const mockAvailableSites: readonly AvailableSite[] = [
     type: "public",
     language: "de-DE",
     media_kinds: [],
-    problem: "Bloom cannot fill in a login form yet",
+    problem: "Bloom cannot show the picture yet that a person has to read",
   },
   ...Array.from({ length: 600 }, (_, index) => ({
     id: `site${String(index)}`,

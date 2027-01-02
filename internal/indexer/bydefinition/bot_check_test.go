@@ -3,6 +3,7 @@ package bydefinition
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +193,23 @@ func TestSD9BotCheckAtASignIn(t *testing.T) {
 				t.Errorf("the session is %q, %v", session, err)
 			}
 		})
+	}
+}
+
+// A known check stands before the page of a login form. That is the reason, and not that the
+// form is missing: a helper can pass the check. Nothing was sent.
+func TestSD9BotCheckBeforeALoginForm(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, checked)
+	client := formClient(t, w, formSource(usualForm+usualEnd))
+	sent, err := client.SignIn(t.Context())
+	if sent || kindOf(err) != needsHelper {
+		t.Errorf("sent %t, %v, want %s", sent, err, needsHelper)
+	}
+	if calls := w.took(); !slices.Equal(calls, []string{"GET site.test/login.php"}) {
+		t.Errorf("calls = %q", calls)
+	}
+	if session, _, err := client.Session(); err != nil || session != nil {
+		t.Errorf("the session is %q, %v", session, err)
 	}
 }

@@ -139,7 +139,9 @@ it("filters by kind and language, and says why a site cannot be used yet", async
     screen.getByLabelText("Show sites that Bloom cannot use yet"),
   );
   expect(
-    screen.getByText("Bloom cannot fill in a login form yet."),
+    screen.getByText(
+      "Bloom cannot show the picture yet that a person has to read.",
+    ),
   ).toBeVisible();
   expect(choices()).toHaveLength(0);
   await user.selectOptions(screen.getByLabelText("Language"), "All");

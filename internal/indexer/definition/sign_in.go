@@ -3,17 +3,14 @@ package definition
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
-
-	"github.com/BonzTM/bloom/internal/core"
 )
 
 // SignsIn reports whether the site takes a name and a password, and gives a session for them.
 func (s Site) SignsIn() bool {
-	return s.Definition.Login != nil && s.Definition.Login.Method == loginByPost
+	return s.Definition.Login != nil && slices.Contains([]string{loginByPost, loginByForm}, s.Definition.Login.method())
 }
 
 // UsedCode tells that the last sign-in had a code of an app, and that there is no new one: the
@@ -25,21 +22,64 @@ func (s Site) UsedCode() bool {
 	})
 }
 
-// WithoutCode is the site without the codes of an app, which are no part of the login.
-func (s Site) WithoutCode() Site {
-	s.Settings = maps.Clone(s.Settings)
+// Login has the settings that the sign-in sends, such as the name and the password, wherever the
+// definition puts them.
+func (s Site) Login() map[string]string {
+	sent, login := s.Definition.Login.templates(), map[string]string{}
 	for _, setting := range s.Definition.Settings {
-		if setting.OneTime() {
-			delete(s.Settings, setting.Name)
+		isSent := slices.ContainsFunc(sent, func(template Template) bool { return template.uses(setting.Name) })
+		if isSent && !setting.OneTime() {
+			login[setting.Name] = s.entered(setting)
 		}
 	}
+	return login
+}
+
+// templates are all that decide what a sign-in sends, and where.
+func (l Login) templates() []Template {
+	all := []Template{l.Path, l.SubmitPath}
+	for _, input := range slices.Concat(l.Inputs, l.Headers) {
+		all = append(all, input.Value)
+	}
+	for _, field := range l.SelectorInputs {
+		all = append(all, field.Block.templates()...)
+	}
+	return all
+}
+
+func (b Block) templates() []Template {
+	var all []Template
+	for _, text := range []*Template{b.Text, b.Default} {
+		if text != nil {
+			all = append(all, *text)
+		}
+	}
+	for _, selector := range []*Selector{b.Selector, b.Remove} {
+		if selector != nil {
+			all = append(all, selector.Source)
+		}
+	}
+	for _, one := range b.Case {
+		if all = append(all, one.Value); one.Selector != nil {
+			all = append(all, one.Selector.Source)
+		}
+	}
+	for _, filter := range b.Filters {
+		all = append(all, filter.Args...)
+	}
+	return all
+}
+
+// With is the same site with other settings.
+func (s Site) With(settings map[string]string) Site {
+	s.Settings = settings
 	return s
 }
 
 // SignInRequest has the name and the password in its form.
 func (s Site) SignInRequest(ctx context.Context, now time.Time) (Request, Run, error) {
 	login := s.Definition.Login
-	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
+	run := s.loginRun(now)
 	address, err := run.forAddress().Fill(ctx, login.Path)
 	if err != nil {
 		return Request{}, run, fmt.Errorf("path: %w", err)

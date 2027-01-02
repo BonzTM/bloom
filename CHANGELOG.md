@@ -396,7 +396,9 @@ contracts) gets an entry here.
   A site can also take a name and a password. Bloom signs in by itself, and never sends a refused password again
   without a confirmation: `409` with `login_was_refused`, and `confirm_login` for a test or a change. The new reasons
   are `login_refused`, `login_unclear`, `login_paused`, when it went out as often as it may in a
-  day, and `needs_code`, when the site also wants a new code of an app. `409` with `indexer_signed_in_again` says that signing in took the whole time.
+  day, and `needs_code`, when the site also wants a new code of an app. Bloom
+  fills in the login form of a site. `no_login_form` says that its page does not have that form, and
+  `login_elsewhere` that the form leads to another host, which never gets the password. `409` with `indexer_signed_in_again` says that signing in took the whole time.
   When a bot check stands before a site, Bloom says so and waits as after any failure. Before, it took
   that for a refused key or an old cookie. The reasons are `needs_helper`, and `bot_check_elsewhere` for a host with the files.
   `indexer_check_failed` has the new reason `needs_cookie`. Migration 00064 adds a table. An older version
