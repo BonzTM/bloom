@@ -83,11 +83,15 @@ func (c *Cookies) header(target *url.URL) string {
 	defer c.mu.Unlock()
 	now := c.now()
 	fitting := slices.DeleteFunc(slices.Clone(c.kept), func(one Cookie) bool {
-		return one.isOver(now) || one.Secure && target.Scheme != "https" || !pathFits(one.Path, target.Path)
+		return one.isOver(now) || one.Secure && target.Scheme != "https" || !pathFits(one.Path, target.EscapedPath())
 	})
 	slices.SortStableFunc(fitting, func(a, b Cookie) int { return len(b.Path) - len(a.Path) })
-	parts := make([]string, 0, len(fitting))
-	for _, one := range fitting {
+	return headerOf(fitting)
+}
+
+func headerOf(cookies []Cookie) string {
+	parts := make([]string, 0, len(cookies))
+	for _, one := range cookies {
 		if one.Pasted != "" {
 			parts = append(parts, one.Pasted)
 			continue
@@ -128,19 +132,24 @@ func (c *Cookies) take(target *url.URL, header http.Header) []string {
 
 // cookieOf applies the rules of RFC 6265, section 5.3, for one origin.
 func cookieOf(parsed *http.Cookie, target *url.URL, now time.Time) (Cookie, bool) {
-	cookie := Cookie{Name: parsed.Name, Value: parsed.Value, Path: parsed.Path, Secure: parsed.Secure, Expires: parsed.Expires}
+	cookie := Cookie{Name: parsed.Name, Value: parsed.Value, Path: parsed.Path, Secure: parsed.Secure}
+	if date, ok := cookieDate(parsed.RawExpires); ok {
+		cookie.Expires = date
+	}
 	if parsed.Quoted {
 		cookie.Value = `"` + parsed.Value + `"`
 	}
 	host := target.Hostname()
 	if domain := strings.ToLower(strings.TrimPrefix(parsed.Domain, ".")); domain != "" && domain != host {
-		if !strings.HasSuffix(host, "."+domain) {
+		// A browser also refuses a whole top domain. A longer public suffix, such as co.uk, does
+		// not matter here: the cookie goes only to the origin in any case.
+		if !strings.Contains(domain, ".") || !strings.HasSuffix(host, "."+domain) {
 			return Cookie{}, false
 		}
 		cookie.Domain = domain
 	}
 	if !strings.HasPrefix(cookie.Path, "/") {
-		cookie.Path = directoryOf(target.Path)
+		cookie.Path = directoryOf(target.EscapedPath())
 	}
 	switch {
 	case parsed.MaxAge > 0:
@@ -181,16 +190,11 @@ func (c *Cookies) put(cookie Cookie, now time.Time) bool {
 	}
 	next = append(next[:at:at], slices.DeleteFunc(next[at:], isSame)...) // A pasted one can be there twice.
 	next = slices.Insert(next, at, cookie)
-	if size := 0; len(next) <= maxCookies {
-		for _, one := range next {
-			size += len(one.Name) + len(one.Value) + len("=; ")
-		}
-		if size <= MaxSecretBytes {
-			c.kept, c.changed = next, true
-			return true
-		}
+	if len(next) > maxCookies || len(headerOf(next)) > MaxSecretBytes {
+		return false
 	}
-	return false
+	c.kept, c.changed = next, true
+	return true
 }
 
 // CookieSecrets returns what of the value of a cookie is a secret: the value and its decoded

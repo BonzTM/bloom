@@ -63,6 +63,15 @@ func TestCookiesOfASite(t *testing.T) {
 		"Expires":                             {root, []string{"a=1; Expires=Sat, 02 Jan 2027 12:00:30 GMT"}, root, time.Minute, ""},
 		"taken away by Max-Age":               {root, []string{"a=1", "b=2", "a=; Max-Age=0"}, root, 0, "b=2"},
 		"taken away by Expires":               {root, []string{"a=1", "a=gone; Expires=Thu, 01 Jan 1970 00:00:00 GMT"}, root, 0, ""},
+		"taken away in an old form":           {root, []string{"a=1", "a=; Expires=Thu, 01-Jan-70 00:00:00 GMT"}, root, 0, ""},
+		"taken away with a short day":         {root, []string{"a=1", "a=; Expires=Thu, 1 Jan 1970 00:00:00 GMT"}, root, 0, ""},
+		"an end that nobody can read":         {root, []string{"a=1; Expires=soon"}, root, 1000 * time.Hour, "a=1"},
+		"an escaped path":                     {root, []string{"a=1; Path=/a%20b"}, root + "a%20b/c", 0, "a=1"},
+		"an escaped directory":                {root + "a%2Fb/login.php", []string{"a=1"}, root + "a%2Fb/list.php", 0, "a=1"},
+		"an escaped slash is no directory":    {root + "a%2Fb", []string{"a=1"}, root + "a/c", 0, "a=1"},
+		"for a whole top domain":              {root, []string{"a=1; Domain=test"}, root, 0, ""},
+		"for a host below":                    {root, []string{"a=1; Domain=www.site.test"}, root, 0, ""},
+		"control characters in the value":     {root, []string{"a=1\x01", "b=2\x7f", "c=3\r\nX: y", "d=4"}, root, 0, "d=4"},
 		"no cookie":                           {root, []string{"", "=x", "a\x01=1", "b=2"}, root, 0, "b=2"},
 	} {
 		now := cookieNow
@@ -86,6 +95,14 @@ func TestCookiesHaveALimit(t *testing.T) {
 	}
 	if kept, _ := jar.Kept(); len(kept) != maxCookies || kept[0].Value != "first" {
 		t.Errorf("%d cookies are kept, and the first is %q", len(kept), kept[0].Value)
+	}
+	// A header of exactly the limit fits, and one more byte does not.
+	for more, want := range map[int]int{0: MaxSecretBytes, 1: len("a=1")} {
+		jar = jarAt(&now)
+		set(t, jar, "https://site.test/", "a=1", "b="+strings.Repeat("x", MaxSecretBytes-len("a=1; b=")+more))
+		if got := len(sent(t, jar, "https://site.test/")); got != want {
+			t.Errorf("with %d bytes more than the limit, %d are sent, want %d", more, got, want)
+		}
 	}
 	jar = jarAt(&now)
 	set(t, jar, "https://site.test/", "session=first", "big="+strings.Repeat("x", MaxSecretBytes), "small=1")
