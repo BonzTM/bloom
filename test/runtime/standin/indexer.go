@@ -1,0 +1,68 @@
+package standin
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// IndexerKey is the key that each site of Indexer accepts.
+const IndexerKey = "stand-in-indexer-key-7f3a"
+
+// Indexer has several sites that list releases, each below its own path: /newznab,
+// /torznab, /empty without any release, /page with a web page, and /moved, which sends
+// every call to a host that nobody allowed. As most real sites, they tell what they offer without a key.
+type Indexer struct{ *Server }
+
+// NewIndexer starts the sites.
+func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
+	mux := http.NewServeMux()
+	const usenet = `<item><title>Release</title><guid>1</guid><link>http://files.test/1</link><enclosure url="http://files.test/1" length="1000" type="application/x-nzb"/></item>`
+	const torrent = `<item><title>Release</title><guid>1</guid><link>http://files.test/1</link><enclosure url="http://files.test/1" length="1000" type="application/x-bittorrent"/></item>`
+	for path, items := range map[string]string{"newznab": usenet, "torznab": torrent, "empty": ""} {
+		mux.HandleFunc("GET /"+path+"/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, items) })
+	}
+	mux.HandleFunc("GET /page/api", func(w http.ResponseWriter, _ *http.Request) {
+		writeText(w, "text/html", "<!doctype html><html><body>Welcome</body></html>")
+	})
+	mux.HandleFunc("GET /moved/api", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://elsewhere.example.com/api", http.StatusFound)
+	})
+	server, err := serve(ctx, host, mux)
+	if err != nil {
+		return nil, err
+	}
+	return &Indexer{Server: server}, nil
+}
+
+func answerIndexer(w http.ResponseWriter, r *http.Request, items string) {
+	query := r.URL.Query()
+	switch {
+	case query.Get("t") == "caps":
+		writeText(w, "application/xml", `<?xml version="1.0" encoding="UTF-8"?><caps><searching><search available="yes" supportedParams="q"/>`+
+			`</searching><categories><category id="2000" name="Movies"/><category id="5000" name="TV"/></categories></caps>`)
+	case query.Get("apikey") != IndexerKey:
+		writeText(w, "application/xml", `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Incorrect user credentials"/>`)
+	default:
+		writeText(w, "application/rss+xml", `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Site</title>`+items+`</channel></rss>`)
+	}
+}
+
+func writeText(w http.ResponseWriter, kind, text string) {
+	w.Header().Set("Content-Type", kind)
+	if _, err := fmt.Fprint(w, text); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// WithKey counts the calls that carried the key.
+func (i *Indexer) WithKey() int {
+	count := 0
+	for _, call := range i.Calls(http.MethodGet, "/") {
+		if strings.Contains(call.Query, "apikey="+IndexerKey) {
+			count++
+		}
+	}
+	return count
+}

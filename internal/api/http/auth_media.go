@@ -63,7 +63,7 @@ func (s *Server) mediaSignInProviders(ctx context.Context) []authProvider {
 }
 
 func (s *Server) handleMediaServerLogin(w http.ResponseWriter, r *http.Request) {
-	serverID, ok := s.mediaServerID(w, r)
+	serverID, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -224,7 +224,7 @@ func decodeRequest[T any](s *Server, w http.ResponseWriter, r *http.Request) (T,
 }
 
 func (s *Server) handleGetMediaServerSignIn(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -237,7 +237,7 @@ func (s *Server) handleGetMediaServerSignIn(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleSetMediaServerSignIn(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}

@@ -1,0 +1,114 @@
+package indexer
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/newznab"
+)
+
+const (
+	// checkLimit bounds a check with its two calls and the pause between them.
+	checkLimit = 30 * time.Second
+	// maxCategories bounds what Bloom keeps of the list of a site.
+	maxCategories = 100
+)
+
+// CheckLimit is how long a check takes at most.
+func CheckLimit() time.Duration { return checkLimit }
+
+// SiteClient calls one site.
+type SiteClient interface {
+	core.Indexer
+	// HoldsSecret reports whether a text has the key of the site in it.
+	HoldsSecret(text string) bool
+}
+
+// NewSiteClient returns the client for a site. admit is asked before each redirect.
+func NewSiteClient(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (SiteClient, error) {
+	return newznab.New(newznab.Config{
+		Protocol: site.Protocol, Address: site.Address, APIKey: key, Hosts: site.Hosts, Admit: admit,
+	})
+}
+
+// client refuses a site whose readable settings repeat the key. They are in the
+// database as they are, and on the page.
+func (s *Service) client(site core.IndexerSite, key core.SecretText) (SiteClient, error) {
+	client, err := s.NewSite(site, key, s.admit)
+	if err != nil {
+		return nil, err
+	}
+	for field, texts := range map[string][]string{"name": {site.Name}, "address": {site.Address}, "allowed_hosts": site.Hosts} {
+		if slices.ContainsFunc(texts, client.HoldsSecret) {
+			return nil, &core.IndexerSiteFieldError{Field: field, Code: "repeats_key"}
+		}
+	}
+	return client, nil
+}
+
+// admit asks the gate for a redirect, which is a new call (ADR 0013).
+func (s *Service) admit(ctx context.Context) error {
+	return s.Gate.Do(ctx, func(context.Context) error { return nil })
+}
+
+// check proves that the site works with its key. Most sites tell what they offer
+// without one, so only the search shows a wrong key, and the protocol.
+func (s *Service) check(ctx context.Context, protocol core.IndexerProtocol, client SiteClient, take turn) (core.IndexerCapabilities, error) {
+	limited, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	offered, results, err := ask(limited, client, take)
+	switch {
+	case ctx.Err() != nil:
+		return core.IndexerCapabilities{}, context.Cause(ctx)
+	case limited.Err() != nil:
+		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "check", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
+	case err != nil:
+		return core.IndexerCapabilities{}, err
+	case results.Protocol != "" && results.Protocol != protocol:
+		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "search", Kind: core.IndexerWrongProtocol}
+	}
+	return offered, nil
+}
+
+// ask makes the two calls of a check.
+func ask(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabilities, core.IndexerResults, error) {
+	offered, err := capabilities(ctx, client, take)
+	if err != nil {
+		return core.IndexerCapabilities{}, core.IndexerResults{}, err
+	}
+	var results core.IndexerResults
+	err = take(ctx, func(ctx context.Context) error {
+		var callErr error
+		results, callErr = client.Search(ctx, core.IndexerQuery{Mode: anyMode(offered)})
+		return callErr
+	})
+	return offered, results, err
+}
+
+func capabilities(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabilities, error) {
+	var offered core.IndexerCapabilities
+	err := take(ctx, func(ctx context.Context) error {
+		var callErr error
+		offered, callErr = client.Capabilities(ctx)
+		return callErr
+	})
+	if err != nil {
+		return core.IndexerCapabilities{}, err
+	}
+	slices.Sort(offered.Categories)
+	offered.Categories = slices.Compact(offered.Categories)
+	offered.Categories = offered.Categories[:min(len(offered.Categories), maxCategories)]
+	return offered, nil
+}
+
+// anyMode prefers the search for a text, because without one it lists what is new.
+func anyMode(offered core.IndexerCapabilities) core.IndexerSearchMode {
+	for _, mode := range []core.IndexerSearchMode{core.IndexerSearchText, core.IndexerSearchSeries, core.IndexerSearchMovie} {
+		if _, ok := offered.Modes[mode]; ok {
+			return mode
+		}
+	}
+	return core.IndexerSearchText
+}

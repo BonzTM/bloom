@@ -1,7 +1,6 @@
 package http
 
 import (
-	"encoding/base64"
 	"net/http"
 	"time"
 
@@ -100,7 +99,7 @@ func (s *Server) handleListDownloadManagers(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, s.logger, err)
 		return
 	}
-	values, cursor := downloadManagerPage(values, pageSize)
+	values, cursor := namePage(values, pageSize, func(m core.DownloadManager) string { return m.Name })
 	response := downloadManagersResponse{Items: make([]downloadManagerResponse, 0, len(values)), NextCursor: cursor}
 	for _, value := range values {
 		response.Items = append(response.Items, downloadManagerDTO(value))
@@ -109,7 +108,7 @@ func (s *Server) handleListDownloadManagers(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleDeleteDownloadManager(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.downloadManagerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -124,7 +123,7 @@ func (s *Server) handleDeleteDownloadManager(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleDownloadManagerOptions(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.downloadManagerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -153,29 +152,11 @@ func downloadManagerOptionDTOs(options []core.DownloadManagerOption) []downloadM
 	return values
 }
 
-func (s *Server) downloadManagerID(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := r.PathValue("id")
-	if core.ValidID(id) {
-		return id, true
-	}
-	s.writeValidation(w, r, []httputil.FieldError{{Field: "id", Code: "invalid", Message: "must be a valid UUID"}})
-	return "", false
-}
-
 func downloadManagerDTO(value core.DownloadManager) downloadManagerResponse {
 	return downloadManagerResponse{
 		ID: value.ID, Kind: value.Kind, Name: value.Name, BaseURL: value.BaseURL,
 		AllowInsecure: value.AllowInsecure, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 	}
-}
-
-func downloadManagerPage(values []core.DownloadManager, pageSize int) ([]core.DownloadManager, string) {
-	if len(values) <= pageSize {
-		return values, ""
-	}
-	page := values[:pageSize]
-	key := core.MediaServerNameKey(page[len(page)-1].Name)
-	return page, base64.RawURLEncoding.EncodeToString([]byte(key))
 }
 
 func (s *Server) emitDownloadManagerAudit(

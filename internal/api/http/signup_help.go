@@ -43,7 +43,7 @@ func everyPermission() []core.Permission {
 }
 
 func (s *Server) handleGetSignupHelp(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -56,7 +56,7 @@ func (s *Server) handleGetSignupHelp(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetSignupHelp(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}

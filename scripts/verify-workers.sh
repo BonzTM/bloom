@@ -9,12 +9,13 @@
 # Another installation shows who can do what: every person calls every route. The calendar of
 # spec 0006 has its own installation too.
 #
-# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --upgrade [--real-lease] | --backup [--large] | --restore]
+# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --indexers | --upgrade [--real-lease] | --backup [--large] | --restore]
 #                                  [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   --access                  check only who can do what (OP-7 in spec 0006)
 #   --calendar                check only the calendar with 1,001 titles, for OP-3 in spec 0006
 #                             (about 6 minutes: Bloom makes at most 4 calls a second)
+#   --indexers                check only the indexers, with the 10 minutes of IX-1 in spec 0004
 #   --upgrade                 check the upgrade from an older version, not the workers
 #   --backup                  check only the backup and the restore (OP-11 and OP-14 to
 #                             OP-16 in spec 0006)
@@ -63,6 +64,7 @@ for argument in "$@"; do
     --outage) mode=outage ;;
     --access) mode=access ;;
     --calendar) mode=calendar ;;
+    --indexers) mode=indexers ;;
     *) die "unknown argument: $argument" ;;
   esac
 done
@@ -161,6 +163,7 @@ if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
 case "$mode" in
   workers) options+=(-outage=1s) ;;
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
+  indexers) options+=(-module-off=10m -test.run=TestIndexers) ;;
   access) options+=(-test.run=TestAccess) ;;
   calendar) options+=(-many-titles -test.run=TestCalendar) ;;
 esac

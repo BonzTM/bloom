@@ -21,7 +21,7 @@ type exclusionsResponse struct {
 }
 
 func (s *Server) handleGetExclusions(w http.ResponseWriter, r *http.Request) {
-	serverID, ok := s.mediaServerID(w, r)
+	serverID, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -34,7 +34,7 @@ func (s *Server) handleGetExclusions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePutExclusions(w http.ResponseWriter, r *http.Request) {
-	serverID, ok := s.mediaServerID(w, r)
+	serverID, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}

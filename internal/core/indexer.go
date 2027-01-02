@@ -84,6 +84,8 @@ const (
 
 // IndexerResults is the answer to one search.
 type IndexerResults struct {
+	// Protocol is the one that the answer looks like, or empty when it shows neither.
+	Protocol IndexerProtocol
 	Releases []IndexerRelease
 	// Skipped counts the results that could not be used. They never fail the others.
 	Skipped map[IndexerSkip]int
@@ -120,6 +122,8 @@ const (
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerRejected reports that the site understood the call and refused it.
 	IndexerRejected IndexerErrorKind = "rejected"
+	// IndexerWrongProtocol reports a site that speaks the other protocol.
+	IndexerWrongProtocol IndexerErrorKind = "wrong_protocol"
 	// IndexerBlocked reports that Bloom refused an address. Reason says why.
 	IndexerBlocked IndexerErrorKind = "blocked"
 )

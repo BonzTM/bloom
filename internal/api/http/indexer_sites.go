@@ -1,0 +1,278 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/httputil"
+	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/outbound"
+	"github.com/BonzTM/bloom/internal/telemetry"
+)
+
+const maxIndexerAPIKeyBytes = 1024
+
+// indexerSites manages the sites. *indexer.Service satisfies it.
+type indexerSites interface {
+	List(ctx context.Context, afterNameKey string, pageSize int) ([]core.IndexerSite, error)
+	Create(ctx context.Context, settings indexer.Settings) (core.IndexerSite, error)
+	Update(ctx context.Context, id string, revision int64, settings indexer.Settings) (core.IndexerSite, error)
+	Delete(ctx context.Context, id string) error
+	Test(ctx context.Context, id string) (core.IndexerSite, error)
+}
+
+type indexerSiteRequest struct {
+	Protocol       core.IndexerProtocol `json:"protocol"`
+	Name           string               `json:"name"`
+	Address        string               `json:"address"`
+	APIKey         indexerKeyChange     `json:"api_key"`
+	AllowedHosts   []string             `json:"allowed_hosts"`
+	SearchesPerDay *int                 `json:"searches_per_day"`
+	FetchesPerDay  *int                 `json:"fetches_per_day"`
+	// Revision is the one that the caller saw. Only a change has it.
+	Revision *int64 `json:"revision"`
+}
+
+// indexerKeyChange is an entered key. Nothing or an empty text keeps the stored one, as
+// a form sends it, and null removes it.
+type indexerKeyChange struct {
+	entered string
+	remove  bool
+}
+
+func (c *indexerKeyChange) UnmarshalJSON(data []byte) error {
+	*c = indexerKeyChange{remove: string(data) == "null"}
+	if c.remove {
+		return nil
+	}
+	return json.Unmarshal(data, &c.entered)
+}
+
+type indexerSiteResponse struct {
+	ID             string                  `json:"id"`
+	Protocol       core.IndexerProtocol    `json:"protocol"`
+	Name           string                  `json:"name"`
+	Address        string                  `json:"address"`
+	HasAPIKey      bool                    `json:"has_api_key"`
+	AllowedHosts   []string                `json:"allowed_hosts"`
+	SearchesPerDay *int                    `json:"searches_per_day,omitempty"`
+	FetchesPerDay  *int                    `json:"fetches_per_day,omitempty"`
+	MediaKinds     []core.IndexerMediaKind `json:"media_kinds"`
+	Revision       int64                   `json:"revision"`
+	CreatedAt      time.Time               `json:"created_at"`
+	UpdatedAt      time.Time               `json:"updated_at"`
+}
+
+type indexerSitesResponse struct {
+	Items      []indexerSiteResponse `json:"items"`
+	NextCursor string                `json:"next_cursor"`
+}
+
+func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
+	hosts := site.Hosts
+	if hosts == nil {
+		hosts = []string{}
+	}
+	return indexerSiteResponse{
+		ID: site.ID, Protocol: site.Protocol, Name: site.Name, Address: site.Address, HasAPIKey: site.HasAPIKey,
+		AllowedHosts: hosts, SearchesPerDay: site.SearchesPerDay, FetchesPerDay: site.FetchesPerDay,
+		MediaKinds: site.Capabilities.MediaKinds(), Revision: site.Revision, CreatedAt: site.CreatedAt, UpdatedAt: site.UpdatedAt,
+	}
+}
+
+func (request indexerSiteRequest) settings() indexer.Settings {
+	return indexer.Settings{
+		Protocol: request.Protocol, Name: request.Name, Address: request.Address, Hosts: request.AllowedHosts,
+		SearchesPerDay: request.SearchesPerDay, FetchesPerDay: request.FetchesPerDay,
+		APIKey: core.NewSecretText(request.APIKey.entered), RemoveKey: request.APIKey.remove,
+	}
+}
+
+func (s *Server) handleListIndexerSites(w http.ResponseWriter, r *http.Request) {
+	after, pageSize, fields := mediaServerPageParams(r)
+	if len(fields) != 0 {
+		s.writeValidation(w, r, fields)
+		return
+	}
+	sites, err := s.indexerSites.List(r.Context(), after, pageSize+1)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	sites, next := namePage(sites, pageSize, func(site core.IndexerSite) string { return site.Name })
+	response := indexerSitesResponse{Items: make([]indexerSiteResponse, 0, len(sites)), NextCursor: next}
+	for _, site := range sites {
+		response.Items = append(response.Items, indexerSiteDTO(site))
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, response)
+}
+
+func (s *Server) handleCreateIndexerSite(w http.ResponseWriter, r *http.Request) {
+	request, ok := s.decodeIndexerSite(w, r)
+	if !ok {
+		return
+	}
+	if request.Revision != nil {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "revision", Code: "invalid", Message: "must be absent for a new site"}})
+		return
+	}
+	site, err := s.indexerSites.Create(r.Context(), request.settings())
+	s.answerIndexerSite(w, r, "create", http.StatusCreated, site, err)
+}
+
+func (s *Server) handleUpdateIndexerSite(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	request, ok := s.decodeIndexerSite(w, r)
+	if !ok {
+		return
+	}
+	if request.Revision == nil {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "revision", Code: "required", Message: "must be the revision that you read"}})
+		return
+	}
+	site, err := s.indexerSites.Update(r.Context(), id, *request.Revision, request.settings())
+	s.answerIndexerSite(w, r, "update", http.StatusOK, site, err)
+}
+
+func (s *Server) handleTestIndexerSite(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok || !s.allowIndexerCheck(w, r) {
+		return
+	}
+	site, err := s.indexerSites.Test(r.Context(), id)
+	s.answerIndexerSite(w, r, "test", http.StatusOK, site, err)
+}
+
+func (s *Server) handleDeleteIndexerSite(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	err := s.indexerSites.Delete(r.Context(), id)
+	s.auditIndexerSite(r, "delete", id, err)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// decodeIndexerSite also gives the answer the time for the call to the site.
+func (s *Server) decodeIndexerSite(w http.ResponseWriter, r *http.Request) (indexerSiteRequest, bool) {
+	request, ok := decodeRequest[indexerSiteRequest](s, w, r)
+	if !ok {
+		return request, false
+	}
+	if !validIndexerAPIKey(request.APIKey.entered) {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "api_key", Code: "invalid", Message: "must be a key without spaces around it, or empty"}})
+		return request, false
+	}
+	return request, s.allowIndexerCheck(w, r)
+}
+
+func validIndexerAPIKey(value string) bool {
+	return len(value) <= maxIndexerAPIKeyBytes && utf8.ValidString(value) && value == strings.TrimSpace(value) &&
+		strings.IndexFunc(value, unicode.IsControl) < 0
+}
+
+func (s *Server) allowIndexerCheck(w http.ResponseWriter, r *http.Request) bool {
+	if err := setTransferDeadline(w, indexer.CheckLimit()+moduleAnswerReserve, false); err != nil {
+		writeError(w, r, s.logger, err)
+		return false
+	}
+	return true
+}
+
+// answerIndexerSite ends a route that could call the site.
+func (s *Server) answerIndexerSite(w http.ResponseWriter, r *http.Request, action string, status int, site core.IndexerSite, err error) {
+	id := site.ID
+	if id == "" {
+		id = r.PathValue("id")
+	}
+	s.auditIndexerSite(r, action, id, err)
+	var wrong *core.IndexerSiteFieldError
+	switch {
+	case err == nil:
+		writeJSON(w, r, s.logger, status, indexerSiteDTO(site))
+	case r.Context().Err() != nil: // Nobody waits for the answer.
+	case errors.As(err, &wrong):
+		s.writeValidation(w, r, []httputil.FieldError{{Field: wrong.Field, Code: wrong.Code, Message: indexerFieldMessage(wrong)}})
+	default:
+		writeError(w, r, s.logger, err)
+	}
+}
+
+func indexerFieldMessage(wrong *core.IndexerSiteFieldError) string {
+	switch wrong.Code {
+	case "required":
+		return "must be entered again, because the key belongs to the address before"
+	case "repeats_key":
+		return "must not have the key in it, because everybody who may see the site can read it"
+	default:
+		return "is not valid"
+	}
+}
+
+// auditIndexerSite names the reason of a failure, and never the address or the key.
+func (s *Server) auditIndexerSite(r *http.Request, action, id string, err error) {
+	account, _ := accountFrom(r.Context())
+	event := telemetry.AuditEvent{
+		Actor: account.ID, Action: "indexer_site." + action, Resource: "indexer_site:" + id, Result: telemetry.AuditSuccess,
+		Source: clientIP(r, s.trustedProxyCIDRs), RequestID: requestIDFrom(r.Context()),
+	}
+	if id == "" {
+		event.Resource = "indexer_site:unresolved"
+	}
+	if err != nil {
+		event.Result, event.Reason = telemetry.AuditFailure, "failed"
+		if _, code := errorClass(err); code == codeIndexerCheckFailed {
+			event.Reason = indexerFailureReason(err)
+		}
+	}
+	s.emitAudit(r, event)
+}
+
+func indexerErrorClass(err error) (int, string, bool) {
+	var failed *core.IndexerError
+	switch {
+	case errors.Is(err, core.ErrIndexerSiteChanged):
+		return http.StatusConflict, codeIndexerSiteChanged, true
+	case errors.Is(err, core.ErrModuleOff): // It can end a call in the middle.
+		return 0, "", false
+	case errors.As(err, &failed):
+		return http.StatusUnprocessableEntity, codeIndexerCheckFailed, true
+	default:
+		return 0, "", false
+	}
+}
+
+// indexerFailureReason is what the operator can act on: the rule for a refused address,
+// the certificate, or the kind of the failure.
+func indexerFailureReason(err error) string {
+	var failed *core.IndexerError
+	if !errors.As(err, &failed) {
+		return ""
+	}
+	if failed.Kind == core.IndexerBlocked || failed.Reason == string(outbound.FailedCertificate) {
+		return failed.Reason
+	}
+	return string(failed.Kind)
+}
+
+func refusedIndexerHost(err error, code string) string {
+	var failed *core.IndexerError
+	if code != codeIndexerCheckFailed || !errors.As(err, &failed) {
+		return ""
+	}
+	return failed.Host
+}

@@ -31,8 +31,12 @@ type ErrorResponse struct {
 	// never carries internal detail.
 	Message string `json:"message"`
 	// Reason is a safe upstream-failure classification. It is present only for
-	// media_server_failure, download_manager_failure, and metadata_provider_failure.
+	// media_server_failure, download_manager_failure, metadata_provider_failure, and
+	// indexer_check_failed.
 	Reason string `json:"reason,omitzero"`
+	// Host is the other host of a refused address. It is present only for
+	// indexer_check_failed.
+	Host string `json:"host,omitzero"`
 	// Modules names other modules. It is present only for module_missing and
 	// module_in_use.
 	Modules []string `json:"modules,omitzero"`

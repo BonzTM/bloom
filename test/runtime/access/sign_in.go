@@ -27,6 +27,7 @@ var keyMayChange = map[string]keyMay{
 	"deleted_watches":                    anything,
 	"download_managers":                  anything,
 	"imports":                            anything,
+	"indexer_sites":                      anything,
 	"invite_provisioning_failures":       anything,
 	"invites":                            anything,
 	"library_items":                      anything,

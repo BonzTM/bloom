@@ -55,6 +55,8 @@ tags:
     description: Registered media-server connections. Credentials are write-only.
   - name: connections
     description: Whether each download manager and media server answers.
+  - name: indexers
+    description: Sites that Bloom searches for releases. Keys are write-only.
   - name: modules
     description: Modules that an administrator can turn off.
   - name: download-managers
@@ -1414,6 +1416,110 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/sites:
+    get:
+      tags: [indexers]
+      operationId: listIndexerSites
+      summary: List the sites that Bloom can search.
+      description: |
+        Requires `admin.settings`. While the module is off, this and each other route below
+        `/indexers` answers `404` with `module_disabled`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: "Sites in the order of their names.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSitesResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [indexers]
+      operationId: createIndexerSite
+      summary: Check a site and save it.
+      description: |
+        Requires `admin.settings`. Bloom asks the site what it offers, and searches it once, because
+        only a search shows whether the key is right and which protocol the site speaks.
+        A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
+        for a refused address its `host`. The check takes up to 30 seconds.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateIndexerSiteRequest" } } } }
+      responses:
+        "201": { description: "The saved site.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/sites/{id}:
+    put:
+      tags: [indexers]
+      operationId: updateIndexerSite
+      summary: Replace the settings of a site.
+      description: |
+        Requires `admin.settings`. Bloom calls the site only when the protocol, the address, or the key
+        changes. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. A key belongs to
+        the scheme, host, and port of its site: for another one, enter it again.
+        When somebody else changed the site after you read it, the answer is `409` with `indexer_site_changed`.
+        A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
+        for a refused address its `host`. The check takes up to 30 seconds.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateIndexerSiteRequest" } } } }
+      responses:
+        "200": { description: "The saved site.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [indexers]
+      operationId: deleteIndexerSite
+      summary: Remove a site with its key.
+      description: Requires `admin.settings`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "204": { description: Site removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/sites/{id}/test:
+    post:
+      tags: [indexers]
+      operationId: testIndexerSite
+      summary: Check a saved site again.
+      description: |
+        Requires `admin.settings`. It makes the same two calls as saving, and keeps what the site says
+        that it offers. A failed check is `422` with `indexer_check_failed`, and changes nothing.
+        When somebody changed the site during the check, the answer is `409` with `indexer_site_changed`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The site after the check.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/modules:
     get:
@@ -4655,6 +4761,16 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    IndexersPaused:
+      description: Bloom could not read the switch of the module, so it made no call.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        Vary: { $ref: "#/components/headers/VaryCookie" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     MetadataProviderFailure:
       description: Opaque upstream metadata-provider failure with an unreachable, unauthorized, malformed, or unavailable reason. Retryable failures may include Retry-After.
       headers:
@@ -7405,6 +7521,64 @@ components:
             fit the service. `check_failed` stands for a failure that this version does
             not know. Trouble inside Bloom, such as a stored key that it cannot decrypt, is
             no failure of the connection.
+    IndexerSitesResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/IndexerSite" } }
+        next_cursor: { type: string }
+    IndexerSite:
+      type: object
+      description: A site without its key.
+      required: [id, protocol, name, address, has_api_key, allowed_hosts, media_kinds, revision, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        protocol: { type: string, enum: [newznab, torznab] }
+        name: { type: string }
+        address: { type: string }
+        has_api_key: { type: boolean }
+        allowed_hosts: { type: array, items: { type: string } }
+        searches_per_day: { type: integer, minimum: 1 }
+        fetches_per_day: { type: integer, minimum: 1 }
+        media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] }, description: What the site has. }
+        revision: { type: integer, format: int64, minimum: 1, description: It grows with each change. Send it back with the next one. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateIndexerSiteRequest:
+      type: object
+      required: [protocol, name, address]
+      additionalProperties: false
+      properties:
+        protocol: { type: string, enum: [newznab, torznab] }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, description: "The address of the site or of its API, without a user or a query." }
+        api_key: { type: string, maxLength: 1024, writeOnly: true }
+        allowed_hosts:
+          type: array
+          maxItems: 20
+          items: { type: string }
+          description: Other public hosts that links and redirects of the site may lead to. They never get the key.
+        searches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
+        fetches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
+    UpdateIndexerSiteRequest:
+      type: object
+      required: [protocol, name, address, revision]
+      additionalProperties: false
+      properties:
+        protocol: { type: string, enum: [newznab, torznab] }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, description: "The address of the site or of its API, without a user or a query." }
+        api_key: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "Empty keeps the stored key, and null removes it." }
+        allowed_hosts:
+          type: array
+          maxItems: 20
+          items: { type: string }
+          description: Other public hosts that links and redirects of the site may lead to. They never get the key.
+        searches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
+        fetches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
+        revision: { type: integer, format: int64, minimum: 1 }
     ModulesResponse:
       type: object
       required: [items]
@@ -7443,7 +7617,7 @@ components:
           properties:
             code:
               not:
-                enum: [media_server_failure, download_manager_failure, metadata_provider_failure]
+                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed]
           not:
             required: [reason]
         - title: Media-server failure
@@ -7458,17 +7632,30 @@ components:
           properties:
             code: { const: metadata_provider_failure }
             reason: { enum: [unreachable, unauthorized, malformed, unavailable] }
+        - title: Failed check of an indexer site
+          properties:
+            code: { const: indexer_check_failed }
+            reason:
+              enum: [unauthorized, wrong_protocol, malformed, limited, unavailable, timeout, too_large, rejected, certificate,
+                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address,
+            wrong_protocol, limited, timeout, too_large, rejected, certificate, invalid_address, forbidden_address,
+            private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
       properties:
         code:
           $ref: "#/components/schemas/ErrorCode"
         message:
           type: string
           description: Human-readable and safe to surface. Generic for 5xx.
+        host:
+          type: string
+          description: The other host of a refused address. Only with `indexer_check_failed`.
         reason:
           type: string
           description: |
+            For `indexer_check_failed` it is what the operator can act on.
             Present only for `media_server_failure`, `download_manager_failure`,
-            and `metadata_provider_failure`. For metadata failures, `unreachable`
+            `metadata_provider_failure`, and `indexer_check_failed`, where it names what the
+            operator can act on. For metadata failures, `unreachable`
             covers connection failures, timeouts, and DNS failures before any
             response; `unavailable` covers an upstream 429 or 5xx, plus an
             unexpected 404 from a list endpoint. Metadata retries only 429, 502,
@@ -7478,7 +7665,9 @@ components:
             `unauthorized` covers 401 or 403. `not_found` covers an upstream 404.
             `malformed` covers anything else, including unexpected statuses,
             redirects, and responses that do not fit the upstream's contract.
-          enum: [unreachable, unauthorized, not_found, malformed, unavailable]
+          enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large,
+            rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
+            host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
         modules:
           type: array
           description: |
@@ -7502,6 +7691,8 @@ components:
         - already_exists
         - title_already_available
         - module_disabled
+        - indexer_check_failed
+        - indexer_site_changed
         - module_switched_again
         - module_missing
         - module_in_use

@@ -52,6 +52,9 @@ type Querier interface {
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
 	ClaimImport(ctx context.Context, arg ClaimImportParams) (int64, error)
+	// Only one caller gets the row, because the first one moves the time. A claim ends at
+	// free_at when its process dies.
+	ClaimIndexerCall(ctx context.Context, arg ClaimIndexerCallParams) (int64, error)
 	ClaimInviteProvisioningFailure(ctx context.Context, arg ClaimInviteProvisioningFailureParams) (ClaimInviteProvisioningFailureRow, error)
 	ClaimLibrarySync(ctx context.Context, arg ClaimLibrarySyncParams) (int64, error)
 	ClaimMediaUserExpiry(ctx context.Context, arg ClaimMediaUserExpiryParams) (MediaUserExpiry, error)
@@ -113,6 +116,7 @@ type Querier interface {
 	CreateDownloadManager(ctx context.Context, arg CreateDownloadManagerParams) error
 	// History-import queries shared by SQLite and PostgreSQL.
 	CreateImport(ctx context.Context, arg CreateImportParams) error
+	CreateIndexerSite(ctx context.Context, arg CreateIndexerSiteParams) error
 	CreateInvite(ctx context.Context, arg CreateInviteParams) error
 	CreateInviteLibrary(ctx context.Context, arg CreateInviteLibraryParams) error
 	// The settings are read by the insert itself, so a match never outlives a change
@@ -154,6 +158,7 @@ type Querier interface {
 	DeleteExpiredMediaUserPasswordResets(ctx context.Context, expiredAt string) error
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
+	DeleteIndexerSite(ctx context.Context, id string) (int64, error)
 	// Played marks, also those that a Bloom export brought. One with a playing time is a
 	// real watch, whatever its origin says. ListStoredPlays explains the || ''.
 	DeleteJellyfinUserDataDuplicate(ctx context.Context, arg DeleteJellyfinUserDataDuplicateParams) error
@@ -185,6 +190,7 @@ type Querier interface {
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
+	DueIndexerSites(ctx context.Context, since string) ([]string, error)
 	EnsureLibrarySyncRows(ctx context.Context) error
 	// A failed try keeps everything from the last good one.
 	FailCalendarTitle(ctx context.Context, arg FailCalendarTitleParams) error
@@ -235,6 +241,7 @@ type Querier interface {
 	GetImport(ctx context.Context, id string) (Import, error)
 	GetImportUploadChunk(ctx context.Context, arg GetImportUploadChunkParams) ([]byte, error)
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
+	GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error)
 	GetInvite(ctx context.Context, id string) (GetInviteRow, error)
 	GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error)
 	GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error)
@@ -351,6 +358,7 @@ type Querier interface {
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
 	ListImports(ctx context.Context, arg ListImportsParams) ([]Import, error)
+	ListIndexerSites(ctx context.Context, arg ListIndexerSitesParams) ([]ListIndexerSitesRow, error)
 	ListInviteLibraries(ctx context.Context, inviteID string) ([]string, error)
 	ListInviteProvisioningFailures(ctx context.Context, arg ListInviteProvisioningFailuresParams) ([]ListInviteProvisioningFailuresRow, error)
 	ListInvites(ctx context.Context, arg ListInvitesParams) ([]ListInvitesRow, error)
@@ -490,6 +498,7 @@ type Querier interface {
 	// clock. Without that exception it would refuse every answer until the clock gets there.
 	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
+	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	// An older version notes no library that it read, and can leave a walk that this one
 	// completes. What such a walk stored in a library shows that it read it, unless the
 	// library was left out halfway.
@@ -502,6 +511,8 @@ type Querier interface {
 	RecordRequestDispatch(ctx context.Context, arg RecordRequestDispatchParams) (int64, error)
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
+	// The end of a claim names it, so a late one never ends the claim of somebody else.
+	ReleaseIndexerCall(ctx context.Context, arg ReleaseIndexerCallParams) error
 	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error
 	ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error
 	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)
@@ -597,6 +608,8 @@ type Querier interface {
 	TurnModuleOn(ctx context.Context, arg TurnModuleOnParams) (ModuleSwitch, error)
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)
+	// The revision keeps two people from overwriting each other, and a deleted site from coming back.
+	UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSiteParams) (int64, error)
 	UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error)
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (int64, error)
 	UpdateRequestProfile(ctx context.Context, arg UpdateRequestProfileParams) (int64, error)

@@ -158,6 +158,13 @@ var firstPasses = []string{
 // the records from before it.
 func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	t.Helper()
+	// A stop during a delivery leaves the message claimed for longer than settled waits.
+	s.wait(ctx, t, shortPass, "every message is sent", func(ctx context.Context) error {
+		if unsent := unsentMessages(s.snapshot(ctx, t)); unsent > 0 {
+			return fmt.Errorf("%d messages wait", unsent)
+		}
+		return nil
+	})
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +274,8 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 		"calendar day": inDays(20),
 		"server":       s.serverID, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
 		"manager": s.managers["movie"], "series manager": s.managers["series"],
-		"channel":  s.firstID(ctx, t, "/notification-channels"),
-		"jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
+		"channel": s.firstID(ctx, t, "/notification-channels"),
+		"indexer": s.indexer.URL, "indexer key": standin.IndexerKey, "jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
 		"next year": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339),
 		// Nobody may see these. They have names, so that an answer with one is noticed.
 		"jellyfin key": standin.JellyfinKey, "manager key": standin.ManagerKey, "tmdb key": standin.TMDBToken, "omdb key": "omdbstandinkey",
@@ -285,6 +292,8 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-omdb", http.MethodPut, "/metadata/providers/omdb/key", object{"api_key": s.shared["omdb key"]}, nil)
 	s.addMailChannel(ctx, t, s.mail)
+	s.switchModule(ctx, t, "indexers", true)
+	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 }
 
 // addMailChannel lets Bloom send mails to the stand-in.

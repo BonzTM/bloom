@@ -185,7 +185,7 @@ func (s *Server) handleListMediaServers(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, s.logger, err)
 		return
 	}
-	connections, nextCursor := mediaServerPage(connections, pageSize)
+	connections, nextCursor := namePage(connections, pageSize, func(c core.MediaServerConnection) string { return c.Server.Name })
 	items := make([]mediaServerResponse, 0, len(connections))
 	for _, connection := range connections {
 		items = append(items, mediaServerDTO(connection.Server, connection.Capabilities))
@@ -194,7 +194,7 @@ func (s *Server) handleListMediaServers(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleGetMediaServer(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -207,7 +207,7 @@ func (s *Server) handleGetMediaServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProbeMediaServer(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -220,7 +220,7 @@ func (s *Server) handleProbeMediaServer(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleMediaServerLibraries(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -237,7 +237,7 @@ func (s *Server) handleMediaServerLibraries(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleMediaServerUsers(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -254,7 +254,7 @@ func (s *Server) handleMediaServerUsers(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDeleteMediaServer(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.mediaServerID(w, r)
+	id, ok := s.pathID(w, r)
 	if !ok {
 		return
 	}
@@ -326,14 +326,13 @@ func serverInfoDTO(info core.ServerInfo) serverInfoResponse {
 	return serverInfoResponse{Name: info.Name, Version: info.Version, ID: info.ID}
 }
 
-func (s *Server) mediaServerID(w http.ResponseWriter, r *http.Request) (string, bool) {
+// pathID returns the ID in the address of a route, or answers that it is none.
+func (s *Server) pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
 	if core.ValidID(id) {
 		return id, true
 	}
-	s.writeValidation(w, r, []httputil.FieldError{{
-		Field: "id", Code: "invalid", Message: "must be a valid UUID",
-	}})
+	s.writeValidation(w, r, []httputil.FieldError{{Field: "id", Code: "invalid", Message: "must be a valid UUID"}})
 	return "", false
 }
 
@@ -401,12 +400,13 @@ func validMediaServerCursorKey(key string) bool {
 		core.MediaServerNameKey(key) == key
 }
 
-func mediaServerPage(connections []core.MediaServerConnection, pageSize int) ([]core.MediaServerConnection, string) {
-	if len(connections) <= pageSize {
-		return connections, ""
+// namePage cuts a list, which has one record more than a page when there is a next one.
+// The cursor is the key of the last name, which mediaServerPageParams reads.
+func namePage[T any](values []T, pageSize int, name func(T) string) (page []T, next string) {
+	if len(values) <= pageSize {
+		return values, ""
 	}
-	page := connections[:pageSize]
-	key := core.MediaServerNameKey(page[len(page)-1].Server.Name)
-	next := base64.RawURLEncoding.EncodeToString([]byte(key))
-	return page, next
+	page = values[:pageSize]
+	key := core.MediaServerNameKey(name(page[len(page)-1]))
+	return page, base64.RawURLEncoding.EncodeToString([]byte(key))
 }

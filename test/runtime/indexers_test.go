@@ -1,0 +1,291 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+// indexerChecks run one after the other on the same installation (spec 0004).
+var indexerChecks = []struct {
+	name string
+	run  func(context.Context, *testing.T, *site)
+}{
+	{"module-off", checkIndexersOff},
+	{"save", checkIndexerSave},
+	{"permissions", checkIndexerPermissions},
+	{"no-calls-while-off", checkNoCallsWhileOff},
+	{"secrets", checkIndexerSecrets},
+}
+
+func TestIndexers(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
+	t.Parallel()
+	ctx := expect(t, len(indexerChecks)*len(strings.Split(*engines, ",")), 10*time.Minute+*moduleOff)
+	for engine := range strings.SplitSeq(*engines, ",") {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(ctx, t, engine, engine+"-indexers", *binary)
+			for _, check := range indexerChecks {
+				t.Run(check.name, func(t *testing.T) {
+					t.Cleanup(func() { record(t, s.evidence) })
+					check.run(ctx, t, s)
+				})
+			}
+		})
+	}
+}
+
+type indexerSite struct {
+	ID         string
+	Name       string
+	Address    string
+	MediaKinds []string `json:"media_kinds"`
+	HasAPIKey  bool     `json:"has_api_key"`
+	Revision   int
+}
+
+type refusal struct{ Code, Reason, Host string }
+
+func (s *site) newIndexer(name, protocol, path, key string) object {
+	return object{"name": name, "protocol": protocol, "address": s.indexer.URL + path, "api_key": key}
+}
+
+// addIndexer saves the working site of the stand-in. The module must be on.
+func (s *site) addIndexer(ctx context.Context, t *testing.T, name string) indexerSite {
+	t.Helper()
+	var saved indexerSite
+	s.do(ctx, t, http.StatusCreated, "indexer-"+name, http.MethodPost, "/indexers/sites", s.newIndexer(name, "newznab", "/newznab/api", standin.IndexerKey), &saved)
+	return saved
+}
+
+// answer sends a request and returns its status and what it refuses.
+func (s *site) answer(ctx context.Context, t *testing.T, person interface {
+	Send(ctx context.Context, method, path string, input any) (int, []byte, error)
+}, method, path string, input any,
+) (int, refusal) {
+	t.Helper()
+	status, body, err := person.Send(ctx, method, path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refused refusal
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &refused); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+	}
+	return status, refused
+}
+
+// checkIndexersOff: IX-1, on a new installation.
+func checkIndexersOff(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	some := "/indexers/sites/" + noRecord
+	for _, call := range [][2]string{{http.MethodGet, "/indexers/sites"}, {http.MethodPost, "/indexers/sites"}, {http.MethodPut, some}, {http.MethodDelete, some}, {http.MethodPost, some + "/test"}} {
+		body := s.newIndexer("Site", "newznab", "/newznab/api", standin.IndexerKey)
+		if status, refused := s.answer(ctx, t, s.api, call[0], call[1], body); status != http.StatusNotFound || refused.Code != "module_disabled" {
+			t.Errorf("%s %s as the owner: %d %+v, want 404 module_disabled", call[0], call[1], status, refused)
+		}
+		if status, refused := s.answer(ctx, t, s.member, call[0], call[1], body); status != http.StatusNotFound || refused.Code != "module_disabled" {
+			t.Errorf("%s %s as a member: %d %+v, want 404 module_disabled", call[0], call[1], status, refused)
+		}
+		if status, _ := s.answer(ctx, t, s.bloom.Visitor(), call[0], call[1], body); status != http.StatusUnauthorized {
+			t.Errorf("%s %s as a visitor: %d, want 401", call[0], call[1], status)
+		}
+	}
+	if calls := len(s.indexer.Calls("", "")); calls != 0 {
+		t.Errorf("the site got %d calls", calls)
+	}
+}
+
+// checkIndexerSave: IX-4.
+func checkIndexerSave(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	s.switchModule(ctx, t, "indexers", true)
+	saved := s.addIndexer(ctx, t, "Right")
+	if !slices.Equal(saved.MediaKinds, []string{"movies", "series"}) || !saved.HasAPIKey {
+		t.Errorf("the right data gave %+v", saved)
+	}
+	s.do(ctx, t, http.StatusCreated, "indexer-empty", http.MethodPost, "/indexers/sites", s.newIndexer("Empty", "torznab", "/empty", standin.IndexerKey), nil)
+	gone, err := standin.NewIndexer(ctx, *address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := s.newIndexer("Dead", "newznab", "/newznab/api", standin.IndexerKey)
+	dead["address"] = gone.URL + "/newznab/api"
+	closeIt(t, gone.Close)
+	for name, test := range map[string]struct {
+		input object
+		want  refusal
+	}{
+		"a wrong key":                {s.newIndexer("Key", "newznab", "/newznab/api", "not-the-key"), refusal{"indexer_check_failed", "unauthorized", ""}},
+		"a web page":                 {s.newIndexer("Page", "newznab", "/page/api", standin.IndexerKey), refusal{"indexer_check_failed", "malformed", ""}},
+		"torrents entered as Usenet": {s.newIndexer("Protocol", "newznab", "/torznab/api", standin.IndexerKey), refusal{"indexer_check_failed", "wrong_protocol", ""}},
+		"Usenet entered as torrents": {s.newIndexer("Protocol", "torznab", "/newznab/api", standin.IndexerKey), refusal{"indexer_check_failed", "wrong_protocol", ""}},
+		"a redirect to another host": {s.newIndexer("Moved", "newznab", "/moved/api", standin.IndexerKey), refusal{"indexer_check_failed", "host_not_allowed", "elsewhere.example.com"}},
+		"a site that is gone":        {dead, refusal{"indexer_check_failed", "unavailable", ""}},
+		"the same name":              {s.newIndexer("RIGHT", "newznab", "/newznab/api", standin.IndexerKey), refusal{"already_exists", "", ""}},
+		"the key in the address":     {s.newIndexer("Leak", "newznab", "/newznab/api/"+standin.IndexerKey, standin.IndexerKey), refusal{"validation_failed", "", ""}},
+	} {
+		want := http.StatusUnprocessableEntity
+		if test.want.Code == "already_exists" {
+			want = http.StatusConflict
+		}
+		if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites", test.input); status != want || refused != test.want {
+			t.Errorf("%s: %d %+v, want %d %+v", name, status, refused, want, test.want)
+		}
+	}
+	var list struct{ Items []indexerSite }
+	s.do(ctx, t, http.StatusOK, "indexer-list", http.MethodGet, "/indexers/sites", nil, &list)
+	names := make([]string, 0, len(list.Items))
+	for _, one := range list.Items {
+		names = append(names, one.Name)
+	}
+	if !slices.Equal(names, []string{"Empty", "Right"}) {
+		t.Errorf("saved are %q, want only the two that work", names)
+	}
+}
+
+// checkIndexerPermissions: IX-3 for sites. The access matrix has every other person.
+func checkIndexerPermissions(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	before, calls := s.snapshot(ctx, t)["indexer_sites"], len(s.indexer.Calls("", ""))
+	id := find(before, "name", "Right")["id"]
+	path := "/indexers/sites/" + text(id)
+	change := s.newIndexer("Changed", "newznab", "/newznab/api", standin.IndexerKey)
+	change["revision"] = 1
+	for _, call := range [][2]string{{http.MethodPost, "/indexers/sites"}, {http.MethodPut, path}, {http.MethodPost, path + "/test"}, {http.MethodDelete, path}} {
+		if status, refused := s.answer(ctx, t, s.member, call[0], call[1], change); status != http.StatusForbidden {
+			t.Errorf("%s %s as a member: %d %+v, want 403", call[0], call[1], status, refused)
+		}
+	}
+	after := s.snapshot(ctx, t)["indexer_sites"]
+	if len(after.Rows) != len(before.Rows) || find(after, "id", text(id))["name"] != find(before, "id", text(id))["name"] || len(s.indexer.Calls("", "")) != calls {
+		t.Errorf("a member changed the sites or called one: %v", after.Rows)
+	}
+	change["name"] = "Right again"
+	var changed indexerSite
+	s.do(ctx, t, http.StatusOK, "indexer-change", http.MethodPut, path, change, &changed)
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPut, path, change); changed.Revision != 2 || status != http.StatusConflict || refused.Code != "indexer_site_changed" {
+		t.Errorf("the change gave %+v, and a second one from the old page %d %+v", changed, status, refused)
+	}
+	change["revision"], change["api_key"], change["searches_per_day"] = 2, "", 5 // as a form sends it
+	s.do(ctx, t, http.StatusOK, "indexer-limit", http.MethodPut, path, change, &changed)
+	began, tests := time.Now(), make(chan error, 2)
+	for range 2 {
+		go func() {
+			status, body, err := s.api.Send(ctx, http.MethodPost, path+"/test", nil)
+			if err == nil && status != http.StatusOK {
+				err = fmt.Errorf("%d %s", status, body)
+			}
+			tests <- err
+		}()
+	}
+	if err := errors.Join(<-tests, <-tests); err != nil || !changed.HasAPIKey {
+		t.Errorf("two tests at once after a change of the limit, with a key: %t, %v", changed.HasAPIKey, err)
+	}
+	s.assertApart(t, began)
+	other := s.newIndexer("Right again", "newznab", "/newznab/api", "")
+	delete(other, "api_key")
+	other["revision"], other["address"] = 3, strings.Replace(s.indexer.URL, "http://", "https://", 1)+"/newznab/api"
+	calls = len(s.indexer.Calls("", ""))
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPut, path, other); status != http.StatusUnprocessableEntity || refused.Code != "validation_failed" || len(s.indexer.Calls("", "")) != calls {
+		t.Errorf("another origin without the key: %d %+v", status, refused)
+	}
+}
+
+// assertApart: one call at a time for the site, 2 seconds after the one before.
+func (s *site) assertApart(t *testing.T, since time.Time) {
+	t.Helper()
+	calls := slices.DeleteFunc(s.indexer.Calls("", "/newznab"), func(call standin.Call) bool { return call.At.Before(since) })
+	if len(calls) < 4 {
+		t.Errorf("the site got %d calls from two tests, want 4", len(calls))
+	}
+	for index := 1; index < len(calls); index++ {
+		if gap := calls[index].At.Sub(calls[index-1].At); gap < 1900*time.Millisecond { // the stand-in and Bloom note different moments
+			t.Errorf("call %d came %s after the one before", index, gap)
+		}
+	}
+}
+
+// checkNoCallsWhileOff: IX-1 and its control. The time is 10 minutes with --indexers.
+func checkNoCallsWhileOff(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	s.switchModule(ctx, t, "indexers", false)
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	count := func(path string) int { return len(s.indexer.Calls("", path)) }
+	all, saved := count(""), map[string]int{"/newznab": count("/newznab"), "/empty": count("/empty")}
+	select {
+	case <-time.After(*moduleOff):
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got := count("") - all; got != 0 {
+		t.Errorf("the sites got %d calls in %s", got, *moduleOff)
+	}
+	s.switchModule(ctx, t, "indexers", true)
+	s.wait(ctx, t, time.Minute, "each site gets a call", func(context.Context) error {
+		for path, before := range saved {
+			if count(path) == before {
+				return fmt.Errorf("%s got none", path)
+			}
+		}
+		return nil
+	})
+}
+
+// checkIndexerSecrets: IX-11 for the sites. The key is in no record that can be read, no
+// log, and no answer. The same search finds the name of the site, and the site got the key.
+func checkIndexerSecrets(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	if s.indexer.WithKey() == 0 {
+		t.Error("no site got the key, so this shows nothing")
+	}
+	named := false
+	for table, content := range s.snapshot(ctx, t) {
+		for _, row := range content.Rows {
+			for column, value := range row {
+				if strings.Contains(value, standin.IndexerKey) {
+					t.Errorf("%s.%s has the key", table, column)
+				}
+				named = named || strings.Contains(value, "Right again")
+			}
+		}
+	}
+	files := 0
+	err := filepath.WalkDir(s.evidence, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || strings.HasSuffix(path, "-calls.json") { // The stand-ins keep what they got.
+			return err
+		}
+		content, err := os.ReadFile(path)
+		files++
+		if strings.Contains(string(content), standin.IndexerKey) {
+			t.Errorf("%s has the key", filepath.Base(path))
+		}
+		return err
+	})
+	if err != nil || files < 5 || !named {
+		t.Errorf("read %d files (%v), and the records name the site: %t", files, err, named)
+	}
+}

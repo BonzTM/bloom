@@ -436,6 +436,11 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/comments", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/resolve", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/problem-reports/{id}/reopen", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionReportsManage}, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/indexers/sites", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/indexers/sites", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},
+		{method: http.MethodPut, path: "/api/v1/indexers/sites/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},
+		{method: http.MethodDelete, path: "/api/v1/indexers/sites/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/indexers/sites/{id}/test", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},
 	}
 }
 

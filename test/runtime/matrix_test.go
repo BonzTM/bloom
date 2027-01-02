@@ -314,7 +314,7 @@ func (s *matrixSite) canSignIn() map[string]map[string]bool {
 // moves the end of the session, and workers note how each connection and channel answers.
 // Only the worker of the calendar writes its tables, once a minute.
 func unrelated(d records.Difference) bool {
-	return d.Table == "connection_health" || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
+	return d.Table == "connection_health" || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
 		d.Table == "sessions" && d.What == records.Changed && (d.Column == "data" || d.Column == "expiry")
 }
 

@@ -30,8 +30,8 @@ func TestRunStartsEveryWorker(t *testing.T) {
 		"mediauser.(*Expirer).Run",
 		"notify.(*Worker).Run",
 		"playback.(*Manager).run",
-		"runtime.(*moduleSupervisor).run", // indexers
-		"runtime.(*moduleSupervisor).run", // downloaders
+		"runtime.(*moduleSupervisor).run", // Indexers is off, so its worker does not run.
+		"runtime.(*moduleSupervisor).run", // Downloaders
 	}
 	if before := settledWorkers(nil); len(before) != 0 {
 		t.Fatalf("an earlier Bloom left workers behind: %v", before)
