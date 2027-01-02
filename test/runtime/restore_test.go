@@ -130,7 +130,7 @@ func newRestoreRun(ctx context.Context, t *testing.T, engine string) *restoreRun
 	}
 	checkNoneEmpty(t, withoutEmptyTables(run.want))
 	compareDigests(t, run.backup.Digests, run.want)
-	run.server, err = harness.NewDatabase(ctx, "postgres", t.TempDir())
+	run.server, err = harness.NewDatabase(ctx, "postgres", t.TempDir(), false)
 	t.Cleanup(func() { closeIt(t, run.server.Close) })
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func (r *restoreRun) newTarget(ctx context.Context, t *testing.T, engine string)
 		name := strings.ToLower(strings.NewReplacer("/", "_", "-", "_").Replace(t.Name()))
 		database, err = r.server.Another(ctx, fmt.Sprintf("%.40s_%d", name[max(0, len(name)-40):], time.Now().UnixNano()%1e6))
 	} else {
-		database, err = harness.NewDatabase(ctx, engine, t.TempDir())
+		database, err = harness.NewDatabase(ctx, engine, t.TempDir(), false)
 	}
 	if err != nil {
 		t.Fatal(err)

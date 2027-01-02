@@ -26,8 +26,9 @@ type Database struct {
 	idFile string
 }
 
-// NewDatabase makes a database for "sqlite" or "postgres". Call Close also after an error.
-func NewDatabase(ctx context.Context, engine, folder string) (*Database, error) {
+// NewDatabase makes a database for "sqlite" or "postgres". A SQLite database is a file in
+// the folder. With inMemory, PostgreSQL keeps its files in memory. Call Close also after an error.
+func NewDatabase(ctx context.Context, engine, folder string, inMemory bool) (*Database, error) {
 	switch engine {
 	case "sqlite":
 		path := filepath.Join(folder, "bloom.db")
@@ -37,18 +38,21 @@ func NewDatabase(ctx context.Context, engine, folder string) (*Database, error) 
 		}, nil
 	case "postgres":
 		database := &Database{Driver: engine, idFile: filepath.Join(folder, "container-id")}
-		return database, database.startPostgres(ctx)
+		return database, database.startPostgres(ctx, inMemory)
 	default:
 		return &Database{}, fmt.Errorf("unknown database %q", engine)
 	}
 }
 
-func (d *Database) startPostgres(ctx context.Context) error {
+func (d *Database) startPostgres(ctx context.Context, inMemory bool) error {
 	// An interrupt must not stop this command halfway: Close could then miss the container.
-	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, "run", "-d", "--rm", "--cidfile", d.idFile,
-		"--name", "bloom-workers-"+strings.ToLower(rand.Text()),
-		"-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=bloom", "-e", "POSTGRES_PASSWORD=bloom",
-		"-e", "POSTGRES_DB=bloom", postgresImage); err != nil {
+	run := []string{"run", "-d", "--rm", "--cidfile", d.idFile, "--name", "bloom-workers-" + strings.ToLower(rand.Text())}
+	if inMemory {
+		run = append(run, "--tmpfs", "/var/lib/postgresql/data")
+	}
+	run = append(run, "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=bloom", "-e", "POSTGRES_PASSWORD=bloom",
+		"-e", "POSTGRES_DB=bloom", postgresImage)
+	if _, err := docker(context.WithoutCancel(ctx), 3*time.Minute, run...); err != nil {
 		return err
 	}
 	container, err := d.container()

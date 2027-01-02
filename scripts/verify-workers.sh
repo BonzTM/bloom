@@ -70,7 +70,8 @@ for argument in "$@"; do
 done
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/bloom-workers.XXXXXX")" || die "cannot create a temporary folder"
-trap 'rm -rf -- "$work"' EXIT
+memory=""
+trap 'rm -rf -- "$work" ${memory:+"$memory"}' EXIT
 evidence="${EVIDENCE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/bloom-evidence.XXXXXX")}"
 if [ -z "$evidence" ] || ! mkdir -p "$evidence"; then die "cannot create the evidence folder"; fi
 evidence="$(realpath -- "$evidence")"
@@ -152,6 +153,18 @@ if [ "$mode" != backup ] && command -v "${CC:-gcc}" >/dev/null; then race=(-race
 
 address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')}"
 [ -n "$address" ] || die "no Docker bridge; set STANDIN_ADDRESS to a private address of this machine"
+
+# Some checks measure how fast Bloom answers, and each sign-in waits for the disk. The disk of
+# a CI runner can keep even a small write waiting, so the databases are in memory. A backup
+# writes whole databases, and nobody waits for it: that one stays on the disk.
+if [ "$mode" != backup ]; then
+  free="$(df --output=avail -k /dev/shm 2>/dev/null | tail -1)"
+  if [ "${free:-0}" -ge 2097152 ] && memory="$(mktemp -d /dev/shm/bloom-workers.XXXXXX)"; then
+    options+=(-memory "$memory")
+  else
+    echo "verify-workers: no 2 GB free in /dev/shm, so the databases are on the disk" >&2
+  fi
+fi
 
 # The calendar and the pages of an upgrade are read in a browser.
 if [ "$mode" = workers ] || [ "$mode" = upgrade ]; then

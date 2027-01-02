@@ -68,6 +68,8 @@ func Open(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) (
 	dsn := cfg.DSN
 	foreignKeysDefaultApplied := false
 	if cfg.Driver == config.DriverSQLite {
+		// Bloom does not set "synchronous" to NORMAL for speed: a download is recorded before it is
+		// sent, and after a power cut a lost record would send it a second time.
 		dsn, foreignKeysDefaultApplied = sqliteDSNWithForeignKeys(dsn)
 		if foreignKeysDefaultApplied {
 			logger.InfoContext(ctx, "added SQLite foreign key pragma")
