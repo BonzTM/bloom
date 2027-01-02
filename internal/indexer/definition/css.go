@@ -23,17 +23,35 @@ var (
 	countArgument = regexp.MustCompile(`^\(\s*[-+\dnodevODEVN\s]+\)`)
 )
 
+// maxSearchDepth limits :has inside of :has. Each level searches all elements below once
+// more for each element, and nothing can stop the library within one. No public file has
+// more than 2.
+const maxSearchDepth = 2
+
+var errBrackets = fmt.Errorf("its brackets do not match, or are deeper than %d levels", maxSelectorDepth)
+
 // checkCSS refuses everything that is not in the list, before the library sees it. An
 // escape is only allowed inside a text, so that no name can hide behind one.
 func checkCSS(source string) error {
-	level := 0
+	var open []string // the condition of each bracket that is not closed
 	for at := 0; at < len(source); {
 		length, change, err := measureCSS(source[at:])
 		if err != nil {
 			return err
 		}
-		if level += change; level > maxSelectorDepth || level < 0 {
-			return fmt.Errorf("its brackets do not match, or are deeper than %d levels", maxSelectorDepth)
+		switch {
+		case change > 0:
+			open = append(open, strings.ToLower(source[at:at+length]))
+		case change < 0 && len(open) > 0:
+			open = open[:len(open)-1]
+		case change < 0:
+			return errBrackets
+		}
+		if len(open) > maxSelectorDepth {
+			return errBrackets
+		}
+		if searches := len(slices.DeleteFunc(slices.Clone(open), func(condition string) bool { return condition != ":has(" })); searches > maxSearchDepth {
+			return fmt.Errorf("it has more than %d levels of :has", maxSearchDepth)
 		}
 		at += length
 	}

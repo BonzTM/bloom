@@ -2,11 +2,13 @@ package definition
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"io"
 	"strings"
 
+	"github.com/andybalholm/cascadia"
 	"golang.org/x/net/html"
 )
 
@@ -21,7 +23,10 @@ func parseXML(data []byte) (*html.Node, error) {
 	decoder.Entity = xml.HTMLEntity
 	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
 	document := &html.Node{Type: html.DocumentNode}
-	for parent, level := document, 0; ; {
+	for parent, level, parts := document, 0, 0; ; parts++ {
+		if parts > maxParts {
+			return nil, errTooManyParts
+		}
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) && document.FirstChild != nil {
 			return document, nil
@@ -49,3 +54,73 @@ func parseXML(data []byte) (*html.Node, error) {
 		}
 	}
 }
+
+// xmlElement is an element of parseXML.
+type xmlElement struct{ node *html.Node }
+
+func (e xmlElement) find(ctx context.Context, selector Selector) (element, bool, error) {
+	nodes, err := matchesBelow(ctx, e.node, selector.CSS, 1)
+	if err != nil || len(nodes) == 0 {
+		return nil, false, err
+	}
+	return xmlElement{nodes[0]}, true, nil
+}
+
+// matchesBelow finds elements below a node, and not the node itself. It can stop at each
+// of them, which the library cannot.
+func matchesBelow(ctx context.Context, node *html.Node, selector cascadia.Matcher, most int) ([]*html.Node, error) {
+	var found []*html.Node
+	for below := range node.Descendants() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if below.Type == html.ElementNode && selector.Match(below) {
+			if found = append(found, below); len(found) == most {
+				break
+			}
+		}
+	}
+	return found, nil
+}
+
+func (e xmlElement) text(attribute string) (string, bool) {
+	if attribute != "" {
+		for _, known := range e.node.Attr {
+			if known.Key == strings.ToLower(attribute) {
+				return known.Val, true
+			}
+		}
+		return "", false
+	}
+	var text strings.Builder
+	for node := range e.node.Descendants() {
+		if node.Type == html.TextNode {
+			text.WriteString(node.Data)
+		}
+	}
+	return text.String(), true
+}
+
+func (e xmlElement) matches(test Case, _ string) bool {
+	return test.Selector != nil && (test.Selector.CSS.Match(e.node) || cascadia.Query(e.node, test.Selector.CSS) != nil)
+}
+
+// rows returns nothing for a feed without items. Another document has no results, and
+// says something else.
+func (e xmlElement) rows(ctx context.Context, selector Selector) ([]element, error) {
+	nodes, err := matchesBelow(ctx, e.node, selector.CSS, maxParts)
+	if err != nil {
+		return nil, err
+	}
+	if len(nodes) == 0 && cascadia.Query(e.node, feedRoot) == nil {
+		return nil, errNoRows
+	}
+	rows := make([]element, 0, len(nodes))
+	for _, node := range nodes {
+		rows = append(rows, xmlElement{node})
+	}
+	return rows, nil
+}
+
+// feedRoot is what every feed of the public files has.
+var feedRoot = cascadia.MustCompile("channel")

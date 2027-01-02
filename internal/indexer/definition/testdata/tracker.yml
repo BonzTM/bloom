@@ -1,0 +1,71 @@
+# Written for the tests of Bloom. Many trackers have an API of this shape.
+id: tracker
+name: Tracker
+type: private
+encoding: UTF-8
+links: [https://tracker.test/]
+settings:
+  - {name: apikey, type: text, label: Key}
+  - {name: free, type: checkbox, label: Free only}
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies/HD, desc: Films}
+    - {id: 2, cat: TV, desc: Shows}
+  modes:
+    search: [q]
+search:
+  paths:
+    - path: api/torrents/filter
+      response: {type: json}
+  rows:
+    selector: "data{{ if .Config.free }}:has(attributes.freeleech:contains(100%)){{ else }}{{ end }}"
+    attribute: attributes
+    count:
+      selector: total
+  fields:
+    category:
+      selector: category_id
+    title_optional:
+      selector: name
+    title_filename:
+      selector: files[0].name
+      optional: true
+    title:
+      text: "{{ if .Result.title_filename }}{{ .Result.title_filename }}{{ else }}{{ .Result.title_optional }}{{ end }}"
+    _id:
+      selector: ..id
+    details:
+      text: "{{ .Config.sitelink }}torrents/{{ .Result._id }}"
+    download:
+      selector: download_link
+    infohash:
+      selector: info_hash
+      optional: true
+    genre:
+      selector: meta.genres
+    _internal:
+      selector: internal
+      case:
+        "False": "{{ .False }}"
+        "True": "{{ .True }}"
+    description:
+      text: "{{ if .Result._internal }}Internal {{ else }}{{ end }}{{ .Result.genre }}"
+    seeders:
+      selector: seeders
+    leechers:
+      selector: leechers
+    date:
+      selector: created_at
+      filters:
+        - name: append
+          args: " +00:00"
+        - name: dateparse
+          args: "MM/dd/yyyy HH:mm:ss zzz"
+    size:
+      selector: size
+    downloadvolumefactor:
+      selector: freeleech
+      case:
+        0%: 1
+        100%: 0
+        "*": 1

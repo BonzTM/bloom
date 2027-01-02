@@ -1,0 +1,43 @@
+# Written for the tests of Bloom. One film has several files.
+id: movies
+name: Movies
+type: public
+encoding: UTF-8
+links: [https://movies.test/]
+caps:
+  categorymappings:
+    - {id: 1080p, cat: Movies/HD}
+    - {id: 3D, cat: Movies/3D}
+  modes:
+    search: [q]
+search:
+  paths:
+    - path: list.json
+      response: {type: json, noResultsMessage: nothing found}
+  rows:
+    selector: data.movies
+    attribute: torrents
+    multiple: true
+    missingAttributeEqualsNoResults: true
+  fields:
+    _quality:
+      selector: quality
+    category:
+      text: "{{ .Result._quality }}"
+    title:
+      selector: ..title
+      filters:
+        - name: append
+          args: ".{{ .Result._quality }}"
+    infohash:
+      selector: hash
+    size:
+      selector: size_bytes
+    date:
+      selector: ..date_uploaded_unix
+    seeders:
+      selector: seeds
+      default: 1
+    leechers:
+      selector: peers
+      default: 0

@@ -22,7 +22,7 @@ var (
 	// resultFields are the values of a result. A field with another name only helps to
 	// make one of them, so a template must use it, or its name starts with "_".
 	resultFields = []string{
-		"title", "details", "comments", "download", "magnet", "infohash", "size", "date", "category", "categorydesc", "seeders", "leechers",
+		"title", "details", "comments", "download", "magnet", "infohash", "size", "date", "category", "categorydesc", "seeders", "leechers", "peers",
 		"grabs", "files", "downloadvolumefactor", "uploadvolumefactor", "minimumratio", "minimumseedtime", "description", "poster", "banner",
 		"genre", "year", "imdb", "imdbid", "tmdbid", "tvdbid", "rageid", "tvmazeid", "traktid", "doubanid", "author", "booktitle",
 		"publisher", "artist", "album", "label", "track",

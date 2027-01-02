@@ -51,7 +51,12 @@ These numbers say what the files declare. They do not say that a site works.
 [97d.yml, line 96](https://github.com/Prowlarr/Indexers/blob/ed76c8a33982323ed26881b330c68d103a95b83d/definitions/v11/97d.yml#L96):
 `"2026-12-15T19:52:15.389850+00:00" is returned by Newtonsoft.Json.Linq as 12/15/2026 19:52:15`. So the
 app for which they were written changes such a date before the first filter sees it. Bloom must do the
-same when it reads JSON. What happens to an offset other than `+00:00` is not in the comments.
+same when it reads JSON. What happens to an offset other than `+00:00` is not in the comments. Bloom
+changes the date to UTC first.
+
+**Other values in JSON answers.** The files compare `true` and `false` as `True` and `False` (141 of each), and
+a factor of 1.0 as a text without a dot: 31 of them tell free results by
+`down_multiplier:contains(.)`. A list becomes one text with commas, as the description asks for genres.
 
 **What each filter means.** "Description" is the
 [description of the format](https://github.com/Jackett/Jackett/wiki/Definition-format#filters), read on
