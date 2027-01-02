@@ -100,6 +100,13 @@ func (d Download) Removable(now time.Time) bool {
 	return d.Phase == DownloadFollowing && d.JobID != "" && !d.ClientGone && !d.Missing && d.RemovedAt.IsZero() && d.RemovalState(now) != DownloadRemovalRuns
 }
 
+// OlderThanItsRemoval reports whether a look began before Bloom removed or paused the job. It
+// still has the job as it was.
+func (d Download) OlderThanItsRemoval(look DownloadLook) bool {
+	paused := d.HandledHow == DownloadHandledByPause && !look.At.After(d.HandledAt)
+	return paused || !look.At.After(d.RemovedAt)
+}
+
 // DownloadRemovals stores what people ask for and what came of it.
 type DownloadRemovals interface {
 	// BeginDownloadRemoval returns ErrDownloadPhase when the download has no job that can be

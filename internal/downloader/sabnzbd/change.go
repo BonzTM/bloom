@@ -86,6 +86,10 @@ func (c *Client) PlanRemoval(ctx context.Context, ref core.DownloadJobRef) (core
 	if !isID(ref.ID) || !ref.Mark.Valid() {
 		return core.DownloadRemovalPlan{}, fmt.Errorf("sabnzbd job: %w", core.ErrInvalidArgument)
 	}
+	// Nobody is asked about something that the removal refuses.
+	if _, err := c.version(ctx, operation); err != nil {
+		return core.DownloadRemovalPlan{}, err
+	}
 	found, err := c.Jobs(ctx)
 	if err != nil {
 		return core.DownloadRemovalPlan{}, err

@@ -118,7 +118,9 @@ func (c *Client) Pause(ctx context.Context, ref core.DownloadJobRef) error {
 			return err
 		}
 		switch {
-		case !one.inQueue || one.state() == core.DownloadPaused:
+		case !one.inQueue: // It ended, and a person has to see how.
+			return failure(operation, core.DownloadClientJobChanged)
+		case one.state() == core.DownloadPaused:
 			return nil
 		case one.state() == core.DownloadProcessing: // It says yes for this one too, and goes on.
 			busy := failure(operation, core.DownloadClientRejected)

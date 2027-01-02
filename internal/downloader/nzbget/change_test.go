@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,7 +186,7 @@ func TestPauseStopsAnUnfinishedJob(t *testing.T) {
 		"it unpacks":           {"listgroups", []string{"UNPACKING"}, 0, core.DownloadClientRejected},
 		"it is complete now":   {"listgroups", []string{"DOWNLOADING", "PP_QUEUED"}, 1, core.DownloadClientRejected},
 		"it never stops":       {"listgroups", []string{"DOWNLOADING"}, pauseLooks, core.DownloadClientTimeout},
-		"it failed":            {"history", []string{"FAILURE/PAR"}, 0, ""},
+		"it failed":            {"history", []string{"FAILURE/PAR"}, 0, core.DownloadClientJobChanged},
 	} {
 		s := newStandin(t)
 		looks := 0
@@ -203,6 +204,29 @@ func TestPauseStopsAnUnfinishedJob(t *testing.T) {
 		calls := s.received("editqueue")
 		if len(calls) != test.pauses || len(calls) > 0 && fmt.Sprint(calls[0].Params) != "[GroupPause 0  [7]]" {
 			t.Errorf("%s: calls %+v, want %d", name, calls, test.pauses)
+		}
+	}
+	// The last part comes with the pause, and the job ends. Nobody may read that it is paused.
+	for _, end := range []string{"SUCCESS/UNPACK", "FAILURE/PAR"} {
+		s := newStandin(t)
+		var asked atomic.Bool
+		s.answers["editqueue"] = func(w http.ResponseWriter, r *http.Request) {
+			asked.Store(true)
+			result(`true`)(w, r)
+		}
+		s.answers["listgroups"] = func(w http.ResponseWriter, r *http.Request) {
+			if asked.Load() {
+				result(`[]`)(w, r)
+				return
+			}
+			result(record(t, map[string]any{"Status": "DOWNLOADING"}))(w, r)
+		}
+		s.answers["history"] = func(w http.ResponseWriter, r *http.Request) { result(record(t, map[string]any{"Status": end}))(w, r) }
+		client := s.client()
+		client.pauseWait = time.Millisecond
+		err := client.Pause(t.Context(), core.DownloadJobRef{ID: "7", Mark: mark("a")})
+		if downloader.ReasonOf(err) != core.DownloadClientJobChanged {
+			t.Errorf("it ends as %s during the pause: %v", end, err)
 		}
 	}
 	s := newStandin(t)

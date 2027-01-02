@@ -298,7 +298,7 @@ it("removes a job and keeps its files, after a question that says where", async 
     name: "Remove the job, keep its files",
   });
   expect(question).toHaveTextContent(
-    /Bloom deletes no file\..*Its files \(1\.5 GB\) stay in \/data\/one\./u,
+    /Size: 1\.5 GB.*Bloom deletes no file\..*Its files stay in \/data\/one\./u,
   );
   await user.click(within(question).getByRole("button", { name: "Cancel" }));
   expect(button).toHaveFocus();
@@ -375,6 +375,25 @@ it.each([
       .getAllByRole("button")
       .map((one) => one.textContent),
   ).toEqual(["Close", "Close"]);
+});
+
+it.each([
+  { way: "keep_files", inside: true, folder: "/incomplete" },
+  { way: "pause", folder: "/inter/one" },
+  { refusal: "deletes_folder", folder: "/inter/one" },
+  { refusal: "busy" },
+] as const)("names the size in the question for %j", async (plan) => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([atUsenet(1)]);
+  setMockRemovalPlan({ ...plan, size: 1_500_000_000 });
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  expect(
+    await within(screen.getByRole("dialog")).findByText("Size: 1.5 GB"),
+  ).toBeVisible();
 });
 
 it("says why the client gave no answer to the question, and what changed after it", async () => {

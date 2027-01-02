@@ -45,7 +45,12 @@ export function RemoveQuestion({
       ) : plan.isError ? (
         <p role="alert">{describeActionError(plan.error, download)}</p>
       ) : (
-        <PlanText plan={plan.data} download={download} />
+        <>
+          {plan.data.size === undefined ? null : (
+            <p>Size: {sizeText(plan.data.size)}</p>
+          )}
+          <PlanText plan={plan.data} download={download} />
+        </>
       )}
       <span className="row-actions">
         {way === undefined ? null : (
@@ -109,17 +114,13 @@ function PlanText({
   return <p className="download-look">{refusalText(plan, program, folder)}</p>;
 }
 
-function placeText(
-  { folder, inside, size = 0 }: RemovalPlan,
-  program: string,
-): string {
-  const files = size === 0 ? "Its files" : `Its files (${sizeText(size)})`;
+function placeText({ folder, inside }: RemovalPlan, program: string): string {
   if (folder === undefined) {
-    return `${files} stay where ${program} keeps what is not complete.`;
+    return `Its files stay where ${program} keeps what is not complete.`;
   }
   return inside === true
     ? `What it has of its files stays in ${folder}, in a folder with the name of the job.`
-    : `${files} stay in ${folder}.`;
+    : `Its files stay in ${folder}.`;
 }
 
 function refusalText(

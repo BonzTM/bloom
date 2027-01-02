@@ -198,8 +198,8 @@ type DownloadClientWriter interface {
 // DownloadPauser is a client that stops a job in place of its removal, because it cannot
 // remove the job and keep the files.
 type DownloadPauser interface {
-	// Pause stops a job that waits or downloads, and leaves one that ended as it is. It reads
-	// the job again and compares the ID and the mark directly before, as Remove does. Without
+	// Pause stops a job that waits or downloads. One that ended, also meanwhile, stays as it is,
+	// and the error is JobChanged. It reads the job again and compares the ID and the mark directly before, as Remove does. Without
 	// an error, the job has really stopped. That can take some seconds.
 	Pause(ctx context.Context, job DownloadJobRef) error
 }

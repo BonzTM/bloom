@@ -926,6 +926,7 @@ UPDATE downloads
 SET is_missing = CASE WHEN absent_since IS NOT NULL AND absent_since <= ?1 THEN TRUE ELSE is_missing END,
     absent_since = CASE WHEN absent_since IS NULL OR absent_since > ?2 THEN ?2 ELSE absent_since END
 WHERE client_id = ?3 AND phase = 'following' AND removed_at IS NULL AND look_number < ?4
+  AND (handled_how <> 'paused' OR handled_at IS NULL OR handled_at < ?2)
   AND (absent_since IS NULL OR absent_since > ?2 OR (NOT is_missing AND absent_since <= ?1))
 `
 
@@ -1001,6 +1002,7 @@ SET phase = 'following', reason = '', job_id = ?1, job_state = ?2, look = ?3,
     removed_at = CASE WHEN CAST(?11 AS INTEGER) = 1 THEN NULL ELSE removed_at END,
     sealed_ref = CASE WHEN CAST(?12 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE client_id = ?13 AND mark = ?14 AND look_number = ?15
+  AND (handled_how <> 'paused' OR handled_at IS NULL OR handled_at < ?4)
 `
 
 type RecordDownloadJobParams struct {
@@ -1023,7 +1025,8 @@ type RecordDownloadJobParams struct {
 
 // The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
 // can choose Handled or Remove meanwhile, so a look writes there only what it has to change: it
-// reopens the download, it sees the pause that Bloom asked for, or a removed job is there again.
+// reopens the download, it sees the pause that Bloom asked for, or a removed job is there again. A
+// look from before the pause by Bloom changes nothing.
 func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, recordDownloadJob,
 		arg.JobID,

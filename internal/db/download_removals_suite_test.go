@@ -157,3 +157,39 @@ func testDownloadPausedByBloom(t *testing.T, s *downloadSuite) {
 		}
 	}
 }
+
+// A slow look has the job from before the pause. It must not open the download again.
+func testLookFromBeforeThePause(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	old := core.DownloadLook{Number: 9, At: siteStart.Add(9 * time.Second), State: core.DownloadDownloading, Left: 5, Size: 9}
+	for name, overlaps := range map[string]bool{"it comes after the pause": false, "the pause comes while it is stored": true} {
+		download := s.create(t, name)
+		s.saw(t, download, 0, core.DownloadDownloading)
+		removal := s.begin(t, download.ID, core.DownloadRemovalPauses, 10*time.Second)
+		pause := once(func() {
+			if err := s.store.EndDownloadRemoval(t.Context(), removal, true, removal.At.Add(time.Second)); err != nil {
+				t.Error(err)
+			}
+		})
+		if !overlaps {
+			pause()
+		}
+		if err := db.RecordLook(t.Context(), s.store, s.client.ID, download.Mark, "job", old, pause); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.store.MarkAbsentDownloads(t.Context(), s.client.ID, old, 5*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		got := s.get(t, download.ID)
+		if got.HandledHow != core.DownloadHandledByPause || got.Look.Number != 1 || got.Look.Left != 0 || !got.AbsentSince.IsZero() {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if view := s.viewOf(t, download.ID); view != core.DownloadViewEnded {
+			t.Errorf("%s: it is in %s", name, view)
+		}
+		s.saw(t, download, 30*time.Second, core.DownloadDownloading) // A later one tells that it runs.
+		if got := s.get(t, download.ID); !got.HandledAt.IsZero() {
+			t.Errorf("%s: somebody resumed it: %+v", name, got)
+		}
+	}
+}

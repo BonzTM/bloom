@@ -244,8 +244,8 @@ func (s *downloads) recordLook(ctx context.Context, clientID string, mark core.D
 		if errors.Is(err, core.ErrNotFound) {
 			return nil
 		}
-		if err != nil || download.Look.Number >= look.Number || !look.At.After(download.RemovedAt) {
-			return wrapDB(operation, err) // A look from before the removal still has the job.
+		if err != nil || download.Look.Number >= look.Number || download.OlderThanItsRemoval(look) {
+			return wrapDB(operation, err)
 		}
 		// Somebody can choose Handled until the write. That is for this job, and not for a new one.
 		read, begins := download, look.Skipped == "" && download.BeginsAnew(jobID, look)

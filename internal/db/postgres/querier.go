@@ -676,7 +676,8 @@ type Querier interface {
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
 	// The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
 	// can choose Handled or Remove meanwhile, so a look writes there only what it has to change: it
-	// reopens the download, it sees the pause that Bloom asked for, or a removed job is there again.
+	// reopens the download, it sees the pause that Bloom asked for, or a removed job is there again. A
+	// look from before the pause by Bloom changes nothing.
 	RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error)
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)

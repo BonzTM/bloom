@@ -67,6 +67,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download is removed and its files are left":      testDownloadRemoved,
 		"download is removed and the answer is lost":      testRemovalWithoutAnswer,
 		"download is paused and followed no more":         testDownloadPausedByBloom,
+		"download stays paused after an older look":       testLookFromBeforeThePause,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"sends of each client for the alerts":             testClientSends,

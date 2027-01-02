@@ -159,7 +159,8 @@ RETURNING look_number;
 
 -- The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
 -- can choose Handled or Remove meanwhile, so a look writes there only what it has to change: it
--- reopens the download, it sees the pause that Bloom asked for, or a removed job is there again.
+-- reopens the download, it sees the pause that Bloom asked for, or a removed job is there again. A
+-- look from before the pause by Bloom changes nothing.
 -- name: RecordDownloadJob :execrows
 UPDATE downloads
 SET phase = 'following', reason = '', job_id = sqlc.arg(job_id), job_state = sqlc.arg(job_state), look = sqlc.arg(look),
@@ -173,7 +174,8 @@ SET phase = 'following', reason = '', job_id = sqlc.arg(job_id), job_state = sql
     removal_how = CASE WHEN CAST(sqlc.arg(pauses) AS INTEGER) = 1 THEN '' ELSE removal_how END,
     removed_at = CASE WHEN CAST(sqlc.arg(comes_back) AS INTEGER) = 1 THEN NULL ELSE removed_at END,
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number = sqlc.arg(read);
+WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number = sqlc.arg(read)
+  AND (handled_how <> 'paused' OR handled_at IS NULL OR handled_at < sqlc.narg(looked_at));
 
 -- The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
 -- the time of the last answer, and this is none.
@@ -214,6 +216,7 @@ UPDATE downloads
 SET is_missing = CASE WHEN absent_since IS NOT NULL AND absent_since <= sqlc.arg(missing_from) THEN TRUE ELSE is_missing END,
     absent_since = CASE WHEN absent_since IS NULL OR absent_since > sqlc.arg(at) THEN sqlc.arg(at) ELSE absent_since END
 WHERE client_id = sqlc.arg(client_id) AND phase = 'following' AND removed_at IS NULL AND look_number < sqlc.arg(look_number)
+  AND (handled_how <> 'paused' OR handled_at IS NULL OR handled_at < sqlc.arg(at))
   AND (absent_since IS NULL OR absent_since > sqlc.arg(at) OR (NOT is_missing AND absent_since <= sqlc.arg(missing_from)));
 
 -- name: GetDownloadByMark :one

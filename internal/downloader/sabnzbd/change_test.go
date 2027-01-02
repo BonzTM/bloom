@@ -237,9 +237,12 @@ func TestRemoveAsksForTheVersion(t *testing.T) {
 	s := newStandin(t)
 	s.answers["queue"] = says(list(t, "queue", nil, slot(map[string]any{"nzo_id": "id-1", "status": "Paused"})))
 	s.answers["version"] = says(`{"version":"4.1.0"}`)
-	err := s.client(testKey).Remove(t.Context(), core.DownloadJobRef{ID: "id-1", Mark: mark("a")})
-	if reasonOf(t, err) != core.DownloadClientOldVersion || !strings.Contains(err.Error(), "deletes the whole folder") {
-		t.Errorf("error %v", err)
+	client, ref := s.client(testKey), core.DownloadJobRef{ID: "id-1", Mark: mark("a")}
+	_, planErr := client.PlanRemoval(t.Context(), ref)
+	for name, err := range map[string]error{"the question": planErr, "the removal": client.Remove(t.Context(), ref)} {
+		if reasonOf(t, err) != core.DownloadClientOldVersion || !strings.Contains(err.Error(), "deletes the whole folder") {
+			t.Errorf("%s: error %v", name, err)
+		}
 	}
 	for _, one := range s.received("") {
 		if one.values["name"] == "delete" {

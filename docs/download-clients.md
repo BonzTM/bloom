@@ -125,7 +125,8 @@ where the files are and what it can do. It deletes no file.
 | NZBGet, failed or held for your attention | nothing, because NZBGet can delete the whole folder with the job, also files of others. Look at the folder, and remove the job in NZBGet |
 | qBittorrent | nothing yet. Remove the torrent there |
 
-1. Choose **Remove…**, and read the question. When the job changes before you answer, Bloom does nothing and says so.
+1. Choose **Remove…**, and read the question. When the job changes before you answer, Bloom does nothing and says so. When
+   it ends while NZBGet pauses it, it does not count as paused, and **Downloads** shows how it ended.
 2. Choose what it offers. The download comes to **Needs you** as **Removed**, because its files still take space.
 3. Deal with the files, and choose **Handled**.
 
