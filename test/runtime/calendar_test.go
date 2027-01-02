@@ -616,9 +616,12 @@ func checkManyTitles(ctx context.Context, t *testing.T, s *calendarSite) {
 		s.tmdb.Release(first+index, map[int]string{digital: inDays(1 + index%40)})
 		s.follow(ctx, t, people[index/400], first+index)
 	}
-	s.tmdb.SetAway(false)
-	since := time.Now()
-	s.pass(ctx, t, func() { s.endPause(ctx, t) })
+	var since time.Time
+	s.pass(ctx, t, func() { // Bloom is stopped, so no title is read before the time.
+		s.tmdb.SetAway(false)
+		s.endPause(ctx, t)
+		since = time.Now()
+	})
 	s.wait(ctx, t, 8*time.Minute, "1,000 titles are read", func(ctx context.Context) error {
 		_, page, err := s.calendar(ctx, "many", s.a)
 		if calls := len(s.datesCalls(since)); err == nil && (calls < titles-1 || page.LeftOut != 1) {

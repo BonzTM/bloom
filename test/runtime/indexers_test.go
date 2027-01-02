@@ -393,11 +393,11 @@ func checkNoCallsWhileOff(ctx context.Context, t *testing.T, s *site) {
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
 	}
+	count := func(path string) int { return len(s.indexer.Calls("", path)) }
+	all, saved := count(""), map[string]int{"/newznab": count("/newznab"), "/empty": count("/empty")}
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
-	count := func(path string) int { return len(s.indexer.Calls("", path)) }
-	all, saved := count(""), map[string]int{"/newznab": count("/newznab"), "/empty": count("/empty")}
 	select {
 	case <-time.After(*moduleOff):
 	case <-ctx.Done():

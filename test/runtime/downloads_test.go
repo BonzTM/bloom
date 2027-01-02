@@ -583,9 +583,9 @@ func checkDownloadsModuleOff(ctx context.Context, t *testing.T, s *downloadSite)
 	accepted := s.send(ctx, t, "nzbget", 1)
 	s.until(ctx, t, "just accepted", accepted.ID, "following")
 	s.switchModule(ctx, t, "downloaders", false)
+	calls, files := len(s.downloadClients.Calls("", "")), len(s.indexer.Calls(http.MethodGet, "/file/"))
 	s.downloadClients.Away("sabnzbd", false)
 	s.later(ctx, t)
-	calls, files := len(s.downloadClients.Calls("", "")), len(s.indexer.Calls(http.MethodGet, "/file/"))
 	if err := errors.Join(s.bloom.Stop(), s.bloom.Start(ctx, *binary)); err != nil {
 		t.Fatal(err)
 	}

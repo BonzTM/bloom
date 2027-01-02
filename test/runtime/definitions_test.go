@@ -209,9 +209,11 @@ func (s *site) checkDefinitions(ctx context.Context, t *testing.T) {
 func (s *site) checkDailyLook(ctx context.Context, t *testing.T, source *definitionSource, second *harness.Bloom) {
 	t.Helper()
 	first := s.definitions(ctx, t, "definitions-first").Set.SHA256
+	// The time is from before the change, because Bloom can look at the same moment.
 	dayIsOver := func() time.Time {
+		began := time.Now()
 		s.changeSource(ctx, t, "UPDATE definition_source SET next_look_at = '2020-01-01T00:00:00.000000Z'")
-		return time.Now()
+		return began
 	}
 	looked := func(since time.Time, calls int, sha256, when string) {
 		t.Helper()
