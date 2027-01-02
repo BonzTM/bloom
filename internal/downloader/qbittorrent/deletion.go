@@ -120,8 +120,12 @@ func (c *Client) examine(ctx context.Context, operation string, ref core.Downloa
 }
 
 // knowsProgress compares the files with the whole torrent. For a moment after a check of its parts,
-// qBittorrent says 0 for files that are complete. A hundredth is for what was rounded.
+// qBittorrent says 0 for files that are complete. A hundredth is for what was rounded. For a torrent
+// that failed, both say 0, whatever is on the disk.
 func knowsProgress(whole torrent, records []fileName) bool {
+	if states[whole.State] == core.DownloadFailed {
+		return false
+	}
 	written := 0.0
 	for _, record := range records {
 		if record.Progress == nil {

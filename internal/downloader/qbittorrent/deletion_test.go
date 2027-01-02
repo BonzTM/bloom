@@ -578,3 +578,45 @@ func TestDeletionWithAStaleProgress(t *testing.T) {
 		}
 	}
 }
+
+// One file of a finished torrent is lost, and qBittorrent sees it at its next start. Then it says
+// that no file has anything, and that all is missing. What is left is still on the disk.
+func TestDeletionOfAFailedTorrent(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	const folder = "/downloads/tv/x/Film"
+	for name, test := range map[string]struct {
+		state, before string
+		no            core.DownloadDeletionRefusal
+		left          bool
+	}{
+		"one file is lost":            {state: "missingFiles", before: `["` + folder + `/b.srt"]`, left: true},
+		"they are back":               {state: "missingFiles", before: `["` + folder + `/a.mkv","` + folder + `/b.srt"]`},
+		"all are lost":                {state: "missingFiles", before: `[]`, no: core.DownloadFilesMissing},
+		"qBittorrent could not write": {state: "error", before: `["` + folder + `/a.mkv"]`, left: true},
+	} {
+		s := deletionCase{
+			own:   map[string]any{"state": test.state, "amount_left": 10},
+			files: map[string]string{hashA: `[{"name":"Film/a.mkv","size":7,"progress":0},{"name":"Film/b.srt","size":3,"progress":0}]`},
+		}.standin(t)
+		s.answers["app/getDirectoryContent"] = func(w http.ResponseWriter, r *http.Request) {
+			if s.hasDeleted() {
+				text(http.StatusOK, `[]`)(w, r)
+				return
+			}
+			text(http.StatusOK, test.before)(w, r)
+		}
+		client := s.client()
+		client.lookWait = time.Millisecond
+		plan, err := client.PlanDeletion(t.Context(), ref)
+		if err != nil || plan.Refusal != test.no {
+			t.Errorf("%s: the question is %q, %v, want %q", name, plan.Refusal, err, test.no)
+		}
+		if plan.Refusal != "" || err != nil {
+			continue
+		}
+		if _, err = client.RemoveWithFiles(t.Context(), ref, plan.Fingerprint); errors.Is(err, core.ErrDownloadFilesLeft) != test.left || (err != nil) != test.left {
+			t.Errorf("%s: %v, want the files left: %t", name, err, test.left)
+		}
+	}
+}
