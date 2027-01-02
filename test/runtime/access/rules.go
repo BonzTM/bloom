@@ -21,7 +21,7 @@ var People = map[string][]string{
 }
 
 var everything = append(slices.Clone(member), "users.read", "users.invite", "users.manage", "requests.approve",
-	"requests.auto_approve", "reports.manage", "stats.read.all", "admin.settings", "admin.roles", "admin.backup", "releases.search", "api_keys.manage.own")
+	"requests.auto_approve", "reports.manage", "stats.read.all", "admin.settings", "admin.roles", "admin.backup", "releases.search", "downloads.manage", "api_keys.manage.own")
 
 func without(all []string, one string) []string {
 	return slices.DeleteFunc(slices.Clone(all), func(permission string) bool { return permission == one })

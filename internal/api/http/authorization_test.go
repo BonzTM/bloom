@@ -159,6 +159,7 @@ func TestPermissionCatalogHandlerIsPublicStableAndCacheable(t *testing.T) {
 		{ID: "admin.roles", Module: "admin", Description: "Create roles and decide who holds them."},
 		{ID: "admin.backup", Module: "admin", Description: "Download a backup of everything. It has names, email addresses, watch history, and password hashes."},
 		{ID: "releases.search", Module: "releases", Description: "Search the indexers for releases. Each search counts for the limits of the sites."},
+		{ID: "downloads.manage", Module: "downloads", Description: "See every download that Bloom sent, and give one up. With releases.search, send releases to the download clients."},
 		{ID: "notifications.manage.own", Module: "notifications", Description: "Choose their own notifications and follow titles."},
 		{ID: "account.manage.own", Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
 		{ID: "api_keys.manage.own", Module: "account", Description: "Create and revoke API keys that act as their own account."},

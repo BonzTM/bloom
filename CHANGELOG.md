@@ -377,13 +377,18 @@ contracts) gets an entry here.
   security log as `download_client.create`, `.update`, `.delete`, `.test`, or `.check`. While the module
   is on, `GET /api/v1/connections` shows their state, with the new kind `download_client` and the new
   failure `misconfigured`. After a refused login at qBittorrent, Bloom waits for a test or a change, so
-  that qBittorrent does not ban it. Bloom sends no releases there yet. Migration 00057 adds the clients.
+  that qBittorrent does not ban it. Migration 00057 adds the clients.
 - **Settings → Download clients** adds, changes, tests, and removes them, and shows the categories that a
   client has. It is in the menu while the module works ([guide](docs/download-clients.md)). **Settings →
   Modules** names what to turn on when a module is on but does not work.
-- Migration 00063 adds the table `downloads` and the column `download_clients.next_look_at`. Nothing uses them
-  yet. Deleting a download client, or choosing another kind for it, gets `409` with the new code
-  `download_client_in_use` while Bloom still has something to send there.
+- Bloom sends a release from a search to SABnzbd, NZBGet, or qBittorrent, through
+  `/api/v1/downloaders/downloads`, and follows its job there. It sends each one once: when the answer of a client is
+  lost, the download is `uncertain`, Bloom looks for the job, and a person decides. It gets the file of a release
+  only when the client is ready. This needs the new permission `downloads.manage`, and sending also
+  `releases.search`. Migration 00065 gives it to the `owner` role only. Migration 00063 adds the downloads.
+  Each send, second send, and end is in the security log as `download.send`, `.send_again`, or `.give_up`.
+- Deleting a download client, or choosing another kind for it, gets `409` with the new code
+  `download_client_in_use` while a download still needs it.
 - An administrator can add the sites that Bloom will search for releases, with the protocols
   Newznab for Usenet and Torznab for torrents, through `/api/v1/indexers/sites`. Bloom saves a
   site only after it answered a search with the entered key and in the entered protocol, and

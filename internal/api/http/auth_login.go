@@ -317,6 +317,7 @@ const (
 	auditResourceDownloadManagers = "route:download_managers"
 	auditResourceModules          = "route:modules"
 	auditResourceDownloadClients  = "route:download_clients"
+	auditResourceDownloads        = "route:downloads"
 	auditResourceIndexerSites     = "route:indexer_sites"
 	auditResourceDefinitions      = "route:definitions"
 	auditResourceReleaseSearches  = "route:release_searches"
@@ -429,6 +430,8 @@ func maintenanceRouteResource(pattern string) string {
 		return auditResourceIndexerSites
 	case downloadClientsRoute, downloadClientsRoute + "/check", downloadClientsRoute + "/{id}", downloadClientsRoute + "/{id}/test":
 		return auditResourceDownloadClients
+	case downloadTargetsRoute, downloadsRoute, downloadsRoute + "/{id}", downloadsRoute + "/{id}/send-again", downloadsRoute + "/{id}/give-up":
+		return auditResourceDownloads
 	case "/api/v1/indexers/definitions", "/api/v1/indexers/definitions/source", "/api/v1/indexers/definitions/set",
 		"/api/v1/indexers/definitions/retry", "/api/v1/indexers/definitions/sites", "/api/v1/indexers/definitions/sites/{id}":
 		return auditResourceDefinitions

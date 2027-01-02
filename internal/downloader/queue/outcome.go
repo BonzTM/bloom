@@ -23,9 +23,8 @@ const (
 )
 
 var (
-	errOtherProtocol = errors.New("the client takes no releases of this protocol")
-	errFileBusy      = errors.New("another send holds its file for a long time")
-	errUnusableFile  = errors.New("the file of the release cannot be used")
+	errFileBusy     = errors.New("another send holds its file for a long time")
+	errUnusableFile = errors.New("the file of the release cannot be used")
 )
 
 const (
@@ -50,7 +49,7 @@ func (s *Service) judge(ctx context.Context, download core.Download, err error) 
 		return s.again(download, "", 0)
 	case errors.Is(err, errFileBusy): // It says nothing about this download, so the reason from before stays.
 		return s.again(download, download.Reason, fileBusyWait)
-	case errors.Is(err, errOtherProtocol):
+	case errors.Is(err, ErrOtherProtocol):
 		return s.failed(download, reasonOtherProtocol)
 	case errors.Is(err, errUnusableFile):
 		return s.failed(download, reasonUnusableFile)

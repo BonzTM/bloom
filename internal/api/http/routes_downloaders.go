@@ -11,15 +11,26 @@ import (
 // wiring also gives them SwitchedRoutes.
 func DownloadersRoutes() []Route { return slices.Clone(downloadersRoutes) }
 
-const downloadClientsRoute = "/api/v1/downloaders/clients"
+const (
+	downloadClientsRoute = "/api/v1/downloaders/clients"
+	downloadsRoute       = "/api/v1/downloaders/downloads"
+	downloadTargetsRoute = "/api/v1/downloaders/targets"
+)
 
+// The paths are written out, because the checks of an upgrade read them in an older source.
 // A route that calls a client can take longer than BLOOM_HTTP_WRITE_TIMEOUT, so it streams
 // and moves its deadline. It writes no session back after that time.
 var downloadersRoutes = []apiRoute{
-	{method: http.MethodGet, path: downloadClientsRoute, access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListDownloadClients},
-	{method: http.MethodPost, path: downloadClientsRoute, access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleCreateDownloadClient},
-	{method: http.MethodPost, path: downloadClientsRoute + "/check", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleCheckDownloadClient},
-	{method: http.MethodPut, path: downloadClientsRoute + "/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleUpdateDownloadClient},
-	{method: http.MethodDelete, path: downloadClientsRoute + "/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteDownloadClient},
-	{method: http.MethodPost, path: downloadClientsRoute + "/{id}/test", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleTestDownloadClient},
+	{method: http.MethodGet, path: "/api/v1/downloaders/clients", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListDownloadClients},
+	{method: http.MethodPost, path: "/api/v1/downloaders/clients", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleCreateDownloadClient},
+	{method: http.MethodPost, path: "/api/v1/downloaders/clients/check", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleCheckDownloadClient},
+	{method: http.MethodPut, path: "/api/v1/downloaders/clients/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleUpdateDownloadClient},
+	{method: http.MethodDelete, path: "/api/v1/downloaders/clients/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteDownloadClient},
+	{method: http.MethodPost, path: "/api/v1/downloaders/clients/{id}/test", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleTestDownloadClient},
+	{method: http.MethodGet, path: "/api/v1/downloaders/targets", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleListDownloadTargets},
+	{method: http.MethodGet, path: "/api/v1/downloaders/downloads", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleListDownloads},
+	{method: http.MethodPost, path: "/api/v1/downloaders/downloads", access: routePermission, permission: core.PermissionDownloadsManage, alsoPermission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleSendDownload},
+	{method: http.MethodGet, path: "/api/v1/downloaders/downloads/{id}", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleGetDownload},
+	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/send-again", access: routePermission, permission: core.PermissionDownloadsManage, alsoPermission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleSendDownloadAgain},
+	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/give-up", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleGiveUpDownload},
 }

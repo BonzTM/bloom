@@ -1,0 +1,266 @@
+package http
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/downloader/queue"
+	"github.com/BonzTM/bloom/internal/httputil"
+	"github.com/BonzTM/bloom/internal/telemetry"
+)
+
+// downloads does what a person asks for. *queue.Desk satisfies it.
+type downloads interface {
+	Send(ctx context.Context, accountID, releaseID, clientID string) (core.Download, bool, error)
+	SendAgain(ctx context.Context, accountID, id string) (core.Download, error)
+	GiveUp(ctx context.Context, id string) (core.Download, error)
+	Get(ctx context.Context, id string) (core.Download, error)
+	List(ctx context.Context, filter core.DownloadFilter) ([]core.Download, error)
+}
+
+type sendDownloadRequest struct {
+	ReleaseID string `json:"release_id"`
+	ClientID  string `json:"client_id"`
+}
+
+type downloadResponse struct {
+	ID     string             `json:"id"`
+	Phase  core.DownloadPhase `json:"phase"`
+	Reason string             `json:"reason,omitempty"`
+	// SentBy is empty after the deletion of the account.
+	SentBy    string                  `json:"sent_by,omitempty"`
+	Client    downloadClientOfOne     `json:"client"`
+	Category  string                  `json:"category"`
+	Release   downloadReleaseResponse `json:"release"`
+	Title     *core.DownloadSubject   `json:"title,omitempty"`
+	Job       *downloadJobResponse    `json:"job,omitempty"`
+	NextTryAt *time.Time              `json:"next_try_at,omitempty"`
+	Replaces  string                  `json:"replaces,omitempty"`
+	CreatedAt time.Time               `json:"created_at"`
+	UpdatedAt time.Time               `json:"updated_at"`
+}
+
+type downloadClientOfOne struct {
+	ID      string                  `json:"id"`
+	Name    string                  `json:"name"`
+	Kind    core.DownloadClientKind `json:"kind"`
+	Removed bool                    `json:"removed"`
+}
+
+type downloadReleaseResponse struct {
+	Name     string               `json:"name"`
+	SiteName string               `json:"site_name"`
+	Protocol core.IndexerProtocol `json:"protocol"`
+	Size     int64                `json:"size,omitempty"`
+}
+
+// downloadJobResponse is what the client said the last time. Problem is why it could not be
+// read then.
+type downloadJobResponse struct {
+	State       core.DownloadState `json:"state"`
+	ClientState string             `json:"client_state,omitempty"`
+	Size        int64              `json:"size,omitempty"`
+	Left        int64              `json:"left"`
+	Location    string             `json:"location,omitempty"`
+	Failure     string             `json:"failure,omitempty"`
+	EndedAt     *time.Time         `json:"ended_at,omitempty"`
+	Problem     core.DownloadSkip  `json:"problem,omitempty"`
+	SeenAt      time.Time          `json:"seen_at"`
+}
+
+type downloadsResponse struct {
+	Items      []downloadResponse `json:"items"`
+	NextCursor string             `json:"next_cursor"`
+}
+
+type downloadTargetResponse struct {
+	ID       string                  `json:"id"`
+	Name     string                  `json:"name"`
+	Kind     core.DownloadClientKind `json:"kind"`
+	Protocol core.IndexerProtocol    `json:"protocol"`
+}
+
+type downloadTargetsResponse struct {
+	Items      []downloadTargetResponse `json:"items"`
+	NextCursor string                   `json:"next_cursor"`
+}
+
+func downloadDTO(download core.Download) downloadResponse {
+	release := download.Release
+	response := downloadResponse{
+		ID: download.ID, Phase: download.Phase, Reason: download.Reason, SentBy: download.AccountName,
+		Client:   downloadClientOfOne{ID: download.ClientID, Name: download.ClientName, Kind: download.ClientKind, Removed: download.ClientGone},
+		Category: download.Category, Replaces: download.Replaces, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
+		Release: downloadReleaseResponse{Name: release.Name, SiteName: release.SiteName, Protocol: release.Protocol, Size: release.Size},
+	}
+	if release.Title != (core.DownloadSubject{}) {
+		response.Title = &release.Title
+	}
+	if download.Phase == core.DownloadWaiting {
+		response.NextTryAt = &download.NextTryAt
+	}
+	if look := download.Look; !look.At.IsZero() {
+		response.Job = &downloadJobResponse{
+			State: look.State, ClientState: look.ClientState, Size: look.Size, Left: look.Left, Location: look.Location,
+			Failure: look.Failure, EndedAt: look.EndedAt, Problem: look.Skipped, SeenAt: look.At,
+		}
+	}
+	return response
+}
+
+func (s *Server) handleSendDownload(w http.ResponseWriter, r *http.Request) {
+	request, ok := decodeRequest[sendDownloadRequest](s, w, r)
+	if !ok {
+		return
+	}
+	var fields []httputil.FieldError
+	if request.ReleaseID == "" || len(request.ReleaseID) > maxReleaseID {
+		fields = append(fields, httputil.FieldError{Field: "release_id", Code: "invalid", Message: "must be the ID of a result"})
+	}
+	if !core.ValidID(request.ClientID) {
+		fields = append(fields, httputil.FieldError{Field: "client_id", Code: "invalid", Message: "must be a valid UUID"})
+	}
+	if len(fields) > 0 {
+		s.writeValidation(w, r, fields)
+		return
+	}
+	account, _ := accountFrom(r.Context())
+	download, created, err := s.downloads.Send(r.Context(), account.ID, request.ReleaseID, request.ClientID)
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	s.answerDownload(w, r, "send", download.ID, status, download, err)
+}
+
+// maxReleaseID is longer than every ID of a result.
+const maxReleaseID = 100
+
+func (s *Server) handleSendDownloadAgain(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	account, _ := accountFrom(r.Context())
+	download, err := s.downloads.SendAgain(r.Context(), account.ID, id)
+	s.answerDownload(w, r, "send_again", id, http.StatusCreated, download, err)
+}
+
+func (s *Server) handleGiveUpDownload(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	download, err := s.downloads.GiveUp(r.Context(), id)
+	s.answerDownload(w, r, "give_up", id, http.StatusOK, download, err)
+}
+
+// answerDownload ends a route that changes something, with a line in the security log.
+func (s *Server) answerDownload(w http.ResponseWriter, r *http.Request, action, id string, status int, download core.Download, err error) {
+	s.auditDownload(r, action, id, err)
+	switch {
+	case errors.Is(err, queue.ErrOtherProtocol):
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "client_id", Code: "other_protocol", Message: "must be a client that takes this kind of release"}})
+	case err != nil:
+		writeError(w, r, s.logger, err)
+	default:
+		writeJSON(w, r, s.logger, status, downloadDTO(download))
+	}
+}
+
+func (s *Server) auditDownload(r *http.Request, action, id string, err error) {
+	account, _ := accountFrom(r.Context())
+	event := telemetry.AuditEvent{
+		Actor: account.ID, Action: "download." + action, Resource: "download:" + id, Result: telemetry.AuditSuccess,
+		Source: clientIP(r, s.trustedProxyCIDRs), RequestID: requestIDFrom(r.Context()),
+	}
+	if id == "" {
+		event.Resource = "download:unresolved"
+	}
+	if err != nil {
+		event.Result, event.Reason = telemetry.AuditFailure, "failed"
+	}
+	s.emitAudit(r, event)
+}
+
+func (s *Server) handleGetDownload(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	download, err := s.downloads.Get(r.Context(), id)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, downloadDTO(download))
+}
+
+func (s *Server) handleListDownloads(w http.ResponseWriter, r *http.Request) {
+	filter, fields := downloadFilter(r)
+	if len(fields) > 0 {
+		s.writeValidation(w, r, fields)
+		return
+	}
+	pageSize := filter.PageSize
+	filter.PageSize++
+	found, err := s.downloads.List(r.Context(), filter)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	response := downloadsResponse{Items: make([]downloadResponse, 0, len(found))}
+	if len(found) > pageSize {
+		found = found[:pageSize]
+		response.NextCursor = found[pageSize-1].ID
+	}
+	for _, download := range found {
+		response.Items = append(response.Items, downloadDTO(download))
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, response)
+}
+
+// downloadFilter reads the query. The cursor is the ID of the last download of a page.
+func downloadFilter(r *http.Request) (core.DownloadFilter, []httputil.FieldError) {
+	query := r.URL.Query()
+	var fields []httputil.FieldError
+	pageSize, sizeErr := parseMediaServerPageSize(query["page_size"])
+	if sizeErr != "" {
+		fields = append(fields, httputil.FieldError{Field: "page_size", Code: "invalid", Message: sizeErr})
+	}
+	filter := core.DownloadFilter{Phase: core.DownloadPhase(query.Get("phase")), AfterID: query.Get("cursor"), PageSize: pageSize}
+	if len(query["phase"]) > 1 || filter.Phase != "" && !filter.Phase.Valid() {
+		fields = append(fields, httputil.FieldError{Field: "phase", Code: "invalid", Message: "must be one phase of a download"})
+	}
+	if len(query["cursor"]) > 1 || filter.AfterID != "" && !core.ValidID(filter.AfterID) {
+		fields = append(fields, httputil.FieldError{Field: "cursor", Code: "invalid", Message: "must be the cursor of the page before"})
+	}
+	return filter, fields
+}
+
+// handleListDownloadTargets is for somebody who sends and may not see the settings.
+func (s *Server) handleListDownloadTargets(w http.ResponseWriter, r *http.Request) {
+	after, pageSize, fields := mediaServerPageParams(r)
+	if len(fields) != 0 {
+		s.writeValidation(w, r, fields)
+		return
+	}
+	clients, err := s.downloadClients.List(r.Context(), after, pageSize+1)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	clients, next := namePage(clients, pageSize, func(client core.RegisteredDownloadClient) string { return client.Name })
+	response := downloadTargetsResponse{Items: make([]downloadTargetResponse, 0, len(clients)), NextCursor: next}
+	for _, client := range clients {
+		protocol := core.IndexerNewznab
+		if client.Kind.Takes(core.IndexerTorznab) {
+			protocol = core.IndexerTorznab
+		}
+		response.Items = append(response.Items, downloadTargetResponse{ID: client.ID, Name: client.Name, Kind: client.Kind, Protocol: protocol})
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, response)
+}

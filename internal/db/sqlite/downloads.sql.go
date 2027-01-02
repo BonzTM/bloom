@@ -326,18 +326,20 @@ func (q *Queries) FollowedDownloadClients(ctx context.Context, givenUpAfter stri
 }
 
 const getDownload = `-- name: GetDownload :one
-SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+     LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = ?1
 `
 
 type GetDownloadRow struct {
 	ID          string
 	AccountID   sql.NullString
+	AccountName string
 	ClientID    string
 	ClientKind  string
 	ClientName  string
@@ -375,6 +377,7 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
+		&i.AccountName,
 		&i.ClientID,
 		&i.ClientKind,
 		&i.ClientName,
@@ -409,12 +412,13 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 }
 
 const getDownloadByMark = `-- name: GetDownloadByMark :one
-SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+     LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = ?1 AND d.mark = ?2
 `
 
@@ -426,6 +430,7 @@ type GetDownloadByMarkParams struct {
 type GetDownloadByMarkRow struct {
 	ID          string
 	AccountID   sql.NullString
+	AccountName string
 	ClientID    string
 	ClientKind  string
 	ClientName  string
@@ -463,6 +468,7 @@ func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkPa
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
+		&i.AccountName,
 		&i.ClientID,
 		&i.ClientKind,
 		&i.ClientName,
@@ -543,12 +549,13 @@ func (q *Queries) KeepNameOfDownloadClient(ctx context.Context, clientID string)
 }
 
 const listDownloads = `-- name: ListDownloads :many
-SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+     LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST(?1 AS TEXT) = '' OR d.phase = CAST(?1 AS TEXT))
   AND (CAST(?2 AS TEXT) = ''
        OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(?2 AS TEXT))
@@ -567,6 +574,7 @@ type ListDownloadsParams struct {
 type ListDownloadsRow struct {
 	ID          string
 	AccountID   sql.NullString
+	AccountName string
 	ClientID    string
 	ClientKind  string
 	ClientName  string
@@ -610,6 +618,7 @@ func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.AccountID,
+			&i.AccountName,
 			&i.ClientID,
 			&i.ClientKind,
 			&i.ClientName,

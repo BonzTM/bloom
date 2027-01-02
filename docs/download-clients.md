@@ -1,7 +1,8 @@
 # Download clients
 
 Download clients are the programs that download files: SABnzbd, NZBGet, and qBittorrent. Bloom keeps
-the ones that you have, and watches whether they work. It gives them no releases yet.
+the ones that you have, watches whether they work, and sends them releases from a search. Sending has no page yet,
+so use [the API](api.md#send-a-release-to-a-download-client).
 
 You need `admin.settings` for everything on this page.
 

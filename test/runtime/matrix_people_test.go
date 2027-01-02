@@ -346,7 +346,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	// Everybody makes keys and a search while they hold this role. giveRoles takes it back,
 	// and the keys and the searches stay.
 	var keys struct{ ID string }
-	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own", "releases.search"}}, &keys)
+	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own", "releases.search", "downloads.manage"}}, &keys)
 	s.shared["keys role"] = keys.ID
 	s.do(ctx, t, http.StatusOK, "matrix-sign-in", http.MethodPut, "/media-servers/"+s.serverID+"/sign-in", object{"enabled": true, "match_usernames": false}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
@@ -364,6 +364,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.shared["definition set"] = text(find(now, "site_id", "api")["set_id"])
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 	s.switchModule(ctx, t, "downloaders", true)
+	s.shared["download"] = s.addEndedDownload(ctx, t)
 	s.shared["download client"], s.shared["spare download client"] = s.addClient(ctx, t, "Matrix client").ID, s.addClient(ctx, t, "Spare client").ID
 }
 
@@ -626,4 +627,17 @@ func (s *matrixSite) giveRoles(ctx context.Context, t *testing.T) {
 		}
 	}
 	maps.Copy(s.shared, roles)
+}
+
+// addEndedDownload leaves one that somebody gave up long ago, so no worker touches it.
+func (s *site) addEndedDownload(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	const id = "00000000-0000-4000-8000-0000000000d1"
+	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, `INSERT INTO downloads (id, client_id, client_kind, client_name, site_id, site_name, protocol, fingerprint, release_name,
+		mark, phase, next_try_at, claim_until, restores_seen, created_at, updated_at)
+		VALUES ('`+id+`', 'gone', 'sabnzbd', 'Removed client', 'gone', 'Removed site', 'newznab', 'print', 'Old release', 'bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa', 'given_up',
+		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', 0, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

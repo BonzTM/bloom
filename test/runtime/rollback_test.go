@@ -47,6 +47,7 @@ var rollbackChecks = []struct {
 	{"again-keys", checkKeysAfterSecondUpgrade},
 	{"forward-modules", checkModulesAfterReturn},
 	{"forward-tracker", checkTrackerAfterReturn},
+	{"forward-downloads", checkDownloadsAfterReturn},
 	{"alerts-up-again", checkAlertsUpAgain},
 	{"forward-definitions", checkDefinitionsAfterReturn},
 	{"forward-schedule", checkScheduleForward},
@@ -58,6 +59,7 @@ type rollback struct {
 	everybody map[string]identity
 	requests  map[int]string // Request identifiers by TMDB number.
 	key       string         // An API key of the newer version.
+	downloads leftDownloads
 	before    records.Snapshot
 	source    *definitionSource
 	backups   string        // The directory for the scheduled ones.
@@ -96,6 +98,7 @@ func TestRollback(t *testing.T) {
 			s.leaveTrackers(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")
+			s.leaveDownloads(ctx, t, state)
 			s.leaveRequests(ctx, t, state)
 			s.leaveAlerts(ctx, t)
 			waitBackups(ctx, t, s, backups, 1)

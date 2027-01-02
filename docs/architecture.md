@@ -44,7 +44,7 @@ flowchart TB
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
 | `internal/request`, `fulfilment`, `ratings` | requests |
 | `internal/invite`, `mediauser`, `accountmedia` | people and invites |
-| `internal/downloader` | the clients for SABnzbd, NZBGet, and qBittorrent, and in `registry` their settings, their credentials, and their checks. Each registered client has one object, which keeps its session. `queue` is the worker that sends downloads and follows their jobs ([ADR 0018](../decisions/0018-mark-and-intent-of-a-download.md)). It is not used yet |
+| `internal/downloader` | the clients for SABnzbd, NZBGet, and qBittorrent, and in `registry` their settings, their credentials, and their checks. Each registered client has one object, which keeps its session. `queue` is the worker that sends downloads and follows their jobs ([ADR 0018](../decisions/0018-mark-and-intent-of-a-download.md)). |
 | `internal/indexer` | sites that list releases: their settings and keys, the check of a site, its regular light call, and the searches of people. The reader for definitions of sites without an API is not used yet |
 | `internal/outbound` | which addresses a call may reach, and who gets a credential |
 | `internal/telemetry` | logs, metrics, traces, health, and security events |
@@ -82,8 +82,7 @@ in the order in which the areas need each other.
 - **A cause of an alert:** implement `core.AlertSource` in the package that knows the cause, and
   add it to `alerts` in the entry of its area. Report every cause each time, as present,
   absent, or unknown. The platform counts the time, and tells the channels. When a wider cause
-  hides a narrower one, set `Held` for the narrower one: its time counts, and it does not open.
-  Connections and indexers have alerts already.
+  hides a narrower one, report the narrower one as unknown. Connections have alerts already.
 - **A module:** write its spec first. Then add `routes_<name>.go` in `internal/api/http`,
   `module_<name>.go` in `internal/runtime`, and one line in `listModules`. Add the routes to
   `routeAreas` in the tests of `internal/api/http` too.

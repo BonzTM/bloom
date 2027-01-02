@@ -2,6 +2,7 @@ package standin
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -32,18 +33,29 @@ type DownloadClients struct {
 	// password is the one of qBittorrent now, and session belongs to it.
 	password, session string
 	wrong, logins     int
+
+	clientJobs
 }
 
 // NewDownloadClients starts the clients.
 func NewDownloadClients(ctx context.Context, host string) (*DownloadClients, error) {
-	d := &DownloadClients{password: ClientPassword, session: "first"}
+	d := &DownloadClients{
+		password: ClientPassword, session: "first",
+		faults: map[string]AddFault{}, away: map[string]bool{}, before: map[string]func() bool{}, taken: map[string]func(){},
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /sabnzbd/api", func(w http.ResponseWriter, r *http.Request) { answerSABnzbd(w, r, "5.2.1") })
-	mux.HandleFunc("POST /old/api", func(w http.ResponseWriter, r *http.Request) { answerSABnzbd(w, r, "4.1.0") })
-	mux.HandleFunc("POST /nzbget/jsonrpc", answerNZBGet)
+	mux.HandleFunc("POST /sabnzbd/api", func(w http.ResponseWriter, r *http.Request) { d.answerSABnzbd(w, r, "5.2.1") })
+	mux.HandleFunc("POST /old/api", func(w http.ResponseWriter, r *http.Request) { d.answerSABnzbd(w, r, "4.1.0") })
+	mux.HandleFunc("POST /nzbget/jsonrpc", d.answerNZBGet)
 	mux.HandleFunc("POST /qbittorrent/api/v2/auth/login", d.login)
-	mux.HandleFunc("GET /qbittorrent/api/v2/", d.answerQBittorrent)
-	server, err := serve(ctx, host, mux)
+	mux.HandleFunc("/qbittorrent/api/v2/", d.answerQBittorrent)
+	server, err := serve(ctx, host, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if kind, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); d.isAway(kind) {
+			http.Error(w, "<html><body>502 Bad Gateway</body></html>", http.StatusBadGateway)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -59,43 +71,49 @@ func answerStatus(w http.ResponseWriter, status int, text string) {
 	}
 }
 
-func answerSABnzbd(w http.ResponseWriter, r *http.Request, version string) {
+func (d *DownloadClients) isAway(kind string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.away[kind]
+}
+
+func (d *DownloadClients) answerSABnzbd(w http.ResponseWriter, r *http.Request, version string) {
 	mode, key := r.FormValue("mode"), r.FormValue("apikey")
 	switch {
 	case mode == "version":
 		writeText(w, "application/json", `{"version":"`+version+`"}`)
 	case mode == "addfile" && (key == ClientKey || key == ClientNZBKey):
-		writeText(w, "application/json", `{"status":false,"error":"expects one parameter"}`)
+		d.addSABnzbd(w, r)
 	case key != ClientKey:
 		answerStatus(w, http.StatusForbidden, "API Key Incorrect")
 	case mode == "get_cats":
+		d.categories("sabnzbd")
 		writeText(w, "application/json", `{"categories":["*","`+ClientCategory+`"]}`)
+	case mode == "queue" || mode == "history":
+		d.listSABnzbd(w, mode)
 	default:
 		writeText(w, "application/json", `{"status":false,"error":"not implemented"}`)
 	}
 }
 
-func answerNZBGet(w http.ResponseWriter, r *http.Request) {
-	user, password, _ := r.BasicAuth()
-	if user != ClientUser || password != ClientPassword {
+func (d *DownloadClients) answerNZBGet(w http.ResponseWriter, r *http.Request) {
+	ended := func() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="NZBGet"`)
 		answerStatus(w, http.StatusUnauthorized, "")
+	}
+	if user, password, _ := r.BasicAuth(); user != ClientUser || password != ClientPassword {
+		ended()
 		return
 	}
-	body := make([]byte, 4096)
-	length, err := r.Body.Read(body)
-	result := `"26.3"`
-	if call := string(body[:length]); strings.Contains(call, `"config"`) {
-		result = `[{"Name":"Category1.Name","Value":"` + ClientCategory + `"}]`
-	} else if !strings.Contains(call, `"version"`) {
-		http.Error(w, "not implemented", http.StatusNotImplemented)
-		return
+	var call struct {
+		Method string
+		Params []json.RawMessage
 	}
-	if err != nil && length == 0 {
+	if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeText(w, "application/json", `{"version" : "1.1","result" : `+result+`}`)
+	d.callNZBGet(w, call.Method, call.Params, ended)
 }
 
 func (d *DownloadClients) login(w http.ResponseWriter, r *http.Request) {
@@ -118,18 +136,24 @@ func (d *DownloadClients) login(w http.ResponseWriter, r *http.Request) {
 
 func (d *DownloadClients) answerQBittorrent(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if r.Header.Get("Cookie") != "QBT_SID_8080="+d.session {
+	signedIn := r.Header.Get("Cookie") == "QBT_SID_8080="+d.session
+	d.mu.Unlock()
+	if !signedIn {
 		answerStatus(w, http.StatusForbidden, "Forbidden")
 		return
 	}
-	switch strings.TrimPrefix(r.URL.Path, "/qbittorrent/api/v2/") {
-	case "app/version":
+	switch r.Method + " " + strings.TrimPrefix(r.URL.Path, "/qbittorrent/api/v2/") {
+	case "GET app/version":
 		answerStatus(w, http.StatusOK, "v5.3.2")
-	case "app/preferences":
-		writeText(w, "application/json", `{"merge_trackers":false,"save_path":"/downloads"}`)
-	case "torrents/categories":
+	case "GET app/preferences":
+		writeText(w, "application/json", d.preferences())
+	case "GET torrents/categories":
+		d.categories("qbittorrent")
 		writeText(w, "application/json", `{"`+ClientCategory+`":{"name":"`+ClientCategory+`","savePath":""}}`)
+	case "GET torrents/info":
+		d.listQBittorrent(w, r)
+	case "POST torrents/add":
+		d.addQBittorrent(w, r)
 	default:
 		http.NotFound(w, r)
 	}

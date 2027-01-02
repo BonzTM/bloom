@@ -43,6 +43,8 @@ export function describeClientError(error: unknown): string | undefined {
     switch (error.code) {
       case "download_client_changed":
         return "Somebody else changed this client in the meantime. Cancel, and open it again to see its settings now.";
+      case "download_client_in_use":
+        return "Downloads still need this client. Wait until they are sent, or give them up first.";
       case "already_exists":
         return "Another client already has this name.";
       case "module_disabled":

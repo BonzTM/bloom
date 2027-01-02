@@ -1813,6 +1813,122 @@ paths:
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/IndexersPaused" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/targets:
+    get:
+      tags: [downloaders]
+      operationId: listDownloadTargets
+      summary: List the clients that a release can go to.
+      description: Requires `downloads.manage`. It has no address and no user.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: "Clients in the order of their names.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadTargetsResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads:
+    get:
+      tags: [downloaders]
+      operationId: listDownloads
+      summary: List the downloads that Bloom sent, the newest first.
+      description: Requires `downloads.manage`. Everybody with it sees all of them.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: phase, in: query, schema: { $ref: "#/components/schemas/DownloadPhase" } }
+        - { name: cursor, in: query, schema: { type: string, format: uuid } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: "A page of downloads.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadsResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [downloaders]
+      operationId: sendDownload
+      summary: Send a result of a search to a download client.
+      description: |
+        Requires `downloads.manage` and `releases.search`. The result must be of a search of the same account.
+        Bloom stores the download, answers, and sends it then. It asks the client first, and gets the file of the
+        release only when the client is ready. While the same release is open at this client, the answer is `200` with
+        that download, and nothing new is sent. A client that does not take this kind of release gets `422` with
+        `other_protocol`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SendDownloadRequest" } } } }
+      responses:
+        "200": { description: "The download that is open already.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "201": { description: "The new download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/SearchExpired" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}:
+    get:
+      tags: [downloaders]
+      operationId: getDownload
+      summary: See one download.
+      description: Requires `downloads.manage`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}/send-again:
+    post:
+      tags: [downloaders]
+      operationId: sendDownloadAgain
+      summary: Give an uncertain download up and send its release once more.
+      description: |
+        Requires `downloads.manage` and `releases.search`. The client can have the first job all the same, so this can
+        make a second one. In another phase, the answer is `409` with `download_in_other_phase`. While another
+        download of the release is open at this client, it is `409` with `download_open`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "201": { description: "The new download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}/give-up:
+    post:
+      tags: [downloaders]
+      operationId: giveUpDownload
+      summary: End a download that waits, is uncertain, or failed.
+      description: |
+        Requires `downloads.manage`. It changes nothing at the client. When a job of it shows up later, the download
+        follows that job. In another phase, the answer is `409` with `download_in_other_phase`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/searches:
     post:
       tags: [indexers]
@@ -1920,7 +2036,7 @@ paths:
       operationId: listModules
       summary: List the modules that can be turned off.
       description: |
-        Requires `admin.settings` or `releases.search`. Modules that are always on are not in the list. A new
+        Requires `admin.settings`, `releases.search`, or `downloads.manage`. Modules that are always on are not in the list. A new
         module starts off. Without `admin.settings`, an entry has only its name and whether the module is on.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
@@ -7966,6 +8082,7 @@ components:
         - admin.roles
         - admin.backup
         - releases.search
+        - downloads.manage
         - notifications.manage.own
         - account.manage.own
         - api_keys.manage.own
@@ -7978,7 +8095,7 @@ components:
           $ref: "#/components/schemas/Permission"
         module:
           type: string
-          enum: [users, requests, reports, stats, admin, releases, notifications, account]
+          enum: [users, requests, reports, stats, admin, releases, downloads, notifications, account]
         description: { type: string, minLength: 1, description: What the permission lets a person do. }
     PermissionCatalogResponse:
       type: object
@@ -8465,6 +8582,108 @@ components:
         searches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
         fetches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
         revision: { type: integer, format: int64, minimum: 1 }
+    DownloadPhase:
+      type: string
+      description: |
+        What Bloom knows about the one job of a download. `waiting`: there is no job, and Bloom sends it by itself.
+        `sending`: the call runs. `uncertain`: the client can have a job, and Bloom looks for it and does not send
+        again. `following`: the client has the job. `failed`: the client or the site refused for good. `given_up`: a
+        person ended it.
+      enum: [waiting, sending, uncertain, following, failed, given_up]
+    SendDownloadRequest:
+      type: object
+      required: [release_id, client_id]
+      additionalProperties: false
+      properties:
+        release_id: { type: string, minLength: 1, maxLength: 100, description: The `id` of a result. }
+        client_id: { type: string, format: uuid }
+    DownloadTargetsResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, name, kind, protocol]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
+              protocol: { type: string, enum: [newznab, torznab], description: The releases that it takes. }
+        next_cursor: { type: string, description: Empty on the last page. }
+    DownloadsResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Download" } }
+        next_cursor: { type: string, description: Empty on the last page. }
+    Download:
+      type: object
+      required: [id, phase, client, category, release, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        phase: { $ref: "#/components/schemas/DownloadPhase" }
+        reason:
+          type: string
+          description: |
+            Why it waits, failed, or is uncertain. A reason of the client is the same as for a check of it. One of the
+            site begins with `site_`. `interrupted`: Bloom ended during the call. `restored`: it waited in a
+            backup that was restored.
+        sent_by: { type: string, description: The username. It is absent after the deletion of the account. }
+        client:
+          type: object
+          required: [id, name, kind, removed]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
+            removed: { type: boolean, description: Somebody removed the client. Bloom asks no more about the job. }
+        category: { type: string }
+        release:
+          type: object
+          required: [name, site_name, protocol]
+          additionalProperties: false
+          properties:
+            name: { type: string }
+            site_name: { type: string }
+            protocol: { type: string, enum: [newznab, torznab] }
+            size: { type: integer, format: int64 }
+        title:
+          type: object
+          description: The title whose page the search came from.
+          additionalProperties: false
+          properties:
+            kind: { type: string, enum: [movie, series] }
+            tmdb_id: { type: integer, format: int64 }
+            name: { type: string }
+            year: { type: integer }
+            season: { type: integer }
+            episode: { type: integer }
+        job:
+          type: object
+          description: What the client said the last time. It stays while the client is away.
+          required: [state, left, seen_at]
+          additionalProperties: false
+          properties:
+            state: { type: string, enum: [queued, downloading, paused, processing, finished, needs_attention, failed, unknown] }
+            client_state: { type: string, description: The word of the client. }
+            size: { type: integer, format: int64 }
+            left: { type: integer, format: int64, description: Bytes that are missing. }
+            location: { type: string, description: The folder at the client. }
+            failure: { type: string, description: Why the client gave up. }
+            ended_at: { type: string, format: date-time }
+            problem: { type: string, enum: [unreadable, no_id, invalid_size], description: Why the last answer could not be read. The rest is from before. }
+            seen_at: { type: string, format: date-time }
+        next_try_at: { type: string, format: date-time, description: Only while it waits. }
+        replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     DownloadClientsResponse:
       type: object
       required: [items, next_cursor]
@@ -8735,6 +8954,8 @@ components:
         - download_client_check_failed
         - download_client_changed
         - download_client_in_use
+        - download_in_other_phase
+        - download_open
         - indexer_check_failed
         - indexer_site_changed
         - indexer_definition_changed

@@ -827,6 +827,7 @@ type Role struct {
 	ManageOwnApiKeys     int64
 	MakeBackups          int64
 	SearchReleases       int64
+	ManageDownloads      int64
 }
 
 type RoleGrant struct {
@@ -855,6 +856,11 @@ type RoleGrantsV5 struct {
 }
 
 type RoleGrantsV6 struct {
+	RoleID     string
+	Permission string
+}
+
+type RoleGrantsV7 struct {
 	RoleID     string
 	Permission string
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/outbound"
 )
 
 const (
@@ -234,7 +235,7 @@ func (w *Worker) deliver(ctx context.Context, delivery core.NotificationDelivery
 // again after the lease. So it tries for as long as the lease lasts when the database is
 // busy, and for a short time also when Bloom stops.
 func (w *Worker) complete(ctx context.Context, delivery core.NotificationDelivery) error {
-	ctx, cancel := outlast(ctx, max(w.config.LeaseDuration-w.config.SendTimeout, stopRecordLimit), stopRecordLimit)
+	ctx, cancel := outbound.Outlast(ctx, max(w.config.LeaseDuration-w.config.SendTimeout, stopRecordLimit), stopRecordLimit)
 	defer cancel()
 	now := core.NormalizeTime(w.deps.Clock.Now())
 	if err := w.storeAnswer(ctx, delivery, now); err != nil {
@@ -283,26 +284,9 @@ func (w *Worker) send(
 	}
 	// The channel can have a message that is under way already, and would get it again after
 	// a restart. So a stop leaves it a while for the answer.
-	sendCtx, cancel := outlast(ctx, w.config.SendTimeout, stopSendLimit)
+	sendCtx, cancel := outbound.Outlast(ctx, w.config.SendTimeout, stopSendLimit)
 	defer cancel()
 	return channel.Send(sendCtx, message)
-}
-
-// outlast returns a context that ends after limit, and not together with ctx: it then has
-// afterStop left.
-func outlast(ctx context.Context, limit, afterStop time.Duration) (context.Context, context.CancelFunc) {
-	longer, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
-	forget := context.AfterFunc(ctx, func() {
-		select {
-		case <-time.After(afterStop):
-			cancel()
-		case <-longer.Done():
-		}
-	})
-	return longer, func() {
-		forget()
-		cancel()
-	}
 }
 
 func (w *Worker) fail(ctx context.Context, delivery core.NotificationDelivery, cause error) error {

@@ -82,7 +82,7 @@ function DownloadClientsPage({
     <>
       <PageHead
         title="Download clients"
-        intro="The programs that will download what you choose. Bloom watches them, and gives them nothing yet."
+        intro="The programs that will download what you choose. Bloom sends them releases from a search, and follows the downloads."
         action={items.length === 0 ? undefined : button}
       />
       {flow.draft === undefined ? null : (

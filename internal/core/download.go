@@ -107,10 +107,10 @@ type DownloadLook struct {
 type Download struct {
 	ID string
 	// AccountID is who sent it. It is empty after the deletion of the account.
-	AccountID  string
-	ClientID   string
-	ClientKind DownloadClientKind
-	ClientName string
+	AccountID, AccountName string
+	ClientID               string
+	ClientKind             DownloadClientKind
+	ClientName             string
 	// ClientGone is true after somebody removed the client.
 	ClientGone bool
 	Category   string

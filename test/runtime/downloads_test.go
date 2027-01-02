@@ -1,0 +1,661 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/downloader"
+	"github.com/BonzTM/bloom/test/runtime/records"
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+const downloadsPath = "/downloaders/downloads"
+
+// clientKinds are all three. Each check of a lost answer runs for each of them, because each
+// one answers in its own way.
+var clientKinds = []string{"sabnzbd", "nzbget", "qbittorrent"}
+
+// downloadChecks run one after the other on the same installation (spec 0005, number 3).
+var downloadChecks = []struct {
+	name string
+	run  func(context.Context, *testing.T, *downloadSite)
+}{
+	{"send-and-double-click", checkSendOnce},
+	{"killed-before-the-intent", checkKilledBeforeIntent},
+	{"killed-before-the-call", checkKilledBeforeCall},
+	{"killed-after-the-client-accepted", checkKilledAfterAccept},
+	{"the-answer-is-lost", checkLostAnswers},
+	{"two-processes", checkTwoSenders},
+	{"stop-during-a-send", checkStopDuringDownload},
+	{"send-again-and-give-up", checkSendAgain},
+	{"jobs-of-others", checkJobsOfOthers},
+	{"client-away", checkSendsWhileAway},
+	{"module-off", checkDownloadsModuleOff},
+	{"never-sent-twice", checkNothingSentTwice},
+}
+
+// downloadSite has the three clients, and results of a search for each kind.
+type downloadSite struct {
+	*site
+
+	clients  map[string]string   // the ID of each kind
+	releases map[string][]string // the IDs of results, by protocol
+	// wanted is how many jobs each release must have at the end, by kind and name.
+	wanted map[string]int
+}
+
+func TestDownloads(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
+	t.Parallel()
+	ctx := expect(t, len(downloadChecks)*len(strings.Split(*engines, ",")), 20*time.Minute)
+	for engine := range strings.SplitSeq(*engines, ",") {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s := newDownloadSite(ctx, t, engine)
+			for _, check := range downloadChecks {
+				t.Run(check.name, func(t *testing.T) {
+					t.Cleanup(func() { record(t, s.evidence) })
+					check.run(ctx, t, s)
+				})
+			}
+		})
+	}
+}
+
+func newDownloadSite(ctx context.Context, t *testing.T, engine string) *downloadSite {
+	t.Helper()
+	s := &downloadSite{site: newSite(ctx, t, engine, engine+"-downloads", *binary), clients: map[string]string{}, releases: map[string][]string{}, wanted: map[string]int{}}
+	s.switchModule(ctx, t, "indexers", true)
+	s.switchModule(ctx, t, "downloaders", true)
+	for name, protocol := range map[string]string{"many-nzb": "newznab", "many-torrents": "torznab"} {
+		s.do(ctx, t, http.StatusCreated, "download-site-"+name, http.MethodPost, "/indexers/sites", s.newIndexer(name, protocol, "/"+name+"/api", standin.IndexerKey), nil)
+	}
+	for _, kind := range clientKinds {
+		user, credential := standin.ClientUser, standin.ClientPassword
+		if kind == "sabnzbd" {
+			user, credential = "", standin.ClientKey
+		}
+		var saved downloadClient
+		s.do(ctx, t, http.StatusCreated, "download-client-"+kind, http.MethodPost, clientsPath, s.newClient(kind, kind, user, credential), &saved)
+		s.clients[kind] = saved.ID
+	}
+	s.findReleases(ctx, t, 2*standin.ManyReleases)
+	return s
+}
+
+// findReleases searches once. Each check takes results that no other one used.
+func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int) {
+	t.Helper()
+	var search releaseSearch
+	s.do(ctx, t, http.StatusAccepted, "download-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "release"}, &search)
+	s.wait(ctx, t, shortPass, "the search", func(ctx context.Context) error {
+		if err := s.api.Expect(ctx, http.StatusOK, "download-search", http.MethodGet, "/indexers/searches/"+search.ID, nil, &search); err != nil || search.Finished && search.Found >= want {
+			return err
+		}
+		return fmt.Errorf("the search is %+v", search)
+	})
+	for cursor := ""; ; {
+		var page struct {
+			Items      []struct{ ID, Title, Protocol string }
+			NextCursor string `json:"next_cursor"`
+		}
+		s.do(ctx, t, http.StatusOK, "download-results", http.MethodGet, "/indexers/searches/"+search.ID+"/results?page_size=100"+cursor, nil, &page)
+		for _, one := range page.Items {
+			if one.Title == "Release" { // another site
+				continue
+			}
+			s.releases[one.Protocol] = append(s.releases[one.Protocol], one.Title+"|"+one.ID)
+		}
+		if page.NextCursor == "" {
+			return
+		}
+		cursor = "&cursor=" + page.NextCursor
+	}
+}
+
+type download struct {
+	ID, Phase, Reason, Replaces string
+	Release                     struct{ Name string }
+	Job                         struct{ State string }
+}
+
+// next takes a result that nobody used. It returns its ID and its name.
+func (s *downloadSite) next(t *testing.T, kind string) (id, name string) {
+	t.Helper()
+	protocol := "newznab"
+	if kind == "qbittorrent" {
+		protocol = "torznab"
+	}
+	if len(s.releases[protocol]) == 0 {
+		t.Fatal("the checks need more releases")
+	}
+	name, id, _ = strings.Cut(s.releases[protocol][0], "|")
+	s.releases[protocol] = s.releases[protocol][1:]
+	return id, name
+}
+
+// send sends a fresh release, which must have this many jobs at the end.
+func (s *downloadSite) send(ctx context.Context, t *testing.T, kind string, jobs int) download {
+	t.Helper()
+	id, name := s.next(t, kind)
+	s.wanted[kind+" "+name] = jobs
+	var sent download
+	s.do(ctx, t, http.StatusCreated, "download-send", http.MethodPost, downloadsPath, object{"release_id": id, "client_id": s.clients[kind]}, &sent)
+	return sent
+}
+
+func (s *downloadSite) until(ctx context.Context, t *testing.T, when, id, phase string) download {
+	t.Helper()
+	var now download
+	s.wait(ctx, t, shortPass, when, func(ctx context.Context) error {
+		err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+id, nil, &now)
+		if err == nil && now.Phase != phase {
+			err = fmt.Errorf("%s is %s (%s), want %s", now.Release.Name, now.Phase, now.Reason, phase)
+		}
+		return err
+	})
+	return now
+}
+
+// phase reads the database, so that a check can look while Bloom waits for a stand-in.
+func (s *downloadSite) phase(ctx context.Context, t *testing.T, id string) string {
+	t.Helper()
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	var phase string
+	if err := pool.QueryRowContext(ctx, "SELECT phase FROM downloads WHERE id = '"+id+"'").Scan(&phase); err != nil {
+		t.Error(err)
+	}
+	return phase
+}
+
+// later moves the clock: every turn is over, and every next try is due.
+func (s *downloadSite) later(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for _, statement := range []string{
+		"UPDATE downloads SET claim_until = '2027-01-01T00:00:00.000000Z', next_try_at = '2027-01-01T00:00:00.000000Z' WHERE phase IN ('waiting', 'sending')",
+		"UPDATE download_clients SET next_look_at = '2027-01-01T00:00:00.000000Z'",
+		"UPDATE indexer_sites SET free_at = '2027-01-01T00:00:00.000000Z'", // A killed process can have had its turn.
+	} {
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// jobs counts the jobs of one release at a client.
+func (s *downloadSite) jobs(kind, name string) int {
+	count := 0
+	for _, job := range s.downloadClients.Jobs(kind) {
+		title, _, _ := strings.Cut(job.Name, " [bloom-")
+		if title == name && job.Mark() != "" {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *downloadSite) assertJobs(t *testing.T, when, kind, name string, want int) {
+	t.Helper()
+	if got := s.jobs(kind, name); got != want {
+		t.Errorf("%s: %s has %d jobs of %s, want %d", when, kind, got, name, want)
+	}
+}
+
+// killed returns what a stand-in runs to end Bloom at once, and a wait for the new start.
+func (s *downloadSite) killed(ctx context.Context, t *testing.T) (kill, started func()) {
+	t.Helper()
+	dead := make(chan error, 1)
+	kill = func() { dead <- s.bloom.Kill() }
+	return kill, func() {
+		t.Helper()
+		select {
+		case err := <-dead:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(shortPass):
+			t.Fatal("Bloom never came to the moment of the kill")
+		}
+		if err := s.bloom.Start(ctx, *binary); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// checkSendOnce: DL-4. A person clicks twice, and the state shows within 15 seconds.
+func checkSendOnce(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		id, name := s.next(t, kind)
+		s.wanted[kind+" "+name] = 1
+		body := object{"release_id": id, "client_id": s.clients[kind]}
+		began := time.Now()
+		var first, second download
+		s.do(ctx, t, http.StatusCreated, "download-send", http.MethodPost, downloadsPath, body, &first)
+		s.do(ctx, t, http.StatusOK, "download-send-twice", http.MethodPost, downloadsPath, body, &second)
+		if first.ID != second.ID {
+			t.Errorf("%s: two clicks made %s and %s", kind, first.ID, second.ID)
+		}
+		s.wait(ctx, t, shortPass, kind+" shows the state", func(ctx context.Context) error {
+			var now download
+			err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+first.ID, nil, &now)
+			if err == nil && now.Job.State != "downloading" {
+				err = fmt.Errorf("it is %+v", now)
+			}
+			return err
+		})
+		if took := time.Since(began); took > 15*time.Second {
+			t.Errorf("%s: the state showed after %s, want 15 seconds", kind, took)
+		}
+		s.assertJobs(t, "after two clicks", kind, name, 1)
+		for _, job := range s.downloadClients.Jobs(kind) {
+			if job.Category != standin.ClientCategory || job.Mark() == "" || len(job.File) == 0 {
+				t.Errorf("%s got the job %q in %q with %d bytes", kind, job.Name, job.Category, len(job.File))
+			}
+		}
+	}
+	wrong, _ := s.next(t, "qbittorrent")
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, downloadsPath, object{"release_id": wrong, "client_id": s.clients["sabnzbd"]}); status != http.StatusUnprocessableEntity || refused.Code != "validation_failed" {
+		t.Errorf("a torrent for SABnzbd: %d %+v", status, refused)
+	}
+}
+
+// checkKilledBeforeIntent: DL-5. Bloom has asked for the file, and nothing is stored yet.
+func checkKilledBeforeIntent(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		kill, started := s.killed(ctx, t)
+		s.indexer.Fetched(kill)
+		sent := s.send(ctx, t, kind, 1)
+		started()
+		s.assertJobs(t, "before the end of the turn", kind, sent.Release.Name, 0)
+		s.later(ctx, t)
+		s.until(ctx, t, kind+" after the restart", sent.ID, "following")
+		s.assertJobs(t, "after the restart", kind, sent.Release.Name, 1)
+	}
+}
+
+// checkKilledBeforeCall: DL-5. The intent is stored, and the client has no job.
+func checkKilledBeforeCall(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		kill, started := s.killed(ctx, t)
+		sending := make(chan string, 1)
+		var id string
+		s.downloadClients.BeforeAdd(kind, func() bool {
+			if id == "" {
+				select {
+				case id = <-sending:
+				default:
+					return false
+				}
+			}
+			if s.phase(ctx, t, id) != "sending" {
+				return false
+			}
+			kill()
+			return true
+		})
+		sent := s.send(ctx, t, kind, 0)
+		sending <- sent.ID
+		started()
+		s.later(ctx, t)
+		if got := s.until(ctx, t, kind+" after the restart", sent.ID, "uncertain"); got.Reason != "interrupted" {
+			t.Errorf("%s: the reason is %q", kind, got.Reason)
+		}
+		s.assertJobs(t, "after the restart", kind, sent.Release.Name, 0)
+	}
+}
+
+// checkKilledAfterAccept: DL-5. The client has the job, and Bloom never saw the answer.
+func checkKilledAfterAccept(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		kill, started := s.killed(ctx, t)
+		s.downloadClients.Taken(kind, kill)
+		sent := s.send(ctx, t, kind, 1)
+		started()
+		s.later(ctx, t)
+		s.until(ctx, t, kind+" after the restart", sent.ID, "following")
+		s.assertJobs(t, "after the restart", kind, sent.Release.Name, 1)
+	}
+}
+
+// checkLostAnswers: DL-5, with what a network, a proxy, and a client really do.
+func checkLostAnswers(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, fault := range []struct {
+		fault       standin.AddFault
+		phase       string
+		jobs, after int // after is the number of jobs when the fault is over
+	}{
+		{standin.AddCut, "following", 1, 1},
+		{standin.AddProxyAccepted, "following", 1, 1},
+		{standin.AddHiddenAccepted, "uncertain", 1, 1},
+		{standin.AddProxyRefused, "uncertain", 0, 0},
+		{standin.AddOtherText, "uncertain", 0, 0},
+		{standin.AddRefused, "waiting", 0, 1},
+		{standin.AddLoginEnded, "waiting", 0, 1},
+	} {
+		sent := map[string]download{}
+		for _, kind := range clientKinds {
+			s.downloadClients.Fault(kind, fault.fault)
+			sent[kind] = s.send(ctx, t, kind, fault.after)
+		}
+		for _, kind := range clientKinds {
+			what := kind + ": " + string(fault.fault)
+			s.wait(ctx, t, shortPass, what, func(context.Context) error {
+				for _, call := range s.downloadClients.Calls(http.MethodPost, addPaths[kind]) {
+					if strings.Contains(call.Body, sent[kind].Release.Name+" [bloom-") || kind == "qbittorrent" && strings.Contains(call.Body, sent[kind].Release.Name+"\r\n") {
+						return nil
+					}
+				}
+				return errors.New("the client got no call")
+			})
+			s.until(ctx, t, what, sent[kind].ID, fault.phase)
+			s.assertJobs(t, what, kind, sent[kind].Release.Name, fault.jobs)
+			s.downloadClients.Fault(kind, "")
+		}
+		s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Hidden = false; return true })
+		s.repaired(ctx, t)
+		s.later(ctx, t)
+		for _, kind := range clientKinds {
+			what := kind + " after: " + string(fault.fault)
+			if fault.phase == "uncertain" && fault.jobs == 0 {
+				s.until(ctx, t, what, sent[kind].ID, "uncertain")
+				continue
+			}
+			s.until(ctx, t, what, sent[kind].ID, "following")
+			s.assertJobs(t, what, kind, sent[kind].Release.Name, fault.after)
+		}
+	}
+}
+
+// addPaths are where each client takes a job.
+var addPaths = map[string]string{"sabnzbd": "/sabnzbd/api", "nzbget": "/nzbget/jsonrpc", "qbittorrent": "/qbittorrent/api/v2/torrents/add"}
+
+// repaired tests each client, as an operator does after a refused login.
+func (s *downloadSite) repaired(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		s.do(ctx, t, http.StatusOK, "download-client-test", http.MethodPost, clientsPath+"/"+s.clients[kind]+"/test", nil, nil)
+	}
+}
+
+// checkTwoSenders: DL-5. Both look for work at the same time.
+func checkTwoSenders(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	second, err := s.bloom.Beside(ctx, s.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeIt(t, second.Stop) }()
+	sent := make([]download, 0, 3*len(clientKinds))
+	for range 3 {
+		for _, kind := range clientKinds {
+			sent = append(sent, s.send(ctx, t, kind, 1))
+		}
+	}
+	for _, one := range sent {
+		s.until(ctx, t, "two processes", one.ID, "following")
+	}
+}
+
+// checkStopDuringDownload: an operator restarts Bloom while a client takes its time. An answer
+// within some seconds is stored. A later one is lost, and the job is found by its mark. So is
+// each one of qBittorrent, because Bloom asks there once more which ID the torrent got, and no
+// new call starts after a stop.
+func checkStopDuringDownload(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for answers, phase := range map[time.Duration]string{2 * time.Second: "following", 9 * time.Second: "uncertain"} {
+		for _, kind := range clientKinds {
+			stopped := make(chan error, 1)
+			s.downloadClients.Taken(kind, func() {
+				go func() {
+					began := time.Now()
+					err := s.bloom.Stop()
+					if took := time.Since(began); took > 10*time.Second {
+						err = errors.Join(err, fmt.Errorf("the stop took %s", took))
+					}
+					stopped <- err
+				}()
+				time.Sleep(answers)
+			})
+			sent := s.send(ctx, t, kind, 1)
+			select {
+			case err := <-stopped:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(shortPass):
+				t.Fatal("Bloom did not stop")
+			}
+			want := phase
+			if kind == "qbittorrent" {
+				want = "uncertain"
+			}
+			if got := s.phase(ctx, t, sent.ID); got != want {
+				t.Errorf("%s answers after %s: the download is %s after the stop, want %s", kind, answers, got, want)
+			}
+			if err := s.bloom.Start(ctx, *binary); err != nil {
+				t.Fatal(err)
+			}
+			s.later(ctx, t)
+			s.until(ctx, t, kind+" after the stop", sent.ID, "following")
+			s.assertJobs(t, "after the stop", kind, sent.Release.Name, 1)
+		}
+	}
+}
+
+// checkSendAgain: DL-6. Somebody cleared the history, so the job of an uncertain download is
+// gone. Only a person makes a second one.
+func checkSendAgain(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		s.downloadClients.Fault(kind, standin.AddHiddenAccepted)
+		sent := s.send(ctx, t, kind, 1)
+		s.until(ctx, t, kind+" has no answer", sent.ID, "uncertain")
+		s.downloadClients.Fault(kind, "")
+		s.downloadClients.Change(func(job *standin.ClientJob) bool { return !job.Hidden })
+		if err := errors.Join(s.bloom.Stop(), s.bloom.Start(ctx, *binary)); err != nil {
+			t.Fatal(err)
+		}
+		s.later(ctx, t)
+		time.Sleep(5 * time.Second) // Two passes, and a look.
+		s.until(ctx, t, kind+" after a restart", sent.ID, "uncertain")
+		s.assertJobs(t, "nobody asked for a second one", kind, sent.Release.Name, 0)
+		var again download
+		s.do(ctx, t, http.StatusCreated, "download-again", http.MethodPost, downloadsPath+"/"+sent.ID+"/send-again", nil, &again)
+		s.until(ctx, t, kind+" is sent again", again.ID, "following")
+		if before := s.until(ctx, t, kind+" before", sent.ID, "given_up"); again.Replaces != before.ID {
+			t.Errorf("%s: the new one replaces %q", kind, again.Replaces)
+		}
+		if status, refused := s.answer(ctx, t, s.api, http.MethodPost, downloadsPath+"/"+again.ID+"/give-up", nil); status != http.StatusConflict || refused.Code != "download_in_other_phase" {
+			t.Errorf("Give up of a job that runs: %d %+v", status, refused)
+		}
+	}
+}
+
+// checkJobsOfOthers: DL-7. Others use the same category. One of them has added a torrent just
+// before Bloom. And qBittorrent can merge the trackers of both.
+func checkJobsOfOthers(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	id, name := s.next(t, "qbittorrent")
+	hashes, err := downloader.TorrentHashes(core.DownloadAddition{File: standin.TorrentOf(strings.TrimPrefix(name, "Release "))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := []standin.ClientJob{
+		{Client: "sabnzbd", ID: "other", Name: "Of somebody else", Category: standin.ClientCategory},
+		{Client: "nzbget", ID: "1", Name: "Of somebody else", Category: standin.ClientCategory},
+		{Client: "qbittorrent", ID: hashes.Two, Name: name, Tags: "private", Category: standin.ClientCategory},
+	}
+	for _, job := range others {
+		s.downloadClients.Put(job)
+	}
+	var sent download
+	s.do(ctx, t, http.StatusCreated, "download-send", http.MethodPost, downloadsPath, object{"release_id": id, "client_id": s.clients["qbittorrent"]}, &sent)
+	if got := s.until(ctx, t, "the torrent is there", sent.ID, "failed"); got.Reason != "already_there" {
+		t.Errorf("the reason is %q", got.Reason)
+	}
+	s.downloadClients.Merges(true)
+	adds := len(s.downloadClients.Calls(http.MethodPost, addPaths["qbittorrent"]))
+	merged := s.send(ctx, t, "qbittorrent", 1)
+	s.wait(ctx, t, shortPass, "qBittorrent merges trackers", func(ctx context.Context) error {
+		var now download
+		err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+merged.ID, nil, &now)
+		if err == nil && now.Reason != "merges_trackers" {
+			err = fmt.Errorf("it is %+v", now)
+		}
+		return err
+	})
+	if got := len(s.downloadClients.Calls(http.MethodPost, addPaths["qbittorrent"])); got != adds {
+		t.Errorf("qBittorrent got %d additions while it merges trackers", got-adds)
+	}
+	s.downloadClients.Merges(false)
+	s.later(ctx, t)
+	s.until(ctx, t, "without merging", merged.ID, "following")
+	for _, want := range others {
+		if !slices.ContainsFunc(s.downloadClients.Jobs(want.Client), func(job standin.ClientJob) bool {
+			return job.ID == want.ID && job.Name == want.Name && job.Tags == want.Tags
+		}) {
+			t.Errorf("%s: the job of somebody else changed", want.Client)
+		}
+	}
+}
+
+// checkSendsWhileAway: DL-9. The 10 minutes are in the tests of the queue, and the next try is
+// moved here.
+func checkSendsWhileAway(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	s.downloadClients.Away("sabnzbd", true)
+	files := len(s.indexer.Calls(http.MethodGet, "/file/"))
+	waiting := []download{s.send(ctx, t, "sabnzbd", 1), s.send(ctx, t, "sabnzbd", 1), s.send(ctx, t, "sabnzbd", 1)}
+	other := s.send(ctx, t, "nzbget", 1)
+	s.until(ctx, t, "the client that works", other.ID, "following")
+	for range 3 {
+		s.later(ctx, t)
+		time.Sleep(3 * time.Second)
+	}
+	for _, one := range waiting {
+		if got := s.until(ctx, t, "the client is away", one.ID, "waiting"); got.Reason == "" {
+			t.Errorf("%s waits without a reason", one.Release.Name)
+		}
+	}
+	if got := len(s.indexer.Calls(http.MethodGet, "/file/")) - files; got != 1 {
+		t.Errorf("%d files were fetched, want the one for the other client", got)
+	}
+	s.downloadClients.Away("sabnzbd", false)
+	s.later(ctx, t)
+	for _, one := range waiting {
+		s.until(ctx, t, "the client is back", one.ID, "following")
+	}
+}
+
+// checkDownloadsModuleOff: DL-14. One send waits, and the module goes off. Bloom restarts, and
+// the module goes on again.
+func checkDownloadsModuleOff(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	s.downloadClients.Away("sabnzbd", true)
+	waits := s.send(ctx, t, "sabnzbd", 1)
+	accepted := s.send(ctx, t, "nzbget", 1)
+	s.until(ctx, t, "just accepted", accepted.ID, "following")
+	s.switchModule(ctx, t, "downloaders", false)
+	s.downloadClients.Away("sabnzbd", false)
+	s.later(ctx, t)
+	calls, files := len(s.downloadClients.Calls("", "")), len(s.indexer.Calls(http.MethodGet, "/file/"))
+	if err := errors.Join(s.bloom.Stop(), s.bloom.Start(ctx, *binary)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Second)
+	if got, fetched := len(s.downloadClients.Calls("", ""))-calls, len(s.indexer.Calls(http.MethodGet, "/file/"))-files; got != 0 || fetched != 0 {
+		t.Errorf("while the module is off, the clients got %d calls, and %d files were fetched", got, fetched)
+	}
+	s.switchModule(ctx, t, "downloaders", true)
+	s.until(ctx, t, "the module is on again", waits.ID, "following")
+	s.until(ctx, t, "it runs all the time", accepted.ID, "following")
+}
+
+// checkNothingSentTwice counts at the end, after every restart: each release has its jobs, and
+// no download changed since.
+func checkNothingSentTwice(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	s.later(ctx, t)
+	time.Sleep(15 * time.Second)
+	for release, want := range s.wanted {
+		kind, name, _ := strings.Cut(release, " ")
+		s.assertJobs(t, "at the end", kind, name, want)
+	}
+	for table, content := range s.snapshot(ctx, t) { // DL-16: each link of these releases has the key of the site.
+		for _, row := range content.Rows {
+			for column, value := range row {
+				if strings.Contains(value, standin.IndexerKey) || strings.Contains(value, hex.EncodeToString([]byte(standin.IndexerKey))) {
+					t.Errorf("%s.%s has the key of the site", table, column)
+				}
+			}
+		}
+	}
+	t.Logf("%s releases have the jobs that they must have", strconv.Itoa(len(s.wanted)))
+}
+
+// leftDownloads are the three of DL-17: one runs, one waits, and the answer to one got lost.
+type leftDownloads struct {
+	site                 *downloadSite
+	runs, waits, unclear download
+}
+
+func (s *site) leaveDownloads(ctx context.Context, t *testing.T, state *rollback) {
+	t.Helper()
+	d := &downloadSite{site: s, clients: map[string]string{"sabnzbd": s.clientNamed(ctx, t, "New client").ID}, releases: map[string][]string{}, wanted: map[string]int{}}
+	s.do(ctx, t, http.StatusCreated, "left-download-site", http.MethodPost, "/indexers/sites", s.newIndexer("Many", "newznab", "/many-nzb/api", standin.IndexerKey), nil)
+	var saved downloadClient
+	s.do(ctx, t, http.StatusCreated, "left-download-client", http.MethodPost, clientsPath, s.newClient("Away", "nzbget", standin.ClientUser, standin.ClientPassword), &saved)
+	d.clients["nzbget"] = saved.ID
+	d.findReleases(ctx, t, standin.ManyReleases)
+	left := leftDownloads{site: d, runs: d.send(ctx, t, "sabnzbd", 1)}
+	d.until(ctx, t, "it runs", left.runs.ID, "following")
+	s.downloadClients.Away("nzbget", true)
+	left.waits = d.send(ctx, t, "nzbget", 1)
+	s.downloadClients.Fault("sabnzbd", standin.AddHiddenAccepted)
+	left.unclear = d.send(ctx, t, "sabnzbd", 1)
+	d.until(ctx, t, "its answer is lost", left.unclear.ID, "uncertain")
+	s.downloadClients.Fault("sabnzbd", "")
+	state.downloads = left
+}
+
+// checkDownloadsAfterReturn: the older version sent nothing, and the newer one goes on.
+func checkDownloadsAfterReturn(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	left := state.downloads
+	left.site.site = s
+	for kind, one := range map[string]download{"sabnzbd": left.runs, "nzbget": left.waits} {
+		left.site.assertJobs(t, "on the older version", kind, one.Release.Name, map[string]int{"sabnzbd": 1, "nzbget": 0}[kind])
+	}
+	s.downloadClients.Away("nzbget", false)
+	s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Hidden = false; return true })
+	left.site.later(ctx, t)
+	for _, one := range []download{left.runs, left.waits, left.unclear} {
+		left.site.until(ctx, t, "after the second upgrade", one.ID, "following")
+	}
+	time.Sleep(5 * time.Second)
+	left.site.assertJobs(t, "after the second upgrade", "sabnzbd", left.runs.Release.Name, 1)
+	left.site.assertJobs(t, "after the second upgrade", "nzbget", left.waits.Release.Name, 1)
+	left.site.assertJobs(t, "after the second upgrade", "sabnzbd", left.unclear.Release.Name, 1)
+}

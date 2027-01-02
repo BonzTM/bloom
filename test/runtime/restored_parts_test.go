@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ type restoredPart struct {
 // API key, adds one function here.
 var restoredParts = []func(context.Context, *testing.T, *site) restoredPart{
 	restoredAccount, restoredSession, restoredInvite, restoredResetCode, restoredCredential, restoredKey, restoredIndexer,
-	restoredDownloadClient,
+	restoredDownloadClient, restoredDownloads,
 }
 
 // answers expects a status for a caller.
@@ -227,6 +228,46 @@ func restoredDownloadClient(ctx context.Context, t *testing.T, s *site) restored
 			t.Helper()
 			s.moduleIsOn(ctx, t, "downloaders")
 			s.do(ctx, t, http.StatusOK, "part-client-test", http.MethodPost, path+"/test", nil, nil)
+		},
+	}
+}
+
+// restoredDownloads is DL-6: two sends wait in the backup, and both are made after it. Then
+// somebody clears one of the two from the client.
+func restoredDownloads(ctx context.Context, t *testing.T, s *site) restoredPart {
+	t.Helper()
+	d := &downloadSite{site: s, clients: map[string]string{}, releases: map[string][]string{}, wanted: map[string]int{}}
+	s.do(ctx, t, http.StatusCreated, "part-download-site", http.MethodPost, "/indexers/sites", s.newIndexer("Many", "newznab", "/many-nzb/api", standin.IndexerKey), nil)
+	client := s.newClient("Takes the waiting ones", "nzbget", standin.ClientUser, standin.ClientPassword)
+	var saved downloadClient
+	s.do(ctx, t, http.StatusCreated, "part-download-client", http.MethodPost, clientsPath, client, &saved)
+	d.clients["nzbget"] = saved.ID
+	d.findReleases(ctx, t, standin.ManyReleases)
+	s.downloadClients.Away("nzbget", true)
+	there, cleared := d.send(ctx, t, "nzbget", 1), d.send(ctx, t, "nzbget", 0)
+	return restoredPart{
+		removed: func(ctx context.Context, t *testing.T, s *site) {
+			t.Helper()
+			d.site = s
+			s.downloadClients.Away("nzbget", false)
+			d.later(ctx, t)
+			d.until(ctx, t, "sent after the backup", there.ID, "following")
+			d.until(ctx, t, "sent after the backup", cleared.ID, "following")
+			s.downloadClients.Change(func(job *standin.ClientJob) bool {
+				return job.Client != "nzbget" || !strings.HasPrefix(job.Name, cleared.Release.Name+" ")
+			})
+		},
+		restored: func(ctx context.Context, t *testing.T, s *site) {
+			t.Helper()
+			d.site = s
+			d.later(ctx, t)
+			d.until(ctx, t, "its job is there", there.ID, "following")
+			if got := d.until(ctx, t, "its job was cleared", cleared.ID, "uncertain"); got.Reason != "restored" {
+				t.Errorf("the reason is %q", got.Reason)
+			}
+			time.Sleep(5 * time.Second)
+			d.assertJobs(t, "after the restore", "nzbget", there.Release.Name, 1)
+			d.assertJobs(t, "after the restore", "nzbget", cleared.Release.Name, 0)
 		},
 	}
 }
