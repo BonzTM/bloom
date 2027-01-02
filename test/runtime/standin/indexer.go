@@ -20,7 +20,7 @@ var encodedIndexerKey = url.QueryEscape(IndexerKey)
 // HasIndexerKey finds the key in a text, as it is, as it is in an address, or in a header. It
 // also finds those that a site puts into its links or gives for a file.
 func HasIndexerKey(text string) bool {
-	return strings.Contains(text, ownTicket) || strings.Contains(text, ownLinkKey) || strings.Contains(text, OwnSiteLogin) || strings.Contains(text, IndexerKey) || strings.Contains(strings.ToUpper(text), strings.ToUpper(encodedIndexerKey))
+	return strings.Contains(text, ownSession) || strings.Contains(text, ownTicket) || strings.Contains(text, ownLinkKey) || strings.Contains(text, OwnSiteLogin) || strings.Contains(text, IndexerKey) || strings.Contains(strings.ToUpper(text), strings.ToUpper(encodedIndexerKey))
 }
 
 // Indexer has several sites that list releases, each below its own path: /newznab,
@@ -36,6 +36,8 @@ type Indexer struct {
 	size    atomic.Int64
 	// session is the number of the session that /cookies knows.
 	session atomic.Int64
+	// ownAccounts are the sessions of four sites below /own/.
+	ownAccounts ownAccounts
 	// HoldTracker keeps the answers of /tracker back until the caller has gone.
 	HoldTracker atomic.Bool
 	// visit is the number of the cookie that /rotating-cookies takes next.
@@ -115,7 +117,7 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 		answerIndexer(w, r, torrent)
 	})
 	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
-	addOwnSites(mux)
+	addOwnSites(mux, sites)
 	mux.HandleFunc("GET /many-nzb/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-nzb")) })
 	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
 	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)

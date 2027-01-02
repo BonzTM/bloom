@@ -25,6 +25,7 @@ const (
 	maxSearchBytes = 10 << 20 // For all answers of one search together.
 	maxRedirects   = 5
 	jsonType       = "application/json"
+	formType       = "application/x-www-form-urlencoded"
 )
 
 // speaker is how one site is asked, and how it answers.
@@ -46,6 +47,8 @@ type speaker struct {
 	header func(a account) http.Header
 	// secrets are other forms of the credentials, such as the one in a header.
 	secrets func(a account) []string
+	// login is for a site that gives a session for a name and a password.
+	login *login
 	// refuses has the statuses that mean something else here than elsewhere.
 	refuses map[int]core.IndexerErrorKind
 }
@@ -74,7 +77,7 @@ func (a account) at(path string, query url.Values) string {
 	return address
 }
 
-// request is a GET, or a POST when it has a body in JSON.
+// request is a GET, or a POST when it has a body in JSON. The one of a login has a form.
 type request struct {
 	url  string
 	body []byte
@@ -122,6 +125,7 @@ type Client struct {
 	guard   *outbound.Client
 	policy  outbound.Policy
 	gap     time.Duration
+	session
 }
 
 var _ core.Indexer = (*Client)(nil)
@@ -144,11 +148,13 @@ func New(config Config) (*Client, error) {
 		Address: config.Address, Hosts: config.Hosts, Secrets: secrets, Redirects: maxRedirects,
 		Admit: config.Admit, Resolver: config.Resolver, Dialer: config.Dialer,
 	}
+	kept := newSession(one.speaks.login, a, config.Clock)
+	policy.Cookies = kept.cookies
 	guard, err := outbound.New(policy)
 	if err != nil {
 		return nil, fmt.Errorf("site address: %w", err)
 	}
-	return &Client{account: a, speaks: one.speaks, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, policy: policy, gap: config.CallGap}, nil
+	return &Client{account: a, speaks: one.speaks, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, policy: policy, gap: config.CallGap, session: kept}, nil
 }
 
 // HoldsSecret reports whether a text has a credential of the site in it.
@@ -166,6 +172,9 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 // Search returns at most 100 results, in the order of the requests. When one of several
 // requests fails, the search fails, because nobody would know that a part is missing.
 func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
+	if c.isSignedOut() {
+		return core.IndexerResults{}, reply.Failure("search", core.IndexerSignedOut)
+	}
 	results := core.IndexerResults{Protocol: core.IndexerTorznab, Skipped: map[core.IndexerSkip]int{}}
 	left := int64(maxSearchBytes)
 	for index, one := range c.speaks.search(c.account, query) {
@@ -214,15 +223,18 @@ func (c *Client) call(ctx context.Context, operation string, one request, maxByt
 	if err != nil {
 		return 0, reply.GuardFailure(operation, err)
 	}
-	if kind := c.kindOf(response.Status, reply.StatusKind); kind != "" {
-		return 0, reply.Refused(operation, kind, response.Header, c.clock.Now())
+	kind := c.kindOf(response.Status, reply.StatusKind)
+	if kind == "" {
+		err = read(response.Body)
+		if ctx.Err() != nil {
+			return 0, context.Cause(ctx)
+		}
+		if err != nil {
+			kind = kindOfReading(err)
+		}
 	}
-	err = read(response.Body)
-	if ctx.Err() != nil {
-		return 0, context.Cause(ctx)
-	}
-	if err != nil {
-		return 0, reply.Refused(operation, kindOfReading(err), response.Header, c.clock.Now())
+	if kind != "" {
+		return 0, reply.Refused(operation, c.ofAccount(ctx, kind, response), response.Header, c.clock.Now())
 	}
 	return int64(len(response.Body)), nil
 }
@@ -283,6 +295,9 @@ const fetchOperation = "fetch"
 // Fetch gets the file behind the link of a release. Some sites need a call before it, in the
 // same turn.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
+	if c.isSignedOut() {
+		return core.IndexerFile{}, reply.Failure(fetchOperation, core.IndexerSignedOut)
+	}
 	a, guard := c.account, c.guard
 	if c.speaks.ticket != nil {
 		var err error
@@ -308,9 +323,15 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 		return core.IndexerFile{}, reply.GuardFailure(fetchOperation, err)
 	}
 	if kind := c.kindOf(response.Status, reply.FileKind); kind != "" {
-		return core.IndexerFile{}, reply.Refused(fetchOperation, kind, response.Header, c.clock.Now())
+		return core.IndexerFile{}, reply.Refused(fetchOperation, c.ofAccount(ctx, kind, response), response.Header, c.clock.Now())
 	}
-	return reply.File(fetchOperation, core.IndexerTorznab, response)
+	file, err := reply.File(fetchOperation, core.IndexerTorznab, response)
+	if err != nil {
+		if kind := c.ofAccount(ctx, core.IndexerMalformed, response); kind != core.IndexerMalformed {
+			err = reply.Refused(fetchOperation, kind, response.Header, c.clock.Now())
+		}
+	}
+	return file, err
 }
 
 // maxTicketBytes limits the answer with a ticket.

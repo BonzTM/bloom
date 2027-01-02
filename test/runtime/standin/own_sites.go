@@ -23,11 +23,12 @@ const ownLinkKey = "a-key-in-a-link-of-the-stand-in"
 // addOwnSites gives Indexer the sites that Bloom knows without a definition, each below /own/.
 // A search for "nothing" finds nothing, and one for "limit" is one too many. The answers have
 // the form of the real ones, and nothing else of them.
-func addOwnSites(mux *http.ServeMux) {
+func addOwnSites(mux *http.ServeMux, sites *Indexer) {
 	addOwnPostSites(mux)
 	addOwnMusicSites(mux)
 	addOwnGames(mux)
 	addOwnPage(mux)
+	addOwnAccounts(mux, sites)
 	mux.HandleFunc("GET /own/filelist/{page}", func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		switch page := r.PathValue("page"); {
@@ -99,7 +100,7 @@ func addOwnPostSites(mux *http.ServeMux) {
 
 // addOwnMusicSites are two with the same software. Each takes the key in its own way.
 func addOwnMusicSites(mux *http.ServeMux) {
-	for site, login := range map[string]string{"orpheus": "token " + IndexerKey, "redacted": IndexerKey} {
+	for site, login := range map[string]string{"orpheus": "token " + IndexerKey, "redacted": IndexerKey, "desigaane": IndexerKey} {
 		mux.HandleFunc("GET /own/"+site+"/ajax.php", func(w http.ResponseWriter, r *http.Request) {
 			query := r.URL.Query()
 			switch {
@@ -108,7 +109,7 @@ func addOwnMusicSites(mux *http.ServeMux) {
 			case query.Get("action") == "download":
 				writeText(w, "application/x-bittorrent", string(TorrentOf(query.Get("id"))))
 			default:
-				number := map[string]string{"orpheus": "75", "redacted": "76"}[site]
+				number := map[string]string{"orpheus": "75", "redacted": "76", "desigaane": "81"}[site]
 				answerWords(w, query.Get("searchstr"), `{"status":"success","response":{"results":[]}}`,
 					`{"status":"success","response":{"results":[{"groupId":3,"groupName":"Own film 1080p","torrents":[{"torrentId":`+number+`,"time":"2026-12-31 01:04:05","size":1500,"seeders":5,"leechers":2}]}]}}`)
 			}

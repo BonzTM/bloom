@@ -537,7 +537,7 @@ GET /indexers/definitions/sites
 	fields: .items .items[].description .items[].id .items[].language .items[].media_kinds .items[].name .items[].problem .items[].type
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | lists .items 69, .items[].media_kinds 23
+	almost owner, owner | 200 | lists .items 69, .items[].media_kinds 32
 GET /indexers/definitions/sites/{id}
 	needs: admin.settings
 	fields: .addresses .definition_checksum .id .media_kinds .name .settings .settings[].label .settings[].name .settings[].secret .settings[].type .type

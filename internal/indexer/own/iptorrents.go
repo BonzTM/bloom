@@ -40,8 +40,7 @@ var ipTorrents = site{
 		},
 	},
 	speaks: speaker{
-		search: searchIPTorrents, readPage: readIPTorrents, header: headerOfIPTorrents,
-		refuses: map[int]core.IndexerErrorKind{http.StatusUnauthorized: core.IndexerNeedsCookie, http.StatusForbidden: core.IndexerNeedsCookie},
+		search: searchIPTorrents, readPage: readIPTorrents, header: headerOfIPTorrents, login: &login{signedIn: signedInAtIPTorrents},
 	},
 }
 
@@ -98,8 +97,12 @@ func categoriesOfIPTorrents() []definition.Category {
 	return all
 }
 
+// signedInAtIPTorrents is the link to sign out, which only a page for an account has.
+const signedInAtIPTorrents = "lout.php"
+
+// headerOfIPTorrents goes beside the cookie, which the site can change.
 func headerOfIPTorrents(a account) http.Header {
-	header := http.Header{"Cookie": {definition.PlainCookie(a.values["cookie"])}}
+	header := http.Header{}
 	if browser := strings.TrimSpace(a.values["useragent"]); browser != "" {
 		header.Set("User-Agent", browser)
 	}
@@ -141,9 +144,9 @@ var (
 	ipAbout    = cascadia.MustCompile(`div.sub`)
 )
 
-// readIPTorrents: only a page for somebody who is signed in has the link to sign out.
+// readIPTorrents finds the results in the page for an account.
 func readIPTorrents(a account, data []byte, page *html.Node, now time.Time) (listing, error) {
-	if !bytes.Contains(data, []byte("lout.php")) {
+	if !bytes.Contains(data, []byte(signedInAtIPTorrents)) {
 		return listing{}, &refusal{core.IndexerNeedsCookie}
 	}
 	table := ipTable.MatchFirst(page)

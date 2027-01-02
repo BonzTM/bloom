@@ -105,6 +105,11 @@ func newClient(t *testing.T, w *world, id string, hosts ...string) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if client.SignsIn() { // As after a sign-in.
+		if err := client.UseSession([]byte(`[{"name":"session","value":"` + siteKey + `","path":"/"}]`)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return client
 }
 
@@ -154,8 +159,9 @@ type known struct {
 	ticket     string
 	// unknown are answers of another form.
 	unknown []string
-	// stranger is what an answer means that no account can get. Without it, that is unknown too.
-	stranger core.IndexerErrorKind
+	// strange is what an answer means that nobody can get, and stranger what the page for the
+	// login means. Without it, each of them is unknown too.
+	strange, stranger core.IndexerErrorKind
 }
 
 type search struct {
@@ -178,7 +184,11 @@ func (k known) callsOf(calls ...string) []string {
 }
 
 var knownSites = map[string]known{
-	"iptorrents": ipTorrentsOfTests,
+	"iptorrents":      ipTorrentsOfTests,
+	"alpharatio":      byAccount("session="+siteKey, 5000, core.IndexerSignedOut),
+	"brokenstones":    byAccount("session="+siteKey, 4000, core.IndexerSignedOut),
+	"dicmusic":        byAccount(siteKey, 3000, core.IndexerNeedsCookie),
+	"greatposterwall": byAccount(siteKey, 2000, core.IndexerNeedsCookie),
 	"broadcasthenet": {
 		post: "/",
 		searches: map[string]search{
@@ -209,6 +219,21 @@ var knownSites = map[string]known{
 		searches: map[string]search{
 			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/ajax.php?action=browse&order_by=time&order_way=desc"}},
 			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a band", Categories: []int{3000}}, []string{"/ajax.php?action=browse&filter_cat%5B1%5D=1&filter_cat%5B4%5D=1&order_by=time&order_way=desc&searchstr=a+band"}},
+		},
+		answer: `{"status":"success","response":{"currentPage":1,"results":[{"groupId":3,"groupName":"Songs &amp; more","artist":"Band","groupYear":2009,"releaseType":"Album","torrents":[{"torrentId":7,"remasterTitle":"Again","remasterYear":2010,"media":"CD","format":"FLAC","encoding":"Lossless","hasLog":true,"logScore":100,"hasCue":true,"time":"2027-01-02 03:04:05","size":1500,"seeders":5,"leechers":2}]}]}}`,
+		empty:  `{"status":"success","response":{"results":[]}}`,
+		result: core.IndexerRelease{
+			Title: "Band - Songs & more (2009) [Album] [Again 2010] [FLAC Lossless / CD / Log (100%) / Cue]", ID: core.NewSecretText("http://site.test/torrents.php?id=3&torrentid=7"), Link: core.NewSecretText("http://site.test/ajax.php?action=download&id=7"),
+			Size: 1500, PublishedAt: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), Categories: []int{3000}, Seeders: new(5), Peers: new(7),
+		},
+		file:    "/ajax.php?action=download&id=7",
+		unknown: []string{`{"status":"success","response":{}}`, `{"status":"success","response":[]}`, `{"response":{"results":[]}}`, `{"status":"success","response":{"results":[{"x":1},4]}}`, `[]`},
+	},
+	"desigaane": {
+		login: `` + siteKey,
+		searches: map[string]search{
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/ajax.php?action=browse&order_by=time&order_way=desc"}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a band", Categories: []int{3000}}, []string{"/ajax.php?action=browse&filter_cat%5B1%5D=1&order_by=time&order_way=desc&searchstr=a+band"}},
 		},
 		answer: `{"status":"success","response":{"currentPage":1,"results":[{"groupId":3,"groupName":"Songs &amp; more","artist":"Band","groupYear":2009,"releaseType":"Album","torrents":[{"torrentId":7,"remasterTitle":"Again","remasterYear":2010,"media":"CD","format":"FLAC","encoding":"Lossless","hasLog":true,"logScore":100,"hasCue":true,"time":"2027-01-02 03:04:05","size":1500,"seeders":5,"leechers":2}]}]}}`,
 		empty:  `{"status":"success","response":{"results":[]}}`,
@@ -373,13 +398,16 @@ func TestSD10SearchAndFetch(t *testing.T) {
 // these sites say to a wrong key, so it can be that.
 func TestUnknownAnswersAreNoEmptyList(t *testing.T) {
 	for id, site := range knownSites {
-		strange := []string{`<html>Sign in</html>`, ``, `"text"`, `[{"id":`, strings.Repeat("[", 200) + strings.Repeat("]", 200)}
+		strange := []string{`<html>Sign in</html>`, loginForm, ``, `"text"`, `[{"id":`, strings.Repeat("[", 200) + strings.Repeat("]", 200)}
 		for index, answer := range append(slices.Clone(site.unknown), strange...) {
 			want := core.IndexerUnknownAnswer
 			if index >= len(site.unknown) {
-				want = cmp.Or(site.stranger, want)
+				want = cmp.Or(site.strange, want)
 			}
 			client := newClient(t, newWorld(t, says(http.StatusOK, answer)), id)
+			if strings.Contains(answer, "password") {
+				want = cmp.Or(site.stranger, want)
+			}
 			if results, err := client.Search(t.Context(), core.IndexerQuery{}); kindOf(err) != want {
 				t.Errorf("%s: %.60q is %+v, %v", id, answer, results, err)
 			}
@@ -389,14 +417,19 @@ func TestUnknownAnswersAreNoEmptyList(t *testing.T) {
 
 func TestStatusOfAFailure(t *testing.T) {
 	for id, kinds := range map[string]map[int]core.IndexerErrorKind{
-		"broadcasthenet": {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerLimited},
-		"orpheus":        {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
-		"redacted":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
-		"gazellegames":   {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
-		"hdbits":         {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
-		"filelist":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
-		"iptorrents":     {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
-		"passthepopcorn": {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"broadcasthenet":  {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerLimited},
+		"orpheus":         {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"desigaane":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"redacted":        {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"gazellegames":    {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"hdbits":          {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"filelist":        {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"alpharatio":      {401: core.IndexerSignedOut, 403: core.IndexerSignedOut, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"brokenstones":    {401: core.IndexerSignedOut, 403: core.IndexerSignedOut, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"dicmusic":        {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"greatposterwall": {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"iptorrents":      {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"passthepopcorn":  {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 	} {
 		for status, want := range kinds {
 			w := newWorld(t, func(w http.ResponseWriter, _ *http.Request) {

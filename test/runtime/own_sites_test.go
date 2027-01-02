@@ -39,7 +39,7 @@ func (o ownSite) settings(key string) object {
 // isPublished: a page says how long ago that was, so it is not exact.
 func (o ownSite) isPublished(at time.Time) bool {
 	inexact := time.Duration(0)
-	if o.key == "cookie" {
+	if o.user == "useragent" {
 		inexact = time.Hour
 	}
 	return at.Sub(time.Date(2026, 12, 31, 1, 4, 5, 0, time.UTC)).Abs() <= inexact
@@ -48,14 +48,19 @@ func (o ownSite) isPublished(at time.Time) bool {
 // ownSites are the sites that Bloom knows without a definition, as an operator enters them.
 // TestSD10OwnSites is the proof of SD-10 for each of them.
 var ownSites = map[string]ownSite{
-	"broadcasthenet": {"", "key", "unauthorized", "73"},
-	"hdbits":         {"username", "passkey", "unauthorized", "74"},
-	"filelist":       {"username", "passkey", "unknown_answer", "71"},
-	"passthepopcorn": {"user", "key", "limit_or_key", "72"},
-	"orpheus":        {"", "key", "unauthorized", "75"},
-	"redacted":       {"", "key", "unauthorized", "76"},
-	"gazellegames":   {"", "key", "unauthorized", "77"},
-	"iptorrents":     {"useragent", "cookie", "needs_cookie", "78"},
+	"broadcasthenet":  {"", "key", "unauthorized", "73"},
+	"hdbits":          {"username", "passkey", "unauthorized", "74"},
+	"filelist":        {"username", "passkey", "unknown_answer", "71"},
+	"passthepopcorn":  {"user", "key", "limit_or_key", "72"},
+	"orpheus":         {"", "key", "unauthorized", "75"},
+	"redacted":        {"", "key", "unauthorized", "76"},
+	"gazellegames":    {"", "key", "unauthorized", "77"},
+	"iptorrents":      {"useragent", "cookie", "needs_cookie", "78"},
+	"alpharatio":      {"username", "password", "login_refused", "79"},
+	"brokenstones":    {"username", "password", "login_refused", "80"},
+	"desigaane":       {"", "key", "unauthorized", "81"},
+	"dicmusic":        {"", "cookie", "needs_cookie", "82"},
+	"greatposterwall": {"username", "password", "login_refused", "83"},
 }
 
 func TestSD10OwnSites(t *testing.T) {
@@ -92,6 +97,7 @@ func checkOwnSites(ctx context.Context, t *testing.T, s *site) {
 	}
 	s.searchOwnSites(ctx, t, "a film", "done", 1)
 	s.searchOwnSites(ctx, t, "nothing", "done", 0)
+	s.checkForgottenSessions(ctx, t)
 	s.searchOwnSites(ctx, t, "limit", "failed", 0)
 	before := len(s.indexer.Calls("", "/own/"))
 	s.searchOwnSites(ctx, t, "a film", "waits", 0)
@@ -131,6 +137,30 @@ func (s *site) addOwnSite(ctx context.Context, t *testing.T, id string) {
 	if saved.Definition.ID != id || one.user != "" && saved.Definition.Settings[one.user] != standin.OwnSiteUser || fmt.Sprint(saved.Definition.StoredSettings) != "["+one.key+"]" {
 		t.Errorf("%s is %+v", id, saved)
 	}
+}
+
+// checkForgottenSessions: a site that has forgotten Bloom gets the password once more (SD-3).
+func (s *site) checkForgottenSessions(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.indexer.EndOwnSessions()
+	var group sync.WaitGroup
+	for id, one := range ownSites {
+		if one.key != "password" {
+			continue
+		}
+		group.Go(func() {
+			path := "/own/" + id + "/login.php"
+			before := len(s.indexer.Calls(http.MethodPost, path))
+			saved := s.indexerNamed(ctx, t, ownSiteName(id))
+			if status, body, err := s.api.Send(ctx, http.MethodPost, "/indexers/sites/"+saved.ID+"/test", nil); err != nil || status != http.StatusOK {
+				t.Errorf("%s after the end of its session: %d %s, %v", id, status, body, err)
+			}
+			if sent := len(s.indexer.Calls(http.MethodPost, path)) - before; sent != 1 {
+				t.Errorf("%s got the password %d times, want once", id, sent)
+			}
+		})
+	}
+	group.Wait()
 }
 
 // searchOwnSites searches all of them, and saves the file of each result.
@@ -180,24 +210,38 @@ func (s *site) searchOwnSites(ctx context.Context, t *testing.T, words, state st
 	}
 }
 
-// leftOwnSite is there before a step back.
-const leftOwnSite = "filelist"
+// leftOwnSites are there before a step back: one with a key, and one with a session.
+var leftOwnSites = []string{"filelist", "alpharatio"}
 
-// checkOwnSiteOnOlder: an older version that does not know the site makes no call to it, and
+func (s *site) leaveOwnSites(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for _, id := range leftOwnSites {
+		s.addOwnSite(ctx, t, id)
+	}
+}
+
+// checkOwnSitesOnOlder: an older version that does not know a site makes no call to it, and
 // does not show it as broken (SD-12). One that knows it goes on with it.
-func checkOwnSiteOnOlder(ctx context.Context, t *testing.T, s *site, state *rollback) {
+func checkOwnSitesOnOlder(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	for _, id := range leftOwnSites {
+		s.checkOwnSiteOnOlder(ctx, t, id, state)
+	}
+}
+
+func (s *site) checkOwnSiteOnOlder(ctx context.Context, t *testing.T, id string, state *rollback) {
 	t.Helper()
 	if !olderHas(t, storedFormPath) {
-		if site := s.indexerNamedIfListed(ctx, t, ownSiteName(leftOwnSite)); site != nil && site.Enabled {
+		if site := s.indexerNamedIfListed(ctx, t, ownSiteName(id)); site != nil && site.Enabled {
 			t.Errorf("the older version shows %+v", site)
 		}
 		return
 	}
-	site := s.indexerNamed(ctx, t, ownSiteName(leftOwnSite))
+	site := s.indexerNamed(ctx, t, ownSiteName(id))
 	if !site.Enabled || site.Failure != nil {
 		t.Errorf("the older version shows %+v", site)
 	}
-	status, _ := s.answer(ctx, t, s.api, http.MethodGet, "/indexers/definitions/sites/"+leftOwnSite, nil)
+	status, _ := s.answer(ctx, t, s.api, http.MethodGet, "/indexers/definitions/sites/"+id, nil)
 	tested, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil)
 	if status == http.StatusOK {
 		if tested != http.StatusOK {
@@ -208,12 +252,12 @@ func checkOwnSiteOnOlder(ctx context.Context, t *testing.T, s *site, state *roll
 	if tested != http.StatusUnprocessableEntity || refused.Reason != "needs_newer_version" {
 		t.Errorf("a test there gets %d %+v", tested, refused)
 	}
-	for _, call := range s.indexer.Calls("", "/own/") {
+	for _, call := range s.indexer.Calls("", "/own/"+id+"/") {
 		if call.At.After(state.backAt) {
 			t.Errorf("the older version called %s", call.Path)
 		}
 	}
-	if site = s.indexerNamed(ctx, t, ownSiteName(leftOwnSite)); site.Failure != nil {
+	if site = s.indexerNamed(ctx, t, ownSiteName(id)); site.Failure != nil {
 		t.Errorf("after the test it shows %+v", site)
 	}
 }
@@ -227,12 +271,18 @@ func (s *site) indexerNamedIfListed(ctx context.Context, t *testing.T, name stri
 	return new(s.indexerNamed(ctx, t, name))
 }
 
-// checkOwnSiteAfterReturn: the site works as before, with its stored login.
-func checkOwnSiteAfterReturn(ctx context.Context, t *testing.T, s *site, _ *rollback) {
+// checkOwnSitesAfterReturn: each site works as before, with its stored login. One with a
+// session goes on with it, so it does not get the password again.
+func checkOwnSitesAfterReturn(ctx context.Context, t *testing.T, s *site, _ *rollback) {
 	t.Helper()
-	site := s.indexerNamed(ctx, t, ownSiteName(leftOwnSite))
-	if !site.Enabled || site.Failure != nil {
-		t.Errorf("the site is %+v", site)
+	for _, id := range leftOwnSites {
+		site := s.indexerNamed(ctx, t, ownSiteName(id))
+		if !site.Enabled || site.Failure != nil {
+			t.Errorf("the site is %+v", site)
+		}
+		s.do(ctx, t, http.StatusOK, "own-after-return-"+id, http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
+		if sent := len(s.indexer.Calls(http.MethodPost, "/own/"+id+"/login.php")); ownSites[id].key == "password" && sent != 2 {
+			t.Errorf("%s got a password %d times, want the wrong one and the right one of the start", id, sent)
+		}
 	}
-	s.do(ctx, t, http.StatusOK, "own-after-return", http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
 }
