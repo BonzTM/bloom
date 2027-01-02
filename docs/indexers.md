@@ -113,6 +113,8 @@ your download client, or let Bloom [send the release](download-clients.md#send-a
 
 Bloom never shows a stored key. It makes one call at a time to each site, at least 2 seconds
 apart, or more when a definition asks for it. A site that had none for 15 minutes gets one light call.
+Some sites that come from a definition have no page that shows whether the login works. There this call is a
+search. It does not count for your limit in Bloom, but the site may count it: up to 96 in a day.
 
 ## Turn one site off
 
