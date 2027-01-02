@@ -30,7 +30,7 @@ func (*fakeDownloads) download() core.Download {
 	return core.Download{
 		ID: strings.TrimPrefix(downloadPath, downloadsRoute+"/"), AccountID: "a", AccountName: "alice", ClientID: strings.TrimPrefix(downloadClientPath, downloadClientsRoute+"/"),
 		ClientKind: core.DownloadClientSABnzbd, ClientName: "Client", Category: "tv", Phase: core.DownloadWaiting, Reason: "unreachable", NextTryAt: at, CreatedAt: at, UpdatedAt: at,
-		Mark: "bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa", Hashes: core.TorrentHashes{One: "hash"},
+		IntentAt: at.Add(time.Minute), Mark: "bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa", Hashes: core.TorrentHashes{One: "hash"},
 		Release: core.DownloadRelease{
 			SiteID: "site", SiteName: "Site", Protocol: core.IndexerNewznab, Fingerprint: "print", Name: "A.Release", Size: 5,
 			Title: core.DownloadSubject{Kind: core.MediaKindSeries, TMDBID: 1, Name: "Zoë", Season: &season}, SealedRef: core.NewSecretText(sealedReference),
@@ -88,7 +88,7 @@ func TestDownloadRoutes(t *testing.T) {
 		{http.MethodPost, downloadPath + "/send-again", "", "Download", "send_again", false, http.StatusCreated},
 		{http.MethodPost, downloadPath + "/give-up", "", "Download", "give_up", false, http.StatusOK},
 		{http.MethodGet, downloadPath, "", "Download", "", false, http.StatusOK},
-		{http.MethodGet, downloadsRoute + "?page_size=2&phase=uncertain", "", "DownloadsResponse", "", false, http.StatusOK},
+		{http.MethodGet, downloadsRoute + "?page_size=2&phase=uncertain&view=attention", "", "DownloadsResponse", "", false, http.StatusOK},
 		{http.MethodGet, downloadTargetsRoute, "", "DownloadTargetsResponse", "", false, http.StatusOK},
 	} {
 		h.audit.reset()
@@ -99,7 +99,7 @@ func TestDownloadRoutes(t *testing.T) {
 			continue
 		}
 		assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/"+call.schema)
-		for _, hidden := range []string{sealedReference, "print", "bloom-aaaa", "10.0.0.5"} {
+		for _, hidden := range []string{sealedReference, "print", "10.0.0.5"} {
 			if strings.Contains(response.Body.String(), hidden) {
 				t.Errorf("%s %s shows %q", call.method, call.path, hidden)
 			}
@@ -121,8 +121,24 @@ func TestDownloadRoutes(t *testing.T) {
 	if want := "send " + account + " search.3 " + client; h.downloads.calls[0] != want {
 		t.Errorf("the service got %q, want %q", h.downloads.calls[0], want)
 	}
-	if h.downloads.filter != (core.DownloadFilter{Phase: core.DownloadUnclear, PageSize: 3}) {
+	if h.downloads.filter != (core.DownloadFilter{Phase: core.DownloadUnclear, View: core.DownloadViewAttention, PageSize: 3}) {
 		t.Errorf("the filter is %+v", h.downloads.filter)
+	}
+}
+
+// A person looks for the job in the client, so Bloom says what that client shows.
+func TestDownloadNamesItsJob(t *testing.T) {
+	t.Parallel()
+	long, mark := strings.Repeat("Long.Name.", 20), core.DownloadMark("bloom-"+strings.Repeat("a", 26))
+	for kind, want := range map[core.DownloadClientKind]string{
+		core.DownloadClientSABnzbd:     long[:150] + " [" + string(mark) + "]",
+		core.DownloadClientNZBGet:      long[:150] + " [" + string(mark) + "]",
+		core.DownloadClientQBittorrent: string(mark),
+	} {
+		got := downloadDTO(core.Download{ClientKind: kind, Mark: mark, Release: core.DownloadRelease{Name: long}})
+		if got.JobName != want {
+			t.Errorf("%s shows %q, want %q", kind, got.JobName, want)
+		}
 	}
 }
 
@@ -161,6 +177,7 @@ func TestDownloadRefusals(t *testing.T) {
 		"no client":        {http.MethodPost, downloadsRoute, `{"release_id":"search.3"}`},
 		"a wrong ID":       {http.MethodPost, downloadsRoute + "/5/give-up", ""},
 		"an unknown phase": {http.MethodGet, downloadsRoute + "?phase=other", ""},
+		"an unknown view":  {http.MethodGet, downloadsRoute + "?view=other", ""},
 		"a wrong cursor":   {http.MethodGet, downloadsRoute + "?cursor=5", ""},
 		"no page":          {http.MethodGet, downloadsRoute + "?page_size=0", ""},
 	} {

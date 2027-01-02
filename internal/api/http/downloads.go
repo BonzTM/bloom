@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/downloader"
 	"github.com/BonzTM/bloom/internal/downloader/queue"
 	"github.com/BonzTM/bloom/internal/httputil"
 	"github.com/BonzTM/bloom/internal/telemetry"
@@ -31,16 +32,20 @@ type downloadResponse struct {
 	Phase  core.DownloadPhase `json:"phase"`
 	Reason string             `json:"reason,omitempty"`
 	// SentBy is empty after the deletion of the account.
-	SentBy    string                  `json:"sent_by,omitempty"`
-	Client    downloadClientOfOne     `json:"client"`
-	Category  string                  `json:"category"`
+	SentBy   string              `json:"sent_by,omitempty"`
+	Client   downloadClientOfOne `json:"client"`
+	Category string              `json:"category"`
+	// JobName is what to look for at the client.
+	JobName   string                  `json:"job_name"`
 	Release   downloadReleaseResponse `json:"release"`
 	Title     *core.DownloadSubject   `json:"title,omitempty"`
 	Job       *downloadJobResponse    `json:"job,omitempty"`
 	NextTryAt *time.Time              `json:"next_try_at,omitempty"`
-	Replaces  string                  `json:"replaces,omitempty"`
-	CreatedAt time.Time               `json:"created_at"`
-	UpdatedAt time.Time               `json:"updated_at"`
+	// SentAt is when the call began that can have made the job.
+	SentAt    *time.Time `json:"sent_at,omitempty"`
+	Replaces  string     `json:"replaces,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type downloadClientOfOne struct {
@@ -93,6 +98,7 @@ func downloadDTO(download core.Download) downloadResponse {
 	response := downloadResponse{
 		ID: download.ID, Phase: download.Phase, Reason: download.Reason, SentBy: download.AccountName,
 		Client:   downloadClientOfOne{ID: download.ClientID, Name: download.ClientName, Kind: download.ClientKind, Removed: download.ClientGone},
+		JobName:  downloader.JobName(download.ClientKind, release.Name, download.Mark),
 		Category: download.Category, Replaces: download.Replaces, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
 		Release: downloadReleaseResponse{Name: release.Name, SiteName: release.SiteName, Protocol: release.Protocol, Size: release.Size},
 	}
@@ -101,6 +107,9 @@ func downloadDTO(download core.Download) downloadResponse {
 	}
 	if download.Phase == core.DownloadWaiting {
 		response.NextTryAt = &download.NextTryAt
+	}
+	if !download.IntentAt.IsZero() {
+		response.SentAt = &download.IntentAt
 	}
 	if look := download.Look; !look.At.IsZero() {
 		response.Job = &downloadJobResponse{
@@ -253,6 +262,10 @@ func downloadFilter(r *http.Request) (core.DownloadFilter, []httputil.FieldError
 	filter := core.DownloadFilter{Phase: core.DownloadPhase(query.Get("phase")), AfterID: query.Get("cursor"), PageSize: pageSize}
 	if len(query["phase"]) > 1 || filter.Phase != "" && !filter.Phase.Valid() {
 		fields = append(fields, httputil.FieldError{Field: "phase", Code: "invalid", Message: "must be one phase of a download"})
+	}
+	filter.View = core.DownloadView(query.Get("view"))
+	if len(query["view"]) > 1 || filter.View != "" && !filter.View.Valid() {
+		fields = append(fields, httputil.FieldError{Field: "view", Code: "invalid", Message: "must be attention, running, or ended"})
 	}
 	if len(query["cursor"]) > 1 || filter.AfterID != "" && !core.ValidID(filter.AfterID) {
 		fields = append(fields, httputil.FieldError{Field: "cursor", Code: "invalid", Message: "must be the cursor of the page before"})

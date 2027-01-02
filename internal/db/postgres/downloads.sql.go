@@ -558,16 +558,21 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST($1 AS TEXT) = '' OR d.phase = CAST($1 AS TEXT))
-  AND (CAST($2 AS TEXT) = ''
-       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($2 AS TEXT))
-       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($2 AS TEXT))
-           AND d.id < CAST($2 AS TEXT)))
+  AND (CAST($2 AS TEXT) = '' OR CAST($2 AS TEXT) = CASE
+       WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (d.job_state = 'finished' OR c.id IS NULL)) THEN 'ended'
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
+       ELSE 'running' END)
+  AND (CAST($3 AS TEXT) = ''
+       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))
+       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))
+           AND d.id < CAST($3 AS TEXT)))
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT $3
+LIMIT $4
 `
 
 type ListDownloadsParams struct {
 	Phase    string
+	View     string
 	AfterID  string
 	PageSize int32
 }
@@ -607,8 +612,15 @@ type ListDownloadsRow struct {
 	UpdatedAt   time.Time
 }
 
+// A view is what the person has to do next, as core.DownloadView says. A job whose client was
+// removed never changes again.
 func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([]ListDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDownloads, arg.Phase, arg.AfterID, arg.PageSize)
+	rows, err := q.db.QueryContext(ctx, listDownloads,
+		arg.Phase,
+		arg.View,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}

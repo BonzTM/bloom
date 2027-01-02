@@ -4,6 +4,7 @@ import { ApiClient } from "./lib/api/http-client.js";
 import { readPublicConfig } from "./lib/config.js";
 import { AuthApi } from "./features/auth/api/auth-api.js";
 import { DownloadClientsApi } from "./features/download-clients/api/download-clients-api.js";
+import { DownloadsApi } from "./features/downloads/api/downloads-api.js";
 import { IndexersApi } from "./features/indexers/api/indexers-api.js";
 import { ModulesApi } from "./features/modules/api/modules-api.js";
 import { InvitesApi } from "./features/invites/api/invites-api.js";
@@ -53,6 +54,7 @@ async function start(): Promise<void> {
   const modulesApi = new ModulesApi(client);
   const indexersApi = new IndexersApi(client);
   const downloadClientsApi = new DownloadClientsApi(client);
+  const downloadsApi = new DownloadsApi(client);
   createRoot(rootElement).render(
     <StrictMode>
       <AppProviders
@@ -72,6 +74,7 @@ async function start(): Promise<void> {
         modulesApi={modulesApi}
         indexersApi={indexersApi}
         downloadClientsApi={downloadClientsApi}
+        downloadsApi={downloadsApi}
         queryClient={createQueryClient()}
         router={createAppRouter()}
       />

@@ -108,11 +108,32 @@ func Shown(value string, holdsSecret func(string) bool) string {
 	return value
 }
 
-// CleanName replaces what a file or a folder cannot have in its name on one of the systems.
+// cleanNames are what a file or a folder cannot have in its name on one of the systems.
 // The last two are line breaks for JSON.
-var CleanName = strings.NewReplacer(
+var cleanNames = []string{
 	"/", "-", `\`, "-", ":", "-", "*", "-", "?", "-", `"`, "'", "<", "-", ">", "-", "|", "-", "\u2028", " ", "\u2029", " ",
-)
+}
+
+// CleanName replaces them.
+var CleanName = strings.NewReplacer(cleanNames...)
+
+// SABnzbd reads a password out of a name, after a slash, "{{", or "password=", and drops
+// the rest of the name with it. So none of them may come before the mark. It also replaces
+// some of the others by itself, and then a person would look for another name than it shows.
+var sabnzbdName = strings.NewReplacer(append([]string{"{{", "(", "}}", ")", "password=", "password "}, cleanNames...)...)
+
+// JobName is what a person looks for at a client of this kind: the name of the job, or at
+// qBittorrent the tag of the torrent, because others can have one with the same name.
+func JobName(kind core.DownloadClientKind, title string, mark core.DownloadMark) string {
+	switch kind {
+	case core.DownloadClientSABnzbd:
+		return MarkedName(title, mark, sabnzbdName)
+	case core.DownloadClientQBittorrent:
+		return string(mark)
+	default:
+		return MarkedName(title, mark, CleanName)
+	}
+}
 
 // MarkedName puts the mark after the title of a release. clean replaces what this client
 // or its disk does not take in a name.

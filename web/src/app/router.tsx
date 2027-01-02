@@ -50,6 +50,7 @@ const LazyExclusionsRoute = lazy(() => import("../routes/exclusions-route.js"));
 const LazyMyRequestsRoute = lazy(
   () => import("../routes/my-requests-route.js"),
 );
+const LazyDownloadsRoute = lazy(() => import("../routes/downloads-route.js"));
 const LazyReleasesRoute = lazy(() => import("../routes/releases-route.js"));
 const LazyFollowedTitlesRoute = lazy(
   () => import("../routes/followed-titles-route.js"),
@@ -261,6 +262,16 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.releasesSearch]}>
             <LazyPage loading="Loading the search…">
               <LazyReleasesRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "downloads",
+        element: (
+          <RequirePermission anyOf={[permissions.downloadsManage]}>
+            <LazyPage loading="Loading the downloads…">
+              <LazyDownloadsRoute />
             </LazyPage>
           </RequirePermission>
         ),

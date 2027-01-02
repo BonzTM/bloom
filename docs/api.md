@@ -214,6 +214,8 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   | `failed` | the client or the site refused for good |
   | `given_up` | a person ended it |
 
+- `GET /api/v1/downloaders/downloads?view=attention` lists the ones that need a person. The other views are
+  `running` and `ended`, and each download is in one of the three.
 - `POST …/{id}/send-again` is for an `uncertain` one. WARNING: when the client has the first job all the same, this
   makes a second one.
 - `POST …/{id}/give-up` ends one that waits, is uncertain, or failed. It changes nothing at the client.

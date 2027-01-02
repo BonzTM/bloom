@@ -113,6 +113,24 @@ export function pauseText({ reason }: SitePause, site: string): string {
     : `Bloom waits after a failure: ${site} ${NO_FILE[reason] ?? "did not work."}`;
 }
 
+// Why a download got no file from its site, by the reason that Bloom gives for it.
+export function siteReasonText(reason: string, site: string): string {
+  const known: Readonly<Record<string, string>> = {
+    off: `${site} is turned off. Bloom goes on when it is on again.`,
+    removed: `${site} was removed from Bloom.`,
+    moved: `The settings of ${site} have changed since the search. Search again.`,
+    changed: `The settings of ${site} have just changed.`,
+    daily_limit: `The daily limit of files of ${site} is reached.`,
+    waits: `Bloom waits after a failure of ${site}.`,
+    blocked: `${site} sends Bloom to an address that is not allowed.`,
+    wrong_protocol: `${site} sent another kind of release.`,
+  };
+  return (
+    known[reason] ??
+    `${site} ${NO_FILE[reason] ?? "has settings in Bloom that do not work any more."}`
+  );
+}
+
 export function countText(count: number, one: string, more: string): string {
   return `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
 }
@@ -159,7 +177,10 @@ export function sizeText(bytes: number | undefined): string {
   if (bytes === undefined) {
     return "";
   }
-  const step = Math.min(Math.floor(Math.log10(bytes) / 3), UNITS.length - 1);
+  const step = Math.min(
+    Math.floor(Math.log10(Math.max(bytes, 1)) / 3),
+    UNITS.length - 1,
+  );
   const value = bytes / 1000 ** step;
   return `${value.toLocaleString("en", { maximumFractionDigits: value < 10 && step > 0 ? 1 : 0 })} ${UNITS[step] ?? ""}`;
 }

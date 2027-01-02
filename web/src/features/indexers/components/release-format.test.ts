@@ -3,6 +3,7 @@ import { sizeText, textBytes, titleQuery } from "./release-format.js";
 
 it.each([
   [undefined, ""],
+  [0, "0 B"],
   [999, "999 B"],
   [1_500, "1.5 KB"],
   [734_003_200, "734 MB"],

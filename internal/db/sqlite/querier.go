@@ -456,6 +456,8 @@ type Querier interface {
 	ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysParams) ([]ListDeletedPlaysRow, error)
 	ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
+	// A view is what the person has to do next, as core.DownloadView says. A job whose client was
+	// removed never changes again.
 	ListDownloads(ctx context.Context, arg ListDownloadsParams) ([]ListDownloadsRow, error)
 	// Uploads without an import to which nothing was added since then. This index has the time
 	// of each chunk. SQLite would take the one of import_id, and then read past the content of

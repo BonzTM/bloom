@@ -146,9 +146,27 @@ func (d Download) Open() bool {
 	}
 }
 
+// DownloadView says who has to do something next. Each download is in exactly one view.
+type DownloadView string
+
+const (
+	// DownloadViewAttention is uncertain, or failed at the site or the client.
+	DownloadViewAttention DownloadView = "attention"
+	// DownloadViewRunning goes on by itself.
+	DownloadViewRunning DownloadView = "running"
+	// DownloadViewEnded is finished or given up, or the client that has its job was removed.
+	DownloadViewEnded DownloadView = "ended"
+)
+
+// Valid reports whether v belongs to the closed set.
+func (v DownloadView) Valid() bool {
+	return v == DownloadViewAttention || v == DownloadViewRunning || v == DownloadViewEnded
+}
+
 // DownloadFilter selects a page, the newest first. AfterID is the last one of the page before.
 type DownloadFilter struct {
 	Phase    DownloadPhase
+	View     DownloadView
 	AfterID  string
 	PageSize int
 }

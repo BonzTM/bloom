@@ -92,6 +92,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     ],
   },
   {
+    label: "Downloads",
+    icon: "download",
+    pages: [
+      {
+        to: "/downloads",
+        label: "Downloads",
+        anyOf: [permissions.downloadsManage],
+        module: "downloaders",
+      },
+    ],
+  },
+  {
     label: "Playback",
     icon: "play",
     pages: [

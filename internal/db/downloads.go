@@ -91,18 +91,20 @@ func (s *downloads) GetDownload(ctx context.Context, id string) (core.Download, 
 }
 
 func (s *downloads) ListDownloads(ctx context.Context, filter core.DownloadFilter) ([]core.Download, error) {
-	if filter.PageSize < 1 || filter.PageSize > maxDownloadPageSize || (filter.Phase != "" && !filter.Phase.Valid()) {
+	if filter.PageSize < 1 || filter.PageSize > maxDownloadPageSize || (filter.Phase != "" && !filter.Phase.Valid()) || (filter.View != "" && !filter.View.Valid()) {
 		return nil, core.ErrInvalidArgument
 	}
 	if s.postgres != nil {
 		rows, err := s.postgres.ListDownloads(ctx, postgres.ListDownloadsParams{
-			Phase: string(filter.Phase), AfterID: filter.AfterID, PageSize: int32(filter.PageSize),
+			Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int32(filter.PageSize),
 		})
 		return downloadsOf("list downloads", rows, err, func(row postgres.ListDownloadsRow) (postgres.GetDownloadRow, error) {
 			return postgres.GetDownloadRow(row), nil
 		})
 	}
-	rows, err := s.sqlite.ListDownloads(ctx, sqlite.ListDownloadsParams{Phase: string(filter.Phase), AfterID: filter.AfterID, PageSize: int64(filter.PageSize)})
+	rows, err := s.sqlite.ListDownloads(ctx, sqlite.ListDownloadsParams{
+		Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int64(filter.PageSize),
+	})
 	return downloadsOf("list downloads", rows, err, func(row sqlite.ListDownloadsRow) (postgres.GetDownloadRow, error) {
 		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
 	})

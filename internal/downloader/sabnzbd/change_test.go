@@ -92,12 +92,12 @@ func lost(http.ResponseWriter, request) { panic(http.ErrAbortHandler) }
 func TestJobNameKeepsTheMark(t *testing.T) {
 	t.Parallel()
 	for title, want := range map[string]string{
-		"Film 2026": "Film 2026", "A / B": "A - B", `A\B`: "A-B", "A {{pw}}": "A (pw)", "A password=x": "A password x",
-		"http://x/ {{y}}": "http:--x- (y)", "tab\tand\nline": "tabandline", "Film {\n{pw}}": "Film (pw)", "Film pass\tword=x": "Film password x", "": "", "Ünï 日本": "Ünï 日本", " Film ": "Film",
+		"Film 2026": "Film 2026", `A: "B" <C>?*|`: "A- 'B' -C----", "A / B": "A - B", `A\B`: "A-B", "A {{pw}}": "A (pw)", "A password=x": "A password x",
+		"http://x/ {{y}}": "http---x- (y)", "tab\tand\nline": "tabandline", "Film {\n{pw}}": "Film (pw)", "Film pass\tword=x": "Film password x", "": "", "Ünï 日本": "Ünï 日本", " Film ": "Film",
 		strings.Repeat("L", 300): strings.Repeat("L", 150), strings.Repeat("日", 100): strings.Repeat("日", 50),
 		"Film " + string(mark("b")): "Film " + string(mark("b")),
 	} {
-		if got := downloader.MarkedName(title, mark("a"), cleanName); got != strings.TrimSpace(want+" ["+string(mark("a"))+"]") {
+		if got := downloader.JobName(core.DownloadClientSABnzbd, title, mark("a")); got != strings.TrimSpace(want+" ["+string(mark("a"))+"]") {
 			t.Errorf("%q becomes %q", title, got)
 		}
 	}

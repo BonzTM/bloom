@@ -153,7 +153,7 @@ func form(addition core.DownloadAddition, folder string, in places) (body []byte
 		{"savepath", join(in.final, folder)},
 		{"autoTMM", "false"},
 		{"contentLayout", "Original"},
-		{"tags", string(addition.Mark)},
+		{"tags", downloader.JobName(core.DownloadClientQBittorrent, addition.Name, addition.Mark)},
 		{"category", addition.Category},
 		{"rename", strings.TrimSpace(addition.Name)},
 	}

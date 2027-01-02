@@ -320,7 +320,7 @@ var loaderColumns = []string{"failures", "failure", "retry_at", "lease_token", "
 
 // passingColumns differ in each run: they come from random values, and holdSends writes the
 // last one.
-var passingColumns = []string{"mark", "fingerprint", "next_try_at"}
+var passingColumns = []string{"fingerprint", "next_try_at"}
 
 // withoutPassing leaves these columns out of each new download.
 func withoutPassing(changes []records.Difference) []records.Difference {

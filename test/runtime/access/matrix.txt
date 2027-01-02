@@ -416,37 +416,37 @@ POST /downloaders/clients/{id}/test
 	almost owner, owner | 200 | lists .categories 2 | logs download_client.test success
 GET /downloaders/downloads
 	needs: downloads.manage
-	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].id .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].updated_at .next_cursor
+	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].id .items[].job_name .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].sent_at .items[].updated_at .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «download», «uncertain download» | lists .items 2
 GET /downloaders/downloads/{id}
 	needs: downloads.manage
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .phase .release .release.name .release.protocol .release.site_name .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .phase .release .release.name .release.protocol .release.site_name .sent_at .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «download»
 POST /downloaders/downloads
 	needs: downloads.manage and releases.search
 	other needs: nobody, else 404 not_found
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .next_try_at .phase .release .release.name .release.protocol .release.site_name .release.size .sent_by .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .next_try_at .phase .release .release.name .release.protocol .release.site_name .release.size .sent_by .updated_at
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
-	own: almost owner, owner | 201 | sees «own username», «spare download client» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«spare download client» client_kind=sabnzbd client_name=Spare client created_at=<now> id=<new downloads 1> look={} phase=waiting protocol=newznab release_name=Release sealed_ref=<bytes> site_id=«spare indexer site» site_name=Spare site size=1000 title={} updated_at=<now>) | logs download.send success
+	own: almost owner, owner | 201 | sees «own username», «spare download client» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«spare download client» client_kind=sabnzbd client_name=Spare client created_at=<now> id=<new downloads 1> look={} mark=<new mark 1> phase=waiting protocol=newznab release_name=Release sealed_ref=<bytes> site_id=«spare indexer site» site_name=Spare site size=1000 title={} updated_at=<now>) | logs download.send success
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
 	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	other: almost owner, owner | 404 not_found | logs download.send failure not_found
 POST /downloaders/downloads/{id}/give-up
 	needs: downloads.manage
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .phase .release .release.name .release.protocol .release.site_name .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .phase .release .release.name .release.protocol .release.site_name .sent_at .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «download» | changes ~downloads(«download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.give_up success
 POST /downloaders/downloads/{id}/send-again
 	needs: downloads.manage and releases.search
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .next_try_at .phase .release .release.name .release.protocol .release.site_name .replaces .sent_by .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .next_try_at .phase .release .release.name .release.protocol .release.site_name .replaces .sent_by .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
-	almost owner, owner | 201 | sees «download client», «own username», «uncertain download» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«download client» client_kind=sabnzbd client_name=Matrix client created_at=<now> id=<new downloads 1> look={} phase=waiting protocol=newznab release_name=Old release replaces=«uncertain download» sealed_ref=<bytes> site_id=gone site_name=Removed site title={} updated_at=<now>), ~downloads(«uncertain download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.send_again success
+	almost owner, owner | 201 | sees «download client», «own username», «uncertain download» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«download client» client_kind=sabnzbd client_name=Matrix client created_at=<now> id=<new downloads 1> look={} mark=<new mark 1> phase=waiting protocol=newznab release_name=Old release replaces=«uncertain download» sealed_ref=<bytes> site_id=gone site_name=Removed site title={} updated_at=<now>), ~downloads(«uncertain download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.send_again success
 GET /downloaders/targets
 	needs: downloads.manage
 	fields: .items .items[].id .items[].kind .items[].name .items[].protocol .next_cursor
