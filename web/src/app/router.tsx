@@ -76,6 +76,9 @@ const LazyNotificationChannelsRoute = lazy(
   () => import("../routes/notification-channels-route.js"),
 );
 const LazyIndexersRoute = lazy(() => import("../routes/indexers-route.js"));
+const LazyDownloadClientsRoute = lazy(
+  () => import("../routes/download-clients-route.js"),
+);
 const LazyModulesRoute = lazy(() => import("../routes/modules-route.js"));
 const LazyBackupRoute = lazy(() => import("../routes/backup-route.js"));
 const LazyImportsRoute = lazy(() => import("../routes/imports-route.js"));
@@ -511,6 +514,16 @@ const routes: RouteObject[] = [
               <RequirePermission anyOf={[permissions.adminSettings]}>
                 <LazyPage loading="Loading indexers…">
                   <LazyIndexersRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "download-clients",
+            element: (
+              <RequirePermission anyOf={[permissions.adminSettings]}>
+                <LazyPage loading="Loading download clients…">
+                  <LazyDownloadClientsRoute />
                 </LazyPage>
               </RequirePermission>
             ),

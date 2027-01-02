@@ -190,9 +190,24 @@ func checkClientChange(ctx context.Context, t *testing.T, s *site) {
 	}
 	s.do(ctx, t, http.StatusOK, "client-test", http.MethodPost, path+"/test", nil, nil)
 	change["revision"], change["address"] = 2, strings.Replace(s.downloadClients.URL, "http://", "https://", 1)+"/sabnzbd"
+	s.checkStoredCredential(ctx, t, strings.TrimPrefix(path, clientsPath+"/"), change["address"])
 	calls := len(s.downloadClients.Calls("", ""))
 	if status, refused := s.answer(ctx, t, s.api, http.MethodPut, path, change); status != http.StatusUnprocessableEntity || refused.Code != "validation_failed" || len(s.downloadClients.Calls("", "")) != calls {
 		t.Errorf("another origin without the key: %d %+v", status, refused)
+	}
+}
+
+// checkStoredCredential asks for the categories without the key, as the form of a stored
+// client does. At another origin, the key does not go along.
+func (s *site) checkStoredCredential(ctx context.Context, t *testing.T, id string, elsewhere any) {
+	t.Helper()
+	entered := s.newClient("SABnzbd again", "sabnzbd", "", "")
+	entered["id"] = id
+	s.do(ctx, t, http.StatusOK, "client-check-stored", http.MethodPost, clientsPath+"/check", entered, nil)
+	entered["address"] = elsewhere
+	calls := len(s.downloadClients.Calls("", ""))
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, clientsPath+"/check", entered); status != http.StatusUnprocessableEntity || refused.Code != "validation_failed" || len(s.downloadClients.Calls("", "")) != calls {
+		t.Errorf("a check at another origin without the key: %d %+v", status, refused)
 	}
 }
 

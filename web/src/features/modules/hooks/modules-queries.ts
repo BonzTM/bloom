@@ -12,6 +12,15 @@ const WATCHING_INTERVAL_MS = 30_000;
 export const modulesKey = (accountId: string) =>
   ["modules", accountId] as const;
 
+// An older version of Bloom can leave a module on without one that it needs.
+export function missingOf({ missing = [] }: Module): readonly string[] {
+  return missing;
+}
+
+function works(module: Module): boolean {
+  return module.enabled && missingOf(module).length === 0;
+}
+
 function isChanging(module: Module): boolean {
   return module.status === "starting" || module.status === "stopping";
 }
@@ -43,10 +52,11 @@ export function isModuleOff(error: unknown): boolean {
   return error instanceof ApiError && error.code === "module_disabled";
 }
 
-// Whether a module is on, for its own page. Until that is known, it counts as on.
+// Whether a module works, for its own page. Until that is known, it counts as on.
 export function useModuleOn(accountId: string, name: string): boolean {
   const modules = useModules(accountId, { watched: true });
-  return modules.data?.find((module) => module.name === name)?.enabled ?? true;
+  const module = modules.data?.find((one) => one.name === name);
+  return module === undefined || works(module);
 }
 
 // Takes the error of each call to a module. That the module is off is news for the menu
@@ -63,7 +73,7 @@ export function useModuleNews(accountId: string): (error: unknown) => void {
   );
 }
 
-// The names of the modules that are on, for the navigation. Only somebody who may
+// The names of the modules that work, for the navigation. Only somebody who may
 // switch them can read them, and only they have pages of a module so far.
 export function useModulesOn(): readonly string[] {
   const session = useSession().data;
@@ -72,9 +82,7 @@ export function useModulesOn(): readonly string[] {
     permissions.adminSettings,
   );
   const modules = useModules(mayRead ? session?.account.id : undefined);
-  return (modules.data ?? [])
-    .filter((module) => module.enabled)
-    .map((module) => module.name);
+  return (modules.data ?? []).filter(works).map((module) => module.name);
 }
 
 export function useSwitchModule(accountId: string) {

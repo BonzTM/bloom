@@ -6,6 +6,7 @@ import type { InitialEntry } from "react-router-dom";
 import { AppProviders } from "../app/providers.js";
 import { createTestRouter } from "../app/router.js";
 import { AuthApi } from "../features/auth/api/auth-api.js";
+import { DownloadClientsApi } from "../features/download-clients/api/download-clients-api.js";
 import { IndexersApi } from "../features/indexers/api/indexers-api.js";
 import { ModulesApi } from "../features/modules/api/modules-api.js";
 import { InvitesApi } from "../features/invites/api/invites-api.js";
@@ -53,6 +54,7 @@ export function renderApp(
   const peopleApi = new PeopleApi(client);
   const modulesApi = new ModulesApi(client);
   const indexersApi = new IndexersApi(client);
+  const downloadClientsApi = new DownloadClientsApi(client);
   const router = createTestRouter([initialEntry]);
   const result = render(
     <StrictMode>
@@ -72,6 +74,7 @@ export function renderApp(
         peopleApi={peopleApi}
         modulesApi={modulesApi}
         indexersApi={indexersApi}
+        downloadClientsApi={downloadClientsApi}
         queryClient={queryClient}
         router={router}
       />

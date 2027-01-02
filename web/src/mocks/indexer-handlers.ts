@@ -56,6 +56,21 @@ export function setMockModule(status: Module["status"]): void {
   };
 }
 
+// Downloaders is on. `missing` is what an older version turned off.
+export function setMockDownloaders(missing: readonly string[] = []): void {
+  setMockModule(missing.length === 0 ? "on" : "off");
+  downloaders = {
+    ...DOWNLOADERS_OFF,
+    enabled: true,
+    status: missing.length === 0 ? "on" : "off",
+    ...(missing.length === 0 ? {} : { missing: [...missing] }),
+  };
+}
+
+export function mockDownloadersWork(): boolean {
+  return downloaders.enabled && module.enabled;
+}
+
 export function setMockIndexerSites(next: readonly IndexerSite[]): void {
   setMockModule("on");
   sites = next.map((site) => ({ ...TIMES, ...site }));
@@ -157,6 +172,9 @@ export function createIndexerHandlers({ jsonApi, denial }: IndexersMock) {
             });
           }
           setMockModule(enabled ? "on" : "off");
+          if (enabled && downloaders.enabled) {
+            setMockDownloaders();
+          }
           return HttpResponse.json(module);
         }
         if (enabled && !module.enabled) {

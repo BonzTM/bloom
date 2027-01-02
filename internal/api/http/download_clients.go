@@ -19,7 +19,7 @@ import (
 // downloadClients manages the download clients. *registry.Service satisfies it.
 type downloadClients interface {
 	List(ctx context.Context, afterNameKey string, pageSize int) ([]core.RegisteredDownloadClient, error)
-	Check(ctx context.Context, settings registry.Settings) (core.DownloadClientInfo, error)
+	Check(ctx context.Context, id string, settings registry.Settings) (core.DownloadClientInfo, error)
 	Create(ctx context.Context, settings registry.Settings) (core.RegisteredDownloadClient, error)
 	Update(ctx context.Context, id string, revision int64, settings registry.Settings) (core.RegisteredDownloadClient, error)
 	Delete(ctx context.Context, id string) error
@@ -35,6 +35,13 @@ type downloadClientRequest struct {
 	Category   string                  `json:"category"`
 	// Revision is the one that the caller saw. Only a change has it.
 	Revision *int64 `json:"revision"`
+}
+
+// downloadClientCheckRequest can name a stored client, whose credential an empty one means.
+type downloadClientCheckRequest struct {
+	downloadClientRequest
+
+	ID string `json:"id"`
 }
 
 type downloadClientResponse struct {
@@ -107,12 +114,19 @@ func (s *Server) handleListDownloadClients(w http.ResponseWriter, r *http.Reques
 
 // handleCheckDownloadClient stores nothing, so that an operator can choose a category first.
 func (s *Server) handleCheckDownloadClient(w http.ResponseWriter, r *http.Request) {
-	request, ok := s.decodeNewDownloadClient(w, r)
+	request, ok := decodeRequest[downloadClientCheckRequest](s, w, r)
 	if !ok {
 		return
 	}
-	info, err := s.downloadClients.Check(r.Context(), request.settings())
-	s.answerDownloadClient(w, r, downloadClientAnswer{action: "check", status: http.StatusOK, body: downloadClientCheckDTO(info), err: err})
+	if request.ID != "" && !core.ValidID(request.ID) {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "id", Code: "invalid", Message: "must be a valid UUID"}})
+		return
+	}
+	if !s.acceptNewDownloadClient(w, r, request.downloadClientRequest) {
+		return
+	}
+	info, err := s.downloadClients.Check(r.Context(), request.ID, request.settings())
+	s.answerDownloadClient(w, r, downloadClientAnswer{action: "check", id: request.ID, status: http.StatusOK, body: downloadClientCheckDTO(info), err: err})
 }
 
 func (s *Server) handleCreateDownloadClient(w http.ResponseWriter, r *http.Request) {
@@ -165,26 +179,32 @@ func (s *Server) handleDeleteDownloadClient(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) decodeNewDownloadClient(w http.ResponseWriter, r *http.Request) (downloadClientRequest, bool) {
-	request, ok := s.decodeDownloadClient(w, r)
-	if ok && request.Revision != nil {
-		s.writeValidation(w, r, []httputil.FieldError{{Field: "revision", Code: "invalid", Message: "must be absent for a new client"}})
-		return request, false
-	}
-	return request, ok
+	request, ok := decodeRequest[downloadClientRequest](s, w, r)
+	return request, ok && s.acceptNewDownloadClient(w, r, request)
 }
 
-// decodeDownloadClient also gives the answer the time for the calls to the client.
+// acceptNewDownloadClient is for settings that do not replace those of a revision.
+func (s *Server) acceptNewDownloadClient(w http.ResponseWriter, r *http.Request, request downloadClientRequest) bool {
+	if request.Revision != nil {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "revision", Code: "invalid", Message: "must be absent, except for a change"}})
+		return false
+	}
+	return s.acceptDownloadClient(w, r, request)
+}
+
 func (s *Server) decodeDownloadClient(w http.ResponseWriter, r *http.Request) (downloadClientRequest, bool) {
 	request, ok := decodeRequest[downloadClientRequest](s, w, r)
-	if !ok {
-		return request, false
-	}
+	return request, ok && s.acceptDownloadClient(w, r, request)
+}
+
+// acceptDownloadClient also gives the answer the time for the calls to the client.
+func (s *Server) acceptDownloadClient(w http.ResponseWriter, r *http.Request, request downloadClientRequest) bool {
 	entered := request.Credential.entered
 	if len(entered) > core.MaxDownloadClientCredential || !utf8.ValidString(entered) || strings.ContainsFunc(entered, unicode.IsControl) {
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "credential", Code: "invalid", Message: "must be a key or a password in one line, or empty"}})
-		return request, false
+		return false
 	}
-	return request, s.allowDownloadClientCheck(w, r)
+	return s.allowDownloadClientCheck(w, r)
 }
 
 func (s *Server) allowDownloadClientCheck(w http.ResponseWriter, r *http.Request) bool {

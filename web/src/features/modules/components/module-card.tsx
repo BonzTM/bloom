@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ApiError } from "../../../lib/api/errors.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import type { Module } from "../api/modules-api.js";
-import type { useSwitchModule } from "../hooks/modules-queries.js";
+import { missingOf, type useSwitchModule } from "../hooks/modules-queries.js";
 
 type Known = Readonly<{
   label: string;
@@ -21,7 +21,8 @@ const KNOWN: Readonly<Record<string, Known>> = {
   downloaders: {
     label: "Downloaders",
     about:
-      "Will give releases to your download clients and follow them. It needs Indexers, and does nothing yet.",
+      "Connects Bloom to your download clients. It watches them, and gives them nothing yet. It needs Indexers. While it is off, Bloom calls no client and keeps what you set up.",
+    page: { to: "/admin/download-clients", label: "Set up download clients" },
   },
 };
 
@@ -37,6 +38,8 @@ const STATES: Readonly<
   on: { label: "On", badge: "badge-success" },
   stopping: { label: "Still stopping", badge: "badge-warning" },
 };
+
+const DOES_NOT_WORK = { label: "Does not work", badge: "badge-danger" };
 
 const DETAILS: Readonly<Partial<Record<Module["status"], string>>> = {
   starting: "It starts within a few seconds.",
@@ -61,7 +64,8 @@ export function ModuleCard({
   const label = moduleLabel(module.name);
   const mine = change.variables?.name === module.name;
   const working = mine && change.isPending;
-  const state = STATES[module.status];
+  const missing = missingOf(module).map(moduleLabel).join(", ");
+  const state = missing === "" ? STATES[module.status] : DOES_NOT_WORK;
   const turning = change.variables?.enabled === true ? "on" : "off";
   return (
     <section className="card panel" aria-labelledby={headingId}>
@@ -91,12 +95,18 @@ export function ModuleCard({
                 : "Turn on"}{" "}
             <span className="visually-hidden">{label}</span>
           </button>
-          {module.enabled && known?.page !== undefined ? (
+          {module.enabled && missing === "" && known?.page !== undefined ? (
             <Link to={known.page.to} className="btn">
               {known.page.label}
             </Link>
           ) : null}
         </span>
+        {missing === "" ? null : (
+          <p>
+            It is turned on, but it does not work, because it needs {missing}.
+            Turn on {missing} to use it again.
+          </p>
+        )}
         <p role="status" className="field-hint">
           {working
             ? "This takes about 4 seconds, until every part of Bloom knows it."

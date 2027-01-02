@@ -352,6 +352,9 @@ contracts) gets an entry here.
   is on, `GET /api/v1/connections` shows their state, with the new kind `download_client` and the new
   failure `misconfigured`. After a refused login at qBittorrent, Bloom waits for a test or a change, so
   that qBittorrent does not ban it. Bloom sends no releases there yet. Migration 00057 adds the clients.
+- **Settings → Download clients** adds, changes, tests, and removes them, and shows the categories that a
+  client has. It is in the menu while the module works ([guide](docs/download-clients.md)). **Settings →
+  Modules** names what to turn on when a module is on but does not work.
 - An administrator can add the sites that Bloom will search for releases, with the protocols
   Newznab for Usenet and Torznab for torrents, through `/api/v1/indexers/sites`. Bloom saves a
   site only after it answered a search with the entered key and in the entered protocol, and

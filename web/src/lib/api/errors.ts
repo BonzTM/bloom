@@ -21,7 +21,7 @@ const envelopeSchema = z.object({
   fields: z
     .array(z.object({ field: z.string(), message: z.string() }))
     .optional(),
-  // Present only when an upstream probe or the check of a site failed; says which way.
+  // Present only when an upstream probe, or the check of a site or a client, failed.
   reason: z.string().max(100).optional(),
   host: z.string().max(253).optional(),
   // The other modules that stand in the way of a switch.
@@ -38,6 +38,8 @@ type ApiErrorOptions = Readonly<{
   retryAfterSeconds?: number;
   reason?: ProbeFailureReason;
   siteCheck?: SiteCheckFailure;
+  // Why the check of a download client failed. A text, for the same reason.
+  clientCheck?: string;
   modules?: readonly string[];
   fields?: readonly FieldFailure[];
 }>;
@@ -60,6 +62,7 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | undefined;
   readonly reason: ProbeFailureReason | undefined;
   readonly siteCheck: SiteCheckFailure | undefined;
+  readonly clientCheck: string | undefined;
   readonly modules: readonly string[];
   readonly fields: readonly FieldFailure[];
 
@@ -77,6 +80,7 @@ export class ApiError extends Error {
     this.retryAfterSeconds = options.retryAfterSeconds;
     this.reason = options.reason;
     this.siteCheck = options.siteCheck;
+    this.clientCheck = options.clientCheck;
     this.modules = options.modules ?? [];
     this.fields = options.fields ?? [];
   }
@@ -86,6 +90,7 @@ export type AccessDenial = "unauthenticated" | "forbidden";
 
 export const CSRF_REJECTED = "csrf_rejected";
 const INDEXER_CHECK_FAILED = "indexer_check_failed";
+const CLIENT_CHECK_FAILED = "download_client_check_failed";
 
 // Whether a failed request means the session is gone (401) or the account may
 // not do this (403). Both are terminal for the caller: retrying the same
@@ -145,6 +150,9 @@ export function mapHttpError(
   }
   if (reason !== undefined && code === INDEXER_CHECK_FAILED) {
     options.siteCheck = { reason, host };
+  }
+  if (reason !== undefined && code === CLIENT_CHECK_FAILED) {
+    options.clientCheck = reason;
   }
   const probe = probeFailureReasonSchema.safeParse(reason);
   if (probe.success) {

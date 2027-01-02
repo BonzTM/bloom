@@ -1601,9 +1601,10 @@ paths:
       summary: Check a download client without saving it.
       description: |
         Requires `admin.settings`. It answers with the categories, so that one can be chosen before the
-        client is saved. A failed check is `422` with `download_client_check_failed` and a `reason`.
+        client is saved. With the `id` of a saved client, an empty `credential` means the saved one. It
+        works for the same kind, user, and origin only, and can change `login_refused` of that client. A failed check is `422` with `download_client_check_failed` and a `reason`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateDownloadClientRequest" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CheckDownloadClientRequest" } } } }
       responses:
         "200": { description: "What the client says about itself.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadClientCheck" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -7954,6 +7955,18 @@ components:
           description: |
             Why the client takes no release for now, although the connection works. `merges_trackers` is a
             setting of qBittorrent that would add trackers to torrents of others.
+    CheckDownloadClientRequest:
+      type: object
+      required: [kind, name, address]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: The saved client whose settings these are. }
+        kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, maxLength: 2048, description: With http or https and without a key. It can be private. }
+        username: { type: string, maxLength: 255, description: "For NZBGet and qBittorrent. Without one, qBittorrent gets `credential` as a key." }
+        credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
+        category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
     CreateDownloadClientRequest:
       type: object
       required: [kind, name, address]

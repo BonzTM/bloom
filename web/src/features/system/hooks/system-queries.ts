@@ -22,7 +22,7 @@ export function useVersion() {
 
 // Bloom checks each connection every 30 seconds, so a page that stays open
 // shows a change soon after the server knows it.
-const REFRESH_MS = 15_000;
+export const REFRESH_MS = 15_000;
 
 // A failed refresh keeps the last answer. Without the session or the permission
 // for it, that answer is no longer for this person, so it is dropped.

@@ -117,7 +117,7 @@ Jellyfin, and invites and password resets show the address. Without it, only peo
 ### See whether connections work
 
 Bloom checks each media server and download manager about every 30 seconds, with one call
-that needs the API key. It checks the download clients too, while the module `downloaders` is on. **Settings → Media servers** and **Settings → Download managers**
+that needs the API key. It checks the [download clients](download-clients.md) too, while that module is on. **Settings → Media servers** and **Settings → Download managers**
 show the state of each one. The home page lists those that do not work, for accounts with
 `admin.settings`. Scripts can read `GET /api/v1/connections`. A failure of 10 minutes can
 send [an alert](notifications.md#alerts).
