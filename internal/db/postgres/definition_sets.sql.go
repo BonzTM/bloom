@@ -146,6 +146,83 @@ func (q *Queries) GetDefinitionSource(ctx context.Context) (GetDefinitionSourceR
 	return i, err
 }
 
+const getDefinitionState = `-- name: GetDefinitionState :many
+SELECT source.address AS source_address, source.hosts, source.load_wanted, source.current_set_id, source.failures, source.failure,
+       source.retry_at, used.address, used.version, used.sha256, used.published_at, used.license, used.added_at,
+       (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id) AS definitions,
+       (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id AND counted.problem <> '') AS unreadable,
+       broken.site_id, broken.problem
+FROM definition_source AS source
+LEFT JOIN definition_sets AS used ON used.id = source.current_set_id
+LEFT JOIN definitions AS broken ON broken.set_id = used.id AND broken.problem <> ''
+WHERE source.id = 1
+ORDER BY broken.site_id
+LIMIT CAST($1 AS BIGINT)
+`
+
+type GetDefinitionStateRow struct {
+	SourceAddress string
+	Hosts         string
+	LoadWanted    bool
+	CurrentSetID  sql.NullString
+	Failures      int32
+	Failure       string
+	RetryAt       sql.NullTime
+	Address       sql.NullString
+	Version       sql.NullString
+	Sha256        sql.NullString
+	PublishedAt   sql.NullTime
+	License       sql.NullString
+	AddedAt       sql.NullTime
+	Definitions   int64
+	Unreadable    int64
+	SiteID        sql.NullString
+	Problem       sql.NullString
+}
+
+// The source, the set in use, and the first files with a problem, one in each row, so that all
+// of it is from one moment. Without a set or a problem there is one row with NULL.
+func (q *Queries) GetDefinitionState(ctx context.Context, rowLimit int64) ([]GetDefinitionStateRow, error) {
+	rows, err := q.db.QueryContext(ctx, getDefinitionState, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetDefinitionStateRow{}
+	for rows.Next() {
+		var i GetDefinitionStateRow
+		if err := rows.Scan(
+			&i.SourceAddress,
+			&i.Hosts,
+			&i.LoadWanted,
+			&i.CurrentSetID,
+			&i.Failures,
+			&i.Failure,
+			&i.RetryAt,
+			&i.Address,
+			&i.Version,
+			&i.Sha256,
+			&i.PublishedAt,
+			&i.License,
+			&i.AddedAt,
+			&i.Definitions,
+			&i.Unreadable,
+			&i.SiteID,
+			&i.Problem,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseDefinitionSource = `-- name: ReleaseDefinitionSource :execrows
 UPDATE definition_source
 SET lease_token = '', lease_expires_at = NULL, failures = $1, failure = $2,
@@ -173,6 +250,35 @@ func (q *Queries) ReleaseDefinitionSource(ctx context.Context, arg ReleaseDefini
 	return result.RowsAffected()
 }
 
+const retryDefinitionSource = `-- name: RetryDefinitionSource :exec
+UPDATE definition_source SET failures = 0, failure = '', retry_at = NULL WHERE id = 1 AND failures > 0
+`
+
+// An operator does not want to wait any longer. Everything else stays, also a source that
+// somebody else entered in the meantime, and the lease of a process that loads right now.
+func (q *Queries) RetryDefinitionSource(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, retryDefinitionSource)
+	return err
+}
+
+const setDefinitionSource = `-- name: SetDefinitionSource :exec
+INSERT INTO definition_source (id, address, hosts) VALUES (1, $1, $2)
+ON CONFLICT (id) DO UPDATE SET
+    address = excluded.address, hosts = excluded.hosts, load_wanted = TRUE, failures = 0, failure = '', retry_at = NULL,
+    lease_token = '', lease_expires_at = NULL
+`
+
+type SetDefinitionSourceParams struct {
+	Address string
+	Hosts   string
+}
+
+// The next two are changes of an operator. They end the lease of a process that loads a set.
+func (q *Queries) SetDefinitionSource(ctx context.Context, arg SetDefinitionSourceParams) error {
+	_, err := q.db.ExecContext(ctx, setDefinitionSource, arg.Address, arg.Hosts)
+	return err
+}
+
 const useDefinitionSet = `-- name: UseDefinitionSet :execrows
 UPDATE definition_source
 SET previous_set_id = current_set_id, current_set_id = $1, load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL,
@@ -192,4 +298,16 @@ func (q *Queries) UseDefinitionSet(ctx context.Context, arg UseDefinitionSetPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const useUploadedDefinitionSet = `-- name: UseUploadedDefinitionSet :exec
+INSERT INTO definition_source (id, current_set_id, load_wanted) VALUES (1, $1, FALSE)
+ON CONFLICT (id) DO UPDATE SET
+    previous_set_id = definition_source.current_set_id, current_set_id = excluded.current_set_id, load_wanted = FALSE,
+    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL
+`
+
+func (q *Queries) UseUploadedDefinitionSet(ctx context.Context, setID sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, useUploadedDefinitionSet, setID)
+	return err
 }

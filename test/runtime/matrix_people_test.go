@@ -321,6 +321,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-omdb", http.MethodPut, "/metadata/providers/omdb/key", object{"api_key": s.shared["omdb key"]}, nil)
 	s.addMailChannel(ctx, t, s.mail)
+	s.shared["definitions"] = s.definitionArchive(t)
 	s.switchModule(ctx, t, "indexers", true)
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 	s.switchModule(ctx, t, "downloaders", true)

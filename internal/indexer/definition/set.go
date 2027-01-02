@@ -28,6 +28,8 @@ const (
 	newestFormat        = 12
 	maxLicenseLetters   = 100
 	lettersOfAShortHash = 12
+	// yearWithoutDate is the first year of the format. Tools that leave the dates out show it.
+	yearWithoutDate = 1980
 )
 
 // Set is what one archive has: the definitions of a source at one version.
@@ -82,7 +84,7 @@ func ReadSet(ctx context.Context, archive []byte) (*Set, error) {
 		set.Version = comment
 	}
 	for _, entry := range entries {
-		if entry.Modified.After(set.Date) {
+		if entry.Modified.After(set.Date) && entry.Modified.Year() > yearWithoutDate {
 			set.Date = entry.Modified.UTC()
 		}
 		if set.License == "" && licensePath.MatchString(entry.Name) {

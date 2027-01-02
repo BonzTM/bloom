@@ -60,7 +60,7 @@ tags:
   - name: downloaders
     description: Download clients that Bloom gives releases to.
   - name: indexers
-    description: Sites that Bloom searches for releases. Keys are write-only.
+    description: Sites that Bloom searches for releases, and definitions of sites without an API. Keys are write-only.
   - name: modules
     description: Modules that an administrator can turn off.
   - name: alerts
@@ -1420,6 +1420,82 @@ paths:
         "200": { description: "The dates that the caller may see, by day and then by title.", content: { application/json: { schema: { $ref: "#/components/schemas/CalendarResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions:
+    get:
+      tags: [indexers]
+      operationId: getDefinitions
+      summary: Show the definitions of sites without an API, and their source.
+      description: |
+        Requires `admin.settings`. A definition says how Bloom reads the pages of one site. Bloom
+        downloads a set of them while the module is on.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "The definitions and their source.", content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/source:
+    put:
+      tags: [indexers]
+      operationId: setDefinitionSource
+      summary: Name the source of the definitions.
+      description: |
+        Requires `admin.settings`. Bloom downloads the archive of this source soon after the answer,
+        also when it is the same one as before. The set in use stays until the new one is there.
+        The source can redirect only to its own host and the allowed ones.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionSourceRequest" } } } }
+      responses:
+        "200": { description: "The definitions and their source.", content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/retry:
+    post:
+      tags: [indexers]
+      operationId: retryDefinitions
+      summary: Try the source of the definitions again now.
+      description: |
+        Requires `admin.settings`. It ends the wait after a failure and takes no body. Bloom uses the
+        source that is stored now and changes nothing in it. Without a failure nothing happens.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "The definitions and their source.", content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/set:
+    put:
+      tags: [indexers]
+      operationId: uploadDefinitions
+      summary: Upload a set of definitions.
+      description: |
+        Requires `admin.settings`. The body is a `.zip` archive of at most 16 MB with definitions as
+        `.yml` files. Bloom uses it at once and does not replace it by itself. An archive without one
+        readable definition is refused, and the set in use stays.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/zip: { schema: { type: string, format: binary } }
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200": { description: "The definitions and their source.", content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
@@ -7890,6 +7966,68 @@ components:
             category, or another setting does not fit. `check_failed` stands for a failure that this version does
             not know. Trouble inside Bloom, such as a stored key that it cannot decrypt, is
             no failure of the connection.
+    DefinitionSourceRequest:
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties:
+        address: { type: [string, "null"], maxLength: 2048, description: "The address of a `.zip` archive, or null for the public source." }
+        allowed_hosts:
+          type: array
+          maxItems: 20
+          description: Other public hosts that the source may redirect to.
+          items: { type: string, maxLength: 253 }
+    DefinitionState:
+      type: object
+      required: [source, loading]
+      additionalProperties: false
+      properties:
+        source:
+          type: object
+          required: [address, allowed_hosts, is_default]
+          additionalProperties: false
+          properties:
+            address: { type: string }
+            allowed_hosts: { type: array, items: { type: string } }
+            is_default: { type: boolean, description: "True for the public source." }
+        loading: { type: boolean, description: "A set of this source is still to come." }
+        failure:
+          type: object
+          description: Why the last try failed. Absent after a good one.
+          required: [message, tries]
+          additionalProperties: false
+          properties:
+            message: { type: string }
+            tries: { type: integer, minimum: 1, description: "Failed tries in a row." }
+            retry_at: { type: string, format: date-time }
+        set: { $ref: "#/components/schemas/DefinitionSet" }
+    DefinitionSet:
+      type: object
+      description: The set in use. Absent before the first one.
+      required: [uploaded, is_default, version, sha256, added_at, definitions, unreadable, problems]
+      additionalProperties: false
+      properties:
+        uploaded: { type: boolean }
+        is_default: { type: boolean, description: "True for the public set." }
+        address: { type: string, description: "Where Bloom downloaded it." }
+        version: { type: string, description: "The commit that the archive names, or the start of its SHA-256." }
+        sha256: { type: string }
+        published_at: { type: string, format: date-time, description: "The newest date in the archive." }
+        license: { type: string, description: "The first line of its license. Absent when it declares none." }
+        added_at: { type: string, format: date-time }
+        definitions: { type: integer }
+        unreadable: { type: integer, description: "How many of them Bloom cannot use." }
+        problems:
+          type: array
+          maxItems: 100
+          description: The first ones that Bloom cannot use.
+          items:
+            type: object
+            required: [site_id, problem]
+            additionalProperties: false
+            properties:
+              site_id: { type: string }
+              problem: { type: string }
     IndexerSitesResponse:
       type: object
       required: [items, next_cursor]

@@ -20,4 +20,8 @@ var indexersRoutes = []apiRoute{
 	{method: http.MethodDelete, path: "/api/v1/indexers/sites/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleDeleteIndexerSite},
 	{method: http.MethodPut, path: "/api/v1/indexers/sites/{id}/enabled", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSwitchIndexerSite},
 	{method: http.MethodPost, path: "/api/v1/indexers/sites/{id}/test", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleTestIndexerSite},
+	{method: http.MethodGet, path: "/api/v1/indexers/definitions", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetDefinitions},
+	{method: http.MethodPut, path: "/api/v1/indexers/definitions/source", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetDefinitionSource},
+	{method: http.MethodPost, path: "/api/v1/indexers/definitions/retry", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleRetryDefinitions},
+	{method: http.MethodPut, path: "/api/v1/indexers/definitions/set", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleUploadDefinitions},
 }

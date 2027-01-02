@@ -25,7 +25,7 @@ type Sets struct {
 
 // NewSets starts a source on a private address. Its archive has one definition.
 func NewSets(ctx context.Context, host string, definition []byte) (*Sets, error) {
-	archive, err := packSet(definition)
+	archive, err := PackSet(definition, time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC))
 	if err != nil {
 		return nil, fmt.Errorf("pack the set: %w", err)
 	}
@@ -42,11 +42,12 @@ func NewSets(ctx context.Context, host string, definition []byte) (*Sets, error)
 	return s, err
 }
 
-func packSet(definition []byte) ([]byte, error) {
+// PackSet returns an archive with one definition. A zero date leaves the date out.
+func PackSet(definition []byte, date time.Time) ([]byte, error) {
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
 	entry, err := writer.CreateHeader(&zip.FileHeader{
-		Name: "Sets/definitions/v11/api.yml", Method: zip.Deflate, Modified: time.Date(2026, 12, 29, 11, 12, 40, 0, time.UTC),
+		Name: "Sets/definitions/v11/api.yml", Method: zip.Store, Modified: date,
 	})
 	if err != nil {
 		return nil, err

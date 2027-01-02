@@ -44,3 +44,36 @@ WHERE NOT EXISTS (
     SELECT 1 FROM definition_source AS source
     WHERE source.current_set_id = definition_sets.id OR source.previous_set_id = definition_sets.id
 );
+
+-- The source, the set in use, and the first files with a problem, one in each row, so that all
+-- of it is from one moment. Without a set or a problem there is one row with NULL.
+-- name: GetDefinitionState :many
+SELECT source.address AS source_address, source.hosts, source.load_wanted, source.current_set_id, source.failures, source.failure,
+       source.retry_at, used.address, used.version, used.sha256, used.published_at, used.license, used.added_at,
+       (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id) AS definitions,
+       (SELECT COUNT(*) FROM definitions AS counted WHERE counted.set_id = source.current_set_id AND counted.problem <> '') AS unreadable,
+       broken.site_id, broken.problem
+FROM definition_source AS source
+LEFT JOIN definition_sets AS used ON used.id = source.current_set_id
+LEFT JOIN definitions AS broken ON broken.set_id = used.id AND broken.problem <> ''
+WHERE source.id = 1
+ORDER BY broken.site_id
+LIMIT CAST(sqlc.arg(row_limit) AS BIGINT);
+
+-- The next two are changes of an operator. They end the lease of a process that loads a set.
+-- name: SetDefinitionSource :exec
+INSERT INTO definition_source (id, address, hosts) VALUES (1, sqlc.arg(address), sqlc.arg(hosts))
+ON CONFLICT (id) DO UPDATE SET
+    address = excluded.address, hosts = excluded.hosts, load_wanted = TRUE, failures = 0, failure = '', retry_at = NULL,
+    lease_token = '', lease_expires_at = NULL;
+
+-- An operator does not want to wait any longer. Everything else stays, also a source that
+-- somebody else entered in the meantime, and the lease of a process that loads right now.
+-- name: RetryDefinitionSource :exec
+UPDATE definition_source SET failures = 0, failure = '', retry_at = NULL WHERE id = 1 AND failures > 0;
+
+-- name: UseUploadedDefinitionSet :exec
+INSERT INTO definition_source (id, current_set_id, load_wanted) VALUES (1, sqlc.arg(set_id), FALSE)
+ON CONFLICT (id) DO UPDATE SET
+    previous_set_id = definition_source.current_set_id, current_set_id = excluded.current_set_id, load_wanted = FALSE,
+    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL;

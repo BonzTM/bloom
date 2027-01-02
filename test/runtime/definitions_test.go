@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,17 +37,75 @@ func (s *site) holdDefinitions(ctx context.Context) error {
 // useDefinitionSource starts a source, and Bloom may call it.
 func (s *site) useDefinitionSource(ctx context.Context, t *testing.T) *definitionSource {
 	t.Helper()
-	definition, err := os.ReadFile(filepath.Join(*repository, "internal/indexer/definition/testdata/api.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := standin.NewSets(ctx, *address, definition)
+	source, err := standin.NewSets(ctx, *address, s.definition(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.closeLater(t, "sets", source.Server)
-	s.changeSource(ctx, t, "UPDATE definition_source SET retry_at = NULL, address = '"+source.URL+"/set.zip'")
+	s.changeSource(ctx, t, "UPDATE definition_source SET retry_at = NULL, load_wanted = TRUE, address = '"+source.URL+"/set.zip'")
 	return &definitionSource{source}
+}
+
+const uploadPath = "/indexers/definitions/set"
+
+// uploadDefinitions uses a small set, as an operator without the public source does.
+func (s *site) uploadDefinitions(ctx context.Context, t *testing.T) {
+	t.Helper()
+	status, body, err := s.api.SendText(ctx, http.MethodPut, uploadPath, "application/zip", s.definitionArchive(t))
+	if err != nil || status != http.StatusOK || !strings.Contains(string(body), `"uploaded":true`) {
+		t.Fatalf("the upload gets %d %s, %v", status, body, err)
+	}
+}
+
+// definition is one that the tests of Bloom own.
+func (s *site) definition(t *testing.T) []byte {
+	t.Helper()
+	definition, err := os.ReadFile(filepath.Join(*repository, "internal/indexer/definition/testdata/api.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return definition
+}
+
+// definitionArchive is what an operator uploads. It has no date, because the access matrix
+// writes dates as their distance from now.
+func (s *site) definitionArchive(t *testing.T) string {
+	t.Helper()
+	archive, err := standin.PackSet(s.definition(t), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(archive)
+}
+
+// definitionsState is what the page shows.
+type definitionsState struct {
+	Source struct {
+		Address   string
+		IsDefault bool `json:"is_default"`
+	}
+	Loading bool
+	Failure *struct {
+		Message string
+		Tries   int
+		RetryAt time.Time `json:"retry_at"`
+	}
+	Set *struct {
+		Uploaded    bool
+		Address     string
+		Version     string
+		PublishedAt string `json:"published_at"`
+		License     string
+		Definitions int
+		Unreadable  int
+	}
+}
+
+func (s *site) definitions(ctx context.Context, t *testing.T, name string) definitionsState {
+	t.Helper()
+	var state definitionsState
+	s.do(ctx, t, http.StatusOK, name, http.MethodGet, "/indexers/definitions", nil, &state)
+	return state
 }
 
 // definitionSource is a source that counts its calls.
@@ -68,13 +127,17 @@ func (s *site) changeSource(ctx context.Context, t *testing.T, statement string)
 	}
 }
 
+// definitionsLoaded waits for a set of the source. One that somebody uploaded before has no
+// address.
 func (s *site) definitionsLoaded(ctx context.Context, t *testing.T) {
 	t.Helper()
 	s.wait(ctx, t, 2*time.Minute, "the set is there", func(ctx context.Context) error {
-		if sets := s.snapshot(ctx, t)["definition_sets"].Rows; len(sets) != 1 {
-			return fmt.Errorf("%d sets", len(sets))
+		for _, set := range s.snapshot(ctx, t)["definition_sets"].Rows {
+			if text(set["address"]) != "" {
+				return nil
+			}
 		}
-		return nil
+		return errors.New("no set of the source")
 	})
 }
 
@@ -115,13 +178,14 @@ func (s *site) checkDefinitions(ctx context.Context, t *testing.T) {
 	}
 	callsAre(0, "while it is off")
 	s.switchModule(ctx, t, "indexers", true)
-	s.wait(ctx, t, loaderPass, "the failure is stored", func(ctx context.Context) error {
-		row := find(s.snapshot(ctx, t)["definition_source"], "id", "1")
-		if text(row["failures"]) != "1" || text(row["failure"]) != "the file is not a whole .zip archive" {
-			return fmt.Errorf("the source is %v", row)
+	s.wait(ctx, t, loaderPass, "the page says why", func(ctx context.Context) error {
+		state := s.definitions(ctx, t, "definitions-failed")
+		if state.Failure == nil || state.Failure.Tries != 1 || state.Failure.Message != "the file is not a whole .zip archive" || !state.Loading || state.Set != nil {
+			return fmt.Errorf("the state is %+v", state)
 		}
 		return nil
 	})
+	s.addIndexer(ctx, t, "Site beside a source that is away") // It has an API and needs no set.
 	source.Cut.Store(false)
 	callsAre(1, "during the wait of one minute")
 	s.definitionsLoaded(ctx, t)
@@ -131,6 +195,37 @@ func (s *site) checkDefinitions(ctx context.Context, t *testing.T) {
 	}
 	callsAre(2, "after a restart")
 	s.checkStoredSet(ctx, t, source.URL+"/set.zip")
+	s.checkOwnSet(ctx, t, source)
+}
+
+// checkOwnSet does what an operator does without the public source: another one that is
+// wrong first, and then an upload.
+func (s *site) checkOwnSet(ctx context.Context, t *testing.T, source *definitionSource) {
+	t.Helper()
+	if state := s.definitions(ctx, t, "definitions-loaded"); state.Loading || state.Failure != nil || state.Set == nil || state.Set.Uploaded ||
+		state.Set.Version != standin.SetVersion || state.Set.Definitions != 1 || state.Set.Unreadable != 0 || !strings.HasPrefix(state.Set.PublishedAt, "2020-02-03") {
+		t.Errorf("the page shows %+v", state)
+	}
+	var state definitionsState
+	s.do(ctx, t, http.StatusUnprocessableEntity, "definitions-refused", http.MethodPut, "/indexers/definitions/source", object{"address": "http://127.0.0.1/set.zip"}, nil)
+	s.do(ctx, t, http.StatusOK, "definitions-source", http.MethodPut, "/indexers/definitions/source", object{"address": source.URL + "/other.zip"}, &state)
+	if state.Source.IsDefault || !state.Loading || state.Set == nil {
+		t.Errorf("after another source the page shows %+v", state)
+	}
+	s.wait(ctx, t, loaderPass, "the set of the other source is used", func(ctx context.Context) error {
+		if state := s.definitions(ctx, t, "definitions-other"); state.Loading || state.Set.Address != source.URL+"/other.zip" {
+			return fmt.Errorf("the state is %+v", state)
+		}
+		return nil
+	})
+	s.uploadDefinitions(ctx, t)
+	status, body, err := s.api.SendText(ctx, http.MethodPut, uploadPath, "application/zip", "<html>")
+	if err != nil || status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "not a whole .zip archive") {
+		t.Errorf("a web page as an upload gets %d %s, %v", status, body, err)
+	}
+	if state := s.definitions(ctx, t, "definitions-uploaded"); state.Loading || !state.Set.Uploaded {
+		t.Errorf("after the upload the page shows %+v", state)
+	}
 }
 
 func (s *site) startSecond(ctx context.Context, t *testing.T) {
@@ -153,7 +248,7 @@ func (s *site) checkStoredSet(ctx context.Context, t *testing.T, address string)
 	t.Helper()
 	snapshot := s.snapshot(ctx, t)
 	set := find(snapshot["definition_sets"], "address", address)
-	if set == nil || text(set["version"]) != standin.SetVersion || !strings.HasPrefix(text(set["published_at"]), "2026-12-29") {
+	if set == nil || text(set["version"]) != standin.SetVersion || !strings.HasPrefix(text(set["published_at"]), "2020-02-03") {
 		t.Errorf("the set is %v", set)
 	}
 	if site := find(snapshot["definitions"], "site_id", "api"); site == nil || text(site["problem"]) != "" || site["set_id"] != set["id"] {
@@ -176,13 +271,17 @@ func checkDefinitionsAfterReturn(ctx context.Context, t *testing.T, s *site, sta
 		t.Errorf("%d calls at the source, and %d of them after the step back, want 1 and 0", before, since)
 	}
 	after := s.snapshot(ctx, t)
-	for table, key := range map[string]string{"definition_sets": "id", "definitions": "site_id", "definition_source": "id"} {
+	for table, keys := range map[string][]string{"definition_sets": {"id"}, "definitions": {"set_id", "site_id"}, "definition_source": {"id"}} {
 		before := state.before[table]
 		if len(before.Rows) == 0 {
 			t.Errorf("the newer version left no %s behind", table)
 		}
 		for _, row := range before.Rows {
-			if got := find(after[table], key, row[key]); !maps.Equal(got, row) {
+			var wanted []string
+			for _, key := range keys {
+				wanted = append(wanted, key, row[key])
+			}
+			if got := find(after[table], wanted...); !maps.Equal(got, row) {
 				t.Errorf("%s was %v, and is now %v", table, row, got)
 			}
 		}

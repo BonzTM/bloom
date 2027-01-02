@@ -318,6 +318,7 @@ const (
 	auditResourceModules          = "route:modules"
 	auditResourceDownloadClients  = "route:download_clients"
 	auditResourceIndexerSites     = "route:indexer_sites"
+	auditResourceDefinitions      = "route:definitions"
 	auditResourceNotifications    = "route:notification_channels"
 	auditResourceInvites          = "route:invites"
 	auditResourceInvitePublic     = "route:invite_public"
@@ -427,6 +428,8 @@ func maintenanceRouteResource(pattern string) string {
 		return auditResourceIndexerSites
 	case downloadClientsRoute, downloadClientsRoute + "/check", downloadClientsRoute + "/{id}", downloadClientsRoute + "/{id}/test":
 		return auditResourceDownloadClients
+	case "/api/v1/indexers/definitions", "/api/v1/indexers/definitions/source", "/api/v1/indexers/definitions/set", "/api/v1/indexers/definitions/retry":
+		return auditResourceDefinitions
 	case "/api/v1/imports", "/api/v1/imports/{id}", "/api/v1/imports/{id}/cancel":
 		return auditResourceImports
 	case "/api/v1/exports/watches":

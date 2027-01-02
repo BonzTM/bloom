@@ -199,6 +199,9 @@ func (s *matrixSite) askEachWay(ctx context.Context, t *testing.T, person, targe
 	if call.Form {
 		contentType = "application/x-www-form-urlencoded"
 	}
+	if call.Archive {
+		contentType = "application/zip"
+	}
 	var first access.Outcome
 	for index, client := range s.clients[person] {
 		outcome := s.askOnce(ctx, t, s.namesFor(person), func() (int, []byte, error) {
@@ -310,11 +313,14 @@ func (s *matrixSite) canSignIn() map[string]map[string]bool {
 	return map[string]map[string]bool{"jellyfin": s.jellyfin.Enabled(), "spare jellyfin": s.spare.Enabled()}
 }
 
+// loaderColumns are what the loader of the definitions writes, soon after a new source.
+var loaderColumns = []string{"failures", "failure", "retry_at", "lease_token", "lease_expires_at"}
+
 // unrelated changes say nothing about the call: each request of a signed-in person
 // moves the end of the session, and workers note how each connection and channel answers.
 // Only the worker of the calendar writes its tables, once a minute.
 func unrelated(d records.Difference) bool {
-	return d.Table == "connection_health" || d.Table == "alert_watch" || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
+	return d.Table == "connection_health" || d.Table == "alert_watch" || d.Table == "definition_source" && slices.Contains(loaderColumns, d.Column) || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
 		d.Table == "sessions" && d.What == records.Changed && (d.Column == "data" || d.Column == "expiry")
 }
 
