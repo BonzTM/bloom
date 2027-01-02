@@ -53,6 +53,7 @@ type siteCall struct {
 	address, key, operation string
 	at                      time.Time
 	hosts                   []string // those that the operator allowed when the call was built
+	ended                   time.Time
 }
 
 // world has every site by its address. Each answer can be changed.
@@ -105,7 +106,8 @@ func (s *fakeSite) call(ctx context.Context, operation string) error {
 
 func (s *fakeSite) connect(ctx context.Context, operation string) error {
 	s.world.mu.Lock()
-	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now(), s.hosts})
+	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now(), s.hosts, time.Time{}})
+	number := len(s.world.calls) - 1
 	err, delay := s.world.refuses[operation], s.world.delay
 	if operation == "search" {
 		if special, ok := s.world.failures[s.address]; ok {
@@ -114,6 +116,11 @@ func (s *fakeSite) connect(ctx context.Context, operation string) error {
 		delay = max(delay, s.world.delays[s.address])
 	}
 	s.world.mu.Unlock()
+	defer func() {
+		s.world.mu.Lock()
+		defer s.world.mu.Unlock()
+		s.world.calls[number].ended = time.Now()
+	}()
 	select {
 	case <-time.After(delay):
 		return err
