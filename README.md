@@ -40,8 +40,14 @@ flowchart LR
 | **Keep your history** | Import plays from before Bloom, and export everything at any time. |
 | **Discover and request** | Browse trending, popular, and upcoming titles, then request a movie or single seasons. |
 | **Control requests** | Approve or decline, set quotas, and route to separate targets such as 4K. |
+| **Find releases** | Search your Usenet and torrent indexers at once, and save a file. This module is off at first. See [Indexers](docs/indexers.md). |
+| **Follow downloads** | Send a release to SABnzbd, NZBGet, or qBittorrent, and see what became of it. This module is off at first too. See [Download clients](docs/download-clients.md). |
+| **See what comes out** | Find the release dates of requested and followed titles, and of series in your library. See [Release calendar](docs/requests.md#release-calendar). |
 | **Stay informed** | Send request and playback events to Discord, email, or a webhook. |
+| **Hear about failures** | Get one message when a service, an indexer, or the backup stays broken, and one when it works again. See [Alerts](docs/notifications.md#alerts). |
 | **Sign in your way** | Use a Bloom password, a Jellyfin account, or single sign-on (OpenID Connect), with roles you define. |
+| **Use scripts** | Give each script an API key that you can revoke, with the permissions of its account. See [API](docs/api.md#sign-in). |
+| **Back up and restore** | Write a backup every day to a folder you choose, and restore it into SQLite or PostgreSQL. See [Back up](docs/install.md#back-up). |
 
 ## Quick start
 

@@ -120,4 +120,9 @@ Each needs the one before it, except that 5 and 6 both need only 4, and can be b
 
 ## Known differences
 
-None in what Bloom does.
+None at a criterion. Two points are easy to miss:
+
+- **Missing** is narrower than in the first text of this spec, and the table of terms says so now. A finished or failed job
+  keeps its state when the client has it no more, because clients clear their history by themselves.
+- A failed job at NZBGet cannot be removed by Bloom, as the table of what a person can remove says. NZBGet can delete the
+  whole folder with it, also files of others. Bloom says so and leaves the job alone.
