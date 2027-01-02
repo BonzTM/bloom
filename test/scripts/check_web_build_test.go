@@ -19,7 +19,7 @@ func newWebRepository(t *testing.T) repository {
 		t.Fatal(err)
 	}
 	r := repository{t: t, folder: t.TempDir()}
-	r.git("init", "-q", "-b", "main")
+	r.initialize()
 	r.write("scripts/check-web-build.sh", string(script))
 	r.write(".gitignore", "/internal/api/web/dist/\nnode_modules/\n")
 	for _, name := range []string{
@@ -32,13 +32,17 @@ func newWebRepository(t *testing.T) repository {
 	return r
 }
 
-// age gives everything in the folder the time of an hour ago, as if the work was done then.
+// age gives every file of the work the time of an hour ago, as if it was done then. The folder
+// of Git is not part of it.
 func (r repository) age() {
 	r.t.Helper()
 	before := time.Now().Add(-time.Hour)
-	err := filepath.WalkDir(r.folder, func(path string, _ os.DirEntry, err error) error {
+	err := filepath.WalkDir(r.folder, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if entry.IsDir() && entry.Name() == ".git" {
+			return filepath.SkipDir
 		}
 		return os.Chtimes(path, before, before)
 	})

@@ -24,7 +24,7 @@ func newRepository(t *testing.T) repository {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.git("init", "-q", "-b", "main")
+	r.initialize()
 	r.write("scripts/verify-upgrade-before.sh", string(script))
 	r.write("check.sh", "echo \"checked from $BASE_COMMIT\"; exit \"$(cat result)\"\n")
 	r.write("result", "0")
@@ -32,6 +32,15 @@ func newRepository(t *testing.T) repository {
 	r.commit()
 	r.git("checkout", "-q", "-b", "change")
 	return r
+}
+
+// initialize makes the repository without its automatic maintenance. That goes on in the
+// background after a commit, and changes files while a test or a script works with them.
+func (r repository) initialize() {
+	r.t.Helper()
+	r.git("init", "-q", "-b", "main")
+	r.git("config", "maintenance.auto", "false")
+	r.git("config", "gc.auto", "0")
 }
 
 func (r repository) git(arguments ...string) string {
