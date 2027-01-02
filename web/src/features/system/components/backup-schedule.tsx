@@ -60,14 +60,19 @@ export function BackupScheduleCard({
       heading.current?.focus();
     }
   }, [answered]);
-  const failing = query.data?.failure !== undefined;
+  // The promise belongs to the failure that was confirmed. The next run can fail too.
+  const waits =
+    confirm.isSuccess &&
+    query.data?.failure?.at !== undefined &&
+    Date.parse(query.data.failure.at) ===
+      Date.parse(confirm.variables.failed_at);
   return (
     <section aria-labelledby="daily-heading" className="card">
       <h2 id="daily-heading" ref={heading} tabIndex={-1}>
         Daily backup
       </h2>
       <p role="status">
-        {confirm.isSuccess && failing
+        {waits
           ? "You confirmed the directory. Bloom writes a backup there within about a minute."
           : null}
       </p>

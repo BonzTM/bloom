@@ -112,6 +112,23 @@ it("writes into another directory only after the operator confirms it", async ()
   ).not.toBeInTheDocument();
 });
 
+it("promises no backup in a minute after the next one failed too", async () => {
+  setMockBackupSchedule(exchanged(ago(1)));
+  signInMockSession();
+  const { queryClient } = renderApp("/admin/backup");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Use this directory" }),
+  );
+  await screen.findByText(/You confirmed the directory/);
+
+  setMockBackupSchedule({
+    failure: { reason: "directory_full", at: ago(0), retry_at: ago(-1) },
+  });
+  await queryClient.invalidateQueries();
+  expect(await screen.findByText(/The directory is full/)).toBeVisible();
+  expect(screen.queryByText(/You confirmed/)).not.toBeInTheDocument();
+});
+
 it("does not confirm a later failure from an old page", async () => {
   setMockBackupSchedule(exchanged(ago(30)));
   signInMockSession();
