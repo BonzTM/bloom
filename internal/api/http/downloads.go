@@ -18,6 +18,7 @@ type downloads interface {
 	Send(ctx context.Context, accountID, releaseID, clientID string) (core.Download, bool, error)
 	SendAgain(ctx context.Context, accountID, id string) (core.Download, error)
 	GiveUp(ctx context.Context, id string) (core.Download, error)
+	Handle(ctx context.Context, id string) (core.Download, error)
 	Get(ctx context.Context, id string) (core.Download, error)
 	List(ctx context.Context, filter core.DownloadFilter) ([]core.Download, error)
 }
@@ -49,6 +50,11 @@ type downloadResponse struct {
 	IdleSeconds int64 `json:"idle_seconds,omitempty"`
 	// LastByteAt is absent while no byte came at all.
 	LastByteAt *time.Time `json:"last_byte_at,omitempty"`
+	// EndedAt is when Bloom saw that the client was done with it.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+	// Leftover says that it finished long ago, and nobody dealt with its files.
+	Leftover  bool       `json:"leftover,omitempty"`
+	HandledAt *time.Time `json:"handled_at,omitempty"`
 	// MissingSince is the first look without the job, once it is missing.
 	MissingSince *time.Time `json:"missing_since,omitempty"`
 	Replaces     string     `json:"replaces,omitempty"`
@@ -101,7 +107,7 @@ type downloadTargetsResponse struct {
 	NextCursor string                   `json:"next_cursor"`
 }
 
-func downloadDTO(download core.Download) downloadResponse {
+func downloadDTO(download core.Download, now time.Time) downloadResponse {
 	release := download.Release
 	response := downloadResponse{
 		ID: download.ID, Phase: download.Phase, Reason: download.Reason, SentBy: download.AccountName,
@@ -123,6 +129,12 @@ func downloadDTO(download core.Download) downloadResponse {
 		response.LastByteAt = &download.ByteAt
 	}
 	response.IdleSeconds = int64(download.Idle / time.Second)
+	if response.Leftover = download.Leftover(now); !download.EndedAt.IsZero() {
+		response.EndedAt = &download.EndedAt
+	}
+	if !download.HandledAt.IsZero() {
+		response.HandledAt = &download.HandledAt
+	}
 	if download.Missing {
 		response.MissingSince = &download.AbsentSince
 	}
@@ -185,6 +197,15 @@ func (s *Server) handleGiveUpDownload(w http.ResponseWriter, r *http.Request) {
 	s.answerDownload(w, r, "give_up", id, http.StatusOK, download, err)
 }
 
+func (s *Server) handleHandledDownload(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	download, err := s.downloads.Handle(r.Context(), id)
+	s.answerDownload(w, r, "handled", id, http.StatusOK, download, err)
+}
+
 // answerDownload ends a route that changes something, with a line in the security log.
 func (s *Server) answerDownload(w http.ResponseWriter, r *http.Request, action, id string, status int, download core.Download, err error) {
 	reason := ""
@@ -201,7 +222,7 @@ func (s *Server) answerDownload(w http.ResponseWriter, r *http.Request, action, 
 	case err != nil:
 		writeError(w, r, s.logger, err)
 	default:
-		writeJSON(w, r, s.logger, status, downloadDTO(download))
+		writeJSON(w, r, s.logger, status, downloadDTO(download, s.clock.Now()))
 	}
 }
 
@@ -239,7 +260,7 @@ func (s *Server) handleGetDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
-	writeJSON(w, r, s.logger, http.StatusOK, downloadDTO(download))
+	writeJSON(w, r, s.logger, http.StatusOK, downloadDTO(download, s.clock.Now()))
 }
 
 func (s *Server) handleListDownloads(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +282,7 @@ func (s *Server) handleListDownloads(w http.ResponseWriter, r *http.Request) {
 		response.NextCursor = found[pageSize-1].ID
 	}
 	for _, download := range found {
-		response.Items = append(response.Items, downloadDTO(download))
+		response.Items = append(response.Items, downloadDTO(download, s.clock.Now()))
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, response)
 }

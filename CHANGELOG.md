@@ -427,6 +427,11 @@ contracts) gets an entry here.
   only when the client is ready. This needs the new permission `downloads.manage`, and sending also
   `releases.search`. Migration 00065 gives it to the `owner` role only. Migration 00063 adds the downloads.
   Each send, second send, and end is in the security log as `download.send`, `.send_again`, or `.give_up`.
+- A finished download that nobody dealt with for 14 days comes to **Needs you** under **Downloads**. **Handled** moves it,
+  and each failed or missing one, to **Ended**, and changes nothing at the client
+  ([guide](docs/download-clients.md#follow-the-downloads)). `POST /api/v1/downloaders/downloads/{id}/handled` does the
+  same, with the new fields `ended_at`, `leftover`, and `handled_at`. Each one is in the security log as
+  `download.handled`. Migration 00071 adds them.
 - **Downloads** shows a download as **Stalled** when its client says that it downloads and no part came for a time, and
   as **Missing** when the client has the job no more. Each client has its own time under **Stalled after**, from 15
   minutes to 7 days ([guide](docs/download-clients.md#follow-the-downloads)). The API has the new fields `stalled`,

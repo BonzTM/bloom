@@ -60,6 +60,10 @@ func (f *fakeDownloads) GiveUp(_ context.Context, id string) (core.Download, err
 	return f.answer("give up " + id)
 }
 
+func (f *fakeDownloads) Handle(_ context.Context, id string) (core.Download, error) {
+	return f.answer("handle " + id)
+}
+
 func (f *fakeDownloads) Get(_ context.Context, id string) (core.Download, error) {
 	return f.answer("get " + id)
 }
@@ -87,6 +91,7 @@ func TestDownloadRoutes(t *testing.T) {
 		{http.MethodPost, downloadsRoute, sendBody, "Download", "send", true, http.StatusOK},
 		{http.MethodPost, downloadPath + "/send-again", "", "Download", "send_again", false, http.StatusCreated},
 		{http.MethodPost, downloadPath + "/give-up", "", "Download", "give_up", false, http.StatusOK},
+		{http.MethodPost, downloadPath + "/handled", "", "Download", "handled", false, http.StatusOK},
 		{http.MethodGet, downloadPath, "", "Download", "", false, http.StatusOK},
 		{http.MethodGet, downloadsRoute + "?page_size=2&phase=uncertain&view=attention", "", "DownloadsResponse", "", false, http.StatusOK},
 		{http.MethodGet, downloadTargetsRoute, "", "DownloadTargetsResponse", "", false, http.StatusOK},
@@ -135,10 +140,28 @@ func TestDownloadNamesItsJob(t *testing.T) {
 		core.DownloadClientNZBGet:      long[:150] + " [" + string(mark) + "]",
 		core.DownloadClientQBittorrent: string(mark),
 	} {
-		got := downloadDTO(core.Download{ClientKind: kind, Mark: mark, Release: core.DownloadRelease{Name: long}})
+		got := downloadDTO(core.Download{ClientKind: kind, Mark: mark, Release: core.DownloadRelease{Name: long}}, time.Now())
 		if got.JobName != want {
 			t.Errorf("%s shows %q, want %q", kind, got.JobName, want)
 		}
+	}
+}
+
+// What the page needs to say that files wait for somebody, by the clock of Bloom.
+func TestDownloadSaysThatItIsLeftBehind(t *testing.T) {
+	t.Parallel()
+	ended := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	finished := core.Download{Phase: core.DownloadFollowing, EndedAt: ended, Look: core.DownloadLook{State: core.DownloadFinished, At: ended}}
+	late := ended.Add(14 * 24 * time.Hour)
+	if got := downloadDTO(finished, late.Add(-time.Second)); got.Leftover || !got.EndedAt.Equal(ended) || got.HandledAt != nil {
+		t.Errorf("before 14 days: %+v", got)
+	}
+	if !downloadDTO(finished, late).Leftover {
+		t.Error("after 14 days it is not left behind")
+	}
+	finished.HandledAt = late
+	if got := downloadDTO(finished, late); got.Leftover || !got.HandledAt.Equal(late) {
+		t.Errorf("handled: %+v", got)
 	}
 }
 
@@ -146,7 +169,7 @@ func TestDownloadNamesItsJob(t *testing.T) {
 func TestDownloadSaysHowLongItIsIdle(t *testing.T) {
 	t.Parallel()
 	idle := core.Download{Phase: core.DownloadFollowing, StalledAfter: time.Hour, Idle: 61*time.Minute + 900*time.Millisecond, Look: core.DownloadLook{State: core.DownloadDownloading, At: time.Now()}}
-	if got := downloadDTO(idle); !got.Stalled || got.IdleSeconds != 3660 || got.LastByteAt != nil {
+	if got := downloadDTO(idle, time.Now()); !got.Stalled || got.IdleSeconds != 3660 || got.LastByteAt != nil {
 		t.Errorf("stalled %t for %d seconds, the last byte at %v", got.Stalled, got.IdleSeconds, got.LastByteAt)
 	}
 }
@@ -167,7 +190,7 @@ func TestDownloadRefusals(t *testing.T) {
 	} {
 		h.downloads.err = test.err
 		h.audit.reset()
-		for _, call := range [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/give-up", ""}} {
+		for _, call := range [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/give-up", ""}, {downloadPath + "/handled", ""}} {
 			response := h.sendJSON(t, http.MethodPost, call[0], call[1], cookie)
 			if response.Code != test.status || !strings.Contains(response.Body.String(), test.want) {
 				t.Errorf("%s: %s = %d %s, want %d %s", name, call[0], response.Code, response.Body, test.status, test.want)
@@ -176,7 +199,7 @@ func TestDownloadRefusals(t *testing.T) {
 		}
 		// An operator reads in the security log what the person got as an answer.
 		events := h.audit.snapshot()
-		if len(events) != 3 || events[0].Result != telemetry.AuditFailure || events[0].Resource != "download:unresolved" || !strings.HasSuffix(test.want, `"code":"`+events[0].Reason+`"`) {
+		if len(events) != 4 || events[0].Result != telemetry.AuditFailure || events[0].Resource != "download:unresolved" || !strings.HasSuffix(test.want, `"code":"`+events[0].Reason+`"`) {
 			t.Errorf("%s: the security log has %+v", name, events)
 		}
 	}
@@ -201,7 +224,7 @@ func TestDownloadsNeedTheirPermissions(t *testing.T) {
 	h, cookie := newDownloadClientHarness(t)
 	sends := [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}}
 	others := [][3]string{
-		{http.MethodGet, downloadsRoute, ""}, {http.MethodGet, downloadPath, ""}, {http.MethodGet, downloadTargetsRoute, ""}, {http.MethodPost, downloadPath + "/give-up", ""},
+		{http.MethodGet, downloadsRoute, ""}, {http.MethodGet, downloadPath, ""}, {http.MethodGet, downloadTargetsRoute, ""}, {http.MethodPost, downloadPath + "/give-up", ""}, {http.MethodPost, downloadPath + "/handled", ""},
 	}
 	for name, test := range map[string]struct {
 		permissions        []core.Permission

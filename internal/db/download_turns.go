@@ -190,14 +190,15 @@ func (s *downloads) hurryLook(ctx context.Context, downloadID string, at time.Ti
 
 func (s *downloads) FollowedClients(ctx context.Context, givenUpAfter time.Time) ([]core.FollowedClient, error) {
 	var followed []core.FollowedClient
+	after := core.NormalizeTime(givenUpAfter)
 	if s.postgres != nil {
-		rows, err := s.postgres.FollowedDownloadClients(ctx, core.NormalizeTime(givenUpAfter))
+		rows, err := s.postgres.FollowedDownloadClients(ctx, postgresNullableTime(&after))
 		for _, row := range rows {
 			followed = append(followed, core.FollowedClient{ID: row.ID, Open: row.HasOpen != 0})
 		}
 		return followed, wrapDB("list followed download clients", err)
 	}
-	rows, err := s.sqlite.FollowedDownloadClients(ctx, formatSQLiteTime(givenUpAfter))
+	rows, err := s.sqlite.FollowedDownloadClients(ctx, sqliteNullableTime(&after))
 	for _, row := range rows {
 		followed = append(followed, core.FollowedClient{ID: row.ID, Open: row.HasOpen != 0})
 	}
@@ -246,42 +247,50 @@ func (s *downloads) recordLook(ctx context.Context, clientID string, mark core.D
 		if err != nil || download.Look.Number >= look.Number {
 			return wrapDB(operation, err)
 		}
-		read := download.Look.Number
+		// Somebody can choose Handled until the write. That is for this job, and not for a new one.
+		read, reopens := download.Look.Number, look.Skipped == "" && download.BeginsAnew(jobID, look)
 		between()
 		if look.Skipped == "" {
 			download = download.Seen(jobID, look)
 		} else {
 			download = download.Unread(look)
 		}
-		if written, err := s.writeLook(ctx, download, read); err != nil || written {
+		if written, err := s.writeLook(ctx, download, read, reopens); err != nil || written {
 			return wrapDB(operation, err)
 		}
 	}
 	return nil // Newer looks came each time, and the next one comes soon.
 }
 
+// optionalTime is nil for a time that is not there.
+func optionalTime(at time.Time) *time.Time {
+	if at.IsZero() {
+		return nil
+	}
+	return new(core.NormalizeTime(at))
+}
+
 // writeLook returns false when somebody stored another look since the one with this number.
-func (s *downloads) writeLook(ctx context.Context, download core.Download, read int64) (bool, error) {
+func (s *downloads) writeLook(ctx context.Context, download core.Download, read int64, reopens bool) (bool, error) {
 	look := download.Look
 	encoded, err := json.Marshal(look)
 	if err != nil {
 		return false, err
 	}
 	at, keep := core.NormalizeTime(look.At), core.KeepsReleaseRef(core.DownloadFollowing, look.State)
-	var byteAt *time.Time
-	if !download.ByteAt.IsZero() {
-		byteAt = new(core.NormalizeTime(download.ByteAt))
-	}
+	byteAt, ended := optionalTime(download.ByteAt), optionalTime(download.EndedAt)
 	var rows int64
 	if s.postgres != nil {
 		rows, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
 			ClientID: download.ClientID, Mark: string(download.Mark), JobID: download.JobID, JobState: string(look.State), Look: string(encoded), LookedAt: postgresNullableTime(&at),
 			LookNumber: look.Number, Read: read, KeepRef: boolToInt32(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: postgresNullableTime(byteAt),
+			EndedAt: postgresNullableTime(ended), Reopens: boolToInt32(reopens),
 		})
 	} else {
 		rows, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
 			ClientID: download.ClientID, Mark: string(download.Mark), JobID: download.JobID, JobState: string(look.State), Look: string(encoded), LookedAt: sqliteNullableTime(&at),
 			LookNumber: look.Number, Read: read, KeepRef: boolToInt64(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: sqliteNullableTime(byteAt),
+			EndedAt: sqliteNullableTime(ended), Reopens: boolToInt64(reopens),
 		})
 	}
 	return rows == 1, err

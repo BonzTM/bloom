@@ -231,6 +231,8 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `POST …/{id}/give-up` ends one that waits, is uncertain, or failed. It changes nothing at the client.
 - `409` with `download_in_other_phase` means that the phase does not allow the action now. `409` with
   `download_open` means that another download of the release runs at this client.
+- `POST …/{id}/handled` says that somebody dealt with what a job left. It is for a job that ended, for a missing one, and
+  for one whose client was removed. It changes nothing at the client.
 - After the restore of a backup, each download that waited there is `uncertain`, because it can have been sent
   after the backup.
 

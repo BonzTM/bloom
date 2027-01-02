@@ -87,9 +87,9 @@ that Bloom sent, the newest first, in three views:
 
 | View | What is in it |
 |---|---|
-| **Needs you** | uncertain, stalled, missing, failed, or a job that the client holds for your attention |
+| **Needs you** | uncertain, stalled, missing, failed, a job that the client holds for your attention, or one that finished 14 days ago and that nobody handled |
 | **Running** | everything that goes on by itself |
-| **Ended** | finished or given up, and every job whose client you removed from Bloom |
+| **Ended** | finished, given up, or handled, and every job whose client you removed from Bloom |
 
 - **Details** has the name of the release, its site, the name of the job or its tag, and the folder where the client put the files. Bloom does not
   move them. Move them into your library yourself.
@@ -108,6 +108,11 @@ Bloom that it is paused as a whole, so its downloads can show as stalled then.
 **Missing** means that the client has not had the job for 5 minutes, although it was not done. Somebody can have removed
 it there. You can send the release again. When the first job comes back, there are two. A finished or failed
 download stays what it is, and says **Not at** the client **any more**.
+
+**Handled** says that you dealt with what a job left: you moved its files, or you do not want them. It is there for a
+job that finished, failed, is missing, or needs attention, and for one whose client you removed. It changes nothing at the
+client, and the download stays under **Ended** with its folder. When somebody starts the job again at the client within a
+day, Bloom follows it again. Moving its files in qBittorrent does not count as that. Without **Handled**, a finished download comes back to **Needs you** after 14 days.
 
 **Uncertain** means that the client can have the job, but its answer was lost. Bloom goes on looking for it and
 never sends it again by itself.

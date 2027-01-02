@@ -6,6 +6,7 @@ import { kindOf } from "../../download-clients/components/download-client-kinds.
 import type { Download } from "../api/download-schemas.js";
 import type { DownloadAction } from "../hooks/downloads-queries.js";
 import {
+  canBeHandled,
   endText,
   isMissing,
   nameOf,
@@ -122,6 +123,16 @@ function DownloadState({
         </span>
       )}
       <JobNotes download={download} />
+      {download.handled_at !== undefined ? (
+        <span className="row-detail">
+          Handled <When at={download.handled_at} past />
+        </span>
+      ) : download.leftover === true ? (
+        <span className="row-detail">
+          Finished <When at={download.ended_at ?? download.created_at} past />,
+          and nobody handled it.
+        </span>
+      ) : null}
       {isOpen ? (
         <span className="row-detail">
           {client.removed ? "Bloom asks no more about it. " : null}
@@ -192,6 +203,9 @@ function Actions({
       <span className="visually-hidden"> {nameOf(download)}</span>
     </button>
   );
+  if (canBeHandled(download)) {
+    return button("handled", "Handled");
+  }
   if (phase !== "waiting" && phase !== "failed" && phase !== "uncertain") {
     return <span className="row-detail">None</span>;
   }

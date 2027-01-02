@@ -293,6 +293,9 @@ type Download struct {
 	ByteAt       sql.NullString
 	AbsentSince  sql.NullString
 	IsMissing    int64
+	EndedAt      sql.NullString
+	HandledAt    sql.NullString
+	HandledHow   string
 }
 
 type DownloadClient struct {

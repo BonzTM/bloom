@@ -66,6 +66,12 @@ export class DownloadsApi {
     });
   }
 
+  handled(id: string): Promise<Download> {
+    return this.#client.requestJson(`${PATH}/${id}/handled`, downloadSchema, {
+      method: "POST",
+    });
+  }
+
   sendAgain(id: string): Promise<Download> {
     return this.#client.requestJson(
       `${PATH}/${id}/send-again`,

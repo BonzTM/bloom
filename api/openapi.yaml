@@ -1953,8 +1953,8 @@ paths:
         - name: view
           in: query
           description: |
-            Each download is in one view. `attention`: uncertain, stalled, missing, or failed at the site or the client. `running`: it
-            goes on by itself. `ended`: finished or given up, or the client that has its job was removed.
+            Each download is in one view. `attention`: uncertain, stalled, missing, left behind, or failed at the site or the client. `running`: it
+            goes on by itself. `ended`: finished, given up, or handled, or the client that has its job was removed.
           schema: { type: string, enum: [attention, running, ended] }
         - { name: cursor, in: query, schema: { type: string, format: uuid } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -2034,6 +2034,27 @@ paths:
       description: |
         Requires `downloads.manage`. It changes nothing at the client. When a job of it shows up later, the download
         follows that job. In another phase, the answer is `409` with `download_in_other_phase`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}/handled:
+    post:
+      tags: [downloaders]
+      operationId: handleDownload
+      summary: Say that somebody dealt with what a job left.
+      description: |
+        Requires `downloads.manage`. It is for a job that finished, failed, or needs attention, for one that is missing,
+        and for one whose client was removed. It changes nothing at the client. A second time changes nothing. When
+        the job runs again within a day, the download follows it again. In another state, the answer is `409` with
+        `download_in_other_phase`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
@@ -8845,6 +8866,9 @@ components:
         stalled: { type: boolean, description: "The client says that it downloads, and no byte came for `stalled_after_minutes` of the client. It is absent otherwise." }
         idle_seconds: { type: integer, format: int64, description: "How long the client said that it downloads, and no byte came. A byte sets it to 0, and then it is absent." }
         last_byte_at: { type: string, format: date-time, description: When the client last had more of it than before. It is absent while no byte came. }
+        ended_at: { type: string, format: date-time, description: When Bloom first saw that the client was done with the job. }
+        leftover: { type: boolean, description: "It finished 14 days ago, and nobody handled it. It is absent otherwise." }
+        handled_at: { type: string, format: date-time, description: When somebody dealt with it. It is absent before that. }
         missing_since: { type: string, format: date-time, description: Since when the client does not have the job any more. It is there after 5 minutes. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
         created_at: { type: string, format: date-time }

@@ -66,6 +66,10 @@ export const downloadSchema = z.object({
   idle_seconds: z.number().nonnegative().optional(),
   last_byte_at: z.iso.datetime({ offset: true }).optional(),
   missing_since: z.iso.datetime({ offset: true }).optional(),
+  ended_at: z.iso.datetime({ offset: true }).optional(),
+  // It finished 14 days ago, and nobody handled it.
+  leftover: z.boolean().optional(),
+  handled_at: z.iso.datetime({ offset: true }).optional(),
   next_try_at: z.iso.datetime({ offset: true }).optional(),
   sent_at: z.iso.datetime({ offset: true }).optional(),
   created_at: z.iso.datetime({ offset: true }),

@@ -85,3 +85,118 @@ func TestDownloadBeginsAnew(t *testing.T) {
 		t.Error("a job of a removed client stalls")
 	}
 }
+
+// DL-13: the end counts from the first look that sees it, and a job that runs again is a normal
+// download.
+func TestDownloadEndsAndIsHandled(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	number := int64(0)
+	look := func(state DownloadState, after time.Duration) DownloadLook {
+		number++
+		return DownloadLook{Number: number, At: start.Add(after), State: state}
+	}
+	const day = 24 * time.Hour
+	running := Download{Phase: DownloadFollowing}.Seen("job", look(DownloadDownloading, 0))
+	if !running.EndedAt.IsZero() || running.Leftover(start.Add(90*day)) {
+		t.Errorf("a job that runs has ended at %s", running.EndedAt)
+	}
+	finished := running.Seen("job", look(DownloadFinished, time.Hour)).Seen("job", look(DownloadFinished, 13*day))
+	if !finished.EndedAt.Equal(start.Add(time.Hour)) {
+		t.Errorf("it ended at %s, and not with the first look that saw it", finished.EndedAt)
+	}
+	for after, want := range map[time.Duration]bool{time.Hour + 14*day - time.Second: false, time.Hour + 14*day: true} {
+		if got := finished.Leftover(start.Add(after)); got != want {
+			t.Errorf("after %s it is left behind: %t", after, got)
+		}
+	}
+	handled := finished
+	handled.HandledAt = start.Add(20 * day)
+	if handled.Leftover(start.Add(90 * day)) {
+		t.Error("a handled one is left behind")
+	}
+	missing := running
+	missing.Missing, missing.HandledAt = true, start.Add(20*day)
+	failed := handled
+	failed.Look.State = DownloadFailed
+	for name, test := range map[string]struct {
+		before  Download
+		state   DownloadState
+		handled bool
+	}{
+		"it is still there":               {handled, DownloadFinished, true},
+		"somebody starts it again":        {failed, DownloadQueued, false},
+		"it was missing, and runs":        {missing, DownloadDownloading, false},
+		"it was missing, and is finished": {missing, DownloadFinished, false},
+	} {
+		got := test.before.Seen("job", look(test.state, 30*day))
+		if got.HandledAt.IsZero() == test.handled || got.EndedAt.IsZero() != (test.state != DownloadFinished) {
+			t.Errorf("%s: handled at %s, and ended at %s", name, got.HandledAt, got.EndedAt)
+		}
+	}
+}
+
+// What the real programs say when somebody does something with a job that had ended: a retry can
+// begin and end between two looks, and moving the files of a torrent is no new download.
+func TestHandledDownloadBeginsAnewOnlyForANewJob(t *testing.T) {
+	t.Parallel()
+	ended := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	later := ended.Add(time.Hour)
+	at := ended.Add(48 * time.Hour)
+	handled := func(state DownloadState, named *time.Time) Download {
+		return Download{
+			Phase: DownloadFollowing, JobID: "job", EndedAt: ended.Add(time.Minute), HandledAt: ended.Add(time.Hour),
+			Look: DownloadLook{Number: 1, At: ended.Add(time.Minute), State: state, Size: 9, EndedAt: named},
+		}
+	}
+	type seen struct {
+		id   string
+		look DownloadLook
+	}
+	done := func(named *time.Time) seen { return seen{"job", DownloadLook{State: DownloadFinished, EndedAt: named}} }
+	for name, test := range map[string]struct {
+		before Download
+		looks  []seen
+		anew   bool
+	}{
+		"NZBGet retried it, and nobody saw it run":        {handled(DownloadFailed, &ended), []seen{{"job", DownloadLook{State: DownloadFailed, EndedAt: &later}}}, true},
+		"SABnzbd retried it under another number":         {handled(DownloadFailed, &ended), []seen{{"other", DownloadLook{State: DownloadFinished, EndedAt: &ended}}}, true},
+		"NZBGet got a finished one again":                 {handled(DownloadFinished, &ended), []seen{done(&later)}, true},
+		"it is there as before":                           {handled(DownloadFinished, &ended), []seen{done(&ended)}, false},
+		"qBittorrent moves its files":                     {handled(DownloadFinished, &ended), []seen{{"job", DownloadLook{State: DownloadProcessing}}, done(&ended)}, false},
+		"the same, while the clock of the client is fast": {handled(DownloadFinished, &at), []seen{{"job", DownloadLook{State: DownloadProcessing}}, done(&at)}, false},
+		"qBittorrent starts, and checks what it has":      {handled(DownloadFinished, &ended), []seen{{"job", DownloadLook{State: DownloadQueued}}, done(&ended)}, false},
+		"NZBGet unpacks it again":                         {handled(DownloadFinished, &ended), []seen{{"job", DownloadLook{State: DownloadProcessing}}}, false},
+		"and has unpacked it again":                       {handled(DownloadFinished, &ended), []seen{{"job", DownloadLook{State: DownloadProcessing}}, done(&later)}, true},
+		"somebody moved its files away":                   {handled(DownloadFinished, &ended), []seen{{"job", DownloadLook{State: DownloadFailed}}}, false},
+		"and put them back":                               {handled(DownloadFailed, nil), []seen{done(&ended)}, false},
+		"a check finds that a part is missing":            {handled(DownloadFinished, &ended), []seen{{"job", DownloadLook{State: DownloadQueued, Left: 4}}}, true},
+		"a failed one waits again":                        {handled(DownloadFailed, &ended), []seen{{"job", DownloadLook{State: DownloadQueued}}}, true},
+		"a failed one is unpacked again":                  {handled(DownloadFailed, &ended), []seen{{"job", DownloadLook{State: DownloadProcessing}}}, true},
+		"it was missing while its files moved":            {missingFrom(handled(DownloadFinished, &ended)), []seen{done(&ended)}, false},
+	} {
+		download := test.before
+		for index, one := range test.looks {
+			one.look.Number, one.look.At, one.look.Size = int64(index)+2, at.Add(time.Duration(index)*time.Second), 9
+			download = download.Seen(one.id, one.look)
+		}
+		if download.HandledAt.IsZero() != test.anew || download.EndedAt.Equal(test.before.EndedAt) == test.anew {
+			t.Errorf("%s: handled at %s, and ended at %s", name, download.HandledAt, download.EndedAt)
+		}
+	}
+}
+
+func missingFrom(download Download) Download {
+	download.Look.State, download.Missing = DownloadProcessing, true
+	return download
+}
+
+// The clock was ahead when the end was stored.
+func TestDownloadDoesNotEndInTheFuture(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	download := Download{Phase: DownloadFollowing, JobID: "job", EndedAt: at.Add(90 * 24 * time.Hour), Look: DownloadLook{Number: 1, At: at, State: DownloadFinished}}
+	if got := download.Seen("job", DownloadLook{Number: 2, At: at, State: DownloadFinished}).EndedAt; !got.Equal(at) {
+		t.Errorf("it ends at %s", got)
+	}
+}

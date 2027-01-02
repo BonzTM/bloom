@@ -140,6 +140,10 @@ type Download struct {
 	// says that a later look did not have it either.
 	AbsentSince time.Time
 	Missing     bool
+	// EndedAt is the first look that saw the client done with the job.
+	EndedAt time.Time
+	// HandledAt is when somebody dealt with what the job left.
+	HandledAt time.Time
 
 	CreatedAt, UpdatedAt time.Time
 }
@@ -165,6 +169,8 @@ const (
 	MinDownloadStalledAfter = 15 * time.Minute
 	// MaxDownloadStalledAfter is the longest one.
 	MaxDownloadStalledAfter = 7 * 24 * time.Hour
+	// leftoverAfter is how long the files of a finished job may lie at the client.
+	leftoverAfter = 14 * 24 * time.Hour
 	// DefaultDownloadStalledAfter is for a client without a choice.
 	DefaultDownloadStalledAfter = time.Hour
 )
@@ -177,6 +183,34 @@ func (d Download) Stalled() bool {
 // hasEnded reports whether the client is done with a job in this state, or holds it for a person.
 func hasEnded(state DownloadState) bool {
 	return state == DownloadFinished || state == DownloadFailed || state == DownloadNeedsAttention
+}
+
+// LeftoverFrom is the last end of a finished job whose files lie there for too long now.
+func LeftoverFrom(now time.Time) time.Time { return now.Add(-leftoverAfter) }
+
+// Leftover reports whether the job finished long ago, and nobody dealt with its files.
+func (d Download) Leftover(now time.Time) bool {
+	return d.Phase == DownloadFollowing && d.Look.State == DownloadFinished && !d.ClientGone && d.HandledAt.IsZero() &&
+		!d.EndedAt.IsZero() && !d.EndedAt.After(LeftoverFrom(now))
+}
+
+// BeginsAnew reports whether the end of the job that Bloom knows, and what somebody did about it,
+// say nothing about the job of this look. A new run can begin and end between two looks. A
+// finished job that is only moved, checked, or unpacked again is no new one until it ends later.
+func (d Download) BeginsAnew(jobID string, now DownloadLook) bool {
+	before := d.Look
+	known := before.EndedAt
+	if known == nil && !d.EndedAt.IsZero() {
+		known = &d.EndedAt
+	}
+	switch {
+	case d.JobID != "" && jobID != d.JobID, known != nil && now.EndedAt != nil && now.EndedAt.After(*known):
+		return true
+	case hasEnded(now.State):
+		return d.Missing && !hasEnded(before.State) && d.EndedAt.IsZero()
+	}
+	hadFinished := before.State == DownloadFinished || !hasEnded(before.State) && !d.EndedAt.IsZero()
+	return !hadFinished || now.Left > 0 || now.State == DownloadDownloading
 }
 
 // Seen returns the download with what a later look says about its job.
@@ -196,6 +230,14 @@ func (d Download) Seen(jobID string, now DownloadLook) Download {
 	if now.Location == "" {
 		now.Location = before.Location // A person still has to find the files.
 	}
+	if d.BeginsAnew(jobID, now) {
+		d.EndedAt, d.HandledAt = time.Time{}, time.Time{}
+	} else if now.EndedAt == nil {
+		now.EndedAt = before.EndedAt // qBittorrent does not name it while it moves the files.
+	}
+	if hasEnded(now.State) && (d.EndedAt.IsZero() || d.EndedAt.After(now.At)) {
+		d.EndedAt = now.At
+	}
 	d.JobID, d.Look, d.AbsentSince, d.Missing = jobID, now, time.Time{}, false
 	return d
 }
@@ -211,15 +253,23 @@ func (d Download) Unread(now DownloadLook) Download {
 	return d
 }
 
+// DownloadHandling says who or what dealt with a download.
+type DownloadHandling string
+
+// DownloadHandledByPerson is a person who chose Handled.
+const DownloadHandledByPerson DownloadHandling = "person"
+
 // DownloadView says who has to do something next. Each download is in exactly one view.
 type DownloadView string
 
 const (
-	// DownloadViewAttention is uncertain, failed at the site or the client, stalled, or missing.
+	// DownloadViewAttention is uncertain, failed at the site or the client, stalled,
+	// missing, or left behind.
 	DownloadViewAttention DownloadView = "attention"
 	// DownloadViewRunning goes on by itself.
 	DownloadViewRunning DownloadView = "running"
-	// DownloadViewEnded is finished or given up, or the client that has its job was removed.
+	// DownloadViewEnded is finished, given up, or handled, or the client that has its job was
+	// removed.
 	DownloadViewEnded DownloadView = "ended"
 )
 
@@ -234,6 +284,8 @@ type DownloadFilter struct {
 	View     DownloadView
 	AfterID  string
 	PageSize int
+	// At is now, for what is left behind.
+	At time.Time
 }
 
 // DownloadReader reads the downloads.
@@ -253,6 +305,9 @@ type DownloadWriter interface {
 	ReplaceDownload(ctx context.Context, next Download) error
 	// GiveUpDownload ends one that waits, is uncertain, or failed.
 	GiveUpDownload(ctx context.Context, id string, at time.Time) error
+	// HandleDownload notes that somebody dealt with a job that ended or is missing, or whose
+	// client is gone. It returns ErrDownloadPhase for another one. A second time changes nothing.
+	HandleDownload(ctx context.Context, id string, how DownloadHandling, at time.Time) error
 }
 
 // DownloadClaim is the turn of one process with a waiting download. Until names it.
@@ -319,8 +374,8 @@ type FollowedClient struct {
 
 // DownloadLooks keeps what the clients say about the jobs.
 type DownloadLooks interface {
-	// FollowedClients lists the clients that can have a job. A download that was given up
-	// before givenUpAfter does not count.
+	// FollowedClients lists the clients that can have a job. A download that was given up or
+	// handled before givenUpAfter does not count.
 	FollowedClients(ctx context.Context, givenUpAfter time.Time) ([]FollowedClient, error)
 	// ClaimClientLook lets one process ask the client, and returns the number of the look.
 	// The others get 0.
