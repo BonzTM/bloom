@@ -610,7 +610,7 @@ func stepBackFrom(t *testing.T, content string) {
 		if _, err = h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "needs_newer_version" {
 			t.Errorf("Test: %v", err)
 		}
-		if form, formErr := h.service.Form(t.Context(), site.ID); formErr != nil || form.Problem == "" || strings.Contains(form.Problem, "cannot read") {
+		if form, formErr := h.service.Form(t.Context(), site.ID, false); formErr != nil || form.Problem == "" || strings.Contains(form.Problem, "cannot read") {
 			t.Errorf("the form says %q, %v", form.Problem, formErr)
 		}
 		switched, err := h.service.Switch(t.Context(), site.ID, false)
