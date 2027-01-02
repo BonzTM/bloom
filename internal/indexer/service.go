@@ -178,7 +178,10 @@ func (s *Service) reconnected(ctx context.Context, stored, next core.IndexerSite
 	if stored.Off {
 		return core.IndexerSiteRecord{}, core.ErrIndexerSiteOff
 	}
-	record, err := s.checked(ctx, next, entered, s.turnOf(stored, true), s.admitTo(stored))
+	// A newer definition can want longer pauses, and its check keeps to them already.
+	takes := stored
+	takes.Definition = next.Definition
+	record, err := s.checked(ctx, next, entered, s.turnOf(takes, true), s.admitTo(stored))
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
 }

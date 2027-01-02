@@ -258,9 +258,12 @@ func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, n
 	newer, _ := carried(withoutGoneSettings(stored, read), have, file, read)
 	used := newer.site.Definition
 	maps.DeleteFunc(used.Settings, func(name, value string) bool { return !validSetting(*settingOf(read, name), value) })
+	// What was a secret before stays one, also when Bloom cannot open its value any more.
+	used.SecretNames = slices.Concat(used.SecretNames, withoutGoneSettings(stored, read).Definition.SecretNames)
+	slices.Sort(used.SecretNames)
+	used.SecretNames = slices.Compact(used.SecretNames)
 	if isMissing || !sameOrigin(stored.Address, next.Address) {
-		names := slices.Concat(used.SecretNames, withoutGoneSettings(stored, read).Definition.SecretNames)
-		if err := allEnteredAgain(names, settings.Values); err != nil {
+		if err := allEnteredAgain(used.SecretNames, settings.Values); err != nil {
 			return next, credentials{}, err
 		}
 		newer.entered.secrets = nil

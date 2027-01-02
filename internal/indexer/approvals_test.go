@@ -3,12 +3,14 @@ package indexer_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/secrets"
 )
 
 // SD-8: the operator sees the new address in the form of the newer definition. Saving that form
@@ -200,6 +202,76 @@ func TestAFileThatBloomCannotUseIsNotApproved(t *testing.T) {
 		wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err)
 		if !ok || wrong.Field != "definition_id" || wrong.Code != "not_supported" || len(h.world.all()) != before || string(h.store.rows[site.ID].DefinitionContent) != alpha {
 			t.Errorf("Update: %v", err)
+		}
+	})
+}
+
+// Bloom cannot open the stored login any more, and the field of the secret is an ordinary text in
+// the newer definition. What the operator enters again stays a secret: sealed, and in no answer.
+// The same holds for a change with the definition of the site itself.
+func TestASecretStaysOneWhenItsKeyIsGone(t *testing.T) {
+	const secret = "{name: passkey, type: password, label: Passkey}"
+	const account = "{name: account, type: password, label: Number}"
+	old := strings.Replace(alpha, secret, account, 1)
+	for name, newer := range map[string]string{
+		"approved":            version("newer", secret, strings.Replace(account, "password", "text", 1)),
+		"the same definition": old,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				h.publish("1", old)
+				h.world.speaks = core.IndexerTorznab
+				settings := usualAlpha()
+				settings.DefinitionChecksum, settings.Values = checksum(old), given("apikey", siteKey, "account", "a-secret-number", "sort", "big")
+				site := h.create(t, settings)
+				cipher, err := secrets.New([]byte("another-key-of-the-installation!"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				deps := h.service.Dependencies
+				deps.Cipher = cipher
+				if h.service, err = indexer.NewService(deps); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Minute)
+				h.publish("2", newer)
+				change := indexer.Settings{Name: "Alpha", Address: site.Address, DefinitionChecksum: checksum(newer), Values: given("apikey", siteKey, "account", "a-secret-number")}
+				if _, err = h.service.Update(t.Context(), site.ID, 1, change); err != nil {
+					t.Fatal(err)
+				}
+				sites, err := h.service.List(t.Context(), "", 10)
+				if err != nil || len(sites) != 1 {
+					t.Fatal(sites, err)
+				}
+				used := sites[0].Definition
+				if used.Settings["account"] != "" || !slices.Equal(used.SecretNames, []string{"account", "apikey"}) || used.Settings["sort"] != "big" {
+					t.Errorf("the site shows %+v, and the secrets %q", used.Settings, used.SecretNames)
+				}
+				if calls := h.world.all(); !strings.Contains(calls[len(calls)-1].key, "account=a-secret-number") {
+					t.Errorf("the site got %q", calls[len(calls)-1].key)
+				}
+			})
+		})
+	}
+}
+
+// The newer definition wants longer pauses. The calls that check it keep to them already.
+func TestAnApprovalKeepsTheGapOfTheNewerDefinition(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		time.Sleep(time.Minute)
+		newer := "requestDelay: 10\n" + version("newer", "big: Largest", "old: Oldest")
+		h.publish("2", newer)
+		before := len(h.world.all())
+		settings := indexer.Settings{Name: "Alpha", Address: site.Address, DefinitionChecksum: checksum(newer), Values: given("sort", "old")}
+		if _, err := h.service.Update(t.Context(), site.ID, 1, settings); err != nil {
+			t.Fatal(err)
+		}
+		calls := h.world.all()[before:]
+		if len(calls) != 2 || calls[1].at.Sub(calls[0].ended) < 10*time.Second {
+			t.Errorf("%d calls, %+v", len(calls), calls)
 		}
 	})
 }
