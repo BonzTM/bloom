@@ -36,6 +36,8 @@ type Config struct {
 	Address  string
 	Username string
 	Password core.SecretText
+	// Gate starts each call. Nil lets each of them out.
+	Gate core.ModuleGate
 	// Resolver and Dialer replace the network in tests.
 	Resolver outbound.Resolver
 	Dialer   outbound.Dialer
@@ -64,13 +66,16 @@ func New(config Config) (*Client, error) {
 	login := core.NewSecretText(base64.StdEncoding.EncodeToString([]byte(config.Username + ":" + config.Password.Reveal())))
 	guard, err := outbound.New(outbound.Policy{
 		Address: config.Address, Secrets: []core.SecretText{config.Password, login}, Timeout: callTimeout,
-		Resolver: config.Resolver, Dialer: config.Dialer,
+		Gate: config.Gate, Resolver: config.Resolver, Dialer: config.Dialer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("nzbget address: %w", err)
 	}
 	return &Client{endpoint: strings.TrimRight(config.Address, "/") + "/jsonrpc", login: login, guard: guard, pauseWait: time.Second}, nil
 }
+
+// HoldsSecret reports whether a text has the credential in it.
+func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
 
 // Test checks the login, the version, the rights, and the category.
 func (c *Client) Test(ctx context.Context, category string) (core.DownloadClientInfo, error) {

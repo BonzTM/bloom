@@ -222,7 +222,10 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	downloaders := downloadersParts{gate: downloadersGate(platform.switches)}
+	downloaders, err := wireDownloaders(pool, cfg, platform.switches, deps.Clock)
+	if err != nil {
+		return serviceWiring{}, err
+	}
 	return serviceWiring{
 		platform: platform, requests: requests, people: people, statistics: statistics, indexers: indexers, downloaders: downloaders,
 	}, nil
@@ -356,6 +359,7 @@ func assembleHTTPServer(
 	wiring.people.addHandlers(&deps)
 	wiring.statistics.addHandlers(&deps)
 	wiring.indexers.addHandlers(&deps)
+	wiring.downloaders.addHandlers(&deps)
 	return httpapi.New(cfg.HTTP, deps), nil
 }
 

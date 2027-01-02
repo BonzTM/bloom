@@ -44,6 +44,7 @@ flowchart TB
 | `internal/playback`, `stats`, `catalog`, `importer` | statistics and history |
 | `internal/request`, `fulfilment`, `ratings` | requests |
 | `internal/invite`, `mediauser`, `accountmedia` | people and invites |
+| `internal/downloader` | the clients for SABnzbd, NZBGet, and qBittorrent, and in `registry` their settings, their credentials, and their checks. Each registered client has one object, which keeps its session |
 | `internal/indexer` | sites that list releases: their settings and keys, the check of a site, and its regular light call. The reader for definitions of sites without an API is not used yet |
 | `internal/outbound` | which addresses a call may reach, and who gets a credential |
 | `internal/telemetry` | logs, metrics, traces, health, and security events |

@@ -194,6 +194,22 @@ type DeletedWatch struct {
 	DeletedAt            string
 }
 
+type DownloadClient struct {
+	ID                   string
+	Kind                 string
+	Name                 string
+	NameKey              string
+	Address              string
+	Username             string
+	Category             string
+	CredentialCiphertext []byte
+	KeyID                string
+	LoginRefused         int64
+	Revision             int64
+	CreatedAt            string
+	UpdatedAt            string
+}
+
 type DownloadManager struct {
 	ID                   string
 	Kind                 string

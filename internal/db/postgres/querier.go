@@ -121,6 +121,7 @@ type Querier interface {
 	CreateAccountIdentity(ctx context.Context, arg CreateAccountIdentityParams) error
 	CreateAccountMediaUserIfAbsent(ctx context.Context, arg CreateAccountMediaUserIfAbsentParams) (int64, error)
 	CreateCalendarDate(ctx context.Context, arg CreateCalendarDateParams) error
+	CreateDownloadClient(ctx context.Context, arg CreateDownloadClientParams) error
 	// Download-manager registration queries shared by both engines.
 	CreateDownloadManager(ctx context.Context, arg CreateDownloadManagerParams) error
 	// History-import queries shared by SQLite and PostgreSQL.
@@ -162,6 +163,7 @@ type Querier interface {
 	DeleteCalendarDates(ctx context.Context, arg DeleteCalendarDatesParams) error
 	DeleteCalendarTitle(ctx context.Context, arg DeleteCalendarTitleParams) error
 	DeleteClosedRequest(ctx context.Context, id string) (int64, error)
+	DeleteDownloadClient(ctx context.Context, id string) (int64, error)
 	DeleteDownloadManager(ctx context.Context, id string) (int64, error)
 	DeleteEmailConfirmations(ctx context.Context, accountID string) error
 	// The confirmations of every account. It waits for none of them, because the delete of an
@@ -259,6 +261,7 @@ type Querier interface {
 	GetCatalogItem(ctx context.Context, arg GetCatalogItemParams) (LibraryItem, error)
 	GetCatalogItemLibrary(ctx context.Context, arg GetCatalogItemLibraryParams) (string, error)
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
+	GetDownloadClient(ctx context.Context, id string) (GetDownloadClientRow, error)
 	GetDownloadManager(ctx context.Context, id string) (GetDownloadManagerRow, error)
 	GetDownloadManagerByName(ctx context.Context, nameKey string) (GetDownloadManagerByNameRow, error)
 	GetFirstLibraryTitle(ctx context.Context, arg GetFirstLibraryTitleParams) (time.Time, error)
@@ -380,6 +383,7 @@ type Querier interface {
 	ListConnectionHealth(ctx context.Context) ([]ConnectionHealth, error)
 	// What an operator deleted of one person and item, as ListStoredPlays.
 	ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysParams) ([]ListDeletedPlaysRow, error)
+	ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
 	// One page of an account's followed titles, newest first. A title without a known kind has kind ''.
 	ListFollowedTitles(ctx context.Context, arg ListFollowedTitlesParams) ([]ListFollowedTitlesRow, error)
@@ -536,6 +540,7 @@ type Querier interface {
 	// clock. Without that exception it would refuse every answer until the clock gets there.
 	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
+	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)
 	// An older version notes no library that it read, and can leave a walk that this one
@@ -652,6 +657,8 @@ type Querier interface {
 	TurnModuleOn(ctx context.Context, arg TurnModuleOnParams) (ModuleSwitch, error)
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)
+	// The revision keeps two people from overwriting each other, and a deleted client from coming back.
+	UpdateDownloadClient(ctx context.Context, arg UpdateDownloadClientParams) (int64, error)
 	// The revision keeps two people from overwriting each other, and a deleted site from coming back.
 	// connection_step is 1 for a new connection, which ends the failure of the old one, and 0 otherwise.
 	UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSiteParams) (int64, error)

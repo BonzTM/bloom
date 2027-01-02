@@ -343,7 +343,7 @@ GET /connections
 	fields: .items .items[].checked_at .items[].id .items[].kind .items[].name .items[].status
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | sees «manager», «series manager», «server», «spare manager», «spare server» | lists .items 5
+	almost owner, owner | 200 | sees «download client», «manager», «series manager», «server», «spare download client», «spare manager», «spare server» | lists .items 7
 GET /download-managers
 	needs: admin.settings
 	fields: .items .items[].allow_insecure .items[].base_url .items[].created_at .items[].id .items[].kind .items[].name .items[].updated_at .next_cursor
@@ -367,6 +367,41 @@ GET /download-managers/{id}/options
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .quality_profiles 1, .root_folders 1, .tags 1
+GET /downloaders/clients
+	needs: admin.settings
+	fields: .items .items[].address .items[].category .items[].created_at .items[].has_credential .items[].id .items[].kind .items[].login_refused .items[].name .items[].revision .items[].updated_at .items[].username .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «download clients», «download client», «spare download client» | lists .items 2
+POST /downloaders/clients
+	needs: admin.settings
+	fields: .address .category .created_at .has_credential .id .kind .login_refused .name .revision .updated_at .username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 201 | sees «download clients» | changes +download_clients(address=«download clients»/sabnzbd category=bloom-tv created_at=<now> credential_ciphertext=<new bytes 1> id=<new download_clients 1> key_id=ab21b19c523c711e kind=sabnzbd name=Another client name_key=another client revision=1 updated_at=<now>) | logs download_client.create success
+POST /downloaders/clients/check
+	needs: admin.settings
+	fields: .categories .version
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .categories 2 | logs download_client.check success
+DELETE /downloaders/clients/{id}
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -download_clients(«download clients» «spare download client») | logs download_client.delete success
+PUT /downloaders/clients/{id}
+	needs: admin.settings
+	fields: .address .category .created_at .has_credential .id .kind .login_refused .name .revision .updated_at .username
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «download clients», «download client» | changes ~download_clients(«download client») name=Another name name_key=another name revision=2 updated_at=<now> | logs download_client.update success
+POST /downloaders/clients/{id}/test
+	needs: admin.settings
+	fields: .categories .version
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .categories 2 | logs download_client.test success
 GET /exports/activity
 	needs: stats.read.all
 	fields: .columns .rows .rows[].audio_codec .rows[].bitrate .rows[].client .rows[].delivery .rows[].device .rows[].ended_at .rows[].episode .rows[].height .rows[].import_source .rows[].library .rows[].person .rows[].person_id .rows[].season .rows[].series .rows[].server .rows[].source .rows[].started_at .rows[].title .rows[].transcode_reasons .rows[].type .rows[].video_codec .rows[].watch_id .rows[].watched_seconds .rows[].width
@@ -1010,7 +1045,7 @@ PUT /modules/{name}
 	fields: .changed_at .enabled .name .status
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | changes ~module_switches(name=indexers) change_number=2 changed_at=<now> is_on=0 | logs module.disable success changed
+	almost owner, owner | 200 | changes ~module_switches(name=downloaders) change_number=2 changed_at=<now> is_on=0 | logs module.disable success changed
 GET /notification-channels
 	needs: admin.settings
 	fields: .items .items[].allow_insecure .items[].allow_private .items[].auth_mode .items[].body_template .items[].consecutive_failures .items[].created_at .items[].credentials .items[].credentials.password_set .items[].credentials.shared_secret_set .items[].credentials.url_set .items[].enabled .items[].from_address .items[].from_name .items[].health_alerts .items[].id .items[].kind .items[].name .items[].problem_reports .items[].recipients .items[].smtp_host .items[].smtp_port .items[].subject_template .items[].subscriptions .items[].tls_mode .items[].updated_at .items[].username .next_cursor

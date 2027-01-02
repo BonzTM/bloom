@@ -40,6 +40,8 @@ type Config struct {
 	APIKey   core.SecretText
 	Username string
 	Password core.SecretText
+	// Gate starts each call. Nil lets each of them out.
+	Gate core.ModuleGate
 	// Resolver and Dialer replace the network in tests.
 	Resolver outbound.Resolver
 	Dialer   outbound.Dialer
@@ -68,7 +70,7 @@ var (
 func New(config Config) (*Client, error) {
 	guard, err := outbound.New(outbound.Policy{
 		Address: config.Address, Secrets: []core.SecretText{config.APIKey, config.Password}, Timeout: callTimeout,
-		Resolver: config.Resolver, Dialer: config.Dialer,
+		Gate: config.Gate, Resolver: config.Resolver, Dialer: config.Dialer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("qbittorrent address: %w", err)
@@ -79,6 +81,9 @@ func New(config Config) (*Client, error) {
 	}
 	return client, nil
 }
+
+// HoldsSecret reports whether a text has the credential in it.
+func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
 
 // Test signs in and checks the version and the category.
 func (c *Client) Test(ctx context.Context, category string) (core.DownloadClientInfo, error) {

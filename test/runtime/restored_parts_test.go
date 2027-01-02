@@ -31,6 +31,7 @@ type restoredPart struct {
 // API key, adds one function here.
 var restoredParts = []func(context.Context, *testing.T, *site) restoredPart{
 	restoredAccount, restoredSession, restoredInvite, restoredResetCode, restoredCredential, restoredKey, restoredIndexer,
+	restoredDownloadClient,
 }
 
 // answers expects a status for a caller.
@@ -211,6 +212,25 @@ func restoredKey(ctx context.Context, t *testing.T, s *site) restoredPart {
 	}
 }
 
+// restoredDownloadClient: a client comes back with its credential. It needs the module of
+// restoredIndexer, which is on by then.
+func restoredDownloadClient(ctx context.Context, t *testing.T, s *site) restoredPart {
+	t.Helper()
+	s.switchModule(ctx, t, "downloaders", true)
+	path := clientsPath + "/" + s.addClient(ctx, t, "Removed later").ID
+	return restoredPart{
+		removed: func(ctx context.Context, t *testing.T, s *site) {
+			t.Helper()
+			s.do(ctx, t, http.StatusNoContent, "part-client-remove", http.MethodDelete, path, nil, nil)
+		},
+		restored: func(ctx context.Context, t *testing.T, s *site) {
+			t.Helper()
+			s.moduleIsOn(ctx, t, "downloaders")
+			s.do(ctx, t, http.StatusOK, "part-client-test", http.MethodPost, path+"/test", nil, nil)
+		},
+	}
+}
+
 // restoredIndexer: a site comes back with its key, and the module is on as before.
 func restoredIndexer(ctx context.Context, t *testing.T, s *site) restoredPart {
 	t.Helper()
@@ -223,7 +243,7 @@ func restoredIndexer(ctx context.Context, t *testing.T, s *site) restoredPart {
 		},
 		restored: func(ctx context.Context, t *testing.T, s *site) {
 			t.Helper()
-			s.moduleIs(ctx, t, "indexers", "on")
+			s.moduleIsOn(ctx, t, "indexers")
 			s.do(ctx, t, http.StatusOK, "part-indexer-test", http.MethodPost, path+"/test", nil, nil)
 		},
 	}

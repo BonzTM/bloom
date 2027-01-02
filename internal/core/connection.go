@@ -10,6 +10,8 @@ const (
 	ConnectionDownloadManager ConnectionKind = "download_manager"
 	// ConnectionMediaServer is a registered media server.
 	ConnectionMediaServer ConnectionKind = "media_server"
+	// ConnectionDownloadClient is a registered download client (spec 0005).
+	ConnectionDownloadClient ConnectionKind = "download_client"
 )
 
 // ConnectionKind tells which area a connection to an outside service belongs to.
@@ -17,7 +19,7 @@ type ConnectionKind string
 
 // Valid reports whether k belongs to the closed kind set.
 func (k ConnectionKind) Valid() bool {
-	return k == ConnectionDownloadManager || k == ConnectionMediaServer
+	return k == ConnectionDownloadManager || k == ConnectionMediaServer || k == ConnectionDownloadClient
 }
 
 const (
@@ -29,6 +31,9 @@ const (
 	ConnectionNotFound ConnectionFailure = "not_found"
 	// ConnectionMalformed means an answer that does not fit the service.
 	ConnectionMalformed ConnectionFailure = "malformed"
+	// ConnectionMisconfigured means that the service answers, and that a setting of it or of
+	// Bloom does not fit, such as its version or a category.
+	ConnectionMisconfigured ConnectionFailure = "misconfigured"
 	// ConnectionCheckFailed means that Bloom itself could not make the call.
 	ConnectionCheckFailed ConnectionFailure = "check_failed"
 )
@@ -40,7 +45,7 @@ type ConnectionFailure string
 // Valid reports whether f belongs to the closed failure set.
 func (f ConnectionFailure) Valid() bool {
 	switch f {
-	case ConnectionUnreachable, ConnectionUnauthorized, ConnectionNotFound, ConnectionMalformed, ConnectionCheckFailed:
+	case ConnectionUnreachable, ConnectionUnauthorized, ConnectionNotFound, ConnectionMalformed, ConnectionMisconfigured, ConnectionCheckFailed:
 		return true
 	default:
 		return false

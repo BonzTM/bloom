@@ -32,7 +32,7 @@ type indexerSiteRequest struct {
 	Protocol       core.IndexerProtocol `json:"protocol"`
 	Name           string               `json:"name"`
 	Address        string               `json:"address"`
-	APIKey         indexerKeyChange     `json:"api_key"`
+	APIKey         credentialChange     `json:"api_key"`
 	AllowedHosts   []string             `json:"allowed_hosts"`
 	SearchesPerDay *int                 `json:"searches_per_day"`
 	FetchesPerDay  *int                 `json:"fetches_per_day"`
@@ -40,15 +40,15 @@ type indexerSiteRequest struct {
 	Revision *int64 `json:"revision"`
 }
 
-// indexerKeyChange is an entered key. Nothing or an empty text keeps the stored one, as
+// credentialChange is an entered key or password. Nothing or an empty text keeps the stored one, as
 // a form sends it, and null removes it.
-type indexerKeyChange struct {
+type credentialChange struct {
 	entered string
 	remove  bool
 }
 
-func (c *indexerKeyChange) UnmarshalJSON(data []byte) error {
-	*c = indexerKeyChange{remove: string(data) == "null"}
+func (c *credentialChange) UnmarshalJSON(data []byte) error {
+	*c = credentialChange{remove: string(data) == "null"}
 	if c.remove {
 		return nil
 	}

@@ -81,6 +81,7 @@ func TestRollback(t *testing.T) {
 			s.addIndexer(ctx, t, "New site")
 			s.leaveSiteOff(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
+			s.addClient(ctx, t, "New client")
 			s.leaveRequests(ctx, t, state)
 			s.leaveAlerts(ctx, t)
 			state.before = s.stoppedSnapshot(ctx, t)

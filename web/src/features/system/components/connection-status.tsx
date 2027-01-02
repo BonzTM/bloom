@@ -15,6 +15,8 @@ const FAILURES: Readonly<Record<string, string>> = {
     "The address answers, but without the expected API. Check the address and its base path.",
   malformed:
     "The address answers, but not like this kind of service. A login page or a proxy can be in the way.",
+  misconfigured:
+    "It answers, but a setting does not fit. Check its version, and the category and the key that Bloom has for it.",
 };
 
 export function failureText(failure: string | undefined): string {
@@ -145,10 +147,22 @@ function FailureDetail({
   );
 }
 
-const PAGES: Readonly<Record<Connection["kind"], string>> = {
+// A kind without a page here is only named.
+const PAGES: Readonly<Partial<Record<string, string>>> = {
   download_manager: "/admin/download-managers",
   media_server: "/admin/media-servers",
 };
+
+function ConnectionName({
+  connection,
+}: Readonly<{ connection: Connection }>): ReactNode {
+  const page = PAGES[connection.kind];
+  return page === undefined ? (
+    <span>{connection.name}</span>
+  ) : (
+    <Link to={page}>{connection.name}</Link>
+  );
+}
 
 // The connections that fail, for the home page. It is not there while all of
 // them work. The settings pages say when the state itself could not be loaded.
@@ -170,7 +184,7 @@ export function FailedConnections({
       <ul>
         {failed.map((connection) => (
           <li key={connection.id}>
-            <Link to={PAGES[connection.kind]}>{connection.name}</Link>
+            <ConnectionName connection={connection} />
             <FailureDetail connection={connection} />
           </li>
         ))}

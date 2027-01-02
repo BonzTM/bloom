@@ -8,10 +8,10 @@ export const versionInfoSchema = z.object({
   commit: z.string().max(200),
 });
 
-// Wire contract for `GET /api/v1/connections`. `failure` is a code that a newer
-// server can extend.
+// Wire contract for `GET /api/v1/connections`. `kind` and `failure` are codes that a
+// newer server can extend. One connection of a new kind must not hide the others.
 const connectionSchema = z.object({
-  kind: z.enum(["download_manager", "media_server"]),
+  kind: z.string().max(100),
   id: z.uuid(),
   name: z.string(),
   status: z.enum(["unchecked", "ok", "failed"]),

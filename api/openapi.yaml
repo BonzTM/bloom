@@ -57,6 +57,8 @@ tags:
     description: Registered media-server connections. Credentials are write-only.
   - name: connections
     description: Whether each download manager and media server answers.
+  - name: downloaders
+    description: Download clients that Bloom gives releases to.
   - name: indexers
     description: Sites that Bloom searches for releases. Keys are write-only.
   - name: modules
@@ -1543,6 +1545,128 @@ paths:
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "200": { description: "The site after the check.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/clients:
+    get:
+      tags: [downloaders]
+      operationId: listDownloadClients
+      summary: List the download clients.
+      description: |
+        Requires `admin.settings`. While the module is off, this and each other route below
+        `/downloaders` answers `404` with `module_disabled`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 400 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: "Clients in the order of their names.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadClientsResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [downloaders]
+      operationId: createDownloadClient
+      summary: Check a download client and save it.
+      description: |
+        Requires `admin.settings`. Bloom signs in, and reads the version and the categories. A client
+        that does not pass is not saved: `422` with `download_client_check_failed` and a `reason`.
+        The check takes up to 30 seconds.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateDownloadClientRequest" } } } }
+      responses:
+        "201": { description: "The saved client.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadClient" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/clients/check:
+    post:
+      tags: [downloaders]
+      operationId: checkDownloadClient
+      summary: Check a download client without saving it.
+      description: |
+        Requires `admin.settings`. It answers with the categories, so that one can be chosen before the
+        client is saved. A failed check is `422` with `download_client_check_failed` and a `reason`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateDownloadClientRequest" } } } }
+      responses:
+        "200": { description: "What the client says about itself.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadClientCheck" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/clients/{id}:
+    put:
+      tags: [downloaders]
+      operationId: updateDownloadClient
+      summary: Replace the settings of a download client.
+      description: |
+        Requires `admin.settings`. Bloom calls the client only when something else than its name changes.
+        Without `credential`, or with an empty one, the stored one stays, and `null` removes it. It belongs to the
+        kind, the user, and the scheme, host, and port of the address: for other ones, enter it again.
+        When somebody else changed the client after you read it, the answer is `409` with `download_client_changed`.
+        A client that does not pass is not saved: `422` with `download_client_check_failed` and a `reason`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateDownloadClientRequest" } } } }
+      responses:
+        "200": { description: "The saved client.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadClient" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [downloaders]
+      operationId: deleteDownloadClient
+      summary: Remove a download client with its credential.
+      description: Requires `admin.settings`. The client itself goes on with its jobs.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "204": { description: Client removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/clients/{id}/test:
+    post:
+      tags: [downloaders]
+      operationId: testDownloadClient
+      summary: Check a saved download client again.
+      description: |
+        Requires `admin.settings`. It signs in again, also after `login_refused`, and a good answer ends that.
+        A failed check is `422` with `download_client_check_failed` and a `reason`.
+        When somebody changed the client during the check, the answer is `409` with `download_client_changed`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "What the client says about itself.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadClientCheck" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -7693,7 +7817,7 @@ components:
       required: [kind, id, name, status]
       additionalProperties: false
       properties:
-        kind: { type: string, enum: [download_manager, media_server] }
+        kind: { type: string, enum: [download_manager, media_server, download_client] }
         id: { type: string, format: uuid }
         name: { type: string }
         status:
@@ -7710,12 +7834,13 @@ components:
           description: The first failed check after the last answer. Present only when the status is `failed`.
         failure:
           type: string
-          enum: [unreachable, unauthorized, not_found, malformed, check_failed]
+          enum: [unreachable, unauthorized, not_found, malformed, misconfigured, check_failed]
           description: |
             Present only when the status is `failed`. `unreachable` means no answer in
             time, a refused connection, or a service that is not available. `unauthorized`
             means a rejected key. `not_found` and `malformed` mean an answer that does not
-            fit the service. `check_failed` stands for a failure that this version does
+            fit the service. `misconfigured` means that the service answers, and that its version, its
+            category, or another setting does not fit. `check_failed` stands for a failure that this version does
             not know. Trouble inside Bloom, such as a stored key that it cannot decrypt, is
             no failure of the connection.
     IndexerSitesResponse:
@@ -7788,6 +7913,70 @@ components:
         searches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
         fetches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
         revision: { type: integer, format: int64, minimum: 1 }
+    DownloadClientsResponse:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/DownloadClient" } }
+        next_cursor: { type: string, description: Empty on the last page. }
+    DownloadClient:
+      type: object
+      description: A download client without its credential.
+      required: [id, kind, name, address, username, has_credential, category, login_refused, revision, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
+        name: { type: string }
+        address: { type: string }
+        username: { type: string }
+        has_credential: { type: boolean }
+        category: { type: string }
+        login_refused:
+          type: boolean
+          description: |
+            qBittorrent refused the login. Bloom calls it no more until somebody changes or tests the
+            client, because qBittorrent bans an address after a few wrong passwords.
+        revision: { type: integer, format: int64, minimum: 1, description: It grows with each change. Send it back with the next one. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DownloadClientCheck:
+      type: object
+      required: [version, categories]
+      additionalProperties: false
+      properties:
+        version: { type: string }
+        categories: { type: array, items: { type: string } }
+        refuses:
+          type: string
+          enum: [merges_trackers]
+          description: |
+            Why the client takes no release for now, although the connection works. `merges_trackers` is a
+            setting of qBittorrent that would add trackers to torrents of others.
+    CreateDownloadClientRequest:
+      type: object
+      required: [kind, name, address]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, maxLength: 2048, description: With http or https and without a key. It can be private. }
+        username: { type: string, maxLength: 255, description: "For NZBGet and qBittorrent. Without one, qBittorrent gets `credential` as a key." }
+        credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
+        category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
+    UpdateDownloadClientRequest:
+      type: object
+      required: [kind, name, address, revision]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, maxLength: 2048, description: With http or https and without a key. It can be private. }
+        username: { type: string, maxLength: 255, description: "For NZBGet and qBittorrent. Without one, qBittorrent gets `credential` as a key." }
+        credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
+        category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
+        revision: { type: integer, format: int64, minimum: 1, description: The one that you read. }
     ModulesResponse:
       type: object
       required: [items]
@@ -7833,7 +8022,7 @@ components:
           properties:
             code:
               not:
-                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed]
+                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed, download_client_check_failed]
           not:
             required: [reason]
         - title: Media-server failure
@@ -7848,6 +8037,11 @@ components:
           properties:
             code: { const: metadata_provider_failure }
             reason: { enum: [unreachable, unauthorized, malformed, unavailable] }
+        - title: Failed check of a download client
+          properties:
+            code: { const: download_client_check_failed }
+            reason:
+              enum: [wrong_key, wrong_login, add_only_key, old_version, unknown_category, host_refused, access_denied, banned, unreachable, timeout, blocked_address, certificate, malformed, unavailable, rejected]
         - title: Failed check of an indexer site
           properties:
             code: { const: indexer_check_failed }
@@ -7870,8 +8064,8 @@ components:
           description: |
             For `indexer_check_failed` it is what the operator can act on.
             Present only for `media_server_failure`, `download_manager_failure`,
-            `metadata_provider_failure`, and `indexer_check_failed`, where it names what the
-            operator can act on. For metadata failures, `unreachable`
+            `metadata_provider_failure`, `indexer_check_failed`, and `download_client_check_failed`. For
+            the last two, it names what the operator can act on. For metadata failures, `unreachable`
             covers connection failures, timeouts, and DNS failures before any
             response; `unavailable` covers an upstream 429 or 5xx, plus an
             unexpected 404 from a list endpoint. Metadata retries only 429, 502,
@@ -7883,7 +8077,8 @@ components:
             redirects, and responses that do not fit the upstream's contract.
           enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large,
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
-            host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
+            host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
+            old_version, unknown_category, host_refused, access_denied, banned, blocked_address]
         modules:
           type: array
           description: |
@@ -7907,6 +8102,8 @@ components:
         - already_exists
         - title_already_available
         - module_disabled
+        - download_client_check_failed
+        - download_client_changed
         - indexer_check_failed
         - indexer_site_changed
         - indexer_site_off

@@ -15,7 +15,7 @@
 #   --access                  check only who can do what (OP-7 in spec 0006)
 #   --calendar                check only the calendar with 1,001 titles, for OP-3 in spec 0006
 #                             (about 6 minutes: Bloom makes at most 4 calls a second)
-#   --indexers                check only the indexers, with the 10 minutes of IX-1 in spec 0004
+#   --indexers                check only the sites and the download clients, with the 10 minutes of IX-1 in spec 0004
 #   --upgrade                 check the upgrade from an older version, not the workers
 #   --backup                  check only the backup and the restore (OP-11 and OP-14 to
 #                             OP-16 in spec 0006)
@@ -163,7 +163,7 @@ if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
 case "$mode" in
   workers) options+=(-outage=1s) ;;
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
-  indexers) options+=(-module-off=10m -test.run=TestIndexers) ;;
+  indexers) options+=(-module-off=10m '-test.run=TestIndexers|TestDownloadClients') ;;
   access) options+=(-test.run=TestAccess) ;;
   calendar) options+=(-many-titles -test.run=TestCalendar) ;;
 esac

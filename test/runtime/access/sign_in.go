@@ -25,6 +25,7 @@ var keyMayChange = map[string]keyMay{
 	"account_request_quotas":             anything,
 	"account_roles":                      anything, // The owner of Bloom allows it: ADR 0017.
 	"deleted_watches":                    anything,
+	"download_clients":                   anything,
 	"download_managers":                  anything,
 	"imports":                            anything,
 	"indexer_sites":                      anything,

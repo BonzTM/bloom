@@ -138,6 +138,47 @@ it("lists on the home page what fails, and nothing else", async () => {
   });
 });
 
+it("shows a failed download client, and every other state with it", async () => {
+  const [media] = mockMediaServers;
+  if (media === undefined) {
+    throw new Error("the mock has no media server");
+  }
+  const at = "2026-09-23T12:10:00Z";
+  const client = (id: string, kind: string, name: string) => ({
+    kind,
+    id,
+    name,
+    status: "failed",
+    checked_at: at,
+    failed_since: at,
+    failure: "misconfigured",
+  });
+  server.use(
+    http.get(
+      "*/api/v1/connections",
+      jsonApi(() =>
+        Response.json({
+          items: [
+            { ...client(media.id, "media_server", media.name), status: "ok" },
+            client(MANAGER_RADARR_ID, "download_client", "My client"),
+            client(MANAGER_SONARR_ID, "of_a_later_version", "Something new"),
+          ],
+        }),
+      ),
+    ),
+  );
+  signInMockSession();
+  renderApp();
+  const panel = await screen.findByRole("region", {
+    name: "Connections that do not work",
+  });
+  expect(within(panel).getAllByRole("listitem")).toHaveLength(2);
+  expect(panel).toHaveTextContent("My client");
+  expect(panel).toHaveTextContent("a setting does not fit");
+  expect(panel).toHaveTextContent("Something new");
+  expect(within(panel).queryAllByRole("link")).toHaveLength(0);
+});
+
 it("asks for no state without the permission for settings", async () => {
   let asked = 0;
   server.use(

@@ -1,0 +1,114 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	maxDownloadClientText = 255
+	// MaxDownloadClientCredential is the longest key or password that Bloom takes.
+	MaxDownloadClientCredential = 1024
+)
+
+// ErrDownloadClientChanged reports that somebody else changed the client in between.
+var ErrDownloadClientChanged = errors.New("the download client was changed by somebody else")
+
+// DownloadClientFieldError names the setting of a client that cannot be used. It never has
+// the value, which can hold a password.
+type DownloadClientFieldError struct {
+	Field string
+	// Code is why: invalid, required, or repeats_credential.
+	Code string
+}
+
+func (e *DownloadClientFieldError) Error() string {
+	return "download client " + e.Field + ": " + e.Code
+}
+
+// Unwrap makes it an invalid argument for every caller that does not look closer.
+func (*DownloadClientFieldError) Unwrap() error { return ErrInvalidArgument }
+
+// RegisteredDownloadClient is a client that an operator added. It has no credential.
+type RegisteredDownloadClient struct {
+	ID      string
+	Kind    DownloadClientKind
+	Name    string
+	Address string
+	// Username is for NZBGet and qBittorrent. Its credential is a password then. Without a
+	// username, qBittorrent gets a key.
+	Username string
+	// Category is where the client puts what Bloom gives it. It can be empty.
+	Category      string
+	HasCredential bool
+	// LoginRefused stops every call until somebody changes or tests the client. qBittorrent
+	// bans an address after a few wrong passwords.
+	LoginRefused bool
+	// Revision grows with each change of the settings.
+	Revision             int64
+	CreatedAt, UpdatedAt time.Time
+}
+
+// DownloadClientRecord is a client with its encrypted credential, which is nil without one.
+type DownloadClientRecord struct {
+	RegisteredDownloadClient
+
+	CredentialCiphertext []byte
+	KeyID                string
+}
+
+// DownloadClientRecordReader reads the registered clients.
+type DownloadClientRecordReader interface {
+	// ListDownloadClients returns a page in the order of the names.
+	ListDownloadClients(ctx context.Context, afterNameKey string, pageSize int) ([]RegisteredDownloadClient, error)
+	GetDownloadClient(ctx context.Context, id string) (DownloadClientRecord, error)
+}
+
+// DownloadClientRecordWriter changes the registered clients.
+type DownloadClientRecordWriter interface {
+	CreateDownloadClient(ctx context.Context, client DownloadClientRecord) error
+	// UpdateDownloadClient replaces the settings when the stored revision is the one before
+	// client.Revision. Otherwise it returns ErrDownloadClientChanged or ErrNotFound.
+	UpdateDownloadClient(ctx context.Context, client DownloadClientRecord) error
+	DeleteDownloadClient(ctx context.Context, id string) error
+}
+
+// DownloadClientLogins keeps whether a client refused its login.
+type DownloadClientLogins interface {
+	// RecordDownloadClientLogin returns ErrNotFound when the client is gone, and
+	// ErrDownloadClientChanged when it has another revision.
+	RecordDownloadClientLogin(ctx context.Context, id string, revision int64, refused bool) error
+}
+
+// Valid reports whether k belongs to the closed kind set.
+func (k DownloadClientKind) Valid() bool {
+	return k == DownloadClientSABnzbd || k == DownloadClientNZBGet || k == DownloadClientQBittorrent
+}
+
+// ValidateDownloadClient checks every setting but the address, whose rules belong to the
+// outside calls. Its error is a *DownloadClientFieldError.
+func ValidateDownloadClient(client RegisteredDownloadClient) error {
+	invalid := func(field string) error { return &DownloadClientFieldError{Field: field, Code: "invalid"} }
+	noUser := client.Kind == DownloadClientSABnzbd && client.Username != ""
+	switch {
+	case !client.Kind.Valid():
+		return invalid("kind")
+	case ValidateMediaServerName(client.Name) != nil:
+		return invalid("name")
+	case noUser || !validClientText(client.Username) || strings.Contains(client.Username, ":"):
+		return invalid("username")
+	case !validClientText(client.Category):
+		return invalid("category")
+	}
+	return nil
+}
+
+func validClientText(value string) bool {
+	return len(value) <= maxDownloadClientText && utf8.ValidString(value) && value == strings.TrimSpace(value) &&
+		!slices.ContainsFunc([]rune(value), unicode.IsControl)
+}

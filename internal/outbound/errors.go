@@ -21,7 +21,7 @@ const (
 	RefusedDowngrade Reason = "insecure_after_https" // HTTP after HTTPS
 	RefusedRedirects Reason = "too_many_redirects"
 	RefusedSecret    Reason = "secret_in_address" // a credential of the origin in an address elsewhere
-	RefusedStopped   Reason = "stopped"           // Policy.Admit refused a redirect
+	RefusedStopped   Reason = "stopped"           // Policy.Admit refused a redirect, or Policy.Gate a call
 
 	RefusedBody Reason = "body_too_large" // more than a Post may send
 
@@ -41,7 +41,7 @@ type Error struct {
 	// Arrived says that a connection was open, so the service can have got the call and
 	// acted on it. Without it, the service never saw the call.
 	Arrived bool
-	// Err is nil, context.Canceled, context.DeadlineExceeded, or from Policy.Admit.
+	// Err is nil, context.Canceled, context.DeadlineExceeded, or from Policy.Admit or Policy.Gate.
 	Err error
 }
 
