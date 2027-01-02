@@ -58,10 +58,17 @@ A channel for problem reports also needs at least one event from the list.
 
 ### Alerts
 
-An alert says that something stays broken: a media server or a download manager that has
-failed for 10 minutes. Turn on **Alerts** for a channel to get two messages for each alert:
+An alert says that something stays broken:
 
-- one when it opens, with the name of the service, the time, and the reason
+| Alert | Opens when |
+|---|---|
+| a service fails | a media server or a download manager has failed for 10 minutes |
+| no indexer answers | no [indexer](indexers.md) that is on has given a good answer for 30 minutes |
+| one indexer fails | that lasts 24 hours for one of them, while another one works |
+
+Turn on **Alerts** for a channel to get two messages for each alert:
+
+- one when it opens, with the name, the time, and the reason
 - one when it ends, after 15 minutes without the failure
 
 A service that fails and works in turns makes one alert, and not one for each failure. No
@@ -70,7 +77,8 @@ service. When the name of a service looks like an address, the message leaves th
 
 - Alerts are off for every channel at first.
 - A channel that is added or turned on while an alert is open gets no message about that alert.
-- A service that is deleted ends its alert without a message.
+- A service or an indexer that is deleted, and an indexer that is turned off, end their alerts
+  without a message. Turning the module **Indexers** off does the same.
 - The time in which Bloom was stopped, or could not check the service, does not count.
 - The message about the end waits until the first one has arrived. When Bloom gives up the first
   one, it sends no second one.

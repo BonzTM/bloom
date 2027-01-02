@@ -164,9 +164,9 @@ export function ChannelForm({
             Alerts
           </label>
           <p id={`${formId}-health-alerts-hint`} className="field-hint">
-            One message when a media server or a download manager has failed for
-            10 minutes, and one when it has worked for 15 minutes again.
-            Templates do not apply to these messages.
+            One message when a media server, a download manager, or the indexers
+            have failed for some time, and one when they have worked for 15
+            minutes again. Templates do not apply to these messages.
           </p>
         </div>
         {kind === "webhook" ? (

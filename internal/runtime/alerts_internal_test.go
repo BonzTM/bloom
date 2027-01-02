@@ -19,6 +19,7 @@ import (
 	"github.com/BonzTM/bloom/internal/connection"
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
+	"github.com/BonzTM/bloom/internal/indexer"
 	notifyapp "github.com/BonzTM/bloom/internal/notify"
 )
 
@@ -70,6 +71,12 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"restart right after an answer", alertRestartAfterAnswer},
 		{"stop while a channel does not answer", alertStopWithADeadChannel},
 		{"database busy right after an answer", alertDatabaseBusy},
+		{"no indexer answers", alertNoIndexer},
+		{"indexers ask for a day", alertIndexersAskForADay},
+		{"one indexer works", alertOneIndexerWorks},
+		{"all indexers fail for a day, then one works", alertIndexersRecover},
+		{"indexers off", alertIndexersOff},
+		{"indexers fail while Bloom is stopped", alertIndexersStopped},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)
@@ -99,7 +106,12 @@ type alertRig struct {
 	*testing.T
 	pool   *sql.DB
 	driver config.Driver
-	gate   *moduleGate
+	// labels are the names of what fails. Each message has one.
+	labels []string
+	// indexers adds the module with its real site worker. down has the sites that fail.
+	indexers *indexer.Service
+	down     map[string]*core.IndexerError
+	useSites bool
 
 	mu       sync.Mutex
 	on       bool
@@ -122,9 +134,8 @@ type sentAlert struct {
 
 func newAlertRig(t *testing.T, cfg config.DatabaseConfig) *alertRig {
 	t.Helper()
-	rig := &alertRig{T: t, pool: openAlertPool(t, cfg), driver: cfg.Driver, on: true}
+	rig := &alertRig{T: t, pool: openAlertPool(t, cfg), driver: cfg.Driver, on: true, labels: []string{"Films"}}
 	t.Cleanup(func() { _ = rig.pool.Close() })
-	rig.gate = trialGate(rig)
 	rig.addChannel(alertWants, true)
 	rig.addChannel(alertSilent, false)
 	return rig
@@ -306,10 +317,11 @@ func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
 	must(err)
 	monitor, err := connection.NewMonitor(health, clock, logger)
 	must(err)
-	modules := []module{
-		{name: "platform", alerts: []core.AlertSource{monitor}},
-		{name: "trial", gate: r.gate, connections: []core.ConnectionChecker{r}},
+	trial := module{name: "trial", gate: trialGate(r), connections: []core.ConnectionChecker{r}}
+	if r.useSites {
+		r.addIndexers(&trial, clock, logger)
 	}
+	modules := []module{{name: "platform", alerts: []core.AlertSource{monitor}}, trial}
 	monitor.Watch(moduleConnections(modules))
 	store, err := db.NewAlertStore(r.pool, r.driver)
 	must(err)
@@ -327,7 +339,7 @@ func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
 		Channels: r, Accounts: accounts, Clock: clock, Metrics: noAlertMetrics{}, Logger: logger,
 	})
 	must(err)
-	return []func(context.Context) error{monitor.Run, alerts.Run, messages.Run}
+	return []func(context.Context) error{monitor.Run, alerts.Run, messages.Run, superviseModule(trial, logger).run}
 }
 
 // want compares everything that any channel got.
@@ -344,7 +356,7 @@ func (r *alertRig) want(when string, events ...string) {
 				r.Errorf("a message has %q: %s", secret, message.text)
 			}
 		}
-		if !strings.Contains(message.text, "Films") { // The control for the search above.
+		if !slices.ContainsFunc(r.labels, func(label string) bool { return strings.Contains(message.text, label) }) { // The control for the search above.
 			r.Errorf("a message does not name the service: %s", message.text)
 		}
 	}
@@ -689,27 +701,27 @@ func alertQuietHours(r *alertRig) {
 	defer r.start(&movedClock{})()
 	r.works()
 	time.Sleep(time.Minute)
-	writes := func() int64 {
-		store, err := db.NewAlertStore(r.pool, r.driver)
-		if err != nil {
-			r.Fatal(err)
-		}
-		before, beforeErr := store.AlertWatch(r.Context())
-		time.Sleep(time.Hour)
-		after, afterErr := store.AlertWatch(r.Context())
-		if err := errors.Join(beforeErr, afterErr); err != nil {
-			r.Fatal(err)
-		}
-		return after.Beats - before.Beats
-	}
-	const most = 81 // One each 45 seconds.
-	if got := writes(); got > most {
-		r.Errorf("%d writes in an hour without a failure, want at most %d", got, most)
-	}
+	r.wantFewWrites("without a failure")
 	r.breaks()
 	time.Sleep(12 * time.Minute)
-	if got := writes(); got > most {
-		r.Errorf("%d writes in an hour with an open alert, want at most %d", got, most)
+	r.wantFewWrites("with an open alert")
+}
+
+// wantFewWrites watches for an hour. At most one write each 45 seconds is right.
+func (r *alertRig) wantFewWrites(when string) {
+	r.Helper()
+	store, err := db.NewAlertStore(r.pool, r.driver)
+	if err != nil {
+		r.Fatal(err)
+	}
+	before, beforeErr := store.AlertWatch(r.Context())
+	time.Sleep(time.Hour)
+	after, afterErr := store.AlertWatch(r.Context())
+	if err := errors.Join(beforeErr, afterErr); err != nil {
+		r.Fatal(err)
+	}
+	if got := after.Beats - before.Beats; got > 81 {
+		r.Errorf("%d writes in an hour %s, want at most 81", got, when)
 	}
 }
 

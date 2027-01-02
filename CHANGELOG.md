@@ -398,6 +398,9 @@ contracts) gets an entry here.
   needs the new permission `releases.search`, which migration 00062 gives to the `owner` role only.
   New codes are `search_expired` and `too_many_searches`. There is no page yet. See
   [Search for releases](docs/api.md#search-for-releases).
+- Alerts for indexers. A channel with **Alerts** turned on hears when no indexer has given a good
+  answer for 30 minutes, and when one has failed for 24 hours while another one works. Turning an
+  indexer or the module off ends its alert without a message.
 - Alerts. When a media server or a download manager has failed for 10 minutes, each notification
   channel with **Alerts** turned on gets one message, and one more when it has worked for 15
   minutes again. This is off for every channel. **Settings → Alerts** lists what is open. The

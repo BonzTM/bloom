@@ -29,14 +29,15 @@ func TestDecideLeavesAloneWhatNobodyReported(t *testing.T) {
 	changes, err := decide(stored, report{
 		known: map[core.AlertKind]bool{"known": true},
 		causes: []core.AlertCause{
-			{Kind: "known", Subject: "hidden"}, // A wider cause hides it, so it is unknown.
+			{Kind: "known", Subject: "hidden"}, // Its owner could not find out.
 			{Kind: "known", Subject: "at once", Presence: core.AlertPresent},
 			{Kind: "known", Subject: "later on", Presence: core.AlertPresent, After: time.Hour},
 			{Kind: "known", Subject: "fine", Presence: core.AlertAbsent},
+			{Kind: "known", Subject: "hidden by a wider one", Presence: core.AlertPresent, Held: true},
 		},
-	}, time.Minute, at)
+	}, time.Minute, at, false)
 	got := steps(changes)
-	if err != nil || len(got) != 3 || got["gone"] != core.AlertDrop || got["at once"] != core.AlertOpen || got["later on"] != core.AlertKeep {
+	if err != nil || len(got) != 4 || got["hidden by a wider one"] != core.AlertKeep || got["gone"] != core.AlertDrop || got["at once"] != core.AlertOpen || got["later on"] != core.AlertKeep {
 		t.Errorf("steps = %v, %v", got, err)
 	}
 }

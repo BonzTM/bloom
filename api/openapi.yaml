@@ -1869,8 +1869,9 @@ paths:
       summary: List what has been broken for some time.
       description: |
         Requires `admin.settings`. An alert opens when a media server or a download manager
-        has failed for 10 minutes, and ends after 15 minutes without the failure. It also
-        ends when the service is deleted. The list is not paged.
+        has failed for 10 minutes, when no indexer has worked for 30 minutes, and when one
+        indexer has failed for 24 hours while another one works. It ends after 15 minutes
+        without the failure, and when what failed is deleted or off. The list is not paged.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: "Open alerts, the newest first.", content: { application/json: { schema: { $ref: "#/components/schemas/AlertsResponse" } } } }
@@ -7938,9 +7939,9 @@ components:
       additionalProperties: false
       properties:
         id: { type: string, format: uuid, description: The same as `alert_id` in a webhook message. }
-        kind: { type: string, description: "`service_fails` is a media server or a download manager. Later versions add kinds." }
+        kind: { type: string, description: "`service_fails` is a media server or a download manager, `indexer_fails` is one indexer, and `no_indexer_answers` stands for all of them. Later versions add kinds." }
         name: { type: string, description: What the operator calls the service. }
-        reason: { type: string, description: "A code. For `service_fails`, it is the `failure` of the connection." }
+        reason: { type: string, description: "A code. For `service_fails`, it is the `failure` of the connection, and for `indexer_fails` the `reason` of the site. Empty when each site has its own." }
         since: { type: string, format: date-time, description: When the failure began. }
         opened_at: { type: string, format: date-time }
         quiet: { type: boolean, description: Whether the failure was away at the last look. The alert ends when that lasts 15 minutes. }

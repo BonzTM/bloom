@@ -10,15 +10,21 @@ import (
 // AlertKind says what is wrong. The owner of a kind reports its causes.
 type AlertKind string
 
-// AlertServiceFails is a media server or a download manager without a good answer.
-const AlertServiceFails AlertKind = "service_fails"
+const (
+	// AlertServiceFails is a media server or a download manager without a good answer.
+	AlertServiceFails AlertKind = "service_fails"
+	// AlertNoIndexerAnswers means that no site that is on gives a good answer.
+	AlertNoIndexerAnswers AlertKind = "no_indexer_answers"
+	// AlertIndexerFails is one of these sites, while another one works.
+	AlertIndexerFails AlertKind = "indexer_fails"
+)
 
 // AlertPresence is what the owner of a cause knows about it now.
 type AlertPresence int
 
 const (
 	// AlertUnknown changes nothing: no time counts, and no alert opens or ends. The
-	// owner could not find out, or a wider cause that it reports hides this one.
+	// owner could not find out.
 	AlertUnknown AlertPresence = iota
 	// AlertPresent means that the cause is there.
 	AlertPresent
@@ -54,6 +60,9 @@ type AlertCause struct {
 	Since time.Time
 	// After is how long the cause must last before the alert opens.
 	After time.Duration
+	// Held says that the time counts and the alert must not open yet: a wider cause hides
+	// this one, or its owner is not sure enough.
+	Held bool
 }
 
 // AlertSource is how the owner of causes takes part in alerts.

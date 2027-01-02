@@ -52,3 +52,26 @@ func TestOP6AChannelThatWantsNoAlertsAnyMoreGetsNoWaitingOne(t *testing.T) {
 		t.Errorf("sends = %d, ended = %t", channel.sends, store.terminal)
 	}
 }
+
+func TestOP5AlertMessagesOfIndexers(t *testing.T) {
+	t.Parallel()
+	since := audienceTime.UTC().Format("2006-01-02 15:04") + " UTC"
+	for name, test := range map[string]struct {
+		event         core.RequestEventType
+		kind          core.AlertKind
+		title         string
+		subject, body string
+	}{
+		"none answers":      {core.NotificationEventAlertOpened, core.AlertNoIndexerAnswers, "All indexers", "No indexer answers", "None of your indexers has given a good answer since " + since + "."},
+		"they answer again": {core.NotificationEventAlertEnded, core.AlertNoIndexerAnswers, "All indexers", "Indexers answer again", "At least one indexer has worked for 15 minutes again. None had since " + since + "."},
+		"one fails":         {core.NotificationEventAlertOpened, core.AlertIndexerFails, "Alpha", "Indexer fails: Alpha", "Alpha has given no good answer since " + since + "."},
+		"named like a host": {core.NotificationEventAlertEnded, core.AlertIndexerFails, "", "Indexer works again: An indexer", "An indexer has worked for 15 minutes again. It failed first at " + since + "."},
+	} {
+		delivery := alertDelivery(test.event, test.title)
+		delivery.Payload.AlertKind, delivery.Payload.Reason = test.kind, "certificate"
+		message := deliverProblem(t, &workerStore{delivery: delivery}, "", false).message
+		if message.Subject != test.subject || message.PlainBody != test.body {
+			t.Errorf("%s = %q, %q", name, message.Subject, message.PlainBody)
+		}
+	}
+}

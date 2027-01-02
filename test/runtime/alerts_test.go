@@ -84,13 +84,13 @@ func checkAlerts(ctx context.Context, t *testing.T, s *site) {
 	}, nil)
 	manager.Hang()
 	s.count(ctx, t, name, "opened_at IS NULL", 10*time.Minute-time.Second)
-	s.wait(ctx, t, shortPass, "the alert opens", s.gotAlerts("alert.opened"))
+	s.wait(ctx, t, minutePass, "the alert opens", s.gotAlerts("alert.opened"))
 	s.openAlert(ctx, t, name, true)
 	if err := manager.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
 	s.count(ctx, t, name, "quiet = TRUE", 15*time.Minute-time.Second)
-	s.wait(ctx, t, shortPass, "the alert ends", s.gotAlerts("alert.opened", "alert.ended"))
+	s.wait(ctx, t, minutePass, "the alert ends", s.gotAlerts("alert.opened", "alert.ended"))
 	s.openAlert(ctx, t, name, false)
 	time.Sleep(20 * time.Second) // One more look, and many passes of the sender.
 	if err := s.gotAlerts("alert.opened", "alert.ended")(ctx); err != nil {
@@ -118,13 +118,18 @@ func (s *site) gotAlerts(events ...string) func(context.Context) error {
 
 func (s *site) openAlert(ctx context.Context, t *testing.T, name string, want bool) {
 	t.Helper()
+	s.openAlertOf(ctx, t, name, "unreachable", want)
+}
+
+func (s *site) openAlertOf(ctx context.Context, t *testing.T, name, reason string, want bool) {
+	t.Helper()
 	var open struct {
 		Items []struct{ Name, Reason string }
 	}
 	s.do(ctx, t, http.StatusOK, fmt.Sprint("alerts-", want), http.MethodGet, "/alerts", nil, &open)
 	found := false
 	for _, alert := range open.Items {
-		found = found || alert.Name == name && alert.Reason == "unreachable"
+		found = found || alert.Name == name && alert.Reason == reason
 	}
 	if found != want {
 		t.Errorf("open alerts = %+v, want %q in it: %t", open.Items, name, want)
@@ -149,7 +154,7 @@ func (s *site) noSecretIn(t *testing.T, name, address string) {
 		if !strings.Contains(message.body, name) {
 			t.Errorf("a message does not name the service: %s", message.body)
 		}
-		for _, secret := range []string{parsed.Hostname(), ":" + parsed.Port(), standin.ManagerKey, "stand-in-alert-secret", "admin", "member", "http"} {
+		for _, secret := range []string{parsed.Hostname(), ":" + parsed.Port(), standin.ManagerKey, standin.IndexerKey, "stand-in-alert-secret", "admin", "member", "http"} {
 			if strings.Contains(message.body, secret) {
 				t.Errorf("a message has %q: %s", secret, message.body)
 			}
@@ -248,4 +253,42 @@ func checkAlertsUpAgain(ctx context.Context, t *testing.T, s *site, _ *rollback)
 		found[1].Event != "alert.ended" || found[1].Alert != openAlertID {
 		t.Errorf("messages after the upgrade = %+v, %v", found, err)
 	}
+}
+
+// checkIndexerAlerts is OP-5 without its searches: every site of an operator is away, and
+// the operator presses Test. The time itself is proven in internal/runtime.
+func checkIndexerAlerts(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	const all = "All indexers"
+	s.addAlertChannel(ctx, t, "alerts-wanted", true)
+	s.addAlertChannel(ctx, t, "alerts-off", false)
+	var sites struct{ Items []indexerSite }
+	s.do(ctx, t, http.StatusOK, "alert-sites", http.MethodGet, "/indexers/sites", nil, &sites)
+	test := func(when string, want int, sites ...indexerSite) {
+		t.Helper()
+		for _, one := range sites {
+			if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+one.ID+"/test", nil); status != want {
+				t.Fatalf("%s: the test of %s: %d %+v, want %d", when, one.Name, status, refused, want)
+			}
+		}
+	}
+	if err := s.indexer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	test("all are away", http.StatusUnprocessableEntity, sites.Items...)
+	s.count(ctx, t, all, "opened_at IS NULL", 30*time.Minute-time.Second)
+	s.wait(ctx, t, minutePass, "the alert opens", s.gotAlerts("alert.opened"))
+	s.openAlertOf(ctx, t, all, "", true)
+	if err := s.indexer.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	test("one works again", http.StatusOK, sites.Items[0])
+	s.count(ctx, t, all, "quiet = TRUE", 15*time.Minute-time.Second)
+	s.wait(ctx, t, minutePass, "the alert ends", s.gotAlerts("alert.opened", "alert.ended"))
+	s.openAlertOf(ctx, t, all, "", false)
+	test("all work again", http.StatusOK, sites.Items[1:]...)
+	if others, err := alertMessages(s.webhook, "/alerts-off"); err != nil || len(others) != 0 {
+		t.Errorf("the channel without alerts got %+v, %v", others, err)
+	}
+	s.noSecretIn(t, all, s.indexer.URL)
 }

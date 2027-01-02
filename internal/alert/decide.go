@@ -7,8 +7,9 @@ import (
 )
 
 // decide compares the stored alerts with the report. An alert of a kind that no source
-// answered for stays as it is, also when only a later version knows the kind.
-func decide(stored []core.Alert, now report, step time.Duration, at time.Time) ([]core.AlertChange, error) {
+// answered for stays as it is, also when only a later version knows the kind. Without beat,
+// it returns nothing when only the counted time moved: that can wait for the next write.
+func decide(stored []core.Alert, now report, step time.Duration, at time.Time, beat bool) ([]core.AlertChange, error) {
 	type identity struct {
 		kind    core.AlertKind
 		subject string
@@ -18,6 +19,7 @@ func decide(stored []core.Alert, now report, step time.Duration, at time.Time) (
 		existing[identity{alert.Kind, alert.Subject}] = alert
 	}
 	var changes []core.AlertChange
+	news := beat
 	for _, cause := range now.causes {
 		key := identity{cause.Kind, cause.Subject}
 		alert, found := existing[key]
@@ -29,12 +31,18 @@ func decide(stored []core.Alert, now report, step time.Duration, at time.Time) (
 		// An open alert whose cause stays is the same at each look.
 		if changed && (change.Step != core.AlertKeep || change.Alert != alert) {
 			changes = append(changes, change)
+			alert.Counted = change.Alert.Counted
+			news = news || change.Step != core.AlertKeep || change.Alert != alert
 		}
 	}
 	for _, alert := range existing {
 		if now.known[alert.Kind] {
 			changes = append(changes, core.AlertChange{Alert: alert, Step: core.AlertDrop})
+			news = true
 		}
+	}
+	if !news {
+		return nil, nil
 	}
 	return changes, nil
 }
@@ -72,7 +80,7 @@ func present(alert core.Alert, cause core.AlertCause, step time.Duration, at tim
 		return core.AlertChange{Alert: alert}
 	}
 	alert.Counted += step
-	if alert.Counted < cause.After {
+	if alert.Counted < cause.After || cause.Held {
 		return core.AlertChange{Alert: alert}
 	}
 	alert.OpenedAt, alert.Counted = &at, 0

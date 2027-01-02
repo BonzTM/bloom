@@ -38,8 +38,10 @@ type Worker struct {
 	lookedAt time.Time
 	// counting says that the last look of this process counted.
 	counting bool
-	// unwritten is the time since the watch moved.
+	// unwritten is the time since the last write. The next one adds it to what it counts.
 	unwritten time.Duration
+	// reported is what the sources said at the last look.
+	reported report
 	// seen is the watch of another process, and still for how long it did not move.
 	seen  core.AlertWatch
 	still time.Duration
@@ -95,10 +97,19 @@ func (w *Worker) look(ctx context.Context) error {
 	w.unwritten += step
 	beat := !w.counting || w.unwritten >= beatInterval
 	known := w.collect(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err() // A stop in between. The report before this one still holds.
+	}
+	w.reported = known
+	return w.update(ctx, now, beat)
+}
+
+// update stores what the last report means for the alerts.
+func (w *Worker) update(ctx context.Context, now time.Time, beat bool) error {
 	var changes []core.AlertChange
 	err := w.store.UpdateAlerts(ctx, w.id, now, beat, func(stored []core.Alert) ([]core.AlertChange, error) {
 		var decideErr error
-		changes, decideErr = decide(stored, known, step, core.NormalizeTime(now))
+		changes, decideErr = decide(stored, w.reported, w.unwritten, core.NormalizeTime(now), beat)
 		return changes, decideErr
 	})
 	if errors.Is(err, core.ErrAlertWatchLost) {
@@ -145,10 +156,16 @@ func (w *Worker) takeWatch(ctx context.Context, step time.Duration) (bool, error
 	return w.store.PassAlertWatch(ctx, watch, w.id)
 }
 
-// release lets another process go on at once after an ordered stop.
+// release stores the counted time, and lets another process go on at once after an ordered
+// stop.
 func (w *Worker) release(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workLimit/2)
 	defer cancel()
+	if w.counting {
+		if err := w.update(ctx, w.lookedAt, true); err != nil {
+			w.logger.WarnContext(ctx, "store the time of alerts failed", "error", err)
+		}
+	}
 	watch, err := w.store.AlertWatch(ctx)
 	if err == nil && watch.Holder == w.id {
 		_, err = w.store.PassAlertWatch(ctx, watch, "")
