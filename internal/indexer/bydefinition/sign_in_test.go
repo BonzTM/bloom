@@ -305,3 +305,50 @@ func TestAnotherNameIsAnotherLogin(t *testing.T) {
 		}
 	}
 }
+
+// A page that takes too long to read before the password is a timeout, and nothing was sent. After
+// the password it is unclear, as any other answer that Bloom cannot judge. So the service never
+// takes it for a login that it can simply try again.
+func TestSlowPagesAroundAPassword(t *testing.T) {
+	t.Parallel()
+	quick, never := Config{}, Config{}
+	patient(&quick)
+	slow(&never)
+	form, withoutTest := formSource(usualForm+usualEnd), formSource(usualForm+"  error: [{selector: div.wrong}]\n")
+	for name, test := range map[string]struct {
+		source        string
+		before, after Config // The reader until the password is there, and from then on.
+		sent          bool
+		want          core.IndexerErrorKind
+	}{
+		"nothing is slow":                 {form, quick, quick, true, ""},
+		"the form":                        {form, never, never, false, core.IndexerTimeout},
+		"after a form":                    {form, quick, never, true, core.IndexerLoginUnclear},
+		"after a form, without a test":    {withoutTest, quick, never, true, core.IndexerLoginUnclear},
+		"after a password without a form": {postSource, quick, never, true, core.IndexerLoginUnclear},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var client *Client
+			w := newWorld(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					client.reader = test.after.Reader
+					http.SetCookie(w, &http.Cookie{Name: "session", Value: "0123456789abcdef"})
+					write(w, "<p>Welcome</p>")
+					return
+				}
+				write(w, `<form id=login action=/take.php><input name=user><input type=password name=pass></form>`+signedOut)
+			})
+			client = newClient(t, w, test.source, func(config *Config) {
+				config.Site.Settings, config.CallGap = map[string]string{"username": "me", "password": sitePassword}, time.Nanosecond
+				config.Reader = test.before.Reader
+			})
+			sent, err := client.SignIn(t.Context())
+			calls := w.took()
+			posts := strings.Count(strings.Join(calls, "\n"), "POST ")
+			if sent != test.sent || (posts == 1) != test.sent || posts > 1 || kindOf(err) != test.want || test.want == "" && err != nil {
+				t.Errorf("sent %t, %v after %q, want sent %t and %q", sent, err, calls, test.sent, test.want)
+			}
+		})
+	}
+}
