@@ -83,7 +83,8 @@ results, and files.
 
 ## Non-Goals
 
-- Ranking and filters by quality (slice 4), and automatic search (slice 5).
+- Ranking and filters by quality (slice 4), and automatic search (slice 5). Open for slice 5: some sites
+  allow 150 calls in an hour, and Bloom has a limit for 24 hours only. That is enough while only people search.
 - Connections to other indexer apps, and offering these sites to other apps.
 - Announcements from a tracker's chat. Bloom must be able to choose first.
 - A switch for a feature of today.

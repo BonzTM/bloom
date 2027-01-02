@@ -16,9 +16,10 @@ const IndexerKey = "stand-in-indexer-key+7f3a="
 
 var encodedIndexerKey = url.QueryEscape(IndexerKey)
 
-// HasIndexerKey finds the key in a text, as it is or as it is in an address.
+// HasIndexerKey finds the key in a text, as it is, as it is in an address, or in a header. It
+// also finds the one that a site puts into its links.
 func HasIndexerKey(text string) bool {
-	return strings.Contains(text, IndexerKey) || strings.Contains(strings.ToUpper(text), strings.ToUpper(encodedIndexerKey))
+	return strings.Contains(text, ownLinkKey) || strings.Contains(text, OwnSiteLogin) || strings.Contains(text, IndexerKey) || strings.Contains(strings.ToUpper(text), strings.ToUpper(encodedIndexerKey))
 }
 
 // Indexer has several sites that list releases, each below its own path: /newznab,
@@ -103,6 +104,7 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 		answerIndexer(w, r, torrent)
 	})
 	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
+	addOwnSites(mux)
 	mux.HandleFunc("GET /many-nzb/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-nzb")) })
 	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
 	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)
@@ -193,7 +195,7 @@ func writeText(w http.ResponseWriter, kind, text string) {
 func (i *Indexer) WithKey() int {
 	count := 0
 	for _, call := range i.Calls(http.MethodGet, "/") {
-		if strings.Contains(call.Query, "apikey="+encodedIndexerKey) {
+		if strings.Contains(call.Query, "key="+encodedIndexerKey) {
 			count++
 		}
 	}

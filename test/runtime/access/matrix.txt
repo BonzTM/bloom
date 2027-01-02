@@ -516,10 +516,10 @@ PUT /indexers/definitions/set
 	almost owner, owner | 200 | sees «definition set» | lists .set.problems 0, .source.allowed_hosts 1 | changes +definition_sets(added_at=<now> id=<new definition_sets 1> sha256=90ee2b8dae11ca81bf34e7c5b236d29eea35b51ad1180f10da4cbadcd079fbb8 version=0123456789abcdef0123456789abcdef01234567), +definitions(content=<bytes> format=11 name=Api set_id=<new definition_sets 1> site_id=api site_type=public), -definition_sets(«tracker set»), -definitions(«tracker set») x9, ~definition_source(«definition set» «tracker set») current_set_id=<new definition_sets 1> previous_set_id=«definition set» | logs definition_set.upload success
 GET /indexers/definitions/sites
 	needs: admin.settings
-	fields: .items .items[].id .items[].media_kinds .items[].name .items[].problem .items[].type
+	fields: .items .items[].description .items[].id .items[].language .items[].media_kinds .items[].name .items[].problem .items[].type
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | lists .items 69, .items[].media_kinds 1
+	almost owner, owner | 200 | lists .items 69, .items[].media_kinds 11
 GET /indexers/definitions/sites/{id}
 	needs: admin.settings
 	fields: .addresses .definition_checksum .id .media_kinds .name .problem .settings .settings[].label .settings[].name .settings[].secret .settings[].type .type

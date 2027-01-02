@@ -11,6 +11,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 )
 
 // catalogPage is how many files are in memory at a time. A file has up to 256 KB.
@@ -115,11 +116,14 @@ func (c *Catalog) read(ctx context.Context, setID string) ([]AvailableSite, erro
 			if ctx.Err() != nil {
 				return nil, context.Cause(ctx)
 			}
-			site, _, problem := available(file)
+			last = file.SiteID
+			if _, known := own.File(file.SiteID); known {
+				continue // Bloom reaches it without this file.
+			}
+			site, _, problem := available(fromSet(file))
 			definition.LogFault(c.logger, file.SiteID, problem)
 			sites = append(sites, site)
 			inSet[file.SiteID] = true
-			last = file.SiteID
 		}
 		if len(page) < catalogPage {
 			break
@@ -132,12 +136,23 @@ func (c *Catalog) read(ctx context.Context, setID string) ([]AvailableSite, erro
 	return sites, nil
 }
 
+// fromSet refuses a file that looks like a site with code of its own. Only Bloom makes those.
+func fromSet(file core.SiteDefinition) core.SiteDefinition {
+	if own.IsSite(file.Content) {
+		file.Problem = cmp.Or(file.Problem, "it is no definition")
+	}
+	return file
+}
+
 // available reads one file. The definition is nil when that is not possible.
 func available(file core.SiteDefinition) (AvailableSite, *definition.Definition, *definition.Error) {
 	site := AvailableSite{ID: file.SiteID, Name: cmp.Or(file.Name, file.SiteID), Type: file.Type}
 	if file.Problem != "" {
 		site.Problem = unreadable(file.Problem)
 		return site, nil, nil
+	}
+	if about, known := own.Describe(file.Content); known {
+		return describe(site, about), about, nil
 	}
 	// The file was readable for the version of Bloom that stored it.
 	read, err := definition.Read(file.Content)
@@ -146,11 +161,17 @@ func available(file core.SiteDefinition) (AvailableSite, *definition.Definition,
 		site.Problem = unreadable(err.Error())
 		return site, nil, problem
 	}
-	// The copy of a site comes without the two that the set has beside each file.
-	site.Name, site.Type = cmp.Or(read.Name, site.Name), read.Type
-	site.Language, site.Description, site.MediaKinds = read.Language, read.Description, read.Offers().MediaKinds()
+	site = describe(site, read)
 	site.Problem = read.Missing()
 	return site, read, nil
+}
+
+// describe fills in what the definition says. The copy of a site comes without the name and
+// the type that the set has beside each file.
+func describe(site AvailableSite, read *definition.Definition) AvailableSite {
+	site.Name, site.Type = cmp.Or(read.Name, site.Name), read.Type
+	site.Language, site.Description, site.MediaKinds = read.Language, read.Description, read.Offers().MediaKinds()
+	return site
 }
 
 func unreadable(reason string) string { return "Bloom cannot read its definition: " + reason }
@@ -181,6 +202,9 @@ func (c *Catalog) File(ctx context.Context, siteID string) (core.SiteDefinition,
 // Form returns what an operator enters for a site of the set in use. It returns
 // ErrNotFound for every site that the set does not describe.
 func (c *Catalog) Form(ctx context.Context, siteID string) (SiteForm, error) {
+	if file, known := own.File(siteID); known {
+		return FormOf(file), nil
+	}
 	source, err := c.store.DefinitionSource(ctx)
 	if err != nil {
 		return SiteForm{}, err
@@ -189,7 +213,7 @@ func (c *Catalog) Form(ctx context.Context, siteID string) (SiteForm, error) {
 	if err != nil {
 		return SiteForm{}, fmt.Errorf("site %q: %w", siteID, err)
 	}
-	return FormOf(file), nil
+	return FormOf(fromSet(file)), nil
 }
 
 // FormOf reads one file. It is also for the copy of a definition that a site keeps.

@@ -1,0 +1,269 @@
+package own
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/reply"
+	"github.com/BonzTM/bloom/internal/outbound"
+)
+
+const (
+	maxResults     = 100
+	maxSearchBytes = 10 << 20 // For all answers of one search together.
+	maxRedirects   = 5
+	jsonType       = "application/json"
+)
+
+// speaker is how one site is asked, and how it answers.
+type speaker struct {
+	// search builds the requests of a search. Without a text or an ID, it asks for what is new.
+	search func(a account, query core.IndexerQuery) []request
+	// read finds the results in a good answer. It runs within the limits for an answer.
+	read func(a account, data []byte) (listing, error)
+	// file builds the request for the link of a result, and adds the login where the site wants
+	// it there. A link that Bloom builds has no secret in it. One that the site names, as
+	// BroadcastheNet does, can have one that Bloom does not know, so each link is a SecretText.
+	file func(a account, link string) request
+	// header goes along with each request.
+	header func(a account) http.Header
+	// secrets are other forms of the credentials, such as the one in a header.
+	secrets func(a account) []string
+	// refuses has the statuses that mean something else here than elsewhere.
+	refuses map[int]core.IndexerErrorKind
+}
+
+// account is the site as its operator entered it.
+type account struct {
+	address string
+	values  map[string]string
+	about   definition.Site
+}
+
+// at returns an address of the site.
+func (a account) at(path string, query url.Values) string {
+	address := strings.TrimRight(a.address, "/") + "/" + path
+	if len(query) > 0 {
+		address += "?" + query.Encode()
+	}
+	return address
+}
+
+// request is a GET, or a POST when it has a body in JSON.
+type request struct {
+	url  string
+	body []byte
+}
+
+func postJSON(address string, body any) request {
+	data, err := json.Marshal(body)
+	if err != nil {
+		panic(err) // The sites build it from texts and numbers only.
+	}
+	return request{url: address, body: data}
+}
+
+// fullIMDb returns an ID of IMDb as most sites want it.
+func fullIMDb(id string) string { return "tt" + strings.TrimPrefix(id, "tt") }
+
+// Config is one site.
+type Config struct {
+	// Content is the line that the site keeps.
+	Content     []byte
+	Address     string
+	Settings    map[string]string
+	SecretNames []string
+	// CallGap is the least time between the end of a call and the next one.
+	CallGap time.Duration
+	// Hosts are other public hosts that the operator allowed for links and redirects.
+	Hosts []string
+	// Admit is asked before each further call, such as a redirect.
+	Admit func(ctx context.Context) error
+	// Reader is the one of the process.
+	Reader *definition.Reader
+	Clock  core.Clock
+	// Resolver and Dialer replace the network in tests.
+	Resolver outbound.Resolver
+	Dialer   outbound.Dialer
+}
+
+// Client makes one attempt for each call. A search can need several calls.
+type Client struct {
+	account account
+	speaks  speaker
+	admit   func(ctx context.Context) error
+	reader  *definition.Reader
+	clock   core.Clock
+	guard   *outbound.Client
+	gap     time.Duration
+}
+
+var _ core.Indexer = (*Client)(nil)
+
+// New checks the configuration. It makes no call.
+func New(config Config) (*Client, error) {
+	one, known := find(config.Content)
+	if !known || config.Reader == nil || config.Clock == nil || config.CallGap <= 0 {
+		return nil, fmt.Errorf("own site: %w", core.ErrInvalidArgument)
+	}
+	about := definition.Site{Definition: &one.about, Address: config.Address, Settings: config.Settings, SecretNames: config.SecretNames}
+	a := account{address: config.Address, values: config.Settings, about: about}
+	secrets := about.Secrets()
+	if one.speaks.secrets != nil {
+		for _, secret := range one.speaks.secrets(a) {
+			secrets = append(secrets, core.NewSecretText(secret))
+		}
+	}
+	guard, err := outbound.New(outbound.Policy{
+		Address: config.Address, Hosts: config.Hosts, Secrets: secrets, Redirects: maxRedirects,
+		Admit: config.Admit, Resolver: config.Resolver, Dialer: config.Dialer,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("site address: %w", err)
+	}
+	return &Client{account: a, speaks: one.speaks, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap}, nil
+}
+
+// HoldsSecret reports whether a text has a credential of the site in it.
+func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
+
+// Capabilities is what Bloom knows of the site. It asks for what is new, which shows whether
+// the site answers and takes the key.
+func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, error) {
+	if _, err := c.Search(ctx, core.IndexerQuery{Mode: core.IndexerSearchText}); err != nil {
+		return core.IndexerCapabilities{}, err
+	}
+	return c.account.about.Definition.Offers(), nil
+}
+
+// Search returns at most 100 results, in the order of the requests. When one of several
+// requests fails, the search fails, because nobody would know that a part is missing.
+func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
+	results := core.IndexerResults{Protocol: core.IndexerTorznab, Skipped: map[core.IndexerSkip]int{}}
+	left := int64(maxSearchBytes)
+	for index, one := range c.speaks.search(c.account, query) {
+		if len(results.Releases) == maxResults {
+			break
+		}
+		if index > 0 {
+			if err := reply.Pause(ctx, c.gap, c.admit); err != nil {
+				return core.IndexerResults{}, err
+			}
+		}
+		found, size, err := c.ask(ctx, one, left)
+		if err != nil {
+			return core.IndexerResults{}, err
+		}
+		left -= size
+		c.collect(&results, found)
+	}
+	return results, nil
+}
+
+func (c *Client) ask(ctx context.Context, one request, maxBytes int64) (listing, int64, error) {
+	const operation = "search"
+	done := func() {}
+	defer func() { done() }()
+	response, err := c.send(ctx, one, maxBytes, func(ctx context.Context, body io.Reader) (data []byte, err error) {
+		data, done, err = c.reader.Receive(ctx, body)
+		return data, err
+	})
+	if err != nil {
+		return listing{}, 0, reply.GuardFailure(operation, err)
+	}
+	if kind := c.kindOf(response.Status, reply.StatusKind); kind != "" {
+		return listing{}, 0, reply.Refused(operation, kind, response.Header, c.clock.Now())
+	}
+	var found listing
+	err = c.reader.ReadJSON(ctx, response.Body, func() (readErr error) {
+		found, readErr = c.speaks.read(c.account, response.Body)
+		return readErr
+	})
+	if ctx.Err() != nil {
+		return listing{}, 0, context.Cause(ctx)
+	}
+	if err != nil {
+		return listing{}, 0, reply.Refused(operation, kindOfReading(err), response.Header, c.clock.Now())
+	}
+	return found, int64(len(response.Body)), nil
+}
+
+func (c *Client) kindOf(status int, usual func(int) core.IndexerErrorKind) core.IndexerErrorKind {
+	if kind, special := c.speaks.refuses[status]; special {
+		return kind
+	}
+	return usual(status)
+}
+
+// kindOfReading never lets an answer pass that Bloom does not understand: an empty list would
+// look as if there was nothing to find.
+func kindOfReading(err error) core.IndexerErrorKind {
+	if said, ok := errors.AsType[*refusal](err); ok {
+		return said.kind
+	}
+	if errors.Is(err, definition.ErrTooSlow) {
+		return core.IndexerTimeout
+	}
+	return core.IndexerUnknownAnswer
+}
+
+func (c *Client) send(ctx context.Context, one request, maxBytes int64, receive outbound.Receiver) (outbound.Response, error) {
+	header := http.Header{}
+	if c.speaks.header != nil {
+		header = c.speaks.header(c.account)
+	}
+	header.Set("Accept", jsonType)
+	if one.body != nil {
+		return c.guard.Post(ctx, outbound.Post{URL: one.url, Header: header, ContentType: jsonType, Body: one.body, MaxBytes: maxBytes, Receive: receive})
+	}
+	return c.guard.Get(ctx, outbound.Request{URL: one.url, Header: header, MaxBytes: maxBytes, Receive: receive})
+}
+
+// collect leaves out a result that shows a credential.
+func (c *Client) collect(results *core.IndexerResults, found listing) {
+	for skip, count := range found.skipped {
+		results.Skipped[skip] += count
+	}
+	for _, release := range found.releases {
+		switch {
+		case len(results.Releases) == maxResults:
+			return
+		case c.HoldsSecret(release.Title):
+			results.Skipped[core.IndexerSkipSecret]++
+		default:
+			results.Releases = append(results.Releases, release)
+		}
+	}
+}
+
+// Fetch gets the file behind the link of a release.
+func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
+	const operation = "fetch"
+	one := request{url: link.Reveal()}
+	if c.speaks.file != nil {
+		one = c.speaks.file(c.account, link.Reveal())
+	}
+	header := http.Header{}
+	if c.speaks.header != nil {
+		header = c.speaks.header(c.account)
+	}
+	response, err := c.guard.Get(ctx, outbound.Request{
+		URL: one.url, Header: header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true,
+	})
+	if err != nil {
+		return core.IndexerFile{}, reply.GuardFailure(operation, err)
+	}
+	if kind := c.kindOf(response.Status, reply.FileKind); kind != "" {
+		return core.IndexerFile{}, reply.Refused(operation, kind, response.Header, c.clock.Now())
+	}
+	return reply.File(operation, core.IndexerTorznab, response)
+}

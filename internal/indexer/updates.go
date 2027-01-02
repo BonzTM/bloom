@@ -10,6 +10,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 )
 
 const (
@@ -103,13 +104,15 @@ func (s *Service) updateSite(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	file, set, err := s.Definitions.File(ctx, stored.Definition.ID)
+	file, set, err := s.newerFile(ctx, stored)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
 	update := core.DefinitionUpdate{Checksum: file.Checksum(), Version: set.Version, Source: set.Address}
 	var next candidate
 	switch before := stored.Definition.Update; {
+	case own.IsSite(stored.DefinitionContent): // Only a newer Bloom changes it.
+		update = core.DefinitionUpdate{Checksum: checksumOf(stored)}
 	case err != nil:
 		update.State = core.DefinitionGone
 	case update.Checksum == checksumOf(stored):
@@ -294,7 +297,7 @@ func (s *Service) waitsForItsRepair(ctx context.Context, stored core.IndexerSite
 	if stored.Definition == nil || stored.Failure == nil {
 		return false
 	}
-	file, _, err := s.Definitions.File(ctx, stored.Definition.ID)
+	file, _, err := s.newerFile(ctx, stored)
 	if err != nil || file.Checksum() == checksumOf(stored) {
 		return false
 	}

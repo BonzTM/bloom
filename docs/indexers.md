@@ -50,6 +50,8 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
 | the address answers, but not like an indexer | enter the address of the API, and not of a web page |
 | the site sends Bloom to `https` | enter the `https` address |
 | the site sends Bloom to another host | choose **Allow**, when you trust that host |
+| the site answered in a way that Bloom does not know | check what you entered, and your account at the site |
+| the site says the same after too many calls and for a wrong key | check the key, or wait a while |
 
 - **Limits.** Enter how many searches, and how many downloaded files, the site allows in 24 hours.
   Empty means no limit. At the limit, Bloom makes no more such calls until the oldest one is 24
@@ -150,6 +152,33 @@ cookie that the site sends. A session can end, and then the site often shows an 
 So Bloom also opens a page that only a signed-in person sees: in each test and regular check, and after a search
 without results, or when something else comes than a list or a file, at most once in 15 minutes. This does not count for your limit in Bloom, but the site may count
 it. When the site does not know you any more, it says that it needs a new cookie, and Bloom waits.
+
+## Sites that Bloom knows without a definition
+
+A few sites have an interface of their own. Bloom knows them without a definition, so they are in the list
+also before the first download, and work in the same way as the others:
+
+| Site | It asks for | Searches by |
+|---|---|---|
+| BroadcastheNet | API key | name, TVDB and IMDb ID, season and episode. It has series only |
+| HDBits | user name and passkey | name, IMDb ID for movies, TVDB ID for series, season and episode |
+| FileList | user name and passkey | name, IMDb ID, season and episode |
+| PassThePopcorn | API user and API key | name, IMDb ID. It has movies only |
+
+These sites do not publish how their interface works. Bloom follows what other public programs do, and was not
+tried at the sites themselves. So look at the first results. In summer, the dates of FileList can be an hour
+off. Nothing public says what FileList and PassThePopcorn answer to a wrong key. HDBits and PassThePopcorn
+can say the same after too many calls and for a wrong
+key. When an answer is not what Bloom expects, it says so, and never shows an empty list instead.
+
+The files of BroadcastheNet can be at another host than its API. The first file then says which host, and you
+choose whether to allow it.
+
+BroadcastheNet, FileList, and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour. It makes a call only
+for a search, a file, a test, and its check after 15 quiet minutes.
+
+A site that you added from a definition goes on with definitions, also when a later version of Bloom knows
+the same site without one. To change over, remove it and add it again.
 
 ## Definitions of sites without an API
 

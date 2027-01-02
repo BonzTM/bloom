@@ -372,6 +372,11 @@ contracts) gets an entry here.
   (`GET /api/v1/indexers/sites/{id}/form?version=newer`). **Try again** is
   `POST /api/v1/indexers/sites/{id}/definition/retry`, which the security log has as
   `indexer_site.retry_definition`.
+- BroadcastheNet, FileList, HDBits, and PassThePopcorn can be added as sites. Bloom knows them without
+  a definition, so they are in the list before the first download too. They were not tried at the real
+  sites: see the guide.
+  The reasons `unknown_answer` and `limit_or_key` of `indexer_check_failed` and `indexer_site_waits`
+  are new.
 - `GET /api/v1/indexers/definitions/sites` lists the sites without an API that Bloom knows, and why it
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, or
   with web pages, with the key, the password, or the cookie of a browser that its definition asks for.

@@ -17,6 +17,8 @@ var alertReasons = map[string]string{
 	string(core.IndexerUnavailable):        "It cannot be reached.",
 	string(core.IndexerTimeout):            "It does not answer in time.",
 	string(core.IndexerLimited):            "It says that it got too many calls.",
+	string(core.IndexerLimitOrKey):         "It got too many calls, or it refuses the stored key. It does not say which.",
+	string(core.IndexerUnknownAnswer):      "It answers in a way that Bloom does not know.",
 	string(core.IndexerRejected):           "It refuses the search.",
 	string(core.IndexerMissingCredentials): "Bloom has no key for it any more.",
 	string(core.IndexerNeedsCookie):        "It needs a new cookie of your browser.",

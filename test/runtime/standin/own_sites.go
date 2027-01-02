@@ -1,0 +1,104 @@
+package standin
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// OwnSiteUser is the user name that each site with an interface of its own accepts, together
+// with IndexerKey.
+const OwnSiteUser = "stand-in-user"
+
+// OwnSiteLogin is the login of a site that takes it in the header Authorization.
+var OwnSiteLogin = base64.StdEncoding.EncodeToString([]byte(OwnSiteUser + ":" + IndexerKey))
+
+// ownLinkKey is in the links that BroadcastheNet names itself. Nobody enters it at Bloom.
+const ownLinkKey = "a-key-in-a-link-of-the-stand-in"
+
+// addOwnSites gives Indexer the sites that Bloom knows without a definition, each below /own/.
+// A search for "nothing" finds nothing, and one for "limit" is one too many. The answers have
+// the form of the real ones, and nothing else of them.
+func addOwnSites(mux *http.ServeMux) {
+	addOwnPostSites(mux)
+	mux.HandleFunc("GET /own/filelist/{page}", func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch page := r.PathValue("page"); {
+		case r.Header.Get("Authorization") != "Basic "+OwnSiteLogin || page == "download.php" && query.Get("passkey") != IndexerKey:
+			writeText(w, "application/json", `{"error":"Something about the account"}`)
+		case page == "download.php":
+			writeText(w, "application/x-bittorrent", string(TorrentOf(query.Get("id"))))
+		default:
+			answerWords(w, query.Get("query"), `[]`,
+				`[{"id":71,"name":"Own film 1080p","size":1500,"seeders":5,"leechers":2,"upload_date":"2026-12-31 03:04:05","category":"Movies HD"}]`)
+		}
+	})
+	mux.HandleFunc("GET /own/passthepopcorn/torrents.php", func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch {
+		case r.Header.Get("ApiUser") != OwnSiteUser || r.Header.Get("ApiKey") != IndexerKey:
+			http.Error(w, "no", http.StatusForbidden)
+		case query.Get("action") == "download":
+			writeText(w, "application/x-bittorrent", string(TorrentOf(query.Get("id"))))
+		default:
+			answerWords(w, query.Get("searchstr"), `{"TotalResults":"0","Movies":[]}`,
+				`{"TotalResults":"1","Movies":[{"GroupId":"3","Torrents":[{"Id":72,"ReleaseName":"Own film 1080p","Size":"1500","Seeders":"5","Leechers":"2","UploadTime":"2026-12-31 01:04:05"}]}]}`)
+		}
+	})
+}
+
+// addOwnPostSites are the two whose searches come as a POST with the key in the body.
+func addOwnPostSites(mux *http.ServeMux) {
+	mux.HandleFunc("POST /own/broadcasthenet/{$}", func(w http.ResponseWriter, r *http.Request) {
+		var asked struct {
+			Method string `json:"method"`
+			Params []any  `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Method != "getTorrents" || len(asked.Params) != 4 {
+			http.Error(w, "no call", http.StatusBadRequest)
+			return
+		}
+		if asked.Params[0] != IndexerKey {
+			writeText(w, "application/json", `{"id":"1","result":null,"error":{"code":-32001,"message":"Invalid API Key"}}`)
+			return
+		}
+		answerWords(w, fmt.Sprint(asked.Params[1]), `{"id":"1","result":{"results":"0","torrents":[]}}`,
+			`{"id":"1","result":{"results":"1","torrents":{"73":{"TorrentID":"73","GroupID":"3","ReleaseName":"Own film 1080p","Size":"1500","Seeders":"5","Leechers":"2","Time":"1798679045","DownloadURL":"http://`+r.Host+`/own/broadcasthenet/file?id=73&torrent_pass=`+ownLinkKey+`"}}}}`)
+	})
+	mux.HandleFunc("GET /own/broadcasthenet/file", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("torrent_pass") != ownLinkKey {
+			http.Error(w, "no", http.StatusForbidden)
+			return
+		}
+		writeText(w, "application/x-bittorrent", string(TorrentOf(r.URL.Query().Get("id"))))
+	})
+	mux.HandleFunc("POST /own/hdbits/api/torrents", func(w http.ResponseWriter, r *http.Request) {
+		var asked struct{ Username, Passkey, Search string }
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Username != OwnSiteUser || asked.Passkey != IndexerKey {
+			writeText(w, "application/json", `{"status":5,"message":"Invalid authentication credentials"}`)
+			return
+		}
+		answerWords(w, asked.Search, `{"status":0,"data":[]}`,
+			`{"status":0,"data":[{"id":74,"name":"A film","filename":"Own film 1080p.torrent","size":1500,"seeders":5,"leechers":2,"utadded":1798679045,"type_category":1,"type_medium":3}]}`)
+	})
+	mux.HandleFunc("GET /own/hdbits/download.php", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("passkey") != IndexerKey {
+			http.Error(w, "no", http.StatusForbidden)
+			return
+		}
+		writeText(w, "application/x-bittorrent", string(TorrentOf(r.URL.Query().Get("id"))))
+	})
+}
+
+func answerWords(w http.ResponseWriter, words, empty, found string) {
+	switch {
+	case strings.Contains(words, "limit"):
+		http.Error(w, "too many", http.StatusTooManyRequests)
+	case strings.Contains(words, "nothing"):
+		writeText(w, "application/json", empty)
+	default:
+		writeText(w, "application/json", found)
+	}
+}

@@ -17,6 +17,10 @@ const REASONS: Readonly<Record<string, string>> = {
     "The site answers, but for the other kind. Choose the other kind and try again.",
   malformed:
     "The address answers, but not like an indexer. It may be a web page or a sign-in page. Check the address of its API.",
+  unknown_answer:
+    "The site answered in a way that Bloom does not know. Its key may be wrong, or the site has changed. Check what you entered and your account there.",
+  limit_or_key:
+    "The site refuses the call. It says the same after too many calls and for a wrong key. Check the key, or wait a while and try again.",
   limited:
     "The site says that there were too many calls. Wait a while, then try again.",
   unavailable:

@@ -67,7 +67,7 @@ func (d *Definition) Offers() core.IndexerCapabilities {
 // It returns none when the site has nothing in the categories of the search.
 func (s Site) Requests(ctx context.Context, query core.IndexerQuery, now time.Time) ([]Request, Run, error) {
 	run := Run{Now: now, Values: s.values(query), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
-	run.Categories = s.categories(query.Categories)
+	run.Categories = s.Categories(query.Categories)
 	if len(query.Categories) > 0 && len(run.Categories) == 0 {
 		return nil, run, nil
 	}
@@ -100,9 +100,9 @@ func (p Path) serves(categories []string) bool {
 	return slices.ContainsFunc(categories, func(id string) bool { return slices.Contains(listed, id) != others })
 }
 
-// categories finds the ones of the site for common numbers. Every number of a kind, such as
+// Categories finds the ones of the site for common numbers. Every number of a kind, such as
 // 2000 or 2040, means all of its categories: Bloom knows no more about them.
-func (s Site) categories(numbers []int) []string {
+func (s Site) Categories(numbers []int) []string {
 	var ids []string
 	for _, category := range s.Definition.Capabilities.Categories {
 		number := categoryNumber(category.Common)

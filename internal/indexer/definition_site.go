@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -16,6 +15,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/bydefinition"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/outbound"
 	"github.com/BonzTM/bloom/internal/secrets"
@@ -51,6 +51,12 @@ func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slo
 		if err != nil {
 			return nil, err
 		}
+		if own.IsSite(content) {
+			return own.New(own.Config{
+				Content: content, Address: site.Address, Settings: values, SecretNames: site.Definition.SecretNames,
+				CallGap: site.CallGap(), Hosts: site.Hosts, Admit: admit, Reader: reader, Clock: clock,
+			})
+		}
 		return bydefinition.New(bydefinition.Config{
 			Site:    definition.Site{Definition: read, Address: site.Address, Settings: values, SecretNames: site.Definition.SecretNames},
 			CallGap: site.CallGap(), Hosts: site.Hosts, Admit: admit, Reader: reader, Clock: clock,
@@ -58,16 +64,15 @@ func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slo
 	}
 }
 
-// ownSite is what a site keeps instead of a definition when Bloom itself knows how to reach it:
-// one line with its ID and the number of its description. No definition looks like it.
-var ownSite = regexp.MustCompile(`\Abloom-own-site: [a-z0-9][a-z0-9-]{0,63} [1-9][0-9]{0,3}\z`)
-
 var errUnknownOwnSite = errors.New("this version of Bloom does not know the site")
 
 // readCopy reads the definition that a site keeps. A later version of Bloom can have lost
 // the way to read its format. Then this site fails, and only this one.
 func readCopy(content []byte) (*definition.Definition, error) {
-	if ownSite.Match(content) { // No version knows one yet, so a later one has made it.
+	if own.IsSite(content) {
+		if about, known := own.Describe(content); known {
+			return about, nil
+		}
 		return nil, &core.IndexerError{Operation: "read", Kind: core.IndexerNeedsNewer, Err: errUnknownOwnSite}
 	}
 	read, err := definition.Read(content)
@@ -108,6 +113,9 @@ func (s *Service) shown(ctx context.Context, sites ...core.IndexerSite) ([]core.
 			sites[index].Definition, sites[index].Failure = &used, nil
 		case err == nil:
 			sites[index].Definition = withoutGoneSettings(stored, read).Definition
+		}
+		if own.IsSite(stored.DefinitionContent) {
+			sites[index].Definition.Update = core.DefinitionUpdate{} // An older version can have looked for one.
 		}
 	}
 	return sites, nil
@@ -181,7 +189,7 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	if settings.DefinitionChecksum == "" {
 		return site, credentials{}, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	}
-	file, set, err := s.Definitions.File(ctx, settings.DefinitionID)
+	file, set, err := s.newFile(ctx, settings.DefinitionID)
 	if errors.Is(err, core.ErrNotFound) {
 		return site, credentials{}, refusedDefinition("invalid")
 	}
@@ -197,6 +205,35 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	}
 	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: set.Version, Source: set.Address, Delay: read.RequestDelay}
 	return enter(site, credentials{content: file.Content}, read, settings.Values)
+}
+
+// newFile is what a new site keeps, and where it comes from. A site that Bloom itself can reach
+// never comes from a set. A stored site stays what it is, also when a later version of Bloom
+// can reach it.
+func (s *Service) newFile(ctx context.Context, id string) (core.SiteDefinition, core.DefinitionSet, error) {
+	if file, known := own.File(id); known {
+		return file, core.DefinitionSet{Version: own.Version}, nil
+	}
+	return s.fileOfSet(ctx, id)
+}
+
+// fileOfSet refuses a file that would make a site with the own code.
+func (s *Service) fileOfSet(ctx context.Context, id string) (core.SiteDefinition, core.DefinitionSet, error) {
+	file, set, err := s.Definitions.File(ctx, id)
+	if own.IsSite(file.Content) {
+		file.Problem = "it is no definition"
+	}
+	return file, set, err
+}
+
+// newerFile is the only way from a stored site to the set in use. One that Bloom itself can
+// reach has no file there, whatever the set has under its name.
+func (s *Service) newerFile(ctx context.Context, stored core.IndexerSiteRecord) (core.SiteDefinition, core.DefinitionSet, error) {
+	file, set, err := s.fileOfSet(ctx, stored.Definition.ID)
+	if err == nil && own.IsSite(stored.DefinitionContent) {
+		return core.SiteDefinition{}, set, core.ErrNotFound
+	}
+	return file, set, err
 }
 
 // redefined returns the changed site with what it uses from now on, and whether a call to it
@@ -237,7 +274,7 @@ func (s *Service) redefined(ctx context.Context, stored core.IndexerSiteRecord, 
 // operator saw its form. At another origin they enter every secret again, also one that was an
 // ordinary text before (SD-8 in spec 0007).
 func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, error) {
-	file, set, err := s.Definitions.File(ctx, stored.Definition.ID)
+	file, set, err := s.newerFile(ctx, stored)
 	if errors.Is(err, core.ErrNotFound) || err == nil && settings.DefinitionChecksum != file.Checksum() {
 		return next, credentials{}, core.ErrIndexerDefinitionChanged
 	}
@@ -338,7 +375,7 @@ func (s *Service) Form(ctx context.Context, id string, newer bool) (sets.SiteFor
 	}
 	file := core.SiteDefinition{SiteID: stored.Definition.ID, Format: stored.Definition.Format, Content: stored.DefinitionContent}
 	if newer {
-		if file, _, err = s.Definitions.File(ctx, stored.Definition.ID); err != nil {
+		if file, _, err = s.newerFile(ctx, stored); err != nil {
 			return sets.SiteForm{}, err
 		}
 	}
