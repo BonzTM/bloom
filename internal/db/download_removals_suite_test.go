@@ -264,3 +264,73 @@ func testRemovalOfANewerVersion(t *testing.T, s *downloadSuite) {
 		t.Errorf("the job is gone: %+v", got)
 	}
 }
+
+// DL-12, DL-13: with its files gone, nothing is left for a person. When the answer got lost, they
+// have to look.
+func testDownloadFilesDeleted(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	const deletes = core.DownloadRemovalDeletesFiles
+	gone, lost, refused := s.create(t, "gone"), s.create(t, "lost"), s.create(t, "refused")
+	for _, one := range []core.Download{gone, lost, refused} {
+		s.saw(t, one, 0, core.DownloadFinished)
+	}
+	removal := s.begin(t, gone.ID, deletes, 10*time.Second)
+	if err := s.store.EndDownloadRemoval(t.Context(), removal, true, removal.At.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got := s.get(t, gone.ID)
+	if !got.RemovedAt.Equal(siteStart.Add(11*time.Second)) || !got.HandledAt.Equal(got.RemovedAt) || got.HandledHow != core.DownloadHandledByDeletion || got.FilesUnclear {
+		t.Errorf("its files are deleted: %+v", got)
+	}
+	if view := s.viewOf(t, gone.ID); view != core.DownloadViewEnded {
+		t.Errorf("nothing is left of it, and it is in %s", view)
+	}
+	trashed := s.create(t, "trashed")
+	s.saw(t, trashed, 0, core.DownloadFinished)
+	moved := s.begin(t, trashed.ID, deletes, 10*time.Second)
+	moved.Trash = true
+	if err := s.store.EndDownloadRemoval(t.Context(), moved, true, moved.At); err != nil {
+		t.Fatal(err)
+	}
+	if got = s.get(t, trashed.ID); got.HandledHow != core.DownloadHandledByTrash || got.RemovedAt.IsZero() {
+		t.Errorf("its files are in the trash: %+v", got)
+	}
+	stays := s.begin(t, refused.ID, deletes, 10*time.Second)
+	if err := s.store.EndDownloadRemoval(t.Context(), stays, false, stays.At); err != nil {
+		t.Fatal(err)
+	}
+	if got = s.get(t, refused.ID); !got.RemovedAt.IsZero() || !got.HandledAt.IsZero() || got.FilesUnclear {
+		t.Errorf("the client refused: %+v", got)
+	}
+	// Large files take a while, and a look at the client is faster.
+	slow := s.create(t, "slow")
+	s.saw(t, slow, 0, core.DownloadFinished)
+	late := s.begin(t, slow.ID, deletes, 10*time.Second)
+	s.absent(t, 15*time.Second)
+	if err := s.store.EndDownloadRemoval(t.Context(), late, true, late.At.Add(8*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got = s.get(t, slow.ID); got.FilesUnclear || got.HandledHow != core.DownloadHandledByDeletion {
+		t.Errorf("Bloom has seen its files go, after the look: %+v", got)
+	}
+	s.begin(t, lost.ID, deletes, 10*time.Second)
+	s.absent(t, 20*time.Second)
+	got = s.get(t, lost.ID)
+	if got.RemovedAt.IsZero() || !got.FilesUnclear || !got.HandledAt.IsZero() {
+		t.Errorf("the job is gone, and the answer too: %+v", got)
+	}
+	if view := s.viewOf(t, lost.ID); view != core.DownloadViewAttention {
+		t.Errorf("nobody knows about its files, and it is in %s", view)
+	}
+	s.saw(t, lost, time.Hour, core.DownloadDownloading)
+	if got := s.get(t, lost.ID); got.FilesUnclear || !got.RemovedAt.IsZero() {
+		t.Errorf("the job is there again: %+v", got)
+	}
+	kept := s.begin(t, lost.ID, core.DownloadRemovalKeepsFiles, 2*time.Hour)
+	if err := s.store.EndDownloadRemoval(t.Context(), kept, true, kept.At); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, lost.ID); got.FilesUnclear || got.RemovedAt.IsZero() {
+		t.Errorf("now its files are kept: %+v", got)
+	}
+}

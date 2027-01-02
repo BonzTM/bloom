@@ -12,8 +12,8 @@ import {
   canBeHandled,
   canBeRemoved,
   endText,
+  isDeleted,
   isMissing,
-  knowsItsFiles,
   nameOf,
   noRetryText,
   problemText,
@@ -142,7 +142,7 @@ function DownloadState({
           <When at={download.handled_at ?? job?.seen_at ?? ""} past />. The job
           and its folder stay at {client.name}.
         </span>
-      ) : download.handled_at !== undefined ? (
+      ) : download.handled_at !== undefined && !isDeleted(download) ? (
         <span className="row-detail">
           {HANDLED[download.handled_how ?? ""] ?? "Handled"}{" "}
           <When at={download.handled_at} past />
@@ -175,12 +175,7 @@ function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
     return (
       <span className="row-detail">
         Bloom removed it at {client.name} <When at={download.removed_at} past />
-        {knowsItsFiles(download) ? ". Its files are still there" : ""}
-        {download.job?.state === "finished" || !knowsItsFiles(download)
-          ? "."
-          : download.job?.location === undefined
-            ? ", in its folder for what is not complete."
-            : `, in ${download.job.location}.`}
+        {removedFilesText(download)}
       </span>
     );
   }
@@ -213,6 +208,32 @@ function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
         : null}
     </span>
   ) : null;
+}
+
+function removedFilesText({
+  client,
+  job,
+  handled_how: how,
+  files_unclear: unclear,
+}: Download): string {
+  if (how === "files_deleted") {
+    return ", with its files.";
+  }
+  if (how === "files_trashed") {
+    return `, and its files are in the trash of ${client.name}. They still take space there.`;
+  }
+  if (unclear === true) {
+    return `. Its files were to go too, but Bloom has not seen that they are gone. Look for them${job?.location === undefined ? "." : `: ${job.location}`}`;
+  }
+  if (how?.startsWith("files_") === true) {
+    return "."; // A word of a newer version. It did something with them.
+  }
+  if (job?.state === "finished") {
+    return ". Its files are still there.";
+  }
+  return job?.location === undefined
+    ? ". Its files are still there, in its folder for what is not complete."
+    : `. Its files are still there, in ${job.location}.`;
 }
 
 function Actions({

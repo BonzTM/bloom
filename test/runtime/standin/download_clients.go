@@ -157,6 +157,10 @@ func (d *DownloadClients) answerQBittorrent(w http.ResponseWriter, r *http.Reque
 		writeText(w, "application/json", `{"`+ClientCategory+`":{"name":"`+ClientCategory+`","savePath":""}}`)
 	case "GET torrents/info":
 		d.listQBittorrent(w, r)
+	case "GET app/getDirectoryContent": // A deletion works, and the folder is gone then.
+		answerStatus(w, http.StatusNotFound, "Directory does not exist")
+	case "GET torrents/files":
+		d.filesQBittorrent(w, r)
 	case "POST torrents/add":
 		d.addQBittorrent(w, r)
 	case "POST torrents/delete":

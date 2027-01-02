@@ -170,6 +170,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 		JobID: row.JobID, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 		StalledAfter: time.Duration(row.StalledAfterMinutes) * time.Minute, Idle: time.Duration(row.IdleMs) * time.Millisecond, Missing: row.IsMissing,
 		HandledHow: core.DownloadHandling(row.HandledHow), Blocked: row.IsBlocked != 0,
+		FilesUnclear: row.RemovedAt.Valid && row.RemovalHow == string(core.DownloadRemovalDeletesFiles),
 	}
 	err := errors.Join(json.Unmarshal([]byte(row.Title), &download.Release.Title), json.Unmarshal([]byte(row.Look), &download.Look))
 	if err != nil {

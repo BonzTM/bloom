@@ -2185,11 +2185,12 @@ paths:
     post:
       tags: [downloaders]
       operationId: removeDownload
-      summary: Take a job out of its client, and keep its files.
+      summary: Take a job out of its client.
       description: |
         Requires `downloads.manage`. Send the `way` that the question named. Bloom asks the client again first, and
-        when another way is right now, the answer is `409` with `download_removal_changed`, and nothing happens. No
-        file is deleted. While another removal of this download runs, the answer is `409` with
+        when another way is right now, the answer is `409` with `download_removal_changed`, and nothing happens. Files
+        are deleted only with `delete_files`, and only when they are exactly those of the question. Otherwise the answer
+        is `409` with `download_files_changed`, and nothing happens. While another removal of this download runs, the answer is `409` with
         `download_in_other_phase`. When the answer of the client is lost, the download has a `removal`, and the next
         look at the client tells how it went. Bloom never asks twice by itself.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
@@ -9034,8 +9035,9 @@ components:
         ended_at: { type: string, format: date-time, description: When Bloom first saw that the client was done with the job. }
         leftover: { type: boolean, description: "It finished 14 days ago, and nobody handled it. It is absent otherwise." }
         handled_at: { type: string, format: date-time, description: When somebody dealt with it. It is absent before that. }
-        handled_how: { type: string, enum: [person, paused, retried, blocked], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more. `retried`: the release was sent once more. `blocked`: the release was blocked. Later versions add values." }
-        removed_at: { type: string, format: date-time, description: When Bloom took the job out of its client. Its files are there. }
+        handled_how: { type: string, enum: [person, paused, retried, blocked, files_deleted, files_trashed], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more. `retried`: the release was sent once more. `blocked`: the release was blocked. `files_deleted`: somebody had its files deleted with it, and Bloom has seen that they are gone. `files_trashed`: the same, and they are in the trash of the client, where they still take space. Later versions add values." }
+        removed_at: { type: string, format: date-time, description: "When Bloom took the job out of its client. Its files are there, except with `files_deleted`, `files_trashed`, or `files_unclear`." }
+        files_unclear: { type: boolean, description: "The files were to go with the job, and Bloom has not seen that they are gone. It is absent otherwise." }
         removal:
           type: object
           description: A removal whose answer was lost or has not come.
@@ -9062,10 +9064,12 @@ components:
         updated_at: { type: string, format: date-time }
     DownloadRemovalWay:
       type: string
-      enum: [keep_files, pause]
+      enum: [keep_files, pause, delete_files]
       description: |
         `keep_files`: the job leaves the client, and its files stay. `pause`: the job stays and stops, because the client
         would delete what it has of the job with it. Bloom then follows it no more, until somebody resumes it.
+        `delete_files`: the job leaves the client, and its files are deleted. It is never the `way` of a question: somebody
+        has to choose it.
     DownloadRemovalPlan:
       type: object
       additionalProperties: false
@@ -9092,12 +9096,41 @@ components:
             asked_ratio: { type: number }
             minutes: { type: integer, format: int64 }
             ratio: { type: number }
+        deletion:
+          type: object
+          description: |
+            What `delete_files` would delete. It is absent for a client that cannot delete the files of one job alone, and
+            while there is a `refusal` of the whole removal.
+          additionalProperties: false
+          properties:
+            refusal:
+              type: string
+              enum: [shared, crowded, busy, unknown]
+              description: |
+                Why the files must stay. `shared`: another torrent at this client has one of them. `crowded`: more than 50
+                other torrents lie in the same folder. `busy`: the client checks the files now. `unknown`: it did not say
+                exactly which files it has.
+            fingerprint: { type: string, description: "Send it back with `delete_files`. It is good for 10 minutes, and only as long as the files are the same." }
+            trash: { type: boolean, description: "The client moves them to its trash, where they still take space. It is absent otherwise." }
+            count: { type: integer }
+            size: { type: integer, format: int64 }
+            files:
+              type: array
+              description: The first 20.
+              items:
+                type: object
+                required: [path, size]
+                additionalProperties: false
+                properties:
+                  path: { type: string }
+                  size: { type: integer, format: int64 }
     RemoveDownloadRequest:
       type: object
       required: [way]
       additionalProperties: false
       properties:
         way: { $ref: "#/components/schemas/DownloadRemovalWay" }
+        fingerprint: { type: string, maxLength: 200, description: "Of the question. Necessary for `delete_files`, and not allowed otherwise." }
     DownloadClientsResponse:
       type: object
       required: [items, next_cursor]
@@ -9403,6 +9436,7 @@ components:
         - download_removal_changed
         - download_cannot_be_retried
         - release_blocked
+        - download_files_changed
         - download_open
         - indexer_check_failed
         - indexer_site_changed

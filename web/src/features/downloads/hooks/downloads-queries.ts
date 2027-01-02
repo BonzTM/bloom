@@ -10,7 +10,7 @@ import type {
   Download,
   DownloadsPage,
   DownloadView,
-  RemovalWay,
+  RemovalChoice,
 } from "../api/download-schemas.js";
 import { useDownloadsApi } from "../downloads-context.js";
 import { downloadsKey, readBlocksAgain } from "./download-keys.js";
@@ -92,7 +92,7 @@ export type DownloadAction = Readonly<{ download: Download }> &
     | Readonly<{
         kind: "give-up" | "send-again" | "handled" | "retry" | "block";
       }>
-    | Readonly<{ kind: "remove"; way: RemovalWay }>
+    | Readonly<{ kind: "remove"; choice: RemovalChoice }>
   );
 
 // Does what a person chose for one download. A refusal can mean that it has changed, so
@@ -112,7 +112,7 @@ export function useDownloadAction(accountId: string) {
         case "handled":
           return api.handled(id);
         case "remove":
-          return api.remove(id, action.way);
+          return api.remove(id, action.choice);
         case "retry":
           return api.retry(id);
         case "block":

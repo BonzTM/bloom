@@ -125,3 +125,14 @@ func (d *DownloadClients) deleteQBittorrent(w http.ResponseWriter, r *http.Reque
 		func(*ClientJob) (kept, done bool) { return false, true },
 		func(bool) { answerStatus(w, http.StatusOK, "") })
 }
+
+// filesQBittorrent has one file for each torrent. Its name is the one of the torrent.
+func (d *DownloadClients) filesQBittorrent(w http.ResponseWriter, r *http.Request) {
+	files := []map[string]any{}
+	for _, job := range d.Jobs("qbittorrent") {
+		if job.ID == r.URL.Query().Get("hash") {
+			files = append(files, map[string]any{"name": job.Name, "size": 2 << 20})
+		}
+	}
+	answer(w, files)
+}

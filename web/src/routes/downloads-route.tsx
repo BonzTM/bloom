@@ -267,8 +267,8 @@ function View({
           accountId={accountId}
           download={removing}
           pending={act.isPending}
-          onConfirm={(way) => {
-            run({ kind: "remove", download: removing, way });
+          onConfirm={(choice) => {
+            run({ kind: "remove", download: removing, choice });
           }}
           onCancel={() => {
             setRemoving(undefined);
@@ -350,8 +350,22 @@ function doneText({ kind, download }: DownloadAction, now: Download): string {
 }
 
 function removedText(name: string, now: Download): string {
-  const { client, removed_at: removed, handled_how: how } = now;
+  const {
+    client,
+    removed_at: removed,
+    handled_how: how,
+    files_unclear: unclear,
+  } = now;
   const place = `You find it under ${VIEWS[viewOf(now)].label}.`;
+  if (removed !== undefined && how === "files_deleted") {
+    return `Bloom removed ${name} at ${client.name}, with its files. ${place}`;
+  }
+  if (removed !== undefined && unclear === true) {
+    return `Bloom removed ${name} at ${client.name}, and has not seen that its files are gone. ${place}`;
+  }
+  if (removed !== undefined && how === "files_trashed") {
+    return `Bloom removed ${name} at ${client.name}, and its files are in the trash there. ${place}`;
+  }
   if (removed !== undefined) {
     return `Bloom removed ${name} at ${client.name}, and its files are still there. ${place}`;
   }

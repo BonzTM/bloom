@@ -9,8 +9,7 @@ import (
 // ErrDownloadRemovalChanged reports that the job is not as it was when somebody was asked.
 var ErrDownloadRemovalChanged = errors.New("the job has changed since the question about its removal")
 
-// DownloadRemovalWay is what Bloom can do with a job that a person wants to be rid of. None of
-// them deletes a file.
+// DownloadRemovalWay is what Bloom can do with a job that a person wants to be rid of.
 type DownloadRemovalWay string
 
 const (
@@ -18,11 +17,14 @@ const (
 	DownloadRemovalKeepsFiles DownloadRemovalWay = "keep_files"
 	// DownloadRemovalPauses stops the job where it is, because the client would delete what it has.
 	DownloadRemovalPauses DownloadRemovalWay = "pause"
+	// DownloadRemovalDeletesFiles takes the job out and deletes its files. It is never the way of
+	// a plan: a person has to choose it.
+	DownloadRemovalDeletesFiles DownloadRemovalWay = "delete_files"
 )
 
 // Valid reports whether w belongs to the closed set.
 func (w DownloadRemovalWay) Valid() bool {
-	return w == DownloadRemovalKeepsFiles || w == DownloadRemovalPauses
+	return w == DownloadRemovalKeepsFiles || w == DownloadRemovalPauses || w == DownloadRemovalDeletesFiles
 }
 
 // DownloadRemovalRefusal is why Bloom can do nothing with a job for now.
@@ -48,6 +50,8 @@ type DownloadRemovalPlan struct {
 	Inside bool
 	// Asked is the seeding that the site asks for, and Seeded what the torrent has.
 	Asked, Seeded Seeding
+	// Deletion is nil for a client that cannot delete the files of one job alone.
+	Deletion *DownloadDeletionPlan
 }
 
 // DownloadRemovalPlanner is a client that says what the removal of a job would mean. It reads
@@ -63,6 +67,8 @@ type DownloadRemoval struct {
 	Way DownloadRemovalWay
 	// At is when it began, and Until when the turn ends by itself.
 	At, Until time.Time
+	// Trash says at the end that the files went to the trash of the client.
+	Trash bool
 }
 
 // DownloadRemovalState is where a removal without an answer stands.

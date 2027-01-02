@@ -115,6 +115,8 @@ func (s *standin) answer(one request) http.HandlerFunc {
 		return text(http.StatusOK, `{"bloom-tv":{"name":"bloom-tv","savePath":"/downloads/tv"},"plain":{"name":"plain","savePath":""}}`)
 	case "torrents/info":
 		return s.info(one)
+	case "app/getDirectoryContent": // A deletion works, and the folder is empty then.
+		return text(http.StatusNotFound, "Directory does not exist")
 	case "torrents/delete":
 		return text(http.StatusOK, "")
 	default:

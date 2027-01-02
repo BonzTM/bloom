@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -48,8 +50,43 @@ func NewRemover(store RemovalStore, clients Clients, clock core.Clock, logger *s
 
 // Plan asks the client what the removal of a job would mean. It changes nothing.
 func (r *Remover) Plan(ctx context.Context, id string) (core.DownloadRemovalPlan, error) {
-	_, _, plan, err := r.plan(ctx, id)
-	return plan, err
+	download, client, plan, err := r.plan(ctx, id)
+	deleter, deletes := client.(core.DownloadFileDeleter)
+	if err != nil || !deletes || plan.Way != core.DownloadRemovalKeepsFiles {
+		return plan, err
+	}
+	limited, cancel := context.WithTimeout(ctx, planLimit)
+	defer cancel()
+	deletion, err := deleter.PlanDeletion(limited, download.JobRef())
+	if err != nil {
+		// The person can still remove the job, whatever is the matter with its files.
+		r.logger.WarnContext(ctx, "the files of a download could not be read", "download_id", id, "error", err)
+		deletion = core.DownloadDeletionPlan{Refusal: core.DownloadFilesUnknown}
+	}
+	if deletion.Refusal == "" {
+		deletion.Fingerprint = dated(r.now(), deletion.Fingerprint)
+	}
+	plan.Deletion = &deletion
+	return plan, nil
+}
+
+// questionLifetime is how long somebody may look at the question about a deletion.
+const questionLifetime = 10 * time.Minute
+
+// dated adds when the person was asked.
+func dated(at time.Time, fingerprint string) string {
+	return strconv.FormatInt(at.Unix(), 10) + "." + fingerprint
+}
+
+// stillValid returns the fingerprint without its time, or nothing when it is too old.
+func stillValid(now time.Time, fingerprint string) string {
+	text, rest, _ := strings.Cut(fingerprint, ".")
+	asked, err := strconv.ParseInt(text, 10, 64)
+	age := now.Sub(time.Unix(asked, 0))
+	if err != nil || age < -time.Minute || age > questionLifetime {
+		return ""
+	}
+	return rest
 }
 
 func (r *Remover) plan(ctx context.Context, id string) (core.Download, Client, core.DownloadRemovalPlan, error) {
@@ -74,21 +111,27 @@ func (r *Remover) plan(ctx context.Context, id string) (core.Download, Client, c
 
 // Remove does what the person chose. It asks the client again first, because the job can have
 // gone on since the question. When the answer is lost, the download that it returns has a
-// removal, and the next look at the client tells how it went.
-func (r *Remover) Remove(ctx context.Context, id string, way core.DownloadRemovalWay) (core.Download, error) {
+// removal, and the next look at the client tells how it went. fingerprint is from the question, and
+// only for a deletion.
+func (r *Remover) Remove(ctx context.Context, id string, way core.DownloadRemovalWay, fingerprint string) (core.Download, error) {
 	download, client, plan, err := r.plan(ctx, id)
 	if err != nil {
 		return core.Download{}, err
 	}
-	if plan.Refusal != "" || plan.Way != way {
+	deletes := way == core.DownloadRemovalDeletesFiles && plan.Way == core.DownloadRemovalKeepsFiles
+	if plan.Refusal != "" || plan.Way != way && !deletes {
 		return core.Download{}, core.ErrDownloadRemovalChanged
+	}
+	if fingerprint = stillValid(r.now(), fingerprint); deletes && fingerprint == "" {
+		return core.Download{}, core.ErrDownloadFilesChanged
 	}
 	at := r.now()
 	removal := core.DownloadRemoval{ID: id, Way: way, At: at, Until: at.Add(removalTurn)}
-	if err := r.store.BeginDownloadRemoval(ctx, removal); err != nil {
+	if err = r.store.BeginDownloadRemoval(ctx, removal); err != nil {
 		return core.Download{}, err // Without a stored intent, nobody may call the client.
 	}
-	if err := r.settle(ctx, removal, r.call(ctx, client, download.JobRef(), way)); err != nil {
+	removal.Trash, err = r.call(ctx, client, download.JobRef(), way, fingerprint)
+	if err = r.settle(ctx, removal, err); err != nil {
 		return core.Download{}, err
 	}
 	// It is done, also when nobody waits for the answer any more.
@@ -118,22 +161,27 @@ func (r *Remover) settle(ctx context.Context, removal core.DownloadRemoval, err 
 }
 
 // call goes on for some seconds after a stop, so that the answer is not lost for nothing.
-func (r *Remover) call(ctx context.Context, client Client, job core.DownloadJobRef, way core.DownloadRemovalWay) error {
+func (r *Remover) call(ctx context.Context, client Client, job core.DownloadJobRef, way core.DownloadRemovalWay, fingerprint string) (trash bool, err error) {
 	limited, cancel := outbound.Outlast(core.AllowAfterStop(ctx), removeLimit, addAfterStop)
 	defer cancel()
-	if way == core.DownloadRemovalKeepsFiles {
-		return client.Remove(limited, job)
+	switch way {
+	case core.DownloadRemovalKeepsFiles:
+		return false, client.Remove(limited, job)
+	case core.DownloadRemovalPauses:
+		if pauser, ok := client.(core.DownloadPauser); ok {
+			return false, pauser.Pause(limited, job)
+		}
+	case core.DownloadRemovalDeletesFiles:
+		if deleter, ok := client.(core.DownloadFileDeleter); ok {
+			return deleter.RemoveWithFiles(limited, job, fingerprint)
+		}
 	}
-	pauser, ok := client.(core.DownloadPauser)
-	if !ok {
-		return fmt.Errorf("pause a job: %w", core.ErrInvalidArgument)
-	}
-	return pauser.Pause(limited, job)
+	return false, fmt.Errorf("remove a job with %q: %w", way, core.ErrInvalidArgument)
 }
 
 // canHaveWorked is true without a clear answer. Everything else is a refusal.
 func canHaveWorked(err error) bool {
-	if errors.Is(err, core.ErrInvalidArgument) {
+	if errors.Is(err, core.ErrInvalidArgument) || errors.Is(err, core.ErrDownloadFilesChanged) {
 		return false
 	}
 	return slices.Contains([]core.DownloadClientReason{

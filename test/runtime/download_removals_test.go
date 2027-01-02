@@ -110,6 +110,7 @@ func checkRemovedOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 		s.see(ctx, t, "after a look without it", sent, func(now download) bool { return now.RemovedAt != nil && now.MissingSince == nil })
 		s.do(ctx, t, http.StatusOK, "handled", http.MethodPost, downloadsPath+"/"+sent.ID+"/handled", nil, nil)
 	}
+	s.deletedWithItsFiles(ctx, t)
 	sent, id := s.atClient(ctx, t, "nzbget", false, 1)
 	s.do(ctx, t, http.StatusConflict, "removal-with-its-folder", http.MethodPost, removal(sent), object{"way": "keep_files"}, nil)
 	var now download
@@ -124,6 +125,48 @@ func checkRemovedOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 	})
 	s.later(ctx, t)
 	s.see(ctx, t, "somebody resumed it", sent, func(now download) bool { return now.HandledHow == "" && now.Job.State == "downloading" })
+}
+
+// deletion asks about the files of a torrent, and returns the answer that deletes them.
+func (s *downloadSite) deletion(ctx context.Context, t *testing.T, one download) object {
+	t.Helper()
+	var plan struct {
+		Deletion struct {
+			Fingerprint string
+			Count       int
+		}
+	}
+	s.do(ctx, t, http.StatusOK, "deletion-question", http.MethodGet, removal(one), nil, &plan)
+	if plan.Deletion.Count != 1 || plan.Deletion.Fingerprint == "" {
+		t.Fatalf("the question about the files is %+v", plan)
+	}
+	return object{"way": "delete_files", "fingerprint": plan.Deletion.Fingerprint}
+}
+
+// deletedWithItsFiles: DL-12. Files go only with the fingerprint of the question, and once.
+func (s *downloadSite) deletedWithItsFiles(ctx context.Context, t *testing.T) {
+	t.Helper()
+	sent, id := s.atClient(ctx, t, "qbittorrent", true, 0)
+	answer := s.deletion(ctx, t, sent)
+	s.do(ctx, t, http.StatusUnprocessableEntity, "deletion-without-the-question", http.MethodPost, removal(sent), object{"way": "delete_files"}, nil)
+	s.do(ctx, t, http.StatusConflict, "deletion-of-other-files", http.MethodPost, removal(sent), object{"way": "delete_files", "fingerprint": fmt.Sprintf("%d.0", time.Now().Unix())}, nil)
+	s.assertChanges(t, "before the answer", "qbittorrent", id)
+	second := make(chan error, 1)
+	s.downloadClients.Taken("qbittorrent", func() {
+		second <- s.api.Expect(ctx, http.StatusConflict, "deletion-second", http.MethodPost, removal(sent), answer, nil)
+	})
+	var now download
+	s.do(ctx, t, http.StatusOK, "deletion", http.MethodPost, removal(sent), answer, &now)
+	if err := <-second; err != nil {
+		t.Errorf("the second click: %v", err)
+	}
+	if now.RemovedAt == nil || now.HandledHow != "files_deleted" {
+		t.Errorf("after the deletion it is %+v", now)
+	}
+	s.assertChanges(t, "deleted", "qbittorrent", id, "delete with files")
+	s.later(ctx, t)
+	time.Sleep(3 * time.Second)
+	s.see(ctx, t, "after a look without it", sent, func(now download) bool { return now.HandledHow == "files_deleted" && now.MissingSince == nil })
 }
 
 // turnOver moves the clock past the turn of a removal, and lets Bloom look again.
@@ -143,10 +186,19 @@ func (s *downloadSite) turnOver(ctx context.Context, t *testing.T, one download)
 // and the client tells how it went.
 func checkRemovalWithoutAnswer(ctx context.Context, t *testing.T, s *downloadSite) {
 	t.Helper()
-	keep := object{"way": "keep_files"}
-	for _, kind := range clientKinds {
-		call := map[string]string{"sabnzbd": "history delete", "nzbget": "HistoryFinalDelete", "qbittorrent": "delete"}[kind]
+	for _, test := range []struct {
+		kind, call string
+		deletes    bool
+	}{{"sabnzbd", "history delete", false}, {"nzbget", "HistoryFinalDelete", false}, {"qbittorrent", "delete", false}, {"qbittorrent", "delete with files", true}} {
+		kind, call := test.kind, test.call
+		answer := func(one download) object {
+			if test.deletes {
+				return s.deletion(ctx, t, one)
+			}
+			return object{"way": "keep_files"}
+		}
 		sent, id := s.atClient(ctx, t, kind, true, 1)
+		chosen := answer(sent)
 		kill, started := s.killed(ctx, t)
 		s.downloadClients.BeforeList(kind, func() bool {
 			if !s.removes(ctx, t, sent.ID) {
@@ -155,7 +207,7 @@ func checkRemovalWithoutAnswer(ctx context.Context, t *testing.T, s *downloadSit
 			kill()
 			return true
 		})
-		if err := s.api.Expect(ctx, http.StatusOK, "removal-killed-before", http.MethodPost, removal(sent), keep, nil); err == nil {
+		if err := s.api.Expect(ctx, http.StatusOK, "removal-killed-before", http.MethodPost, removal(sent), chosen, nil); err == nil {
 			t.Errorf("%s: a killed Bloom answers", kind)
 		}
 		started()
@@ -164,14 +216,15 @@ func checkRemovalWithoutAnswer(ctx context.Context, t *testing.T, s *downloadSit
 		s.assertChanges(t, "killed before the call", kind, id)
 
 		sent, id = s.atClient(ctx, t, kind, true, 0)
+		chosen = answer(sent)
 		kill, started = s.killed(ctx, t)
 		s.downloadClients.Taken(kind, kill)
-		if err := s.api.Expect(ctx, http.StatusOK, "removal-killed-after", http.MethodPost, removal(sent), keep, nil); err == nil {
+		if err := s.api.Expect(ctx, http.StatusOK, "removal-killed-after", http.MethodPost, removal(sent), chosen, nil); err == nil {
 			t.Errorf("%s: a killed Bloom answers", kind)
 		}
 		started()
 		s.later(ctx, t)
-		s.see(ctx, t, kind+", killed after the call", sent, func(now download) bool { return now.RemovedAt != nil })
+		s.see(ctx, t, kind+", killed after the call", sent, func(now download) bool { return now.RemovedAt != nil && now.FilesUnclear == test.deletes })
 		s.assertChanges(t, "killed after the call", kind, id, call)
 
 		for _, fault := range []struct {
@@ -179,9 +232,10 @@ func checkRemovalWithoutAnswer(ctx context.Context, t *testing.T, s *downloadSit
 			jobs int
 		}{{standin.AddCut, 0}, {standin.AddProxyAccepted, 0}, {standin.AddProxyRefused, 1}} {
 			sent, id := s.atClient(ctx, t, kind, true, fault.jobs)
+			chosen := answer(sent)
 			s.downloadClients.ChangeFault(kind, fault.name)
 			var now download
-			s.do(ctx, t, http.StatusOK, "removal-unclear", http.MethodPost, removal(sent), keep, &now)
+			s.do(ctx, t, http.StatusOK, "removal-unclear", http.MethodPost, removal(sent), chosen, &now)
 			s.downloadClients.ChangeFault(kind, "")
 			if now.RemovedAt != nil || now.Removal.State != "running" {
 				t.Errorf("%s: %s: at once it is %+v", kind, fault.name, now)
@@ -190,7 +244,8 @@ func checkRemovalWithoutAnswer(ctx context.Context, t *testing.T, s *downloadSit
 				s.turnOver(ctx, t, sent)
 			}
 			s.see(ctx, t, kind+": "+string(fault.name), sent, func(now download) bool {
-				return (now.RemovedAt != nil) == (fault.jobs == 0) && (now.Removal.State == "failed") == (fault.jobs == 1)
+				return (now.RemovedAt != nil) == (fault.jobs == 0) && (now.Removal.State == "failed") == (fault.jobs == 1) &&
+					now.FilesUnclear == (test.deletes && fault.jobs == 0)
 			})
 			s.assertChanges(t, string(fault.name), kind, id, call)
 		}

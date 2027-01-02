@@ -368,6 +368,213 @@ it.each([
   expect(await screen.findByText(/Bloom removed Release\.1/u)).toBeVisible();
 });
 
+const deletion = (count: number) => ({
+  fingerprint: "1.print",
+  count,
+  size: 5_200_000_000,
+  files: Array.from({ length: Math.min(count, 20) }, (_, index) => ({
+    path: `/data/one/${String(index + 1)}.mkv`,
+    size: 1,
+  })),
+});
+
+it("deletes the files only after the second choice, and shows them first", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    mockDownload(1, { phase: "following", job: job({ state: "finished" }) }),
+  ]);
+  setMockRemovalPlan({
+    way: "keep_files",
+    folder: "/data/one",
+    deletion: deletion(414),
+  });
+  renderApp("/downloads?view=ended");
+  const open = await screen.findByRole("button", { name: "Remove… Release.1" });
+  await user.click(open);
+  const question = screen.getByRole("dialog");
+  const keeps = await within(question).findByRole("radio", {
+    name: "Keep them",
+  });
+  const deletes = within(question).getByRole("radio", {
+    name: "Delete them too: 414 files, 5.2 GB",
+  });
+  expect(keeps).toBeChecked();
+  expect(question).toHaveTextContent("Its files are in /data/one.");
+  expect(question).not.toHaveTextContent("1.mkv");
+  await user.click(deletes);
+  await user.keyboard("{Enter}");
+  expect(mockDownloadsActed()).toEqual([]);
+  const files = within(question).getByRole("group", {
+    name: "Files to delete",
+  });
+  expect(within(files).getAllByRole("listitem")).toHaveLength(20);
+  expect(files).toHaveTextContent("And 394 more files.");
+  expect(files).toHaveTextContent("also for your media library");
+  expect(
+    within(question).queryByRole("button", { name: /keep its files/u }),
+  ).toBeNull();
+  await user.click(
+    within(question).getByRole("button", { name: "Delete 414 files" }),
+  );
+  expect(
+    await screen.findByText(
+      "Bloom removed Release.1 at Alpha, with its files. You find it under Ended.",
+    ),
+  ).toBeVisible();
+  expect(mockDownloadsActed()).toEqual(["delete_files Release.1"]);
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent(
+    /Removed.*Bloom removed it at Alpha just now.*, with its files\./u,
+  );
+  expect(within(row).queryByRole("button")).toBeNull();
+});
+
+it("does not say that the files are there when nobody knows", async () => {
+  const user = userEvent.setup();
+  signIn();
+  const download = mockDownload(1, { phase: "following", job: job() });
+  setMockDownloads([download]);
+  setMockRemovalPlan({ way: "keep_files", deletion: deletion(1) });
+  server.use(
+    http.post(`${LIST}/:id/removal`, () =>
+      HttpResponse.json({
+        ...download,
+        removed_at: "2027-01-02T12:00:00Z",
+        files_unclear: true,
+        updated_at: download.created_at,
+      }),
+    ),
+  );
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  await user.click(await screen.findByRole("radio", { name: /^Delete/u }));
+  await user.click(screen.getByRole("button", { name: "Delete 1 file" }));
+  expect(
+    await screen.findByText(
+      "Bloom removed Release.1 at Alpha, and has not seen that its files are gone. You find it under Needs you.",
+    ),
+  ).toBeVisible();
+});
+
+it("says that the trash still takes space", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([mockDownload(1, { phase: "following", job: job() })]);
+  setMockRemovalPlan({
+    way: "keep_files",
+    deletion: { ...deletion(3), trash: true },
+  });
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  await user.click(
+    await screen.findByRole("radio", {
+      name: "Move them to the trash too: 3 files, 5.2 GB",
+    }),
+  );
+  expect(
+    screen.getByRole("group", { name: "Files to delete" }),
+  ).toHaveTextContent("In the trash of the client, they still take space.");
+  await user.click(
+    screen.getByRole("button", { name: "Move 3 files to the trash" }),
+  );
+  expect(
+    await screen.findByText(/and its files are in the trash there/u),
+  ).toBeVisible();
+  await user.click(screen.getByRole("link", { name: "Ended" }));
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent(
+    "its files are in the trash of Alpha. They still take space there.",
+  );
+});
+
+it("keeps the files when the person goes back to the first choice", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([mockDownload(1, { phase: "following", job: job() })]);
+  setMockRemovalPlan({ way: "keep_files", deletion: deletion(1) });
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  await user.click(
+    await screen.findByRole("radio", {
+      name: "Delete them too: 1 file, 5.2 GB",
+    }),
+  );
+  expect(screen.getByRole("button", { name: "Delete 1 file" })).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "Keep them" }));
+  await user.click(
+    screen.getByRole("button", { name: "Remove the job, keep its files" }),
+  );
+  await screen.findByText(/Its files|its files are still there/u);
+  expect(mockDownloadsActed()).toEqual(["keep_files Release.1"]);
+});
+
+it.each([
+  ["shared", "Another torrent at Alpha has some of these files too."],
+  ["crowded", "More than 50 other torrents lie in the same folder at Alpha."],
+  ["busy", "Alpha checks the files now."],
+  ["unknown", "Alpha does not say exactly which files these are."],
+])("says why the files must stay: %s", async (refusal, text) => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([mockDownload(1, { phase: "following", job: job() })]);
+  setMockRemovalPlan({ way: "keep_files", deletion: { refusal } });
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  const question = screen.getByRole("dialog");
+  expect(
+    await within(question).findByText(new RegExp(text, "u")),
+  ).toBeVisible();
+  expect(within(question).queryByRole("radio")).toBeNull();
+  expect(
+    within(question).getByRole("button", {
+      name: "Remove the job, keep its files",
+    }),
+  ).toBeVisible();
+});
+
+it("says that the files have changed since the question, and what nobody knows", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    mockDownload(1, { phase: "following", job: job() }),
+    mockDownload(2, {
+      phase: "following",
+      job: job({ state: "finished", location: "/data/two" }),
+      removed_at: "2027-01-02T12:00:00Z",
+      files_unclear: true,
+    }),
+  ]);
+  setMockRemovalPlan({ way: "keep_files", deletion: deletion(2) });
+  server.use(
+    http.post(`${LIST}/:id/removal`, () =>
+      indexerRefusal(409, "download_files_changed"),
+    ),
+  );
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  await user.click(await screen.findByRole("radio", { name: /^Delete/u }));
+  await user.click(screen.getByRole("button", { name: "Delete 2 files" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "So nothing was deleted. Choose Remove again",
+  );
+  await user.click(screen.getByRole("link", { name: /^Needs you/u }));
+  const row = await rowOf(/^Release\.2/u);
+  expect(row).toHaveTextContent(
+    "Its files were to go too, but Bloom has not seen that they are gone. Look for them: /data/two",
+  );
+  expect(within(row).getByRole("button", { name: /^Handled/u })).toBeVisible();
+});
+
 it("pauses what the client would delete with its folder", async () => {
   const user = userEvent.setup();
   signIn();

@@ -97,12 +97,16 @@ export function seedingText(
 // Where a removal stands whose answer did not come.
 export function removalText({ removal, client }: Download): string | undefined {
   const pause = removal?.way === "pause";
-  if (removal !== undefined && !pause && removal.way !== "keep_files") {
+  if (
+    removal !== undefined &&
+    !["pause", "keep_files", "delete_files"].includes(removal.way)
+  ) {
     return `${client.name} gave no clear answer to something that this version of Bloom does not know. Look at the job there.`;
   }
+  const what = removal?.way === "delete_files" ? "it with its files" : "it";
   switch (removal?.state) {
     case "running":
-      return `Bloom asked ${client.name} to ${pause ? "pause" : "remove"} it, and has no answer yet.`;
+      return `Bloom asked ${client.name} to ${pause ? "pause" : "remove"} ${what}, and has no answer yet.`;
     case "unclear":
       return `${client.name} gave no clear answer to the ${pause ? "pause" : "removal"}. Bloom looks when it answers again.`;
     case "failed":
@@ -116,6 +120,11 @@ export function removalText({ removal, client }: Download): string | undefined {
 // them, and its words for that begin with "files_".
 export function knowsItsFiles({ handled_how: how }: Download): boolean {
   return how?.startsWith("files_") !== true;
+}
+
+// Whether its files went with the job, and Bloom has seen it.
+export function isDeleted({ handled_how: how }: Download): boolean {
+  return how === "files_deleted" || how === "files_trashed";
 }
 
 // Whether the client has the job no more, although it was not done.
@@ -234,8 +243,8 @@ export function progressText({
 // What a person needs of a job that ended: where its files are, or why it failed.
 export function endText(download: Download): string | undefined {
   const { job } = download;
-  if (!knowsItsFiles(download)) {
-    return undefined;
+  if (!knowsItsFiles(download) || download.files_unclear === true) {
+    return undefined; // The line about the removal says what is to say about its files.
   }
   if (job?.state === "finished") {
     return job.location === undefined ? undefined : `In ${job.location}`;
@@ -384,6 +393,8 @@ export function describeActionError(
     switch (error.code) {
       case "download_in_other_phase":
         return "This download has changed in the meantime, so nothing was done. The list shows its state now.";
+      case "download_files_changed":
+        return "The files have changed since the question, or it was open for more than 10 minutes. So nothing was deleted. Choose Remove again to see what is there now.";
       case "download_removal_changed":
         return `The job has changed since the question, so nothing was done. Choose Remove again to see what ${client.name} can do now.`;
       case "download_client_check_failed":

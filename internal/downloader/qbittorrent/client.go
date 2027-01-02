@@ -67,11 +67,15 @@ type Client struct {
 	// paused is what the session said at pauseRead.
 	paused    bool
 	pauseRead time.Time
+
+	// lookWait is the time between two looks whether files are gone.
+	lookWait time.Duration
 }
 
 var (
 	_ core.DownloadClientReader = (*Client)(nil)
 	_ core.DownloadFileLister   = (*Client)(nil)
+	_ core.DownloadFileDeleter  = (*Client)(nil)
 )
 
 // New checks the configuration. It makes no call.
@@ -86,7 +90,7 @@ func New(config Config) (*Client, error) {
 	if config.Login == nil {
 		config.Login = func(ctx context.Context, attempt func(context.Context) error) error { return attempt(ctx) }
 	}
-	client := &Client{endpoint: strings.TrimRight(config.Address, "/") + "/api/v2/", config: config, guard: guard}
+	client := &Client{endpoint: strings.TrimRight(config.Address, "/") + "/api/v2/", config: config, guard: guard, lookWait: time.Second}
 	if config.APIKey != (core.SecretText{}) {
 		client.session = http.Header{"Authorization": {"Bearer " + config.APIKey.Reveal()}}
 	}
@@ -99,19 +103,10 @@ func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text
 // Test signs in and checks the version and the category.
 func (c *Client) Test(ctx context.Context, category string) (core.DownloadClientInfo, error) {
 	const operation = "test"
-	answer, err := c.get(ctx, operation, "app/version", nil)
-	if err != nil {
-		return core.DownloadClientInfo{}, err
-	}
-	version, supported := downloader.ReadVersion(string(answer), oldest)
-	if version == "" {
-		return core.DownloadClientInfo{}, failure(operation, core.DownloadClientMalformed)
-	}
+	version, err := c.version(ctx, operation)
 	info := core.DownloadClientInfo{Version: version}
-	if !supported {
-		old := failure(operation, core.DownloadClientOldVersion)
-		old.Detail = oldVersionDetail
-		return info, old
+	if err != nil {
+		return info, err
 	}
 	settings, err := c.settings(ctx, operation)
 	if err != nil {
@@ -125,6 +120,24 @@ func (c *Client) Test(ctx context.Context, category string) (core.DownloadClient
 		return info, failure(operation, core.DownloadClientUnknownCategory)
 	}
 	return info, nil
+}
+
+// version returns also an old one, together with its error.
+func (c *Client) version(ctx context.Context, operation string) (string, error) {
+	answer, err := c.get(ctx, operation, "app/version", nil)
+	if err != nil {
+		return "", err
+	}
+	version, supported := downloader.ReadVersion(string(answer), oldest)
+	if version == "" {
+		return "", failure(operation, core.DownloadClientMalformed)
+	}
+	if !supported {
+		old := failure(operation, core.DownloadClientOldVersion)
+		old.Detail = oldVersionDetail
+		return version, old
+	}
+	return version, nil
 }
 
 // settings are the ones that an addition depends on.

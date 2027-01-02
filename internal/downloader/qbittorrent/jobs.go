@@ -211,11 +211,8 @@ func (c *Client) Files(ctx context.Context, ref core.DownloadJobRef) ([]core.Dow
 	if err != nil {
 		return nil, err
 	}
-	var records []struct {
-		Name string
-		Size int64
-	}
-	if err := c.read(ctx, operation, "torrents/files", url.Values{"hash": {one.Hash}}, &records); err != nil {
+	records, err := c.fileNames(ctx, operation, one.Hash)
+	if err != nil {
 		return nil, err
 	}
 	files := make([]core.DownloadFile, 0, len(records))
@@ -226,6 +223,23 @@ func (c *Client) Files(ctx context.Context, ref core.DownloadJobRef) ([]core.Dow
 		files = append(files, core.DownloadFile{Path: join(one.folder(), record.Name), Size: record.Size})
 	}
 	return files, nil
+}
+
+// fileName is a file with its path in the torrent.
+type fileName struct {
+	Name string
+	Size int64
+}
+
+func (c *Client) fileNames(ctx context.Context, operation, hash string) ([]fileName, error) {
+	var records []fileName
+	if err := c.read(ctx, operation, "torrents/files", url.Values{"hash": {hash}}, &records); err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(records, func(one fileName) bool { return one.Name == "" }) {
+		return nil, failure(operation, core.DownloadClientMalformed)
+	}
+	return records, nil
 }
 
 // checkRef refuses a list of hashes, and "all".

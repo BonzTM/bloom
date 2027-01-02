@@ -297,22 +297,27 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 const endDownloadRemoval = `-- name: EndDownloadRemoval :exec
 UPDATE downloads
 SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = COALESCE($1, removed_at), handled_at = COALESCE($2, handled_at),
-    handled_how = CASE WHEN $2 IS NULL THEN handled_how ELSE 'paused' END
-WHERE id = $3 AND removal_at = $4
+    handled_how = CASE WHEN $2 IS NULL THEN handled_how ELSE $3 END
+WHERE id = $4 AND (removal_at = $5
+    OR (removal_at IS NULL AND removal_how = 'delete_files' AND removed_at >= $5))
 `
 
 type EndDownloadRemovalParams struct {
-	RemovedAt sql.NullTime
-	PausedAt  sql.NullTime
-	ID        string
-	BegunAt   sql.NullTime
+	RemovedAt  sql.NullTime
+	SettledAt  sql.NullTime
+	SettledHow string
+	ID         string
+	BegunAt    sql.NullTime
 }
 
-// A clear answer of the client. The times are empty for what it did not do.
+// A clear answer of the client. The times are empty for what it did not do. settled_at is for what
+// leaves nothing for a person. A look can be faster than a deletion, and knows nothing about the
+// files, so this answer still counts then.
 func (q *Queries) EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error {
 	_, err := q.db.ExecContext(ctx, endDownloadRemoval,
 		arg.RemovedAt,
-		arg.PausedAt,
+		arg.SettledAt,
+		arg.SettledHow,
 		arg.ID,
 		arg.BegunAt,
 	)
@@ -1076,7 +1081,7 @@ SET phase = 'following', reason = '', job_id = $1, job_state = $2, look = $3,
     handled_how = CASE WHEN CAST($9 AS INTEGER) = 1 THEN '' WHEN CAST($10 AS INTEGER) = 1 THEN 'paused' ELSE handled_how END,
     removal_at = CASE WHEN CAST($10 AS INTEGER) = 1 THEN NULL ELSE removal_at END,
     removal_until = CASE WHEN CAST($10 AS INTEGER) = 1 THEN NULL ELSE removal_until END,
-    removal_how = CASE WHEN CAST($10 AS INTEGER) = 1 THEN '' ELSE removal_how END,
+    removal_how = CASE WHEN CAST($10 AS INTEGER) = 1 OR CAST($11 AS INTEGER) = 1 THEN '' ELSE removal_how END,
     removed_at = CASE WHEN CAST($11 AS INTEGER) = 1 THEN NULL ELSE removed_at END,
     sealed_ref = CASE WHEN CAST($12 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE client_id = $13 AND mark = $14 AND look_number = $15
@@ -1131,9 +1136,9 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 
 const settleDownloadRemovals = `-- name: SettleDownloadRemovals :execrows
 UPDATE downloads
-SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = $1, absent_since = NULL
+SET removal_at = NULL, removal_until = NULL, removal_how = CASE WHEN removal_how = 'delete_files' THEN removal_how ELSE '' END, removed_at = $1, absent_since = NULL
 WHERE client_id = $2 AND phase = 'following' AND look_number < $3
-  AND removal_how = 'keep_files' AND removal_at < $1 AND (looked_at IS NULL OR looked_at <= removal_until)
+  AND removal_how IN ('keep_files', 'delete_files') AND removal_at < $1 AND (looked_at IS NULL OR looked_at <= removal_until)
 `
 
 type SettleDownloadRemovalsParams struct {
@@ -1143,7 +1148,7 @@ type SettleDownloadRemovalsParams struct {
 }
 
 // The answer to a removal was lost, and the job is gone. One that a look saw after the turn was
-// not removed by Bloom.
+// not removed by Bloom. removal_how stays for a deletion, because nobody knows about the files.
 func (q *Queries) SettleDownloadRemovals(ctx context.Context, arg SettleDownloadRemovalsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, settleDownloadRemovals, arg.At, arg.ClientID, arg.LookNumber)
 	if err != nil {

@@ -75,6 +75,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download stays paused after an older look":       testLookFromBeforeThePause,
 		"download that somebody dealt with is not open":   testHandledIsNotOpen,
 		"download with a removal of a newer version":      testRemovalOfANewerVersion,
+		"download is removed with its files":              testDownloadFilesDeleted,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"sends of each client for the alerts":             testClientSends,

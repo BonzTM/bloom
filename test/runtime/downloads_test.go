@@ -165,6 +165,7 @@ type download struct {
 	MissingSince                *time.Time `json:"missing_since"`
 	RemovedAt                   *time.Time `json:"removed_at"`
 	HandledHow                  string     `json:"handled_how"`
+	FilesUnclear                bool       `json:"files_unclear"`
 	Removal                     struct{ State string }
 }
 

@@ -258,7 +258,9 @@ type Querier interface {
 	// Some for each client, so that many for one of them hide no other one.
 	DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error)
 	DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error)
-	// A clear answer of the client. The times are empty for what it did not do.
+	// A clear answer of the client. The times are empty for what it did not do. settled_at is for what
+	// leaves nothing for a person. A look can be faster than a deletion, and knows nothing about the
+	// files, so this answer still counts then.
 	EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
@@ -753,7 +755,7 @@ type Querier interface {
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
 	// The answer to a removal was lost, and the job is gone. One that a look saw after the turn was
-	// not removed by Bloom.
+	// not removed by Bloom. removal_how stays for a deletion, because nobody knows about the files.
 	SettleDownloadRemovals(ctx context.Context, arg SettleDownloadRemovalsParams) (int64, error)
 	// A turn that ends after unreal_at is longer than any turn: the clock was set back.
 	SettleInterruptedDownloads(ctx context.Context, arg SettleInterruptedDownloadsParams) (int64, error)

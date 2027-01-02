@@ -13,7 +13,7 @@ import {
   type DownloadTarget,
   type DownloadView,
   type RemovalPlan,
-  type RemovalWay,
+  type RemovalChoice,
 } from "./download-schemas.js";
 
 const PATH = "api/v1/downloaders/downloads";
@@ -93,10 +93,10 @@ export class DownloadsApi {
     );
   }
 
-  remove(id: string, way: RemovalWay): Promise<Download> {
+  remove(id: string, choice: RemovalChoice): Promise<Download> {
     return this.#client.requestJson(`${PATH}/${id}/removal`, downloadSchema, {
       method: "POST",
-      body: { way },
+      body: choice,
       timeoutMs: CLIENT_TIMEOUT_MS,
     });
   }

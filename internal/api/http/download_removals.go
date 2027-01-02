@@ -14,7 +14,7 @@ import (
 // downloadRemovals takes jobs out of their client. *queue.Remover satisfies it.
 type downloadRemovals interface {
 	Plan(ctx context.Context, id string) (core.DownloadRemovalPlan, error)
-	Remove(ctx context.Context, id string, way core.DownloadRemovalWay) (core.Download, error)
+	Remove(ctx context.Context, id string, way core.DownloadRemovalWay, fingerprint string) (core.Download, error)
 }
 
 // downloadRemovalPlanResponse is what a person has to know before they decide.
@@ -27,6 +27,44 @@ type downloadRemovalPlanResponse struct {
 	Inside bool `json:"inside,omitempty"`
 	// Seeding is absent when the site asks for nothing.
 	Seeding *downloadSeedingResponse `json:"seeding,omitempty"`
+	// Deletion is absent for a client that cannot delete the files of one job alone.
+	Deletion *downloadDeletionResponse `json:"deletion,omitempty"`
+}
+
+// maxShownFiles bounds the list for the reader. Count and Size are for all of them.
+const maxShownFiles = 20
+
+// downloadDeletionResponse is what would be gone. Either Refusal is set, or the rest.
+type downloadDeletionResponse struct {
+	Refusal     core.DownloadDeletionRefusal `json:"refusal,omitempty"`
+	Fingerprint string                       `json:"fingerprint,omitempty"`
+	Count       int                          `json:"count,omitempty"`
+	Size        int64                        `json:"size,omitempty"`
+	Files       []downloadFileResponse       `json:"files,omitempty"`
+	// Trash says that they go to the trash of the client, where they still take space.
+	Trash bool `json:"trash,omitempty"`
+}
+
+type downloadFileResponse struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+func downloadDeletionDTO(plan *core.DownloadDeletionPlan) *downloadDeletionResponse {
+	if plan == nil {
+		return nil
+	}
+	if plan.Refusal != "" {
+		return &downloadDeletionResponse{Refusal: plan.Refusal}
+	}
+	response := &downloadDeletionResponse{Fingerprint: plan.Fingerprint, Count: len(plan.Files), Trash: plan.Trash}
+	for index, file := range plan.Files {
+		response.Size += file.Size
+		if index < maxShownFiles {
+			response.Files = append(response.Files, downloadFileResponse(file))
+		}
+	}
+	return response
 }
 
 // downloadSeedingResponse is what the site asks for, and what the torrent has.
@@ -38,7 +76,7 @@ type downloadSeedingResponse struct {
 }
 
 func downloadRemovalPlanDTO(plan core.DownloadRemovalPlan) downloadRemovalPlanResponse {
-	response := downloadRemovalPlanResponse{Way: plan.Way, Refusal: plan.Refusal, Size: plan.Size, Folder: plan.Folder, Inside: plan.Inside}
+	response := downloadRemovalPlanResponse{Way: plan.Way, Refusal: plan.Refusal, Size: plan.Size, Folder: plan.Folder, Inside: plan.Inside, Deletion: downloadDeletionDTO(plan.Deletion)}
 	if plan.Asked != (core.Seeding{}) {
 		response.Seeding = &downloadSeedingResponse{
 			AskedMinutes: int64(plan.Asked.Time / time.Minute), AskedRatio: float64(plan.Asked.Percent) / 100,
@@ -50,6 +88,8 @@ func downloadRemovalPlanDTO(plan core.DownloadRemovalPlan) downloadRemovalPlanRe
 
 type removeDownloadRequest struct {
 	Way core.DownloadRemovalWay `json:"way"`
+	// Fingerprint is the one of the question. Only a deletion has it, and always.
+	Fingerprint string `json:"fingerprint"`
 }
 
 // downloadRemovalResponse is a removal without an answer.
@@ -90,13 +130,17 @@ func (s *Server) handleRemoveDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !request.Way.Valid() {
-		s.writeValidation(w, r, []httputil.FieldError{{Field: "way", Code: "invalid", Message: "must be keep_files or pause, as the question says"}})
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "way", Code: "invalid", Message: "must be keep_files, pause, or delete_files, as the question says"}})
+		return
+	}
+	if (request.Way == core.DownloadRemovalDeletesFiles) != (request.Fingerprint != "") || len(request.Fingerprint) > maxFingerprint {
+		s.writeValidation(w, r, []httputil.FieldError{{Field: "fingerprint", Code: "invalid", Message: "must be the one of the question, and only for delete_files"}})
 		return
 	}
 	if !s.allowDownloadRemoval(w, r) {
 		return
 	}
-	download, err := s.downloadRemovals.Remove(r.Context(), id, request.Way)
+	download, err := s.downloadRemovals.Remove(r.Context(), id, request.Way, request.Fingerprint)
 	s.auditDownload(r, "remove", id, err != nil, removalReason(request.Way, download, err))
 	if err != nil {
 		writeError(w, r, s.logger, err)
@@ -104,6 +148,9 @@ func (s *Server) handleRemoveDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, downloadDTO(download, s.clock.Now()))
 }
+
+// maxFingerprint is longer than each one.
+const maxFingerprint = 200
 
 // removalReason says in the security log what Bloom did, or why not.
 func removalReason(way core.DownloadRemovalWay, download core.Download, err error) string {
