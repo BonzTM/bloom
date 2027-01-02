@@ -395,6 +395,8 @@ type Querier interface {
 	HandleDownload(ctx context.Context, arg HandleDownloadParams) (int64, error)
 	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
 	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)
+	// What Bloom sent of a release before, for a block that knows no file.
+	HashesOfRelease(ctx context.Context, fingerprint string) ([]HashesOfReleaseRow, error)
 	// An older version must see all of them as off, also after somebody turned one on there. Even
 	// then it makes no call: it waits for free_at, and nothing there changes that.
 	HideDefinitionSites(ctx context.Context, neverAt string) error

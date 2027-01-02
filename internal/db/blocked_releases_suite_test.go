@@ -163,6 +163,54 @@ func testBlockDownload(t *testing.T, s *downloadSuite) {
 	}
 }
 
+// testBlockOfASentRelease: a block from a search knows no file, but Bloom can have sent this release
+// before. The newest file counts, and a hash that the block has stays.
+func testBlockOfASentRelease(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	block := func(fingerprint string) core.TorrentHashes {
+		t.Helper()
+		stored, _, err := s.store.BlockRelease(t.Context(), newBlock(t, fingerprint, siteStart))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stored.Hashes
+	}
+	sent := core.TorrentHashes{One: "one", Two: "two"}
+	s.send(t, s.create(t, "sent").ID, 0)
+	if got := block("sent"); got != sent {
+		t.Errorf("blocked after a send: %+v, want %+v", got, sent)
+	}
+	hash := func(download core.Download, one string) {
+		t.Helper()
+		if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET hash_one = '"+one+"' WHERE id = '"+download.ID+"'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	twice := s.create(t, "blocked twice")
+	if got := block("blocked twice"); got != (core.TorrentHashes{}) {
+		t.Errorf("one without a file has %+v", got)
+	}
+	for _, one := range []string{"first", "second"} {
+		hash(twice, one)
+		if got := block("blocked twice"); got != (core.TorrentHashes{One: "first"}) {
+			t.Errorf("blocked again with the file %q: %+v", one, got)
+		}
+	}
+	older, newer := s.create(t, "two files"), s.newDownload(t, "two files", siteStart.Add(time.Hour))
+	s.saw(t, older, 0, core.DownloadFailed)
+	if _, _, err := s.store.CreateDownload(t.Context(), newer); err != nil {
+		t.Fatal(err)
+	}
+	hash(older, "older")
+	hash(newer, "newer")
+	if got := block("two files"); got.One != "newer" {
+		t.Errorf("of two files: %+v, want the newer one", got)
+	}
+	if got := block("never sent"); got != (core.TorrentHashes{}) {
+		t.Errorf("a release that Bloom never sent has %+v", got)
+	}
+}
+
 // testBlockedReleaseIsNotSent: DL-11 at each step that leads to a send.
 func testBlockedReleaseIsNotSent(t *testing.T, s *downloadSuite) {
 	t.Helper()
@@ -220,14 +268,15 @@ func testBlockedReleaseIsNotSent(t *testing.T, s *downloadSuite) {
 	block("waits", core.TorrentHashes{})
 	_, err = start(waits, core.TorrentHashes{One: "a", Two: "b"})
 	refused("the block came during the fetch", err)
-	elsewhere := block("the other site", core.TorrentHashes{One: "one", Two: "two"})
-	claim, err := start(other, core.TorrentHashes{One: "else", Two: "two"})
+	// Not the torrent that s.send has, because the block of "unclear" knows that one.
+	elsewhere := block("the other site", core.TorrentHashes{One: "here", Two: "shared"})
+	claim, err := start(other, core.TorrentHashes{One: "else", Two: "shared"})
 	refused("the same torrent of another site", err)
-	outcome := core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: core.DownloadReasonBlocked, NextTryAt: siteStart, At: siteStart, Hashes: core.TorrentHashes{One: "else", Two: "two"}}
+	outcome := core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: core.DownloadReasonBlocked, NextTryAt: siteStart, At: siteStart, Hashes: core.TorrentHashes{One: "else", Two: "shared"}}
 	if err := s.store.EndDownloadTurn(t.Context(), claim, outcome); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.get(t, other.ID); got.Retry() != core.DownloadRetryBlocked || got.Hashes.Two != "two" {
+	if got := s.get(t, other.ID); got.Retry() != core.DownloadRetryBlocked || got.Hashes.Two != "shared" {
 		t.Errorf("the torrent of the other site: retry %q, hashes %+v", got.Retry(), got.Hashes)
 	}
 	if err := s.store.UnblockRelease(t.Context(), elsewhere.ID); err != nil {

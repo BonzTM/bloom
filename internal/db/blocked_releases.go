@@ -71,6 +71,12 @@ func (s *downloads) block(ctx context.Context, release core.BlockedRelease) (cor
 	if !core.ValidID(release.ID) || release.Fingerprint == "" || release.Name == "" || !release.Protocol.Valid() || release.BlockedAt.IsZero() {
 		return core.BlockedRelease{}, core.ErrInvalidArgument
 	}
+	if release.Hashes == (core.TorrentHashes{}) {
+		var err error
+		if release.Hashes, err = s.sentHashes(ctx, release.Fingerprint); err != nil {
+			return core.BlockedRelease{}, err
+		}
+	}
 	at := core.NormalizeTime(release.BlockedAt)
 	if s.postgres != nil {
 		if err := s.postgres.BlockRelease(ctx, postgres.BlockReleaseParams{
@@ -182,6 +188,22 @@ func (s *downloads) BlockedFingerprints(ctx context.Context, fingerprints []stri
 		found, err = s.sqlite.BlockedFingerprints(ctx, string(encoded))
 	}
 	return found, wrapDB(operation, err)
+}
+
+// sentHashes returns the torrent that Bloom last had of a release, and nothing without one.
+func (s *downloads) sentHashes(ctx context.Context, fingerprint string) (core.TorrentHashes, error) {
+	if s.postgres != nil {
+		rows, err := s.postgres.HashesOfRelease(ctx, fingerprint)
+		if err != nil || len(rows) == 0 {
+			return core.TorrentHashes{}, err
+		}
+		return core.TorrentHashes{One: rows[0].HashOne, Two: rows[0].HashTwo}, nil
+	}
+	rows, err := s.sqlite.HashesOfRelease(ctx, fingerprint)
+	if err != nil || len(rows) == 0 {
+		return core.TorrentHashes{}, err
+	}
+	return core.TorrentHashes{One: rows[0].HashOne, Two: rows[0].HashTwo}, nil
 }
 
 // learnHashes changes nothing for a release that nobody blocks any more.
