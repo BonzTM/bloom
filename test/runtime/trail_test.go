@@ -5,13 +5,18 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/BonzTM/bloom/test/runtime/harness"
+	"github.com/BonzTM/bloom/test/runtime/records"
 )
+
+// trailRoute is the route of a version that records the steps of requests.
+const trailRoute = "/titles/{kind}/{provider}/{provider_id}/trail"
 
 // trail describes the steps of the newest request for a title, as somebody gets them.
 // A question mark is a step whose time Bloom has not recorded.
@@ -65,7 +70,7 @@ func (s *site) trails(ctx context.Context, t *testing.T, person *harness.Client,
 // says where Bloom has none (OP-1 in spec 0006).
 func checkOlderTrail(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
 	t.Helper()
-	if olderHas(t, "/titles/{kind}/{provider}/{provider_id}/trail") {
+	if olderHas(t, trailRoute) {
 		t.Log("the older version records the steps itself; back-trail covers that")
 		return
 	}
@@ -99,23 +104,37 @@ func checkTrailBack(ctx context.Context, t *testing.T, s *site, state *rollback)
 	t.Helper()
 	deleted := state.requests[movieDeclined]
 	s.do(ctx, t, http.StatusNoContent, "back-delete", http.MethodDelete, "/requests/"+deleted, nil, nil)
-	after := s.stoppedAfter(ctx, t)["trail_steps"]
-	kept, gone := 0, 0
-	for _, row := range state.before["trail_steps"].Rows {
-		if text(row["request_id"]) == deleted {
-			gone++
-			continue
-		}
-		if find(after, "id", row["id"]) == nil {
-			t.Errorf("the older version lost the step %v", row)
-		}
-		kept++
-	}
-	if gone != 2 || kept == 0 || len(after.Rows) != kept {
-		t.Errorf("%d steps before, %d of the deleted request, %d after", len(state.before["trail_steps"].Rows), gone, len(after.Rows))
-	}
+	s.sameSteps(t, state, s.stoppedAfter(ctx, t))
 	if err := s.bloom.Start(ctx, *older); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// sameSteps compares every step from before the step back with all its values. Only those
+// of the deleted request are gone. An older version that records steps itself adds its
+// own, and one without trails adds none.
+func (s *site) sameSteps(t *testing.T, state *rollback, now records.Snapshot) {
+	t.Helper()
+	const table = "trail_steps"
+	before, deleted := state.before[table], 0
+	before.Rows = maps.Clone(before.Rows)
+	maps.DeleteFunc(before.Rows, func(_ string, row records.Row) bool {
+		gone := text(row["request_id"]) == state.requests[movieDeclined]
+		if gone {
+			deleted++
+		}
+		return gone
+	})
+	if deleted != 2 || len(before.Rows) == 0 {
+		t.Errorf("%d steps of the deleted request and %d others, want 2 and some", deleted, len(before.Rows))
+	}
+	if left := find(now[table], "request_id", state.requests[movieDeclined]); left != nil {
+		t.Errorf("a step of the deleted request is still there: %v", left)
+	}
+	for _, difference := range records.Compare(records.Snapshot{table: before}, records.Snapshot{table: now[table]}) {
+		if difference.What != records.NewRow || !olderHas(t, trailRoute) {
+			t.Errorf("unexpected: %s", difference)
+		}
 	}
 }
 
@@ -123,9 +142,13 @@ func checkTrailBack(ctx context.Context, t *testing.T, s *site, state *rollback)
 // the older version did has the times that the request holds.
 func checkTrailForward(ctx context.Context, t *testing.T, s *site, _ *rollback) {
 	t.Helper()
+	unsent := "requested, approved, sent"
+	if olderHas(t, trailRoute) {
+		unsent += " at radarr" // It recorded the step itself, with the connection.
+	}
 	s.trails(ctx, t, s.api, map[int]string{
 		movieFinished: "requested, approved, sent at radarr, available",
-		movieUnsent:   "requested, approved, sent",
+		movieUnsent:   unsent,
 		movieWaits:    "requested",
 	})
 	s.trails(ctx, t, s.member, map[int]string{movieFinished: "requested, approved, sent, available"})

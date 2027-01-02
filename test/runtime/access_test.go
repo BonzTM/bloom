@@ -322,7 +322,10 @@ func (s *site) realPath(ctx context.Context, t *testing.T, method, path string) 
 	film := s.anyItem(ctx, t)
 	known := map[string]string{
 		"media_server_id": s.serverID, "media_user_id": film.viewer, "library_id": film.library, "item_id": film.item,
-		"provider": "tmdb", "provider_id": "1", "role_id": noRecord, "code": s.inviteCode,
+		"provider": "tmdb", "provider_id": "1", "role_id": noRecord, "code": s.inviteCode, "kind": "movie",
+	}
+	if path == trailRoute {
+		known["provider_id"] = "3001" // The older installation has a request for it.
 	}
 	if strings.HasPrefix(path, "/password-reset/") {
 		known["code"] = strings.TrimPrefix(s.resetPath, "/reset/")
