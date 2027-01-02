@@ -86,7 +86,8 @@ build() {
     bin="$(realpath -- "$BLOOM_BIN")" || die "BLOOM_BIN does not exist"
     return
   fi
-  [ -f "$repo/internal/api/web/dist/index.html" ] || die "no frontend build; run: make web-ci web-build"
+  local problem
+  problem="$("$repo/scripts/check-web-build.sh" 2>&1)" || die "$problem"
   bin="$work/bloom"
   (cd "$repo" && CGO_ENABLED=0 go build -o "$bin" ./cmd/bloom) || die "the build failed"
 }
