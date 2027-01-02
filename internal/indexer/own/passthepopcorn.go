@@ -47,8 +47,8 @@ func searchPassThePopcorn(a account, query core.IndexerQuery) []request {
 }
 
 type popcornMovie struct {
-	GroupID  text              `json:"GroupId"`
-	Torrents []json.RawMessage `json:"Torrents"`
+	GroupID  text               `json:"GroupId"`
+	Torrents *[]json.RawMessage `json:"Torrents"`
 }
 
 type popcornRow struct {
@@ -60,34 +60,35 @@ type popcornRow struct {
 	Uploaded string `json:"UploadTime"`
 }
 
-// readPassThePopcorn: each movie has its releases. The times are in UTC.
+// readPassThePopcorn: each movie has its releases. For nothing found, the total is 0 or an
+// empty text: two public programs that use this interface take both as that.
 func readPassThePopcorn(a account, data []byte) (listing, error) {
 	var answer struct {
-		Total  *text          `json:"TotalResults"`
-		Movies []popcornMovie `json:"Movies"`
+		Total  *text             `json:"TotalResults"`
+		Movies []json.RawMessage `json:"Movies"`
 	}
 	if err := json.Unmarshal(data, &answer); err != nil || answer.Total == nil {
 		return listing{}, errUnknownAnswer
 	}
-	all := listing{skipped: map[core.IndexerSkip]int{}}
-	rows := 0
+	all := newListing()
 	for _, movie := range answer.Movies {
-		found, err := read(movie.Torrents, func(one popcornRow) row { return rowOfPopcorn(a, string(movie.GroupID), one) })
-		if err != nil {
-			return listing{}, err
-		}
-		rows += len(movie.Torrents)
-		all.releases = append(all.releases, found.releases...)
-		for skip, count := range found.skipped {
-			all.skipped[skip] += count
-		}
+		all = all.with(readMovie(a, movie))
 	}
-	if rows == 0 && *answer.Total != "0" && *answer.Total != "" {
+	if all.rows == 0 && *answer.Total != "0" && *answer.Total != "" {
 		return listing{}, errUnknownAnswer // It says that there are results, and has none.
 	}
-	return all, nil
+	return all.known()
 }
 
+func readMovie(a account, raw json.RawMessage) listing {
+	var movie popcornMovie
+	if err := json.Unmarshal(raw, &movie); err != nil || movie.Torrents == nil {
+		return unreadable()
+	}
+	return read(*movie.Torrents, func(one popcornRow) row { return rowOfPopcorn(a, string(movie.GroupID), one) })
+}
+
+// rowOfPopcorn: the times are in UTC.
 func rowOfPopcorn(a account, group string, one popcornRow) row {
 	found := row{
 		title: one.Name, size: string(one.Size), seeders: string(one.Seeders), leechers: string(one.Leechers),

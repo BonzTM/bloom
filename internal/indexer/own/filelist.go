@@ -61,7 +61,8 @@ var fileList = site{
 	speaks: speaker{search: searchFileList, read: readFileList, file: fileOfFileList, header: headerOfFileList, secrets: secretsOfFileList},
 }
 
-// fileListZone is the one of its dates, in summer and in winter.
+// fileListZone is the one of its dates. Two public programs read them with this offset all
+// year. Nothing public says what the site sends in summer, so a date can be an hour off then.
 var fileListZone = time.FixedZone("", 2*60*60)
 
 func fileListLogin(a account) string {
@@ -120,7 +121,7 @@ func readFileList(a account, data []byte) (listing, error) {
 			found.details = a.at("details.php", url.Values{"id": {string(one.ID)}})
 		}
 		return found
-	})
+	}).known()
 }
 
 // fileOfFileList adds the passkey, which the link of a result does not have.

@@ -14,6 +14,34 @@ import (
 type listing struct {
 	releases []core.IndexerRelease
 	skipped  map[core.IndexerSkip]int
+	// rows is how many results the site sent, also those that are skipped.
+	rows int
+}
+
+func newListing() listing { return listing{skipped: map[core.IndexerSkip]int{}} }
+
+// unreadable is a part of an answer that cannot be read. It counts as one result.
+func unreadable() listing {
+	return listing{rows: 1, skipped: map[core.IndexerSkip]int{core.IndexerSkipUnreadable: 1}}
+}
+
+// with adds the results of another part of the same answer.
+func (l listing) with(found listing) listing {
+	for skip, count := range found.skipped {
+		l.skipped[skip] += count
+	}
+	l.releases = append(l.releases, found.releases...)
+	l.rows += found.rows
+	return l
+}
+
+// known is for the whole answer. When it has results and none is of use, its form is another
+// one than Bloom knows, and an empty list would say that there was nothing to find.
+func (l listing) known() (listing, error) {
+	if l.rows > 0 && len(l.releases) == 0 {
+		return listing{}, errUnknownAnswer
+	}
+	return l, nil
 }
 
 // errUnknownAnswer is for an answer of another form than the one that the site is known for.
@@ -32,10 +60,10 @@ type row struct {
 	categories                 []int
 }
 
-// read makes the results of rows. One that cannot be used is skipped with the reason. When
-// none of them has the known form, the whole answer is unknown.
-func read[T any](raw []json.RawMessage, convert func(T) row) (listing, error) {
-	found := listing{skipped: map[core.IndexerSkip]int{}}
+// read makes the results of rows. One that cannot be used is skipped with the reason.
+func read[T any](raw []json.RawMessage, convert func(T) row) listing {
+	found := newListing()
+	found.rows = len(raw)
 	for _, one := range raw {
 		var fields T
 		if json.Unmarshal(one, &fields) != nil {
@@ -49,10 +77,7 @@ func read[T any](raw []json.RawMessage, convert func(T) row) (listing, error) {
 		}
 		found.releases = append(found.releases, release)
 	}
-	if len(raw) > 0 && found.skipped[core.IndexerSkipUnreadable]+found.skipped[core.IndexerSkipTitle] == len(raw) {
-		return listing{}, errUnknownAnswer
-	}
-	return found, nil
+	return found
 }
 
 func (r row) release() (core.IndexerRelease, core.IndexerSkip) {

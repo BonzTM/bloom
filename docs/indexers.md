@@ -164,7 +164,8 @@ also before the first download, and work in the same way as the others:
 | PassThePopcorn | API user and API key | name, IMDb ID. It has movies only |
 
 These sites do not publish how their interface works. Bloom follows what other public programs do, and was not
-tried at the sites themselves. So look at the first results. Nothing public says what these two answer to a wrong
+tried at the sites themselves. So look at the first results. In summer, the
+dates of FileList can be an hour off. Nothing public says what these two answer to a wrong
 key. When an answer is not what Bloom expects, it says so, and never shows an empty list instead.
 
 FileList and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour. It makes a call only

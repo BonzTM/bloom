@@ -315,6 +315,51 @@ func TestResultsThatCannotBeUsed(t *testing.T) {
 	}
 }
 
+// A movie with nothing that can be used costs the other movies nothing.
+func TestMoviesThatCannotBeUsed(t *testing.T) {
+	const good = `{"GroupId":"3","Torrents":[{"Id":7,"ReleaseName":"Good"}]}`
+	for bad, want := range map[string]core.IndexerSkip{
+		`{"GroupId":"4","Torrents":[{"Id":8}]}`:                                         core.IndexerSkipTitle,
+		`{"GroupId":"4","Torrents":["text"]}`:                                           core.IndexerSkipUnreadable,
+		`{"GroupId":"4","Torrents":[{"ReleaseName":"No number"}]}`:                      core.IndexerSkipLink,
+		`{"GroupId":"4","Torrents":[{"Id":8,"ReleaseName":"Large","Size":"a lot of"}]}`: core.IndexerSkipSize,
+		`{"GroupId":"4"}`:                 core.IndexerSkipUnreadable,
+		`{"GroupId":"4","Torrents":"no"}`: core.IndexerSkipUnreadable,
+		`4`:                               core.IndexerSkipUnreadable,
+	} {
+		for _, movies := range []string{good + "," + bad, bad + "," + good} {
+			answer := `{"TotalResults":"2","Movies":[` + movies + `]}`
+			results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), "passthepopcorn").Search(t.Context(), core.IndexerQuery{})
+			if err != nil || len(results.Releases) != 1 || results.Releases[0].Title != "Good" || !reflect.DeepEqual(results.Skipped, map[core.IndexerSkip]int{want: 1}) {
+				t.Errorf("%s: %+v, %v", movies, results, err)
+			}
+		}
+	}
+}
+
+// Nothing was found only when the site says so.
+func TestAnswersWithoutAUsefulResult(t *testing.T) {
+	for answer, want := range map[string]struct {
+		id   string
+		kind core.IndexerErrorKind
+	}{
+		`[{"id":1,"name":"Size","size":"large"}]`:                                    {"filelist", core.IndexerUnknownAnswer},
+		`[{"name":"No number"}]`:                                                     {"filelist", core.IndexerUnknownAnswer},
+		`[{"id":1},{"name":"No number"},3]`:                                          {"filelist", core.IndexerUnknownAnswer},
+		`{"TotalResults":"1","Movies":[{"Torrents":[{"ReleaseName":"No number"}]}]}`: {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":"1","Movies":[{"GroupId":"3","Torrents":[]}]}`:              {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":"","Movies":[{"GroupId":"3"}]}`:                             {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":null,"Movies":[]}`:                                          {"passthepopcorn", core.IndexerUnknownAnswer},
+		`{"TotalResults":"","Movies":[]}`:                                            {"passthepopcorn", ""},
+		`{"TotalResults":0}`:                                                         {"passthepopcorn", ""},
+	} {
+		results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), want.id).Search(t.Context(), core.IndexerQuery{})
+		if kindOf(err) != want.kind || want.kind == "" && err != nil || len(results.Releases) != 0 {
+			t.Errorf("%s: %+v, %v, want %q", answer, results, err, want.kind)
+		}
+	}
+}
+
 // SD-6: an answer with too many parts, or a very large one, ends this search and no more.
 func TestSD6HostileAnswers(t *testing.T) {
 	parts := `[` + strings.Repeat(`{},`, 200_000) + `{}]`
