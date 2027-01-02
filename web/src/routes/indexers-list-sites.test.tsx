@@ -299,7 +299,7 @@ it("says that Bloom cannot read the definition of a site any more", async () => 
   signInMockSession();
   renderApp("/admin/indexers");
   const row = await screen.findByRole("row", { name: /^My tracker/ });
-  expect(row).toHaveTextContent("cannot use the definition of the site");
+  expect(row).toHaveTextContent("cannot read its copy of the definition");
   await user.click(screen.getByRole("button", { name: "Edit My tracker" }));
   expect(
     await screen.findByText("Bloom cannot read its definition: line 2."),
@@ -355,4 +355,24 @@ it("opens the form again when the definition has changed, without what was enter
   expect(screen.getByLabelText("API key")).toHaveValue("");
   await user.type(screen.getByLabelText("API key"), `${mockTrackerKey}{enter}`);
   expect(await screen.findByText("Saved Tracker.")).toBeVisible();
+});
+
+it("says that a site needs a newer version, and not that it is broken", async () => {
+  setMockIndexerSites([
+    {
+      ...tracker,
+      definition: {
+        id: "tracker",
+        settings: {},
+        stored_settings: [],
+        needs_newer_version: true,
+      },
+    },
+  ]);
+  signInMockSession();
+  renderApp("/admin/indexers");
+  const row = await screen.findByRole("row", { name: /^My tracker/ });
+  expect(row).toHaveTextContent("Needs a newer version of Bloom");
+  expect(row).not.toHaveTextContent(/Works|Does not work/);
+  expect(within(row).queryByRole("button", { name: /^Test/ })).toBeNull();
 });

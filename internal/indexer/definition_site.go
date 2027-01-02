@@ -55,13 +55,41 @@ func NewDefinitionSites(reader *definition.Reader, clock core.Clock) DefinitionS
 // the way to read its format. Then this site fails, and only this one.
 func readCopy(content []byte) (*definition.Definition, error) {
 	read, err := definition.Read(content)
-	if err == nil && read.Missing() != "" {
-		err = errors.New(read.Missing()) // A later version could do it, before a step back.
+	if err == nil && read.Missing() != "" { // A later version could do it, before a step back.
+		return nil, &core.IndexerError{Operation: "read", Kind: core.IndexerNeedsNewer, Err: errors.New(read.Missing())}
 	}
 	if err != nil {
 		return nil, &core.IndexerError{Operation: "read", Kind: core.IndexerUnreadable, Err: err}
 	}
 	return read, nil
+}
+
+func isNeedsNewer(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	return ok && failed.Kind == core.IndexerNeedsNewer
+}
+
+// shown is what an operator sees of stored sites. One that needs a later version of Bloom has
+// no failure, also when a version before this one noted one.
+func (s *Service) shown(ctx context.Context, sites ...core.IndexerSite) ([]core.IndexerSite, error) {
+	for index, site := range sites {
+		if site.Definition == nil {
+			continue
+		}
+		stored, err := s.Store.GetIndexerSite(ctx, site.ID)
+		if errors.Is(err, core.ErrNotFound) {
+			continue // Somebody has removed it since.
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err = readCopy(stored.DefinitionContent); isNeedsNewer(err) {
+			used := *site.Definition
+			used.NeedsNewer = true
+			sites[index].Definition, sites[index].Failure = &used, nil
+		}
+	}
+	return sites, nil
 }
 
 // credentials are what Bloom needs to reach a site, besides its address.

@@ -6,7 +6,9 @@ const REASONS: Readonly<Record<string, string>> = {
   unauthorized:
     "The site refuses this API key. Copy it again from your account there.",
   unreadable_definition:
-    "This version of Bloom cannot use the definition of the site, so it makes no call. It tries again after the next upgrade of Bloom.",
+    "Bloom cannot read its copy of the definition of the site, so it makes no call. Remove the site and add it again.",
+  needs_newer_version:
+    "Only a newer version of Bloom can use the definition of this site, so Bloom makes no call.",
   missing_credentials:
     "Bloom has no key for this site any more. Edit the site and enter its key again.",
   wrong_protocol:

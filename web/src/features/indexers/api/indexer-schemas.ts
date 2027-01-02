@@ -26,6 +26,7 @@ const siteDefinitionSchema = z.object({
   settings: z.record(z.string(), z.string()),
   // The names of the secret settings that are stored.
   stored_settings: z.array(z.string()),
+  needs_newer_version: z.boolean().optional(),
 });
 
 export const indexerSiteSchema = z.object({
