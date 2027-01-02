@@ -93,6 +93,7 @@ type IndexerResults struct {
 
 // IndexerFile is the file of a release, or the magnet link that a site has instead.
 type IndexerFile struct {
+	// Data can have 100 MiB.
 	Data   []byte
 	Magnet SecretText
 }

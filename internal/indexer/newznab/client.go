@@ -20,7 +20,6 @@ const fetchOperation = "fetch"
 const (
 	maxResults     = 100
 	maxAnswerBytes = 10 << 20
-	maxFileBytes   = 100 << 20
 	maxItemBytes   = 256 << 10
 	maxErrorBytes  = 64 << 10
 	maxRedirects   = 5
@@ -114,7 +113,7 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if c.protocol == core.IndexerTorznab && outbound.IsMagnet(link.Reveal()) {
 		return reply.Magnet(operation, link)
 	}
-	response, err := c.get(ctx, operation, link.Reveal(), maxFileBytes)
+	response, err := c.get(ctx, operation, outbound.Request{URL: link.Reveal(), MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true})
 	if err != nil {
 		return core.IndexerFile{}, err
 	}
@@ -154,7 +153,7 @@ func (c *Client) call(ctx context.Context, operation string, parameters url.Valu
 	if c.apiKey != (core.SecretText{}) {
 		parameters.Set("apikey", c.apiKey.Reveal())
 	}
-	response, err := c.get(ctx, operation, c.endpoint+"?"+parameters.Encode(), maxAnswerBytes)
+	response, err := c.get(ctx, operation, outbound.Request{URL: c.endpoint + "?" + parameters.Encode(), MaxBytes: maxAnswerBytes})
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +164,8 @@ func (c *Client) call(ctx context.Context, operation string, parameters url.Valu
 	return document, nil
 }
 
-func (c *Client) get(ctx context.Context, operation, address string, maxBytes int64) (outbound.Response, error) {
-	response, err := c.guard.Get(ctx, outbound.Request{URL: address, MaxBytes: maxBytes})
+func (c *Client) get(ctx context.Context, operation string, request outbound.Request) (outbound.Response, error) {
+	response, err := c.guard.Get(ctx, request)
 	if err != nil {
 		return outbound.Response{}, reply.GuardFailure(operation, err)
 	}

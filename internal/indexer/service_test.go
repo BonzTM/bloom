@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -51,6 +52,7 @@ func (g *openGate) set(closed bool) {
 type siteCall struct {
 	address, key, operation string
 	at                      time.Time
+	hosts                   []string // those that the operator allowed when the call was built
 }
 
 // world has every site by its address. Each answer can be changed.
@@ -67,10 +69,11 @@ type world struct {
 	answers  map[string]core.IndexerResults
 	failures map[string]error
 	delays   map[string]time.Duration
+	file     core.IndexerFile
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {
-	return &fakeSite{world: w, address: site.Address, key: key.Reveal(), admit: admit}, nil
+	return &fakeSite{world: w, address: site.Address, key: key.Reveal(), hosts: site.Hosts, admit: admit}, nil
 }
 
 func (w *world) all() []siteCall {
@@ -82,6 +85,7 @@ func (w *world) all() []siteCall {
 type fakeSite struct {
 	world        *world
 	address, key string
+	hosts        []string
 	admit        func(context.Context) error
 }
 
@@ -101,7 +105,7 @@ func (s *fakeSite) call(ctx context.Context, operation string) error {
 
 func (s *fakeSite) connect(ctx context.Context, operation string) error {
 	s.world.mu.Lock()
-	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now()})
+	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now(), s.hosts})
 	err, delay := s.world.refuses[operation], s.world.delay
 	if operation == "search" {
 		if special, ok := s.world.failures[s.address]; ok {
@@ -133,11 +137,27 @@ func (s *fakeSite) Search(ctx context.Context, _ core.IndexerQuery) (core.Indexe
 	return results, err
 }
 
-func (*fakeSite) Fetch(context.Context, core.SecretText) (core.IndexerFile, error) {
-	return core.IndexerFile{}, errors.New("not used")
+func (s *fakeSite) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
+	if strings.HasPrefix(link.Reveal(), "magnet:") {
+		return s.world.file, nil
+	}
+	s.world.mu.Lock()
+	refused := s.world.refuses["fetch"]
+	s.world.mu.Unlock()
+	return s.world.file, errors.Join(s.call(ctx, "fetch "+link.Reveal()), refused)
 }
 
-func (s *fakeSite) HoldsSecret(text string) bool { return s.key != "" && strings.Contains(text, s.key) }
+func (s *fakeSite) HoldsSecret(text string) bool {
+	for range 3 {
+		if s.key != "" && strings.Contains(text, s.key) {
+			return true
+		}
+		if plain, err := url.PathUnescape(text); err == nil {
+			text = plain
+		}
+	}
+	return false
+}
 
 type harness struct {
 	service *indexer.Service

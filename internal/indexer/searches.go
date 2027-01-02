@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -202,11 +203,12 @@ func (s *Searches) releases(answer SiteAnswer) ([]core.StoredRelease, error) {
 	site, now := answer.Site, s.sites.now()
 	stored := make([]core.StoredRelease, 0, len(answer.Results.Releases))
 	for _, release := range answer.Results.Releases {
-		sealed, err := s.seal(site, release.Link)
+		sealed, err := s.seal(site, keepLink(release.Link.Reveal(), site, answer.key, answer.holds))
 		if err != nil {
 			return nil, err
 		}
-		name := release.ID.Reveal()
+		// Without the key, so that a release has the same fingerprint after a new one.
+		name := withoutKey(release.ID.Reveal(), answer.key.Reveal(), true)
 		if name == "" {
 			name = release.Title
 		}
@@ -220,8 +222,12 @@ func (s *Searches) releases(answer SiteAnswer) ([]core.StoredRelease, error) {
 	return stored, nil
 }
 
-func (s *Searches) seal(site core.IndexerSite, link core.SecretText) (core.SecretText, error) {
-	sealed, err := s.sites.Cipher.Encrypt([]byte(link.Reveal()), releaseRefContext(site))
+func (s *Searches) seal(site core.IndexerSite, link keptLink) (core.SecretText, error) {
+	text, err := json.Marshal(link)
+	if err != nil {
+		return core.SecretText{}, fmt.Errorf("write the link of a release: %w", err)
+	}
+	sealed, err := s.sites.Cipher.Encrypt(text, releaseRefContext(site))
 	if err != nil {
 		return core.SecretText{}, fmt.Errorf("seal the link of a release: %w", err)
 	}

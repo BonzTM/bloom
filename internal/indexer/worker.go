@@ -90,7 +90,7 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 	if err != nil || !claimed {
 		return err
 	}
-	client, err := s.storedClient(stored)
+	client, _, err := s.storedClient(stored)
 	if err != nil {
 		s.release(ctx, claim)
 		return err

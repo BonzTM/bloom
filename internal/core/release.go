@@ -10,7 +10,9 @@ var (
 	// ErrReleaseExpired reports a result whose time is over. Its search can run again.
 	ErrReleaseExpired = errors.New("the result of the search has expired")
 	// ErrReleaseMoved reports a reference that does not open any more: its site has another
-	// scheme, host, or port now, or Bloom has another secret key.
+	// scheme, host, or port now, or Bloom has another secret key. After a new key of the
+	// site, most references go on with the new one. A few hold the old one in a form that
+	// Bloom cannot replace, and give this error too.
 	ErrReleaseMoved = errors.New("the reference of the release belongs to another address of its site")
 )
 
@@ -71,8 +73,13 @@ type ReleaseSource interface {
 	// limit of ctx, also while it waits, and after one minute without a limit. The error is
 	// then the one of ctx, or ErrIndexerBusy when the minute ended before the turn came.
 	//
+	// The file can have 100 MiB, and nothing bounds how many a caller holds. So keep Data only
+	// for the one call that hands it on, drop it before the next FetchRelease, and never
+	// store or copy it.
+	//
 	// Without a call, it returns an *IndexerPauseError with the end of a wait or a limit,
-	// ErrIndexerSiteOff, ErrReleaseMoved, ErrNotFound for a removed site, or ErrModuleOff. A
+	// ErrIndexerSiteOff, ErrReleaseMoved, ErrNotFound for a removed site, or ErrModuleOff. ErrIndexerSiteChanged
+	// means that somebody changed the site at the same moment, so a later try can work. A
 	// failed call is an *IndexerError. Its kind tells what a later try can do:
 	//   - IndexerGone is final.
 	//   - IndexerMalformed, IndexerTooLarge, and IndexerBlocked concern this file or its link.
