@@ -80,6 +80,13 @@ func (s *site) workerChanges(before, after records.Snapshot, sent ...int) []reco
 					played >= 0 && played <= 120 // It cannot play longer than the check runs.
 			},
 		},
+		{
+			Table: "indexer_site_definitions", What: records.Changed, Reason: "the site is compared with the set in use for the first time",
+			Columns: []string{"judged_set_id", "update_state", "update_checksum", "update_version", "update_source"},
+			Only: func(before, after records.Row) bool {
+				return text(before["judged_set_id"]) == "" && text(after["judged_set_id"]) != "" && text(after["update_state"]) == "gone"
+			},
+		},
 	}
 	for table, whats := range map[string][]string{
 		"calendar_reader": {records.Changed}, "calendar_titles": {records.NewRow, records.Changed, records.LostRow},
