@@ -91,6 +91,10 @@ WHERE downloads.id = sqlc.arg(id) AND phase = 'waiting' AND next_try_at <= sqlc.
   AND (claim_until <= sqlc.arg(claimed_at) OR claim_until > sqlc.arg(unreal_at))
   AND restores_seen = (SELECT COUNT(*) FROM restores);
 
+-- Somebody repaired the client, so nothing waits for its next try.
+-- name: WakeDownloads :exec
+UPDATE downloads SET next_try_at = created_at WHERE client_id = sqlc.arg(client_id) AND phase = 'waiting';
+
 -- name: StartDownload :execrows
 UPDATE downloads
 SET phase = 'sending', reason = '', intent_at = sqlc.narg(intent_at), claim_until = sqlc.arg(until_at),

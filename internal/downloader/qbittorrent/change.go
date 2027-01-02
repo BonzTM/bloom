@@ -31,7 +31,8 @@ var _ core.DownloadClientWriter = (*Client)(nil)
 // own with the mark in its name, so that it shares no file with another one.
 func (c *Client) Add(ctx context.Context, addition core.DownloadAddition) (string, error) {
 	const operation = "add"
-	hashes, err := hashesOf(addition)
+	named, err := downloader.TorrentHashes(addition)
+	hashes := slices.DeleteFunc([]string{named.One, named.Two}, func(hash string) bool { return hash == "" })
 	folder := downloader.MarkedName(addition.Name, addition.Mark, downloader.CleanName)
 	if err != nil || !addition.Mark.Valid() || core.FindDownloadMark(folder) != addition.Mark || c.guard.HoldsSecret(folder) {
 		return "", fmt.Errorf("qbittorrent addition: %w", core.ErrInvalidArgument)
@@ -131,7 +132,7 @@ func (c *Client) added(ctx context.Context, operation string, mark core.Download
 		if err != nil {
 			return "", downloader.WithDelivery(err, core.DownloadUncertain)
 		}
-		if at := slices.IndexFunc(there, func(one torrent) bool { return one.mark() == mark && isHash(one.Hash) }); at >= 0 {
+		if at := slices.IndexFunc(there, func(one torrent) bool { return one.mark() == mark && downloader.IsTorrentHash(one.Hash) }); at >= 0 {
 			return there[at].Hash, nil
 		}
 		select {

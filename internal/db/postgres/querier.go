@@ -769,6 +769,8 @@ type Querier interface {
 	UseDefinitionSet(ctx context.Context, arg UseDefinitionSetParams) (int64, error)
 	UseUploadedDefinitionSet(ctx context.Context, setID sql.NullString) error
 	UsernamesByAccountIDs(ctx context.Context, accountIdsJson json.RawMessage) ([]UsernamesByAccountIDsRow, error)
+	// Somebody repaired the client, so nothing waits for its next try.
+	WakeDownloads(ctx context.Context, clientID string) error
 }
 
 var _ Querier = (*Queries)(nil)

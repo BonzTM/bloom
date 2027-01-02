@@ -153,6 +153,10 @@ func (o *object) HoldsSecret(text string) bool {
 
 func (*object) Jobs(context.Context) (core.DownloadJobs, error) { return core.DownloadJobs{}, nil }
 
+func (*object) Add(context.Context, core.DownloadAddition) (string, error) { return "", nil }
+
+func (*object) Remove(context.Context, core.DownloadJobRef) error { return nil }
+
 func (o *object) call(ctx context.Context) error {
 	return o.access.Do(ctx, func(context.Context) error { o.program.count(&o.program.calls); return nil })
 }

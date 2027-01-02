@@ -40,6 +40,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download is made once by two clicks":             testDownloadTwoClicks,
 		"download that ended lets another one in":         testDownloadAfterAnEnd,
 		"download is sent by one process":                 testDownloadClaims,
+		"download goes on after its client was repaired":  testDownloadWoken,
 		"download waits, fails, and keeps its reference":  testDownloadTurns,
 		"download with each result of a send":             testDownloadSends,
 		"download whose process died is uncertain":        testInterruptedDownload,
@@ -355,6 +356,41 @@ func testDownloadTurns(t *testing.T, s *downloadSuite) {
 	gone := s.create(t, "gone")
 	end(s.claim(t, gone.ID, time.Second), core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "site_removed", RefUseless: true})
 	s.assertPhase(t, "a site that was removed", gone.ID, core.DownloadNotAccepted, false)
+}
+
+// Somebody tests or changes a client, and what waited for it goes on at once.
+func testDownloadWoken(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	due := func(want int) {
+		t.Helper()
+		if due, err := s.store.DueDownloads(t.Context(), siteStart.Add(2*time.Minute), 10); err != nil || len(due) != want {
+			t.Errorf("%d downloads are due, %v, want %d", len(due), err, want)
+		}
+	}
+	changed := s.client
+	changed.Revision = 2
+	for name, repair := range map[string]func() error{
+		"a good test": func() error {
+			return s.clients.RecordDownloadClientLogin(t.Context(), s.client.ID, changed.Revision-1, false)
+		},
+		"a change": func() error {
+			err := s.clients.UpdateDownloadClient(t.Context(), changed)
+			changed.Revision++
+			return err
+		},
+	} {
+		claim := s.claim(t, download.ID, time.Minute)
+		waits := core.DownloadOutcome{Phase: core.DownloadWaiting, Reason: "wrong_login", NextTryAt: siteStart.Add(time.Hour), At: claim.At}
+		if err := errors.Join(s.store.EndDownloadTurn(t.Context(), claim, waits), s.clients.RecordDownloadClientLogin(t.Context(), s.client.ID, changed.Revision-1, true)); err != nil {
+			t.Fatal(err)
+		}
+		due(0)
+		if err := repair(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		due(1)
+	}
 }
 
 func testDownloadSends(t *testing.T, s *downloadSuite) {

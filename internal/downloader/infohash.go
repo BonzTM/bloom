@@ -1,4 +1,4 @@
-package qbittorrent
+package downloader
 
 import (
 	"bytes"
@@ -8,59 +8,72 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
-	"slices"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
 
+var torrentHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// IsTorrentHash reports whether id is the version 1 hash of a torrent, or the first 40
+// digits of version 2. qBittorrent uses one of them as the ID.
+func IsTorrentHash(id string) bool { return torrentHash.MatchString(id) }
+
 // errNoHash is a release that is no torrent.
 var errNoHash = errors.New("no torrent")
 
-// hashesOf returns each ID that qBittorrent can give a release. A hybrid torrent has two,
-// and the torrent library of the build decides: the official image of 5.0.0 took the version
-// 1 hash, and the one of 5.3.2 takes the other one.
-func hashesOf(addition core.DownloadAddition) ([]string, error) {
+// TorrentHashes returns each ID that a client can give a torrent. A hybrid torrent has two,
+// and the torrent library of the client decides: the official image of qBittorrent 5.0.0
+// took the version 1 hash, and the one of 5.3.2 takes the other one. A hash of version 2 is
+// cut to 40 characters, as the clients do.
+func TorrentHashes(addition core.DownloadAddition) (core.TorrentHashes, error) {
 	magnet := addition.Magnet.Reveal()
 	if (len(addition.File) == 0) == (magnet == "") {
-		return nil, errNoHash // Neither of them, or both.
+		return core.TorrentHashes{}, errNoHash // Neither of them, or both.
 	}
 	if magnet != "" {
 		return magnetHashes(magnet)
 	}
 	info, ok := infoOf(addition.File)
 	if !ok {
-		return nil, errNoHash
+		return core.TorrentHashes{}, errNoHash
 	}
 	one, two := sha1.Sum(info), sha256.Sum256(info) //nolint:gosec // As above.
-	return []string{hex.EncodeToString(one[:]), hex.EncodeToString(two[:20])}, nil
+	return core.TorrentHashes{One: hex.EncodeToString(one[:]), Two: hex.EncodeToString(two[:20])}, nil
 }
 
-func magnetHashes(magnet string) ([]string, error) {
+func magnetHashes(magnet string) (core.TorrentHashes, error) {
 	link, err := url.Parse(magnet)
 	if err != nil || !strings.EqualFold(link.Scheme, "magnet") {
-		return nil, errNoHash
+		return core.TorrentHashes{}, errNoHash
 	}
-	var found []string
+	var found core.TorrentHashes
 	for _, topic := range link.Query()["xt"] {
 		topic = strings.ToLower(topic)
-		one, isOne := strings.CutPrefix(topic, "urn:btih:")
-		two, isTwo := strings.CutPrefix(topic, "urn:btmh:1220")
-		if raw, err := base32.StdEncoding.DecodeString(strings.ToUpper(one)); isOne && len(one) == 32 && err == nil {
-			one = hex.EncodeToString(raw)
+		if one, isOne := strings.CutPrefix(topic, "urn:btih:"); isOne && found.One == "" {
+			found.One = versionOne(one)
 		}
-		if isTwo && len(two) == 64 {
-			one = two[:40]
-		}
-		if (isOne || isTwo) && isHash(one) && !slices.Contains(found, one) {
-			found = append(found, one)
+		if two, isTwo := strings.CutPrefix(topic, "urn:btmh:1220"); isTwo && found.Two == "" && len(two) == 64 && IsTorrentHash(two[:40]) {
+			found.Two = two[:40]
 		}
 	}
-	if len(found) == 0 {
-		return nil, errNoHash
+	if found == (core.TorrentHashes{}) {
+		return core.TorrentHashes{}, errNoHash
 	}
 	return found, nil
+}
+
+// versionOne reads both ways to write a hash, and returns nothing for anything else.
+func versionOne(hash string) string {
+	if raw, err := base32.StdEncoding.DecodeString(strings.ToUpper(hash)); len(hash) == 32 && err == nil {
+		hash = hex.EncodeToString(raw)
+	}
+	if !IsTorrentHash(hash) {
+		return ""
+	}
+	return hash
 }
 
 // infoOf returns the bytes of the part "info" of a torrent file. Their hash is its name.

@@ -100,7 +100,8 @@ type DownloadClientLogins interface {
 	ClaimDownloadClientLogin(ctx context.Context, claim DownloadClientLoginClaim) (bool, error)
 	// ReleaseDownloadClientLogin ends a claim.
 	ReleaseDownloadClientLogin(ctx context.Context, claim DownloadClientLoginClaim) error
-	// RecordDownloadClientLogin returns ErrNotFound when the client is gone, and
+	// RecordDownloadClientLogin also ends the wait of the downloads after a good login, as a
+	// change of the client does. It returns ErrNotFound when the client is gone, and
 	// ErrDownloadClientChanged when it has another revision.
 	RecordDownloadClientLogin(ctx context.Context, id string, revision int64, refused bool) error
 }
@@ -108,6 +109,14 @@ type DownloadClientLogins interface {
 // Valid reports whether k belongs to the closed kind set.
 func (k DownloadClientKind) Valid() bool {
 	return k == DownloadClientSABnzbd || k == DownloadClientNZBGet || k == DownloadClientQBittorrent
+}
+
+// Takes reports whether the client downloads releases of this protocol.
+func (k DownloadClientKind) Takes(protocol IndexerProtocol) bool {
+	if k == DownloadClientQBittorrent {
+		return protocol == IndexerTorznab
+	}
+	return k.Valid() && protocol == IndexerNewznab
 }
 
 // ValidateDownloadClient checks every setting but the address, whose rules belong to the

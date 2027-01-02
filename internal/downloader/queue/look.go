@@ -1,0 +1,84 @@
+package queue
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/BonzTM/bloom/internal/core"
+)
+
+// look reads all jobs of Bloom at one client with one question. A client that is away
+// changes nothing, so its downloads keep their last state (DL-9).
+func (s *Service) look(ctx context.Context, client core.FollowedClient) {
+	at, interval := s.now(), endedLookInterval
+	if client.Open {
+		interval = openLookInterval
+	}
+	number, err := s.Store.ClaimClientLook(ctx, client.ID, at, core.NormalizeTime(at.Add(interval)))
+	if err != nil {
+		if ctx.Err() == nil {
+			s.Logger.WarnContext(ctx, "look at a download client failed", "client_id", client.ID, "error", err)
+		}
+		return
+	}
+	if number == 0 { // Another process asks.
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, lookLimit)
+	defer cancel()
+	jobs, err := s.jobs(limited, client.ID)
+	if err != nil { // The connections say that it is away, and since when.
+		s.Logger.DebugContext(ctx, "a download client did not answer", "client_id", client.ID, "error", err)
+		return
+	}
+	for _, job := range oneForEachMark(jobs.Jobs) {
+		look := lookOf(job)
+		look.Number, look.At = number, at
+		s.stored(ctx, "look", string(job.Mark), func(ctx context.Context) error {
+			return s.Store.RecordDownloadJob(ctx, client.ID, job.Mark, job.ID, look)
+		})
+	}
+	for _, skipped := range jobs.Skipped {
+		s.Logger.WarnContext(ctx, "a job could not be read", "client_id", client.ID, "reason", skipped.Reason)
+		s.stored(ctx, "look", string(skipped.Mark), func(ctx context.Context) error {
+			return s.Store.RecordDownloadJob(ctx, client.ID, skipped.Mark, "", core.DownloadLook{Number: number, At: at, Skipped: skipped.Reason})
+		})
+	}
+}
+
+func (s *Service) jobs(ctx context.Context, clientID string) (core.DownloadJobs, error) {
+	client, _, err := s.Clients.Use(ctx, clientID)
+	if err != nil {
+		return core.DownloadJobs{}, err
+	}
+	return client.Jobs(ctx)
+}
+
+func lookOf(job core.DownloadJob) core.DownloadLook {
+	look := core.DownloadLook{
+		State: job.State, ClientState: job.ClientState, Size: job.Size, Left: job.Left, Location: job.Location, Failure: job.Failure,
+	}
+	if !job.EndedAt.IsZero() {
+		ended := core.NormalizeTime(job.EndedAt)
+		look.EndedAt = &ended
+	}
+	return look
+}
+
+// oneForEachMark chooses when somebody started a failed job again at the client, which can
+// leave the old one in the history: the one that goes on, or else the last one that ended.
+func oneForEachMark(jobs []core.DownloadJob) []core.DownloadJob {
+	sorted := slices.Clone(jobs)
+	slices.SortStableFunc(sorted, func(a, b core.DownloadJob) int {
+		return cmp.Or(cmp.Compare(a.Mark, b.Mark), cmp.Compare(order(b), order(a)), b.EndedAt.Compare(a.EndedAt))
+	})
+	return slices.CompactFunc(sorted, func(a, b core.DownloadJob) bool { return a.Mark == b.Mark })
+}
+
+func order(job core.DownloadJob) int {
+	if job.State == core.DownloadFinished || job.State == core.DownloadFailed {
+		return 0
+	}
+	return 1
+}

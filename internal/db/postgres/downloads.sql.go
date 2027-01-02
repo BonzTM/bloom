@@ -854,3 +854,13 @@ func (q *Queries) StartDownload(ctx context.Context, arg StartDownloadParams) (i
 	}
 	return result.RowsAffected()
 }
+
+const wakeDownloads = `-- name: WakeDownloads :exec
+UPDATE downloads SET next_try_at = created_at WHERE client_id = $1 AND phase = 'waiting'
+`
+
+// Somebody repaired the client, so nothing waits for its next try.
+func (q *Queries) WakeDownloads(ctx context.Context, clientID string) error {
+	_, err := q.db.ExecContext(ctx, wakeDownloads, clientID)
+	return err
+}
