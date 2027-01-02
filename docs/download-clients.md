@@ -150,8 +150,8 @@ folder. Bloom cannot bring them back.
    or the question was open for more than 10 minutes, Bloom deletes nothing and says so.
 3. Bloom looks into the folder afterwards. Only when the files are gone, the download goes to **Ended** with them.
    Otherwise it comes to **Needs you** and names the folder, because qBittorrent does not say when it cannot delete.
-   Only a file that Bloom saw before, and does not see after, counts as gone. So a download with a hidden file, or with a
-   folder that qBittorrent may not read, comes to **Needs you** too. A file of which nothing was ever written, because
+   Only a file that Bloom saw before, and does not see after, counts as gone. So a download with a hidden file, with a
+   folder that qBittorrent may not read, or with files in more than 50 folders comes to **Needs you** too. A file of which nothing was ever written, because
    nobody wanted it or it had not begun, does not count.
 
 qBittorrent has a setting that moves the files to a trash instead. It is on in 5.0.0, and off in later versions. Then the

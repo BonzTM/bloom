@@ -23,6 +23,9 @@ import (
 // maxNeighbors bounds how many torrents in the same place Bloom reads before a deletion.
 const maxNeighbors = 50
 
+// maxFolders bounds into how many folders of one torrent Bloom looks.
+const maxFolders = 50
+
 // examined is what Bloom knows directly before a deletion. files has the whole paths.
 type examined struct {
 	files []core.DownloadFile
@@ -104,9 +107,10 @@ func (c *Client) examine(ctx context.Context, operation string, ref core.Downloa
 		return examined{}, err
 	}
 	for index, record := range records {
-		now.written[place(now.files[index].Path)] = record.Progress == nil || *record.Progress > 0
+		file := place(now.files[index].Path)
+		now.written[file] = now.written[file] || record.Progress == nil || *record.Progress > 0
 	}
-	if now.seen, err = c.onDisk(ctx, operation, now.files); err != nil {
+	if now.seen, err = c.onDisk(ctx, operation, now, false); err != nil {
 		return examined{}, err
 	}
 	now.fingerprint = fingerprint(ref, now.files, trash)
@@ -160,7 +164,7 @@ func (c *Client) seesGone(ctx context.Context, operation string, before examined
 			case <-time.After(c.lookWait):
 			}
 		}
-		left, err := c.onDisk(ctx, operation, before.files)
+		left, err := c.onDisk(ctx, operation, before, true)
 		if err != nil {
 			return false
 		}
@@ -171,14 +175,21 @@ func (c *Client) seesGone(ctx context.Context, operation string, before examined
 	return false
 }
 
-// onDisk returns the place of each of the files that is there. It looks into a few folders, and
-// what lies in the others counts as not seen.
-func (c *Client) onDisk(ctx context.Context, operation string, files []core.DownloadFile) (map[string]bool, error) {
-	folders, seen := byFolder(files), map[string]bool{}
-	for index, folder := range slices.Sorted(maps.Keys(folders)) {
-		if index == maxNeighbors {
-			break
+// onDisk returns the place of each of the files that is there. It looks into the folders with a
+// written file first, and into the others only when asked. Their number has a bound, and what lies
+// behind it counts as not seen.
+func (c *Client) onDisk(ctx context.Context, operation string, now examined, others bool) (map[string]bool, error) {
+	folders, seen := byFolder(now.files), map[string]bool{}
+	var first, rest []string
+	for _, folder := range slices.Sorted(maps.Keys(folders)) {
+		if holdsAny(folders[folder], now.written) {
+			first = append(first, folder)
+		} else if others {
+			rest = append(rest, folder)
 		}
+	}
+	all := slices.Concat(first, rest)
+	for _, folder := range all[:min(len(all), maxFolders)] {
 		names, err := c.inFolder(ctx, operation, folder)
 		if err != nil {
 			return nil, err
@@ -190,6 +201,15 @@ func (c *Client) onDisk(ctx context.Context, operation string, files []core.Down
 		}
 	}
 	return seen, nil
+}
+
+func holdsAny(files, written map[string]bool) bool {
+	for file := range files {
+		if written[file] {
+			return true
+		}
+	}
+	return false
 }
 
 // byFolder has the place of each file below its folder.

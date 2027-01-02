@@ -490,3 +490,49 @@ func TestDeletionNeedsAKnownSetting(t *testing.T) {
 		}
 	}
 }
+
+// Somebody takes one album of a large collection. Bloom looks into a bounded number of folders, and
+// the one that has something comes first.
+func TestDeletionInACollection(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	album := func(number int) string { return fmt.Sprintf("Film/%03d", number) }
+	for name, test := range map[string]struct {
+		albums int
+		wanted func(number int) bool
+		left   bool
+	}{
+		"only the one behind 50 others":     {albums: 51, wanted: func(number int) bool { return number == 51 }},
+		"exactly as many as Bloom looks at": {albums: 50, wanted: func(int) bool { return true }},
+		"more than Bloom looks at":          {albums: 51, wanted: func(int) bool { return true }, left: true},
+	} {
+		list, there := make([]string, 0, test.albums), map[string]string{}
+		for number := 1; number <= test.albums; number++ {
+			progress := 0
+			if test.wanted(number) {
+				progress = 1
+				there["/downloads/tv/x/"+album(number)] = `["/downloads/tv/x/` + album(number) + `/a.flac"]`
+			}
+			list = append(list, fmt.Sprintf(`{"name":"%s/a.flac","size":7,"progress":%d}`, album(number), progress))
+		}
+		s := deletionCase{files: map[string]string{hashA: "[" + strings.Join(list, ",") + "]"}}.standin(t)
+		s.answers["app/getDirectoryContent"] = func(w http.ResponseWriter, r *http.Request) {
+			if body := there[r.Form.Get("dirPath")]; body != "" && !s.hasDeleted() {
+				text(http.StatusOK, body)(w, r)
+				return
+			}
+			text(http.StatusNotFound, "Directory does not exist")(w, r)
+		}
+		client := s.client()
+		client.lookWait = time.Millisecond
+		plan, err := client.PlanDeletion(t.Context(), ref)
+		if err != nil || plan.Refusal != "" || len(plan.Files) != test.albums {
+			t.Errorf("%s: the question is %q with %d files, %v", name, plan.Refusal, len(plan.Files), err)
+			continue
+		}
+		_, err = client.RemoveWithFiles(t.Context(), ref, plan.Fingerprint)
+		if errors.Is(err, core.ErrDownloadFilesLeft) != test.left || (err != nil) != test.left || len(s.deletions()) != 1 {
+			t.Errorf("%s: %v, and %d deletions", name, err, len(s.deletions()))
+		}
+	}
+}
