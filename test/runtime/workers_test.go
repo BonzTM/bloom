@@ -206,7 +206,7 @@ func databaseFolder(t *testing.T) string {
 	if *memory == "" {
 		return t.TempDir()
 	}
-	folder, err := os.MkdirTemp(*memory, "database")
+	folder, err := os.MkdirTemp(*memory, "database") //nolint:usetesting // t.TempDir cannot make its folder below the one in memory.
 	if err != nil {
 		t.Fatal(err)
 	}
