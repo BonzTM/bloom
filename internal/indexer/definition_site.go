@@ -170,17 +170,20 @@ func settingsContext(site core.IndexerSite, origin string) secrets.Context {
 	return secrets.Context{Purpose: settingsPurpose, RecordID: site.ID, Kind: site.Definition.ID, BaseURL: origin}
 }
 
+func refusedDefinition(code string) error {
+	return &core.IndexerSiteFieldError{Field: "definition_id", Code: code}
+}
+
 // defined gives a new site its definition of the set in use, and what the operator entered.
 // The set can change behind an open form. So the operator has to have seen this definition:
 // a password of their form can be an ordinary text in another one.
 func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings Settings) (core.IndexerSite, credentials, error) {
-	refused := func(code string) error { return &core.IndexerSiteFieldError{Field: "definition_id", Code: code} }
 	if settings.DefinitionChecksum == "" {
 		return site, credentials{}, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	}
 	file, set, err := s.Definitions.File(ctx, settings.DefinitionID)
 	if errors.Is(err, core.ErrNotFound) {
-		return site, credentials{}, refused("invalid")
+		return site, credentials{}, refusedDefinition("invalid")
 	}
 	if err != nil {
 		return site, credentials{}, err
@@ -190,7 +193,7 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	}
 	read, err := readCopy(file.Content)
 	if err != nil || file.Problem != "" {
-		return site, credentials{}, refused("not_supported")
+		return site, credentials{}, refusedDefinition("not_supported")
 	}
 	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: set.Version, Source: set.Address, Delay: read.RequestDelay}
 	return enter(site, credentials{content: file.Content}, read, settings.Values)
@@ -242,14 +245,16 @@ func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, n
 		return next, credentials{}, err
 	}
 	read, err := readCopy(file.Content)
-	if err != nil {
-		return next, credentials{}, err
+	if err != nil || file.Problem != "" {
+		return next, credentials{}, refusedDefinition("not_supported")
 	}
 	have, err := s.storedCredentials(stored)
 	isMissing := isMissingCredentials(err)
 	if err != nil && !isMissing {
 		return next, credentials{}, err
 	}
+	// The form does not ask for a secret that the definition does not have.
+	maps.DeleteFunc(have.secrets, func(name string, _ core.SecretText) bool { return settingOf(read, name) == nil })
 	newer, _ := carried(withoutGoneSettings(stored, read), have, file, read)
 	used := newer.site.Definition
 	maps.DeleteFunc(used.Settings, func(name, value string) bool { return !validSetting(*settingOf(read, name), value) })
@@ -260,7 +265,6 @@ func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, n
 		}
 		newer.entered.secrets = nil
 	}
-	maps.DeleteFunc(newer.entered.secrets, func(name string, _ core.SecretText) bool { return settingOf(read, name) == nil })
 	used.Version, used.Source, used.Update = set.Version, set.Address, core.DefinitionUpdate{}
 	next.Definition = used
 	return enter(next, newer.entered, read, settings.Values)

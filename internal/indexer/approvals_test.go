@@ -134,3 +134,72 @@ func TestAnOperatorAsksForAnotherTry(t *testing.T) {
 		}
 	})
 }
+
+// The newer definition has another name for the secret, or none any more. Only what it still
+// asks for is entered again at another origin, and the old one goes nowhere.
+func TestASecretThatTheNewerDefinitionDoesNotHave(t *testing.T) {
+	const key = "{name: apikey, type: text, label: Key}"
+	for _, test := range []struct {
+		name, setting string
+		moves         bool
+		entered       map[string]*string
+		required      string
+		sent          string
+	}{
+		{"renamed, moved", "{name: token, type: password, label: Token}", true, given("token", "new-login"), "", "sort=big token=new-login"},
+		{"renamed", "{name: token, type: password, label: Token}", false, given("token", "new-login"), "", "sort=big token=new-login"},
+		{"gone, moved", "{name: other, type: info, label: Other, default: x}", true, nil, "", "sort=big"},
+		{"gone", "{name: other, type: info, label: Other, default: x}", false, nil, "", "sort=big"},
+		{"the same name, moved", key, true, nil, "settings.apikey", ""},
+		{"the same name", key, false, nil, "", "apikey=" + siteKey + " sort=big"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				site := h.createAlpha(t)
+				time.Sleep(time.Minute)
+				address := site.Address
+				if test.moves {
+					address = "https://beta.test/"
+				}
+				newer := version("newer", "https://alpha.test/", address, key, test.setting)
+				h.publish("2", newer)
+				before := len(h.world.all())
+				settings := indexer.Settings{Name: "Alpha", Address: address, DefinitionChecksum: checksum(newer), Values: test.entered}
+				_, err := h.service.Update(t.Context(), site.ID, 1, settings)
+				calls := h.world.all()[before:]
+				if wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err); ok != (test.required != "") || ok && (wrong.Field != test.required || len(calls) != 0) {
+					t.Errorf("%s: %v after %d calls", test.name, err, len(calls))
+				} else if !ok && err != nil {
+					t.Errorf("%s: %v", test.name, err)
+				}
+				for _, call := range calls {
+					if call.address != address || call.key != test.sent {
+						t.Errorf("%s: a call to %s with %s", test.name, call.address, call.key)
+					}
+				}
+				if row := h.store.rows[site.ID]; test.required == "" && (len(calls) == 0 || slices.Contains(row.Definition.SecretNames, "apikey") != (test.setting == key)) {
+					t.Errorf("%s: %d calls, and stored are %q", test.name, len(calls), row.Definition.SecretNames)
+				}
+			})
+		})
+	}
+}
+
+// A file that this version cannot use is refused as for a new site, before any call.
+func TestAFileThatBloomCannotUseIsNotApproved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		newer := version("newer")
+		h.publish("2", newer)
+		h.definitions["problem"] = "it needs a newer version of Bloom"
+		before := len(h.world.all())
+		settings := indexer.Settings{Name: "Alpha", Address: site.Address, DefinitionChecksum: checksum(newer)}
+		_, err := h.service.Update(t.Context(), site.ID, 1, settings)
+		wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err)
+		if !ok || wrong.Field != "definition_id" || wrong.Code != "not_supported" || len(h.world.all()) != before || string(h.store.rows[site.ID].DefinitionContent) != alpha {
+			t.Errorf("Update: %v", err)
+		}
+	})
+}

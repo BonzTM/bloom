@@ -239,7 +239,7 @@ func TestASiteThatMovedWaitsForTheOperator(t *testing.T) {
 			site := h.createAlpha(t)
 			time.Sleep(time.Minute)
 			h.publish("2", version("newer", "https://alpha.test/", address))
-			if calls := h.update(t, 10*time.Minute); calls != 0 || h.updateOf(site.ID).State != core.DefinitionMoved {
+			if calls := h.update(t, 10*time.Minute); calls != 0 || h.updateOf(site.ID).State != core.DefinitionMoved || h.updateOf(site.ID).Host != address {
 				t.Errorf("%s: %d calls and %+v", address, calls, h.updateOf(site.ID))
 			}
 		})

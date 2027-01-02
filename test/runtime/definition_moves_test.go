@@ -72,7 +72,7 @@ func (s *site) approveMove(ctx context.Context, t *testing.T, site definedSite, 
 	t.Helper()
 	s.wait(ctx, t, minutePass, "the site has moved to "+link, func(context.Context) error {
 		got := s.storedTracker(ctx, t, site.ID).Definition.Update
-		if got == nil || got.State != "moved" {
+		if got == nil || got.State != "moved" || got.Address != link {
 			return fmt.Errorf("it is %+v", got)
 		}
 		var form struct{ Addresses []string }

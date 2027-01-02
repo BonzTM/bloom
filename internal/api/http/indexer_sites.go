@@ -103,7 +103,9 @@ type definitionUpdateResponse struct {
 	Source  string                     `json:"source,omitempty"`
 	Reason  string                     `json:"reason,omitempty"`
 	Host    string                     `json:"host,omitempty"`
-	NextAt  *time.Time                 `json:"next_at,omitempty"`
+	// Address is the new one of a site that has moved.
+	Address string     `json:"address,omitempty"`
+	NextAt  *time.Time `json:"next_at,omitempty"`
 }
 
 // indexerFailureResponse is why the last calls of a site failed.
@@ -140,6 +142,9 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 		if update := used.Update; update.State != core.DefinitionCurrent {
 			response.Definition.Update = &definitionUpdateResponse{
 				State: update.State, Version: update.Version, Source: update.Source, Reason: update.Reason, Host: update.Host, NextAt: update.NextAt,
+			}
+			if update.State == core.DefinitionMoved {
+				response.Definition.Update.Host, response.Definition.Update.Address = "", update.Host
 			}
 		}
 	}

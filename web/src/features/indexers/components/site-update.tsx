@@ -66,7 +66,7 @@ function UpdateText({
     case "broken":
       return `A newer definition does not work: ${reasonText(update)}.`;
     case "moved":
-      return "The site has another address in a newer definition. Bloom sends nothing there before you have reviewed it.";
+      return `The site has another address in a newer definition${update.address === undefined ? "" : `: ${update.address}`}. Bloom sends nothing there before you have reviewed it.`;
     case "settings":
       return "A newer definition asks for other settings.";
     case "gone":

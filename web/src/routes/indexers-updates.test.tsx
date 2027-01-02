@@ -97,7 +97,16 @@ it("approves a new address with the login of the operator", async () => {
         .then((body: unknown) => sent.push(body));
     }
   });
-  const row = await openSite({ state: "moved" });
+  const row = await openSite({
+    state: "moved",
+    address: "https://moved.example.com/",
+  });
+  // Both addresses, and the new one is no link.
+  expect(row).toHaveTextContent("https://tracker.example.com/");
+  expect(row).toHaveTextContent(
+    "a newer definition: https://moved.example.com/. Bloom sends",
+  );
+  expect(within(row).queryByRole("link")).toBeNull();
   expect(row).toHaveTextContent("Bloom sends nothing there before you");
   await user.click(
     within(row).getByRole("button", {

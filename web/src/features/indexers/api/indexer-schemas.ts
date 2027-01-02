@@ -28,6 +28,7 @@ const definitionUpdateSchema = z.object({
   source: z.string().optional(),
   reason: z.string().optional(),
   host: z.string().optional(),
+  address: z.string().optional(),
   next_at: z.iso.datetime({ offset: true }).optional(),
 });
 

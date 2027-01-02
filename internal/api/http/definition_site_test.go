@@ -55,6 +55,14 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 	}
 	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
 
+	// The new address of a site that has moved has its own field.
+	h.indexerSites.definition.Update = core.DefinitionUpdate{State: core.DefinitionMoved, Version: "v2", Host: "https://beta.test/"}
+	response = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie)
+	if got = response.Body.String(); !strings.Contains(got, `"update":{"state":"moved","version":"v2","address":"https://beta.test/"}`) {
+		t.Errorf("a site that has moved: %s", got)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
+
 	// A site without any setting.
 	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1"}
 	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, `"settings":{},"stored_settings":[]`) {

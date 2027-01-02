@@ -152,6 +152,9 @@ func (s *Service) candidateOf(stored core.IndexerSiteRecord, file core.SiteDefin
 	}
 	if isMoved(stored.Address, old, read) {
 		update.State = core.DefinitionMoved
+		if len(read.Links) > 0 {
+			update.Host = read.Links[0]
+		}
 		return candidate{}, update, nil
 	}
 	have, err := s.storedCredentials(stored)

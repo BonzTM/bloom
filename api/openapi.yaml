@@ -8418,6 +8418,7 @@ components:
             source: { type: string, description: "Where that set is from. Absent for an upload." }
             reason: { type: string, description: "For `waiting` and `broken`, a reason of `indexer_check_failed`, `empty` when the newer definition finds nothing and the copy does not say that this is right, or `gap_too_long`. For `unusable`, a text." }
             host: { type: string, description: "The other host of a refused address." }
+            address: { type: string, description: "The new address of a site that has `moved`. Bloom makes no call there." }
             next_at: { type: string, format: date-time, description: "The next try." }
     AvailableSitesResponse:
       type: object

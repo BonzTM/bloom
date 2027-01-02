@@ -42,7 +42,8 @@ search:
   fields: {title: {selector: name}, download: {selector: file}}
 `
 
-// definitionShelf is the set in use. Its entry "version" is no file, but names the set.
+// definitionShelf is the set in use. Its entry "version" is no file, but names the set, and
+// "problem" is why this version of Bloom cannot use any file.
 type definitionShelf map[string]string
 
 // shelfLock is for a set that changes while Bloom reads it.
@@ -65,7 +66,7 @@ func (s definitionShelf) File(ctx context.Context, siteID string) (core.SiteDefi
 	if !ok {
 		return core.SiteDefinition{}, set, core.ErrNotFound
 	}
-	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text)}, set, nil
+	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text), Problem: s["problem"]}, set, nil
 }
 
 func usualDefinitions() definitionShelf {

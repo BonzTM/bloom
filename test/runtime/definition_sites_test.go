@@ -29,7 +29,7 @@ type definedSite struct {
 		ID, Version    string
 		Settings       map[string]string
 		StoredSettings []string `json:"stored_settings"`
-		Update         *struct{ State, Reason, Host string }
+		Update         *struct{ State, Reason, Host, Address string }
 	}
 }
 
