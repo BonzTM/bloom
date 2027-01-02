@@ -42,7 +42,7 @@ func (s *Searches) FetchRelease(ctx context.Context, ref core.ReleaseRef) (core.
 		client, call, clientErr = s.fetchCall(now, link, &file)
 		return call, clientErr
 	})
-	if err = s.sites.settleDoubt(ctx, stored.IndexerSite, doubt{client, core.IndexerUseFetch, deadline, false, err, call}); err != nil {
+	if err = s.sites.settleDoubt(ctx, stored.IndexerSite, doubt{client, core.IndexerUseFetch, deadline, func() bool { return false }, err, call}); err != nil {
 		return core.IndexerFile{}, s.noteFetchFailure(ctx, stored.IndexerSite, err)
 	}
 	return file, s.noteGoodFile(ctx, stored.IndexerSite)
@@ -121,7 +121,8 @@ func (s *Searches) noteFetchFailure(ctx context.Context, site core.IndexerSite, 
 	case core.IndexerUnauthorized, core.IndexerLimited, core.IndexerLimitOrKey, core.IndexerUnavailable, core.IndexerTimeout,
 		core.IndexerUnreadable, core.IndexerMissingCredentials, core.IndexerNeedsCookie,
 		core.IndexerLoginRefused, core.IndexerLoginUnclear, core.IndexerLoginPaused, core.IndexerNeedsCode, core.IndexerNoLoginForm, core.IndexerNeedsHelper,
-		core.IndexerNeedsPicture, core.IndexerPictureUnusable, core.IndexerLoginOrPictureRefused:
+		core.IndexerNeedsPicture, core.IndexerPictureUnusable, core.IndexerLoginOrPictureRefused,
+		core.IndexerHelperAway, core.IndexerHelperFailed, core.IndexerCheckStays:
 		return s.sites.noteFailure(ctx, site, err)
 	case core.IndexerGone, core.IndexerMalformed, core.IndexerTooLarge, core.IndexerRejected, core.IndexerWrongProtocol, core.IndexerBlocked,
 		core.IndexerNeedsNewer, core.IndexerUnknownAnswer, core.IndexerSignedOut:

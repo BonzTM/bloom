@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/netip"
@@ -28,6 +29,8 @@ type Dependencies struct {
 	// Resolver and Dialer replace the network in tests.
 	Resolver outbound.Resolver
 	Dialer   outbound.Dialer
+	// PassLimit is how long a call that opens a page takes at most. Zero is the usual time.
+	PassLimit time.Duration
 }
 
 // Service manages the one helper.
@@ -126,11 +129,24 @@ func (s *Service) Pass(ctx context.Context, check Check) (outbound.Pass, time.Ti
 	if err != nil {
 		return outbound.Pass{}, time.Time{}, err
 	}
-	client, err := s.clientFor(stored.Address, passLimit)
+	limit := cmp.Or(s.PassLimit, passLimit)
+	client, err := s.clientFor(stored.Address, limit)
 	if err != nil {
 		return outbound.Pass{}, time.Time{}, err
 	}
-	return client.Pass(ctx, check, s.Clock.Now())
+	pass, ends, err := client.Pass(ctx, check, s.Clock.Now())
+	if failed, ok := errors.AsType[*core.IndexerHelperError](err); ok && failed.Reason == core.HelperTimeout && s.answers(ctx, min(limit, answerLimit)) {
+		err = &core.IndexerHelperError{Reason: core.HelperFailed, Err: failed}
+	}
+	return pass, ends, err
+}
+
+// answers tells a helper that only did not get to the end of a page from one that is away. When
+// a page does not open, the real one answers about 10 seconds after the time that it got.
+func (s *Service) answers(ctx context.Context, limit time.Duration) bool {
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return s.Works(limited) == nil
 }
 
 // Works returns why the helper does not answer, or core.ErrNotFound while there is none. It

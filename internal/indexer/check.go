@@ -20,7 +20,7 @@ const (
 )
 
 // CheckLimit is how long a check takes at most.
-func CheckLimit() time.Duration { return signInCheckLimit }
+func CheckLimit() time.Duration { return signInCheckLimit + passTime }
 
 // SiteClient calls one site.
 type SiteClient interface {
@@ -87,13 +87,16 @@ func (s *Service) check(ctx context.Context, protocol core.IndexerProtocol, clie
 	if signIn != nil {
 		limit = signInCheckLimit
 	}
+	if _, _, uses := passesOf(client); uses {
+		limit += passTime
+	}
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	offered, results, err := s.ask(limited, client, take, signIn)
 	switch {
 	case ctx.Err() != nil:
 		return core.IndexerCapabilities{}, context.Cause(ctx)
-	case errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain):
+	case errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain) || errors.Is(err, core.ErrIndexerPassing):
 		return core.IndexerCapabilities{}, err
 	case limited.Err() != nil:
 		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "check", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}

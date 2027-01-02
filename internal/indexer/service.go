@@ -51,6 +51,8 @@ type Dependencies struct {
 	// Definitions and NewDefinitionSite are for the sites without an API (spec 0007).
 	Definitions       Definitions
 	NewDefinitionSite DefinitionSiteFactory
+	// Helper passes the bot check of a site that uses it.
+	Helper BotCheckHelper
 }
 
 // Service manages the sites. Every call to one goes through the gate of the module.
@@ -58,15 +60,16 @@ type Service struct {
 	Dependencies
 
 	signIns chan signInJob
+	passes  chan passJob
 }
 
 // NewService validates the dependencies.
 func NewService(deps Dependencies) (*Service, error) {
 	if deps.Store == nil || deps.Cipher == nil || deps.Gate == nil || deps.Clock == nil || deps.Logger == nil || deps.NewSite == nil || deps.SwitchedAt == nil ||
-		deps.Definitions == nil || deps.NewDefinitionSite == nil {
+		deps.Definitions == nil || deps.NewDefinitionSite == nil || deps.Helper == nil {
 		return nil, errors.New("indexer service: all dependencies are required")
 	}
-	return &Service{Dependencies: deps, signIns: make(chan signInJob)}, nil
+	return &Service{Dependencies: deps, signIns: make(chan signInJob), passes: make(chan passJob)}, nil
 }
 
 // Settings are what an operator enters for a site.
@@ -85,6 +88,8 @@ type Settings struct {
 	DefinitionChecksum string
 	// Values are the changed settings of such a site by their names. Nil takes one away.
 	Values map[string]*string
+	// UseHelper lets the helper pass the bot check of such a site. Nil keeps what is stored.
+	UseHelper *bool
 	// ConfirmLogin sends a name and a password again that the site has refused.
 	ConfirmLogin bool
 	// Picture is from a person who can read the picture of a login.
@@ -126,7 +131,8 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	if uses {
 		passes.isNew = true
 	}
-	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()), wish)
+	take := s.turnOfNew(site.CallGap())
+	record, err := s.checked(ctx, site, entered, client, take, s.passOfNew(take), wish)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -240,7 +246,7 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 	// A newer definition can want longer pauses, and its check keeps to them already.
 	takes := stored.IndexerSite
 	takes.Definition = next.Definition
-	record, err := s.checked(ctx, next, entered, client, s.turnFor(takes, turnWish{overWaits: true, lease: lease}), wish)
+	record, err := s.checked(ctx, next, entered, client, s.turnFor(takes, turnWish{overWaits: true, lease: lease}), s.passOfStored(takes, true), wish)
 	record.KeepsSession = keeps
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
@@ -310,8 +316,9 @@ func (s *Service) test(ctx context.Context, id string, wish loginWish) (core.Ind
 		return core.IndexerSite{}, err
 	}
 	wish.about = stored.IndexerSite
-	take := s.turnOf(stored.IndexerSite, true)
-	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, take, s.signInOfCheck(client, take, wish))
+	way := s.passOfStored(stored.IndexerSite, true)
+	take := s.turnPastBotCheck(client, way, s.turnOf(stored.IndexerSite, true))
+	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, take, s.signInOfCheck(client, take, way, wish))
 	if err != nil {
 		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
@@ -331,15 +338,20 @@ func (s *Service) test(ctx context.Context, id string, wish loginWish) (core.Ind
 
 func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }
 
+func (settings Settings) wantsHelper() bool { return settings.UseHelper != nil && *settings.UseHelper }
+
 // site puts the settings over what stays of a site.
 func (settings Settings) site(site core.IndexerSite) (core.IndexerSite, error) {
-	if settings.DefinitionID != "" || site.Definition != nil {
+	switch {
+	case settings.DefinitionID != "" || site.Definition != nil:
 		if settings.APIKey != (core.SecretText{}) || settings.RemoveKey {
 			return core.IndexerSite{}, &core.IndexerSiteFieldError{Field: "api_key", Code: "invalid"}
 		}
 		settings.Protocol = core.IndexerTorznab // No definition describes a Usenet site.
-	} else if len(settings.Values) > 0 {
+	case len(settings.Values) > 0:
 		return core.IndexerSite{}, &core.IndexerSiteFieldError{Field: "settings", Code: "invalid"}
+	case settings.wantsHelper():
+		return core.IndexerSite{}, &core.IndexerSiteFieldError{Field: "use_helper", Code: "invalid"}
 	}
 	site.Protocol, site.Name, site.Hosts = settings.Protocol, settings.Name, slices.Clone(settings.Hosts)
 	site.SearchesPerDay, site.FetchesPerDay = settings.SearchesPerDay, settings.FetchesPerDay
@@ -393,9 +405,10 @@ func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, core.
 
 // checked calls the site with its new settings, and returns what to store. A new login begins
 // its session here.
-func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn, wish loginWish) (core.IndexerSiteRecord, error) {
+func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn, way passWay, wish loginWish) (core.IndexerSiteRecord, error) {
 	var err error
-	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take, s.signInOfCheck(client, take, wish)); err != nil {
+	take = s.turnPastBotCheck(client, way, take)
+	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take, s.signInOfCheck(client, take, way, wish)); err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
 	record, err := s.sealed(site, entered)

@@ -169,6 +169,15 @@ const (
 	// IndexerNeedsHelper reports that a bot check stands before the site, which only a real
 	// browser passes. The site itself got no call.
 	IndexerNeedsHelper IndexerErrorKind = "needs_helper"
+	// IndexerHelperAway reports that the helper for the bot check does not answer. The site has
+	// done nothing wrong.
+	IndexerHelperAway IndexerErrorKind = "helper_unreachable"
+	// IndexerHelperFailed reports that the helper did not pass the check in its time, or that its
+	// answer is for another site.
+	IndexerHelperFailed IndexerErrorKind = "helper_failed"
+	// IndexerCheckStays reports that the check stands there again right after the helper has
+	// passed it. So Bloom cannot use the site.
+	IndexerCheckStays IndexerErrorKind = "bot_check_stays"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerGone reports that the site does not have the file of a release any more. Only
@@ -188,7 +197,8 @@ const (
 // same list.
 func IsWaitOfSite(reason string) bool {
 	switch IndexerErrorKind(reason) {
-	case IndexerLimited, IndexerUnavailable, IndexerTimeout, IndexerNeedsHelper:
+	case IndexerLimited, IndexerUnavailable, IndexerTimeout,
+		IndexerNeedsHelper, IndexerHelperAway, IndexerHelperFailed, IndexerCheckStays:
 		return true
 	default:
 		return false

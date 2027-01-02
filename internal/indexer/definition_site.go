@@ -196,6 +196,11 @@ func settingsContext(site core.IndexerSite, origin string) secrets.Context {
 	return secrets.Context{Purpose: settingsPurpose, RecordID: site.ID, Kind: site.Definition.ID, BaseURL: origin}
 }
 
+// errNoHelper is for a site that Bloom reaches with code of its own, which knows no bot check.
+func errNoHelper() error {
+	return &core.IndexerSiteFieldError{Field: "use_helper", Code: "not_supported"}
+}
+
 func refusedDefinition(code string) error {
 	return &core.IndexerSiteFieldError{Field: "definition_id", Code: code}
 }
@@ -221,7 +226,10 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	if err != nil || file.Problem != "" {
 		return site, credentials{}, refusedDefinition("not_supported")
 	}
-	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: set.Version, Source: set.Address, Delay: read.RequestDelay}
+	if settings.wantsHelper() && own.IsSite(file.Content) {
+		return site, credentials{}, errNoHelper()
+	}
+	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: set.Version, Source: set.Address, Delay: read.RequestDelay, UsesHelper: settings.wantsHelper()}
 	return enter(site, credentials{content: file.Content}, read, settings.Values)
 }
 
@@ -263,6 +271,9 @@ func (s *Service) redefined(ctx context.Context, stored core.IndexerSiteRecord, 
 	if len(settings.Values) > 0 && settings.DefinitionChecksum == "" {
 		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	}
+	if settings.wantsHelper() && own.IsSite(stored.DefinitionContent) {
+		return next, credentials{}, false, errNoHelper()
+	}
 	if seen := settings.DefinitionChecksum; seen != "" && seen != checksumOf(stored) {
 		taken, entered, err := s.approved(ctx, stored, next, settings)
 		return taken, entered, true, err
@@ -279,10 +290,16 @@ func (s *Service) redefined(ctx context.Context, stored core.IndexerSiteRecord, 
 	}
 	maps.DeleteFunc(have.secrets, func(name string, _ core.SecretText) bool { return settingOf(read, name) == nil })
 	next, entered, err := enter(next, have, read, settings.Values)
-	connects := next.Address != stored.Address || !maps.Equal(next.Definition.Settings, stored.Definition.Settings) ||
+	if err != nil {
+		return next, credentials{}, false, err
+	}
+	if settings.UseHelper != nil {
+		next.Definition.UsesHelper = *settings.UseHelper
+	}
+	connects := next.Definition.UsesHelper && !stored.Definition.UsesHelper || next.Address != stored.Address || !maps.Equal(next.Definition.Settings, stored.Definition.Settings) ||
 		!maps.Equal(entered.secrets, have.secrets) || !slices.Equal(next.Definition.SecretNames, stored.Definition.SecretNames) ||
 		opensRefusedHost(stored.IndexerSite, next) || len(entered.once) > 0
-	if err == nil && (connects || !slices.Equal(next.Hosts, stored.Hosts)) {
+	if connects || !slices.Equal(next.Hosts, stored.Hosts) {
 		next.Definition.Update = core.DefinitionUpdate{} // A newer definition can work now.
 	}
 	return next, entered, connects, err
@@ -324,6 +341,9 @@ func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, n
 		newer.entered.secrets = nil
 	}
 	used.Version, used.Source, used.Update = set.Version, set.Address, core.DefinitionUpdate{}
+	if settings.UseHelper != nil {
+		used.UsesHelper = *settings.UseHelper
+	}
 	next.Definition = used
 	return enter(next, newer.entered, read, settings.Values)
 }

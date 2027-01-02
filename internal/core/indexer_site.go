@@ -35,6 +35,10 @@ var ErrIndexerBusy = errors.New("other calls to the indexer site took the whole 
 // takes longer than this call may. It goes on, so the next call works.
 var ErrIndexerSignedInAgain = errors.New("signing in at the indexer site took the time of this call")
 
+// ErrIndexerPassing reports that the helper is at the bot check of the site, which takes longer
+// than this call may. It goes on, so the next call works.
+var ErrIndexerPassing = errors.New("the bot check of the indexer site took the time of this call")
+
 // ErrIndexerLoginWasRefused reports that the site has refused this name and password before.
 // Nothing was sent. A person can confirm that they go out once more.
 var ErrIndexerLoginWasRefused = errors.New("the indexer site has refused this login before")

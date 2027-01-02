@@ -1495,7 +1495,7 @@ paths:
         Requires `admin.settings`. The helper is a FlareSolverr that you run. Bloom asks it for its version,
         which opens no browser. A helper that does not pass is not saved: `422` with
         `indexer_helper_check_failed` and a `reason`. An address of the machine of Bloom itself, such as
-        `localhost`, is `422` with `validation_failed`. The check takes up to 10 seconds. No site uses the helper yet.
+        `localhost`, is `422` with `validation_failed`. The check takes up to 10 seconds. A site uses the helper only with its `use_helper`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/IndexerHelperRequest" } } } }
       responses:
@@ -8626,13 +8626,14 @@ components:
     IndexerSiteDefinition:
       type: object
       description: How Bloom reaches a site without an API. Absent for one with an API.
-      required: [id, version, settings, stored_settings]
+      required: [id, version, settings, stored_settings, uses_helper]
       additionalProperties: false
       properties:
         id: { type: string, description: "The one of `/indexers/definitions/sites`." }
         version: { type: string, description: "The set that the copy of the site is from." }
         settings: { type: object, additionalProperties: { type: string }, description: "What the operator entered, without secrets." }
         stored_settings: { type: array, items: { type: string }, description: "The names of the stored secret settings." }
+        uses_helper: { type: boolean, description: "True when the helper may pass the bot check of the site." }
         needs_newer_version: { type: boolean, description: "True when only a later version of Bloom can use the definition, for example after you went back one version. Bloom does not call the site, and it has no failure." }
         update:
           type: object
@@ -8816,7 +8817,7 @@ components:
             means that the site offers no search for this, and `busy` that other calls took the whole time.
             `stopped` means that the module or the site went off, or that Bloom stopped.
         from: { type: string, enum: [site, bloom] }
-        reason: { type: string, description: "Why it failed or waits. The reasons of `indexer_check_failed`. For `busy`, `signed_in_again` says that Bloom had to sign in first. Search once more." }
+        reason: { type: string, description: "Why it failed or waits. The reasons of `indexer_check_failed`. For `busy`, `signed_in_again` says that Bloom had to sign in first, and `bot_check_running` that the helper is at the bot check of the site. Search once more." }
         host: { type: string, description: The other host of a refused address. }
         until: { type: string, format: date-time, description: The end of `waits` or `daily_limit`. }
         found: { type: integer, minimum: 0 }
@@ -8899,6 +8900,7 @@ components:
         api_key: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "Empty keeps the stored key, and null removes it." }
         definition_id: { type: string, description: "A site of `/indexers/definitions/sites` instead of a `protocol` and an `api_key`. It can be left out, and never changes." }
         definition_checksum: { type: string, description: "The one of the form of the site that you read. A change with `settings` needs it." }
+        use_helper: { type: boolean, description: "Let the helper of `/indexers/helper` pass the bot check of a site without an API. A new site does not use it, and a change without this field keeps what is stored. To turn it on, Bloom checks the site." }
         confirm_login: { type: boolean, default: false, description: "Send a name and a password once more that the site has refused." }
         picture: { $ref: "#/components/schemas/PictureAnswer" }
         settings:
@@ -9385,13 +9387,13 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, needs_picture, picture_unusable, login_or_picture_refused, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, helper_unreachable, helper_failed, bot_check_stays, needs_picture, picture_unusable, login_or_picture_refused, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, needs_picture, picture_unusable, login_or_picture_refused, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, helper_unreachable, helper_failed, bot_check_stays, needs_picture, picture_unusable, login_or_picture_refused, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere, daily_limit]
       properties:
         code:
@@ -9434,7 +9436,7 @@ components:
             `malformed` covers anything else, including unexpected statuses,
             redirects, and responses that do not fit the upstream's contract.
           enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large, unreadable_definition,
-            needs_newer_version, missing_credentials, needs_helper, bot_check_elsewhere,
+            needs_newer_version, missing_credentials, needs_helper, bot_check_elsewhere, helper_unreachable, bot_check_stays,
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
             old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,
@@ -9485,6 +9487,7 @@ components:
         - indexer_site_off
         - indexer_site_busy
         - indexer_signed_in_again
+        - indexer_bot_check_running
         - login_was_refused
         - indexer_picture_needed
         - indexer_site_waits

@@ -93,6 +93,8 @@ type world struct {
 	accounts *accounts
 	// passes is what the last client of a site with a definition got.
 	passes bydefinition.Passes
+	// checks is the bot check before each site with a definition, and the helper for it.
+	checks botChecks
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {
@@ -128,6 +130,11 @@ func (s *fakeSite) call(ctx context.Context, operation string) error {
 }
 
 func (s *fakeSite) connect(ctx context.Context, operation string) error {
+	if s.passes != nil || strings.HasPrefix(s.address, "https://alpha") && s.world.checks.stands() {
+		if err := s.meetCheck(ctx, operation); err != nil {
+			return err
+		}
+	}
 	s.world.mu.Lock()
 	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now(), s.hosts, time.Time{}})
 	number := len(s.world.calls) - 1
@@ -214,7 +221,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.service, err = indexer.NewService(indexer.Dependencies{
 		Store: h.store, Cipher: cipher, Gate: h.gate, Clock: bubbleClock{}, NewSite: h.world.newSite,
-		Definitions: h.definitions, NewDefinitionSite: h.world.newDefinitionSite,
+		Definitions: h.definitions, NewDefinitionSite: h.world.newDefinitionSite, Helper: &h.world.checks,
 		SwitchedAt: func(context.Context) (time.Time, error) { return h.switched, nil },
 		Logger:     slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})

@@ -53,6 +53,8 @@ type indexerSiteRequest struct {
 	ConfirmLogin bool `json:"confirm_login"`
 	// Picture is what a person has read for an indexer_picture_needed of this same request.
 	Picture pictureAnswer `json:"picture"`
+	// UseHelper is for such a site too. Without it, a change keeps what is stored.
+	UseHelper *bool `json:"use_helper"`
 	// Revision is the one that the caller saw. Only a change has it.
 	Revision *int64 `json:"revision"`
 }
@@ -178,6 +180,7 @@ type siteDefinitionResponse struct {
 	Version        string            `json:"version"`
 	Settings       map[string]string `json:"settings"`
 	StoredSettings []string          `json:"stored_settings"`
+	UsesHelper     bool              `json:"uses_helper"`
 	NeedsNewer     bool              `json:"needs_newer_version,omitempty"`
 	// Update is absent for a site that is on the definition of the set in use.
 	Update *definitionUpdateResponse `json:"update,omitempty"`
@@ -223,7 +226,7 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 	if used := site.Definition; used != nil {
 		response.Definition = &siteDefinitionResponse{
 			ID: used.ID, Version: used.Version, Settings: map[string]string{}, StoredSettings: append([]string{}, used.SecretNames...),
-			NeedsNewer: used.NeedsNewer,
+			UsesHelper: used.UsesHelper, NeedsNewer: used.NeedsNewer,
 		}
 		maps.Copy(response.Definition.Settings, used.Settings)
 		if update := used.Update; update.State != core.DefinitionCurrent {
@@ -246,7 +249,7 @@ func (request indexerSiteRequest) settings(r *http.Request) indexer.Settings {
 		Protocol: request.Protocol, Name: request.Name, Address: request.Address, Hosts: request.AllowedHosts,
 		SearchesPerDay: request.SearchesPerDay, FetchesPerDay: request.FetchesPerDay,
 		APIKey: core.NewSecretText(request.APIKey.entered), RemoveKey: request.APIKey.remove,
-		DefinitionID: request.DefinitionID, DefinitionChecksum: request.DefinitionChecksum, ConfirmLogin: request.ConfirmLogin, Values: request.Settings,
+		DefinitionID: request.DefinitionID, DefinitionChecksum: request.DefinitionChecksum, ConfirmLogin: request.ConfirmLogin, Values: request.Settings, UseHelper: request.UseHelper,
 		Picture: request.Picture.wishOf(r),
 	}
 }
@@ -424,6 +427,9 @@ func indexerFieldMessage(wrong *core.IndexerSiteFieldError) string {
 		}
 		return "must be entered again, because Bloom has no key for this address"
 	case "not_supported":
+		if wrong.Field == "use_helper" {
+			return "is not possible for this site, which Bloom reaches in its own way"
+		}
 		return "is a site that Bloom cannot use yet"
 	case "repeats_key":
 		return "must not have the key in it, because everybody who may see the site can read it"
@@ -469,6 +475,8 @@ func indexerErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeIndexerSiteBusy, true
 	case errors.Is(err, core.ErrIndexerSignedInAgain):
 		return http.StatusConflict, codeIndexerSignedInAgain, true
+	case errors.Is(err, core.ErrIndexerPassing):
+		return http.StatusConflict, codeIndexerPassing, true
 	case errors.Is(err, core.ErrIndexerLoginWasRefused):
 		return http.StatusConflict, codeLoginWasRefused, true
 	case errors.Is(err, core.ErrIndexerSiteChanged):

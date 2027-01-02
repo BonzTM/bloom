@@ -208,7 +208,8 @@ func (s *Service) settleSignedOut(ctx context.Context, site core.IndexerSite, ca
 	if !ok {
 		return call.err
 	}
-	if err := s.signInAgain(ctx, client, false, loginWish{}); err != nil {
+	signIn := func(ctx context.Context) error { return s.signInAgain(ctx, client, false, loginWish{}) }
+	if err := s.pastBotCheck(ctx, client, s.passOfStored(site, false), signIn); err != nil {
 		return err
 	}
 	err := s.repeat(ctx, site, call)
@@ -240,12 +241,14 @@ func (s *Service) refusedBefore(ctx context.Context, site core.IndexerSite, clie
 
 // signInOfCheck returns how a check signs in: for a stored login as every other call, and for
 // a new one at once, because only this check knows it.
-func (s *Service) signInOfCheck(client SiteClient, take turn, wish loginWish) func(context.Context) error {
+func (s *Service) signInOfCheck(client SiteClient, take turn, way passWay, wish loginWish) func(context.Context) error {
 	if _, ok := signerOf(client); !ok {
 		return nil
 	}
 	if stored, ok := client.(*sessionClient); ok {
-		return func(ctx context.Context) error { return s.signInAgain(ctx, stored, true, wish) }
+		return func(ctx context.Context) error {
+			return s.pastBotCheck(ctx, client, way, func(ctx context.Context) error { return s.signInAgain(ctx, stored, true, wish) })
+		}
 	}
 	return func(ctx context.Context) error {
 		return take(ctx, func(ctx context.Context) error {

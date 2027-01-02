@@ -32,7 +32,7 @@ type doubt struct {
 	kind     core.IndexerUseKind
 	deadline time.Time
 	// foundNothing says that the call was good and has no result.
-	foundNothing bool
+	foundNothing func() bool
 	err          error
 	again        func(ctx context.Context) error
 }
@@ -46,7 +46,7 @@ func (d doubt) isRefused() bool {
 func (d doubt) isSignedOut() bool { return kindOf(d.err) == core.IndexerSignedOut }
 
 func (d doubt) isOpen() bool {
-	return d.isRefused() || d.err == nil && d.foundNothing || kindOf(d.err) == core.IndexerMalformed
+	return d.isRefused() || d.err == nil && d.foundNothing() || kindOf(d.err) == core.IndexerMalformed
 }
 
 func kindOf(err error) core.IndexerErrorKind {
@@ -63,6 +63,9 @@ func kindOf(err error) core.IndexerErrorKind {
 // entered, the call was for nothing, and is made once more. That is the same search or file
 // for the daily limit.
 func (s *Service) settleDoubt(ctx context.Context, site core.IndexerSite, call doubt) error {
+	if kindOf(call.err) == core.IndexerNeedsHelper {
+		call.err = s.settleBotCheck(ctx, site, call)
+	}
 	looker, looks := lookerOf(call.client)
 	if !call.isOpen() || !looks && !call.isRefused() || asksToWait(call.err) {
 		return call.err

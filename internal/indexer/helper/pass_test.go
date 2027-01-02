@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,6 +161,35 @@ func TestSD9AnswersWithoutAPass(t *testing.T) {
 			pass, _, err := f.Pass(t.Context(), checkOf(""))
 			if reasonOf(err) != test.want || pass.Browser != "" || len(pass.Cookies) != 0 || len(f.calls()) != 1 || strings.Contains(err.Error(), "site.test") {
 				t.Errorf("%v with %+v after %d calls, want %s", err, pass, len(f.calls()), test.want)
+			}
+		})
+	}
+}
+
+// SD-9: the page of a site does not open in the browser. The real helper then answers later than
+// Bloom waits. It is not away, so it is not the one to start again.
+func TestSD9PageThatDoesNotOpen(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		isThere bool
+		want    string
+	}{
+		"the helper answers other calls": {true, "helper_failed"},
+		"the helper hangs":               {false, "timeout"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var opened atomic.Bool
+			f := passing(t, func(w http.ResponseWriter, r *http.Request) {
+				if opened.Swap(true) && test.isThere {
+					says(http.StatusOK, ready)(w, r)
+					return
+				}
+				<-r.Context().Done()
+			})
+			f.PassLimit = 500 * time.Millisecond
+			if _, _, err := f.Pass(t.Context(), checkOf("")); reasonOf(err) != test.want || len(f.calls()) != 2 {
+				t.Errorf("%v after %q, want %s", err, f.calls(), test.want)
 			}
 		})
 	}

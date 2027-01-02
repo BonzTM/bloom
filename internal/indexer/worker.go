@@ -76,7 +76,7 @@ func (s *Service) checkLightly(ctx context.Context, id string, since time.Time) 
 		s.Logger.DebugContext(ctx, "indexer site answered", "site_id", id)
 	case errors.As(err, &failed): // noteFailure logs the first one of a row.
 	case errors.As(err, &waits): // A test failed between the two calls of a check.
-	case errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain): // The other calls tell as much.
+	case errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain) || errors.Is(err, core.ErrIndexerPassing): // The other calls tell as much.
 	case errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrIndexerSiteOff) ||
 		errors.Is(err, core.ErrModuleOff) || ctx.Err() != nil:
 	default:
@@ -105,6 +105,9 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 		return s.noteFailure(ctx, stored.IndexerSite, err)
 	}
 	offered, err := s.lightAnswer(ctx, stored.IndexerSite, client, s.turnWith(claim, stored.IndexerSite))
+	if left, leftErr := s.leavesToPerson(ctx, stored.IndexerSite, client, err); left || leftErr != nil {
+		return leftErr
+	}
 	if err != nil {
 		return s.noteFailure(ctx, stored.IndexerSite, err)
 	}

@@ -75,6 +75,7 @@ const (
 	codeIndexerDefinitionChanged  = "indexer_definition_changed"
 	codeIndexerSiteOff            = "indexer_site_off"
 	codeIndexerSiteBusy           = "indexer_site_busy"
+	codeIndexerPassing            = "indexer_bot_check_running" //nolint:gosec // A code, and no credential.
 	codeIndexerSignedInAgain      = "indexer_signed_in_again"
 	codeLoginWasRefused           = "login_was_refused"
 	codeIndexerPictureNeeded      = "indexer_picture_needed"

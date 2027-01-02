@@ -139,7 +139,7 @@ WHERE site_id = sqlc.arg(site_id) AND indexer_site_definitions.free_at <= sqlc.a
       WHERE site.connection = sqlc.arg(connection)
         AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(called_at)
              OR site.wait_until <= sqlc.arg(waits_until)
-                AND (sqlc.arg(is_try) = 0 OR site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper')))
+                AND (sqlc.arg(is_try) = 0 OR site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper', 'helper_unreachable', 'helper_failed', 'bot_check_stays')))
   );
 
 -- name: ReleaseDefinitionSiteCall :exec
@@ -163,7 +163,7 @@ SELECT used.site_id FROM indexer_site_definitions AS used
 JOIN indexer_sites AS site ON site.id = used.site_id
 WHERE used.turned_off_at IS NULL
   AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(now_at)
-       OR used.judged_set_id <> sqlc.arg(set_id) AND site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper'))
+       OR used.judged_set_id <> sqlc.arg(set_id) AND site.failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper', 'helper_unreachable', 'helper_failed', 'bot_check_stays'))
   AND (used.judged_set_id <> sqlc.arg(set_id) OR used.update_state = 'waiting')
   AND (used.update_at IS NULL OR used.update_at <= sqlc.arg(now_at))
 ORDER BY used.site_id;
@@ -187,7 +187,7 @@ WHERE site_id = sqlc.arg(site_id)
 UPDATE indexer_sites
 SET failures = 0, needs_search = FALSE, failed_since = NULL, failure_reason = '', failure_host = '', wait_until = NULL
 WHERE id = sqlc.arg(id)
-  AND (wait_until <= sqlc.arg(now_at) OR failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper'));
+  AND (wait_until <= sqlc.arg(now_at) OR failure_reason NOT IN ('limited', 'unavailable', 'timeout', 'needs_helper', 'helper_unreachable', 'helper_failed', 'bot_check_stays'));
 
 -- It changes nothing, but keeps the set in use until the end of the transaction.
 -- name: HoldDefinitionSet :execrows

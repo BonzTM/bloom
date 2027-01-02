@@ -61,6 +61,13 @@ const (
 	RotatingCookie     = "uid=7; pass=" + CookieSecret + "-visit-0"
 )
 
+// RotatedCookie is the one that /rotating-cookies takes now.
+func (i *Indexer) RotatedCookie() string {
+	i.rotating.Lock()
+	defer i.rotating.Unlock()
+	return fmt.Sprintf("uid=7; pass=%s-visit-%d", CookieSecret, i.visit)
+}
+
 // VisitsWithOldCookie counts the calls of /rotating-cookies that did not have the last one.
 func (i *Indexer) VisitsWithOldCookie() int64 { return i.oldVisits.Load() }
 

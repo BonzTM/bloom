@@ -46,12 +46,17 @@ type Indexer struct {
 	oldVisits atomic.Int64
 	// passwords is the site /passwords.
 	passwords passwords
-	// checking says that a bot check stands before /checked.
-	checking atomic.Bool
 	// forms are the sites below /forms.
 	forms forms
 	// pictures is the site /pictures.
 	pictures pictures
+	// checks are the bot checks before some of the sites.
+	checks struct {
+		mu    sync.Mutex
+		paths map[string]bool
+		// passes counts them, and those up to ended are worth nothing.
+		passes, ended int
+	}
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
@@ -128,10 +133,10 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 	addCookieSite(mux, sites)
 	addTracker(mux, &sites.HoldTracker)
 	addPasswordSite(mux, sites)
-	addCheckedSite(mux, sites)
+	addCheckedSite(mux)
 	addFormSites(mux, sites)
 	addPictureSite(mux, sites)
-	server, err := start(ctx, sites.orAway(sites.checkOwnSites(mux)))
+	server, err := start(ctx, sites.orAway(sites.behindChecks(mux)))
 	if err != nil {
 		return nil, err
 	}
