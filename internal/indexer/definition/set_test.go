@@ -27,7 +27,7 @@ const (
 	setFiles  = 577
 	// usableSites are those of which no part is missing. It grows with each part of the
 	// format that Bloom learns.
-	usableSites = 571
+	usableSites = 573
 	// neededSites are the 95% that spec 0007 demands (SD-2).
 	neededSites = 549
 	// formSites have a login form without a picture.
@@ -267,7 +267,7 @@ func TestSD2PicturesOfTheRealSet(t *testing.T) {
 			}
 		}
 	}
-	if pictures != 42 || found != 31 {
-		t.Errorf("%d definitions have a picture, and %d are of NexusPHP, want 42 and 31", pictures, found)
+	if pictures != 43 || found != 31 {
+		t.Errorf("%d definitions have a picture, and %d are of NexusPHP, want 43 and 31", pictures, found)
 	}
 }

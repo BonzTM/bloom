@@ -21,8 +21,11 @@ var (
 	className = regexp.MustCompile(`^[a-zA-Z-]+`)
 	// [name], and [name="text"] with one of = != ^= $= *=.
 	attributeTest = regexp.MustCompile(`^\[\s*[\w-]+\s*(?:[!^$*]?=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\w-]+)\s*)?\]`)
-	textArgument  = regexp.MustCompile(`^\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:[^\s"'()\\]|\\.)(?:[^"'()\\]|\\.)*)\s*\)`)
-	countArgument = regexp.MustCompile(`^\(\s*[-+\dnodevODEVN\s]+\)`)
+	// attributeNumber is a test for a number without quotation marks, such as [border=1]. CSS wants
+	// them there, and some of the public files leave them out.
+	attributeNumber = regexp.MustCompile(`^(\[\s*[\w-]+\s*[!^$*]?=\s*)([0-9]+)(\s*\])$`)
+	textArgument    = regexp.MustCompile(`^\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:[^\s"'()\\]|\\.)(?:[^"'()\\]|\\.)*)\s*\)`)
+	countArgument   = regexp.MustCompile(`^\(\s*[-+\dnodevODEVN\s]+\)`)
 )
 
 // maxSearchDepth limits :has inside of :has. Each level searches all elements below once
@@ -59,7 +62,7 @@ func checkCSS(source string) (string, error) {
 		if searches := len(slices.DeleteFunc(slices.Clone(open), func(condition string) bool { return condition != ":has(" })); searches > maxSearchDepth {
 			return "", fmt.Errorf("it has more than %d levels of :has", maxSearchDepth)
 		}
-		checked.WriteString(exactText(source[at : at+length]))
+		checked.WriteString(exactText(attributeNumber.ReplaceAllString(source[at:at+length], `$1"$2"$3`)))
 		at += length
 	}
 	return checked.String(), nil

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -49,8 +50,9 @@ func checkPageSites(ctx context.Context, t *testing.T, s *site) {
 		added[id] = saved.ID
 	}
 	began := time.Now()
-	found := s.searchPages(ctx, t, "a film")
-	nothing := s.searchPages(ctx, t, standin.NewLook)
+	ids := slices.Collect(maps.Keys(standin.PageSites))
+	found := s.searchPages(ctx, t, "a film", ids...)
+	nothing := s.searchPages(ctx, t, standin.NewLook, ids...)
 	for id, site := range standin.PageSites {
 		var got []string
 		for _, one := range found[id] {
@@ -70,8 +72,8 @@ func checkPageSites(ctx context.Context, t *testing.T, s *site) {
 	}
 }
 
-// searchPages returns the results of each of these sites, by its name.
-func (s *site) searchPages(ctx context.Context, t *testing.T, words string) map[string][]pageResult {
+// searchPages returns the results of each site, by its name. These sites must end as done.
+func (s *site) searchPages(ctx context.Context, t *testing.T, words string, done ...string) map[string][]pageResult {
 	t.Helper()
 	var search releaseSearch
 	s.do(ctx, t, http.StatusAccepted, "page-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": words}, &search)
@@ -82,7 +84,7 @@ func (s *site) searchPages(ctx context.Context, t *testing.T, words string) map[
 		}
 		return err
 	})
-	for id := range standin.PageSites {
+	for _, id := range done {
 		if state := search.state(id); state != "site done" {
 			t.Errorf("%s ended the search with %q", id, state)
 		}
