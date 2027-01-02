@@ -25,7 +25,7 @@ func TestAddSendsOneFile(t *testing.T) {
 			t.Fatalf("%s: ID %q, %v", recordedVersion, id, err)
 		}
 		calls := s.received("addfile")
-		if len(calls) != 1 || calls[0].file != "release.nzb:<nzb/>" || calls[0].values["cat"] != "bloom-tv" || calls[0].values["nzbname"] != named("Film 2026", "a") {
+		if len(calls) != 1 || calls[0].file != string(mark("a"))+".nzb:<nzb/>" || calls[0].values["cat"] != "bloom-tv" || calls[0].values["nzbname"] != named("Film 2026", "a") {
 			t.Errorf("calls %v", calls)
 		}
 	}

@@ -209,7 +209,8 @@ func readAnswer(operation string, response outbound.Response) *core.DownloadClie
 }
 
 // form writes the parameters in a fixed order, and the file as SABnzbd wants it. The name
-// of the file must end in .nzb; the job gets its name from a parameter.
+// of the file must end in .nzb; the job gets its name from a parameter. Each file has a name of
+// its own: with a folder for backups, SABnzbd takes a name that it had before for a duplicate.
 func form(values parameters, file []byte) (body []byte, contentType string, err error) {
 	var buffer bytes.Buffer
 	writer := multipart.NewWriter(&buffer)
@@ -218,7 +219,7 @@ func form(values parameters, file []byte) (body []byte, contentType string, err 
 		err = errors.Join(err, writer.WriteField(name, values[name]))
 	}
 	if file != nil {
-		part, partErr := writer.CreateFormFile("name", "release.nzb")
+		part, partErr := writer.CreateFormFile("name", string(core.FindDownloadMark(values["nzbname"]))+".nzb")
 		if partErr != nil {
 			return nil, "", partErr
 		}
