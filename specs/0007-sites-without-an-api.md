@@ -1,6 +1,6 @@
 # 0007. Sites without an API
 
-- Status: approved, not shipped
+- Status: shipped
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2027-01-01
 
@@ -116,3 +116,15 @@ and number 4 needs its number 7.
 13. The AvistaZ family: SD-10. **Slice 3 is done.**
 
 About 10 more follow beside slice 4.
+
+## Known differences
+
+Where Bloom does something else than the text above. Each one is accepted by BonzTM, 2027-01-02.
+
+- **SD-3:** the built program has 21 test sites with a definition, and not 42. Each pair of answer and login has one. The
+  filters are proven one by one in tests of the code, and not with a site for each.
+- **SD-7:** a good newer file is not used at once. Bloom tries it first with the login of the site, and uses it within some
+  minutes when it works.
+- **SD-9:** the 18 sites of SD-10 cannot use the helper. Bloom refuses to save one of them with it.
+- **SD-9:** the list does not say "not supported" at a site that the helper cannot help. The reason shows after somebody
+  saves, tests, or searches the site.

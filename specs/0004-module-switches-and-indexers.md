@@ -1,6 +1,6 @@
 # 0004. Module switches, and search across indexers
 
-- Status: approved, not shipped
+- Status: shipped
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2027-01-01
 
@@ -130,3 +130,13 @@ Each needs the one before it.
 5. Search in the API: IX-2, IX-5, IX-7 for searches, and IX-12 for the permission.
 6. The search page and the title page: IX-5 in the browser, IX-13. **Search is usable from here.**
 7. Save a file: IX-7 for files, IX-9, and IX-11 as a whole.
+
+## Known differences
+
+Where Bloom does something else than the text above. Each one is accepted by BonzTM, 2027-01-02.
+
+- **IX-7:** an account runs at most 3 searches at once. The fourth one gets `429` until one of them has ended. So
+  10 searches at once need at least 4 accounts.
+- **IX-8:** the failure of a refused key stays until a search works, and not until the next good call. Most sites tell
+  everybody what they offer, so a good answer to that says nothing about the key.
+- **IX-9:** a result gets `410` for 7 days. Then Bloom has forgotten its search, and the answer is `404`.
