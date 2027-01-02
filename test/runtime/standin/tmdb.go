@@ -132,6 +132,7 @@ func (t *TMDB) series(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, Object{
 		"id": json.Number(id), "name": "Title " + id, "first_air_date": "2020-01-01", "status": "Returning Series", "seasons": seasons,
+		"external_ids": Object{"tvdb_id": json.Number("9" + id)},
 	})
 }
 

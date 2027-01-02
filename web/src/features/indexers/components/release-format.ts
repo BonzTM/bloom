@@ -1,0 +1,182 @@
+import type { MetadataDetails } from "../../requests/api/metadata-schemas.js";
+import type { IndexerProtocol } from "../api/indexer-schemas.js";
+import {
+  MAX_TEXT_BYTES,
+  type ReleaseQuery,
+  type ReleaseSearch,
+  type SearchedSite,
+} from "../api/release-schemas.js";
+
+// What a site or the network can repair without anybody at Bloom.
+const PASSING: Readonly<Record<string, string>> = {
+  limited: "It says that there were too many calls.",
+  unavailable: "It does not answer.",
+  timeout: "It took too long to answer.",
+  too_large: "Its answer is too large to read.",
+  rejected: "It refuses this search.",
+  malformed: "Its answer is not one of an indexer.",
+  certificate: "Its certificate is not valid.",
+};
+
+// Why a site failed, in one sentence.
+export function failureText({ reason = "", host }: SearchedSite): string {
+  if (reason === "unauthorized") {
+    return "It refuses the API key of Bloom.";
+  }
+  if (reason === "host_not_allowed") {
+    return `It sends Bloom to ${host ?? "another address"}, which is not allowed.`;
+  }
+  return PASSING[reason] ?? "Its settings in Bloom do not work any more.";
+}
+
+// Whether the cause stays until somebody changes the settings of the site.
+export function needsOperator({ state, reason }: SearchedSite): boolean {
+  return (
+    (state === "failed" || state === "waits") &&
+    reason !== undefined &&
+    PASSING[reason] === undefined
+  );
+}
+
+const SKIPPED: Readonly<Record<string, string>> = {
+  unreadable: "not readable",
+  no_title: "without a title",
+  no_link: "without a link",
+  invalid_size: "with a size that is no number",
+  repeats_secret: "with the API key in it",
+  cut_off: "cut off, so more can be missing",
+};
+
+export function skippedText(skipped: SearchedSite["skipped"]): string {
+  const reasons = Object.entries(skipped);
+  if (reasons.length === 0) {
+    return "";
+  }
+  const total = reasons.reduce((sum, [, count]) => sum + count, 0);
+  const parts = reasons.map(
+    ([reason, count]) =>
+      `${String(count)} ${SKIPPED[reason] ?? "for another reason"}`,
+  );
+  return `${String(total)} skipped: ${parts.join(", ")}.`;
+}
+
+export function countText(count: number, one: string, more: string): string {
+  return `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
+}
+
+// What came of a search as a whole. Nothing found is an answer, and no answer is none.
+export function summaryText({ finished, found, sites }: ReleaseSearch): string {
+  const ended = sites.filter(({ state }) => state !== "searching");
+  const answered = ended.filter(({ state }) => state === "done");
+  const missing = ended
+    .filter(({ state }) => state !== "done")
+    .map(({ name }) => name);
+  const without =
+    missing.length === 0 ? "" : ` Without an answer: ${missing.join(", ")}.`;
+  if (!finished) {
+    return `Searching. ${found === 0 ? "No result" : countText(found, "result", "results")} so far. ${String(ended.length)} of ${countText(sites.length, "site has", "sites have")} ended.${without}`;
+  }
+  if (sites.length === 0) {
+    return "No site is on, so Bloom asked nobody.";
+  }
+  if (answered.length === 0) {
+    return "No site answered.";
+  }
+  if (found === 0) {
+    return missing.length === 0
+      ? "Nothing found."
+      : `Nothing found at the sites that answered.${without}`;
+  }
+  return `${countText(found, "result", "results")}.${without}`;
+}
+
+const PROTOCOLS: Readonly<Record<IndexerProtocol, string>> = {
+  newznab: "Usenet",
+  torznab: "Torrent",
+};
+
+export function releaseKind(protocol: IndexerProtocol): string {
+  return PROTOCOLS[protocol];
+}
+
+const UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+// Powers of 1000, as the sites and the makers of disks count.
+export function sizeText(bytes: number | undefined): string {
+  if (bytes === undefined) {
+    return "";
+  }
+  const step = Math.min(Math.floor(Math.log10(bytes) / 3), UNITS.length - 1);
+  const value = bytes / 1000 ** step;
+  return `${value.toLocaleString("en", { maximumFractionDigits: value < 10 && step > 0 ? 1 : 0 })} ${UNITS[step] ?? ""}`;
+}
+
+export function textBytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+// Cuts a long title at a whole letter. A search by ID does not need the rest.
+function shortTitle(title: string): string {
+  let short = "";
+  for (const letter of title) {
+    if (textBytes(short + letter) > MAX_TEXT_BYTES) {
+      break;
+    }
+    short += letter;
+  }
+  return short;
+}
+
+const IMDB_ID = /^tt[0-9]{1,10}$/u;
+const NUMBER_ID = /^[1-9][0-9]{0,9}$/u;
+const FIRST_YEAR = 1870;
+
+// The search for the title of a title page, before a season or an episode is chosen.
+export function titleQuery(
+  title: Readonly<{
+    kind: "movie" | "series";
+    provider_id: string;
+    title: string;
+    year: number;
+    details: Pick<MetadataDetails, "imdb_id" | "tvdb_id">;
+  }>,
+): ReleaseQuery {
+  const { imdb_id: imdb, tvdb_id: tvdb } = title.details;
+  return {
+    kind: title.kind,
+    text: shortTitle(title.title),
+    ...(title.year >= FIRST_YEAR ? { year: title.year } : {}),
+    ...(IMDB_ID.test(imdb) ? { imdb_id: imdb } : {}),
+    ...(NUMBER_ID.test(title.provider_id)
+      ? { tmdb_id: title.provider_id }
+      : {}),
+    ...(title.kind === "series" && tvdb !== undefined && NUMBER_ID.test(tvdb)
+      ? { tvdb_id: tvdb }
+      : {}),
+  };
+}
+
+// Where the button of a title page leads. The page there reads the title by itself, so the
+// link works in a new tab too.
+export function findReleasesPath(
+  kind: "movie" | "series",
+  providerId: string,
+): string {
+  return `/releases?${new URLSearchParams({ [kind]: providerId }).toString()}`;
+}
+
+export function describeQuery({
+  text = "",
+  year,
+  season,
+  episode,
+}: ReleaseQuery): string {
+  return [
+    text,
+    year === undefined ? "" : `(${String(year)})`,
+    season === undefined ? "" : `season ${String(season)}`,
+    episode === undefined ? "" : `episode ${String(episode)}`,
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
+}

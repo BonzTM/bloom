@@ -44,7 +44,8 @@ the next page. A cursor works only with the same filters and order.
 
 ## Turn a module on or off
 
-New areas of Bloom start off. `GET /api/v1/modules` lists them, and this turns one on or off for an
+New areas of Bloom start off. `GET /api/v1/modules` lists them. An account with `releases.search` but without
+`admin.settings` sees only their names and whether they are on. This turns one on or off for an
 account with `admin.settings`:
 
 ```bash
@@ -106,6 +107,7 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   https://bloom.example.com/api/v1/indexers/searches
 ```
 
+- The answer repeats what you looked for in `query`.
 - `kind` is `text`, `movie`, or `series`. Send the title in `text` together with the IDs that you
   have. Bloom asks each site by an ID when it can, and by name otherwise.
 - The answer is `202` at once. Read `GET /api/v1/indexers/searches/{id}` until `finished` is `true`.

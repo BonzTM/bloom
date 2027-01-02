@@ -50,6 +50,7 @@ const LazyExclusionsRoute = lazy(() => import("../routes/exclusions-route.js"));
 const LazyMyRequestsRoute = lazy(
   () => import("../routes/my-requests-route.js"),
 );
+const LazyReleasesRoute = lazy(() => import("../routes/releases-route.js"));
 const LazyFollowedTitlesRoute = lazy(
   () => import("../routes/followed-titles-route.js"),
 );
@@ -249,6 +250,17 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.requestsReadOwn]}>
             <LazyPage loading="Loading your requests…">
               <LazyMyRequestsRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        // One route for both addresses, so a search that starts keeps the page.
+        path: "releases/:id?",
+        element: (
+          <RequirePermission anyOf={[permissions.releasesSearch]}>
+            <LazyPage loading="Loading the search…">
+              <LazyReleasesRoute />
             </LazyPage>
           </RequirePermission>
         ),

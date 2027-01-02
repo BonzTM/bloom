@@ -232,6 +232,8 @@ export const metadataDetailsSchema = z.object({
   vote_count: z.number().int().min(0),
   original_language: z.string().regex(/^([a-z]{2,3})?$/),
   imdb_id: z.string().regex(/^(tt[0-9]{1,12})?$/),
+  // Of a series, and absent when it is not known.
+  tvdb_id: z.string().max(20).optional(),
   trailer_youtube_key: z.string().regex(/^[A-Za-z0-9_-]{0,32}$/),
   budget: z.number().int().min(0),
   revenue: z.number().int().min(0),

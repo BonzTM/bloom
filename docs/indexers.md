@@ -1,9 +1,9 @@
 # Indexers
 
 Indexers are sites that list releases. Bloom keeps the ones that you have an account with, and
-checks that they work. The search for releases works [through the API](api.md#search-for-releases), and has no page yet.
+checks that they work. With them, you can [find releases](#find-releases).
 
-You need `admin.settings` for everything on this page, and `releases.search` to search.
+You need `admin.settings` to turn Indexers on and to change sites, and `releases.search` to search.
 
 ## Turn it on
 
@@ -46,6 +46,30 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
 - **Other allowed hosts.** Some sites keep their files at another host. It never gets the API key.
   When a site failed for such a host and you allow it, Bloom checks the site at once.
   Bloom does not follow a site to another address in a private network.
+
+## Find releases
+
+**Find releases** is in the menu for everybody with `releases.search`, while Indexers is on.
+
+1. Enter what you look for, and choose **Search**. Bloom asks every site that is on, at the same time.
+2. Read what each site says. The results of a fast site show while a slow one still works. After 30
+   seconds the search ends.
+
+On the page of a movie or a series, **Find releases** opens the same page with the title filled in.
+For a series, you can enter a season and an episode. Bloom asks a site by the ID of the title when
+the site can do that, and by its name otherwise.
+
+| Bloom says | What it means |
+|---|---|
+| Nothing found | the site answered, and has nothing |
+| Failed | the site did not answer well. The reason is beside it |
+| Not asked | Bloom made no call: the site waits after a failure, its daily limit is reached, it has no fitting search, or other calls took the whole time |
+| Stopped | Indexers or the site was turned off or changed, or Bloom stopped |
+
+- A search has its own address. Opening it again shows the same results and asks no site.
+- Only you see your searches. Bloom deletes the results after 24 hours.
+- You can run three searches at once.
+- Bloom only lists what the sites have. It chooses and downloads nothing.
 
 ## Change, test, or remove a site
 

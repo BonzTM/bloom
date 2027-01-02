@@ -5,7 +5,9 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,7 @@ var searchChecks = []struct {
 }{
 	{"different-sites", checkSearchAtDifferentSites},
 	{"accounts", checkSearchesOfAccounts},
+	{"titles", checkSearchOfTitles},
 	{"daily-limit", checkSearchLimit},
 	{"module-off", checkModuleOffDuringSearches},
 	{"dead-process", checkSearchOfDeadProcess},
@@ -190,7 +193,7 @@ func checkSearchAtDifferentSites(ctx context.Context, t *testing.T, s *searchSit
 			t.Errorf("%s shows %q, want %q", name, got, want)
 		}
 	}
-	if took := time.Since(began); took > 31*time.Second {
+	if took := time.Since(began); took > 30*time.Second {
 		t.Errorf("the search ended after %s, want 30 seconds", took)
 	}
 	var page struct {
@@ -228,6 +231,69 @@ func checkSearchesOfAccounts(ctx context.Context, t *testing.T, s *searchSite) {
 			t.Errorf("the owner reads the search of somebody else: %d %+v", status, refused)
 		}
 	}
+}
+
+// checkSearchOfTitles: IX-13. The IDs come from the details of a title, as the page reads them.
+// One site can search by ID, and one cannot.
+func checkSearchOfTitles(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	var ids indexerSite
+	s.do(ctx, t, http.StatusCreated, "search-site-IDs", http.MethodPost, "/indexers/sites", s.newIndexer("IDs", "torznab", "/ids/api", standin.IndexerKey), &ids)
+	s.ids["IDs"] = ids.ID
+	s.onlySites(ctx, t, "Three", "IDs")
+	var series struct {
+		Title   string
+		Year    int
+		Details struct {
+			TVDBID string `json:"tvdb_id"`
+		}
+	}
+	s.do(ctx, t, http.StatusOK, "search-series", http.MethodGet, "/metadata/series/8001", nil, &series)
+	for _, test := range []struct {
+		query        object
+		byID, byName map[string]string
+	}{
+		{
+			object{"kind": "movie", "text": "Title 7001", "year": 2020, "imdb_id": "tt0007001", "tmdb_id": "7001"},
+			map[string]string{"t": "movie", "tmdbid": "7001", "cat": "2000"},
+			map[string]string{"t": "search", "q": "Title 7001 2020", "cat": "2000"},
+		},
+		{
+			object{"kind": "series", "text": series.Title, "year": series.Year, "tmdb_id": "8001", "tvdb_id": series.Details.TVDBID, "season": 1, "episode": 2},
+			map[string]string{"t": "tvsearch", "tvdbid": "98001", "season": "1", "ep": "2", "cat": "5000"},
+			map[string]string{"t": "search", "q": "Title 8001 S01E02", "cat": "5000"},
+		},
+	} {
+		began, person := time.Now(), s.person(ctx, t, s.bloom, s.people[0])
+		var search releaseSearch
+		if err := person.Expect(ctx, http.StatusAccepted, "search-title", http.MethodPost, "/indexers/searches", test.query, &search); err != nil {
+			t.Fatal(err)
+		}
+		s.until(ctx, t, person, search.ID, "both sites answered", func(search releaseSearch) bool { return search.Found == 4 })
+		for path, want := range map[string]map[string]string{"/ids": test.byID, "/three": test.byName} {
+			calls := slices.DeleteFunc(s.indexer.Calls("", path), func(call standin.Call) bool { return call.At.Before(began) })
+			if len(calls) != 1 || !maps.Equal(wanted(t, calls[0].Query), want) {
+				t.Errorf("%v at %s: the calls are %+v, want %v", test.query, path, calls, want)
+			}
+		}
+	}
+	s.onlySites(ctx, t, "Three")
+}
+
+// wanted is what a call asks for, without what each call has.
+func wanted(t *testing.T, query string) map[string]string {
+	t.Helper()
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := map[string]string{}
+	for name := range values {
+		if !slices.Contains([]string{"apikey", "limit", "extended"}, name) {
+			left[name] = values.Get(name)
+		}
+	}
+	return left
 }
 
 // checkSearchLimit: IX-7 for searches, with ten at once in two processes.

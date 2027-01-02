@@ -29,8 +29,10 @@ type fakeReleaseSearches struct {
 func (f *fakeReleaseSearches) search() core.ReleaseSearch {
 	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	until := at.Add(time.Hour)
+	season := 1
 	return core.ReleaseSearch{
-		ID: strings.TrimPrefix(releaseSearchPath, releaseSearchesPath+"/"), CreatedAt: at,
+		Query: core.ReleaseQuery{Kind: core.ReleaseSeries, Text: "Dark", TVDBID: "334824", Season: &season},
+		ID:    strings.TrimPrefix(releaseSearchPath, releaseSearchesPath+"/"), CreatedAt: at,
 		Sites: []core.ReleaseSearchSite{
 			{SiteID: "55555555-5555-4555-8555-555555555551", SiteName: "Good", State: core.ReleaseSearchDone, Found: 2, Skipped: map[core.IndexerSkip]int{core.IndexerSkipLink: 1}},
 			{SiteID: "55555555-5555-4555-8555-555555555552", SiteName: "Failed", State: core.ReleaseSearchFailed, Reason: "timeout"},
@@ -80,7 +82,7 @@ func TestReleaseSearchRoutes(t *testing.T) {
 	document := loadOpenAPI(t)
 	assertJSONMatchesSchema(t, document, state.Body.Bytes(), "#/components/schemas/ReleaseSearch")
 	for _, want := range []string{
-		`"finished":true,"found":2`, `"expires_at":"2027-01-02T12:00:00Z"`, `"state":"done","from":"site","found":2,"skipped":{"no_link":1}`,
+		`"query":{"kind":"series","text":"Dark","tvdb_id":"334824","season":1}`, `"finished":true,"found":2`, `"expires_at":"2027-01-02T12:00:00Z"`, `"state":"done","from":"site","found":2,"skipped":{"no_link":1}`,
 		`"state":"failed","from":"site","reason":"timeout"`, `"state":"daily_limit","from":"bloom","until":"2027-01-01T13:00:00Z"`,
 	} {
 		if !strings.Contains(state.Body.String(), want) {

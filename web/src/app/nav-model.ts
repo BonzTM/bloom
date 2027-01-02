@@ -80,6 +80,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     ],
   },
   {
+    label: "Find releases",
+    icon: "search",
+    pages: [
+      {
+        to: "/releases",
+        label: "Find releases",
+        anyOf: [permissions.releasesSearch],
+        module: "indexers",
+      },
+    ],
+  },
+  {
     label: "Playback",
     icon: "play",
     pages: [

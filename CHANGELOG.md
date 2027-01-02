@@ -401,11 +401,16 @@ contracts) gets an entry here.
   `GET /api/v1/indexers/searches/{id}` and its `/results` show what each site answered. Results and
   the text of a search are deleted after 24 hours. Everybody sees only their own searches. This
   needs the new permission `releases.search`, which migration 00062 gives to the `owner` role only.
-  New codes are `search_expired` and `too_many_searches`. There is no page yet. See
+  New codes are `search_expired` and `too_many_searches`. See
   [Search for releases](docs/api.md#search-for-releases).
 - Alerts for indexers. A channel with **Alerts** turned on hears when no indexer has given a good
   answer for 30 minutes, and when one has failed for 24 hours while another one works. Turning an
   indexer or the module off ends its alert without a message.
+- **Find releases** searches all sites from a page, and from the page of a movie, a series, a season,
+  or an episode. It shows what each site found or why it did not answer. See
+  [Find releases](docs/indexers.md#find-releases). Accounts with `releases.search` can read the names of
+  the modules and whether they are on, from `GET /api/v1/modules`. The details of a series have
+  the new optional field `tvdb_id`.
 - Alerts. When a media server or a download manager has failed for 10 minutes, each notification
   channel with **Alerts** turned on gets one message, and one more when it has worked for 15
   minutes again. This is off for every channel. **Settings → Alerts** lists what is open. The

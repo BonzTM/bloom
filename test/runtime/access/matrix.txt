@@ -489,14 +489,14 @@ PUT /indexers/definitions/source
 	almost owner, owner | 200 | lists .set.problems 0, .source.allowed_hosts 1 | changes ~definition_source(id=1) address=https://sets.invalid/set.zip hosts=files.invalid load_wanted=1 | logs definition_source.update success
 POST /indexers/searches
 	needs: releases.search
-	fields: .created_at .expires_at .finished .found .id .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state
+	fields: .created_at .expires_at .finished .found .id .query .query.kind .query.text .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
 	almost owner, owner | 202 | sees «indexer site», «spare indexer site» | lists .sites 2 | changes +indexer_site_uses(id=<new indexer_site_uses 1> kind=search site_id=«indexer site» used_at=<now>), +indexer_site_uses(id=<new indexer_site_uses 2> kind=search site_id=«spare indexer site» used_at=<now>), +release_results(categories=null fingerprint=<bytes> found_at=<now> number=1000 protocol=newznab published_at=<time> sealed=<new bytes 1> search_id=<new release_searches 1> site_id=«spare indexer site» site_name=Spare site size=1000 title=Release), +release_results(categories=null fingerprint=<bytes> found_at=<now> protocol=newznab published_at=<time> sealed=<new bytes 2> search_id=<new release_searches 1> site_id=«indexer site» site_name=Matrix site size=1000 title=Release), +release_search_sites(found=1 position=1 search_id=<new release_searches 1> site_id=«spare indexer site» site_name=Spare site skipped={} state=done), +release_search_sites(found=1 search_id=<new release_searches 1> site_id=«indexer site» site_name=Matrix site skipped={} state=done), +release_searches(account_id=«own account» created_at=<now> ends_at=<now> id=<new release_searches 1> query={"Kind":"text","Text":"ubuntu","Year":0,"IMDbID":"","TMDBID":"","TVDBID":"","Season":null,"Episode":null})
 GET /indexers/searches/{id}
 	needs: releases.search
 	other needs: nobody, else 404 not_found
-	fields: .created_at .expires_at .finished .found .id .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state
+	fields: .created_at .expires_at .finished .found .id .query .query.kind .query.text .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state
 	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
 	own: almost owner, owner | 200 | sees «indexer site», «own search», «spare indexer site» | lists .sites 2
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
@@ -1079,7 +1079,7 @@ GET /metadata/search
 	member, approver, almost owner, owner | 200 | lists .items 1, .people 0
 GET /metadata/series/{id}
 	needs: requests.create or requests.read.own
-	fields: .availability .backdrop_path .details .details.budget .details.cast .details.certification .details.crew .details.genres .details.imdb_id .details.keywords .details.original_language .details.production_countries .details.recommendations .details.release_dates .details.revenue .details.runtime_minutes .details.series .details.series.creators .details.series.episode_count .details.series.first_air_date .details.series.in_production .details.series.networks .details.series.season_count .details.similar .details.status .details.studios .details.tagline .details.trailer_youtube_key .details.vote_average .details.vote_count .details.watch_providers .details.watch_region .kind .overview .poster_path .provider .provider_id .request_state .seasons .seasons[].air_date .seasons[].availability .seasons[].claimed_profile_ids .seasons[].episode_count .seasons[].episodes_aired .seasons[].episodes_available .seasons[].name .seasons[].number .seasons[].requested .subscribed .title .watch_links .year
+	fields: .availability .backdrop_path .details .details.budget .details.cast .details.certification .details.crew .details.genres .details.imdb_id .details.keywords .details.original_language .details.production_countries .details.recommendations .details.release_dates .details.revenue .details.runtime_minutes .details.series .details.series.creators .details.series.episode_count .details.series.first_air_date .details.series.in_production .details.series.networks .details.series.season_count .details.similar .details.status .details.studios .details.tagline .details.trailer_youtube_key .details.tvdb_id .details.vote_average .details.vote_count .details.watch_providers .details.watch_region .kind .overview .poster_path .provider .provider_id .request_state .seasons .seasons[].air_date .seasons[].availability .seasons[].claimed_profile_ids .seasons[].episode_count .seasons[].episodes_aired .seasons[].episodes_available .seasons[].name .seasons[].number .seasons[].requested .subscribed .title .watch_links .year
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
 	member, approver, almost owner, owner | 200 | lists .details.cast 0, .details.crew 0, .details.genres 0, .details.keywords 0, .details.production_countries 0, .details.recommendations 0, .details.release_dates 0, .details.series.creators 0, .details.series.networks 0, .details.similar 0, .details.studios 0, .details.watch_providers 0, .seasons 2, .seasons[].claimed_profile_ids 0, .watch_links 0
@@ -1107,7 +1107,7 @@ GET /metadata/watch-regions
 	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
 	member, approver, almost owner, owner | 200 | lists .items 0
 GET /modules
-	needs: admin.settings
+	needs: admin.settings or releases.search
 	fields: .items .items[].changed_at .items[].enabled .items[].name .items[].status
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings

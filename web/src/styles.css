@@ -4829,3 +4829,102 @@ a.calendar-release:hover {
 .trail-problem > .trail-what {
   color: var(--danger);
 }
+
+/* Find releases: the search, what each site said, and the list. */
+.release-search-text {
+  max-width: 40rem;
+}
+
+.release-search-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.release-search-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.release-search-numbers > div {
+  width: 8rem;
+}
+
+.release-search > button {
+  justify-self: start;
+}
+
+.searched-sites {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: var(--space-4) 0;
+  padding: 0;
+}
+
+.searched-sites > li {
+  overflow-wrap: anywhere;
+}
+
+.searched-site-name {
+  font-weight: 600;
+}
+
+.releases-box {
+  container-type: inline-size;
+}
+
+.releases .release-title {
+  min-width: 16rem;
+  overflow-wrap: anywhere;
+}
+
+.releases .release-number {
+  white-space: nowrap;
+}
+
+/* Without room for the columns, each release is a block with a name before each value. */
+@container (width < 46rem) {
+  .releases,
+  .releases tbody,
+  .releases caption {
+    display: block;
+  }
+
+  .releases thead {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  .releases tbody tr {
+    border-bottom: 1px solid var(--divider);
+    display: grid;
+    gap: var(--space-2) var(--space-4);
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .releases tbody th,
+  .releases tbody td {
+    border: 0;
+    display: block;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .releases tbody .release-title {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .releases tbody td::before {
+    color: var(--text-muted);
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+  }
+}

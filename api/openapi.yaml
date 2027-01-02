@@ -1797,7 +1797,7 @@ paths:
         ranks nothing. An account can run 3 searches at once. Only the account that started a search
         can see it.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StartReleaseSearchRequest" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReleaseQuery" } } } }
       responses:
         "202": { description: "The started search.", content: { application/json: { schema: { $ref: "#/components/schemas/ReleaseSearch" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1854,8 +1854,8 @@ paths:
       operationId: listModules
       summary: List the modules that can be turned off.
       description: |
-        Requires `admin.settings`. Modules that are always on are not in the list. A new
-        module starts off.
+        Requires `admin.settings` or `releases.search`. Modules that are always on are not in the list. A new
+        module starts off. Without `admin.settings`, an entry has only its name and whether the module is on.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       responses:
         "200": { description: "The modules with a switch.", content: { application/json: { schema: { $ref: "#/components/schemas/ModulesResponse" } } } }
@@ -6200,6 +6200,7 @@ components:
         vote_count: { type: integer, minimum: 0 }
         original_language: { type: string, pattern: "^([a-z]{2,3})?$", description: "ISO 639-1 code, or empty." }
         imdb_id: { type: string, pattern: "^(tt[0-9]{1,12})?$" }
+        tvdb_id: { type: string, pattern: "^[1-9][0-9]{0,18}$", description: Of a series. Absent when it is not known. }
         trailer_youtube_key: { type: string, pattern: "^[A-Za-z0-9_-]{0,32}$", description: "YouTube video key of the best trailer, or empty." }
         budget: { type: integer, format: int64, minimum: 0 }
         revenue: { type: integer, format: int64, minimum: 0 }
@@ -8223,7 +8224,7 @@ components:
         revision: { type: integer, format: int64, minimum: 1, description: It grows with each change. Send it back with the next one. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-    StartReleaseSearchRequest:
+    ReleaseQuery:
       type: object
       description: |
         What to look for. A text search needs `text`. A movie or a series needs its title in `text`, or an ID.
@@ -8241,10 +8242,11 @@ components:
         episode: { type: [integer, "null"], minimum: 0, description: It needs a season. }
     ReleaseSearch:
       type: object
-      required: [id, created_at, expires_at, finished, found, sites]
+      required: [id, query, created_at, expires_at, finished, found, sites]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
+        query: { $ref: "#/components/schemas/ReleaseQuery" }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time, description: From then on the answer is `410`. }
         finished: { type: boolean }
@@ -8476,11 +8478,13 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/Module" } }
     Module:
       type: object
-      required: [name, enabled, status]
+      required: [name, enabled]
       additionalProperties: false
       properties:
         name: { type: string, minLength: 1, example: indexers }
-        enabled: { type: boolean, description: What the switch says. }
+        enabled:
+          type: boolean
+          description: What the switch says. Without `admin.settings`, it is false too while `missing` would have an entry.
         missing:
           type: array
           description: |
@@ -8492,6 +8496,7 @@ components:
           type: string
           enum: ["off", stopping, starting, "on"]
           description: |
+            Absent without `admin.settings`.
             `stopping` means that the module went off a moment ago: no call starts, but one that was
             under way can still end. `starting` means that the module is on, and the process that
             answers does not work for it yet. It may still finish the last work from before, which

@@ -32,13 +32,19 @@ type switchModuleRequest struct {
 type moduleResponse struct {
 	Name      string            `json:"name"`
 	Enabled   bool              `json:"enabled"`
-	Status    core.ModuleStatus `json:"status"`
+	Status    core.ModuleStatus `json:"status,omitempty"`
 	Missing   []string          `json:"missing,omitempty"`
 	ChangedAt *time.Time        `json:"changed_at,omitempty"`
 }
 
 type modulesResponse struct {
 	Items []moduleResponse `json:"items"`
+}
+
+// moduleReaders are the permissions that open a page of a module with a switch. Their holders
+// must know whether the module is on, because its page is in the menu only then.
+func moduleReaders() []core.Permission {
+	return []core.Permission{core.PermissionAdminSettings, core.PermissionReleasesSearch}
 }
 
 // SwitchedRoutes returns the routes of a module with a switch. While the module is off,
@@ -73,9 +79,14 @@ func (s *Server) handleListModules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.logger, err)
 		return
 	}
+	permissions, _ := permissionsFrom(r.Context())
 	response := modulesResponse{Items: make([]moduleResponse, 0, len(modules))}
 	for _, module := range modules {
-		response.Items = append(response.Items, moduleResponse(module))
+		if slices.Contains(permissions, core.PermissionAdminSettings) {
+			response.Items = append(response.Items, moduleResponse(module))
+		} else {
+			response.Items = append(response.Items, moduleResponse{Name: module.Name, Enabled: module.Enabled && len(module.Missing) == 0})
+		}
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, response)
 }

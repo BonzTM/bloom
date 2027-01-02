@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +123,21 @@ func TestMetadataSeriesSaysWhetherTitleIsAnime(t *testing.T) {
 		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 	}
 	assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/MetadataSeries")
+}
+
+// A search at the sites finds a series best by this ID. A title without one has no field.
+func TestMetadataSeriesHasItsTVDBID(t *testing.T) {
+	for id, want := range map[string]string{"121361": `"tvdb_id":"121361"`, "": ""} {
+		reader := &metadataReaderStub{series: core.MetadataSeriesDetail{
+			MetadataTitle: detailTestTitle(core.MediaKindSeries, "1399", "Show"), Details: core.MetadataDetails{TVDBID: id},
+			RequestState: core.MetadataRequestNone, Availability: core.TitleNone,
+		}}
+		recorder := serveMetadataTitle(t, reader, "/api/v1/metadata/series/1399", "1399", (*Server).handleMetadataSeries)
+		if has := strings.Contains(recorder.Body.String(), "tvdb_id"); recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), want) || has != (id != "") {
+			t.Errorf("the ID %q: %d %s", id, recorder.Code, recorder.Body)
+		}
+		assertJSONMatchesSchema(t, loadOpenAPI(t), recorder.Body.Bytes(), "#/components/schemas/MetadataSeries")
+	}
 }
 
 func TestMetadataTitleDetailRejectsBadInputAndMapsFailures(t *testing.T) {
