@@ -12,7 +12,7 @@ import (
 // the site.
 const reasonElsewhere = "bot_check_elsewhere"
 
-// get and post make every call of a site. A bot check in place of the site is an error here,
+// get, post, and signIn make every call of a site. A bot check in place of the site is an error here,
 // so its status and its page never count as an answer of the site.
 func (c *Client) get(ctx context.Context, request outbound.Request) (outbound.Response, error) {
 	return c.pastBotCheck(c.guard.Get(ctx, request))
@@ -20,6 +20,10 @@ func (c *Client) get(ctx context.Context, request outbound.Request) (outbound.Re
 
 func (c *Client) post(ctx context.Context, post outbound.Post) (outbound.Response, error) {
 	return c.pastBotCheck(c.guard.Post(ctx, post))
+}
+
+func (c *Client) signIn(ctx context.Context, post outbound.Post) (outbound.Response, error) {
+	return c.pastBotCheck(c.guard.SignIn(ctx, post))
 }
 
 // pastBotCheck knows the check only by the header that Cloudflare documents for it: "the

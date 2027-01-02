@@ -108,6 +108,8 @@ type Response struct {
 	Magnet core.SecretText
 	// Address is where the answer came from, after the redirects. It can hold a key.
 	Address core.SecretText
+	// Redirects is how many led there. Without one, the answer is the one to the first call.
+	Redirects int
 }
 
 // call is what Get and Post have in common.
@@ -375,7 +377,7 @@ func (c *Client) followFrom(ctx context.Context, base *url.URL, next string, red
 		}
 		next = redirectOf(response)
 		if next == "" {
-			response.Address = core.NewSecretText(target.String())
+			response.Address, response.Redirects = core.NewSecretText(target.String()), redirects
 			return response, nil
 		}
 		if redirects == c.redirects {

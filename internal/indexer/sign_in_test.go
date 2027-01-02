@@ -1,6 +1,7 @@
 package indexer_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,8 @@ type accounts struct {
 	// answer is what a sending gets in place of a judgment, and away means that it never arrives.
 	answer error
 	away   bool
+	// before is why it never arrives. Empty stands for no connection.
+	before core.IndexerErrorKind
 	// quiet makes it show an empty list and no refusal to a guest. Only a look tells more.
 	quiet bool
 	// wait is what the site asks for together with a refusal of the session.
@@ -76,14 +79,14 @@ func (s *passwordSite) Login(context.Context) (core.SecretText, error) {
 
 func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
 	s.accounts.mu.Lock()
-	takes, answer, away := s.accounts.takes, s.accounts.answer, s.accounts.away
+	takes, answer, away, before := s.accounts.takes, s.accounts.answer, s.accounts.away, cmp.Or(s.accounts.before, core.IndexerUnavailable)
 	s.accounts.mu.Unlock()
 	s.session, s.changed = "", true
 	if code, entered := s.values["2facode"]; entered && code == "" {
 		return false, &core.IndexerError{Operation: "login", Kind: core.IndexerNeedsCode}
 	}
 	if away {
-		return false, &core.IndexerError{Operation: "login", Kind: core.IndexerUnavailable}
+		return false, &core.IndexerError{Operation: "login", Kind: before}
 	}
 	if err := s.call(ctx, "signin"); err != nil {
 		return true, err
@@ -352,17 +355,25 @@ func TestUnclearSignInsAreFew(t *testing.T) {
 	})
 }
 
-// The site is away, so it never got the password. That does not count.
+// The site is away, or a bot check stands before it, so it never got the password. That does
+// not count, also when it lasts for half a day, and the site works again afterwards.
 func TestSignInThatNeverArrived(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h, site := newPasswordHarness(t)
-		defer signIns(t, h.service)()
-		h.world.accounts.session, h.world.accounts.away = 0, true
-		h.watch(t, 12*time.Hour)
-		if failure := h.failure(t, site.ID); failure.Reason != "unavailable" || h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn) != 0 {
-			t.Errorf("%+v with %d uses", failure, h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn))
-		}
-	})
+	for _, reason := range []core.IndexerErrorKind{core.IndexerUnavailable, core.IndexerNeedsHelper} {
+		synctest.Test(t, func(t *testing.T) {
+			h, site := newPasswordHarness(t)
+			defer signIns(t, h.service)()
+			h.world.accounts.session, h.world.accounts.away, h.world.accounts.before = 0, true, reason
+			h.watch(t, 12*time.Hour)
+			if failure := h.failure(t, site.ID); failure.Reason != string(reason) || failure.Count < 4 || h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn) != 0 {
+				t.Errorf("%+v with %d uses", failure, h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn))
+			}
+			h.world.accounts.away = false
+			h.watch(t, 2*time.Hour)
+			if failure := h.failure(t, site.ID); failure.Count != 0 || h.uses(core.IndexerUseSignIn) != 1 {
+				t.Errorf("afterwards: %+v with %d sign-ins", failure, h.uses(core.IndexerUseSignIn))
+			}
+		})
+	}
 }
 
 // Signing in takes longer than the search may. The search says so, which is no failure, the

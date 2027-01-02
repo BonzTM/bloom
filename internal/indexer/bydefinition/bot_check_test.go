@@ -153,3 +153,44 @@ func TestSD9BotCheckWithAWait(t *testing.T) {
 		t.Errorf("%+v", failed)
 	}
 }
+
+// A check in the place of the answer to a password: the site itself never read the password,
+// so that is no sending. After a redirect of the site it did, and nobody knows what it thought.
+func TestSD9BotCheckAtASignIn(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		// passes is how many calls the site answers before the check.
+		passes, calls int
+		redirects     bool
+		sent          bool
+		want          core.IndexerErrorKind
+	}{
+		"before the site":                   {calls: 1, want: needsHelper},
+		"after a redirect to the same page": {passes: 1, calls: 2, redirects: true, sent: true, want: core.IndexerLoginUnclear},
+		"at the look afterwards":            {passes: 1, calls: 2, sent: true, want: core.IndexerLoginUnclear},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+				calls++
+				switch {
+				case calls > test.passes:
+					checked(writer, r)
+				case test.redirects:
+					http.Redirect(writer, r, "/takelogin.php", http.StatusSeeOther)
+				default:
+					write(writer, "Welcome")
+				}
+			})
+			client := postClient(t, w)
+			sent, err := client.SignIn(t.Context())
+			if sent != test.sent || kindOf(err) != test.want || calls != test.calls {
+				t.Errorf("sent %t, %v after %d calls; want %t and %s after %d", sent, err, calls, test.sent, test.want, test.calls)
+			}
+			if session, _, err := client.Session(); err != nil || session != nil {
+				t.Errorf("the session is %q, %v", session, err)
+			}
+		})
+	}
+}

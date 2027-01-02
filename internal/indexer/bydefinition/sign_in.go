@@ -69,7 +69,7 @@ func (c *Client) sendPassword(ctx context.Context, request definition.Request, r
 	ctx, cancel := context.WithTimeout(ctx, signInCallTime)
 	defer cancel()
 	done := func() {}
-	response, err := c.guard.SignIn(ctx, outbound.Post{
+	response, err := c.signIn(ctx, outbound.Post{
 		URL: request.URL, Header: request.Header, ContentType: formType, Body: request.Form, MaxBytes: maxSearchBytes,
 		Receive: func(ctx context.Context, body io.Reader) (data []byte, err error) {
 			data, done, err = c.reader.Receive(ctx, body)
@@ -79,6 +79,9 @@ func (c *Client) sendPassword(ctx context.Context, request definition.Request, r
 	defer func() { done() }()
 	if refused, ok := errors.AsType[*outbound.Error](err); ok && !refused.Arrived {
 		return false, reply.GuardFailure("login", err)
+	}
+	if _, isChecked := errors.AsType[*core.IndexerError](err); isChecked && response.Redirects == 0 {
+		return false, reply.GuardFailure("login", err) // The check stood before the site, which never read them.
 	}
 	if err != nil {
 		return true, reply.Failure("login", core.IndexerLoginUnclear)
