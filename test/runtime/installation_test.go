@@ -93,17 +93,22 @@ func (s *site) fillLibraries(ctx context.Context, t *testing.T) {
 	// The items come before the end of the sync. Versions up to cb5da27 can answer 500 to
 	// the exclusions until then, because PostgreSQL finds a deadlock.
 	// Versions before 57ac91a can also end it as failed on SQLite, with all items stored.
+	s.waitSyncEnd(ctx, t)
+	s.do(ctx, t, http.StatusOK, "old-exclusions", http.MethodPut, "/media-servers/"+s.serverID+"/exclusions", object{
+		"excluded_media_user_ids": []string{s.jellyfin.AddUser("Old hidden person", false)},
+		// An excluded library would also skip each item that is not in the catalog yet.
+		"excluded_library_ids": []string{},
+	}, nil)
+}
+
+func (s *site) waitSyncEnd(ctx context.Context, t *testing.T) {
+	t.Helper()
 	s.wait(ctx, t, shortPass, "the sync ends", func(ctx context.Context) error {
 		if state := s.syncState(ctx, t); state != "completed" && state != "failed" {
 			return fmt.Errorf("the sync is %s", state)
 		}
 		return nil
 	})
-	s.do(ctx, t, http.StatusOK, "old-exclusions", http.MethodPut, "/media-servers/"+s.serverID+"/exclusions", object{
-		"excluded_media_user_ids": []string{s.jellyfin.AddUser("Old hidden person", false)},
-		// An excluded library would also skip each item that is not in the catalog yet.
-		"excluded_library_ids": []string{},
-	}, nil)
 }
 
 func (s *site) fillAccounts(ctx context.Context, t *testing.T) {
