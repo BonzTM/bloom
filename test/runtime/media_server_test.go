@@ -4,8 +4,12 @@ package runtime_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +27,7 @@ var mediaServerChecks = []struct {
 	{"busy-media-server", checkBusyServer(10 * time.Second)},
 	// Longer than one call waits for a place, so the work has to try again.
 	{"very-busy-media-server", checkBusyServer(35 * time.Second)},
+	{"signup-while-busy", checkSignupWhileBusy},
 	{"unknown-media-server", checkUnknownServer}, // After a sync, so the known server has records.
 	{"stop-while-busy", checkStopWhileBusy},
 }
@@ -96,6 +101,81 @@ func (s *site) refusesPage(ctx context.Context) (time.Duration, error) {
 		err = fmt.Errorf("a page call answers %d after %s, want 503: %s", status, took, answer)
 	}
 	return took, err
+}
+
+// noPlace is how the log names a signup that found every place for calls to
+// the media server in use. Bloom says it before it asks the server for anything. The
+// answer is the same 503 as for a person who is locked or a database that is busy, and
+// those can come later.
+const noPlace = "media server provision_user: saturated"
+
+// doWithPlace sends a signup. While the other checks use every place, it
+// sends it again, as a person does who is told to try again. Each other answer counts.
+func (s *site) doWithPlace(ctx context.Context, t *testing.T, want int, name, method, path string, input any) {
+	t.Helper()
+	s.wait(ctx, t, shortPass, name+" gets a place", func(ctx context.Context) error {
+		status, answer, err := s.api.Send(ctx, method, path, input)
+		if err != nil {
+			return err
+		}
+		if status != want && status == http.StatusServiceUnavailable && s.hadNoPlace(t, answer) {
+			return errors.New("every place is in use")
+		}
+		if status != want {
+			t.Fatalf("%s: %s %s answered %d, want %d: %s", name, method, path, status, want, answer)
+		}
+		return nil
+	})
+}
+
+// hadNoPlace looks in the log for the reason of a 503, which the answer does not give.
+func (s *site) hadNoPlace(t *testing.T, answer []byte) bool {
+	t.Helper()
+	var refused struct {
+		RequestID string `json:"request_id"`
+	}
+	log, err := os.ReadFile(filepath.Join(s.evidence, "server.log"))
+	if err = errors.Join(err, json.Unmarshal(answer, &refused)); err != nil || refused.RequestID == "" {
+		t.Fatalf("no reason for the answer %s: %v", answer, err)
+	}
+	for line := range strings.Lines(string(log)) {
+		var entry struct {
+			Msg, Error string
+			RequestID  string `json:"request_id"`
+		}
+		if json.Unmarshal([]byte(line), &entry) == nil && entry.RequestID == refused.RequestID && entry.Msg == "request failed" {
+			return strings.HasSuffix(entry.Error, noPlace)
+		}
+	}
+	return false
+}
+
+// checkSignupWhileBusy: a signup that finds no place leaves nothing behind. The media
+// server is not asked for a person, no unfinished signup waits, and the invite still works.
+func checkSignupWhileBusy(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	var invite struct{ Code string }
+	s.do(ctx, t, http.StatusCreated, "busy-invite", http.MethodPost, "/invites",
+		standin.Object{"media_server_id": s.serverID, "label": "Busy", "max_uses": 1}, &invite)
+	path, person := "/invite/"+invite.Code+"/accept", standin.Object{"username": "Patient", "password": memberPassword}
+	created := len(s.jellyfin.Calls(http.MethodPost, "/Users/New"))
+	free := s.useEveryPlace(ctx, t)
+	defer free()
+	status, answer, err := s.bloom.Visitor().Send(ctx, http.MethodPost, path, person)
+	if err != nil || status != http.StatusServiceUnavailable || !s.hadNoPlace(t, answer) {
+		t.Fatalf("the signup without a place answers %d (%v), want 503 for that reason: %s", status, err, answer)
+	}
+	if asked := len(s.jellyfin.Calls(http.MethodPost, "/Users/New")) - created; asked != 0 || s.jellyfin.HasUser("Patient") {
+		t.Errorf("the media server was asked for %d people, want none", asked)
+	}
+	if stored := len(s.snapshot(ctx, t)["invite_provisioning_failures"].Rows); stored != 0 {
+		t.Errorf("%d signups are stored as unfinished, want none", stored)
+	}
+	free()
+	s.doWithPlace(ctx, t, http.StatusCreated, "busy-signup", http.MethodPost, path, person)
+	if !s.jellyfin.HasUser("Patient") {
+		t.Error("the person of the repeated signup is not at the media server")
+	}
 }
 
 // checkBusyServer: a library sync and an import that start while every place is in use

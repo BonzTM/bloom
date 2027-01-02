@@ -297,8 +297,8 @@ func checkInviteReconciler(ctx context.Context, t *testing.T, s *site) {
 	s.do(ctx, t, http.StatusCreated, "invite", http.MethodPost, "/invites",
 		standin.Object{"media_server_id": s.serverID, "label": "Runtime check"}, &invite)
 	accept := func(status int, username string) {
-		s.do(ctx, t, status, "invite-"+username, http.MethodPost, "/invite/"+invite.Code+"/accept",
-			standin.Object{"username": username, "password": "plum-orbit-lantern-44-quiet"}, nil)
+		s.doWithPlace(ctx, t, status, "invite-"+username, http.MethodPost, "/invite/"+invite.Code+"/accept",
+			standin.Object{"username": username, "password": "plum-orbit-lantern-44-quiet"})
 	}
 	accept(http.StatusCreated, "Newcomer")
 	s.jellyfin.RefuseChanges("Halfway", true)
