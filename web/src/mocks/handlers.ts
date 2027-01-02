@@ -6,6 +6,10 @@ import {
   resetMockDownloadClients,
 } from "./download-client-handlers.js";
 import {
+  createDownloadHandlers,
+  resetMockDownloads,
+} from "./download-handlers.js";
+import {
   createIndexerHandlers,
   resetMockIndexers,
 } from "./indexer-handlers.js";
@@ -235,6 +239,7 @@ export function resetMockSession(): void {
   resetMockReports();
   resetMockIndexers();
   resetMockDownloadClients();
+  resetMockDownloads();
   resetMockReleases();
 }
 
@@ -4970,6 +4975,10 @@ const sessionControlHandlers = [
 ];
 
 export const handlers = [
+  ...createDownloadHandlers({
+    jsonApi,
+    denial: () => permissionDenial("downloads.manage"),
+  }),
   ...createDownloadClientHandlers({
     jsonApi,
     denial: () => permissionDenial("admin.settings"),

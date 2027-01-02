@@ -1,0 +1,305 @@
+import { afterEach, expect, it, jest } from "@jest/globals";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import type { Download } from "../features/downloads/api/download-schemas.js";
+import { nextRead } from "../features/downloads/hooks/downloads-queries.js";
+import {
+  mockDownload,
+  mockDownloadsActed,
+  setMockDownloads,
+} from "../mocks/download-handlers.js";
+import { setMockPermissions, signInMockSession } from "../mocks/handlers.js";
+import {
+  indexerRefusal,
+  setMockDownloaders,
+  setMockModule,
+} from "../mocks/indexer-handlers.js";
+import { renderApp } from "../test/render-app.js";
+import { server } from "../test/server.js";
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const LIST = "*/api/v1/downloaders/downloads";
+
+function signIn(...more: Parameters<typeof setMockPermissions>[0]): void {
+  signInMockSession();
+  setMockPermissions(["downloads.manage", "releases.search", ...more]);
+  setMockDownloaders();
+}
+
+const job = (more: Partial<NonNullable<Download["job"]>> = {}) => ({
+  state: "downloading" as const,
+  left: 500_000_000,
+  size: 1_500_000_000,
+  seen_at: new Date().toISOString(),
+  ...more,
+});
+
+function uncertain(number: number, more: Partial<Download> = {}): Download {
+  return mockDownload(number, {
+    phase: "uncertain",
+    reason: "timeout",
+    sent_at: "2027-01-02T12:01:00Z",
+    ...more,
+  });
+}
+
+const rowOf = async (name: RegExp): Promise<HTMLElement> => {
+  const found = (await screen.findByRole("rowheader", { name })).closest("tr");
+  if (found === null) {
+    throw new Error("no row");
+  }
+  return found;
+};
+
+it("is in the menu only with the permission and while the module is on", async () => {
+  signIn("requests.create");
+  const first = renderApp("/");
+  expect(
+    await screen.findByRole("link", { name: "Downloads" }),
+  ).toHaveAttribute("href", "/downloads");
+  first.unmount();
+
+  setMockModule("on");
+  setMockPermissions(["releases.search", "requests.create"]);
+  renderApp("/");
+  await screen.findByRole("link", { name: "Find releases" });
+  expect(screen.queryByRole("link", { name: "Downloads" })).toBeNull();
+});
+
+it("shows each state in words, with what is missing and why", async () => {
+  signIn();
+  const following = (number: number, more: Parameters<typeof job>[0]) =>
+    mockDownload(number, { phase: "following", job: job(more) });
+  setMockDownloads([
+    mockDownload(1, {
+      reason: "site_daily_limit",
+      next_try_at: "2027-01-02T13:00:00Z",
+    }),
+    mockDownload(2, { phase: "sending" }),
+    following(3, {}),
+    following(4, { state: "queued" }),
+    following(5, { state: "paused" }),
+    following(6, { state: "processing", left: 0 }),
+    following(7, { state: "unknown", client_state: "Repairing" }),
+    following(8, { problem: "invalid_size" }),
+  ]);
+  renderApp("/downloads");
+  for (const [number, ...texts] of [
+    [1, "Waiting", "The daily limit of files of Site is reached.", "Next try"],
+    [2, "Being sent"],
+    [3, "Downloading", "500 MB of 1.5 GB left", "Last seen"],
+    [4, "In the queue"],
+    [5, "Paused"],
+    [6, "Processing"],
+    [7, "Unknown", "Repairing"],
+    [8, "Downloading", "could not be read"],
+  ] as const) {
+    const row = await rowOf(new RegExp(`^Release\\.${String(number)}`, "u"));
+    for (const text of texts) {
+      expect(row).toHaveTextContent(text);
+    }
+  }
+});
+
+it("names what came from a title page by its title", async () => {
+  signIn();
+  setMockDownloads([
+    mockDownload(1, {
+      title: { name: "Zoë", year: 2026, season: 2, episode: 0 },
+    }),
+  ]);
+  renderApp("/downloads");
+  const row = await rowOf(/^Zoë \(2026\) season 2 episode 0/u);
+  expect(within(row).getByText("Release.1")).toBeInTheDocument();
+});
+
+it("keeps what needs a person apart, and counts it in each view", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    uncertain(1),
+    mockDownload(2, { phase: "failed", reason: "site_gone" }),
+    mockDownload(3, {
+      phase: "following",
+      job: job({ state: "failed", failure: "missing articles" }),
+    }),
+    mockDownload(4, {
+      phase: "following",
+      job: job({ state: "finished", left: 0, location: "/data/tv/four" }),
+    }),
+    mockDownload(5, { phase: "given_up" }),
+  ]);
+  const { router } = renderApp("/downloads");
+  expect(await screen.findByText("No download is running.")).toBeVisible();
+  const needs = await screen.findByRole("link", { name: "Needs you (3)" });
+  await user.click(needs);
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent(
+    "Alpha gave no clear answer, so it can have it.",
+  );
+  expect(await rowOf(/^Release\.2/u)).toHaveTextContent(
+    "Site does not have this file any more.",
+  );
+  expect(
+    within(await rowOf(/^Release\.3/u)).getAllByText("missing articles"),
+  ).toHaveLength(2); // Beside the state, and in the details.
+  expect(screen.getByRole("link", { name: "Needs you (3)" })).toHaveFocus();
+  expect(router.state.location.search).toBe("?view=attention");
+
+  await user.click(screen.getByRole("link", { name: "Ended" }));
+  expect(await rowOf(/^Release\.4/u)).toHaveTextContent("In /data/tv/four");
+  expect(await rowOf(/^Release\.5/u)).toHaveTextContent("Given up");
+});
+
+it("gives up one that waits, says so once, and keeps the keyboard in the list", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([mockDownload(1, { reason: "unreachable" })]);
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Give up Release.1" }),
+  );
+  expect(await screen.findByText("Gave up Release.1.")).toHaveAttribute(
+    "role",
+    "status",
+  );
+  expect(screen.getByRole("heading", { name: "Running" })).toHaveFocus();
+  expect(await screen.findByText("No download is running.")).toBeVisible();
+  expect(mockDownloadsActed()).toEqual(["give up Release.1"]);
+});
+
+it("asks before it sends an uncertain one again, and says where to look", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([uncertain(1, { title: { name: "Zoë" } })]);
+  renderApp("/downloads?view=attention");
+  const button = await screen.findByRole("button", { name: "Send again Zoë" });
+  await user.click(button);
+  const question = screen.getByRole("dialog", { name: "Send it again?" });
+  expect(question).toHaveTextContent(/Zoë.*Bloom sent this to Alpha/u);
+  expect(question).toHaveTextContent(
+    "Look in Alpha for a job with the name Release.1. If it is there, this makes a second job",
+  );
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect(button).toHaveFocus();
+  expect(mockDownloadsActed()).toEqual([]);
+
+  await user.click(button);
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Send again",
+    }),
+  );
+  expect(
+    await screen.findByText("Bloom sends Zoë again. See Running."),
+  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Needs you" })).toHaveFocus();
+  expect(mockDownloadsActed()).toEqual(["send again Release.1"]);
+});
+
+it("does not offer Send again without the permission to search, and says why", async () => {
+  signInMockSession();
+  setMockPermissions(["downloads.manage"]);
+  setMockDownloaders();
+  setMockDownloads([uncertain(1, { reason: "restored" })]);
+  renderApp("/downloads?view=attention");
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent(
+    "It waited in the backup that was restored, so Alpha can have it from before.",
+  );
+  expect(row).toHaveTextContent("you need the permission to search");
+  expect(within(row).queryByRole("button", { name: /Send again/u })).toBeNull();
+  expect(within(row).getByRole("button", { name: /Give up/u })).toBeVisible();
+});
+
+it("says that somebody else was faster, and shows the state now", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([mockDownload(1)]);
+  renderApp("/downloads");
+  const button = await screen.findByRole("button", {
+    name: "Give up Release.1",
+  });
+  setMockDownloads([mockDownload(1, { phase: "sending" })]);
+  await user.click(button);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/has changed in the meantime/u);
+  expect(alert).toHaveFocus();
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent("Being sent");
+});
+
+it("keeps the list while Bloom does not answer, and says from when it is", async () => {
+  signIn();
+  setMockDownloads([mockDownload(1)]);
+  const { queryClient } = renderApp("/downloads");
+  await rowOf(/^Release\.1/u);
+  server.use(http.get(LIST, () => HttpResponse.error()));
+  void queryClient.refetchQueries({ queryKey: ["downloaders"] });
+  expect(
+    await screen.findByText(/^The downloads could not be refreshed\./u),
+  ).toBeVisible();
+  expect(screen.getByText(/^This is from/u)).toBeVisible();
+  expect(await rowOf(/^Release\.1/u)).toBeVisible();
+});
+
+it("says that the module is off, also when it goes off under the page", async () => {
+  signIn();
+  setMockDownloads([mockDownload(1)]);
+  const { queryClient } = renderApp("/downloads");
+  await rowOf(/^Release\.1/u);
+  server.use(http.get(LIST, () => indexerRefusal(404, "module_disabled")));
+  void queryClient.refetchQueries({ queryKey: ["downloaders"] });
+  expect(await screen.findByText(/^Downloaders is off\./u)).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Open Modules" })).toBeNull();
+});
+
+it("closes when the permission is taken away", async () => {
+  signIn();
+  setMockDownloads([mockDownload(1)]);
+  const { queryClient } = renderApp("/downloads");
+  await rowOf(/^Release\.1/u);
+  setMockPermissions(["requests.create"]);
+  void queryClient.refetchQueries({ queryKey: ["downloaders"] });
+  await waitFor(() => {
+    expect(screen.queryByRole("rowheader")).toBeNull();
+  });
+});
+
+it("loads more than one page", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads(
+    Array.from({ length: 51 }, (_, index) => uncertain(index + 1)),
+  );
+  renderApp("/downloads?view=attention");
+  expect(
+    await screen.findByRole("link", { name: "Needs you (50+)" }),
+  ).toBeVisible();
+  await user.click(
+    await screen.findByRole("button", { name: "Load more downloads" }),
+  );
+  expect(await rowOf(/^Release\.51/u)).toBeVisible();
+});
+
+it("reads soon while something moves, and less often otherwise", () => {
+  const list = (...pages: readonly (readonly Download[])[]) => ({
+    pages: pages.map((items) => ({ items: [...items], next_cursor: "" })),
+    pageParams: [],
+  });
+  const running = mockDownload(1, { phase: "following", job: job() });
+  expect(nextRead(list([running]))).toBe(5_000);
+  expect(nextRead(list([]))).toBe(10_000);
+  expect(
+    nextRead(
+      list([
+        uncertain(1),
+        { ...running, job: job({ state: "finished" }) },
+        { ...running, client: { ...running.client, removed: true } },
+      ]),
+    ),
+  ).toBe(10_000);
+  expect(nextRead(list([running], [running]))).toBe(30_000);
+});

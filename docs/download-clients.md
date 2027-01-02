@@ -1,10 +1,10 @@
 # Download clients
 
 Download clients are the programs that download files: SABnzbd, NZBGet, and qBittorrent. Bloom keeps
-the ones that you have, watches whether they work, and sends them releases from a search. Sending has no page yet,
-so use [the API](api.md#send-a-release-to-a-download-client).
+the ones that you have, watches whether they work, and sends them releases from a search. To send one, use
+[the API](api.md#send-a-release-to-a-download-client) for now. [Downloads](#follow-the-downloads) shows what came of it.
 
-You need `admin.settings` for everything on this page.
+You need `admin.settings` to add and change clients, and `downloads.manage` to follow the downloads.
 
 ## Turn it on
 
@@ -63,3 +63,31 @@ NZBGet cannot pass on an emoji in the name of a category. Give the category anot
 - **Remove** also deletes the password or key in Bloom. The client and its jobs go on.
 
 Bloom never shows a stored password or key.
+
+## Follow the downloads
+
+**Downloads** is in the menu for everybody with `downloads.manage`, while the module works. It has every download
+that Bloom sent, the newest first, in three views:
+
+| View | What is in it |
+|---|---|
+| **Needs you** | uncertain, failed, or a job that the client holds for your attention |
+| **Running** | everything that goes on by itself |
+| **Ended** | finished or given up, and a job whose client you removed from Bloom |
+
+- **Details** has the name of the release, its site, and the folder where the client put the files. Bloom does not
+  move them. Move them into your library yourself.
+- The page reads the list again every few seconds. Bloom asks the clients every 10 seconds while a download runs,
+  however many people look.
+- **Last seen** is when the client last spoke of the job. While a client does not answer, its downloads keep their
+  last state.
+- **Give up** ends a download that waits, was not sent, or is uncertain. It removes nothing at the client.
+
+**Uncertain** means that the client can have the job, but its answer was lost. Bloom goes on looking for it and
+never sends it again by itself.
+
+1. Look in your client for a job with the name of the release.
+2. If it is there, wait. Bloom finds it by its mark, when nobody has removed that from the name or the tags.
+3. If it is not there, choose **Send again**. This also needs `releases.search`.
+
+WARNING: when the client has the first job all the same, **Send again** makes a second one.

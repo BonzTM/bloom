@@ -4971,3 +4971,32 @@ a.calendar-release:hover {
   max-width: 18rem;
   white-space: normal;
 }
+
+/* Downloads: the list has the blocks of the releases. */
+.download-more {
+  font-weight: 400;
+  margin-top: var(--space-1);
+}
+
+.download-more summary {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.download-state .row-detail,
+.download-actions .row-detail {
+  max-width: 22rem;
+  white-space: normal;
+}
+
+.download-state .row-detail {
+  overflow-wrap: anywhere;
+}
+
+.download-actions .row-actions {
+  flex-wrap: wrap;
+}
+
+.download-look {
+  overflow-wrap: anywhere;
+}

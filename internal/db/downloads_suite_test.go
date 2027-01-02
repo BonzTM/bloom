@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download keeps what somebody chose":              testDownloadRecord,
 		"download that is not valid":                      testInvalidDownload,
 		"downloads in pages, the newest first":            testDownloadPages,
+		"downloads are each in one view":                  testDownloadViews,
 		"download is made once by two clicks":             testDownloadTwoClicks,
 		"download that ended lets another one in":         testDownloadAfterAnEnd,
 		"download is sent by one process":                 testDownloadClaims,
@@ -228,10 +230,72 @@ func testDownloadPages(t *testing.T, s *downloadSuite) {
 	if given, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{Phase: core.DownloadGivenUp, PageSize: 5}); err != nil || len(given) != 1 || given[0].ID != last.ID {
 		t.Errorf("the downloads that are given up = %+v, %v", given, err)
 	}
-	for _, filter := range []core.DownloadFilter{{}, {PageSize: 102}, {PageSize: 1, Phase: "other"}} {
+	for _, filter := range []core.DownloadFilter{{}, {PageSize: 102}, {PageSize: 1, Phase: "other"}, {PageSize: 1, View: "other"}} {
 		if _, err := s.store.ListDownloads(t.Context(), filter); !errors.Is(err, core.ErrInvalidArgument) {
 			t.Errorf("the filter %+v: %v", filter, err)
 		}
+	}
+}
+
+// Nothing that needs a person hides among what runs, and every download is in one view.
+func testDownloadViews(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	want := map[string]core.DownloadView{}
+	in := func(view core.DownloadView, name string) core.Download {
+		want[name] = view
+		return s.create(t, name)
+	}
+	in(core.DownloadViewRunning, "waiting")
+	if err := s.store.GiveUpDownload(t.Context(), in(core.DownloadViewEnded, "given up").ID, siteStart); err != nil {
+		t.Fatal(err)
+	}
+	refused := in(core.DownloadViewAttention, "refused")
+	intent := s.send(t, refused.ID, 0)
+	if err := s.store.EndDownloadSend(t.Context(), intent, core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "rejected", NextTryAt: siteStart, At: siteStart}); err != nil {
+		t.Fatal(err)
+	}
+	s.send(t, in(core.DownloadViewAttention, "uncertain").ID, 0)
+	if _, err := s.store.SettleDownloads(t.Context(), siteStart.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	s.send(t, in(core.DownloadViewRunning, "sending").ID, 2*time.Hour)
+	for state, view := range map[core.DownloadState]core.DownloadView{
+		core.DownloadQueued: core.DownloadViewRunning, core.DownloadDownloading: core.DownloadViewRunning, core.DownloadPaused: core.DownloadViewRunning,
+		core.DownloadProcessing: core.DownloadViewRunning, core.DownloadUnknown: core.DownloadViewRunning,
+		core.DownloadFinished: core.DownloadViewEnded, core.DownloadNeedsAttention: core.DownloadViewAttention, core.DownloadFailed: core.DownloadViewAttention,
+	} {
+		s.saw(t, in(view, string(state)), time.Hour, state)
+		gone := s.newDownload(t, "gone "+string(state), siteStart)
+		gone.ClientID = mustID(t) // Somebody removes its client below.
+		second := newDownloadClient(t, "Second "+string(state))
+		second.ID = gone.ClientID
+		createDownloadClient(t, s.clients, second)
+		if _, _, err := s.store.CreateDownload(t.Context(), gone); err != nil {
+			t.Fatal(err)
+		}
+		look := core.DownloadLook{Number: 1, At: siteStart, State: state}
+		if err := errors.Join(s.store.RecordDownloadJob(t.Context(), gone.ClientID, gone.Mark, "job", look), s.clients.DeleteDownloadClient(t.Context(), gone.ClientID)); err != nil {
+			t.Fatal(err)
+		}
+		if want["gone "+string(state)] = view; view == core.DownloadViewRunning {
+			want["gone "+string(state)] = core.DownloadViewEnded // Bloom never hears of it again.
+		}
+	}
+	got := map[string]core.DownloadView{}
+	for _, view := range []core.DownloadView{core.DownloadViewAttention, core.DownloadViewRunning, core.DownloadViewEnded} {
+		found, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{View: view, PageSize: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, download := range found {
+			if before, twice := got[download.Release.Fingerprint]; twice {
+				t.Errorf("%s is in %s and in %s", download.Release.Fingerprint, before, view)
+			}
+			got[download.Release.Fingerprint] = view
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the views are %v, want %v", got, want)
 	}
 }
 

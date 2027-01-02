@@ -1,0 +1,306 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { KEEP_PLACE } from "../app/keep-place.js";
+import { AsyncStatus } from "../components/async-status.js";
+import { EmptyState, PageHead } from "../components/create-flow.js";
+import { When } from "../components/when.js";
+import {
+  useSession,
+  useSessionRecheck,
+} from "../features/auth/hooks/auth-queries.js";
+import { hasPermission, permissions } from "../features/auth/permissions.js";
+import {
+  DOWNLOAD_VIEWS,
+  type DownloadView,
+} from "../features/downloads/api/download-schemas.js";
+import {
+  describeActionError,
+  nameOf,
+} from "../features/downloads/components/download-format.js";
+import { DownloadsTable } from "../features/downloads/components/downloads-table.js";
+import { UncertainQuestion } from "../features/downloads/components/uncertain-question.js";
+import {
+  useDownloadAction,
+  useDownloads,
+  type DownloadAction,
+} from "../features/downloads/hooks/downloads-queries.js";
+import {
+  isModuleOff,
+  useModuleOn,
+} from "../features/modules/hooks/modules-queries.js";
+import {
+  ActionFailed,
+  LoadFailed,
+  Pager,
+  RefreshFailed,
+  SignInNotConfirmed,
+} from "../features/requests/components/list-states.js";
+import { accessDenial } from "../lib/api/errors.js";
+import { AccessDeniedRoute } from "./access-denied-route.js";
+import { pageTitle, usePageTitle } from "./use-page-title.js";
+
+const VIEWS: Readonly<
+  Record<DownloadView, Readonly<{ label: string; empty: string }>>
+> = {
+  attention: {
+    label: "Needs you",
+    empty: "Nothing needs you. What fails or is uncertain comes here.",
+  },
+  running: {
+    label: "Running",
+    empty: "No download is running.",
+  },
+  ended: {
+    label: "Ended",
+    empty: "No download has ended yet.",
+  },
+};
+
+export default function DownloadsRoute(): ReactNode {
+  usePageTitle(pageTitle("Downloads"));
+  const session = useSession().data;
+  return session === undefined || session === null ? null : (
+    <DownloadsPage
+      key={session.account.id}
+      accountId={session.account.id}
+      maySend={hasPermission(session.permissions, permissions.releasesSearch)}
+      mayChangeModules={hasPermission(
+        session.permissions,
+        permissions.adminSettings,
+      )}
+    />
+  );
+}
+
+type PageProps = Readonly<{
+  accountId: string;
+  maySend: boolean;
+  mayChangeModules: boolean;
+}>;
+
+function DownloadsPage({
+  accountId,
+  maySend,
+  mayChangeModules,
+}: PageProps): ReactNode {
+  const [parameters] = useSearchParams();
+  const view =
+    DOWNLOAD_VIEWS.find((one) => one === parameters.get("view")) ?? "running";
+  const moduleOn = useModuleOn(accountId, "downloaders");
+  const downloads = useDownloads(accountId, view, moduleOn);
+  // So nobody misses a failed one while they look at another view.
+  const attention = useDownloads(accountId, "attention", moduleOn);
+  const act = useDownloadAction(accountId);
+  const denial = accessDenial(downloads.error) ?? accessDenial(act.error);
+  useSessionRecheck(
+    denial !== undefined,
+    Math.max(downloads.errorUpdatedAt, act.submittedAt),
+  );
+  if (denial === "forbidden") {
+    return <AccessDeniedRoute />;
+  }
+  if (!moduleOn || isModuleOff(downloads.error)) {
+    return <DownloadsAreOff mayChange={mayChangeModules} />;
+  }
+  return (
+    <>
+      <PageHead
+        title="Downloads"
+        intro="What Bloom sent to your download clients. Bloom does not move the files: each finished one says where the client put them."
+      />
+      <Views view={view} attention={countOf(attention.data?.pages[0])} />
+      <section className="card" aria-labelledby="downloads-view">
+        {denial === "unauthenticated" ? (
+          <SignInNotConfirmed noun="downloads" onRetry={downloads.refetch} />
+        ) : (
+          <View
+            key={view}
+            view={view}
+            maySend={maySend}
+            downloads={downloads}
+            act={act}
+          />
+        )}
+      </section>
+    </>
+  );
+}
+
+function countOf(
+  page:
+    Readonly<{ items: readonly unknown[]; next_cursor: string }> | undefined,
+): string {
+  const count = page?.items.length ?? 0;
+  return count === 0
+    ? ""
+    : ` (${String(count)}${page?.next_cursor === "" ? "" : "+"})`;
+}
+
+function Views({
+  view,
+  attention,
+}: Readonly<{ view: DownloadView; attention: string }>): ReactNode {
+  return (
+    <nav className="section-tabs" aria-label="Views">
+      <ul>
+        {DOWNLOAD_VIEWS.map((one) => (
+          <li key={one}>
+            <Link
+              {...KEEP_PLACE}
+              to={`?view=${one}`}
+              className={one === view ? "active" : undefined}
+              aria-current={one === view ? "true" : undefined}
+            >
+              {VIEWS[one].label}
+              {one === "attention" ? attention : ""}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function View({
+  view,
+  maySend,
+  downloads,
+  act,
+}: Readonly<{
+  view: DownloadView;
+  maySend: boolean;
+  downloads: ReturnType<typeof useDownloads>;
+  act: ReturnType<typeof useDownloadAction>;
+}>): ReactNode {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [question, setQuestion] = useState<DownloadAction>();
+  const [note, setNote] = useState("");
+  // The button of a download goes away with what it did, so the heading gets the focus.
+  // That comes after the question has closed and given it back.
+  useEffect(() => {
+    if (note !== "") {
+      heading.current?.focus();
+    }
+  }, [note]);
+  const run = (action: DownloadAction): void => {
+    setNote("");
+    act.mutate(action, {
+      onSuccess: () => {
+        setQuestion(undefined);
+        setNote(doneText(action));
+      },
+      onError: () => {
+        setQuestion(undefined);
+      },
+    });
+  };
+  const choose = (action: DownloadAction): void => {
+    if (action.download.phase === "uncertain") {
+      act.reset();
+      setNote("");
+      setQuestion(action);
+    } else {
+      run(action);
+    }
+  };
+  const items = downloads.data?.pages.flatMap((page) => page.items) ?? [];
+  return (
+    <>
+      <h2 id="downloads-view" tabIndex={-1} ref={heading}>
+        {VIEWS[view].label}
+      </h2>
+      <p role="status" className="create-note download-look">
+        {note}
+      </p>
+      {act.isError && question === undefined ? (
+        <ActionFailed
+          summary={describeActionError(act.error, act.variables.download)}
+        />
+      ) : null}
+      {question === undefined ? null : (
+        <UncertainQuestion
+          action={question}
+          pending={act.isPending}
+          onConfirm={() => {
+            run(question);
+          }}
+          onCancel={() => {
+            setQuestion(undefined);
+          }}
+        />
+      )}
+      {downloads.data === undefined ? (
+        downloads.isError ? (
+          <LoadFailed noun="downloads" onRetry={downloads.refetch} />
+        ) : (
+          <AsyncStatus>Loading the downloads…</AsyncStatus>
+        )
+      ) : (
+        <>
+          {downloads.isError && !downloads.isFetchNextPageError ? (
+            <>
+              <RefreshFailed
+                noun="downloads"
+                retrying={downloads.isRefetching}
+                onRetry={downloads.refetch}
+              />
+              <p>
+                This is from{" "}
+                <When
+                  at={new Date(downloads.dataUpdatedAt).toISOString()}
+                  past
+                />
+                .
+              </p>
+            </>
+          ) : null}
+          {items.length === 0 ? (
+            <p>{VIEWS[view].empty}</p>
+          ) : (
+            <DownloadsTable
+              downloads={items}
+              maySend={maySend}
+              busy={act.isPending}
+              onChoose={choose}
+            />
+          )}
+          <Pager
+            noun="downloads"
+            hasMore={downloads.hasNextPage}
+            loading={downloads.isFetchingNextPage}
+            failed={downloads.isFetchNextPageError}
+            onMore={downloads.fetchNextPage}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+function doneText({ kind, download }: DownloadAction): string {
+  return kind === "give-up"
+    ? `Gave up ${nameOf(download)}.`
+    : `Bloom sends ${nameOf(download)} again. See Running.`;
+}
+
+function DownloadsAreOff({
+  mayChange,
+}: Readonly<{ mayChange: boolean }>): ReactNode {
+  return (
+    <>
+      <PageHead title="Downloads" />
+      <EmptyState
+        action={
+          mayChange ? (
+            <Link to="/admin/modules" className="btn btn-primary">
+              Open Modules
+            </Link>
+          ) : undefined
+        }
+      >
+        Downloaders is off. Bloom calls no client, and the clients go on with
+        what they have.
+      </EmptyState>
+    </>
+  );
+}

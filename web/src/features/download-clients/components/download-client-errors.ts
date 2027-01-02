@@ -32,6 +32,11 @@ const REASONS: Readonly<Record<string, string>> = {
   rejected: "The client refused the check. Look at its log.",
 };
 
+// What is wrong with a client, by the reason that Bloom gives for it.
+export function clientReasonText(reason: string): string | undefined {
+  return REASONS[reason];
+}
+
 export function describeClientError(error: unknown): string | undefined {
   if (error instanceof ApiError) {
     if (error.clientCheck !== undefined) {

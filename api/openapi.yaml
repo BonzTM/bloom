@@ -1840,6 +1840,12 @@ paths:
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: phase, in: query, schema: { $ref: "#/components/schemas/DownloadPhase" } }
+        - name: view
+          in: query
+          description: |
+            Each download is in one view. `attention`: uncertain, or failed at the site or the client. `running`: it
+            goes on by itself. `ended`: finished or given up, or its client was removed before the end.
+          schema: { type: string, enum: [attention, running, ended] }
         - { name: cursor, in: query, schema: { type: string, format: uuid } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -8682,6 +8688,7 @@ components:
             problem: { type: string, enum: [unreadable, no_id, invalid_size], description: Why the last answer could not be read. The rest is from before. }
             seen_at: { type: string, format: date-time }
         next_try_at: { type: string, format: date-time, description: Only while it waits. }
+        sent_at: { type: string, format: date-time, description: When the call to the client began. It is absent while there was no such call. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

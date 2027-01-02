@@ -8,6 +8,8 @@ FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = sqlc.arg(id);
 
+-- A view is what the person has to do next, as core.DownloadView says. A job whose client was
+-- removed never changes again.
 -- name: ListDownloads :many
 SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
@@ -17,6 +19,10 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST(sqlc.arg(phase) AS TEXT) = '' OR d.phase = CAST(sqlc.arg(phase) AS TEXT))
+  AND (CAST(sqlc.arg(view) AS TEXT) = '' OR CAST(sqlc.arg(view) AS TEXT) = CASE
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
+       WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (d.job_state = 'finished' OR c.id IS NULL)) THEN 'ended'
+       ELSE 'running' END)
   AND (CAST(sqlc.arg(after_id) AS TEXT) = ''
        OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))
        OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))

@@ -38,9 +38,11 @@ type downloadResponse struct {
 	Title     *core.DownloadSubject   `json:"title,omitempty"`
 	Job       *downloadJobResponse    `json:"job,omitempty"`
 	NextTryAt *time.Time              `json:"next_try_at,omitempty"`
-	Replaces  string                  `json:"replaces,omitempty"`
-	CreatedAt time.Time               `json:"created_at"`
-	UpdatedAt time.Time               `json:"updated_at"`
+	// SentAt is when the call began that can have made the job.
+	SentAt    *time.Time `json:"sent_at,omitempty"`
+	Replaces  string     `json:"replaces,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type downloadClientOfOne struct {
@@ -101,6 +103,9 @@ func downloadDTO(download core.Download) downloadResponse {
 	}
 	if download.Phase == core.DownloadWaiting {
 		response.NextTryAt = &download.NextTryAt
+	}
+	if !download.IntentAt.IsZero() {
+		response.SentAt = &download.IntentAt
 	}
 	if look := download.Look; !look.At.IsZero() {
 		response.Job = &downloadJobResponse{
@@ -253,6 +258,10 @@ func downloadFilter(r *http.Request) (core.DownloadFilter, []httputil.FieldError
 	filter := core.DownloadFilter{Phase: core.DownloadPhase(query.Get("phase")), AfterID: query.Get("cursor"), PageSize: pageSize}
 	if len(query["phase"]) > 1 || filter.Phase != "" && !filter.Phase.Valid() {
 		fields = append(fields, httputil.FieldError{Field: "phase", Code: "invalid", Message: "must be one phase of a download"})
+	}
+	filter.View = core.DownloadView(query.Get("view"))
+	if len(query["view"]) > 1 || filter.View != "" && !filter.View.Valid() {
+		fields = append(fields, httputil.FieldError{Field: "view", Code: "invalid", Message: "must be attention, running, or ended"})
 	}
 	if len(query["cursor"]) > 1 || filter.AfterID != "" && !core.ValidID(filter.AfterID) {
 		fields = append(fields, httputil.FieldError{Field: "cursor", Code: "invalid", Message: "must be the cursor of the page before"})
