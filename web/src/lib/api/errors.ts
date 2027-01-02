@@ -21,8 +21,11 @@ const envelopeSchema = z.object({
   fields: z
     .array(z.object({ field: z.string(), message: z.string() }))
     .optional(),
-  // Present only when an upstream probe failed; says which way it failed.
-  reason: probeFailureReasonSchema.optional(),
+  // Present only when an upstream probe or the check of a site failed; says which way.
+  reason: z.string().max(100).optional(),
+  host: z.string().max(253).optional(),
+  // The other modules that stand in the way of a switch.
+  modules: z.array(z.string().max(100)).max(50).optional(),
 });
 
 export type ApiErrorKind = "aborted" | "http" | "invalid-response" | "network";
@@ -34,7 +37,16 @@ type ApiErrorOptions = Readonly<{
   requestId?: string;
   retryAfterSeconds?: number;
   reason?: ProbeFailureReason;
+  siteCheck?: SiteCheckFailure;
+  modules?: readonly string[];
   fields?: readonly FieldFailure[];
+}>;
+
+// Why the check of an indexer site failed. The reasons grow with the server, so this is
+// a text. The host is another one to which the site led.
+export type SiteCheckFailure = Readonly<{
+  reason: string;
+  host: string | undefined;
 }>;
 
 // One field the server refused, with its own sentence about why.
@@ -47,6 +59,8 @@ export class ApiError extends Error {
   readonly requestId: string | undefined;
   readonly retryAfterSeconds: number | undefined;
   readonly reason: ProbeFailureReason | undefined;
+  readonly siteCheck: SiteCheckFailure | undefined;
+  readonly modules: readonly string[];
   readonly fields: readonly FieldFailure[];
 
   constructor(
@@ -62,6 +76,8 @@ export class ApiError extends Error {
     this.requestId = options.requestId;
     this.retryAfterSeconds = options.retryAfterSeconds;
     this.reason = options.reason;
+    this.siteCheck = options.siteCheck;
+    this.modules = options.modules ?? [];
     this.fields = options.fields ?? [];
   }
 }
@@ -69,6 +85,7 @@ export class ApiError extends Error {
 export type AccessDenial = "unauthenticated" | "forbidden";
 
 export const CSRF_REJECTED = "csrf_rejected";
+const INDEXER_CHECK_FAILED = "indexer_check_failed";
 
 // Whether a failed request means the session is gone (401) or the account may
 // not do this (403). Both are terminal for the caller: retrying the same
@@ -122,8 +139,16 @@ export function mapHttpError(
   if (envelope.data.fields !== undefined) {
     options.fields = envelope.data.fields;
   }
-  if (envelope.data.reason !== undefined) {
-    options.reason = envelope.data.reason;
+  const { code, reason, host, modules } = envelope.data;
+  if (modules !== undefined) {
+    options.modules = modules;
+  }
+  if (reason !== undefined && code === INDEXER_CHECK_FAILED) {
+    options.siteCheck = { reason, host };
+  }
+  const probe = probeFailureReasonSchema.safeParse(reason);
+  if (probe.success) {
+    options.reason = probe.data;
   }
   return new ApiError("http", envelope.data.message, options);
 }

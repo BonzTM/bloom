@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 // The one way to make something from a list page: the list comes first, one
 // button opens the form above it, and the form goes away when it is done.
@@ -56,7 +57,10 @@ export function useCreateFlow<Subject = never>(
     [isPending, reset],
   );
   const cancel = useCallback(() => {
-    setDraft(undefined);
+    // At once, because what opened the form can be hidden while it is open.
+    flushSync(() => {
+      setDraft(undefined);
+    });
     const target = opener.current;
     (target?.isConnected === true
       ? target

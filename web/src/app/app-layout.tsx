@@ -20,6 +20,7 @@ import { SessionControls } from "../features/auth/components/session-controls.js
 import { useSession } from "../features/auth/hooks/auth-queries.js";
 import { permissions } from "../features/auth/permissions.js";
 import { GlobalSearch } from "../features/requests/components/global-search.js";
+import { useModulesOn } from "../features/modules/hooks/modules-queries.js";
 import { VersionBadge } from "../features/system/components/version-badge.js";
 import { NavIcon, type IconName } from "./nav-icons.js";
 import {
@@ -139,6 +140,7 @@ function Sidebar({
 }: Readonly<{ pathname: string; onNavigate: () => void }>): ReactNode {
   const session = useSession();
   const granted = session.data?.permissions ?? [];
+  const modulesOn = useModulesOn();
   return (
     <nav aria-label="Main navigation">
       <ul>
@@ -151,7 +153,7 @@ function Sidebar({
           Home
         </SidebarLink>
         {NAV_GROUPS.map((group) => {
-          const first = visiblePages(group, granted)[0];
+          const first = visiblePages(group, granted, modulesOn)[0];
           return first === undefined ? null : (
             <SidebarLink
               key={group.label}
@@ -226,8 +228,10 @@ function sidebarCurrent(
 // a page beneath it, such as one watch, marks its tab as the location.
 function SectionTabs({ pathname }: Readonly<{ pathname: string }>): ReactNode {
   const session = useSession();
+  const modulesOn = useModulesOn();
   const tabs = useRef<HTMLElement>(null);
-  // On a phone the open page's tab may be past the edge of the strip.
+  // On a phone the open page's tab may be past the edge of the strip, also when a
+  // module adds a tab before it.
   useEffect(() => {
     const strip = tabs.current;
     const active = strip?.querySelector<HTMLElement>("a.active");
@@ -235,7 +239,7 @@ function SectionTabs({ pathname }: Readonly<{ pathname: string }>): ReactNode {
       strip.scrollLeft =
         active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
     }
-  }, [pathname]);
+  }, [pathname, modulesOn.length]);
   const group = groupFor(pathname);
   if (
     group === undefined ||
@@ -244,7 +248,7 @@ function SectionTabs({ pathname }: Readonly<{ pathname: string }>): ReactNode {
   ) {
     return null;
   }
-  const pages = visiblePages(group, session.data.permissions);
+  const pages = visiblePages(group, session.data.permissions, modulesOn);
   if (pages.length < 2) {
     return null;
   }

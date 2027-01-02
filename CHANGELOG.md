@@ -320,7 +320,7 @@ contracts) gets an entry here.
   takes about 4 seconds, because then every process knows the change. While a module is off,
   its routes answer `404` with the new code `module_disabled`. Each change is in the security log
   as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first modules are
-  `indexers` and `downloaders`. They have no page yet, and `downloaders` has no function yet. It needs
+  `indexers` and `downloaders`. **Settings → Modules** switches them. `downloaders` has no function yet. It needs
   `indexers`: a switch that would break that gets `409` with `module_missing` or `module_in_use`.
 - An administrator can add the sites that Bloom will search for releases, with the protocols
   Newznab for Usenet and Torznab for torrents, through `/api/v1/indexers/sites`. Bloom saves a
@@ -330,6 +330,8 @@ contracts) gets an entry here.
   `indexer_site.create`, `.update`, `.delete`, or `.test`. While the module is on, each site gets
   one light call after 15 minutes without another. Daily limits are stored, and apply once Bloom
   searches. Migration 00052 adds the sites.
+- **Settings → Indexers** adds, changes, tests, and removes these sites. It is in the menu only
+  while the module is on. See [Indexers](docs/indexers.md).
 - `bloom backup` writes every record of one moment to one file, while Bloom goes on. `bloom
   restore` makes a new database from it, exactly as it was, in SQLite or PostgreSQL, and in the
   same version or a newer one. Everything that was removed after the backup comes back and works

@@ -1,0 +1,228 @@
+import { useCallback, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { AsyncStatus } from "../components/async-status.js";
+import {
+  CreateButton,
+  CreateNote,
+  CreatePanel,
+  EmptyState,
+  PageHead,
+  useCreateFlow,
+} from "../components/create-flow.js";
+import {
+  useSession,
+  useSessionRecheck,
+} from "../features/auth/hooks/auth-queries.js";
+import type { IndexerSite } from "../features/indexers/api/indexer-schemas.js";
+import { describeSiteError } from "../features/indexers/components/indexer-errors.js";
+import { SiteForm } from "../features/indexers/components/site-form.js";
+import { SitesTable } from "../features/indexers/components/sites-table.js";
+import {
+  useIndexerSites,
+  useRemoveIndexerSite,
+  useSaveIndexerSite,
+  useTestIndexerSite,
+} from "../features/indexers/hooks/indexers-queries.js";
+import {
+  isModuleOff,
+  useModuleOn,
+} from "../features/modules/hooks/modules-queries.js";
+import {
+  ActionFailed,
+  LoadFailed,
+  Pager,
+  RefreshFailed,
+  SignInNotConfirmed,
+} from "../features/requests/components/list-states.js";
+import { accessDenial } from "../lib/api/errors.js";
+import { AccessDeniedRoute } from "./access-denied-route.js";
+import { pageTitle, usePageTitle } from "./use-page-title.js";
+
+export default function IndexersRoute(): ReactNode {
+  usePageTitle(pageTitle("Indexers"));
+  const accountId = useSession().data?.account.id;
+  return accountId === undefined ? null : (
+    <IndexersPage key={accountId} accountId={accountId} />
+  );
+}
+
+function IndexersPage({
+  accountId,
+}: Readonly<{ accountId: string }>): ReactNode {
+  const test = useTestIndexerSite(accountId);
+  const remove = useRemoveIndexerSite(accountId);
+  const moduleOn = useModuleOn(accountId, "indexers");
+  const sites = useIndexerSites(accountId, moduleOn);
+  const flow = useCreateFlow<IndexerSite>(NOTHING_SENT);
+  const denial = [sites, test, remove]
+    .map(({ error }) => accessDenial(error))
+    .find((found) => found !== undefined);
+  useSessionRecheck(
+    denial !== undefined,
+    Math.max(sites.errorUpdatedAt, test.submittedAt, remove.submittedAt),
+  );
+  if (denial === "forbidden") {
+    return <AccessDeniedRoute />;
+  }
+  if (!moduleOn || isModuleOff(sites.error)) {
+    return <IndexersAreOff />;
+  }
+  const items = sites.data?.pages.flatMap((page) => page.items) ?? [];
+  const isEmpty = sites.data !== undefined && items.length === 0;
+  const button = <CreateButton flow={flow}>Add site</CreateButton>;
+  const subject = flow.draft?.subject;
+  return (
+    <>
+      <PageHead
+        title="Indexers"
+        intro="The sites that Bloom can search for releases."
+        action={items.length === 0 ? undefined : button}
+      />
+      {flow.draft === undefined ? null : (
+        <CreatePanel
+          key={flow.draft.key}
+          heading={
+            subject === undefined ? "Add a site" : `Change ${subject.name}`
+          }
+        >
+          <SiteEditor
+            accountId={accountId}
+            site={subject}
+            onSaved={flow.finish}
+            onCancel={flow.cancel}
+          />
+        </CreatePanel>
+      )}
+      <CreateNote flow={flow} />
+      {/* The form is the one thing to do while there is no site. */}
+      <section
+        aria-label="Sites"
+        className="card"
+        hidden={isEmpty && flow.draft !== undefined}
+      >
+        {denial === "unauthenticated" ? (
+          <SignInNotConfirmed noun="sites" onRetry={sites.refetch} />
+        ) : sites.data === undefined ? (
+          sites.isError ? (
+            <LoadFailed noun="sites" onRetry={sites.refetch} />
+          ) : (
+            <AsyncStatus>Loading sites…</AsyncStatus>
+          )
+        ) : (
+          <>
+            {sites.isError && !sites.isFetchNextPageError ? (
+              <RefreshFailed
+                noun="sites"
+                retrying={sites.isRefetching}
+                onRetry={sites.refetch}
+              />
+            ) : null}
+            <TestResult test={test} />
+            <ActionFailed summary={describeSiteError(remove.error)} />
+            {isEmpty ? (
+              <EmptyState action={button}>
+                No site yet. Add one that you have an account with, and Bloom
+                checks that it works.
+              </EmptyState>
+            ) : (
+              <SitesTable
+                sites={items}
+                testing={test.isPending ? test.variables.id : undefined}
+                removing={remove.isPending ? remove.variables.id : undefined}
+                onEdit={flow.open}
+                onTest={(site) => {
+                  test.mutate(site);
+                }}
+                onRemove={(site) => {
+                  remove.mutate(site);
+                }}
+              />
+            )}
+            <Pager
+              noun="sites"
+              hasMore={sites.hasNextPage}
+              loading={sites.isFetchingNextPage}
+              failed={sites.isFetchNextPageError}
+              onMore={sites.fetchNextPage}
+            />
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+// What the page itself sends: nothing. Each form sends for itself.
+const NOTHING_SENT = { isPending: false, reset: () => undefined };
+
+// A form with what it sent. Closing it drops its error and its waiting, so that the
+// answer to one form never shows in the next one.
+function SiteEditor({
+  accountId,
+  site,
+  onSaved,
+  onCancel,
+}: Readonly<{
+  accountId: string;
+  site: IndexerSite | undefined;
+  onSaved: (note: string) => void;
+  onCancel: () => void;
+}>): ReactNode {
+  const saved = useCallback(
+    ({ name }: IndexerSite) => {
+      onSaved(`Saved ${name}.`);
+    },
+    [onSaved],
+  );
+  const save = useSaveIndexerSite(accountId, site, saved);
+  useSessionRecheck(accessDenial(save.error) !== undefined, save.submittedAt);
+  return (
+    <SiteForm
+      site={site}
+      pending={save.isPending}
+      serverError={save.error}
+      onSubmit={save.save}
+      onCancel={onCancel}
+    />
+  );
+}
+
+function IndexersAreOff(): ReactNode {
+  return (
+    <>
+      <PageHead title="Indexers" />
+      <EmptyState
+        action={
+          <Link to="/admin/modules" className="btn btn-primary">
+            Open Modules
+          </Link>
+        }
+      >
+        Indexers is off. Bloom calls no site, and keeps what you set up.
+      </EmptyState>
+    </>
+  );
+}
+
+// What the last test said about its site. It stays until the next one.
+function TestResult({
+  test,
+}: Readonly<{ test: ReturnType<typeof useTestIndexerSite> }>): ReactNode {
+  const name = test.variables?.name ?? "";
+  return (
+    <>
+      <p role="status" className="create-note">
+        {test.isPending
+          ? `Testing ${name}. This can take 30 seconds.`
+          : test.isSuccess
+            ? `${test.data.name} works.`
+            : ""}
+      </p>
+      {test.isError ? (
+        <p role="alert">
+          {name}: {describeSiteError(test.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}

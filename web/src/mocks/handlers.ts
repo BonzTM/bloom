@@ -1,5 +1,9 @@
 import type { Calendar } from "../features/requests/api/calendar-schemas.js";
 import { createConnectionsHandlers } from "./connections-handlers.js";
+import {
+  createIndexerHandlers,
+  resetMockIndexers,
+} from "./indexer-handlers.js";
 import { createContactHandlers, resetMockContact } from "./contact-handlers.js";
 import { createReportHandlers, resetMockReports } from "./report-handlers.js";
 import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
@@ -220,6 +224,7 @@ export function resetMockSession(): void {
   resetMockNotificationPreferences();
   resetMockContact();
   resetMockReports();
+  resetMockIndexers();
 }
 
 export function setMockPermissions(next: readonly KnownPermission[]): void {
@@ -4950,6 +4955,10 @@ const sessionControlHandlers = [
 ];
 
 export const handlers = [
+  ...createIndexerHandlers({
+    jsonApi,
+    denial: () => permissionDenial("admin.settings"),
+  }),
   ...createConnectionsHandlers({
     jsonApi,
     denial: () => permissionDenial("admin.settings"),

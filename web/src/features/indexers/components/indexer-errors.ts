@@ -1,0 +1,71 @@
+import { ApiError } from "../../../lib/api/errors.js";
+import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
+
+// One sentence for each reason of `indexer_check_failed`: what is wrong, and what to do.
+const REASONS: Readonly<Record<string, string>> = {
+  unauthorized:
+    "The site refuses this API key. Copy it again from your account there.",
+  wrong_protocol:
+    "The site answers, but for the other kind. Choose the other kind and try again.",
+  malformed:
+    "The address answers, but not like an indexer. It may be a web page or a sign-in page. Check the address of its API.",
+  limited:
+    "The site says that there were too many calls. Wait a while, then try again.",
+  unavailable:
+    "The site does not answer. Check the address, or try again later.",
+  timeout: "The site took too long to answer. Try again later.",
+  too_large: "The answer of the site is too large to read.",
+  rejected:
+    "The site refuses the search. Check the address and your account there.",
+  certificate:
+    "The certificate of the site is not valid, so Bloom does not trust it.",
+  invalid_address: "This address cannot be used. Check it.",
+  forbidden_address:
+    "This address leads to the computer that runs Bloom, or to a reserved network, so Bloom does not call it.",
+  private_host:
+    "The site sends Bloom to another address in a private network, which Bloom does not follow.",
+  other_port:
+    "The site sends Bloom to another port of its address, which Bloom does not follow.",
+  insecure_after_https:
+    "The site sends Bloom from https to http, which Bloom does not follow.",
+  too_many_redirects:
+    "The site sends Bloom from one address to the next without an end.",
+  secret_in_address:
+    "The site puts the API key into an address of somebody else, so Bloom stopped.",
+};
+
+export function describeSiteError(error: unknown): string | undefined {
+  if (error instanceof ApiError) {
+    if (error.siteCheck !== undefined) {
+      return describeCheck(error.siteCheck);
+    }
+    switch (error.code) {
+      case "indexer_site_changed":
+        return "Somebody else changed this site in the meantime. Cancel, and open it again to see its settings now.";
+      case "already_exists":
+        return "Another site already has this name.";
+      case "module_disabled":
+        return "Indexers was turned off in the meantime, so nothing was sent or saved.";
+      case "validation_failed":
+        return "Check the fields and try again.";
+      case undefined:
+      default:
+        break;
+    }
+  }
+  return describeAuthorityError(error, "That did not work. Try again.");
+}
+
+function describeCheck({
+  reason,
+  host,
+}: NonNullable<ApiError["siteCheck"]>): string {
+  const other = host ?? "another address";
+  if (reason === "host_not_allowed") {
+    return `The site sends Bloom to ${other}, which you have not allowed. Allow it below when you trust it. It never gets the API key.`;
+  }
+  if (reason === "use_https_address") {
+    return `The site sends Bloom to https at ${other}. Enter that address, so that the API key is never sent unprotected.`;
+  }
+  return REASONS[reason] ?? "The check of the site failed. Try again later.";
+}

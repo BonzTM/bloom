@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { ApiClient } from "./lib/api/http-client.js";
 import { readPublicConfig } from "./lib/config.js";
 import { AuthApi } from "./features/auth/api/auth-api.js";
+import { IndexersApi } from "./features/indexers/api/indexers-api.js";
+import { ModulesApi } from "./features/modules/api/modules-api.js";
 import { InvitesApi } from "./features/invites/api/invites-api.js";
 import { MediaServersApi } from "./features/media-servers/api/media-servers-api.js";
 import { ReportsApi } from "./features/reports/api/reports-api.js";
@@ -47,6 +49,8 @@ async function start(): Promise<void> {
   const catalogApi = new CatalogApi(client);
   const accountsApi = new AccountsApi(client);
   const peopleApi = new PeopleApi(client);
+  const modulesApi = new ModulesApi(client);
+  const indexersApi = new IndexersApi(client);
   createRoot(rootElement).render(
     <StrictMode>
       <AppProviders
@@ -63,6 +67,8 @@ async function start(): Promise<void> {
         catalogApi={catalogApi}
         accountsApi={accountsApi}
         peopleApi={peopleApi}
+        modulesApi={modulesApi}
+        indexersApi={indexersApi}
         queryClient={createQueryClient()}
         router={createAppRouter()}
       />

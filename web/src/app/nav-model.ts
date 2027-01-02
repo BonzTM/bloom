@@ -11,6 +11,8 @@ export type NavPage = Readonly<{
   to: string;
   label: string;
   anyOf: readonly KnownPermission[];
+  // The module that the page belongs to. While it is off, no menu shows the page.
+  module?: string;
 }>;
 
 // A sidebar entry. A group with more than one page shows its pages as tabs
@@ -171,6 +173,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Imports",
         anyOf: [permissions.adminSettings],
       },
+      {
+        to: "/admin/indexers",
+        label: "Indexers",
+        anyOf: [permissions.adminSettings],
+        module: "indexers",
+      },
+      {
+        to: "/admin/modules",
+        label: "Modules",
+        anyOf: [permissions.adminSettings],
+      },
     ],
   },
 ];
@@ -194,12 +207,18 @@ export function isHomeArea(pathname: string): boolean {
   );
 }
 
-// The pages of a group the person may open, in order.
+// The pages of a group the person may open, in order. Pages of a module are among
+// them only while it is on.
 export function visiblePages(
   group: NavGroup,
   granted: readonly Permission[],
+  modulesOn: readonly string[] = [],
 ): readonly NavPage[] {
-  return group.pages.filter((page) => hasAnyPermission(granted, page.anyOf));
+  return group.pages.filter(
+    (page) =>
+      hasAnyPermission(granted, page.anyOf) &&
+      (page.module === undefined || modulesOn.includes(page.module)),
+  );
 }
 
 // The router matches paths without regard to case or a trailing slash, so
