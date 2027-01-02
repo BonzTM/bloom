@@ -49,7 +49,7 @@ func (s *searchSite) fileSites(ctx context.Context, t *testing.T, person *harnes
 
 func (s *searchSite) save(ctx context.Context, t *testing.T, person *harness.Client, release string) (int, []byte, refusal) {
 	t.Helper()
-	status, body, err := person.Send(ctx, http.MethodPost, "/indexers/releases/"+release+"/file", nil)
+	status, body, err := s.sendSave(ctx, person, release)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +60,15 @@ func (s *searchSite) save(ctx context.Context, t *testing.T, person *harness.Cli
 		}
 	}
 	return status, body, refused
+}
+
+// sendSave keeps each answer as evidence, for the search for the key.
+func (s *searchSite) sendSave(ctx context.Context, person *harness.Client, release string) (int, []byte, error) {
+	status, body, err := person.Send(ctx, http.MethodPost, "/indexers/releases/"+release+"/file", nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	return status, body, os.WriteFile(filepath.Join(s.evidence, fmt.Sprintf("save-%s-%d.txt", release, status)), body, 0o600)
 }
 
 // checkSaveFiles: IX-9.
@@ -97,6 +106,7 @@ func checkSaveFiles(ctx context.Context, t *testing.T, s *searchSite) {
 	if status, _, refused := s.save(ctx, t, person, releases["whole"]); status != http.StatusGone || refused.Code != "search_expired" {
 		t.Errorf("a day later: %d %+v", status, refused)
 	}
+	s.keepMetrics(ctx, t, "saved")
 }
 
 func (s *searchSite) withoutFileLimit(ctx context.Context, t *testing.T) {
@@ -153,7 +163,7 @@ func checkFileLimit(ctx context.Context, t *testing.T, s *searchSite) {
 	for index := range cap(answers) {
 		client := []*harness.Client{person, other}[index%2]
 		go func() {
-			status, body, err := client.Send(ctx, http.MethodPost, "/indexers/releases/"+releases["whole"]+"/file", nil)
+			status, body, err := s.sendSave(ctx, client, releases["whole"])
 			var refused struct {
 				Code, Reason string
 				Until        time.Time
@@ -174,6 +184,7 @@ func checkFileLimit(ctx context.Context, t *testing.T, s *searchSite) {
 	if status, _, _ := s.save(ctx, t, person, releases["torrent"]); status != http.StatusOK {
 		t.Errorf("the other site: %d", status)
 	}
+	s.keepMetrics(ctx, t, "limit")
 	s.withoutFileLimit(ctx, t)
 	s.onlySites(ctx, t, "Three")
 }
@@ -189,19 +200,51 @@ func (s *searchSite) callsBefore(path string, moment time.Time) int {
 }
 
 // checkSearchSecrets: IX-11. After every action, good and bad, the key of the sites is in no
-// record, log, answer, or trace. The same places have the name of a site, and the sites
-// have got the key.
+// record, log, answer, metric, or trace, neither as it is nor as in an address. Each place has
+// something else that is found, and the sites have got the key.
 func checkSearchSecrets(ctx context.Context, t *testing.T, s *searchSite) {
 	t.Helper()
+	s.keepMetrics(ctx, t, "end")
 	if err := s.bloom.Stop(); err != nil { // It sends the last traces.
 		t.Fatal(err)
 	}
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
-	if s.indexer.WithKey() == 0 || len(s.indexer.Calls("", "/file/elsewhere")) == 0 {
-		t.Error("no site got the key, so this shows nothing")
+	for _, path := range []string{"/file/elsewhere", "/file/gone", "/broken/api"} { // They send the key back.
+		if s.indexer.WithKey() == 0 || len(s.indexer.Calls("", path)) == 0 {
+			t.Errorf("%s did not get the key, so this shows nothing", path)
+		}
 	}
+	places := s.searchOutput(ctx, t)
+	for place, control := range map[string]string{
+		"records": "Torrents", "traces": "outbound GET", "logs": "release.save", "answers": "Torrents",
+		"saved files": standin.NZB, "refused files": "host_not_allowed", "metrics": "/indexers/releases/{id}/file",
+	} {
+		if content := places[place]; !strings.Contains(content, control) || standin.HasIndexerKey(content) {
+			t.Errorf("the %s: has the control %t, has the key %t", place, strings.Contains(content, control), standin.HasIndexerKey(content))
+		}
+	}
+}
+
+// keepMetrics stores what both processes counted, for the search for the key. A process
+// that starts again counts from zero.
+func (s *searchSite) keepMetrics(ctx context.Context, t *testing.T, moment string) {
+	t.Helper()
+	for index, process := range []*harness.Bloom{s.bloom, s.second} {
+		metrics, err := process.Metrics(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(s.evidence, fmt.Sprintf("metrics-%s-%d.txt", moment, index+1)), metrics, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// searchOutput is everything that Bloom stored, wrote, and sent, by its kind.
+func (s *searchSite) searchOutput(ctx context.Context, t *testing.T) map[string]string {
+	t.Helper()
 	places := map[string]string{}
 	for table, content := range s.snapshot(ctx, t) {
 		places["records"] += fmt.Sprint(table, content.Rows)
@@ -214,15 +257,26 @@ func checkSearchSecrets(ctx context.Context, t *testing.T, s *searchSite) {
 			return err
 		}
 		content, err := os.ReadFile(path)
-		places["log and answers"] += string(content)
+		places[outputKind(entry.Name())] += string(content)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for place, control := range map[string]string{"records": "Torrents", "log and answers": "Torrents", "traces": "outbound GET"} {
-		if content := places[place]; !strings.Contains(content, control) || strings.Contains(content, standin.IndexerKey) {
-			t.Errorf("the %s: has the control %t, has the key %t", place, strings.Contains(content, control), strings.Contains(content, standin.IndexerKey))
-		}
+	return places
+}
+
+func outputKind(name string) string {
+	switch {
+	case strings.HasPrefix(name, "metrics-"):
+		return "metrics"
+	case strings.HasPrefix(name, "save-") && strings.HasSuffix(name, "-200.txt"):
+		return "saved files"
+	case strings.HasPrefix(name, "save-"):
+		return "refused files"
+	case strings.HasSuffix(name, ".log"):
+		return "logs"
+	default:
+		return "answers"
 	}
 }

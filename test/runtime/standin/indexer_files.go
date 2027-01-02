@@ -33,7 +33,7 @@ func addFiles(mux *http.ServeMux) {
 }
 
 func fileItem(host, title string, index int) string {
-	link := "http://" + host + "/file/" + title + "?apikey=" + IndexerKey
+	link := "http://" + host + "/file/" + title + "?apikey=" + encodedIndexerKey
 	if title == "linked" {
 		link = strings.ReplaceAll(Magnet, "&", "&amp;")
 	}
@@ -59,9 +59,9 @@ func sendFile(w http.ResponseWriter, r *http.Request) {
 			return // Bloom leaves before the end.
 		}
 	case "elsewhere": // With the key in the address of somebody else.
-		http.Redirect(w, r, "https://elsewhere.example.com/file?apikey="+IndexerKey, http.StatusFound)
-	default:
-		w.WriteHeader(http.StatusNotFound)
+		http.Redirect(w, r, "https://elsewhere.example.com/file?apikey="+encodedIndexerKey, http.StatusFound)
+	default: // As some real sites, with the address that was asked for.
+		http.Error(w, "no file at "+r.URL.RequestURI(), http.StatusNotFound)
 	}
 }
 

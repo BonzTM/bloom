@@ -31,6 +31,13 @@ func (b *Bloom) Visitor() *Client {
 	return &Client{base: b.URL + "/api/v1", evidence: b.evidence, http: &http.Client{Timeout: 30 * time.Second}}
 }
 
+// Metrics returns what Bloom counts for a monitoring system.
+func (b *Bloom) Metrics(ctx context.Context) ([]byte, error) {
+	client := b.Visitor()
+	client.base = b.URL
+	return client.Download(ctx, "/metrics")
+}
+
 // Holder returns a client that sends one header with each request, such as the
 // Cookie of a session. It follows no redirect and keeps no cookie, so each of its
 // requests is the same. Without a name it is a visitor.

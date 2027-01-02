@@ -5,6 +5,7 @@ package reply
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/outbound"
@@ -75,12 +76,13 @@ func File(operation string, protocol core.IndexerProtocol, answer outbound.Respo
 	return core.IndexerFile{Data: answer.Body}, nil
 }
 
-// Magnet returns a link that stands for the file.
+// Magnet returns a link that stands for the file, with its scheme in lower case.
 func Magnet(operation string, link core.SecretText) (core.IndexerFile, error) {
 	if !IsMagnet(link.Reveal()) {
 		failed := Failure(operation, core.IndexerMalformed)
 		failed.Reason = "not_a_magnet_link"
 		return core.IndexerFile{}, failed
 	}
-	return core.IndexerFile{Magnet: link}, nil
+	_, rest, _ := strings.Cut(link.Reveal(), ":")
+	return core.IndexerFile{Magnet: core.NewSecretText("magnet:" + rest)}, nil
 }

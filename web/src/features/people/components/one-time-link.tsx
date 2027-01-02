@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyText } from "../../../lib/clipboard.js";
 
 type OneTimeLinkProps = Readonly<{
   heading: string;
@@ -40,12 +41,7 @@ export function OneTimeLink({
   }, []);
 
   async function copyLink(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopy("copied");
-    } catch {
-      setCopy("failed");
-    }
+    setCopy((await copyText(link)) ? "copied" : "failed");
   }
 
   return (

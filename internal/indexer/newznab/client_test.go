@@ -184,16 +184,18 @@ func TestIX10OnlyTheSiteGetsTheKey(t *testing.T) {
 	}
 }
 
-// IX-10: a torrent site may give a magnet link, as a link and as a redirect.
+// IX-10: a torrent site may give a magnet link, as a link and as a redirect. Some write
+// its scheme in capitals, which Bloom passes on in lower case.
 func TestIX10MagnetLinks(t *testing.T) {
 	t.Parallel()
 	const magnet = testMagnet
+	capitals := strings.Replace(magnet, "magnet:", "MAGNET:", 1)
 	w := newWorld()
 	w.serve(t, siteAddress, func(writer http.ResponseWriter, r *http.Request) {
-		writer.Header().Set("Location", magnet)
+		writer.Header().Set("Location", capitals)
 		writer.WriteHeader(http.StatusFound)
 	})
-	for _, link := range []core.SecretText{core.NewSecretText(magnet), core.NewSecretText("http://site.test/get/1")} {
+	for _, link := range []core.SecretText{core.NewSecretText(magnet), core.NewSecretText(capitals), core.NewSecretText("http://site.test/get/1")} {
 		file, err := w.client(t, core.IndexerTorznab).Fetch(t.Context(), link)
 		if err != nil || file.Magnet.Reveal() != magnet {
 			t.Errorf("a torrent site: %q, %v", file.Magnet.Reveal(), err)

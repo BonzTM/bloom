@@ -606,6 +606,33 @@ it("shows a magnet link to open or to copy", async () => {
   expect(saved).toEqual([]);
 });
 
+it("shows the magnet link to select when the page has no clipboard, as over plain HTTP", async () => {
+  const user = userEvent.setup();
+  signInSearcher();
+  setMockSearch(
+    [site("Alpha", { found: 1 })],
+    [mockRelease(1, { title: "Magnet 1" })],
+  );
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  });
+  await openSearch();
+  await user.click(
+    await screen.findByRole("button", { name: "Save Magnet 1" }),
+  );
+  const link = within(
+    await screen.findByRole("group", { name: "Magnet link" }),
+  );
+  await user.click(link.getByRole("button", { name: "Copy" }));
+  expect(
+    await link.findByText(
+      "Copying failed. Select the link and copy it by hand.",
+    ),
+  ).toBeVisible();
+  expect(link.getByText(MOCK_MAGNET)).toBeVisible();
+});
+
 it.each([
   [
     429,

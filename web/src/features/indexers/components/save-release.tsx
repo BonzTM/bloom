@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { When } from "../../../components/when.js";
+import { copyText } from "../../../lib/clipboard.js";
 import { accessDenial, ApiError } from "../../../lib/api/errors.js";
 import type { DownloadedFile } from "../../../lib/api/http-client.js";
 import type { Release } from "../api/release-schemas.js";
@@ -61,7 +62,7 @@ function MagnetLink({
   magnet,
   title,
 }: Readonly<{ magnet: string; title: string }>): ReactNode {
-  const [note, setNote] = useState("");
+  const [copied, setCopied] = useState<boolean>();
   return (
     <span className="row-detail" role="group" aria-label="Magnet link">
       This site has a link instead of a file.{" "}
@@ -71,19 +72,18 @@ function MagnetLink({
       <button
         type="button"
         onClick={() => {
-          navigator.clipboard.writeText(magnet).then(
-            () => {
-              setNote("Copied.");
-            },
-            () => {
-              setNote("The browser did not allow it. Copy it from the link.");
-            },
-          );
+          void copyText(magnet).then(setCopied);
         }}
       >
         Copy
       </button>
-      <span role="status"> {note}</span>
+      <span role="status">
+        {copied === true ? " Copied." : null}
+        {copied === false
+          ? " Copying failed. Select the link and copy it by hand."
+          : null}
+      </span>
+      {copied === false ? <code className="link-text">{magnet}</code> : null}
     </span>
   );
 }

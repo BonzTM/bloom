@@ -2884,7 +2884,8 @@ form[role="search"]:not(.global-search) {
   padding: var(--space-5);
 }
 
-.invite-link code {
+.invite-link code,
+.link-text {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;

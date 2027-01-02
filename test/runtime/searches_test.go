@@ -217,7 +217,7 @@ func checkSearchAtDifferentSites(ctx context.Context, t *testing.T, s *searchSit
 	for table, content := range s.snapshot(ctx, t) { // IX-11: each link and each ID of the three has the key.
 		for _, row := range content.Rows {
 			for column, value := range row {
-				if strings.Contains(value, standin.IndexerKey) {
+				if standin.HasIndexerKey(value) {
 					t.Errorf("%s.%s has the key", table, column)
 				}
 			}
