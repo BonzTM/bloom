@@ -15,6 +15,9 @@ import (
 // catalogPage is how many files are in memory at a time. A file has up to 256 KB.
 const catalogPage = 50
 
+// catalogTries bounds how often a set is read for one answer.
+const catalogTries = 3
+
 // AvailableSite is a site that an operator can look for in the list.
 type AvailableSite struct {
 	ID, Name string
@@ -30,6 +33,9 @@ type AvailableSite struct {
 type SiteForm struct {
 	AvailableSite
 
+	// Checksum is the one of the definition.
+	Checksum string
+
 	// Addresses are the ones of the definition. The first one is the usual one.
 	Addresses []string
 	Settings  []definition.Setting
@@ -38,6 +44,7 @@ type SiteForm struct {
 // CatalogStore is what the catalog needs from the storage.
 type CatalogStore interface {
 	DefinitionSource(ctx context.Context) (core.DefinitionSourceState, error)
+	DefinitionState(ctx context.Context, problems int) (core.DefinitionSourceState, *core.DefinitionSetSummary, error)
 	core.DefinitionReader
 }
 
@@ -70,25 +77,29 @@ func (c *Catalog) Sites(ctx context.Context) ([]AvailableSite, error) {
 		return nil, context.Cause(ctx)
 	}
 	source, err := c.store.DefinitionSource(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if c.sites != nil && c.setID == source.SetID {
-		return slices.Clone(c.sites), nil
-	}
-	sites, err := c.read(ctx, source.SetID)
-	if err != nil {
-		return nil, err
-	}
-	// Two new sets in the meantime remove the one that was read, maybe halfway.
-	now, err := c.store.DefinitionSource(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if now.SetID == source.SetID {
+	// Two new sets in the meantime remove the one that is read, maybe halfway. Then the
+	// current one is read.
+	for range catalogTries {
+		if err != nil {
+			return nil, err
+		}
+		if c.sites != nil && c.setID == source.SetID {
+			return slices.Clone(c.sites), nil
+		}
+		sites, readErr := c.read(ctx, source.SetID)
+		if readErr != nil {
+			return nil, readErr
+		}
 		c.setID, c.sites = source.SetID, sites
+		source, err = c.store.DefinitionSource(ctx)
 	}
-	return slices.Clone(sites), nil
+	if err == nil && c.setID != source.SetID {
+		err = fmt.Errorf("the set of definitions changes all the time: %w", core.ErrDatabaseBusy)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(c.sites), nil
 }
 
 func (c *Catalog) read(ctx context.Context, setID string) ([]AvailableSite, error) {
@@ -131,12 +142,28 @@ func available(file core.SiteDefinition) (AvailableSite, *definition.Definition)
 		site.Problem = unreadable(err.Error())
 		return site, nil
 	}
+	// The copy of a site comes without the two that the set has beside each file.
+	site.Name, site.Type = cmp.Or(read.Name, site.Name), read.Type
 	site.Language, site.Description, site.MediaKinds = read.Language, read.Description, read.Offers().MediaKinds()
 	site.Problem = read.Missing()
 	return site, read
 }
 
 func unreadable(reason string) string { return "Bloom cannot read its definition: " + reason }
+
+// File returns the definition of a site and the version of its set. It returns ErrNotFound
+// for a site that the set in use does not describe.
+func (c *Catalog) File(ctx context.Context, siteID string) (core.SiteDefinition, string, error) {
+	_, set, err := c.store.DefinitionState(ctx, 1)
+	if err != nil {
+		return core.SiteDefinition{}, "", err
+	}
+	if set == nil {
+		return core.SiteDefinition{}, "", core.ErrNotFound
+	}
+	file, err := c.store.Definition(ctx, set.Set.ID, siteID)
+	return file, set.Set.Version, err
+}
 
 // Form returns what an operator enters for a site of the set in use. It returns
 // ErrNotFound for every site that the set does not describe.
@@ -149,10 +176,15 @@ func (c *Catalog) Form(ctx context.Context, siteID string) (SiteForm, error) {
 	if err != nil {
 		return SiteForm{}, fmt.Errorf("site %q: %w", siteID, err)
 	}
+	return FormOf(file), nil
+}
+
+// FormOf reads one file. It is also for the copy of a definition that a site keeps.
+func FormOf(file core.SiteDefinition) SiteForm {
 	site, read := available(file)
-	form := SiteForm{AvailableSite: site}
+	form := SiteForm{AvailableSite: site, Checksum: file.Checksum()}
 	if read != nil {
 		form.Addresses, form.Settings = read.Links, read.Settings
 	}
-	return form, nil
+	return form
 }

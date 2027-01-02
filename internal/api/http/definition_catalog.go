@@ -32,8 +32,9 @@ type availableSiteResponse struct {
 type siteFormResponse struct {
 	availableSiteResponse
 
-	Addresses []string              `json:"addresses"`
-	Settings  []siteSettingResponse `json:"settings"`
+	DefinitionChecksum string                `json:"definition_checksum"`
+	Addresses          []string              `json:"addresses"`
+	Settings           []siteSettingResponse `json:"settings"`
 }
 
 type siteSettingResponse struct {
@@ -63,7 +64,7 @@ func availableSiteDTO(site sets.AvailableSite) availableSiteResponse {
 
 func siteFormDTO(form sets.SiteForm) siteFormResponse {
 	response := siteFormResponse{
-		availableSiteResponse: availableSiteDTO(form.AvailableSite), Addresses: append([]string{}, form.Addresses...),
+		availableSiteResponse: availableSiteDTO(form.AvailableSite), DefinitionChecksum: form.Checksum, Addresses: append([]string{}, form.Addresses...),
 		Settings: make([]siteSettingResponse, 0, len(form.Settings)),
 	}
 	for _, setting := range form.Settings {
@@ -93,6 +94,20 @@ func (s *Server) handleListAvailableSites(w http.ResponseWriter, r *http.Request
 		response.Items = append(response.Items, availableSiteDTO(site))
 	}
 	writeJSON(w, r, s.logger, http.StatusOK, response)
+}
+
+// handleGetStoredSiteForm is for a change of a site, which keeps its own definition.
+func (s *Server) handleGetStoredSiteForm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	form, err := s.indexerSites.Form(r.Context(), id)
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, siteFormDTO(form))
 }
 
 func (s *Server) handleGetSiteForm(w http.ResponseWriter, r *http.Request) {

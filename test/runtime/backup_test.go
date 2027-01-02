@@ -167,6 +167,11 @@ func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'broken', 11, $1, 'line 1: "x"') ON CONFLICT DO NOTHING`, []byte{}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_definitions (site_id, definition_id, format, version, content, settings, secret_names, turned_off_at, called_at, free_at)
+		VALUES ('00000000-0000-4000-8000-0000000000ee', 'alpha', 11, 'v1', $1, '{"sort":"Größe"}', '["apikey"]', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')
+		ON CONFLICT DO NOTHING`, []byte("id: alpha")); err != nil {
+		t.Fatal(err)
+	}
 	_, err := pool.ExecContext(ctx, `INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)
 		SELECT id, 'reader@example.org', $1, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1 ON CONFLICT DO NOTHING`,
 		make([]byte, 32))

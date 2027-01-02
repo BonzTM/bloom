@@ -47,8 +47,10 @@ type Definition struct {
 
 // Setting is one value that the operator enters.
 type Setting struct {
-	Name, Type, Label, Default string
-	Options                    []Option
+	Name, Type, Label string
+	// Default is empty for a secret, also when the file has one: the operator enters it.
+	Default string
+	Options []Option
 }
 
 // Option is one choice of a setting.

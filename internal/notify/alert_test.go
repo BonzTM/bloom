@@ -76,6 +76,21 @@ func TestOP5AlertMessagesOfIndexers(t *testing.T) {
 	}
 }
 
+// The operator has to do something, so the message says what Bloom misses.
+func TestAlertMessagesOfSitesWithADefinition(t *testing.T) {
+	t.Parallel()
+	for reason, want := range map[string]string{
+		"missing_credentials":   " Bloom has no key for it any more.",
+		"unreadable_definition": " This version of Bloom cannot use its definition.",
+	} {
+		delivery := alertDelivery(core.NotificationEventAlertOpened, "Alpha")
+		delivery.Payload.AlertKind, delivery.Payload.Reason = core.AlertIndexerFails, reason
+		if message := deliverProblem(t, &workerStore{delivery: delivery}, "", false).message; !strings.HasSuffix(message.PlainBody, want) {
+			t.Errorf("%s = %q", reason, message.PlainBody)
+		}
+	}
+}
+
 func TestOP6BackupMessages(t *testing.T) {
 	t.Parallel()
 	since := audienceTime.UTC().Format("2006-01-02 15:04") + " UTC"

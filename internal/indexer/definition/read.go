@@ -226,6 +226,9 @@ func (r *reader) setting(node *yaml.Node, d *Definition) {
 	if (setting.Type == "select") != (len(setting.Options) > 0) {
 		r.fail(node, "a setting has options when its type is select, and only then")
 	}
+	if setting.Secret() {
+		setting.Default = ""
+	}
 	d.Settings = append(d.Settings, setting)
 }
 

@@ -1,0 +1,242 @@
+package db_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db"
+)
+
+// definedSites stores every site as one with a definition, so that the rules for the calls
+// are checked for both kinds.
+type definedSites struct{ db.IndexerSiteStore }
+
+func (s definedSites) CreateIndexerSite(ctx context.Context, site core.IndexerSiteRecord) error {
+	return s.IndexerSiteStore.CreateIndexerSite(ctx, withDefinition(site))
+}
+
+func (s definedSites) UpdateIndexerSite(ctx context.Context, site core.IndexerSiteRecord, newConnection bool) error {
+	return s.IndexerSiteStore.UpdateIndexerSite(ctx, withDefinition(site), newConnection)
+}
+
+func withDefinition(site core.IndexerSiteRecord) core.IndexerSiteRecord {
+	if site.Definition == nil {
+		site.Definition = &core.IndexerSiteDefinition{
+			ID: "alpha", Format: 11, Version: "abc", Delay: 2500 * time.Millisecond, Settings: map[string]string{"sort": "Größe"}, SecretNames: []string{"apikey"},
+		}
+		site.DefinitionContent = []byte("id: alpha\x00")
+		site.HasAPIKey, site.CredentialCiphertext, site.KeyID = true, []byte("sealed"), "key"
+	}
+	return site
+}
+
+func runDefinitionSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	store, err := db.NewIndexerSiteStore(pool, driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defined := definedSites{store}
+	for name, test := range map[string]struct {
+		store db.IndexerSiteStore
+		run   func(*testing.T, *sql.DB, db.IndexerSiteStore)
+	}{
+		"changed by two people":                 {defined, withoutPool(testIndexerSiteRevision)},
+		"called by one of many processes":       {defined, withoutPool(testIndexerSiteClaims)},
+		"waits after a failure":                 {defined, withoutPool(testIndexerSiteWaits)},
+		"turned off and on":                     {defined, withoutPool(testIndexerSiteSwitch)},
+		"keeps its definition":                  {store, withoutPool(testSiteKeepsItsDefinition)},
+		"SD-12 an older version sees it as off": {store, testOlderVersionSeesOff},
+		"SD-12 tried again after an upgrade":    {store, withoutPool(testUnreadableSiteIsTriedAgain)},
+	} {
+		t.Run("indexer site with a definition: "+name, func(t *testing.T) {
+			test.run(t, pool, test.store)
+			if _, err := pool.ExecContext(t.Context(), "DELETE FROM indexer_sites"); err != nil {
+				t.Fatal(err)
+			}
+			var left int
+			if err := pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM indexer_site_definitions").Scan(&left); err != nil || left != 0 {
+				t.Errorf("%d definitions are left after their sites, %v", left, err)
+			}
+		})
+	}
+}
+
+func withoutPool(test func(*testing.T, db.IndexerSiteStore)) func(*testing.T, *sql.DB, db.IndexerSiteStore) {
+	return func(t *testing.T, _ *sql.DB, store db.IndexerSiteStore) {
+		t.Helper()
+		test(t, store)
+	}
+}
+
+func testSiteKeepsItsDefinition(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	site := withDefinition(newIndexerSite(t, "Alpha"))
+	site.HasAPIKey, site.CredentialCiphertext, site.KeyID, site.Hosts = true, []byte{1}, "key", []string{}
+	createIndexerSite(t, store, site)
+	assertSiteDefinition(t, store, site)
+
+	// The check before this was a call too. Another process waits as long as the definition asks.
+	for after, want := range map[time.Duration]bool{2 * time.Second: false, site.CallGap(): true} {
+		at := siteStart.Add(after)
+		claim := core.IndexerCallClaim{SiteID: site.ID, At: at, Until: at, QuietSince: at, WaitsUntil: at}
+		if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || claimed != want {
+			t.Errorf("a call %s after the check: %t, %v", after, claimed, err)
+		}
+	}
+
+	// Number 5 of spec 0007 brings newer definitions, and the operator changes a setting.
+	changed := *site.Definition
+	changed.Version, changed.Format, changed.Settings, changed.SecretNames = "def", 12, map[string]string{}, []string{}
+	site.Definition, site.DefinitionContent = &changed, []byte("id: alpha\nnew: 1")
+	site.HasAPIKey, site.CredentialCiphertext, site.KeyID = false, []byte("sealed, and empty"), "key"
+	site.Revision, site.UpdatedAt = 2, siteStart.Add(time.Hour)
+	if err := store.UpdateIndexerSite(t.Context(), site, true); err != nil {
+		t.Fatal(err)
+	}
+	site.Connection = 1
+	assertSiteDefinition(t, store, site)
+
+	// Another definition is another site. Nothing of such a change stays.
+	other := site
+	wrong := changed
+	wrong.ID, other.Definition, other.Name, other.Revision = "beta", &wrong, "Beta", 3
+	if err := store.UpdateIndexerSite(t.Context(), other, true); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Errorf("another definition: %v", err)
+	}
+	assertSiteDefinition(t, store, site)
+
+	for name, spoil := range map[string]func(*core.IndexerSiteRecord){
+		"not sealed": func(s *core.IndexerSiteRecord) { s.CredentialCiphertext, s.KeyID = nil, "" },
+		"no content": func(s *core.IndexerSiteRecord) { s.DefinitionContent = nil },
+		"no ID":      func(s *core.IndexerSiteRecord) { s.Definition = &core.IndexerSiteDefinition{Format: 11} },
+		"Usenet":     func(s *core.IndexerSiteRecord) { s.Protocol = core.IndexerNewznab },
+	} {
+		invalid := withDefinition(newIndexerSite(t, name))
+		spoil(&invalid)
+		if err := store.CreateIndexerSite(t.Context(), invalid); !errors.Is(err, core.ErrInvalidArgument) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func assertSiteDefinition(t *testing.T, store db.IndexerSiteStore, want core.IndexerSiteRecord) {
+	t.Helper()
+	got, err := store.GetIndexerSite(t.Context(), want.ID)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("stored %+v with %+v, %v\nwant %+v with %+v", got, got.Definition, err, want, want.Definition)
+	}
+	list, err := store.ListIndexerSites(t.Context(), "", 10)
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0], want.IndexerSite) {
+		t.Errorf("listed %+v, %v, want %+v", list, err, want.IndexerSite)
+	}
+}
+
+// An older version reads only indexer_sites. It must neither call such a site nor change
+// whether it is on.
+func testOlderVersionSeesOff(t *testing.T, pool *sql.DB, store db.IndexerSiteStore) {
+	t.Helper()
+	on, off := withDefinition(newIndexerSite(t, "On")), withDefinition(newIndexerSite(t, "Off"))
+	for _, site := range []core.IndexerSiteRecord{on, off} {
+		createIndexerSite(t, store, site)
+	}
+	if changed, err := store.SwitchIndexerSite(t.Context(), off.ID, false, siteStart); err != nil || !changed {
+		t.Fatalf("switched %t, %v", changed, err)
+	}
+	shown := func(want int, when string) {
+		t.Helper()
+		var count int
+		query := "SELECT COUNT(*) FROM indexer_sites WHERE turned_off_at IS NOT NULL AND called_at > '9000-01-01' AND free_at > '9000-01-01'"
+		if err := pool.QueryRowContext(t.Context(), query).Scan(&count); err != nil || count != want {
+			t.Errorf("%s: the older version sees %d sites as off, %v, want %d", when, count, err, want)
+		}
+	}
+	isOn := func(id string, want bool, when string) {
+		t.Helper()
+		site, err := store.GetIndexerSite(t.Context(), id)
+		due, dueErr := store.DueIndexerSites(t.Context(), siteStart.Add(time.Hour), siteStart.Add(time.Hour))
+		found := false
+		for _, one := range due {
+			found = found || one == id
+		}
+		if err = errors.Join(err, dueErr); err != nil || site.Off == want || found != want {
+			t.Errorf("%s: off %t, due %t, %v, want on %t", when, site.Off, found, err, want)
+		}
+	}
+	shown(2, "after adding them")
+	// Somebody turns both on there, and makes them Usenet sites with another key.
+	if _, err := pool.ExecContext(t.Context(), `UPDATE indexer_sites SET turned_off_at = NULL, called_at = created_at,
+		protocol = 'newznab', credential_ciphertext = NULL, key_id = ''`); err != nil {
+		t.Fatal(err)
+	}
+	// This is how that version takes a turn for a call.
+	claimed, err := pool.ExecContext(t.Context(), `UPDATE indexer_sites SET free_at = '2400-01-01T00:00:00.000000Z'
+		WHERE free_at <= '2300-01-01T00:00:00.000000Z' AND called_at <= '2300-01-01T00:00:00.000000Z' AND turned_off_at IS NULL`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := claimed.RowsAffected(); err != nil || count != 0 {
+		t.Errorf("the older version calls %d sites, %v", count, err)
+	}
+	// The newer version comes back.
+	if site, err := store.GetIndexerSite(t.Context(), on.ID); err != nil || site.Protocol != core.IndexerTorznab || !site.HasAPIKey {
+		t.Errorf("after the older version: %+v, %v", site.IndexerSite, err)
+	}
+	isOn(on.ID, true, "the one that was on")
+	isOn(off.ID, false, "the one that was off")
+	late := siteStart.Add(time.Hour)
+	claim := core.IndexerCallClaim{SiteID: off.ID, At: late, Until: late.Add(time.Minute), QuietSince: late, WaitsUntil: late}
+	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || claimed {
+		t.Errorf("a call to the one that is off: %t, %v", claimed, err)
+	}
+	if err := store.HideDefinitionSites(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	shown(2, "after the next start")
+	isOn(on.ID, true, "after the next start")
+}
+
+// Only a definition that could not be read gets another try. Every other wait stays.
+func testUnreadableSiteIsTriedAgain(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	unreadable, limited := withDefinition(newIndexerSite(t, "Unreadable")), withDefinition(newIndexerSite(t, "Limited"))
+	now := siteStart.Add(time.Minute)
+	for site, reason := range map[*core.IndexerSiteRecord]string{&unreadable: "unreadable_definition", &limited: "limited"} {
+		createIndexerSite(t, store, *site)
+		failure := core.IndexerFailure{Count: 3, Since: siteStart, Reason: reason, WaitUntil: siteStart.Add(time.Hour)}
+		if err := store.RecordIndexerFailure(t.Context(), site.ID, 0, failure); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due := func() []string {
+		t.Helper()
+		ids, err := store.DueIndexerSites(t.Context(), now.Add(-15*time.Minute), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if ids := due(); len(ids) != 0 {
+		t.Errorf("before the start: %q", ids)
+	}
+	if err := store.RetryUnreadableSites(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if ids := due(); !reflect.DeepEqual(ids, []string{unreadable.ID}) {
+		t.Errorf("after the start: %q, want %s", ids, unreadable.ID)
+	}
+	claim := core.IndexerCallClaim{SiteID: unreadable.ID, At: now, Until: now.Add(time.Minute), QuietSince: now.Add(-15 * time.Minute), WaitsUntil: now}
+	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || !claimed {
+		t.Errorf("a call after the start: %t, %v", claimed, err)
+	}
+	site, err := store.GetIndexerSite(t.Context(), unreadable.ID)
+	if err != nil || site.Failure == nil || site.Failure.Count != 3 || site.Failure.Reason != "unreadable_definition" {
+		t.Errorf("the failure until it works: %+v, %v", site.Failure, err)
+	}
+}

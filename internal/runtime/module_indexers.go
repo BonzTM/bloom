@@ -12,6 +12,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
 	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
@@ -59,18 +60,19 @@ func wireIndexers(
 		return indexersParts{}, fmt.Errorf("build indexer site cipher: %w", err)
 	}
 	gate := newModuleGate(moduleIndexers, switches, defaultSwitchTimings())
-	sites, err := indexer.NewService(indexer.Dependencies{
+	parts := indexersParts{gate: gate}
+	if err = parts.addDefinitions(pool, cfg, clock, logger); err != nil {
+		return indexersParts{}, err
+	}
+	parts.sites, err = indexer.NewService(indexer.Dependencies{
 		Store: store, Cipher: cipher, Gate: gate, Clock: clock, Logger: logger, NewSite: indexer.NewSiteClient,
-		SwitchedAt: func(ctx context.Context) (time.Time, error) { return switchedAt(ctx, switches, moduleIndexers) },
+		SwitchedAt:  func(ctx context.Context) (time.Time, error) { return switchedAt(ctx, switches, moduleIndexers) },
+		Definitions: parts.catalog, NewDefinitionSite: indexer.NewDefinitionSites(definition.NewReader(), clock),
 	})
 	if err != nil {
 		return indexersParts{}, fmt.Errorf("build indexer service: %w", err)
 	}
-	parts := indexersParts{gate: gate, sites: sites}
-	if err = parts.addDefinitions(pool, cfg, clock, logger); err != nil {
-		return indexersParts{}, err
-	}
-	parts.searches, err = wireReleaseSearches(pool, cfg, sites)
+	parts.searches, err = wireReleaseSearches(pool, cfg, parts.sites)
 	return parts, err
 }
 

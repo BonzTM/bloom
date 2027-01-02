@@ -164,7 +164,9 @@ type harness struct {
 	store   *memoryStore
 	world   *world
 	gate    *openGate
-	logs    *strings.Builder
+	// definitions is the set in use.
+	definitions definitionShelf
+	logs        *strings.Builder
 	// switched is when the module went on.
 	switched time.Time
 }
@@ -177,10 +179,12 @@ func newHarness(t *testing.T) *harness {
 	}
 	h := &harness{
 		store: &memoryStore{rows: map[string]core.IndexerSiteRecord{}, called: map[string]time.Time{}, free: map[string]time.Time{}}, gate: &openGate{}, logs: &strings.Builder{},
-		world: &world{speaks: core.IndexerNewznab, kinds: []int{5000, 2000, 2000}, refuses: map[string]error{}},
+		world:       &world{speaks: core.IndexerNewznab, kinds: []int{5000, 2000, 2000}, refuses: map[string]error{}},
+		definitions: usualDefinitions(),
 	}
 	h.service, err = indexer.NewService(indexer.Dependencies{
 		Store: h.store, Cipher: cipher, Gate: h.gate, Clock: bubbleClock{}, NewSite: h.world.newSite,
+		Definitions: h.definitions, NewDefinitionSite: h.world.newDefinitionSite,
 		SwitchedAt: func(context.Context) (time.Time, error) { return h.switched, nil },
 		Logger:     slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
@@ -544,6 +548,34 @@ func TestTheWorkerCallsAQuietSiteOnce(t *testing.T) {
 		}
 		if logs := h.logs.String(); !strings.Contains(logs, broken.ID) || strings.Contains(logs, siteKey) {
 			t.Errorf("the log is %s", logs)
+		}
+	})
+}
+
+// The key of the whole installation is another one now, so the stored key of a site does not
+// open. The site says so, and every change of it asks for the key.
+func TestASiteWhoseKeyDoesNotOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.create(t, usual())
+		row := h.store.rows[site.ID]
+		row.CredentialCiphertext = []byte("sealed with another key")
+		h.store.rows[site.ID] = row
+		time.Sleep(time.Minute)
+		before := len(h.world.all())
+		_, err := h.service.Test(t.Context(), site.ID)
+		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerMissingCredentials || h.failure(t, site.ID).Reason != "missing_credentials" {
+			t.Errorf("Test: %v", err)
+		}
+		settings := usual()
+		settings.Name, settings.APIKey = "Renamed", core.SecretText{}
+		_, err = h.service.Update(t.Context(), site.ID, 1, settings)
+		if wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err); !ok || wrong.Field != "api_key" || wrong.Code != "required" || len(h.world.all()) != before {
+			t.Errorf("another name: %v with %d calls", err, len(h.world.all())-before)
+		}
+		settings.APIKey = core.NewSecretText(siteKey)
+		if changed, err := h.service.Update(t.Context(), site.ID, 1, settings); err != nil || changed.Name != "Renamed" || h.store.rows[site.ID].Failure != nil {
+			t.Errorf("with the key again: %+v, %v", changed, err)
 		}
 	})
 }

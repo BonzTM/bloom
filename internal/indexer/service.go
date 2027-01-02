@@ -32,7 +32,8 @@ type credentialCipher interface {
 	KeyID() string
 }
 
-// Dependencies of the service. NewSite is NewSiteClient outside of tests.
+// Dependencies of the service. NewSite is NewSiteClient outside of tests, and
+// NewDefinitionSite is from NewDefinitionSites.
 type Dependencies struct {
 	Store  Store
 	Cipher credentialCipher
@@ -42,6 +43,9 @@ type Dependencies struct {
 	// SwitchedAt is when somebody last switched the module.
 	SwitchedAt func(ctx context.Context) (time.Time, error)
 	NewSite    func(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (SiteClient, error)
+	// Definitions and NewDefinitionSite are for the sites without an API (spec 0007).
+	Definitions       Definitions
+	NewDefinitionSite DefinitionSiteFactory
 }
 
 // Service manages the sites. Every call to one goes through the gate of the module.
@@ -49,7 +53,8 @@ type Service struct{ Dependencies }
 
 // NewService validates the dependencies.
 func NewService(deps Dependencies) (*Service, error) {
-	if deps.Store == nil || deps.Cipher == nil || deps.Gate == nil || deps.Clock == nil || deps.Logger == nil || deps.NewSite == nil || deps.SwitchedAt == nil {
+	if deps.Store == nil || deps.Cipher == nil || deps.Gate == nil || deps.Clock == nil || deps.Logger == nil || deps.NewSite == nil || deps.SwitchedAt == nil ||
+		deps.Definitions == nil || deps.NewDefinitionSite == nil {
 		return nil, errors.New("indexer service: all dependencies are required")
 	}
 	return &Service{deps}, nil
@@ -65,6 +70,12 @@ type Settings struct {
 	APIKey core.SecretText
 	// RemoveKey takes the stored key away.
 	RemoveKey bool
+	// DefinitionID makes it a site with this definition. A change can leave it out.
+	DefinitionID string
+	// DefinitionChecksum is the one of the form that the operator saw. A new site needs it.
+	DefinitionChecksum string
+	// Values are the changed settings of such a site by their names. Nil takes one away.
+	Values map[string]*string
 }
 
 // List returns a page of sites in the order of their names.
@@ -82,7 +93,13 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	record, err := s.checked(ctx, site, settings.APIKey, s.turnOfNew(), s.admit)
+	entered := credentials{key: settings.APIKey}
+	if settings.DefinitionID != "" {
+		if site, entered, err = s.defined(ctx, site, settings); err != nil {
+			return core.IndexerSite{}, err
+		}
+	}
+	record, err := s.checked(ctx, site, entered, s.turnOfNew(site.CallGap()), s.admit)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -109,17 +126,15 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	key, err := s.nextKey(stored, site, settings)
+	site, entered, connects, err := s.nextConnection(stored, site, settings)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	connects := settings.APIKey != (core.SecretText{}) || settings.RemoveKey || site.Address != stored.Address ||
-		site.Protocol != stored.Protocol || opensRefusedHost(stored.IndexerSite, site)
-	record := core.IndexerSiteRecord{IndexerSite: site, CredentialCiphertext: stored.CredentialCiphertext, KeyID: stored.KeyID}
+	var record core.IndexerSiteRecord
 	if connects {
-		record, err = s.reconnected(ctx, stored.IndexerSite, site, key)
-	} else {
-		_, err = s.client(site, key, s.admit)
+		record, err = s.reconnected(ctx, stored.IndexerSite, site, entered)
+	} else if _, err = s.client(site, entered, s.admit); err == nil {
+		record, err = s.sealed(site, entered)
 	}
 	if err != nil {
 		return core.IndexerSite{}, err
@@ -131,6 +146,21 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	return record.IndexerSite, nil
 }
 
+// nextConnection returns what Bloom needs for the changed site, and whether a call to it
+// depends on the change.
+func (s *Service) nextConnection(stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, bool, error) {
+	if stored.Definition != nil {
+		return s.redefined(stored, next, settings)
+	}
+	if settings.DefinitionID != "" {
+		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_id", Code: "invalid"}
+	}
+	entered, err := s.nextKey(stored, next, settings)
+	connects := settings.APIKey != (core.SecretText{}) || settings.RemoveKey || next.Address != stored.Address ||
+		next.Protocol != stored.Protocol || opensRefusedHost(stored.IndexerSite, next)
+	return next, entered, connects, err
+}
+
 // opensRefusedHost tells that the operator allowed the host for which the site failed. So
 // the change is checked at once, and the site does not wait for its next try.
 func opensRefusedHost(stored, next core.IndexerSite) bool {
@@ -139,11 +169,11 @@ func opensRefusedHost(stored, next core.IndexerSite) bool {
 }
 
 // reconnected checks the new connection of a stored site. The old failure ends with it.
-func (s *Service) reconnected(ctx context.Context, stored, next core.IndexerSite, key core.SecretText) (core.IndexerSiteRecord, error) {
+func (s *Service) reconnected(ctx context.Context, stored, next core.IndexerSite, entered credentials) (core.IndexerSiteRecord, error) {
 	if stored.Off {
 		return core.IndexerSiteRecord{}, core.ErrIndexerSiteOff
 	}
-	record, err := s.checked(ctx, next, key, s.turnOf(stored, true), s.admitTo(stored))
+	record, err := s.checked(ctx, next, entered, s.turnOf(stored, true), s.admitTo(stored))
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
 }
@@ -173,7 +203,7 @@ func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error)
 	}
 	client, _, err := s.storedClient(stored)
 	if err != nil {
-		return core.IndexerSite{}, err
+		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
 	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, s.turnOf(stored.IndexerSite, true))
 	if err != nil {
@@ -191,6 +221,14 @@ func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }
 
 // site puts the settings over what stays of a site.
 func (settings Settings) site(site core.IndexerSite) (core.IndexerSite, error) {
+	if settings.DefinitionID != "" || site.Definition != nil {
+		if settings.APIKey != (core.SecretText{}) || settings.RemoveKey {
+			return core.IndexerSite{}, &core.IndexerSiteFieldError{Field: "api_key", Code: "invalid"}
+		}
+		settings.Protocol = core.IndexerTorznab // No definition describes a Usenet site.
+	} else if len(settings.Values) > 0 {
+		return core.IndexerSite{}, &core.IndexerSiteFieldError{Field: "settings", Code: "invalid"}
+	}
 	site.Protocol, site.Name, site.Hosts = settings.Protocol, settings.Name, slices.Clone(settings.Hosts)
 	site.SearchesPerDay, site.FetchesPerDay = settings.SearchesPerDay, settings.FetchesPerDay
 	if err := core.ValidateIndexerSite(site); err != nil {
@@ -209,57 +247,59 @@ func (settings Settings) site(site core.IndexerSite) (core.IndexerSite, error) {
 
 // nextKey returns the key for a changed site. The stored one belongs to its origin, so
 // it never goes to another one.
-func (s *Service) nextKey(stored core.IndexerSiteRecord, next core.IndexerSite, entered Settings) (core.SecretText, error) {
+func (s *Service) nextKey(stored core.IndexerSiteRecord, next core.IndexerSite, entered Settings) (credentials, error) {
 	if entered.RemoveKey || entered.APIKey != (core.SecretText{}) {
-		return entered.APIKey, nil
+		return credentials{key: entered.APIKey}, nil
 	}
 	if !stored.HasAPIKey {
-		return core.SecretText{}, nil
+		return credentials{}, nil
 	}
-	before, beforeErr := outbound.Origin(stored.Address)
-	after, afterErr := outbound.Origin(next.Address)
-	if beforeErr != nil || afterErr != nil || before != after {
-		return core.SecretText{}, &core.IndexerSiteFieldError{Field: "api_key", Code: "required"}
+	required := &core.IndexerSiteFieldError{Field: "api_key", Code: "required"}
+	if !sameOrigin(stored.Address, next.Address) {
+		return credentials{}, required
 	}
-	return s.storedKey(stored)
+	have, err := s.storedCredentials(stored)
+	if isMissingCredentials(err) {
+		return credentials{}, required
+	}
+	return have, err
 }
 
+// storedClient also returns the key of a site with an API. One with a definition can have
+// several secrets, so a link with one of them works only until the next change.
 func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, core.SecretText, error) {
-	key, err := s.storedKey(stored)
+	found, err := s.storedCredentials(stored)
 	if err != nil {
 		return nil, core.SecretText{}, err
 	}
-	client, err := s.client(stored.IndexerSite, key, s.admitTo(stored.IndexerSite))
-	return client, key, err
-}
-
-func (s *Service) storedKey(stored core.IndexerSiteRecord) (core.SecretText, error) {
-	if !stored.HasAPIKey {
-		return core.SecretText{}, nil
-	}
-	key, err := s.Cipher.Decrypt(stored.CredentialCiphertext, credentialContext(stored.IndexerSite))
-	if err != nil {
-		return core.SecretText{}, fmt.Errorf("decrypt the key of indexer site %s: %w", stored.ID, err)
-	}
-	defer clear(key)
-	return core.NewSecretText(string(key)), nil
+	client, err := s.client(stored.IndexerSite, found, s.admitTo(stored.IndexerSite))
+	return client, found.key, err
 }
 
 // checked calls the site with its new settings, and returns what to store.
-func (s *Service) checked(ctx context.Context, site core.IndexerSite, key core.SecretText, take turn, admit func(context.Context) error) (core.IndexerSiteRecord, error) {
-	client, err := s.client(site, key, admit)
+func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, take turn, admit func(context.Context) error) (core.IndexerSiteRecord, error) {
+	client, err := s.client(site, entered, admit)
 	if err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
 	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take); err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
-	record := core.IndexerSiteRecord{IndexerSite: site}
-	record.HasAPIKey = key != (core.SecretText{})
-	if !record.HasAPIKey {
-		return record, nil
+	return s.sealed(site, entered)
+}
+
+// sealed is what to store of a site.
+func (s *Service) sealed(site core.IndexerSite, entered credentials) (core.IndexerSiteRecord, error) {
+	record := core.IndexerSiteRecord{IndexerSite: site, DefinitionContent: entered.content}
+	sealed, err := entered.sealed()
+	if record.HasAPIKey = len(sealed) > 0; err != nil || !record.HasAPIKey {
+		return record, err
 	}
-	record.CredentialCiphertext, err = s.Cipher.Encrypt([]byte(key.Reveal()), credentialContext(site))
+	if site.Definition != nil {
+		record.HasAPIKey = len(entered.secrets) > 0
+	}
+	defer clear(sealed)
+	record.CredentialCiphertext, err = s.Cipher.Encrypt(sealed, credentialContext(site))
 	if err != nil {
 		return core.IndexerSiteRecord{}, fmt.Errorf("encrypt the key of an indexer site: %w", err)
 	}
@@ -273,6 +313,9 @@ func credentialContext(site core.IndexerSite) secrets.Context {
 	origin, err := outbound.Origin(site.Address)
 	if err != nil {
 		origin = site.Address // A stored address always has an origin. This one opens nothing.
+	}
+	if site.Definition != nil {
+		return settingsContext(site, origin)
 	}
 	return secrets.Context{Purpose: credentialPurpose, RecordID: site.ID, Kind: string(site.Protocol), BaseURL: origin}
 }

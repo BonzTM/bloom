@@ -10,11 +10,47 @@ import (
 	"database/sql"
 )
 
+const claimDefinitionSiteCall = `-- name: ClaimDefinitionSiteCall :execrows
+UPDATE indexer_site_definitions SET called_at = ?1, free_at = ?2
+WHERE site_id = ?3 AND indexer_site_definitions.free_at <= ?1
+  AND indexer_site_definitions.called_at <= ?4
+  AND turned_off_at IS NULL
+  AND site_id IN (
+      SELECT site.id FROM indexer_sites AS site
+      WHERE site.connection = ?5 AND (site.wait_until IS NULL OR site.wait_until <= ?6)
+  )
+`
+
+type ClaimDefinitionSiteCallParams struct {
+	CalledAt   string
+	UntilAt    string
+	SiteID     string
+	QuietSince string
+	Connection int64
+	WaitsUntil sql.NullString
+}
+
+func (q *Queries) ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimDefinitionSiteCall,
+		arg.CalledAt,
+		arg.UntilAt,
+		arg.SiteID,
+		arg.QuietSince,
+		arg.Connection,
+		arg.WaitsUntil,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimIndexerCall = `-- name: ClaimIndexerCall :execrows
 UPDATE indexer_sites SET called_at = ?1, free_at = ?2
 WHERE id = ?3 AND connection = ?4
-  AND free_at <= ?1 AND called_at <= ?5
+  AND indexer_sites.free_at <= ?1 AND indexer_sites.called_at <= ?5
   AND turned_off_at IS NULL AND (wait_until IS NULL OR wait_until <= ?6)
+  AND id NOT IN (SELECT site_id FROM indexer_site_definitions)
 `
 
 type ClaimIndexerCallParams struct {
@@ -96,6 +132,45 @@ func (q *Queries) CreateIndexerSite(ctx context.Context, arg CreateIndexerSitePa
 	return err
 }
 
+const createIndexerSiteDefinition = `-- name: CreateIndexerSiteDefinition :exec
+INSERT INTO indexer_site_definitions (
+    site_id, definition_id, format, version, request_delay_ms, content, settings, secret_names, called_at, free_at
+) VALUES (
+    ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9, ?10
+)
+`
+
+type CreateIndexerSiteDefinitionParams struct {
+	SiteID         string
+	DefinitionID   string
+	Format         int64
+	Version        string
+	RequestDelayMs int64
+	Content        []byte
+	Settings       string
+	SecretNames    string
+	CalledAt       string
+	FreeAt         string
+}
+
+// The next ones are for a site with a definition. They do the same as the ones above.
+func (q *Queries) CreateIndexerSiteDefinition(ctx context.Context, arg CreateIndexerSiteDefinitionParams) error {
+	_, err := q.db.ExecContext(ctx, createIndexerSiteDefinition,
+		arg.SiteID,
+		arg.DefinitionID,
+		arg.Format,
+		arg.Version,
+		arg.RequestDelayMs,
+		arg.Content,
+		arg.Settings,
+		arg.SecretNames,
+		arg.CalledAt,
+		arg.FreeAt,
+	)
+	return err
+}
+
 const deleteIndexerSite = `-- name: DeleteIndexerSite :execrows
 DELETE FROM indexer_sites WHERE id = ?1
 `
@@ -109,19 +184,21 @@ func (q *Queries) DeleteIndexerSite(ctx context.Context, id string) (int64, erro
 }
 
 const dueIndexerSites = `-- name: DueIndexerSites :many
-SELECT id FROM indexer_sites
-WHERE called_at <= ?1 AND turned_off_at IS NULL
-  AND (wait_until IS NULL OR wait_until <= ?2)
-ORDER BY called_at, id
+SELECT site.id FROM indexer_sites AS site
+LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
+WHERE (site.wait_until IS NULL OR site.wait_until <= ?1)
+  AND (used.site_id IS NULL AND site.called_at <= ?2 AND site.turned_off_at IS NULL
+       OR used.called_at <= ?2 AND used.turned_off_at IS NULL)
+ORDER BY COALESCE(used.called_at, site.called_at), site.id
 `
 
 type DueIndexerSitesParams struct {
-	Since string
 	NowAt sql.NullString
+	Since string
 }
 
 func (q *Queries) DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, dueIndexerSites, arg.Since, arg.NowAt)
+	rows, err := q.db.QueryContext(ctx, dueIndexerSites, arg.NowAt, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -143,12 +220,26 @@ func (q *Queries) DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams
 	return items, nil
 }
 
+const endUnreadableWaits = `-- name: EndUnreadableWaits :exec
+UPDATE indexer_sites SET wait_until = failed_since WHERE failure_reason = ?1
+`
+
+// Whether a definition can be read depends only on the version of Bloom, so a new start tries
+// again. The reason stays until the site works.
+func (q *Queries) EndUnreadableWaits(ctx context.Context, reason string) error {
+	_, err := q.db.ExecContext(ctx, endUnreadableWaits, reason)
+	return err
+}
+
 const getIndexerSite = `-- name: GetIndexerSite :one
-SELECT id, protocol, name, address, allowed_hosts, searches_per_day, fetches_per_day,
-       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at,
-       connection, failures, needs_search, failed_since, failure_reason, failure_host, wait_until, turned_off_at
-FROM indexer_sites
-WHERE id = ?1
+SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
+       site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
+       site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       used.turned_off_at AS definition_off_at
+FROM indexer_sites AS site
+LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
+WHERE site.id = ?1
 `
 
 type GetIndexerSiteRow struct {
@@ -173,6 +264,13 @@ type GetIndexerSiteRow struct {
 	FailureHost          string
 	WaitUntil            sql.NullString
 	TurnedOffAt          sql.NullString
+	DefinitionID         sql.NullString
+	Format               sql.NullInt64
+	Version              sql.NullString
+	RequestDelayMs       sql.NullInt64
+	Settings             sql.NullString
+	SecretNames          sql.NullString
+	DefinitionOffAt      sql.NullString
 }
 
 func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error) {
@@ -200,17 +298,50 @@ func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSite
 		&i.FailureHost,
 		&i.WaitUntil,
 		&i.TurnedOffAt,
+		&i.DefinitionID,
+		&i.Format,
+		&i.Version,
+		&i.RequestDelayMs,
+		&i.Settings,
+		&i.SecretNames,
+		&i.DefinitionOffAt,
 	)
 	return i, err
 }
 
+const getIndexerSiteDefinition = `-- name: GetIndexerSiteDefinition :one
+SELECT content FROM indexer_site_definitions WHERE site_id = ?1
+`
+
+func (q *Queries) GetIndexerSiteDefinition(ctx context.Context, siteID string) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getIndexerSiteDefinition, siteID)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
+}
+
+const hideDefinitionSites = `-- name: HideDefinitionSites :exec
+UPDATE indexer_sites SET turned_off_at = COALESCE(turned_off_at, created_at), called_at = ?1, free_at = ?1
+WHERE (turned_off_at IS NULL OR free_at < ?1) AND id IN (SELECT site_id FROM indexer_site_definitions)
+`
+
+// An older version must see all of them as off, also after somebody turned one on there. Even
+// then it makes no call: it waits for free_at, and nothing there changes that.
+func (q *Queries) HideDefinitionSites(ctx context.Context, neverAt string) error {
+	_, err := q.db.ExecContext(ctx, hideDefinitionSites, neverAt)
+	return err
+}
+
 const listIndexerSites = `-- name: ListIndexerSites :many
-SELECT id, protocol, name, address, allowed_hosts, searches_per_day, fetches_per_day,
-       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at,
-       connection, failures, needs_search, failed_since, failure_reason, failure_host, wait_until, turned_off_at
-FROM indexer_sites
-WHERE name_key > ?1
-ORDER BY name_key
+SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
+       site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
+       site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       used.turned_off_at AS definition_off_at
+FROM indexer_sites AS site
+LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
+WHERE site.name_key > ?1
+ORDER BY site.name_key
 LIMIT ?2
 `
 
@@ -241,6 +372,13 @@ type ListIndexerSitesRow struct {
 	FailureHost          string
 	WaitUntil            sql.NullString
 	TurnedOffAt          sql.NullString
+	DefinitionID         sql.NullString
+	Format               sql.NullInt64
+	Version              sql.NullString
+	RequestDelayMs       sql.NullInt64
+	Settings             sql.NullString
+	SecretNames          sql.NullString
+	DefinitionOffAt      sql.NullString
 }
 
 func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesParams) ([]ListIndexerSitesRow, error) {
@@ -274,6 +412,13 @@ func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesPara
 			&i.FailureHost,
 			&i.WaitUntil,
 			&i.TurnedOffAt,
+			&i.DefinitionID,
+			&i.Format,
+			&i.Version,
+			&i.RequestDelayMs,
+			&i.Settings,
+			&i.SecretNames,
+			&i.DefinitionOffAt,
 		); err != nil {
 			return nil, err
 		}
@@ -286,6 +431,21 @@ func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const makeUnreadableSitesDue = `-- name: MakeUnreadableSitesDue :exec
+UPDATE indexer_site_definitions SET called_at = ?1
+WHERE site_id IN (SELECT id FROM indexer_sites WHERE failure_reason = ?2)
+`
+
+type MakeUnreadableSitesDueParams struct {
+	LongAgo string
+	Reason  string
+}
+
+func (q *Queries) MakeUnreadableSitesDue(ctx context.Context, arg MakeUnreadableSitesDueParams) error {
+	_, err := q.db.ExecContext(ctx, makeUnreadableSitesDue, arg.LongAgo, arg.Reason)
+	return err
 }
 
 const recordIndexerAnswer = `-- name: RecordIndexerAnswer :execrows
@@ -345,6 +505,22 @@ func (q *Queries) RecordIndexerFailure(ctx context.Context, arg RecordIndexerFai
 	return result.RowsAffected()
 }
 
+const releaseDefinitionSiteCall = `-- name: ReleaseDefinitionSiteCall :exec
+UPDATE indexer_site_definitions SET free_at = ?1
+WHERE site_id = ?2 AND free_at = ?3
+`
+
+type ReleaseDefinitionSiteCallParams struct {
+	NextAt  string
+	SiteID  string
+	UntilAt string
+}
+
+func (q *Queries) ReleaseDefinitionSiteCall(ctx context.Context, arg ReleaseDefinitionSiteCallParams) error {
+	_, err := q.db.ExecContext(ctx, releaseDefinitionSiteCall, arg.NextAt, arg.SiteID, arg.UntilAt)
+	return err
+}
+
 const releaseIndexerCall = `-- name: ReleaseIndexerCall :exec
 UPDATE indexer_sites SET free_at = ?1
 WHERE id = ?2 AND free_at = ?3
@@ -362,9 +538,46 @@ func (q *Queries) ReleaseIndexerCall(ctx context.Context, arg ReleaseIndexerCall
 	return err
 }
 
+const turnDefinitionSiteOff = `-- name: TurnDefinitionSiteOff :execrows
+UPDATE indexer_site_definitions SET turned_off_at = ?1
+WHERE site_id = ?2 AND turned_off_at IS NULL
+`
+
+type TurnDefinitionSiteOffParams struct {
+	TurnedOffAt sql.NullString
+	SiteID      string
+}
+
+func (q *Queries) TurnDefinitionSiteOff(ctx context.Context, arg TurnDefinitionSiteOffParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, turnDefinitionSiteOff, arg.TurnedOffAt, arg.SiteID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const turnDefinitionSiteOn = `-- name: TurnDefinitionSiteOn :execrows
+UPDATE indexer_site_definitions SET turned_off_at = NULL, called_at = ?1
+WHERE site_id = ?2 AND turned_off_at IS NOT NULL
+`
+
+type TurnDefinitionSiteOnParams struct {
+	LongAgo string
+	SiteID  string
+}
+
+func (q *Queries) TurnDefinitionSiteOn(ctx context.Context, arg TurnDefinitionSiteOnParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, turnDefinitionSiteOn, arg.LongAgo, arg.SiteID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const turnIndexerSiteOff = `-- name: TurnIndexerSiteOff :execrows
 UPDATE indexer_sites SET turned_off_at = ?1, called_at = ?2
 WHERE id = ?3 AND turned_off_at IS NULL
+  AND id NOT IN (SELECT site_id FROM indexer_site_definitions)
 `
 
 type TurnIndexerSiteOffParams struct {
@@ -385,6 +598,7 @@ func (q *Queries) TurnIndexerSiteOff(ctx context.Context, arg TurnIndexerSiteOff
 const turnIndexerSiteOn = `-- name: TurnIndexerSiteOn :execrows
 UPDATE indexer_sites SET turned_off_at = NULL, called_at = ?1
 WHERE id = ?2 AND turned_off_at IS NOT NULL
+  AND id NOT IN (SELECT site_id FROM indexer_site_definitions)
 `
 
 type TurnIndexerSiteOnParams struct {
@@ -452,6 +666,41 @@ func (q *Queries) UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSitePa
 		arg.ConnectionStep,
 		arg.ID,
 		arg.PreviousRevision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateIndexerSiteDefinition = `-- name: UpdateIndexerSiteDefinition :execrows
+UPDATE indexer_site_definitions
+SET format = ?1, version = ?2, request_delay_ms = ?3, content = ?4,
+    settings = ?5, secret_names = ?6
+WHERE site_id = ?7 AND definition_id = ?8
+`
+
+type UpdateIndexerSiteDefinitionParams struct {
+	Format         int64
+	Version        string
+	RequestDelayMs int64
+	Content        []byte
+	Settings       string
+	SecretNames    string
+	SiteID         string
+	DefinitionID   string
+}
+
+func (q *Queries) UpdateIndexerSiteDefinition(ctx context.Context, arg UpdateIndexerSiteDefinitionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateIndexerSiteDefinition,
+		arg.Format,
+		arg.Version,
+		arg.RequestDelayMs,
+		arg.Content,
+		arg.Settings,
+		arg.SecretNames,
+		arg.SiteID,
+		arg.DefinitionID,
 	)
 	if err != nil {
 		return 0, err

@@ -10,7 +10,8 @@ import (
 
 const (
 	maxIndexerHosts = 20
-	// IndexerCallGap is the least time between the end of a call to a site and the next one.
+	// IndexerCallGap is the least gap between two calls to a site. IndexerSite.CallGap is the
+	// one of a site.
 	IndexerCallGap = 2 * time.Second
 	// MaxIndexerDailyLimit is the highest daily limit that an operator can set.
 	MaxIndexerDailyLimit = 1_000_000
@@ -18,6 +19,10 @@ const (
 
 // ErrIndexerSiteChanged reports that somebody else changed the site in between.
 var ErrIndexerSiteChanged = errors.New("the indexer site was changed by somebody else")
+
+// ErrIndexerDefinitionChanged reports that the definition of a site is not the one that the
+// operator saw.
+var ErrIndexerDefinitionChanged = errors.New("the definition of the indexer site has changed")
 
 // ErrIndexerSiteOff reports that the operator turned the site off, so it gets no call.
 var ErrIndexerSiteOff = errors.New("the indexer site is turned off")
@@ -67,6 +72,8 @@ type IndexerSite struct {
 	// Capabilities are from the last good call.
 	Capabilities IndexerCapabilities
 	HasAPIKey    bool
+	// Definition is how Bloom reaches the site, or nil for one with an API (spec 0007).
+	Definition *IndexerSiteDefinition
 	// Off says that the operator turned the site off.
 	Off bool
 	// Failure is nil when the last call worked.
@@ -79,9 +86,35 @@ type IndexerSite struct {
 	CreatedAt, UpdatedAt time.Time
 }
 
-// IndexerSiteRecord is a site with its encrypted credential, which is nil without one.
+// IndexerSiteDefinition is the definition that a site uses, and what the operator entered.
+type IndexerSiteDefinition struct {
+	ID string
+	// Format is the one of the file, and Version the one of its set.
+	Format  int
+	Version string
+	// Delay is the gap between two calls that the definition asks for, or 0.
+	Delay time.Duration
+	// Settings are the readable ones, by their name.
+	Settings map[string]string
+	// SecretNames are the settings with a stored secret, in the order of their names.
+	SecretNames []string
+}
+
+// CallGap is the least time between the end of a call to the site and the next one.
+func (s IndexerSite) CallGap() time.Duration {
+	if s.Definition == nil {
+		return IndexerCallGap
+	}
+	return max(IndexerCallGap, s.Definition.Delay)
+}
+
+// IndexerSiteRecord is a site with its encrypted credential, which is nil without one. For
+// a site with a definition, that holds all secret settings, and is there without one too.
 type IndexerSiteRecord struct {
 	IndexerSite
+
+	// DefinitionContent is the copy of the definition that the site uses.
+	DefinitionContent []byte
 
 	CredentialCiphertext []byte
 	KeyID                string
@@ -113,12 +146,20 @@ type IndexerSiteAnswers interface {
 	// SwitchIndexerSite turns a site on or off. It returns false when it already was so.
 	// A site that goes on counts as not called yet.
 	SwitchIndexerSite(ctx context.Context, id string, on bool, at time.Time) (bool, error)
+	// HideDefinitionSites lets an older version see every site with a definition as off. It
+	// would call them as sites with an API.
+	HideDefinitionSites(ctx context.Context) error
+	// RetryUnreadableSites ends the waits of the sites whose definition an older version could
+	// not use, so that this one tries them at once.
+	RetryUnreadableSites(ctx context.Context) error
 }
 
 // IndexerCallClaim is the turn for one call to a site. Each kind of call needs one.
 type IndexerCallClaim struct {
 	SiteID     string
 	Connection int64
+	// Gap is how long the site is left alone after the call.
+	Gap time.Duration
 	// At is when the call starts, and Until when the claim ends by itself.
 	At, Until time.Time
 	// QuietSince refuses the claim when the site had a call after this time.

@@ -36,13 +36,24 @@ func NewSiteClient(site core.IndexerSite, key core.SecretText, admit func(contex
 
 // client refuses a site whose readable settings repeat the key. They are in the
 // database as they are, and on the page.
-func (s *Service) client(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (SiteClient, error) {
-	client, err := s.NewSite(site, key, admit)
+func (s *Service) client(site core.IndexerSite, entered credentials, admit func(context.Context) error) (SiteClient, error) {
+	texts := map[string][]string{"name": {site.Name}, "address": {site.Address}, "allowed_hosts": site.Hosts}
+	var client SiteClient
+	var err error
+	if site.Definition == nil {
+		client, err = s.NewSite(site, entered.key, admit)
+	} else {
+		values := entered.revealed()
+		for name, value := range site.Definition.Settings {
+			values[name], texts["settings."+name] = value, []string{value}
+		}
+		client, err = s.NewDefinitionSite(site, entered.content, values, admit)
+	}
 	if err != nil {
 		return nil, err
 	}
-	for field, texts := range map[string][]string{"name": {site.Name}, "address": {site.Address}, "allowed_hosts": site.Hosts} {
-		if slices.ContainsFunc(texts, client.HoldsSecret) {
+	for field, readable := range texts {
+		if slices.ContainsFunc(readable, client.HoldsSecret) {
 			return nil, &core.IndexerSiteFieldError{Field: field, Code: "repeats_key"}
 		}
 	}

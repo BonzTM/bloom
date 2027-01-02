@@ -425,7 +425,7 @@ func maintenanceRouteResource(pattern string) string {
 	case "/api/v1/modules", "/api/v1/modules/{name}":
 		return auditResourceModules
 	case "/api/v1/indexers/sites", "/api/v1/indexers/sites/{id}", "/api/v1/indexers/sites/{id}/test",
-		"/api/v1/indexers/sites/{id}/enabled":
+		"/api/v1/indexers/sites/{id}/enabled", "/api/v1/indexers/sites/{id}/form":
 		return auditResourceIndexerSites
 	case downloadClientsRoute, downloadClientsRoute + "/check", downloadClientsRoute + "/{id}", downloadClientsRoute + "/{id}/test":
 		return auditResourceDownloadClients

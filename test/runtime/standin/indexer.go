@@ -91,6 +91,7 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 		answerIndexer(w, r, torrent)
 	})
 	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
+	addTracker(mux)
 	server, err := serve(ctx, host, mux)
 	if err != nil {
 		return nil, err

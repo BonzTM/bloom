@@ -31,6 +31,7 @@ var indexerChecks = []struct {
 	{"waits", checkIndexerWaits},
 	{"site-off", checkIndexerSiteOff},
 	{"alerts", checkIndexerAlerts},
+	{"definition-site", checkDefinitionSite},
 	{"no-calls-while-off", checkNoCallsWhileOff},
 	{"secrets", checkIndexerSecrets},
 }

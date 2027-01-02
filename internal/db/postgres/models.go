@@ -378,6 +378,20 @@ type IndexerSite struct {
 	TurnedOffAt          sql.NullTime
 }
 
+type IndexerSiteDefinition struct {
+	SiteID         string
+	DefinitionID   string
+	Format         int64
+	Version        string
+	RequestDelayMs int64
+	Content        []byte
+	Settings       string
+	SecretNames    string
+	TurnedOffAt    sql.NullTime
+	CalledAt       time.Time
+	FreeAt         time.Time
+}
+
 type IndexerSiteUse struct {
 	ID     string
 	SiteID string

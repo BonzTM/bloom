@@ -1,0 +1,278 @@
+package indexer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/bydefinition"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
+	"github.com/BonzTM/bloom/internal/outbound"
+	"github.com/BonzTM/bloom/internal/secrets"
+)
+
+// settingsPurpose is not the one of an API key. An older version would take the settings for
+// one, and send them to the site. With another purpose it cannot open them.
+const settingsPurpose = "indexer-site-settings"
+
+// maxSettingBytes bounds one setting. A cookie is the longest one.
+const maxSettingBytes = 8 << 10
+
+// Definitions has the files of the set in use. *sets.Catalog satisfies it.
+type Definitions interface {
+	// File returns the definition of a site and the version of its set, or ErrNotFound.
+	File(ctx context.Context, siteID string) (core.SiteDefinition, string, error)
+}
+
+// DefinitionSiteFactory returns the client for a site with a definition. values are all
+// settings, also the secret ones.
+type DefinitionSiteFactory func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (SiteClient, error)
+
+// NewDefinitionSites returns the factory outside of tests. All sites share the reader, which
+// limits their work together.
+func NewDefinitionSites(reader *definition.Reader, clock core.Clock) DefinitionSiteFactory {
+	return func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (SiteClient, error) {
+		read, err := readCopy(content)
+		if err != nil {
+			return nil, err
+		}
+		return bydefinition.New(bydefinition.Config{
+			Site:    definition.Site{Definition: read, Address: site.Address, Settings: values, SecretNames: site.Definition.SecretNames},
+			CallGap: site.CallGap(), Hosts: site.Hosts, Admit: admit, Reader: reader, Clock: clock,
+		})
+	}
+}
+
+// readCopy reads the definition that a site keeps. A later version of Bloom can have lost
+// the way to read its format. Then this site fails, and only this one.
+func readCopy(content []byte) (*definition.Definition, error) {
+	read, err := definition.Read(content)
+	if err == nil && read.Missing() != "" {
+		err = errors.New(read.Missing()) // A later version could do it, before a step back.
+	}
+	if err != nil {
+		return nil, &core.IndexerError{Operation: "read", Kind: core.IndexerUnreadable, Err: err}
+	}
+	return read, nil
+}
+
+// credentials are what Bloom needs to reach a site, besides its address.
+type credentials struct {
+	key core.SecretText
+	// secrets are the secret settings of a site with a definition, and content is its copy
+	// of the definition.
+	secrets map[string]core.SecretText
+	content []byte
+}
+
+// sealed is the text to encrypt. It is empty for a site with an API and without a key. One
+// with a definition always has it: an older version calls a site without one.
+func (c credentials) sealed() ([]byte, error) {
+	if c.content == nil {
+		return []byte(c.key.Reveal()), nil
+	}
+	return json.Marshal(c.revealed())
+}
+
+func (c credentials) revealed() map[string]string {
+	values := make(map[string]string, len(c.secrets))
+	for name, secret := range c.secrets {
+		values[name] = secret.Reveal()
+	}
+	return values
+}
+
+func (s *Service) storedCredentials(stored core.IndexerSiteRecord) (credentials, error) {
+	found := credentials{content: stored.DefinitionContent}
+	if stored.Definition == nil && !stored.HasAPIKey || stored.Definition != nil && len(stored.Definition.SecretNames) == 0 {
+		return found, nil
+	}
+	text, err := s.Cipher.Decrypt(stored.CredentialCiphertext, credentialContext(stored.IndexerSite))
+	if err != nil {
+		// Bloom has another BLOOM_SECRET_KEY now, or an older version wrote over the settings of
+		// a site with a definition.
+		return credentials{}, &core.IndexerError{Operation: "read", Kind: core.IndexerMissingCredentials, Err: err}
+	}
+	defer clear(text)
+	if stored.Definition == nil {
+		found.key = core.NewSecretText(string(text))
+		return found, nil
+	}
+	var values map[string]string
+	if err := json.Unmarshal(text, &values); err != nil {
+		return credentials{}, fmt.Errorf("read the settings of indexer site %s: %w", stored.ID, errors.New("not valid JSON"))
+	}
+	found.secrets = make(map[string]core.SecretText, len(values))
+	for name, value := range values {
+		found.secrets[name] = core.NewSecretText(value)
+	}
+	return found, nil
+}
+
+func settingsContext(site core.IndexerSite, origin string) secrets.Context {
+	return secrets.Context{Purpose: settingsPurpose, RecordID: site.ID, Kind: site.Definition.ID, BaseURL: origin}
+}
+
+// defined gives a new site its definition of the set in use, and what the operator entered.
+// The set can change behind an open form. So the operator has to have seen this definition:
+// a password of their form can be an ordinary text in another one.
+func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings Settings) (core.IndexerSite, credentials, error) {
+	refused := func(code string) error { return &core.IndexerSiteFieldError{Field: "definition_id", Code: code} }
+	if settings.DefinitionChecksum == "" {
+		return site, credentials{}, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
+	}
+	file, version, err := s.Definitions.File(ctx, settings.DefinitionID)
+	if errors.Is(err, core.ErrNotFound) {
+		return site, credentials{}, refused("invalid")
+	}
+	if err != nil {
+		return site, credentials{}, err
+	}
+	if settings.DefinitionChecksum != file.Checksum() {
+		return site, credentials{}, core.ErrIndexerDefinitionChanged
+	}
+	read, err := readCopy(file.Content)
+	if err != nil || file.Problem != "" {
+		return site, credentials{}, refused("not_supported")
+	}
+	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: version, Delay: read.RequestDelay}
+	return enter(site, credentials{content: file.Content}, read, settings.Values)
+}
+
+// redefined returns the changed site with what it uses from now on, and whether a call to it
+// depends on the change.
+func (s *Service) redefined(stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, bool, error) {
+	if settings.DefinitionID != "" && settings.DefinitionID != stored.Definition.ID {
+		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_id", Code: "invalid"}
+	}
+	if len(settings.Values) > 0 && settings.DefinitionChecksum == "" {
+		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
+	}
+	if seen := settings.DefinitionChecksum; seen != "" && seen != (core.SiteDefinition{Content: stored.DefinitionContent}).Checksum() {
+		return next, credentials{}, false, core.ErrIndexerDefinitionChanged
+	}
+	read, err := readCopy(stored.DefinitionContent)
+	if err != nil {
+		return next, credentials{}, false, err
+	}
+	have, err := s.keptCredentials(stored, next, settings)
+	if err != nil {
+		return next, credentials{}, false, err
+	}
+	next, entered, err := enter(next, have, read, settings.Values)
+	connects := next.Address != stored.Address || !maps.Equal(next.Definition.Settings, stored.Definition.Settings) ||
+		!maps.Equal(entered.secrets, have.secrets) || !slices.Equal(next.Definition.SecretNames, stored.Definition.SecretNames) ||
+		opensRefusedHost(stored.IndexerSite, next)
+	return next, entered, connects, err
+}
+
+// keptCredentials are the stored ones that the changed site goes on with. There are none at
+// another origin, or when Bloom does not have them any more. Then the operator enters them.
+func (s *Service) keptCredentials(stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (credentials, error) {
+	if sameOrigin(stored.Address, next.Address) {
+		have, err := s.storedCredentials(stored)
+		if !isMissingCredentials(err) {
+			return have, err
+		}
+	}
+	return credentials{content: stored.DefinitionContent}, allEnteredAgain(stored.Definition.SecretNames, settings.Values)
+}
+
+func isMissingCredentials(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	return ok && failed.Kind == core.IndexerMissingCredentials
+}
+
+// allEnteredAgain: a stored secret belongs to its origin, so it never goes to another one.
+func allEnteredAgain(names []string, values map[string]*string) error {
+	for _, name := range names {
+		if value, ok := values[name]; !ok || value != nil && *value == "" {
+			return &core.IndexerSiteFieldError{Field: "settings." + name, Code: "required"}
+		}
+	}
+	return nil
+}
+
+func sameOrigin(one, other string) bool {
+	before, beforeErr := outbound.Origin(one)
+	after, afterErr := outbound.Origin(other)
+	return beforeErr == nil && afterErr == nil && before == after
+}
+
+// Form returns what the operator entered fields for: the settings of the definition that the
+// site keeps. The set in use can have another one, or none. It returns ErrNotFound for a site
+// with an API.
+func (s *Service) Form(ctx context.Context, id string) (sets.SiteForm, error) {
+	stored, err := s.Store.GetIndexerSite(ctx, id)
+	if err != nil {
+		return sets.SiteForm{}, err
+	}
+	if stored.Definition == nil {
+		return sets.SiteForm{}, core.ErrNotFound
+	}
+	form := sets.FormOf(core.SiteDefinition{SiteID: stored.Definition.ID, Format: stored.Definition.Format, Content: stored.DefinitionContent})
+	form.Settings = slices.Clone(form.Settings)
+	for index := range form.Settings {
+		if slices.Contains(stored.Definition.SecretNames, form.Settings[index].Name) {
+			form.Settings[index].Type, form.Settings[index].Default = "password", "" // It was secret before, so it stays so.
+		}
+	}
+	return form, nil
+}
+
+// enter puts what the operator entered over what is stored. Nil takes a setting away. An
+// empty secret keeps the stored one, as a form sends it. A setting that was secret before
+// stays so, whatever the definition says now.
+func enter(site core.IndexerSite, have credentials, read *definition.Definition, values map[string]*string) (core.IndexerSite, credentials, error) {
+	used := *site.Definition
+	used.Settings, have.secrets = maps.Clone(used.Settings), maps.Clone(have.secrets)
+	if used.Settings == nil {
+		used.Settings = map[string]string{}
+	}
+	if have.secrets == nil {
+		have.secrets = map[string]core.SecretText{}
+	}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		value := values[name]
+		index := slices.IndexFunc(read.Settings, func(setting definition.Setting) bool { return setting.Name == name })
+		if index < 0 || value != nil && !validSetting(read.Settings[index], *value) {
+			return site, credentials{}, &core.IndexerSiteFieldError{Field: "settings." + name, Code: "invalid"}
+		}
+		secret := read.Settings[index].Secret() || slices.Contains(site.Definition.SecretNames, name)
+		switch {
+		case secret && value == nil:
+			delete(have.secrets, name)
+		case secret && *value != "":
+			have.secrets[name] = core.NewSecretText(*value)
+		case secret:
+		case value == nil:
+			delete(used.Settings, name)
+		default:
+			used.Settings[name] = *value
+		}
+	}
+	used.SecretNames = slices.Sorted(maps.Keys(have.secrets))
+	site.Definition = &used
+	return site, have, nil
+}
+
+func validSetting(setting definition.Setting, value string) bool {
+	switch setting.Type {
+	case "checkbox":
+		return value == "true" || value == "false"
+	case "select":
+		return slices.ContainsFunc(setting.Options, func(option definition.Option) bool { return option.Value == value })
+	case "text", "password":
+		return len(value) <= maxSettingBytes && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
+	default: // The others only show a text.
+		return false
+	}
+}

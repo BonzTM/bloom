@@ -69,6 +69,7 @@ type Querier interface {
 	ClaimBackupSchedule(ctx context.Context, arg ClaimBackupScheduleParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
+	ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error)
 	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
 	ClaimDownload(ctx context.Context, arg ClaimDownloadParams) (int64, error)
@@ -156,6 +157,8 @@ type Querier interface {
 	// History-import queries shared by SQLite and PostgreSQL.
 	CreateImport(ctx context.Context, arg CreateImportParams) error
 	CreateIndexerSite(ctx context.Context, arg CreateIndexerSiteParams) error
+	// The next ones are for a site with a definition. They do the same as the ones above.
+	CreateIndexerSiteDefinition(ctx context.Context, arg CreateIndexerSiteDefinitionParams) error
 	CreateInvite(ctx context.Context, arg CreateInviteParams) error
 	CreateInviteLibrary(ctx context.Context, arg CreateInviteLibraryParams) error
 	// The settings are read by the insert itself, so a match never outlives a change
@@ -245,6 +248,9 @@ type Querier interface {
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
+	// Whether a definition can be read depends only on the version of Bloom, so a new start tries
+	// again. The reason stays until the site works.
+	EndUnreadableWaits(ctx context.Context, reason string) error
 	// Without the lock, a server that is deleted meanwhile fails the foreign key, and the
 	// sync of every other server waits for the next pass.
 	EnsureLibrarySyncRows(ctx context.Context) error
@@ -325,6 +331,7 @@ type Querier interface {
 	GetImportUploadChunk(ctx context.Context, arg GetImportUploadChunkParams) ([]byte, error)
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
 	GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error)
+	GetIndexerSiteDefinition(ctx context.Context, siteID string) ([]byte, error)
 	GetInvite(ctx context.Context, id string) (GetInviteRow, error)
 	GetInviteByCodeHash(ctx context.Context, codeHash []byte) (GetInviteByCodeHashRow, error)
 	GetLibraryItemAncestors(ctx context.Context, arg GetLibraryItemAncestorsParams) (GetLibraryItemAncestorsRow, error)
@@ -360,6 +367,9 @@ type Querier interface {
 	GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) (int64, error)
 	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
 	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)
+	// An older version must see all of them as off, also after somebody turned one on there. Even
+	// then it makes no call: it waits for free_at, and nothing there changes that.
+	HideDefinitionSites(ctx context.Context, neverAt time.Time) error
 	// The change of the row keeps every other claim away until the transaction ends.
 	HoldBackupSchedule(ctx context.Context, leaseToken string) (int64, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
@@ -568,6 +578,7 @@ type Querier interface {
 	LockRequestTitle(ctx context.Context, lockKey string) error
 	LockTombstonedNotificationChannels(ctx context.Context, arg LockTombstonedNotificationChannelsParams) ([]string, error)
 	LockWatchDedup(ctx context.Context, lockKey string) error
+	MakeUnreadableSitesDue(ctx context.Context, arg MakeUnreadableSitesDueParams) error
 	MarkNotificationEventFanned(ctx context.Context, arg MarkNotificationEventFannedParams) (int64, error)
 	MediaServerHasInvites(ctx context.Context, id string) (bool, error)
 	MediaUserExpiryExists(ctx context.Context, arg MediaUserExpiryExistsParams) (bool, error)
@@ -634,6 +645,7 @@ type Querier interface {
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseBackupSchedule(ctx context.Context, arg ReleaseBackupScheduleParams) (int64, error)
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
+	ReleaseDefinitionSiteCall(ctx context.Context, arg ReleaseDefinitionSiteCallParams) error
 	ReleaseDefinitionSource(ctx context.Context, arg ReleaseDefinitionSourceParams) (int64, error)
 	// The end of a claim names it, so a late one never ends the claim of somebody else.
 	ReleaseDownloadClientLogin(ctx context.Context, arg ReleaseDownloadClientLoginParams) error
@@ -744,6 +756,8 @@ type Querier interface {
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)
 	TransitionRequestSeasons(ctx context.Context, arg TransitionRequestSeasonsParams) error
 	TrimWatchPositions(ctx context.Context, watchID string) error
+	TurnDefinitionSiteOff(ctx context.Context, arg TurnDefinitionSiteOffParams) (int64, error)
+	TurnDefinitionSiteOn(ctx context.Context, arg TurnDefinitionSiteOnParams) (int64, error)
 	// called_at moves out of reach, because an older version reads only that.
 	TurnIndexerSiteOff(ctx context.Context, arg TurnIndexerSiteOffParams) (int64, error)
 	TurnIndexerSiteOn(ctx context.Context, arg TurnIndexerSiteOnParams) (int64, error)
@@ -758,6 +772,7 @@ type Querier interface {
 	// The revision keeps two people from overwriting each other, and a deleted site from coming back.
 	// connection_step is 1 for a new connection, which ends the failure of the old one, and 0 otherwise.
 	UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSiteParams) (int64, error)
+	UpdateIndexerSiteDefinition(ctx context.Context, arg UpdateIndexerSiteDefinitionParams) (int64, error)
 	UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error)
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (int64, error)
 	UpdateRequestProfile(ctx context.Context, arg UpdateRequestProfileParams) (int64, error)

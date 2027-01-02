@@ -1,18 +1,24 @@
 -- name: ListIndexerSites :many
-SELECT id, protocol, name, address, allowed_hosts, searches_per_day, fetches_per_day,
-       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at,
-       connection, failures, needs_search, failed_since, failure_reason, failure_host, wait_until, turned_off_at
-FROM indexer_sites
-WHERE name_key > sqlc.arg(after_name_key)
-ORDER BY name_key
+SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
+       site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
+       site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       used.turned_off_at AS definition_off_at
+FROM indexer_sites AS site
+LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
+WHERE site.name_key > sqlc.arg(after_name_key)
+ORDER BY site.name_key
 LIMIT sqlc.arg(page_size);
 
 -- name: GetIndexerSite :one
-SELECT id, protocol, name, address, allowed_hosts, searches_per_day, fetches_per_day,
-       capabilities, credential_ciphertext, key_id, revision, created_at, updated_at,
-       connection, failures, needs_search, failed_since, failure_reason, failure_host, wait_until, turned_off_at
-FROM indexer_sites
-WHERE id = sqlc.arg(id);
+SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
+       site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
+       site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       used.turned_off_at AS definition_off_at
+FROM indexer_sites AS site
+LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
+WHERE site.id = sqlc.arg(id);
 
 -- name: CreateIndexerSite :exec
 INSERT INTO indexer_sites (
@@ -47,18 +53,21 @@ WHERE id = sqlc.arg(id) AND revision = sqlc.arg(previous_revision);
 DELETE FROM indexer_sites WHERE id = sqlc.arg(id);
 
 -- name: DueIndexerSites :many
-SELECT id FROM indexer_sites
-WHERE called_at <= sqlc.arg(since) AND turned_off_at IS NULL
-  AND (wait_until IS NULL OR wait_until <= sqlc.arg(now_at))
-ORDER BY called_at, id;
+SELECT site.id FROM indexer_sites AS site
+LEFT JOIN indexer_site_definitions AS used ON used.site_id = site.id
+WHERE (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(now_at))
+  AND (used.site_id IS NULL AND site.called_at <= sqlc.arg(since) AND site.turned_off_at IS NULL
+       OR used.called_at <= sqlc.arg(since) AND used.turned_off_at IS NULL)
+ORDER BY COALESCE(used.called_at, site.called_at), site.id;
 
 -- Only one caller gets the row, because the first one moves the time. A claim ends at
 -- free_at when its process dies.
 -- name: ClaimIndexerCall :execrows
 UPDATE indexer_sites SET called_at = sqlc.arg(called_at), free_at = sqlc.arg(until_at)
 WHERE id = sqlc.arg(id) AND connection = sqlc.arg(connection)
-  AND free_at <= sqlc.arg(called_at) AND called_at <= sqlc.arg(quiet_since)
-  AND turned_off_at IS NULL AND (wait_until IS NULL OR wait_until <= sqlc.arg(waits_until));
+  AND indexer_sites.free_at <= sqlc.arg(called_at) AND indexer_sites.called_at <= sqlc.arg(quiet_since)
+  AND turned_off_at IS NULL AND (wait_until IS NULL OR wait_until <= sqlc.arg(waits_until))
+  AND id NOT IN (SELECT site_id FROM indexer_site_definitions);
 
 -- The end of a claim names it, so a late one never ends the claim of somebody else.
 -- name: ReleaseIndexerCall :exec
@@ -81,8 +90,65 @@ WHERE id = sqlc.arg(id) AND connection = sqlc.arg(connection);
 -- called_at moves out of reach, because an older version reads only that.
 -- name: TurnIndexerSiteOff :execrows
 UPDATE indexer_sites SET turned_off_at = sqlc.narg(turned_off_at), called_at = sqlc.arg(never_at)
-WHERE id = sqlc.arg(id) AND turned_off_at IS NULL;
+WHERE id = sqlc.arg(id) AND turned_off_at IS NULL
+  AND id NOT IN (SELECT site_id FROM indexer_site_definitions);
 
 -- name: TurnIndexerSiteOn :execrows
 UPDATE indexer_sites SET turned_off_at = NULL, called_at = sqlc.arg(long_ago)
-WHERE id = sqlc.arg(id) AND turned_off_at IS NOT NULL;
+WHERE id = sqlc.arg(id) AND turned_off_at IS NOT NULL
+  AND id NOT IN (SELECT site_id FROM indexer_site_definitions);
+
+-- The next ones are for a site with a definition. They do the same as the ones above.
+-- name: CreateIndexerSiteDefinition :exec
+INSERT INTO indexer_site_definitions (
+    site_id, definition_id, format, version, request_delay_ms, content, settings, secret_names, called_at, free_at
+) VALUES (
+    sqlc.arg(site_id), sqlc.arg(definition_id), sqlc.arg(format), sqlc.arg(version), sqlc.arg(request_delay_ms),
+    sqlc.arg(content), sqlc.arg(settings), sqlc.arg(secret_names), sqlc.arg(called_at), sqlc.arg(free_at)
+);
+
+-- name: UpdateIndexerSiteDefinition :execrows
+UPDATE indexer_site_definitions
+SET format = sqlc.arg(format), version = sqlc.arg(version), request_delay_ms = sqlc.arg(request_delay_ms), content = sqlc.arg(content),
+    settings = sqlc.arg(settings), secret_names = sqlc.arg(secret_names)
+WHERE site_id = sqlc.arg(site_id) AND definition_id = sqlc.arg(definition_id);
+
+-- name: GetIndexerSiteDefinition :one
+SELECT content FROM indexer_site_definitions WHERE site_id = sqlc.arg(site_id);
+
+-- name: ClaimDefinitionSiteCall :execrows
+UPDATE indexer_site_definitions SET called_at = sqlc.arg(called_at), free_at = sqlc.arg(until_at)
+WHERE site_id = sqlc.arg(site_id) AND indexer_site_definitions.free_at <= sqlc.arg(called_at)
+  AND indexer_site_definitions.called_at <= sqlc.arg(quiet_since)
+  AND turned_off_at IS NULL
+  AND site_id IN (
+      SELECT site.id FROM indexer_sites AS site
+      WHERE site.connection = sqlc.arg(connection) AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(waits_until))
+  );
+
+-- name: ReleaseDefinitionSiteCall :exec
+UPDATE indexer_site_definitions SET free_at = sqlc.arg(next_at)
+WHERE site_id = sqlc.arg(site_id) AND free_at = sqlc.arg(until_at);
+
+-- name: TurnDefinitionSiteOff :execrows
+UPDATE indexer_site_definitions SET turned_off_at = sqlc.narg(turned_off_at)
+WHERE site_id = sqlc.arg(site_id) AND turned_off_at IS NULL;
+
+-- name: TurnDefinitionSiteOn :execrows
+UPDATE indexer_site_definitions SET turned_off_at = NULL, called_at = sqlc.arg(long_ago)
+WHERE site_id = sqlc.arg(site_id) AND turned_off_at IS NOT NULL;
+
+-- Whether a definition can be read depends only on the version of Bloom, so a new start tries
+-- again. The reason stays until the site works.
+-- name: EndUnreadableWaits :exec
+UPDATE indexer_sites SET wait_until = failed_since WHERE failure_reason = sqlc.arg(reason);
+
+-- name: MakeUnreadableSitesDue :exec
+UPDATE indexer_site_definitions SET called_at = sqlc.arg(long_ago)
+WHERE site_id IN (SELECT id FROM indexer_sites WHERE failure_reason = sqlc.arg(reason));
+
+-- An older version must see all of them as off, also after somebody turned one on there. Even
+-- then it makes no call: it waits for free_at, and nothing there changes that.
+-- name: HideDefinitionSites :exec
+UPDATE indexer_sites SET turned_off_at = COALESCE(turned_off_at, created_at), called_at = sqlc.arg(never_at), free_at = sqlc.arg(never_at)
+WHERE (turned_off_at IS NULL OR free_at < sqlc.arg(never_at)) AND id IN (SELECT site_id FROM indexer_site_definitions);

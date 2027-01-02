@@ -24,6 +24,13 @@ func (s *shelf) DefinitionSource(context.Context) (core.DefinitionSourceState, e
 	return core.DefinitionSourceState{SetID: s.setID}, nil
 }
 
+func (s *shelf) DefinitionState(context.Context, int) (core.DefinitionSourceState, *core.DefinitionSetSummary, error) {
+	if s.setID == "" {
+		return core.DefinitionSourceState{}, nil, nil
+	}
+	return core.DefinitionSourceState{SetID: s.setID}, &core.DefinitionSetSummary{Set: core.DefinitionSet{ID: s.setID, Version: "v" + s.setID}}, nil
+}
+
 func (s *shelf) Definitions(_ context.Context, setID, after string, size int) ([]core.SiteDefinition, error) {
 	s.reads++
 	if s.during != nil {
@@ -126,7 +133,7 @@ func TestListIsReadOnceForEachSet(t *testing.T) {
 	for index := range catalogPage + 1 {
 		many = append(many, file("site"+string(rune('0'+index/10))+string(rune('0'+index%10)), keySite))
 	}
-	store := &shelf{files: map[string][]core.SiteDefinition{"1": many, "2": {file("only", keySite)}}}
+	store := &shelf{files: map[string][]core.SiteDefinition{"1": many, "2": {file("only", keySite)}, "3": many}}
 	catalog := catalogOf(t, store)
 	count := func(want, reads int, when string) {
 		t.Helper()
@@ -140,12 +147,20 @@ func TestListIsReadOnceForEachSet(t *testing.T) {
 	count(catalogPage+1+68, 2, "two pages")
 	count(catalogPage+1+68, 2, "again")
 	store.setID = "2"
-	// A newer set arrives while this one is read, so what was read is not kept.
-	// The set before is in use again, and its list is still there.
-	store.during = func() { store.setID = "1" }
-	count(1+68, 3, "during a change")
-	store.during = nil
-	count(catalogPage+1+68, 3, "after it")
+	// Two newer sets arrive while this one is read, and the store removes it halfway. Nobody
+	// gets a part of it as if it were all.
+	store.during = func() {
+		store.setID, store.during = "3", nil
+		delete(store.files, "2")
+	}
+	count(catalogPage+1+68, 5, "during a change")
+	count(catalogPage+1+68, 5, "after it")
+	// It does not end when the sets never stop changing.
+	store.setID = "a"
+	store.during = func() { store.setID += "a" }
+	if sites, err := catalog.Sites(t.Context()); !errors.Is(err, core.ErrDatabaseBusy) || sites != nil {
+		t.Errorf("without an end: %d sites, %v", len(sites), err)
+	}
 }
 
 func TestListEndsWithItsRequest(t *testing.T) {
@@ -167,7 +182,7 @@ func TestFormOfASite(t *testing.T) {
 	store := &shelf{setID: "1", files: map[string][]core.SiteDefinition{"1": {file("alpha", keySite), {SiteID: "broken", Problem: "x"}}}}
 	catalog := catalogOf(t, store)
 	form, err := catalog.Form(t.Context(), "alpha")
-	if err != nil || form.Problem != "" || !slices.Equal(form.Addresses, []string{"https://site.test/", "https://other.test/"}) || len(form.Settings) != 4 {
+	if err != nil || form.Problem != "" || !slices.Equal(form.Addresses, []string{"https://site.test/", "https://other.test/"}) || len(form.Settings) != 4 || form.Checksum != file("alpha", keySite).Checksum() {
 		t.Fatalf("%+v, %v", form, err)
 	}
 	for index, secret := range []bool{true, false, false, false} {
@@ -182,6 +197,22 @@ func TestFormOfASite(t *testing.T) {
 		if _, err := catalog.Form(t.Context(), id); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("%s: %v", id, err)
 		}
+	}
+}
+
+func TestFileOfASite(t *testing.T) {
+	t.Parallel()
+	store := &shelf{files: map[string][]core.SiteDefinition{"1": {file("alpha", keySite)}}}
+	catalog := catalogOf(t, store)
+	if _, _, err := catalog.File(t.Context(), "alpha"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("before the first set: %v", err)
+	}
+	store.setID = "1"
+	if found, version, err := catalog.File(t.Context(), "alpha"); err != nil || found.SiteID != "alpha" || version != "v1" {
+		t.Errorf("%+v of %s, %v", found, version, err)
+	}
+	if _, _, err := catalog.File(t.Context(), "gone"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a site that is not in the set: %v", err)
 	}
 }
 

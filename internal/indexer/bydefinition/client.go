@@ -31,6 +31,8 @@ var ErrNotSupported = errors.New("the site is not supported yet")
 // Config is one site.
 type Config struct {
 	Site definition.Site
+	// CallGap is the least time between the end of a call and the next one.
+	CallGap time.Duration
 	// Hosts are other public hosts that the operator allowed for links and redirects.
 	Hosts []string
 	// Admit is asked before each further call, such as a redirect.
@@ -50,13 +52,14 @@ type Client struct {
 	reader *definition.Reader
 	clock  core.Clock
 	guard  *outbound.Client
+	gap    time.Duration
 }
 
 var _ core.Indexer = (*Client)(nil)
 
 // New checks the configuration. It makes no call.
 func New(config Config) (*Client, error) {
-	if config.Site.Definition == nil || config.Reader == nil || config.Clock == nil {
+	if config.Site.Definition == nil || config.Reader == nil || config.Clock == nil || config.CallGap <= 0 {
 		return nil, fmt.Errorf("site with a definition: %w", core.ErrInvalidArgument)
 	}
 	if missing := config.Site.Definition.Missing(); missing != "" {
@@ -69,15 +72,53 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("site address: %w", err)
 	}
-	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard}, nil
+	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap}, nil
 }
 
 // HoldsSecret reports whether a text has a credential of the site in it.
 func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
 
-// Capabilities is what the definition says. It makes no call.
-func (c *Client) Capabilities(context.Context) (core.IndexerCapabilities, error) {
-	return c.site.Definition.Offers(), nil
+// Capabilities is what the definition says. It makes the lightest call that shows whether
+// the site answers and takes the key: the one of the definition for that, or else a search
+// for what is new.
+func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, error) {
+	offered := c.site.Definition.Offers()
+	request, run, ok, err := c.site.LoginRequest(ctx, c.clock.Now())
+	if err != nil {
+		return core.IndexerCapabilities{}, fmt.Errorf("build the login: %w", err)
+	}
+	if ok {
+		err = c.login(ctx, request, run)
+	} else {
+		_, err = c.Search(ctx, core.IndexerQuery{Mode: core.IndexerSearchText})
+	}
+	if err != nil {
+		return core.IndexerCapabilities{}, err
+	}
+	return offered, nil
+}
+
+// login looks only for a refusal. What else the answer has does not matter.
+func (c *Client) login(ctx context.Context, request definition.Request, run definition.Run) error {
+	const operation = "login"
+	response, done, err := c.receive(ctx, request, maxSearchBytes)
+	defer done()
+	if err != nil {
+		return reply.GuardFailure(operation, err)
+	}
+	kind := reply.StatusKind(response.Status)
+	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
+	switch {
+	case err == nil && refused:
+		kind = core.IndexerUnauthorized
+	case kind == "" && err != nil:
+		return fmt.Errorf("look for a refused login: %w", err)
+	case kind == "":
+		return nil
+	}
+	failed := reply.Failure(operation, kind)
+	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
+	return failed
 }
 
 // Search returns at most 100 results, in the order of the requests, and asks no further when
@@ -113,7 +154,7 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 // whether there may be another one.
 func (c *Client) pause(ctx context.Context) error {
 	select {
-	case <-time.After(max(core.IndexerCallGap, c.site.Definition.RequestDelay)):
+	case <-time.After(c.gap):
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	}
@@ -127,13 +168,8 @@ func (c *Client) pause(ctx context.Context) error {
 // most maxBytes.
 func (c *Client) ask(ctx context.Context, request definition.Request, run definition.Run, maxBytes int64) (definition.Answer, int64, error) {
 	const operation = "search"
-	// The answer keeps its room in memory until its results are out of it.
-	done := func() {}
-	defer func() { done() }()
-	response, err := c.send(ctx, request, maxBytes, func(ctx context.Context, body io.Reader) (data []byte, err error) {
-		data, done, err = c.reader.Receive(ctx, body)
-		return data, err
-	})
+	response, done, err := c.receive(ctx, request, maxBytes)
+	defer done()
 	if err != nil {
 		return definition.Answer{}, 0, reply.GuardFailure(operation, err)
 	}
@@ -175,6 +211,16 @@ func kindOfReading(err error) core.IndexerErrorKind {
 	default:
 		return core.IndexerMalformed
 	}
+}
+
+// receive gets an answer. It keeps its room in memory until the caller is done with it.
+func (c *Client) receive(ctx context.Context, request definition.Request, maxBytes int64) (outbound.Response, func(), error) {
+	done := func() {}
+	response, err := c.send(ctx, request, maxBytes, func(ctx context.Context, body io.Reader) (data []byte, err error) {
+		data, done, err = c.reader.Receive(ctx, body)
+		return data, err
+	})
+	return response, done, err
 }
 
 func (c *Client) send(ctx context.Context, request definition.Request, maxBytes int64, receive outbound.Receiver) (outbound.Response, error) {

@@ -22,6 +22,8 @@ type Site struct {
 	Address string
 	// Settings has the entered values by name. A checkbox that is on has "True".
 	Settings map[string]string
+	// SecretNames are settings that stay credentials, also when this definition says less.
+	SecretNames []string
 }
 
 // Request is one request of a search. Its address and its parts can hold a credential.
@@ -224,6 +226,21 @@ func (s Site) request(ctx context.Context, run Run, path Path) (Request, error) 
 	return request, err
 }
 
+// LoginRequest is how the definition asks whether the login is right, which costs the site
+// less than a search. It returns false when the definition has no such request.
+func (s Site) LoginRequest(ctx context.Context, now time.Time) (Request, Run, bool, error) {
+	login := s.Definition.Login
+	if login == nil || login.Method != loginByRequest || login.Path.Source == "" {
+		return Request{}, Run{}, false, nil
+	}
+	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
+	request, err := s.request(ctx, run, Path{Path: login.Path, Inputs: login.Inputs, OwnInputsOnly: true})
+	if err == nil {
+		err = fillHeaders(ctx, run, login.Headers, request.Header)
+	}
+	return request, run, true, err
+}
+
 // Header returns the headers that the site wants in every call, such as the key, and the
 // values to read its answer with.
 func (s Site) Header(ctx context.Context, now time.Time) (http.Header, Run, error) {
@@ -234,16 +251,20 @@ func (s Site) Header(ctx context.Context, now time.Time) (http.Header, Run, erro
 
 func (s Site) header(ctx context.Context, run Run) (http.Header, error) {
 	headers := http.Header{}
-	for _, header := range s.Definition.Search.Headers {
+	return headers, fillHeaders(ctx, run, s.Definition.Search.Headers, headers)
+}
+
+func fillHeaders(ctx context.Context, run Run, from []Input, into http.Header) error {
+	for _, header := range from {
 		value, err := run.Fill(ctx, header.Value)
 		if err != nil {
-			return nil, fmt.Errorf("header %s: %w", header.Name, err)
+			return fmt.Errorf("header %s: %w", header.Name, err)
 		}
 		if value != "" {
-			headers.Set(header.Name, value)
+			into.Set(header.Name, value)
 		}
 	}
-	return headers, nil
+	return nil
 }
 
 // resolve returns the whole address. An error must not have it, because it can hold a key.
@@ -313,13 +334,12 @@ func (s Setting) Secret() bool {
 	return s.Type == "password" || s.Type == "text" && secretName.MatchString(s.Name)
 }
 
-// Secrets returns the credentials, also one that is the default of its setting. A call to
-// another host must not have them.
+// Secrets returns the credentials. A call to another host must not have them.
 func (s Site) Secrets() []core.SecretText {
 	var secrets []core.SecretText
 	for _, setting := range s.Definition.Settings {
 		entered := s.entered(setting)
-		if entered != "" && setting.Secret() {
+		if entered != "" && (setting.Secret() || slices.Contains(s.SecretNames, setting.Name)) {
 			secrets = append(secrets, core.NewSecretText(entered))
 		}
 	}

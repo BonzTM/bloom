@@ -26,6 +26,7 @@ type IndexerSiteStore interface {
 }
 
 type indexerSites struct {
+	pool     *sql.DB
 	sqlite   *sqlite.Queries
 	postgres *postgres.Queries
 }
@@ -34,9 +35,9 @@ type indexerSites struct {
 func NewIndexerSiteStore(pool *sql.DB, driver config.Driver) (IndexerSiteStore, error) {
 	switch driver {
 	case config.DriverSQLite:
-		return &indexerSites{sqlite: sqliteQueries(pool)}, nil
+		return &indexerSites{pool: pool, sqlite: sqliteQueries(pool)}, nil
 	case config.DriverPostgres:
-		return &indexerSites{postgres: postgres.New(pool)}, nil
+		return &indexerSites{pool: pool, postgres: postgres.New(pool)}, nil
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
@@ -99,20 +100,28 @@ func (s *indexerSites) GetIndexerSite(ctx context.Context, id string) (core.Inde
 	if err != nil {
 		return core.IndexerSiteRecord{}, mapNotFound("get indexer site", err)
 	}
-	return indexerSiteRecord(row)
+	record, err := indexerSiteRecord(row)
+	if err != nil || record.Definition == nil {
+		return record, err
+	}
+	if record.DefinitionContent, err = s.definitionContent(ctx, id); err != nil {
+		return core.IndexerSiteRecord{}, mapNotFound("get the definition of an indexer site", err)
+	}
+	return record, nil
 }
 
 // sqliteIndexerSiteRow reads the times, which are the only difference of the engines.
 func sqliteIndexerSiteRow(row sqlite.GetIndexerSiteRow) (postgres.GetIndexerSiteRow, error) {
 	created, createdErr := parseSQLiteTime(row.CreatedAt)
 	updated, updatedErr := parseSQLiteTime(row.UpdatedAt)
-	optional, optionalErr := sqliteNullTimes(row.FailedSince, row.WaitUntil, row.TurnedOffAt)
+	optional, optionalErr := sqliteNullTimes(row.FailedSince, row.WaitUntil, row.TurnedOffAt, row.DefinitionOffAt)
 	return postgres.GetIndexerSiteRow{
 		ID: row.ID, Protocol: row.Protocol, Name: row.Name, Address: row.Address, AllowedHosts: row.AllowedHosts,
 		SearchesPerDay: row.SearchesPerDay, FetchesPerDay: row.FetchesPerDay, Capabilities: row.Capabilities,
 		CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID, Revision: row.Revision,
 		CreatedAt: created, UpdatedAt: updated, Connection: row.Connection, Failures: row.Failures, NeedsSearch: row.NeedsSearch != 0, FailureReason: row.FailureReason, FailureHost: row.FailureHost,
-		FailedSince: optional[0], WaitUntil: optional[1], TurnedOffAt: optional[2],
+		FailedSince: optional[0], WaitUntil: optional[1], TurnedOffAt: optional[2], DefinitionOffAt: optional[3],
+		DefinitionID: row.DefinitionID, Format: row.Format, Version: row.Version, RequestDelayMs: row.RequestDelayMs, Settings: row.Settings, SecretNames: row.SecretNames,
 	}, errors.Join(createdErr, updatedErr, optionalErr)
 }
 
@@ -124,8 +133,14 @@ func indexerSiteRecord(row postgres.GetIndexerSiteRow) (core.IndexerSiteRecord, 
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 		Off: row.TurnedOffAt.Valid, Connection: row.Connection, Failure: indexerFailure(row),
 	}
-	err := errors.Join(
-		json.Unmarshal([]byte(row.AllowedHosts), &site.Hosts), json.Unmarshal([]byte(row.Capabilities), &site.Capabilities),
+	used, err := siteDefinition(row)
+	if site.Definition = used; used != nil {
+		site.Off = row.DefinitionOffAt.Valid
+		site.Protocol = core.IndexerTorznab        // An older version can have changed it.
+		site.HasAPIKey = len(used.SecretNames) > 0 // Sealed settings are there without a secret too.
+	}
+	err = errors.Join(
+		err, json.Unmarshal([]byte(row.AllowedHosts), &site.Hosts), json.Unmarshal([]byte(row.Capabilities), &site.Capabilities),
 	)
 	if err != nil {
 		return core.IndexerSiteRecord{}, fmt.Errorf("read the settings of indexer site %s: %w", row.ID, err)
@@ -160,10 +175,23 @@ func storedIndexerSettings(site core.IndexerSite) (hosts, capabilities string, e
 
 func validIndexerSite(site core.IndexerSiteRecord) bool {
 	return core.ValidID(site.ID) && core.ValidateIndexerSite(site.IndexerSite) == nil && site.Address != "" &&
-		(len(site.CredentialCiphertext) == 0) == (site.KeyID == "")
+		(len(site.CredentialCiphertext) == 0) == (site.KeyID == "") && validSiteDefinition(site)
 }
 
 func (s *indexerSites) CreateIndexerSite(ctx context.Context, site core.IndexerSiteRecord) error {
+	if site.Definition == nil {
+		return s.createRow(ctx, site)
+	}
+	return s.together(ctx, func(s *indexerSites) error {
+		if err := s.createRow(ctx, site); err != nil {
+			return err
+		}
+		at := core.NormalizeTime(site.CreatedAt)
+		return indexerSiteWriteError("create indexer site", s.addDefinition(ctx, site, at, core.NormalizeTime(at.Add(site.CallGap()))))
+	})
+}
+
+func (s *indexerSites) createRow(ctx context.Context, site core.IndexerSiteRecord) error {
 	hosts, capabilities, err := storedIndexerSettings(site.IndexerSite)
 	if err != nil || !validIndexerSite(site) {
 		return fmt.Errorf("create indexer site: %w", errors.Join(core.ErrInvalidArgument, err))
@@ -200,6 +228,18 @@ func indexerSiteWriteError(operation string, err error) error {
 }
 
 func (s *indexerSites) UpdateIndexerSite(ctx context.Context, site core.IndexerSiteRecord, newConnection bool) error {
+	if site.Definition == nil {
+		return s.updateRow(ctx, site, newConnection)
+	}
+	return s.together(ctx, func(s *indexerSites) error {
+		if err := s.updateRow(ctx, site, newConnection); err != nil {
+			return err
+		}
+		return indexerSiteWriteError("update indexer site", s.changeDefinition(ctx, site))
+	})
+}
+
+func (s *indexerSites) updateRow(ctx context.Context, site core.IndexerSiteRecord, newConnection bool) error {
 	hosts, capabilities, err := storedIndexerSettings(site.IndexerSite)
 	if err != nil || !validIndexerSite(site) {
 		return fmt.Errorf("update indexer site: %w", errors.Join(core.ErrInvalidArgument, err))
@@ -273,17 +313,21 @@ func (s *indexerSites) DueIndexerSites(ctx context.Context, since, now time.Time
 func (s *indexerSites) ClaimIndexerCall(ctx context.Context, claim core.IndexerCallClaim) (bool, error) {
 	at, until, quiet := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until), core.NormalizeTime(claim.QuietSince)
 	waits := core.NormalizeTime(claim.WaitsUntil)
+	values := postgres.ClaimIndexerCallParams{
+		ID: claim.SiteID, Connection: claim.Connection, CalledAt: at, UntilAt: until, QuietSince: quiet, WaitsUntil: nullableTime(&waits),
+	}
 	var claimed int64
 	var err error
 	if s.postgres != nil {
-		claimed, err = s.postgres.ClaimIndexerCall(ctx, postgres.ClaimIndexerCallParams{
-			ID: claim.SiteID, Connection: claim.Connection, CalledAt: at, UntilAt: until, QuietSince: quiet, WaitsUntil: nullableTime(&waits),
-		})
+		claimed, err = s.postgres.ClaimIndexerCall(ctx, values)
 	} else {
 		claimed, err = s.sqlite.ClaimIndexerCall(ctx, sqlite.ClaimIndexerCallParams{
 			ID: claim.SiteID, Connection: claim.Connection, CalledAt: formatSQLiteTime(at),
 			UntilAt: formatSQLiteTime(until), QuietSince: formatSQLiteTime(quiet), WaitsUntil: sqliteNullableTime(&waits),
 		})
+	}
+	if err == nil && claimed == 0 { // Only a site without a definition is in the table above.
+		claimed, err = s.claimDefinitionSite(ctx, values)
 	}
 	if err != nil {
 		return false, fmt.Errorf("claim a call to an indexer site: %w", err)
@@ -300,6 +344,9 @@ func (s *indexerSites) ReleaseIndexerCall(ctx context.Context, claim core.Indexe
 		err = s.sqlite.ReleaseIndexerCall(ctx, sqlite.ReleaseIndexerCallParams{
 			ID: claim.SiteID, UntilAt: formatSQLiteTime(until), NextAt: formatSQLiteTime(next),
 		})
+	}
+	if err == nil {
+		err = s.releaseDefinitionSite(ctx, claim.SiteID, until, next)
 	}
 	if err != nil {
 		return fmt.Errorf("release an indexer site: %w", err)

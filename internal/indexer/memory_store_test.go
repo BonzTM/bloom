@@ -42,7 +42,7 @@ func (s *memoryStore) CreateIndexerSite(_ context.Context, site core.IndexerSite
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rows[site.ID], s.called[site.ID] = site, site.CreatedAt
-	s.free[site.ID] = site.CreatedAt.Add(core.IndexerCallGap)
+	s.free[site.ID] = site.CreatedAt.Add(site.CallGap())
 	return nil
 }
 
@@ -120,6 +120,21 @@ func (s *memoryStore) RecordIndexerAnswer(_ context.Context, id string, connecti
 		s.rows[id] = row
 		return nil
 	}
+}
+
+func (*memoryStore) HideDefinitionSites(context.Context) error { return nil }
+
+func (s *memoryStore) RetryUnreadableSites(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, row := range s.rows {
+		if row.Failure != nil && row.Failure.Reason == string(core.IndexerUnreadable) {
+			failure := *row.Failure
+			failure.WaitUntil, row.Failure = failure.Since, &failure
+			s.rows[id], s.called[id] = row, time.Time{}
+		}
+	}
+	return nil
 }
 
 func waits(row core.IndexerSiteRecord, now time.Time) bool {

@@ -14,6 +14,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
 
@@ -98,6 +99,8 @@ func indexerProcess(t *testing.T, cfg config.DatabaseConfig, site *countingSite)
 			return site, nil
 		},
 		SwitchedAt: func(context.Context) (time.Time, error) { return time.Time{}, nil },
+		// None of these sites has a definition.
+		Definitions: &sets.Catalog{}, NewDefinitionSite: indexer.NewDefinitionSites(nil, nil),
 	})
 	if err != nil {
 		t.Fatal(err)
