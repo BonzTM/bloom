@@ -1,6 +1,7 @@
 package indexer_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,8 @@ type accounts struct {
 	// answer is what a sending gets in place of a judgment, and away means that it never arrives.
 	answer error
 	away   bool
+	// before is why it never arrives. Empty stands for no connection.
+	before core.IndexerErrorKind
 	// quiet makes it show an empty list and no refusal to a guest. Only a look tells more.
 	quiet bool
 	// wait is what the site asks for together with a refusal of the session.
@@ -76,14 +79,14 @@ func (s *passwordSite) Login(context.Context) (core.SecretText, error) {
 
 func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
 	s.accounts.mu.Lock()
-	takes, answer, away := s.accounts.takes, s.accounts.answer, s.accounts.away
+	takes, answer, away, before := s.accounts.takes, s.accounts.answer, s.accounts.away, cmp.Or(s.accounts.before, core.IndexerUnavailable)
 	s.accounts.mu.Unlock()
 	s.session, s.changed = "", true
 	if code, entered := s.values["2facode"]; entered && code == "" {
 		return false, &core.IndexerError{Operation: "login", Kind: core.IndexerNeedsCode}
 	}
 	if away {
-		return false, &core.IndexerError{Operation: "login", Kind: core.IndexerUnavailable}
+		return false, &core.IndexerError{Operation: "login", Kind: before}
 	}
 	if err := s.call(ctx, "signin"); err != nil {
 		return true, err
@@ -200,9 +203,23 @@ func (h *searchHarness) restarted(t *testing.T) (*indexer.Service, *indexer.Sear
 	return service, searches
 }
 
+// allUses and made can be asked while a worker goes on.
+func (h *harness) allUses() []core.IndexerUse {
+	h.store.mu.Lock()
+	defer h.store.mu.Unlock()
+	return slices.Clone(h.store.uses)
+}
+
+// made is how often the site has signed somebody in.
+func (h *harness) made() int {
+	h.world.accounts.mu.Lock()
+	defer h.world.accounts.mu.Unlock()
+	return h.world.accounts.made
+}
+
 func (h *harness) uses(kind core.IndexerUseKind) int {
 	count := 0
-	for _, use := range h.store.uses {
+	for _, use := range h.allUses() {
 		if use.Kind == kind {
 			count++
 		}
@@ -327,7 +344,7 @@ func TestUnclearSignInsAreFew(t *testing.T) {
 		if got := h.operations(before); strings.Count(got, "signin") != 3 {
 			t.Errorf("in a day the site got %q", got)
 		}
-		if failure := h.failure(t, site.ID); failure.Reason != "login_paused" || failure.WaitUntil.Sub(h.store.uses[0].At) < 24*time.Hour {
+		if failure := h.failure(t, site.ID); failure.Reason != "login_paused" || failure.WaitUntil.Sub(h.allUses()[0].At) < 24*time.Hour {
 			t.Errorf("the failure is %+v", failure)
 		}
 		h.world.accounts.answer = nil
@@ -338,17 +355,25 @@ func TestUnclearSignInsAreFew(t *testing.T) {
 	})
 }
 
-// The site is away, so it never got the password. That does not count.
+// The site is away, or a bot check stands before it, so it never got the password. That does
+// not count, also when it lasts for half a day, and the site works again afterwards.
 func TestSignInThatNeverArrived(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h, site := newPasswordHarness(t)
-		defer signIns(t, h.service)()
-		h.world.accounts.session, h.world.accounts.away = 0, true
-		h.watch(t, 12*time.Hour)
-		if failure := h.failure(t, site.ID); failure.Reason != "unavailable" || h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn) != 0 {
-			t.Errorf("%+v with %d uses", failure, h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn))
-		}
-	})
+	for _, reason := range []core.IndexerErrorKind{core.IndexerUnavailable, core.IndexerNeedsHelper} {
+		synctest.Test(t, func(t *testing.T) {
+			h, site := newPasswordHarness(t)
+			defer signIns(t, h.service)()
+			h.world.accounts.session, h.world.accounts.away, h.world.accounts.before = 0, true, reason
+			h.watch(t, 12*time.Hour)
+			if failure := h.failure(t, site.ID); failure.Reason != string(reason) || failure.Count < 4 || h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn) != 0 {
+				t.Errorf("%+v with %d uses", failure, h.uses(core.IndexerUseUnsure)+h.uses(core.IndexerUseSignIn))
+			}
+			h.world.accounts.away = false
+			h.watch(t, 2*time.Hour)
+			if failure := h.failure(t, site.ID); failure.Count != 0 || h.uses(core.IndexerUseSignIn) != 1 {
+				t.Errorf("afterwards: %+v with %d sign-ins", failure, h.uses(core.IndexerUseSignIn))
+			}
+		})
+	}
 }
 
 // Signing in takes longer than the search may. The search says so, which is no failure, the
@@ -363,6 +388,7 @@ func TestSlowSignInGoesOn(t *testing.T) {
 			t.Errorf("the first search: %+v", alpha)
 		}
 		time.Sleep(time.Minute)
+		synctest.Wait()
 		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.operations(before) != "refused signin search" {
 			t.Errorf("the next one: %+v after %q", alpha, h.operations(before))
 		}
@@ -395,20 +421,20 @@ func TestSessionOfAPassword(t *testing.T) {
 		settings := usualAlpha()
 		settings.Values = given("sort", "new")
 		changed, err := h.service.Update(t.Context(), site.ID, 1, settings)
-		if err != nil || h.world.accounts.made != 1 {
-			t.Fatalf("another order: %v after %d sign-ins", err, h.world.accounts.made)
+		if err != nil || h.made() != 1 {
+			t.Fatalf("another order: %v after %d sign-ins", err, h.made())
 		}
 		settings.Values = given("user", "somebody else")
-		if _, err = h.service.Update(t.Context(), site.ID, changed.Revision, settings); err != nil || h.world.accounts.made != 2 {
-			t.Errorf("another name: %v after %d sign-ins", err, h.world.accounts.made)
+		if _, err = h.service.Update(t.Context(), site.ID, changed.Revision, settings); err != nil || h.made() != 2 {
+			t.Errorf("another name: %v after %d sign-ins", err, h.made())
 		}
 		time.Sleep(29 * 24 * time.Hour)
-		if h.searchAt(t, h.searches); h.world.accounts.made != 2 {
-			t.Errorf("%d sign-ins after 29 days", h.world.accounts.made)
+		if h.searchAt(t, h.searches); h.made() != 2 {
+			t.Errorf("%d sign-ins after 29 days", h.made())
 		}
 		time.Sleep(25 * time.Hour)
-		if alpha := h.searchAt(t, h.searches)["Alpha"]; h.world.accounts.made != 3 || alpha.Found != 1 {
-			t.Errorf("%d sign-ins after 30 days, %+v", h.world.accounts.made, alpha)
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; h.made() != 3 || alpha.Found != 1 {
+			t.Errorf("%d sign-ins after 30 days, %+v", h.made(), alpha)
 		}
 	})
 }
@@ -422,6 +448,7 @@ func TestRefusalThatComesLate(t *testing.T) {
 		h.world.accounts.session, h.world.accounts.password, h.world.accounts.takes = 0, "another one", 45*time.Second
 		h.searchAt(t, h.searches)
 		time.Sleep(time.Minute)
+		synctest.Wait()
 		if failure := h.failure(t, site.ID); failure.Reason != "login_refused" || failure.Count != 1 {
 			t.Errorf("the failure is %+v", failure)
 		}
@@ -440,16 +467,16 @@ func TestSiteThatForgetsEachSession(t *testing.T) {
 			t.Errorf("the first search: %+v", alpha)
 		}
 		forget()
-		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.State != core.ReleaseSearchBusy || h.world.accounts.made != 2 {
-			t.Errorf("a search soon afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.State != core.ReleaseSearchBusy || h.made() != 2 {
+			t.Errorf("a search soon afterwards: %+v after %d sign-ins", alpha, h.made())
 		}
 		for range 20 {
 			time.Sleep(time.Hour)
 			forget()
 			h.searchAt(t, h.searches)
 		}
-		if h.world.accounts.made != 1+10 {
-			t.Errorf("the site got the password %d times in a day, want 10", h.world.accounts.made-1)
+		if h.made() != 1+10 {
+			t.Errorf("the site got the password %d times in a day, want 10", h.made()-1)
 		}
 	})
 }
@@ -462,9 +489,11 @@ func TestSignInHasItsOwnLimit(t *testing.T) {
 		defer signIns(t, h.service)()
 		h.world.accounts.session, h.world.accounts.takes = 0, time.Hour
 		h.searchAt(t, h.searches)
-		began := h.store.uses[len(h.store.uses)-1].At
+		uses := h.allUses()
+		began := uses[len(uses)-1].At
 		for time.Since(began) < 10*time.Minute {
 			time.Sleep(time.Second)
+			synctest.Wait() // The sign-in can end at the same moment.
 			if now, err := h.store.GetIndexerSite(t.Context(), site.ID); err != nil || now.Failure != nil {
 				break
 			}
@@ -592,12 +621,12 @@ func TestTryOfADefinitionSendsNoPassword(t *testing.T) {
 			t.Errorf("the site got %q, and its failure is %+v", got, h.store.rows[site.ID].Failure)
 		}
 		h.watch(t, 20*time.Minute)
-		if h.world.accounts.made != 2 {
-			t.Errorf("%d sign-ins after the regular check, want 2", h.world.accounts.made)
+		if h.made() != 2 {
+			t.Errorf("%d sign-ins after the regular check, want 2", h.made())
 		}
 		h.update(t, time.Hour)
-		if update := h.updateOf(site.ID); update.State != core.DefinitionCurrent || update.Version != "2" || h.world.accounts.made != 2 {
-			t.Errorf("with a session, the site stands at %+v after %d sign-ins", update, h.world.accounts.made)
+		if update := h.updateOf(site.ID); update.State != core.DefinitionCurrent || update.Version != "2" || h.made() != 2 {
+			t.Errorf("with a session, the site stands at %+v after %d sign-ins", update, h.made())
 		}
 	})
 }
@@ -611,8 +640,8 @@ func TestSessionThatEndsDuringATry(t *testing.T) {
 		h.world.afterCapabilities = func() { h.world.accounts.session = 0 }
 		h.publish("2", version("better"))
 		h.update(t, time.Minute)
-		if update := h.updateOf(site.ID); update.State != core.DefinitionWaiting || update.Reason != "signed_out" || h.world.accounts.made != 1 {
-			t.Errorf("the site stands at %+v after %d sign-ins", update, h.world.accounts.made)
+		if update := h.updateOf(site.ID); update.State != core.DefinitionWaiting || update.Reason != "signed_out" || h.made() != 1 {
+			t.Errorf("the site stands at %+v after %d sign-ins", update, h.made())
 		}
 		h.watch(t, 20*time.Minute)
 		h.update(t, time.Hour)
@@ -676,8 +705,8 @@ func TestRefusedSessionWithAWait(t *testing.T) {
 				if name == "a try of a newer file" { // It ends no session, so the next call would meet the wait itself.
 					h.world.accounts.wait = 0
 				}
-				if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 2 {
-					t.Errorf("after the wait: %+v with %d sign-ins, want 2", alpha, h.world.accounts.made)
+				if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.made() != 2 {
+					t.Errorf("after the wait: %+v with %d sign-ins, want 2", alpha, h.made())
 				}
 			})
 		})
@@ -727,14 +756,14 @@ func TestDefinitionThatDoesNotFindTheLogin(t *testing.T) {
 		if update := h.updateOf(site.ID); update.State != core.DefinitionBroken || update.Reason != "login_not_found" {
 			t.Errorf("the site stands at %+v", update)
 		}
-		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 1 {
-			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.made() != 1 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.made())
 		}
 		h.publish("3", version("misreads too"))
 		h.world.accounts.session = 0
 		h.update(t, time.Minute)
-		if update := h.updateOf(site.ID); update.State != core.DefinitionWaiting || h.world.accounts.made != 1 {
-			t.Errorf("while the copy is signed out too, the site stands at %+v after %d sign-ins", update, h.world.accounts.made)
+		if update := h.updateOf(site.ID); update.State != core.DefinitionWaiting || h.made() != 1 {
+			t.Errorf("while the copy is signed out too, the site stands at %+v after %d sign-ins", update, h.made())
 		}
 	})
 }

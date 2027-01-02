@@ -124,6 +124,8 @@ it.each([
   ["login_refused", "refuses this name or this password"],
   ["needs_code", "enter the code of this moment"],
   ["login_unclear", "does not show whether it took them"],
+  ["needs_helper", "Your settings are not the cause"],
+  ["bot_check_elsewhere", "Another host that the site uses"],
   ["unavailable", "does not answer"],
   ["a_reason_of_a_newer_server", "check of the site failed"],
 ])("explains the reason %s", async (reason, sentence) => {

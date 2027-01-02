@@ -150,11 +150,11 @@ func TestAMagnetLinkNeedsNoCall(t *testing.T) {
 		const magnet = "magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a"
 		h.world.answers = map[string]core.IndexerResults{"https://good.test/api": {Releases: []core.IndexerRelease{{Title: "one", Link: core.NewSecretText(magnet)}}}}
 		ref := h.foundRelease(t)
-		uses := len(h.store.uses)
+		uses := len(h.allUses())
 		h.world.file = core.IndexerFile{Magnet: core.NewSecretText(magnet)}
 		file, err := h.searches.FetchRelease(t.Context(), ref)
-		if err != nil || file.Magnet.Reveal() != magnet || len(h.store.uses) != uses {
-			t.Errorf("FetchRelease = %+v, %v with %d counted calls", file, err, len(h.store.uses)-uses)
+		if err != nil || file.Magnet.Reveal() != magnet || len(h.allUses()) != uses {
+			t.Errorf("FetchRelease = %+v, %v with %d counted calls", file, err, len(h.allUses())-uses)
 		}
 	})
 }

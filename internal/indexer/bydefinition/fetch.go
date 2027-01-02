@@ -264,9 +264,9 @@ func (f *fetch) file(ctx context.Context, link string) (core.IndexerFile, error)
 	var response outbound.Response
 	var err error
 	if download := f.site.Definition.Download; download != nil && strings.EqualFold(download.Method, http.MethodPost) {
-		response, err = f.guard.Post(ctx, outbound.Post{URL: link, Header: f.header, ContentType: formType, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile})
+		response, err = f.post(ctx, outbound.Post{URL: link, Header: f.header, ContentType: formType, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile})
 	} else {
-		response, err = f.guard.Get(ctx, outbound.Request{URL: link, Header: f.header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true})
+		response, err = f.Client.get(ctx, outbound.Request{URL: link, Header: f.header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true})
 	}
 	if err != nil {
 		return core.IndexerFile{}, reply.GuardFailure(fetchOperation, err)

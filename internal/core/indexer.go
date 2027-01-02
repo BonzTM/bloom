@@ -152,6 +152,9 @@ const (
 	// IndexerLoginPaused reports that the name and the password went out as often as Bloom sends
 	// them in a day, so this time they did not. RetryAfter says when they can again.
 	IndexerLoginPaused IndexerErrorKind = "login_paused"
+	// IndexerNeedsHelper reports that a bot check stands before the site, which only a real
+	// browser passes. The site itself got no call.
+	IndexerNeedsHelper IndexerErrorKind = "needs_helper"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerGone reports that the site does not have the file of a release any more. Only
@@ -165,6 +168,18 @@ const (
 	// IndexerBlocked reports that Bloom refused an address. Reason says why.
 	IndexerBlocked IndexerErrorKind = "blocked"
 )
+
+// IsWaitOfSite tells a failure during which the site wants no calls, is away, or is behind a bot
+// check. A newer definition changes nothing about it. The queries of the indexer sites have the
+// same list.
+func IsWaitOfSite(reason string) bool {
+	switch IndexerErrorKind(reason) {
+	case IndexerLimited, IndexerUnavailable, IndexerTimeout, IndexerNeedsHelper:
+		return true
+	default:
+		return false
+	}
+}
 
 // IndexerError is safe to log and to show. It has no text from the site, because a
 // site can repeat the key in it.

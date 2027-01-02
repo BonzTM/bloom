@@ -275,7 +275,7 @@ func testDefinitionUpdates(t *testing.T, store db.IndexerSiteStore) {
 	}
 	due("set-1", now, site.ID)
 	// A wait that the site did not ask for does not hold the first look at a set.
-	for reason, isDue := range map[string]bool{"unauthorized": true, "malformed": true, "limited": false, "unavailable": false, "timeout": false} {
+	for reason, isDue := range map[string]bool{"unauthorized": true, "malformed": true, "limited": false, "unavailable": false, "timeout": false, "needs_helper": false} {
 		if err := store.RecordIndexerFailure(t.Context(), waits.ID, 0, core.IndexerFailure{Count: 1, Since: now, Reason: reason, WaitUntil: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
@@ -419,6 +419,7 @@ func testUseNewerDefinition(t *testing.T, pool *sql.DB, store db.IndexerSiteStor
 		{"limited", time.Hour, true},
 		{"unavailable", time.Hour, true},
 		{"timeout", time.Hour, true},
+		{"needs_helper", time.Hour, true},
 		{"limited", -time.Second, false},
 		{"unauthorized", 6 * time.Hour, false},
 	} {
@@ -448,6 +449,7 @@ func testTryKeepsToWaits(t *testing.T, store db.IndexerSiteStore, siteID string,
 		{"limited", time.Hour, true, false},
 		{"unavailable", time.Hour, true, false},
 		{"timeout", time.Hour, true, false},
+		{"needs_helper", time.Hour, true, false},
 		{"limited", -time.Second, true, true},
 		{"limited", time.Hour, false, true},
 		{"malformed", 3 * time.Hour, true, false},

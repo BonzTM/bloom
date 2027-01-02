@@ -70,6 +70,7 @@ func (h *searchHarness) searchAt(t *testing.T, processes ...*indexer.Searches) m
 		ids = append(ids, search.ID)
 	}
 	time.Sleep(core.ReleaseSearchTime + time.Second)
+	synctest.Wait() // A sign-in can go on after the search, so nobody writes while a test reads.
 	return h.states(t, ids[0])
 }
 

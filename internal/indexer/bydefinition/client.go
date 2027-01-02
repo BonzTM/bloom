@@ -346,11 +346,11 @@ func (c *Client) receive(ctx context.Context, request definition.Request, maxByt
 
 func (c *Client) send(ctx context.Context, request definition.Request, maxBytes int64, receive outbound.Receiver) (outbound.Response, error) {
 	if request.Method == http.MethodPost {
-		return c.guard.Post(ctx, outbound.Post{
+		return c.post(ctx, outbound.Post{
 			URL: request.URL, Header: request.Header, ContentType: formType, Body: request.Form, MaxBytes: maxBytes, Receive: receive,
 		})
 	}
-	return c.guard.Get(ctx, outbound.Request{URL: request.URL, Header: request.Header, MaxBytes: maxBytes, Receive: receive})
+	return c.get(ctx, outbound.Request{URL: request.URL, Header: request.Header, MaxBytes: maxBytes, Receive: receive})
 }
 
 // collect adds the results with whole links. One that shows a credential on a page is left

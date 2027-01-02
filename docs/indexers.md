@@ -135,6 +135,10 @@ Bloom then checks the site with its next regular call, which can be up to 15 min
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
 waits.
 
+Some sites check that a person with a browser is there before they answer. Bloom cannot pass such a bot check
+yet. It says so, and your key or cookie is not the cause. The check can end by itself, so Bloom tries again
+after the usual waits. Bloom recognizes the check of Cloudflare.
+
 **Needs a newer version of Bloom** is no failure. It stands at a site whose definition only a later version
 can use, for example after you went back one version. Bloom does not call the site, and tries it again after
 the next upgrade.

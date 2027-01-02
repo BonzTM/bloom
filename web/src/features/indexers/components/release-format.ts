@@ -18,6 +18,7 @@ const PASSING: Readonly<Record<string, string>> = {
   rejected: "It refuses this search.",
   malformed: "Its answer is not one of an indexer.",
   certificate: "Its certificate is not valid.",
+  needs_helper: "It has a bot check, which Bloom cannot pass yet.",
 };
 
 // Why a site failed, in one sentence.
@@ -74,6 +75,9 @@ const NO_FILE: Readonly<Record<string, string>> = {
   unknown_answer: "answered in a way that Bloom does not know.",
   unavailable: "does not answer.",
   timeout: "took too long to answer.",
+  needs_helper: "has a bot check, which Bloom cannot pass yet.",
+  bot_check_elsewhere:
+    "keeps this file at a host with a bot check, which Bloom cannot pass.",
 };
 
 function saveErrors(site: string): Readonly<Record<string, string>> {

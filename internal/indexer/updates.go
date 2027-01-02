@@ -257,13 +257,13 @@ func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next c
 		return s.Store.RecordDefinitionUpdate(ctx, stored.ID, stored.Revision, "", before) // As if nobody had looked.
 	case waits: // Somebody else's call failed between the ones of the try.
 		reason := ""
-		if isAskedForReason(pause.Reason) {
+		if core.IsWaitOfSite(pause.Reason) {
 			reason = pause.Reason
 		}
 		update = s.later(update, reason, err)
 	case !isOfSite:
 		return err
-	case failed.Kind == core.IndexerTimeout || failed.Kind == core.IndexerUnavailable || failed.Kind == core.IndexerLimited:
+	case core.IsWaitOfSite(string(failed.Kind)):
 		update = s.later(update, FailureReason(err), err)
 	default:
 		update.State, update.Tries, update.Reason, update.Host = core.DefinitionBroken, 0, FailureReason(err), failed.Host
@@ -292,16 +292,6 @@ func (s *Service) askedWait(err error) time.Duration {
 		return min(failed.RetryAfter, maxWait)
 	}
 	return 0
-}
-
-// isAskedFor tells a wait that the site wants, or during which it is away, from one that Bloom
-// set because its copy does not work.
-func isAskedFor(failure *core.IndexerFailure) bool {
-	return failure != nil && isAskedForReason(failure.Reason)
-}
-
-func isAskedForReason(reason string) bool {
-	return slices.Contains([]core.IndexerErrorKind{core.IndexerLimited, core.IndexerUnavailable, core.IndexerTimeout}, core.IndexerErrorKind(reason))
 }
 
 // waitsForItsRepair tells that the copy of a site fails, and that a try of a newer file is due.

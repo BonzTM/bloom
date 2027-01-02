@@ -64,11 +64,12 @@ func (s definitionShelf) File(ctx context.Context, siteID string) (core.SiteDefi
 	}
 	shelfLock.RLock()
 	text, ok := s[siteID]
+	problem := s["problem"]
 	shelfLock.RUnlock()
 	if !ok {
 		return core.SiteDefinition{}, set, core.ErrNotFound
 	}
-	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text), Problem: s["problem"]}, set, nil
+	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text), Problem: problem}, set, nil
 }
 
 func usualDefinitions() definitionShelf {

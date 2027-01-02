@@ -132,7 +132,7 @@ func TestForgottenSessionCostsOneLook(t *testing.T) {
 					t.Errorf("the site has the failure %+v and %d sessions", h.store.rows[site.ID].Failure, len(h.store.sessions[site.ID]))
 				}
 				searches := 0
-				for _, use := range h.store.uses {
+				for _, use := range h.allUses() {
 					if use.Kind == core.IndexerUseSearch {
 						searches++
 					}
