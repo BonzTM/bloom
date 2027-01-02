@@ -38,12 +38,12 @@ type Definitions interface {
 
 // DefinitionSiteFactory returns the client for a site with a definition. values are all
 // settings, also the secret ones.
-type DefinitionSiteFactory func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (SiteClient, error)
+type DefinitionSiteFactory func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error, passes bydefinition.Passes) (SiteClient, error)
 
 // NewDefinitionSites returns the factory outside of tests. All sites share the reader, which
 // limits their work together.
 func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slog.Logger) DefinitionSiteFactory {
-	return func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (SiteClient, error) {
+	return func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error, passes bydefinition.Passes) (SiteClient, error) {
 		read, err := readCopy(content)
 		if problem, ok := errors.AsType[*definition.Error](err); ok {
 			definition.LogFault(logger, site.Definition.ID, problem)
@@ -59,7 +59,7 @@ func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slo
 		}
 		return bydefinition.New(bydefinition.Config{
 			Site:    definition.Site{Definition: read, Address: site.Address, Settings: values, SecretNames: site.Definition.SecretNames},
-			CallGap: site.CallGap(), Hosts: site.Hosts, Admit: admit, Reader: reader, Clock: clock,
+			CallGap: site.CallGap(), Hosts: site.Hosts, Admit: admit, Reader: reader, Clock: clock, Passes: passes,
 		})
 	}
 }

@@ -26,6 +26,7 @@ type IndexerSiteStore interface {
 	core.IndexerSiteUpdates
 	core.IndexerSessions
 	core.IndexerLogins
+	core.IndexerPasses
 }
 
 type indexerSites struct {
@@ -124,7 +125,7 @@ func sqliteIndexerSiteRow(row sqlite.GetIndexerSiteRow) (postgres.GetIndexerSite
 		CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID, Revision: row.Revision,
 		CreatedAt: created, UpdatedAt: updated, Connection: row.Connection, Failures: row.Failures, NeedsSearch: row.NeedsSearch != 0, FailureReason: row.FailureReason, FailureHost: row.FailureHost,
 		FailedSince: optional[0], WaitUntil: optional[1], TurnedOffAt: optional[2], DefinitionOffAt: optional[3],
-		DefinitionID: row.DefinitionID, Format: row.Format, Version: row.Version, RequestDelayMs: row.RequestDelayMs, Settings: row.Settings, SecretNames: row.SecretNames, Source: row.Source,
+		DefinitionID: row.DefinitionID, Format: row.Format, Version: row.Version, RequestDelayMs: row.RequestDelayMs, Settings: row.Settings, SecretNames: row.SecretNames, UseHelper: sqliteBoolFromNull(row.UseHelper), Source: row.Source,
 		UpdateState: row.UpdateState, UpdateChecksum: row.UpdateChecksum, UpdateVersion: row.UpdateVersion, UpdateSource: row.UpdateSource,
 		UpdateReason: row.UpdateReason, UpdateHost: row.UpdateHost, UpdateTries: row.UpdateTries, UpdateAt: optional[4],
 	}, errors.Join(createdErr, updatedErr, optionalErr)
@@ -243,7 +244,7 @@ func (s *indexerSites) UpdateIndexerSite(ctx context.Context, site core.IndexerS
 		if err := s.updateRow(ctx, site, newConnection); err != nil {
 			return err
 		}
-		if err := s.changeDefinition(ctx, site); err != nil || !newConnection {
+		if err := errors.Join(s.changeDefinition(ctx, site), s.deleteUnusedPasses(ctx)); err != nil || !newConnection {
 			return indexerSiteWriteError("update indexer site", err)
 		}
 		return s.beginSession(ctx, site)

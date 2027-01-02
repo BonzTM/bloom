@@ -2,7 +2,7 @@
 SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
-       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names, used.use_helper,
        used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
        used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
@@ -15,7 +15,7 @@ LIMIT sqlc.arg(page_size);
 SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
-       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names, used.use_helper,
        used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
        used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
@@ -103,16 +103,16 @@ WHERE id = sqlc.arg(id) AND turned_off_at IS NOT NULL
 -- The next ones are for a site with a definition. They do the same as the ones above.
 -- name: CreateIndexerSiteDefinition :exec
 INSERT INTO indexer_site_definitions (
-    site_id, definition_id, format, version, source, request_delay_ms, content, settings, secret_names, called_at, free_at
+    site_id, definition_id, format, version, source, request_delay_ms, content, settings, secret_names, use_helper, called_at, free_at
 ) VALUES (
     sqlc.arg(site_id), sqlc.arg(definition_id), sqlc.arg(format), sqlc.arg(version), sqlc.arg(source), sqlc.arg(request_delay_ms),
-    sqlc.arg(content), sqlc.arg(settings), sqlc.arg(secret_names), sqlc.arg(called_at), sqlc.arg(free_at)
+    sqlc.arg(content), sqlc.arg(settings), sqlc.arg(secret_names), sqlc.arg(use_helper), sqlc.arg(called_at), sqlc.arg(free_at)
 );
 
 -- name: UpdateIndexerSiteDefinition :execrows
 UPDATE indexer_site_definitions
 SET format = sqlc.arg(format), version = sqlc.arg(version), source = sqlc.arg(source), request_delay_ms = sqlc.arg(request_delay_ms), content = sqlc.arg(content),
-    settings = sqlc.arg(settings), secret_names = sqlc.arg(secret_names),
+    settings = sqlc.arg(settings), secret_names = sqlc.arg(secret_names), use_helper = sqlc.arg(use_helper),
     judged_set_id = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE judged_set_id END,
     update_at = CASE WHEN sqlc.arg(update_checksum) = '' THEN NULL ELSE update_at END,
     update_state = CASE WHEN sqlc.arg(update_checksum) = '' THEN '' ELSE update_state END,

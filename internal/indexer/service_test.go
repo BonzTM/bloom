@@ -15,6 +15,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/bydefinition"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
 
@@ -90,6 +91,8 @@ type world struct {
 	afterCapabilities func()
 	// accounts makes each site with a definition one that takes a name and a password.
 	accounts *accounts
+	// passes is what the last client of a site with a definition got.
+	passes bydefinition.Passes
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {
@@ -107,6 +110,7 @@ type fakeSite struct {
 	address, key string
 	hosts        []string
 	admit        func(context.Context) error
+	passes       bydefinition.Passes
 }
 
 func (s *fakeSite) call(ctx context.Context, operation string) error {

@@ -38,6 +38,8 @@ type Config struct {
 	Hosts []string
 	// Admit is asked before each further call, such as a redirect.
 	Admit func(ctx context.Context) error
+	// Passes is nil for a site without the helper for bot checks.
+	Passes Passes
 	// Reader is the one of the process.
 	Reader *definition.Reader
 	Clock  core.Clock
@@ -67,6 +69,10 @@ type Client struct {
 	// answer to one. Each is for the next sign-in only.
 	showsPicture bool
 	answered     *answeredPicture
+	passes       Passes
+	// checkedPage is for CheckedPage. followsLink says that a link of the site is being followed.
+	checkedPage string
+	followsLink bool
 }
 
 var _ core.Indexer = (*Client)(nil)
@@ -95,7 +101,7 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("site address: %w", err)
 	}
-	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap, pasted: pasted, cookies: cookies}, nil
+	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap, pasted: pasted, cookies: cookies, passes: config.Passes}, nil
 }
 
 // HoldsSecret reports whether a text has a credential of the site in it.

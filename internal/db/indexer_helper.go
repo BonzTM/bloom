@@ -69,7 +69,16 @@ func (s *indexerHelper) SaveIndexerHelper(ctx context.Context, helper core.Index
 	if err != nil {
 		return fmt.Errorf("save indexer helper: %w", err)
 	}
-	return nil
+	return s.forgetPasses(ctx)
+}
+
+// forgetPasses takes away what the helper before has got: a pass belongs to its browser and its
+// public address.
+func (s *indexerHelper) forgetPasses(ctx context.Context) error {
+	if s.postgres != nil {
+		return passError("delete", s.postgres.DeleteIndexerPasses(ctx))
+	}
+	return passError("delete", s.sqlite.DeleteIndexerPasses(ctx))
 }
 
 func (s *indexerHelper) DeleteIndexerHelper(ctx context.Context) error {
@@ -82,5 +91,5 @@ func (s *indexerHelper) DeleteIndexerHelper(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("delete indexer helper: %w", err)
 	}
-	return nil
+	return s.forgetPasses(ctx)
 }

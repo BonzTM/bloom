@@ -106,6 +106,8 @@ type IndexerSiteDefinition struct {
 	Settings map[string]string
 	// SecretNames are the settings with a stored secret, in the order of their names.
 	SecretNames []string
+	// UsesHelper says that the helper may pass the bot check of the site (SD-9).
+	UsesHelper bool
 	// NeedsNewer says that only a later version of Bloom can use the definition, for example
 	// after one step back. It is no failure of the site. Only the service sets it.
 	NeedsNewer bool
@@ -190,6 +192,25 @@ type IndexerSessions interface {
 	SaveIndexerSession(ctx context.Context, siteID string, connection int64, session IndexerSession) error
 	// DeleteIndexerSession leaves the session of another connection alone.
 	DeleteIndexerSession(ctx context.Context, siteID string, connection int64) error
+}
+
+// IndexerPass is what lets Bloom through the bot check of a site, sealed.
+type IndexerPass struct {
+	Sealed           []byte
+	PassedAt, EndsAt time.Time
+}
+
+// IndexerPasses keeps one pass for each site, for all processes. It belongs to the origin and
+// not to the account, so another login goes on with it.
+type IndexerPasses interface {
+	// IndexerPass returns ErrNotFound when the site has none.
+	IndexerPass(ctx context.Context, siteID string) (IndexerPass, error)
+	// SaveIndexerPass returns ErrIndexerSiteChanged when the site is gone.
+	SaveIndexerPass(ctx context.Context, siteID string, pass IndexerPass) error
+	// ChangeIndexerPass replaces the sealed part of the pass of this time, and of no other one.
+	ChangeIndexerPass(ctx context.Context, siteID string, passedAt time.Time, sealed []byte) error
+	// DeleteIndexerPass leaves the pass of a later time alone.
+	DeleteIndexerPass(ctx context.Context, siteID string, passedAt time.Time) error
 }
 
 // IndexerLogins remembers that a site has refused a name and a password. Bloom never sends

@@ -127,6 +127,10 @@ type Client struct {
 	origin  *url.URL
 	hosts   []string
 	cookies *Cookies
+	// pass and browser are those of UsePass.
+	pass    *Cookies
+	browser string
+	passMu  sync.Mutex
 	// secrets grows with each cookie that the origin sets.
 	secrets   []*regexp.Regexp
 	secretsMu sync.RWMutex
@@ -431,11 +435,8 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 	if one.header != nil && atOrigin {
 		request.Header = one.header.Clone()
 	}
-	if c.cookies != nil {
-		request.Header.Del("Cookie")
-		if cookie := c.cookies.header(target); atOrigin && cookie != "" {
-			request.Header.Set("Cookie", cookie)
-		}
+	if atOrigin {
+		c.introduce(request)
 	}
 	if request.Header.Get("User-Agent") == "" {
 		request.Header.Set("User-Agent", "Bloom")
@@ -448,10 +449,8 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 		return Response{}, err
 	}
 	defer func() { _ = answer.Body.Close() }()
-	if c.cookies != nil && atOrigin {
-		for _, value := range c.cookies.take(target, answer.Header) {
-			c.addSecret(value)
-		}
+	if atOrigin {
+		c.keepCookies(request, answer.Header)
 	}
 	response := Response{Status: answer.StatusCode, Header: answer.Header}
 	if redirectOf(response) != "" {

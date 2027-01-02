@@ -77,13 +77,13 @@ func (c *Cookies) replace(kept []Cookie, changed bool) {
 }
 
 // header is the Cookie header for a call to the origin. One with a longer path comes first,
-// as in a browser.
-func (c *Cookies) header(target *url.URL) string {
+// as in a browser. It leaves out those whose name without tells, which can be nil.
+func (c *Cookies) header(target *url.URL, without func(name string) bool) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	fitting := slices.DeleteFunc(slices.Clone(c.kept), func(one Cookie) bool {
-		return one.isOver(now) || one.Secure && target.Scheme != "https" || !pathFits(one.Path, target.EscapedPath())
+		return without != nil && without(one.Name) || one.isOver(now) || one.Secure && target.Scheme != "https" || !pathFits(one.Path, target.EscapedPath())
 	})
 	slices.SortStableFunc(fitting, func(a, b Cookie) int { return len(b.Path) - len(a.Path) })
 	return headerOf(fitting)
@@ -112,16 +112,17 @@ func pathFits(path, target string) bool {
 	return below && (rest == "" || strings.HasSuffix(path, "/") || rest[0] == '/')
 }
 
-// take keeps what an answer of the origin sets, and returns the new values.
-func (c *Cookies) take(target *url.URL, header http.Header) []string {
+// take keeps what an answer of the origin sets, and returns the new values. It leaves out
+// those whose name without tells.
+func (c *Cookies) take(target *url.URL, header http.Header, without func(name string) bool) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	var values []string
 	for _, line := range header.Values("Set-Cookie") {
 		parsed, err := http.ParseSetCookie(line)
-		if err != nil {
-			continue // A browser leaves it out too.
+		if err != nil || without != nil && without(parsed.Name) {
+			continue // A browser leaves a broken one out too.
 		}
 		if cookie, ok := cookieOf(parsed, target, now); ok && c.put(cookie, now) {
 			values = append(values, cookie.Value)

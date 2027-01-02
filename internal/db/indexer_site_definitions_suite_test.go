@@ -55,6 +55,7 @@ func runDefinitionSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		"turned off and on":                     {defined, withoutPool(testIndexerSiteSwitch)},
 		"keeps its definition":                  {store, withoutPool(testSiteKeepsItsDefinition)},
 		"keeps its session":                     {store, withoutPool(testSiteKeepsItsSession)},
+		"SD-9 keeps its pass and the helper":    {store, withoutPool(testSiteKeepsItsPass)},
 		"remembers a refused login":             {store, withoutPool(testSiteRemembersARefusedLogin)},
 		"SD-12 an older version sees it as off": {store, testOlderVersionSeesOff},
 		"SD-7 stands to the set in use":         {store, withoutPool(testDefinitionUpdates)},

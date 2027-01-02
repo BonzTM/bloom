@@ -162,10 +162,10 @@ func (q *Queries) CreateIndexerSite(ctx context.Context, arg CreateIndexerSitePa
 
 const createIndexerSiteDefinition = `-- name: CreateIndexerSiteDefinition :exec
 INSERT INTO indexer_site_definitions (
-    site_id, definition_id, format, version, source, request_delay_ms, content, settings, secret_names, called_at, free_at
+    site_id, definition_id, format, version, source, request_delay_ms, content, settings, secret_names, use_helper, called_at, free_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11
+    $7, $8, $9, $10, $11, $12
 )
 `
 
@@ -179,6 +179,7 @@ type CreateIndexerSiteDefinitionParams struct {
 	Content        []byte
 	Settings       string
 	SecretNames    string
+	UseHelper      bool
 	CalledAt       time.Time
 	FreeAt         time.Time
 }
@@ -195,6 +196,7 @@ func (q *Queries) CreateIndexerSiteDefinition(ctx context.Context, arg CreateInd
 		arg.Content,
 		arg.Settings,
 		arg.SecretNames,
+		arg.UseHelper,
 		arg.CalledAt,
 		arg.FreeAt,
 	)
@@ -283,7 +285,7 @@ const getIndexerSite = `-- name: GetIndexerSite :one
 SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
-       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names, used.use_helper,
        used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
        used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
@@ -319,6 +321,7 @@ type GetIndexerSiteRow struct {
 	RequestDelayMs       sql.NullInt64
 	Settings             sql.NullString
 	SecretNames          sql.NullString
+	UseHelper            sql.NullBool
 	DefinitionOffAt      sql.NullTime
 	Source               sql.NullString
 	UpdateState          sql.NullString
@@ -362,6 +365,7 @@ func (q *Queries) GetIndexerSite(ctx context.Context, id string) (GetIndexerSite
 		&i.RequestDelayMs,
 		&i.Settings,
 		&i.SecretNames,
+		&i.UseHelper,
 		&i.DefinitionOffAt,
 		&i.Source,
 		&i.UpdateState,
@@ -426,7 +430,7 @@ const listIndexerSites = `-- name: ListIndexerSites :many
 SELECT site.id, site.protocol, site.name, site.address, site.allowed_hosts, site.searches_per_day, site.fetches_per_day,
        site.capabilities, site.credential_ciphertext, site.key_id, site.revision, site.created_at, site.updated_at,
        site.connection, site.failures, site.needs_search, site.failed_since, site.failure_reason, site.failure_host,
-       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names,
+       site.wait_until, site.turned_off_at, used.definition_id, used.format, used.version, used.request_delay_ms, used.settings, used.secret_names, used.use_helper,
        used.turned_off_at AS definition_off_at, used.source, used.update_state, used.update_checksum, used.update_version,
        used.update_source, used.update_reason, used.update_host, used.update_tries, used.update_at
 FROM indexer_sites AS site
@@ -469,6 +473,7 @@ type ListIndexerSitesRow struct {
 	RequestDelayMs       sql.NullInt64
 	Settings             sql.NullString
 	SecretNames          sql.NullString
+	UseHelper            sql.NullBool
 	DefinitionOffAt      sql.NullTime
 	Source               sql.NullString
 	UpdateState          sql.NullString
@@ -518,6 +523,7 @@ func (q *Queries) ListIndexerSites(ctx context.Context, arg ListIndexerSitesPara
 			&i.RequestDelayMs,
 			&i.Settings,
 			&i.SecretNames,
+			&i.UseHelper,
 			&i.DefinitionOffAt,
 			&i.Source,
 			&i.UpdateState,
@@ -872,17 +878,17 @@ func (q *Queries) UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSitePa
 const updateIndexerSiteDefinition = `-- name: UpdateIndexerSiteDefinition :execrows
 UPDATE indexer_site_definitions
 SET format = $1, version = $2, source = $3, request_delay_ms = $4, content = $5,
-    settings = $6, secret_names = $7,
-    judged_set_id = CASE WHEN $8 = '' THEN '' ELSE judged_set_id END,
-    update_at = CASE WHEN $8 = '' THEN NULL ELSE update_at END,
-    update_state = CASE WHEN $8 = '' THEN '' ELSE update_state END,
-    update_version = CASE WHEN $8 = '' THEN '' ELSE update_version END,
-    update_source = CASE WHEN $8 = '' THEN '' ELSE update_source END,
-    update_reason = CASE WHEN $8 = '' THEN '' ELSE update_reason END,
-    update_host = CASE WHEN $8 = '' THEN '' ELSE update_host END,
-    update_tries = CASE WHEN $8 = '' THEN 0 ELSE update_tries END,
-    update_checksum = $8
-WHERE site_id = $9 AND definition_id = $10
+    settings = $6, secret_names = $7, use_helper = $8,
+    judged_set_id = CASE WHEN $9 = '' THEN '' ELSE judged_set_id END,
+    update_at = CASE WHEN $9 = '' THEN NULL ELSE update_at END,
+    update_state = CASE WHEN $9 = '' THEN '' ELSE update_state END,
+    update_version = CASE WHEN $9 = '' THEN '' ELSE update_version END,
+    update_source = CASE WHEN $9 = '' THEN '' ELSE update_source END,
+    update_reason = CASE WHEN $9 = '' THEN '' ELSE update_reason END,
+    update_host = CASE WHEN $9 = '' THEN '' ELSE update_host END,
+    update_tries = CASE WHEN $9 = '' THEN 0 ELSE update_tries END,
+    update_checksum = $9
+WHERE site_id = $10 AND definition_id = $11
 `
 
 type UpdateIndexerSiteDefinitionParams struct {
@@ -893,6 +899,7 @@ type UpdateIndexerSiteDefinitionParams struct {
 	Content        []byte
 	Settings       string
 	SecretNames    string
+	UseHelper      bool
 	UpdateChecksum string
 	SiteID         string
 	DefinitionID   string
@@ -907,6 +914,7 @@ func (q *Queries) UpdateIndexerSiteDefinition(ctx context.Context, arg UpdateInd
 		arg.Content,
 		arg.Settings,
 		arg.SecretNames,
+		arg.UseHelper,
 		arg.UpdateChecksum,
 		arg.SiteID,
 		arg.DefinitionID,

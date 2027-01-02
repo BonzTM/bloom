@@ -68,6 +68,7 @@ type Querier interface {
 	CatalogLibraryTypeRows(ctx context.Context, arg CatalogLibraryTypeRowsParams) ([]CatalogLibraryTypeRowsRow, error)
 	ChangeAccountPassword(ctx context.Context, arg ChangeAccountPasswordParams) (int64, error)
 	ChangeBackupFile(ctx context.Context, arg ChangeBackupFileParams) (int64, error)
+	ChangeIndexerPass(ctx context.Context, arg ChangeIndexerPassParams) error
 	CheckpointImport(ctx context.Context, arg CheckpointImportParams) (int64, error)
 	CheckpointLibrarySync(ctx context.Context, arg CheckpointLibrarySyncParams) (int64, error)
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
@@ -226,6 +227,8 @@ type Querier interface {
 	DeleteImportUpload(ctx context.Context, id string) error
 	DeleteImportUploadForJob(ctx context.Context, importID sql.NullString) error
 	DeleteIndexerHelper(ctx context.Context) error
+	DeleteIndexerPass(ctx context.Context, arg DeleteIndexerPassParams) error
+	DeleteIndexerPasses(ctx context.Context) error
 	DeleteIndexerSession(ctx context.Context, arg DeleteIndexerSessionParams) error
 	DeleteIndexerSignIns(ctx context.Context, siteID string) error
 	DeleteIndexerSite(ctx context.Context, id string) (int64, error)
@@ -246,6 +249,7 @@ type Querier interface {
 	DeleteNotificationPreferences(ctx context.Context, accountID string) error
 	DeleteNotificationSubscriptions(ctx context.Context, channelID string) error
 	DeleteOverlappingImportedWatches(ctx context.Context, arg DeleteOverlappingImportedWatchesParams) error
+	DeletePassesWithoutHelper(ctx context.Context) error
 	DeleteRequestProfile(ctx context.Context, id string) (int64, error)
 	DeleteRequestProfileTags(ctx context.Context, profileID string) error
 	DeleteRole(ctx context.Context, id string) (int64, error)
@@ -364,6 +368,7 @@ type Querier interface {
 	GetImportUploadInfo(ctx context.Context, id string) (GetImportUploadInfoRow, error)
 	// The one helper for bot checks of spec 0007.
 	GetIndexerHelper(ctx context.Context) (GetIndexerHelperRow, error)
+	GetIndexerPass(ctx context.Context, siteID string) (GetIndexerPassRow, error)
 	// A session of an earlier connection is none.
 	GetIndexerSession(ctx context.Context, arg GetIndexerSessionParams) (GetIndexerSessionRow, error)
 	GetIndexerSite(ctx context.Context, id string) (GetIndexerSiteRow, error)
@@ -752,6 +757,8 @@ type Querier interface {
 	SaveCalendarTitle(ctx context.Context, arg SaveCalendarTitleParams) error
 	SaveFollowedTitleDetails(ctx context.Context, arg SaveFollowedTitleDetailsParams) error
 	SaveIndexerHelper(ctx context.Context, arg SaveIndexerHelperParams) error
+	// It stores nothing for a site that is gone.
+	SaveIndexerPass(ctx context.Context, arg SaveIndexerPassParams) (int64, error)
 	// It stores nothing for a site that is gone or has another connection by now.
 	SaveIndexerSession(ctx context.Context, arg SaveIndexerSessionParams) (int64, error)
 	// PostgreSQL claim serializes claimers without blocking unrelated jobs.

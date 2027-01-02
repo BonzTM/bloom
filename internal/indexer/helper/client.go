@@ -3,6 +3,7 @@
 package helper
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,8 @@ const (
 	maxVersion     = 50
 	// versionLimit bounds a call that opens no browser.
 	versionLimit = 10 * time.Second
+	// passLimit bounds a call that opens a page, with the start of the browser.
+	passLimit = 30 * time.Second
 )
 
 // Config is one helper.
@@ -30,6 +33,8 @@ type Config struct {
 	Address string
 	// Gate starts each call. Nil lets each of them out.
 	Gate core.ModuleGate
+	// Timeout is the one of a call for the version by default.
+	Timeout time.Duration
 	// Resolver and Dialer replace the network in tests.
 	Resolver outbound.Resolver
 	Dialer   outbound.Dialer
@@ -44,7 +49,7 @@ type Client struct {
 // New checks the address. It makes no call.
 func New(config Config) (*Client, error) {
 	guard, err := outbound.New(outbound.Policy{
-		Address: config.Address, Timeout: versionLimit, Gate: config.Gate, Resolver: config.Resolver, Dialer: config.Dialer,
+		Address: config.Address, Timeout: cmp.Or(config.Timeout, versionLimit), Gate: config.Gate, Resolver: config.Resolver, Dialer: config.Dialer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("helper address: %w", err)
@@ -67,11 +72,9 @@ type answer struct {
 // Version asks for the open sessions, because that opens no browser. Each answer has the
 // version.
 func (c *Client) Version(ctx context.Context) (string, error) {
-	response, err := c.guard.Post(ctx, outbound.Post{
-		URL: c.endpoint, ContentType: "application/json", Body: []byte(`{"cmd":"sessions.list"}`), MaxBytes: maxAnswerBytes,
-	})
+	response, err := c.ask(ctx, []byte(`{"cmd":"sessions.list"}`))
 	if err != nil {
-		return "", callFailure(err)
+		return "", err
 	}
 	var said answer
 	if json.Unmarshal(response.Body, &said) != nil {
@@ -84,6 +87,29 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 		return "", &core.IndexerHelperError{Reason: core.HelperOther}
 	}
 	return said.Version, nil
+}
+
+// Pass lets the helper open the page of a site, and returns what lets Bloom through, and until
+// when.
+func (c *Client) Pass(ctx context.Context, check Check, now time.Time) (outbound.Pass, time.Time, error) {
+	question, err := check.question()
+	if err != nil {
+		return outbound.Pass{}, time.Time{}, err
+	}
+	response, err := c.ask(ctx, question)
+	if err != nil {
+		return outbound.Pass{}, time.Time{}, err
+	}
+	return passOf(response, check.Home, now)
+}
+
+// ask makes every call.
+func (c *Client) ask(ctx context.Context, question []byte) (outbound.Response, error) {
+	response, err := c.guard.Post(ctx, outbound.Post{URL: c.endpoint, ContentType: "application/json", Body: question, MaxBytes: maxAnswerBytes})
+	if err != nil {
+		return outbound.Response{}, callFailure(err)
+	}
+	return response, nil
 }
 
 // isVersion keeps a long or strange text of another program off the page.

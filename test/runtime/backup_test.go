@@ -176,13 +176,17 @@ func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'broken', 11, $1, 'line 1: "x"') ON CONFLICT DO NOTHING`, []byte{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_definitions (site_id, definition_id, format, version, content, settings, secret_names, turned_off_at, called_at, free_at)
-		VALUES ('00000000-0000-4000-8000-0000000000ee', 'alpha', 11, 'v1', $1, '{"sort":"Größe"}', '["apikey"]', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')
+	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_definitions (site_id, definition_id, format, version, content, settings, secret_names, use_helper, turned_off_at, called_at, free_at)
+		VALUES ('00000000-0000-4000-8000-0000000000ee', 'alpha', 11, 'v1', $1, '{"sort":"Größe"}', '["apikey"]', TRUE, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')
 		ON CONFLICT DO NOTHING`, []byte("id: alpha")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_sessions (site_id, connection, sealed, began_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 1, $1, '2026-03-04T05:06:07.000000Z') ON CONFLICT DO NOTHING`, []byte{0, 1, 255}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_passes (site_id, sealed, passed_at, ends_at)
+		VALUES ('00000000-0000-4000-8000-0000000000ee', $1, '2026-03-04T05:06:07.000000Z', '2026-03-04T06:06:07.000000Z') ON CONFLICT DO NOTHING`, []byte{0, 1, 255}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := pool.ExecContext(ctx, `INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)
@@ -329,20 +333,26 @@ func undoLater(ctx context.Context, t *testing.T, pool *sql.DB, first, written i
 	}
 }
 
-// unsavedTable is the one that no backup has: a session at a site is a credential that Bloom
-// soon has anew.
-const unsavedTable = "indexer_site_sessions"
+// unsavedTable and unsavedPasses are those that no backup has: a session at a site, and what
+// lets Bloom through its bot check, are credentials that Bloom soon has anew.
+const (
+	unsavedTable  = "indexer_site_sessions"
+	unsavedPasses = "indexer_site_passes"
+)
 
 func compareDigests(t *testing.T, found, want map[string]records.Digest) {
 	t.Helper()
 	if _, saved := found[unsavedTable]; saved || want[unsavedTable].Records == 0 {
 		t.Errorf("the sessions are in the backup: %t, of %d in the database", saved, want[unsavedTable].Records)
 	}
-	if len(found) != len(want)-1 {
+	if _, saved := found[unsavedPasses]; saved || want[unsavedPasses].Records == 0 {
+		t.Errorf("the passes are in the backup: %t, of %d in the database", saved, want[unsavedPasses].Records)
+	}
+	if len(found) != len(want)-2 {
 		t.Errorf("%d tables in the backup, %d in the database", len(found), len(want))
 	}
 	for name, digest := range want {
-		if name == unsavedTable {
+		if name == unsavedTable || name == unsavedPasses {
 			continue
 		}
 		if found[name] != digest {
