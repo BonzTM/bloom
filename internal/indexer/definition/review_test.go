@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/html"
 )
 
 func selectorError(source string, answer AnswerType) error {
@@ -192,5 +193,36 @@ func TestSD2TextEndsAfterTwoBackslashes(t *testing.T) {
 		if err := selectorError(source, AnswerJSON); (err == nil) != valid {
 			t.Errorf("%s: %v", source, err)
 		}
+	}
+}
+
+// SD-2: some pages have a number as the value of an attribute, and a file can name it without
+// quotation marks. CSS wants them there, so Bloom adds them. It does so for a number alone.
+func TestSD2NumberWithoutQuotationMarks(t *testing.T) {
+	t.Parallel()
+	page, err := html.Parse(strings.NewReader(`<table border=1 cellspacing=0><tr><td id=found></table><table border=10 cellspacing=0><tr><td></table><table border="1 " cellspacing=0><tr><td></table>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, selector := range []string{
+		`table[border=1][cellspacing=0] > tbody > tr > td`, `table[border = 1 ] td`, `td:not(table[border!=1] td)`, `table[border=1]:has(td) td`, `table[border="1"] td`,
+	} {
+		css, _, err := parseSelector(selector, AnswerHTML)
+		if err != nil {
+			t.Errorf("%s: %v", selector, err)
+			continue
+		}
+		if found := cascadia.QueryAll(page, css); len(found) != 1 || len(found[0].Attr) != 1 {
+			t.Errorf("%s finds %d cells, want the one of the first table", selector, len(found))
+		}
+	}
+	for _, refused := range []string{`a[b=1x]`, `a[b=1-2]`, `a[b=-1]`, `a[b=1.5]`, `a[b=100%]`, `a[b=1 2]`, `a[b=]`, `a[1=1]`, `.1`, `a[b=1"]`, `a[b='1]`} {
+		if err := selectorError(refused, AnswerHTML); err == nil {
+			t.Errorf("%s is read", refused)
+		}
+	}
+	// A text that only looks like such a test stays as it is.
+	if checked, err := checkCSS(`a[b="[c=1]"]:contains("[d=2]")`); err != nil || !strings.HasPrefix(checked, `a[b="[c=1]"]:matches(`) {
+		t.Errorf("%s, %v", checked, err)
 	}
 }

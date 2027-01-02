@@ -123,6 +123,7 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 	mux.HandleFunc("GET /many-nzb/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-nzb")) })
 	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
 	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)
+	addAnswerSites(mux)
 	addPageSites(mux)
 	addCookieSite(mux, sites)
 	addTracker(mux, &sites.HoldTracker)

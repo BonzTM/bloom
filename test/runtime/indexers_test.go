@@ -50,10 +50,12 @@ var definitionChecks = []indexerCheck{
 }
 
 // addressChecks are about an address that is saved or approved. They wait for regular looks at
-// it, so they have an installation of their own too.
+// it, so they have an installation of their own too. The sites with other answers are here for the
+// time alone: this group needs the least of its limit.
 var addressChecks = []indexerCheck{
 	{"module-on", turnIndexersOn},
 	{"helper", checkHelper},
+	{"answer-sites", checkAnswerSites},
 	{"moved-site", checkMovedSite},
 	{"address-secrets", noKeyBeside("Moved tracker")},
 }
