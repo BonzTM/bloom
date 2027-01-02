@@ -122,13 +122,19 @@ func ask(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabil
 	return offered, results, err
 }
 
+// capabilities is the first call of a check. A definition without a page for the look makes a
+// search for it, which has the same way back as every other one. The look has its own.
 func capabilities(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabilities, error) {
 	var offered core.IndexerCapabilities
-	err := take(ctx, func(ctx context.Context) error {
+	call := func(ctx context.Context) error {
 		var callErr error
 		offered, callErr = client.Capabilities(ctx)
 		return callErr
-	})
+	}
+	err := take(ctx, call)
+	if _, looks := lookerOf(client); !looks && kindOf(err) == core.IndexerNeedsCookie {
+		err = take(ctx, afterBeginAgain(client, err, call))
+	}
 	if err != nil {
 		return core.IndexerCapabilities{}, err
 	}

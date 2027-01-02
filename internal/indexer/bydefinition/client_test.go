@@ -906,6 +906,52 @@ func TestClientThatStaysInItsSession(t *testing.T) {
 	}
 }
 
+// The site gives a cookie for an hour and renews it with each answer. Two processes use it every
+// minute for three hours, each with what is stored. It never ends, and few calls store it.
+func TestSessionThatTheSiteRenews(t *testing.T) {
+	t.Parallel()
+	refused := 0
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie("pass"); err != nil {
+			refused++
+			return
+		}
+		http.SetCookie(writer, &http.Cookie{Name: "pass", Value: "changed-12345", Path: "/", MaxAge: 3600})
+		write(writer, `<a class=logout>Sign out</a>`)
+	})
+	clock := testutil.NewFakeClock(testNow)
+	process := func() *Client {
+		return newClient(t, w, cookieSource, func(config *Config) {
+			config.Clock, config.CallGap = clock, time.Nanosecond
+			config.Site.Settings = map[string]string{"cookie": siteCookie, "useragent": "A browser"}
+		})
+	}
+	processes := []*Client{process(), process()}
+	var stored []byte
+	writes := 0
+	for minute := range 3 * 60 {
+		client := processes[minute%2]
+		if err := client.UseSession(stored); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.LookAtLogin(t.Context()); err != nil {
+			t.Fatalf("after %d minutes: %v", minute, err)
+		}
+		text, changed, err := client.Session()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed {
+			stored = text
+			writes++
+		}
+		clock.Advance(time.Minute)
+	}
+	if refused != 0 || writes > 20 {
+		t.Errorf("%d calls without the cookie, and it was stored %d times in 180 calls", refused, writes)
+	}
+}
+
 // SD-4: what a site does with an old cookie. Each time, the operator has to enter a new one.
 func TestSD4SiteWithAnOldCookie(t *testing.T) {
 	t.Parallel()

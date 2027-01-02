@@ -159,6 +159,42 @@ func TestSameCookieIsNoChange(t *testing.T) {
 	}
 }
 
+// Most sites move the end of their cookie with each answer. That is stored when it matters, and
+// not at each call.
+func TestRenewedCookie(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		left time.Duration // until the stored end, or 0 for none
+		line string
+		want bool
+		ends time.Duration
+	}{
+		"a little later":               {left: 50 * time.Minute, line: "a=1; Path=/; Max-Age=3600", ends: 50 * time.Minute},
+		"more than a quarter later":    {left: 45 * time.Minute, line: "a=1; Path=/; Max-Age=3600", want: true, ends: time.Hour},
+		"less than an hour of a month": {left: 30*24*time.Hour - 50*time.Minute, line: "a=1; Path=/; Max-Age=2592000", ends: 30*24*time.Hour - 50*time.Minute},
+		"an hour of a month":           {left: 30*24*time.Hour - time.Hour, line: "a=1; Path=/; Max-Age=2592000", want: true, ends: 30 * 24 * time.Hour},
+		"earlier":                      {left: 50 * time.Minute, line: "a=1; Path=/; Max-Age=2990", want: true, ends: 2990 * time.Second},
+		"without an end":               {left: 50 * time.Minute, line: "a=1; Path=/", want: true},
+		"with an end now":              {line: "a=1; Path=/; Max-Age=3600", want: true, ends: time.Hour},
+	} {
+		now := cookieNow
+		stored := Cookie{Name: "a", Value: "1", Path: "/"}
+		if test.left > 0 {
+			stored.Expires = now.Add(test.left)
+		}
+		jar := jarAt(&now, stored)
+		set(t, jar, "https://site.test/", test.line)
+		kept, changed := jar.Kept()
+		ends := time.Time{}
+		if test.ends > 0 {
+			ends = now.Add(test.ends)
+		}
+		if changed != test.want || len(kept) != 1 || !kept[0].Expires.Equal(ends) {
+			t.Errorf("%s: changed %t, and the cookie is %+v, want %t and its end at %s", name, changed, kept, test.want, ends)
+		}
+	}
+}
+
 // SD-5: a new cookie is a secret at once, for the redirect that comes with it too. The cookies
 // go to the site and nowhere else, and another host cannot set one.
 func TestSD5CookiesStayWithTheirSite(t *testing.T) {

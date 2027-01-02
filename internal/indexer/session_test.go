@@ -338,3 +338,41 @@ func TestBrokenDefinitionLeavesTheSessionAlone(t *testing.T) {
 		}
 	})
 }
+
+// A definition without a page for the look makes a search as its first call. When the site has
+// forgotten the changed cookie, that call has the same way back, in a test and in the regular
+// check.
+func TestFirstCallOfACheckIsRefused(t *testing.T) {
+	refused := &core.IndexerError{Operation: "visit", Kind: core.IndexerNeedsCookie}
+	for name, test := range map[string]struct {
+		check func(t *testing.T, h *searchHarness, site core.IndexerSite)
+		want  string
+	}{
+		"a test": {func(t *testing.T, h *searchHarness, site core.IndexerSite) {
+			t.Helper()
+			if _, err := h.service.Test(t.Context(), site.ID); err != nil {
+				t.Error(err)
+			}
+		}, "refused capabilities search"},
+		"the regular check": {func(t *testing.T, h *searchHarness, _ core.IndexerSite) {
+			t.Helper()
+			time.Sleep(time.Hour)
+			h.watch(t, 10*time.Second)
+		}, "refused capabilities"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, site := newRotatingHarness(t)
+				h.world.pastedOnly, h.world.forgotten = true, refused
+				before := len(h.world.all())
+				test.check(t, h, site)
+				if got := h.operations(before); got != test.want {
+					t.Errorf("the site got %q, want %q", got, test.want)
+				}
+				if row := h.store.rows[site.ID]; row.Failure != nil {
+					t.Errorf("the site has the failure %+v", row.Failure)
+				}
+			})
+		})
+	}
+}
