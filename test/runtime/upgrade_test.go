@@ -30,6 +30,7 @@ var upgradeChecks = []struct {
 	{"sessions-and-permissions", checkAccounts},
 	{"stored-signup", checkStoredSignup},
 	{"connections", checkStoredConnections},
+	{"stored-session", checkStoredSession},
 	{"modules-off", checkModulesOff},
 	{"trail", checkOlderTrail},
 	{"routes", checkRoutes},
@@ -139,6 +140,7 @@ var emptyTables = map[string]string{
 	"account_username_migration_backup": "only migration 00004 writes it, for usernames of a version before that",
 	"backup_files":                      "only an installation with a directory for backups writes it, as in TestRollback",
 	"backup_schedule":                   "the same",
+	"indexer_site_logins":               "only a site that refuses a name and a password writes it, and no version signs in to one yet",
 }
 
 // whyEmpty also knows what an older version has a table for, and no way to fill it.

@@ -31,7 +31,7 @@ var (
 	binary    = flag.String("binary", "", "the Bloom binary to check")
 	realLease = flag.Bool("real-lease", false, "wait the ten minutes of a dispatch lease after the step back")
 	router    = flag.String("router", "", "the file with the pages of the older version")
-	routes    = flag.String("routes", "", "the file with the route list of the older version")
+	routes    = flag.String("routes", "", "the API contract of the older version")
 	browser   = flag.String("browser", "", "a Chrome binary, for the pages after an upgrade")
 	older     = flag.String("older", "", "an older Bloom binary: check the upgrade from it, not the workers")
 	address   = flag.String("address", "", "private address of this machine for the stand-ins")

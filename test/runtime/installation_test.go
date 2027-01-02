@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +51,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	if olderHas(t, "/modules/{name}") {
 		s.switchModule(ctx, t, "indexers", true)
 	}
+	if olderHas(t, helperPath) {
+		s.helperSaved(ctx, t, s.helper.URL)
+	}
 	if olderHas(t, "/indexers/sites") {
 		s.addIndexer(ctx, t, "Old site")
 		if olderHas(t, "/indexers/searches/{id}") {
@@ -69,6 +70,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	if olderHas(t, storedFormPath) {
 		s.uploadTrackers(ctx, t)
 		s.addTracker(ctx, t, "Old tracker")
+		s.fillSession(ctx, t)
 	}
 	if olderHas(t, uploadPath) {
 		s.uploadDefinitions(ctx, t) // It replaces the set of the trackers, and their sites keep a copy.
@@ -81,6 +83,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	}
 	if olderHas(t, clientsPath) {
 		s.clientChecked(ctx, t)
+	}
+	if olderHas(t, helperPath) {
+		s.waitForHelper(ctx, t, "the older version has checked it", "ok")
 	}
 	if state.withPages {
 		state.pages = s.olderPages(ctx, t)
@@ -322,16 +327,6 @@ func (s *site) fillRequests(ctx context.Context, t *testing.T) {
 	id := s.ask(ctx, t, "series", season, 1, 2)
 	s.approve(ctx, t, id)
 	s.waitStatus(ctx, t, id, "processing")
-}
-
-// olderHas tells whether the older version has a route, by its path below /api/v1.
-func olderHas(t *testing.T, path string) bool {
-	t.Helper()
-	source, err := os.ReadFile(*routes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Contains(string(source), `"/api/v1`+path+`"`)
 }
 
 // reportedTitle is a movie in the library that somebody reports.

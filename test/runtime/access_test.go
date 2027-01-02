@@ -215,6 +215,9 @@ func checkStoredConnections(ctx context.Context, t *testing.T, s *site, _ *upgra
 	if olderHas(t, clientsPath) {
 		want++
 	}
+	if olderHas(t, helperPath) {
+		want++
+	}
 	s.wait(ctx, t, minutePass, "each stored connection was checked", func(ctx context.Context) error {
 		var states struct{ Items []connection }
 		err := s.api.Expect(ctx, http.StatusOK, "connections-after", http.MethodGet, "/connections", nil, &states)
@@ -265,27 +268,18 @@ var unanswered = map[string]string{
 	"/auth/oidc/callback": "only the identity provider sends people here; a whole sign-in uses it",
 }
 
-var routePattern = regexp.MustCompile(`method: http\.Method(\w+), path: "([^"]+)"`)
-
 const noRecord = "00000000-0000-4000-8000-0000000000ff"
 
 func (s *site) probeOlder(ctx context.Context, t *testing.T) *routeProbe {
 	t.Helper()
-	source, err := os.ReadFile(*routes)
-	if err != nil {
-		t.Fatal(err)
-	}
 	probe, excuses := &routeProbe{}, maps.Clone(unanswered)
-	for _, match := range routePattern.FindAllStringSubmatch(string(source), -1) {
-		method, route := strings.ToUpper(match[1]), strings.TrimPrefix(match[2], "/api/v1")
+	for _, one := range olderRoutes(t) {
+		method, route := one[0], one[1]
 		path := s.realPath(ctx, t, method, route)
 		if reason := pages.ExampleOf(route).Nobody; method == http.MethodGet && reason != "" {
 			excuses[path] = reason
 		}
 		probe.routes = append(probe.routes, [2]string{method, path})
-	}
-	if len(probe.routes) < 100 {
-		t.Fatalf("found %d routes of the older version, want its complete list", len(probe.routes))
 	}
 	// Reading comes first. What ends the session comes last.
 	slices.SortStableFunc(probe.routes, func(a, b [2]string) int { return risk(a) - risk(b) })
@@ -422,7 +416,7 @@ func (s *site) addProbers(ctx context.Context, t *testing.T) []string {
 
 // askAll asks each route as each person, and returns the answers by person and
 // route. On PostgreSQL most people go at the same time. Those who can delete the
-// metadata key go alone at the end, because the others need it.
+// metadata key and the helper go alone at the end, because the others need them.
 func (s *site) askAll(ctx context.Context, t *testing.T, probe *routeProbe) (answers map[string]string, fields map[string][]string) {
 	t.Helper()
 	found := make([]map[string]string, len(probe.people))
@@ -450,6 +444,9 @@ func (s *site) askAll(ctx context.Context, t *testing.T, probe *routeProbe) (ans
 		}
 		found[index] = s.askAs(ctx, t, probe.people[index], probe.routes)
 		s.do(ctx, t, http.StatusOK, "tmdb-key", http.MethodPut, "/metadata/providers/tmdb/key", object{"api_key": standin.TMDBToken}, nil)
+		if olderHas(t, helperPath) {
+			s.helperSaved(ctx, t, s.helper.URL)
+		}
 	}
 	answers = make(map[string]string, len(probe.people)*len(probe.routes))
 	for _, person := range found {

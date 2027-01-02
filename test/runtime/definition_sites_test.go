@@ -243,6 +243,21 @@ func (s *site) leaveTrackers(ctx context.Context, t *testing.T) {
 // leftTrackers are the definitions of these sites by their names.
 var leftTrackers = map[string]string{"Left tracker": standin.TrackerID, "Left public tracker": standin.PublicTrackerID}
 
+// trackersCompared waits for the first comparison with the set in use. It comes in the next round
+// of its worker, and would otherwise be a change after the step back.
+func (s *site) trackersCompared(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.wait(ctx, t, minutePass, "the trackers are compared with the set", func(ctx context.Context) error {
+		snapshot := s.snapshot(ctx, t)
+		for name, id := range leftTrackers {
+			if text(storedTracker(snapshot, name, id)["judged_set_id"]) == "" {
+				return fmt.Errorf("%s is not", name)
+			}
+		}
+		return nil
+	})
+}
+
 // storedTracker returns the definition of one site. Another site can have the same definition.
 func storedTracker(snapshot records.Snapshot, name, definition string) records.Row {
 	return find(snapshot["indexer_site_definitions"], "site_id", text(find(snapshot["indexer_sites"], "name", name)["id"]), "definition_id", definition)

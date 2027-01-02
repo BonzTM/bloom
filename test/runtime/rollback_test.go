@@ -64,10 +64,12 @@ type rollback struct {
 	requests  map[int]string // Request identifiers by TMDB number.
 	key       string         // An API key of the newer version.
 	downloads leftDownloads
-	before    records.Snapshot
-	source    *definitionSource
-	backups   string        // The directory for the scheduled ones.
-	search    releaseSearch // A finished search of the newer version.
+	// knowsSessions tells whether the older version has the table of the sessions.
+	knowsSessions bool
+	before        records.Snapshot
+	source        *definitionSource
+	backups       string        // The directory for the scheduled ones.
+	search        releaseSearch // A finished search of the newer version.
 	// backAt is when the older version started again.
 	backAt time.Time
 	// forwardAt is when the newer version started once more.
@@ -87,10 +89,11 @@ func TestRollback(t *testing.T) {
 			s := newSite(ctx, t, engine, engine+"-back", *older, "BLOOM_BACKUP_DIR="+backups)
 			filled := &upgrade{}
 			s.fill(ctx, t, filled, time.Hour)
+			knowsSessions := s.keepsSessions(ctx, t) // Before the newer version adds the table.
 			if err := s.bloom.Start(ctx, *binary); err != nil {
 				t.Fatal(err)
 			}
-			state := &rollback{people: filled.people, everybody: filled.everybody, requests: map[int]string{}, backups: backups}
+			state := &rollback{knowsSessions: knowsSessions, people: filled.people, everybody: filled.everybody, requests: map[int]string{}, backups: backups}
 			state.key = s.leaveKey(ctx, t)
 			state.source = s.useDefinitionSource(ctx, t)
 			s.switchModule(ctx, t, "indexers", true)
@@ -105,7 +108,8 @@ func TestRollback(t *testing.T) {
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")
 			s.leaveDownloads(ctx, t, state)
-			s.leaveRequests(ctx, t, state)
+			s.trackersCompared(ctx, t)
+			s.leaveRequests(ctx, t, state) // It ends Bloom.
 			s.leaveAlerts(ctx, t)
 			waitBackups(ctx, t, s, backups, 1)
 			state.before = s.stoppedSnapshot(ctx, t)
