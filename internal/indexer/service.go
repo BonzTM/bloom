@@ -23,6 +23,7 @@ type Store interface {
 	core.IndexerSiteWriter
 	core.IndexerSiteAnswers
 	core.IndexerSiteCalls
+	core.IndexerSiteUses
 }
 
 type credentialCipher interface {

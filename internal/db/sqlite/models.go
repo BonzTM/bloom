@@ -340,6 +340,13 @@ type IndexerSite struct {
 	TurnedOffAt          sql.NullString
 }
 
+type IndexerSiteUse struct {
+	ID     string
+	SiteID string
+	Kind   string
+	UsedAt string
+}
+
 type Invite struct {
 	ID                  string
 	MediaServerID       string

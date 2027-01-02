@@ -2,6 +2,7 @@ package indexer_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ type memoryStore struct {
 	rows   map[string]core.IndexerSiteRecord
 	called map[string]time.Time
 	free   map[string]time.Time
+	uses   []core.IndexerUse
 }
 
 func (s *memoryStore) ListIndexerSites(context.Context, string, int) ([]core.IndexerSite, error) {
@@ -153,4 +155,33 @@ func (s *memoryStore) SwitchIndexerSite(_ context.Context, id string, on bool, _
 	row.Off = !on
 	s.rows[id] = row
 	return changed, nil
+}
+
+func (s *memoryStore) IndexerLimitUntil(_ context.Context, siteID string, kind core.IndexerUseKind, limit int, now time.Time) (time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recent := 0
+	for _, use := range slices.Backward(s.uses) {
+		if use.SiteID != siteID || use.Kind != kind || !use.At.After(now.Add(-core.IndexerLimitPeriod)) {
+			continue
+		}
+		if recent++; recent == limit {
+			return use.At.Add(core.IndexerLimitPeriod), nil
+		}
+	}
+	return time.Time{}, nil
+}
+
+func (s *memoryStore) AddIndexerUse(_ context.Context, use core.IndexerUse) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uses = append(s.uses, use)
+	return nil
+}
+
+func (s *memoryStore) RemoveIndexerUse(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uses = slices.DeleteFunc(s.uses, func(use core.IndexerUse) bool { return use.ID == id })
+	return nil
 }

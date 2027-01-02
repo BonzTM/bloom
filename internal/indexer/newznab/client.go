@@ -15,6 +15,8 @@ import (
 	"github.com/BonzTM/bloom/internal/outbound"
 )
 
+const fetchOperation = "fetch"
+
 const (
 	maxResults     = 100
 	maxAnswerBytes = 10 << 20
@@ -108,7 +110,7 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 
 // Fetch gets the file behind the link of a release.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
-	const operation = "fetch"
+	const operation = fetchOperation
 	if c.protocol == core.IndexerTorznab && outbound.IsMagnet(link.Reveal()) {
 		return reply.Magnet(operation, link)
 	}
@@ -172,6 +174,9 @@ func (c *Client) get(ctx context.Context, operation, address string, maxBytes in
 		return response, nil // It has no body, so a search reports it as malformed.
 	}
 	kind := errorKind(response.Status, response.Body)
+	if operation == fetchOperation && isGone(response.Status, response.Body) {
+		kind = core.IndexerGone
+	}
 	if kind == "" {
 		return response, nil
 	}
@@ -196,4 +201,13 @@ func errorKind(status int, body []byte) core.IndexerErrorKind {
 		}
 	}
 	return reply.StatusKind(status)
+}
+
+// isGone reads the code of the protocol too. The same answer to a search means a wrong
+// address.
+func isGone(status int, body []byte) bool {
+	if code, ok := errorCode(body); ok {
+		return code == 300 // no such item
+	}
+	return reply.FileKind(status) == core.IndexerGone
 }

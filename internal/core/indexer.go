@@ -120,7 +120,11 @@ const (
 	IndexerMalformed IndexerErrorKind = "malformed"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
-	// IndexerRejected reports that the site understood the call and refused it.
+	// IndexerGone reports that the site does not have the file of a release any more. Only
+	// this kind is final: no later call gives the file.
+	IndexerGone IndexerErrorKind = "gone"
+	// IndexerRejected reports that the site understood the call and refused it, such as for a
+	// parameter that it does not take.
 	IndexerRejected IndexerErrorKind = "rejected"
 	// IndexerWrongProtocol reports a site that speaks the other protocol.
 	IndexerWrongProtocol IndexerErrorKind = "wrong_protocol"

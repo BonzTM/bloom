@@ -22,6 +22,7 @@ type IndexerSiteStore interface {
 	core.IndexerSiteWriter
 	core.IndexerSiteAnswers
 	core.IndexerSiteCalls
+	core.IndexerSiteUses
 }
 
 type indexerSites struct {

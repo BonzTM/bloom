@@ -100,6 +100,7 @@ var laterRecords = []string{
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,
 		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z',
 		4, 2, '2026-03-04T05:06:07.000000Z', 'host_not_allowed', 'files.test', '2026-03-04T05:07:07.000000Z', '2026-03-04T05:08:07.000000Z')`,
+	`INSERT INTO indexer_site_uses (id, site_id, kind, used_at) VALUES ('00000000-0000-4000-8000-0000000000ef', '00000000-0000-4000-8000-0000000000ee', 'search', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO module_switches (name, is_on, change_number, changed_at) VALUES ('later', TRUE, 3, '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO notification_messages (id, channel_id, channel_kind, event_type, payload_json, status, next_attempt_at, created_at, updated_at)
 		SELECT '00000000-0000-4000-8000-0000000000aa', id, kind, 'created', '{}', 'failed', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'

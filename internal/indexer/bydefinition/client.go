@@ -268,7 +268,7 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if err != nil {
 		return core.IndexerFile{}, reply.GuardFailure(operation, err)
 	}
-	kind := reply.StatusKind(response.Status)
+	kind := reply.FileKind(response.Status)
 	if kind == "" || response.Magnet != (core.SecretText{}) {
 		file, err := reply.File(operation, core.IndexerTorznab, response)
 		if err == nil || !c.refuses(ctx, run, response.Body) {

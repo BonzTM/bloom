@@ -398,10 +398,12 @@ func TestFetchOfSomethingElse(t *testing.T) {
 			t.Errorf("%.10s: %v, want %s", body, err, reason)
 		}
 	}
-	w := newWorld(t, status(http.StatusForbidden, "no"))
-	_, err := newClient(t, w, source, nil).Fetch(t.Context(), core.NewSecretText("http://site.test/dl"))
-	if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != core.IndexerUnauthorized {
-		t.Errorf("a refused file: %v", err)
+	for code, kind := range map[int]core.IndexerErrorKind{http.StatusForbidden: core.IndexerUnauthorized, http.StatusNotFound: core.IndexerGone} {
+		w := newWorld(t, status(code, "no"))
+		_, err := newClient(t, w, source, nil).Fetch(t.Context(), core.NewSecretText("http://site.test/dl"))
+		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != kind {
+			t.Errorf("a file with %d: %v, want %s", code, err, kind)
+		}
 	}
 }
 

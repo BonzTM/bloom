@@ -59,6 +59,7 @@ The number is the migration that a version brings.
 | 00056 waits of indexer sites | Every site stays on. An older version ignores the waits, and makes no call of its own to a site that is off, which is off again after the next upgrade. A down migration turns every site on and forgets the failures. |
 | 00057 download clients | Nothing, until you add one. An older version calls no client, and keeps them with their credentials for the next upgrade. A down migration deletes them. The clients and their jobs go on. |
 | 00058 site definitions | Nothing. An older version ignores the stored definitions and keeps them, so the newer one does not download them again. A down migration deletes them, and Bloom downloads them again while Indexers is on. |
+| 00061 calls of indexer sites | Nothing. It counts the searches and files of the last 24 hours for the daily limits. An older version neither counts nor limits. A down migration forgets the count. |
 | 00059 backup schedule | Nothing. An older version makes no daily backup, and leaves the files alone. The schedule goes on after the next upgrade. A down migration deletes the list of the files, so Bloom never deletes the ones from before. |
 
 ### Modules that are turned on
