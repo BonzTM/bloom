@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -49,12 +50,13 @@ func (c *Client) SignIn(ctx context.Context) (sent bool, err error) {
 	if c.site.UsedCode() {
 		return false, reply.Failure("login", core.IndexerNeedsCode)
 	}
-	request, run, err := c.site.SignInRequest(ctx, c.clock.Now())
+	c.guard.ReplaceCookies(outbound.PastedCookies(strings.Join(c.site.Definition.Login.Cookies, "; ")), true)
+	request, run, err := c.signInRequest(ctx)
 	if err != nil {
-		return false, fmt.Errorf("build the sign-in: %w", err)
+		c.guard.ReplaceCookies(nil, true)
+		return false, err
 	}
-	c.guard.ReplaceCookies(nil, true)
-	if sent, err = c.sendPassword(ctx, request, run); err == nil {
+	if sent, err = c.sendPassword(ctx, request, run); err == nil && c.site.Definition.Login.Test != nil {
 		if err = c.pause(ctx); err == nil {
 			err = c.lookAfterSignIn(ctx)
 		}
@@ -78,7 +80,7 @@ func (c *Client) sendPassword(ctx context.Context, request definition.Request, r
 	})
 	defer func() { done() }()
 	if refused, ok := errors.AsType[*outbound.Error](err); ok && !refused.Arrived {
-		return false, reply.GuardFailure("login", err)
+		return false, notSent(refused)
 	}
 	if _, isChecked := errors.AsType[*core.IndexerError](err); isChecked && response.Redirects == 0 {
 		return false, reply.GuardFailure("login", err) // The check stood before the site, which never read them.
@@ -97,7 +99,90 @@ func (c *Client) sendPassword(ctx context.Context, request definition.Request, r
 	if reply.StatusKind(response.Status) != "" {
 		return true, reply.Failure("login", core.IndexerLoginUnclear)
 	}
+	if c.site.Definition.Login.Test == nil {
+		return true, c.judgeWithoutTest(ctx, run, response.Body)
+	}
 	return true, nil
+}
+
+// notSent is the reason of a sign-in that ended before the password went out. A form can lead
+// to another host. To allow that host does not help, because only the origin gets a password.
+func notSent(refused *outbound.Error) error {
+	failed := reply.GuardFailure("login", refused)
+	if blocked, ok := errors.AsType[*core.IndexerError](failed); ok && refused.Reason == outbound.RefusedHost {
+		blocked.Reason = reasonLoginElsewhere
+	}
+	return failed
+}
+
+// reasonLoginElsewhere is for a login form that leads to another host.
+const reasonLoginElsewhere = "login_elsewhere"
+
+// judgeWithoutTest is for the few definitions that do not say how a signed-in person is known.
+// A page without a form, and with a cookie of the site, is all that they show.
+func (c *Client) judgeWithoutTest(ctx context.Context, run definition.Run, page []byte) error {
+	form, err := c.reader.ShowsLoginForm(ctx, c.site.Definition, run, page)
+	kept, _ := c.cookies.Kept()
+	switch {
+	case err != nil || !form && len(kept) <= len(c.site.Definition.Login.Cookies):
+		return reply.Failure("login", core.IndexerLoginUnclear)
+	case form:
+		return reply.Failure("login", core.IndexerLoginRefused)
+	}
+	return nil
+}
+
+// signInRequest has the name and the password. A site with a form is asked for its page first.
+func (c *Client) signInRequest(ctx context.Context) (definition.Request, definition.Run, error) {
+	if !c.site.ByForm() {
+		request, run, err := c.site.SignInRequest(ctx, c.clock.Now())
+		if err != nil {
+			return request, run, fmt.Errorf("build the sign-in: %w", err)
+		}
+		return request, run, nil
+	}
+	request, run, err := c.site.FormRequest(ctx, c.clock.Now())
+	if err != nil {
+		return request, run, fmt.Errorf("build the page of the login form: %w", err)
+	}
+	form, page, err := c.readForm(ctx, request, run)
+	if err != nil {
+		return request, run, err
+	}
+	if err = c.pause(ctx); err != nil {
+		return request, run, err
+	}
+	request, err = c.site.SubmitRequest(ctx, run, form, page)
+	if errors.Is(err, definition.ErrNoForm) {
+		err = reply.Failure("login", core.IndexerNoLoginForm)
+	}
+	return request, run, err
+}
+
+func (c *Client) readForm(ctx context.Context, request definition.Request, run definition.Run) (form definition.Form, page string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, signInCallTime)
+	defer cancel()
+	response, done, err := c.receive(ctx, request, maxSearchBytes)
+	defer done()
+	if err != nil {
+		return form, "", reply.GuardFailure("login", err)
+	}
+	if limited := c.limitOf(response); limited != nil {
+		return form, "", limited
+	}
+	if kind := reply.StatusKind(response.Status); kind == core.IndexerUnauthorized {
+		return form, "", reply.Failure("login", core.IndexerNoLoginForm) // It wants something else before the form.
+	} else if kind != "" {
+		return form, "", reply.Failure("login", kind)
+	}
+	form, err = c.reader.ReadForm(ctx, c.site.Definition, run, response.Body)
+	if errors.Is(err, definition.ErrNoForm) {
+		return form, "", reply.Failure("login", core.IndexerNoLoginForm)
+	}
+	if err != nil {
+		return form, "", reply.Failure("login", kindOfReading(err))
+	}
+	return form, response.Address.Reveal(), nil
 }
 
 // limitOf is for a site that wants no call for now, whatever else its answer says.

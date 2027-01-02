@@ -100,7 +100,7 @@ func named(sites []AvailableSite, id string) AvailableSite {
 // SD-10: each site is there by its name, and one that Bloom cannot use has the reason.
 func TestSD10ListOfSites(t *testing.T) {
 	t.Parallel()
-	form := strings.Replace(keySite, "search:\n", "login: {method: form, path: login}\nsearch:\n", 1)
+	form := strings.Replace(keySite, "search:\n", "login: {method: form, path: login, captcha: {type: image, selector: img.code, input: code}}\nsearch:\n", 1)
 	store := &shelf{setID: "1", files: map[string][]core.SiteDefinition{"1": {
 		file("alpha", keySite), file("beta", form), file("brasiltracker", keySite), file("later", "id: later\nname: x\nnew: part"),
 		{SiteID: "broken", Problem: "line 1, file: the file is not valid YAML"},
@@ -113,7 +113,7 @@ func TestSD10ListOfSites(t *testing.T) {
 		t.Errorf("a site that works: %+v", got)
 	}
 	for id, want := range map[string]string{
-		"beta": "Bloom cannot fill in a login form yet", "broken": "Bloom cannot read its definition: line 1, file", "later": "Bloom cannot read its definition: ",
+		"beta": "Bloom cannot show the picture yet that a person has to read", "broken": "Bloom cannot read its definition: line 1, file", "later": "Bloom cannot read its definition: ",
 		"beyondhd": "Bloom does not support this site yet", "rss-feed": "Bloom does not support this site yet",
 	} {
 		if got := named(sites, id); got.Name == "" || !strings.HasPrefix(got.Problem, want) {

@@ -9187,13 +9187,13 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere, daily_limit]
       properties:
         code:
@@ -9228,7 +9228,7 @@ components:
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
             old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,
-            needs_cookie, login_refused, login_unclear, login_paused, needs_code,
+            needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere,
             job_gone, job_changed, cannot_keep_files]
         until:
           type: string

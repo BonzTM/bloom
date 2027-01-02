@@ -120,7 +120,7 @@ func (s *Searches) noteFetchFailure(ctx context.Context, site core.IndexerSite, 
 	switch failed.Kind {
 	case core.IndexerUnauthorized, core.IndexerLimited, core.IndexerLimitOrKey, core.IndexerUnavailable, core.IndexerTimeout,
 		core.IndexerUnreadable, core.IndexerMissingCredentials, core.IndexerNeedsCookie,
-		core.IndexerLoginRefused, core.IndexerLoginUnclear, core.IndexerLoginPaused, core.IndexerNeedsCode, core.IndexerNeedsHelper:
+		core.IndexerLoginRefused, core.IndexerLoginUnclear, core.IndexerLoginPaused, core.IndexerNeedsCode, core.IndexerNoLoginForm, core.IndexerNeedsHelper:
 		return s.sites.noteFailure(ctx, site, err)
 	case core.IndexerGone, core.IndexerMalformed, core.IndexerTooLarge, core.IndexerRejected, core.IndexerWrongProtocol, core.IndexerBlocked,
 		core.IndexerNeedsNewer, core.IndexerUnknownAnswer, core.IndexerSignedOut:

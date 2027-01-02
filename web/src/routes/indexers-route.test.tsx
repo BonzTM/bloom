@@ -122,6 +122,8 @@ it.each([
   ["wrong_protocol", "the other kind"],
   ["needs_cookie", "enter the new cookie"],
   ["login_refused", "refuses this name or this password"],
+  ["no_login_form", "does not have the login form"],
+  ["login_elsewhere", "only to the address of the site"],
   ["needs_code", "enter the code of this moment"],
   ["login_unclear", "does not show whether it took them"],
   ["needs_helper", "Your settings are not the cause"],

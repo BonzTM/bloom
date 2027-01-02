@@ -7,13 +7,11 @@ import (
 	"net/http"
 	"slices"
 	"time"
-
-	"github.com/BonzTM/bloom/internal/core"
 )
 
 // SignsIn reports whether the site takes a name and a password, and gives a session for them.
 func (s Site) SignsIn() bool {
-	return s.Definition.Login != nil && s.Definition.Login.Method == loginByPost
+	return s.Definition.Login != nil && slices.Contains([]string{loginByPost, loginByForm}, s.Definition.Login.method())
 }
 
 // UsedCode tells that the last sign-in had a code of an app, and that there is no new one: the
@@ -39,7 +37,7 @@ func (s Site) WithoutCode() Site {
 // SignInRequest has the name and the password in its form.
 func (s Site) SignInRequest(ctx context.Context, now time.Time) (Request, Run, error) {
 	login := s.Definition.Login
-	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
+	run := s.loginRun(now)
 	address, err := run.forAddress().Fill(ctx, login.Path)
 	if err != nil {
 		return Request{}, run, fmt.Errorf("path: %w", err)

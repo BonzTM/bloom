@@ -96,7 +96,7 @@ func checkPasswordSite(ctx context.Context, t *testing.T, s *site) {
 	if more, unsure := s.usesOf(ctx, t, saved.ID, "search")-searches, s.usesOf(ctx, t, saved.ID, "signin_unsure"); more != 2 || unsure != 0 {
 		t.Errorf("two searches count as %d, and %d sign-ins are unclear", more, unsure)
 	}
-	s.loginStaysInside(ctx, t)
+	s.loginStaysInside(ctx, t, "Passwords")
 }
 
 // checkRefusedPassword: SD-4. Somebody changes the password at the site. Bloom sends the old
@@ -139,7 +139,7 @@ func checkRefusedPassword(ctx context.Context, t *testing.T, s *site) {
 	if states := s.searchAtOnce(ctx, t, "Passwords", s.api); states[0] != "site done" {
 		t.Errorf("after the site took it again, a search says %q", states[0])
 	}
-	s.loginStaysInside(ctx, t)
+	s.loginStaysInside(ctx, t, "Passwords")
 }
 
 // signInStarts waits until the site has got the password, or the look after it.
@@ -226,7 +226,7 @@ func checkPasswordCutOff(ctx context.Context, t *testing.T, s *site) {
 			t.Errorf("after three unclear ones, the site got %q", calls)
 		}
 	}
-	s.loginStaysInside(ctx, t)
+	s.loginStaysInside(ctx, t, "Passwords")
 	s.do(ctx, t, http.StatusNoContent, "password-removed", http.MethodDelete, path, nil, nil)
 }
 
@@ -248,7 +248,7 @@ func (s *site) testAfterKill(ctx context.Context, t *testing.T, path, want strin
 
 // loginStaysInside looks for the password and the sessions in all that Bloom stored and wrote.
 // The same places have the name of the site, and the site has got the password.
-func (s *site) loginStaysInside(ctx context.Context, t *testing.T) {
+func (s *site) loginStaysInside(ctx context.Context, t *testing.T, name string) {
 	t.Helper()
 	if !slices.ContainsFunc(s.indexer.Calls(http.MethodPost, standin.PasswordSitePath), func(call standin.Call) bool { return standin.HasLogin(call.Body) }) {
 		t.Error("the site never got the password, so this shows nothing")
@@ -269,8 +269,8 @@ func (s *site) loginStaysInside(ctx context.Context, t *testing.T) {
 		t.Fatal(err)
 	}
 	for place, content := range places {
-		if !strings.Contains(content, "Passwords") || standin.HasLogin(content) {
-			t.Errorf("the %s: have the control %t, have the login %t", place, strings.Contains(content, "Passwords"), standin.HasLogin(content))
+		if !strings.Contains(content, name) || standin.HasLogin(content) {
+			t.Errorf("the %s: have the control %t, have the login %t", place, strings.Contains(content, name), standin.HasLogin(content))
 		}
 	}
 }

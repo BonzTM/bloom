@@ -189,7 +189,11 @@ it. When the site has forgotten Bloom, it says that it needs a new code: edit th
 that moment. Leave the field empty when your account does not use an app. When you have
 turned the app off at the site, enter your password again and leave the code empty.
 
-Bloom cannot use sites yet that need the page of their login form first, or a picture that a person has to read.
+When Bloom does not find the login form of a site, the site often wants something else first, such as a check that
+you are no robot. Open the site with your browser to see it. Bloom never sends the password to another host, also
+when you have allowed that host.
+
+Bloom cannot use sites yet that show a picture that a person has to read.
 
 ## Sites that Bloom knows without a definition
 

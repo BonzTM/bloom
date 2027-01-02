@@ -308,6 +308,9 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 	}
 	// Some sites send their login page, or a message beside an empty list, with a good status.
 	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
+	if err == nil && !refused && kind == "" && c.site.SignsIn() && !c.LooksAtLogin() {
+		refused, err = c.reader.ShowsLoginForm(ctx, c.site.Definition, run, response.Body)
+	}
 	switch {
 	case err == nil && refused:
 		kind = core.IndexerUnauthorized

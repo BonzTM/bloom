@@ -57,6 +57,7 @@ var loginChecks = []indexerCheck{
 	{"password-site", checkPasswordSite},
 	{"refused-password", checkRefusedPassword},
 	{"password-cut-off", checkPasswordCutOff},
+	{"form-sites", checkFormSites},
 }
 
 func TestIndexers(t *testing.T) {
