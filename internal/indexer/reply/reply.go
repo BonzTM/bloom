@@ -52,6 +52,15 @@ func StatusKind(status int) core.IndexerErrorKind {
 	}
 }
 
+// FileKind is StatusKind for a file. A missing one is gone, and for a search the same
+// answer means a wrong address.
+func FileKind(status int) core.IndexerErrorKind {
+	if status == http.StatusNotFound || status == http.StatusGone {
+		return core.IndexerGone
+	}
+	return StatusKind(status)
+}
+
 // File takes the file of a release out of a good answer. An answer that is not a whole
 // file of the protocol is an error with the reason, such as web_page.
 func File(operation string, protocol core.IndexerProtocol, answer outbound.Response) (core.IndexerFile, error) {

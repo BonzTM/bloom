@@ -45,7 +45,8 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
 
 - **Edit** keeps the stored key when you leave the field empty. A site with another scheme, host, or
   port needs its key again, because a key belongs to one address.
-- **Test** asks the site again, and says whether it works.
+- **Test** asks the site again, and says whether it works. It does not count for your limit in Bloom,
+  but the site may count it.
 - **Remove** also deletes the key.
 
 Bloom never shows a stored key. It makes one call at a time to each site, at least 2 seconds

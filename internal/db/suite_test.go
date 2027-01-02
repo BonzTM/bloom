@@ -2171,6 +2171,7 @@ func expectedForeignKeys() []string {
 		"import_uploads:import_id:imports:id:CASCADE",
 		"imports:media_server_id:media_servers:id:CASCADE",
 		"imports:requested_by:accounts:id:RESTRICT",
+		"indexer_site_uses:site_id:indexer_sites:id:CASCADE",
 		"invite_libraries:invite_id:invites:id:CASCADE",
 		"invite_provisioning_failures:account_id:accounts:id:SET NULL",
 		"invite_provisioning_failures:invite_id:invites:id:RESTRICT",

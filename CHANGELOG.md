@@ -382,6 +382,8 @@ contracts) gets an entry here.
   6 hours. `GET /api/v1/indexers/sites` has the `failure` with its reason, since when, and the end
   of the wait, and **Test** ends it. `PUT /api/v1/indexers/sites/{id}/enabled` turns one site off:
   it then gets no call. Migration 00056 adds the columns.
+- Bloom counts the searches and files of each site in the last 24 hours, for its daily limits.
+  Migration 00061 adds the table.
 - `bloom backup` writes every record of one moment to one file, while Bloom goes on. `bloom
   restore` makes a new database from it, exactly as it was, in SQLite or PostgreSQL, and in the
   same version or a newer one. Everything that was removed after the backup comes back and works

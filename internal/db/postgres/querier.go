@@ -16,6 +16,7 @@ type Querier interface {
 	AcquireMediaUserLock(ctx context.Context, arg AcquireMediaUserLockParams) (int64, error)
 	AddAlertChannel(ctx context.Context, arg AddAlertChannelParams) error
 	AddAvailabilityNotificationRecipients(ctx context.Context, arg AddAvailabilityNotificationRecipientsParams) error
+	AddIndexerUse(ctx context.Context, arg AddIndexerUseParams) error
 	AddNotificationEventRecipient(ctx context.Context, arg AddNotificationEventRecipientParams) error
 	AddNotificationPreference(ctx context.Context, arg AddNotificationPreferenceParams) error
 	AddNotificationSubscription(ctx context.Context, arg AddNotificationSubscriptionParams) error
@@ -40,6 +41,8 @@ type Querier interface {
 	// Runs before other accounts lose their link to a media user, so that an equal
 	// username does not restore it later.
 	BlockOtherMediaMatches(ctx context.Context, arg BlockOtherMediaMatchesParams) error
+	// The use that has to grow old before one more fits under the limit. skipped is the limit less one.
+	BlockingIndexerUse(ctx context.Context, arg BlockingIndexerUseParams) (time.Time, error)
 	// A message that is on its way keeps its lease and its own result. It was its last attempt.
 	CancelAlertMessages(ctx context.Context, arg CancelAlertMessagesParams) error
 	CancelAlertsOfChannel(ctx context.Context, arg CancelAlertsOfChannelParams) error
@@ -253,6 +256,7 @@ type Querier interface {
 	ForgetAlertsOfChannel(ctx context.Context, channelID string) error
 	ForgetConnection(ctx context.Context, arg ForgetConnectionParams) error
 	ForgetDueMediaUserExpiry(ctx context.Context, arg ForgetDueMediaUserExpiryParams) error
+	ForgetIndexerUses(ctx context.Context, arg ForgetIndexerUsesParams) error
 	ForgetMediaUserExpiry(ctx context.Context, arg ForgetMediaUserExpiryParams) error
 	// A disabled channel loses the messages that wait. Without the first one of an alert, it
 	// must not get the one about the end.
@@ -588,6 +592,7 @@ type Querier interface {
 	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error
 	ReleaseMediaUserPasswordReset(ctx context.Context, arg ReleaseMediaUserPasswordResetParams) error
 	RemoveClaimedMediaUserExpiry(ctx context.Context, arg RemoveClaimedMediaUserExpiryParams) (int64, error)
+	RemoveIndexerUse(ctx context.Context, id string) error
 	RemoveManualRoleFromAccount(ctx context.Context, arg RemoveManualRoleFromAccountParams) (int64, error)
 	RemoveRoleIDFromAccount(ctx context.Context, arg RemoveRoleIDFromAccountParams) (int64, error)
 	RenewCalendarReader(ctx context.Context, arg RenewCalendarReaderParams) (int64, error)

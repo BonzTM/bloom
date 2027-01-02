@@ -313,6 +313,28 @@ func TestErrorKinds(t *testing.T) {
 			t.Errorf("%d %s: %s after %d calls, want %s after 1", row.status, row.body, got, len(site.all()), row.want)
 		}
 	}
+	// A file that is gone is told from a site with a wrong address or other trouble.
+	for _, row := range []struct {
+		status int
+		body   string
+		want   core.IndexerErrorKind
+	}{
+		{404, "<html>Not found</html>", core.IndexerGone},
+		{410, "", core.IndexerGone},
+		{200, `<error code="300" description="No such item"/>`, core.IndexerGone},
+		{404, `<error code="300"/>`, core.IndexerGone},
+		{404, `<error code="100"/>`, core.IndexerUnauthorized},
+		{200, `<error code="201"/>`, core.IndexerRejected},
+		{200, `<error code="101"/>`, core.IndexerUnauthorized},
+		{503, "", core.IndexerUnavailable},
+		{200, "<html>Sign in</html>", core.IndexerMalformed},
+	} {
+		w := newWorld()
+		w.serve(t, siteAddress, page(t, row.status, row.body))
+		if _, err := w.client(t, core.IndexerNewznab).Fetch(t.Context(), core.NewSecretText("http://site.test/nzb/1")); kindOf(t, err) != row.want {
+			t.Errorf("file with %d %s: %v, want %s", row.status, row.body, err, row.want)
+		}
+	}
 	// A refused download is not a file, whatever the encoding of the answer is.
 	w := newWorld()
 	w.serve(t, siteAddress, page(t, http.StatusOK, "<?xml version='1.0' encoding='ISO-8859-1'?><error description='cl\xe9' code='501'/>"))

@@ -31,6 +31,7 @@ func runIndexerSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driver)
 		"indexer site says what it offers":             testIndexerSiteAnswers,
 		"indexer site waits after a failure":           testIndexerSiteWaits,
 		"indexer site turned off and on":               testIndexerSiteSwitch,
+		"indexer site counts its calls":                testIndexerSiteUses,
 		"indexer site that is not valid":               testInvalidIndexerSite,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -346,6 +347,56 @@ func testIndexerSiteSwitch(t *testing.T, store db.IndexerSiteStore) {
 	}
 	if _, err := store.SwitchIndexerSite(t.Context(), site.ID, false, now); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("a deleted site: %v", err)
+	}
+}
+
+func testIndexerSiteUses(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	site, other := newIndexerSite(t, "Site"), newIndexerSite(t, "Other")
+	createIndexerSite(t, store, site)
+	createIndexerSite(t, store, other)
+	var ids []string
+	use := func(siteID string, kind core.IndexerUseKind, at time.Time) {
+		t.Helper()
+		id, err := core.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+		if err := store.AddIndexerUse(t.Context(), core.IndexerUse{ID: id, SiteID: siteID, Kind: kind, At: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until := func(limit int, now time.Time) time.Duration {
+		t.Helper()
+		end, err := store.IndexerLimitUntil(t.Context(), site.ID, core.IndexerUseSearch, limit, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if end.IsZero() {
+			return 0
+		}
+		return end.Sub(siteStart)
+	}
+	use(other.ID, core.IndexerUseSearch, siteStart)
+	use(site.ID, core.IndexerUseFetch, siteStart)
+	if got := until(1, siteStart.Add(time.Hour)); got != 0 {
+		t.Errorf("another site and another kind counted: %s", got)
+	}
+	use(site.ID, core.IndexerUseSearch, siteStart)
+	use(site.ID, core.IndexerUseSearch, siteStart.Add(time.Hour))
+	now := siteStart.Add(2 * time.Hour)
+	if one, two, three := until(1, now), until(2, now), until(3, now); one != 25*time.Hour || two != 24*time.Hour || three != 0 {
+		t.Errorf("with 2 searches, limits of 1, 2, and 3 end at %s, %s, and %s", one, two, three)
+	}
+	if got := until(2, siteStart.Add(24*time.Hour)); got != 0 {
+		t.Errorf("a day after the first search the limit of 2 ends at %s", got)
+	}
+	if err := store.RemoveIndexerUse(t.Context(), ids[len(ids)-1]); err != nil || until(2, now) != 0 {
+		t.Errorf("a call that was taken back still counts: %v", err)
+	}
+	if err := store.DeleteIndexerSite(t.Context(), site.ID); err != nil {
+		t.Errorf("a site with counted calls: %v", err)
 	}
 }
 
