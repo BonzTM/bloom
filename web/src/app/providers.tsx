@@ -11,6 +11,10 @@ import type { CatalogApi } from "../features/catalog/api/catalog-api.js";
 import { CatalogApiContext } from "../features/catalog/catalog-context.js";
 import type { ImportsApi } from "../features/imports/api/imports-api.js";
 import { ImportsApiContext } from "../features/imports/imports-context.js";
+import type { IndexersApi } from "../features/indexers/api/indexers-api.js";
+import { IndexersApiContext } from "../features/indexers/indexers-context.js";
+import type { ModulesApi } from "../features/modules/api/modules-api.js";
+import { ModulesApiContext } from "../features/modules/modules-context.js";
 import type { InvitesApi } from "../features/invites/api/invites-api.js";
 import { InvitesApiContext } from "../features/invites/invites-context.js";
 import type { MediaServersApi } from "../features/media-servers/api/media-servers-api.js";
@@ -42,6 +46,8 @@ type AppProvidersProps = Readonly<{
   accountsApi: AccountsApi;
   peopleApi: PeopleApi;
   reportsApi: ReportsApi;
+  modulesApi: ModulesApi;
+  indexersApi: IndexersApi;
   queryClient: QueryClient;
   router: RouterProviderProps["router"];
 }>;
@@ -60,6 +66,8 @@ export function AppProviders({
   accountsApi,
   peopleApi,
   reportsApi,
+  modulesApi,
+  indexersApi,
   queryClient,
   router,
 }: AppProvidersProps): ReactNode {
@@ -78,7 +86,11 @@ export function AppProviders({
                           <AccountsApiContext value={accountsApi}>
                             <PeopleApiContext value={peopleApi}>
                               <ReportsApiContext value={reportsApi}>
-                                <RouterProvider router={router} />
+                                <ModulesApiContext value={modulesApi}>
+                                  <IndexersApiContext value={indexersApi}>
+                                    <RouterProvider router={router} />
+                                  </IndexersApiContext>
+                                </ModulesApiContext>
                               </ReportsApiContext>
                             </PeopleApiContext>
                           </AccountsApiContext>

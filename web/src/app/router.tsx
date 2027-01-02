@@ -74,6 +74,8 @@ const LazyRequestProfilesRoute = lazy(
 const LazyNotificationChannelsRoute = lazy(
   () => import("../routes/notification-channels-route.js"),
 );
+const LazyIndexersRoute = lazy(() => import("../routes/indexers-route.js"));
+const LazyModulesRoute = lazy(() => import("../routes/modules-route.js"));
 const LazyImportsRoute = lazy(() => import("../routes/imports-route.js"));
 const LazyLibrariesRoute = lazy(() => import("../routes/libraries-route.js"));
 const LazyPeopleRoute = lazy(() => import("../routes/people-route.js"));
@@ -497,6 +499,26 @@ const routes: RouteObject[] = [
               <RequirePermission anyOf={[permissions.requestsApprove]}>
                 <LazyPage loading="Loading requests…">
                   <LazyRequestsAdminRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "indexers",
+            element: (
+              <RequirePermission anyOf={[permissions.adminSettings]}>
+                <LazyPage loading="Loading indexers…">
+                  <LazyIndexersRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "modules",
+            element: (
+              <RequirePermission anyOf={[permissions.adminSettings]}>
+                <LazyPage loading="Loading modules…">
+                  <LazyModulesRoute />
                 </LazyPage>
               </RequirePermission>
             ),

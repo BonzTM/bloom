@@ -6,6 +6,8 @@ import type { InitialEntry } from "react-router-dom";
 import { AppProviders } from "../app/providers.js";
 import { createTestRouter } from "../app/router.js";
 import { AuthApi } from "../features/auth/api/auth-api.js";
+import { IndexersApi } from "../features/indexers/api/indexers-api.js";
+import { ModulesApi } from "../features/modules/api/modules-api.js";
 import { InvitesApi } from "../features/invites/api/invites-api.js";
 import { MediaServersApi } from "../features/media-servers/api/media-servers-api.js";
 import { ReportsApi } from "../features/reports/api/reports-api.js";
@@ -29,13 +31,12 @@ export type AppRender = RenderResult &
 // Renders the whole application under Strict Mode, as production does, so
 // double-invoked effects and renders are exercised by every route test. The
 // query client is returned so a test can drive cache events directly.
-export function renderApp(initialEntry: InitialEntry = "/"): AppRender {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
-      mutations: { retry: false },
-    },
-  });
+// How often something is read again depends on the settings of the real client, so a test
+// about that passes one.
+export function renderApp(
+  initialEntry: InitialEntry = "/",
+  queryClient: QueryClient = testQueryClient(),
+): AppRender {
   const client = new ApiClient(new URL("http://localhost/"));
   const systemApi = new SystemApi(client);
   const authApi = new AuthApi(client);
@@ -50,6 +51,8 @@ export function renderApp(initialEntry: InitialEntry = "/"): AppRender {
   const catalogApi = new CatalogApi(client);
   const accountsApi = new AccountsApi(client);
   const peopleApi = new PeopleApi(client);
+  const modulesApi = new ModulesApi(client);
+  const indexersApi = new IndexersApi(client);
   const router = createTestRouter([initialEntry]);
   const result = render(
     <StrictMode>
@@ -67,10 +70,21 @@ export function renderApp(initialEntry: InitialEntry = "/"): AppRender {
         catalogApi={catalogApi}
         accountsApi={accountsApi}
         peopleApi={peopleApi}
+        modulesApi={modulesApi}
+        indexersApi={indexersApi}
         queryClient={queryClient}
         router={router}
       />
     </StrictMode>,
   );
   return { ...result, queryClient, router };
+}
+
+function testQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { retry: false },
+    },
+  });
 }

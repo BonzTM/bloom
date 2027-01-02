@@ -85,6 +85,16 @@ describe("visiblePages", () => {
     ).toEqual(["Invites", "Roles"]);
     expect(visiblePages(group("Settings"), ["users.invite"])).toEqual([]);
   });
+
+  it("has the page of a module only while the module is on", () => {
+    const labels = (on: readonly string[]) =>
+      visiblePages(group("Settings"), ["admin.settings"], on).map(
+        (page) => page.label,
+      );
+    expect(labels([])).not.toContain("Indexers");
+    expect(labels([])).toContain("Modules");
+    expect(labels(["indexers"])).toContain("Indexers");
+  });
 });
 
 describe("firstAdminPage", () => {
