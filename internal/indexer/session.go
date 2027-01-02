@@ -71,6 +71,8 @@ type sessionClient struct {
 	site    core.IndexerSite
 	// began is the start of the session that the last call had.
 	began time.Time
+	// isTry says that a refusal can be the fault of a new definition, so it ends no session.
+	isTry bool
 }
 
 // withSession is for a stored site only: the check of new settings keeps its session until
@@ -81,6 +83,16 @@ func (s *Service) withSession(client SiteClient, site core.IndexerSite) SiteClie
 		return client
 	}
 	return &sessionClient{SiteClient: client, keeper: keeper, service: s, site: site}
+}
+
+// withSessionOfTry goes on with the session of the site, and never ends it.
+func (s *Service) withSessionOfTry(client SiteClient, site core.IndexerSite) SiteClient {
+	keeper, ok := keeperOf(client)
+	if !ok {
+		return client
+	}
+	keeper.StayInSession()
+	return &sessionClient{SiteClient: client, keeper: keeper, service: s, site: site, isTry: true}
 }
 
 func (c *sessionClient) Capabilities(ctx context.Context) (offered core.IndexerCapabilities, err error) {
@@ -154,7 +166,12 @@ func (c *sessionClient) inSession(ctx context.Context, call func() error) error 
 	if err = c.service.keepSession(ctx, c.site, c.keeper, stored); err != nil {
 		c.service.Logger.LogAttrs(ctx, slog.LevelWarn, "the session at an indexer site was not stored", slog.String("site_id", c.site.ID), slog.Any("error", err))
 	}
-	return callErr
+	waits := waitInstead(callErr)
+	if kindOf(waits) == kindOf(callErr) || c.isTry {
+		return waits
+	}
+	// Without the session, the next call signs in, also when the site would ask for a wait again.
+	return errors.Join(waits, c.service.Store.DeleteIndexerSession(ctx, c.site.ID, c.site.Connection))
 }
 
 // openedSession has no text when the site has none.

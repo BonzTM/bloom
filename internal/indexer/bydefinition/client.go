@@ -147,7 +147,7 @@ func (c *Client) look(ctx context.Context, request definition.Request, run defin
 	if !c.needsCookie(err) {
 		return false, err
 	}
-	if c.stays {
+	if c.stays || c.site.ByCookie() && waits(err) {
 		return false, err
 	}
 	canBeginAgain := changed && !c.begunAgain && !c.site.SignsIn()
@@ -163,6 +163,12 @@ func (c *Client) look(ctx context.Context, request definition.Request, run defin
 		c.guard.ReplaceCookies(c.pasted, true)
 	}
 	return err == nil, err
+}
+
+// waits tells that the site wants no call for now.
+func waits(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	return ok && failed.RetryAfter > 0
 }
 
 func (c *Client) needsCookie(err error) bool {

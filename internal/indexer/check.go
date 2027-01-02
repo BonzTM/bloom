@@ -114,7 +114,7 @@ func rightProtocol(results core.IndexerResults, protocol core.IndexerProtocol) e
 
 // ask makes the two calls of a check.
 func (s *Service) ask(ctx context.Context, client SiteClient, take turn, signIn func(context.Context) error) (core.IndexerCapabilities, core.IndexerResults, error) {
-	offered, err := s.capabilitiesSignedIn(ctx, client, take, signIn)
+	offered, signedIn, err := s.capabilitiesSignedIn(ctx, client, take, signIn)
 	if err != nil {
 		return core.IndexerCapabilities{}, core.IndexerResults{}, err
 	}
@@ -124,28 +124,38 @@ func (s *Service) ask(ctx context.Context, client SiteClient, take turn, signIn 
 		results, callErr = client.Search(ctx, core.IndexerQuery{Mode: anyMode(offered)})
 		return callErr
 	}
-	if err = take(ctx, search); kindOf(err) == core.IndexerNeedsCookie {
+	err = take(ctx, search)
+	switch {
+	case kindOf(err) == core.IndexerNeedsCookie && !asksToWait(err):
 		// The first call was a look already, and another one would not fit into the time.
 		err = take(ctx, afterBeginAgain(client, err, search))
+	case kindOf(err) == core.IndexerSignedOut && !signedIn && signIn != nil && !asksToWait(err):
+		// The session has ended since the first call.
+		if err = signIn(ctx); err == nil {
+			signedIn, err = true, take(ctx, search)
+		}
 	}
-	return offered, results, unclearAfterSignIn(err)
+	if signedIn {
+		err = unclearAfterSignIn(err)
+	}
+	return offered, results, waitInstead(err)
 }
 
 // capabilitiesSignedIn signs in when the site does not know the account. That ends with a look
-// at the login, so the site is not asked again what it offers.
-func (s *Service) capabilitiesSignedIn(ctx context.Context, client SiteClient, take turn, signIn func(context.Context) error) (core.IndexerCapabilities, error) {
-	offered, err := capabilities(ctx, client, take)
-	if kindOf(err) != core.IndexerSignedOut || signIn == nil {
-		return offered, err
+// at the login, so the site is not asked again what it offers. signedIn says whether it did.
+func (s *Service) capabilitiesSignedIn(ctx context.Context, client SiteClient, take turn, signIn func(context.Context) error) (offered core.IndexerCapabilities, signedIn bool, err error) {
+	offered, err = capabilities(ctx, client, take)
+	if err = waitInstead(err); kindOf(err) != core.IndexerSignedOut || signIn == nil {
+		return offered, false, err
 	}
 	signs, ok := signerOf(client)
 	if !ok {
-		return offered, err
+		return offered, false, err
 	}
 	if err = signIn(ctx); err != nil {
-		return core.IndexerCapabilities{}, err
+		return core.IndexerCapabilities{}, false, err
 	}
-	return bounded(signs.Offers()), nil
+	return bounded(signs.Offers()), true, nil
 }
 
 // capabilities is the first call of a check. A definition without a page for the look makes a
@@ -158,7 +168,7 @@ func capabilities(ctx context.Context, client SiteClient, take turn) (core.Index
 		return callErr
 	}
 	err := take(ctx, call)
-	if _, looks := lookerOf(client); !looks && kindOf(err) == core.IndexerNeedsCookie {
+	if _, looks := lookerOf(client); !looks && kindOf(err) == core.IndexerNeedsCookie && !asksToWait(err) {
 		err = take(ctx, afterBeginAgain(client, err, call))
 	}
 	if err != nil {

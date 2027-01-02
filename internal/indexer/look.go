@@ -64,7 +64,7 @@ func kindOf(err error) core.IndexerErrorKind {
 // for the daily limit.
 func (s *Service) settleDoubt(ctx context.Context, site core.IndexerSite, call doubt) error {
 	looker, looks := lookerOf(call.client)
-	if !call.isOpen() || !looks && !call.isRefused() {
+	if !call.isOpen() || !looks && !call.isRefused() || asksToWait(call.err) {
 		return call.err
 	}
 	ctx, cancel := context.WithDeadline(ctx, call.deadline)
@@ -108,6 +108,16 @@ func (s *Service) settleDoubt(ctx context.Context, site core.IndexerSite, call d
 func asksToWait(err error) bool {
 	failed, ok := errors.AsType[*core.IndexerError](err)
 	return ok && (failed.Kind == core.IndexerLimited || failed.RetryAfter > 0)
+}
+
+// waitInstead is for a site that refuses the session and wants no call for now. The password is
+// a call too, so the wait comes first, and the next call after it signs in.
+func waitInstead(err error) error {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	if !ok || failed.Kind != core.IndexerSignedOut || failed.RetryAfter <= 0 {
+		return err
+	}
+	return &core.IndexerError{Operation: failed.Operation, Kind: core.IndexerLimited, RetryAfter: failed.RetryAfter}
 }
 
 // beginAndRepeat is for a site without a page for the look. The call itself shows then whether

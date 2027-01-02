@@ -29,6 +29,8 @@ type accounts struct {
 	away   bool
 	// quiet makes it show an empty list and no refusal to a guest. Only a look tells more.
 	quiet bool
+	// wait is what the site asks for together with a refusal of the session.
+	wait time.Duration
 }
 
 // passwordSite is the client of such a site.
@@ -121,6 +123,7 @@ func (s *passwordSite) known(ctx context.Context) error {
 		return refused
 	}
 	s.accounts.mu.Lock()
+	refused.RetryAfter = s.accounts.wait
 	known := s.session == fmt.Sprint("session ", s.accounts.session) && !s.misreads()
 	s.accounts.mu.Unlock()
 	if !known {
@@ -136,7 +139,12 @@ func (s *passwordSite) Capabilities(ctx context.Context) (core.IndexerCapabiliti
 		}
 		return core.IndexerCapabilities{}, err
 	}
-	return s.fakeSite.Capabilities(ctx)
+	offered, err := s.fakeSite.Capabilities(ctx)
+	if after := s.world.afterCapabilities; after != nil {
+		s.world.afterCapabilities = nil
+		after()
+	}
+	return offered, err
 }
 
 func (s *passwordSite) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
@@ -592,6 +600,119 @@ func TestTryOfADefinitionSendsNoPassword(t *testing.T) {
 			t.Errorf("with a session, the site stands at %+v after %d sign-ins", update, h.world.accounts.made)
 		}
 	})
+}
+
+// The session ends between the two calls of a try. Nobody has signed in, so it is not the fault
+// of the file, and the next try takes it.
+func TestSessionThatEndsDuringATry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPasswordHarness(t)
+		defer signIns(t, h.service)()
+		h.world.afterCapabilities = func() { h.world.accounts.session = 0 }
+		h.publish("2", version("better"))
+		h.update(t, time.Minute)
+		if update := h.updateOf(site.ID); update.State != core.DefinitionWaiting || update.Reason != "signed_out" || h.world.accounts.made != 1 {
+			t.Errorf("the site stands at %+v after %d sign-ins", update, h.world.accounts.made)
+		}
+		h.watch(t, 20*time.Minute)
+		h.update(t, time.Hour)
+		if update := h.updateOf(site.ID); update.State != core.DefinitionCurrent || update.Version != "2" {
+			t.Errorf("afterwards, the site stands at %+v", update)
+		}
+	})
+}
+
+// The session ends between the two calls of a test. That signs in once, as at the first call.
+func TestSessionThatEndsDuringATest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPasswordHarness(t)
+		defer signIns(t, h.service)()
+		h.world.afterCapabilities = func() { h.world.accounts.session = 0 }
+		before := len(h.world.all())
+		if _, err := h.service.Test(t.Context(), site.ID); err != nil {
+			t.Errorf("the test: %v", err)
+		}
+		if got := h.operations(before); got != "capabilities refused signin search" {
+			t.Errorf("the site got %q", got)
+		}
+	})
+}
+
+// A site that refuses the session and asks for a wait gets no call until then, and no password.
+// The next call after it signs in, also when the site would ask for a wait again.
+func TestRefusedSessionWithAWait(t *testing.T) {
+	for name, test := range map[string]struct {
+		quiet bool
+		ask   func(*testing.T, *searchHarness, string) string
+		want  string
+	}{
+		"a search":              {false, searchReason, "refused"},
+		"a look after a search": {true, searchReason, "refused look refused"},
+		"a test":                {false, testReason, "refused"},
+		"a test that looks":     {true, testReason, "refused"},
+		"the regular check":     {false, watchReason, "refused"},
+		"a try of a newer file": {false, updateReason, "refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, site := newPasswordHarness(t)
+				defer signIns(t, h.service)()
+				h.world.accounts.session, h.world.accounts.quiet, h.world.accounts.wait = 0, test.quiet, 2*time.Hour
+				before := len(h.world.all())
+				if reason := test.ask(t, h, site.ID); reason != "limited" {
+					t.Errorf("it says %q, want limited", reason)
+				}
+				if got := h.operations(before); got != test.want {
+					t.Errorf("the site got %q, want %q", got, test.want)
+				}
+				if failure := h.store.rows[site.ID].Failure; failure == nil || time.Until(failure.WaitUntil) < 90*time.Minute {
+					t.Fatalf("the failure is %+v, want the wait of the site", failure)
+				}
+				h.searchAt(t, h.searches)
+				if got := h.operations(before); got != test.want {
+					t.Errorf("during the wait the site got %q", got)
+				}
+				time.Sleep(2 * time.Hour)
+				if name == "a try of a newer file" { // It ends no session, so the next call would meet the wait itself.
+					h.world.accounts.wait = 0
+				}
+				if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 2 {
+					t.Errorf("after the wait: %+v with %d sign-ins, want 2", alpha, h.world.accounts.made)
+				}
+			})
+		})
+	}
+}
+
+func searchReason(t *testing.T, h *searchHarness, _ string) string {
+	t.Helper()
+	return h.searchAt(t, h.searches)["Alpha"].Reason
+}
+
+func testReason(t *testing.T, h *searchHarness, id string) string {
+	t.Helper()
+	_, err := h.service.Test(t.Context(), id)
+	return indexer.FailureReason(err)
+}
+
+func watchReason(t *testing.T, h *searchHarness, id string) string {
+	t.Helper()
+	h.watch(t, 20*time.Minute)
+	return failureReason(h, id)
+}
+
+func updateReason(t *testing.T, h *searchHarness, id string) string {
+	t.Helper()
+	h.publish("2", version("better"))
+	h.update(t, time.Minute)
+	return failureReason(h, id)
+}
+
+func failureReason(h *searchHarness, id string) string {
+	if failure := h.store.rows[id].Failure; failure != nil {
+		return failure.Reason
+	}
+	return ""
 }
 
 // A newer definition that looks for the login in the wrong place is broken, and only because the

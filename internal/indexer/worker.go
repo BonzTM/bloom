@@ -117,7 +117,8 @@ func (s *Service) lightAnswer(ctx context.Context, site core.IndexerSite, client
 	if site.Failure != nil && site.Failure.NeedsSearch {
 		return s.check(ctx, site.Protocol, client, take, s.signInOfWorker(client))
 	}
-	return s.capabilitiesSignedIn(ctx, client, take, s.signInOfWorker(client))
+	offered, _, err := s.capabilitiesSignedIn(ctx, client, take, s.signInOfWorker(client))
+	return offered, err
 }
 
 // turnWith uses a claim for the first call, and waits for a turn for each later one. They

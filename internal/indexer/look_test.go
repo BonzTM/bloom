@@ -25,6 +25,27 @@ func newCookieHarness(t *testing.T) *searchHarness {
 	return h
 }
 
+// A site that refuses the cookie and asks for a wait gets no look and no repeat until then.
+func TestRefusedCookieWithAWait(t *testing.T) {
+	for name, looks := range map[string]bool{"with a look": true, "without a look": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, site := newRotatingHarness(t)
+				h.world.byCookie, h.world.pastedOnly = looks, true
+				h.world.forgotten = &core.IndexerError{Operation: "visit", Kind: core.IndexerNeedsCookie, RetryAfter: 2 * time.Hour}
+				before := len(h.world.all())
+				h.searchAt(t, h.searches)
+				if got := h.operations(before); got != "refused" {
+					t.Errorf("the site got %q, want one call", got)
+				}
+				if failure := h.store.rows[site.ID].Failure; failure == nil || time.Until(failure.WaitUntil) < 90*time.Minute || time.Until(failure.WaitUntil) > 2*time.Hour {
+					t.Errorf("the failure is %+v, want the wait of the site", failure)
+				}
+			})
+		})
+	}
+}
+
 func (h *searchHarness) looks() int {
 	count := 0
 	for _, call := range h.world.all() {

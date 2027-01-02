@@ -726,6 +726,27 @@ func cookieClient(t *testing.T, w *world) *Client {
 	})
 }
 
+// The way back to the cookie of the operator is one more call, so it waits when the site asks for
+// that. The changed cookie stays, because the site has judged nothing yet.
+func TestLookThatIsAskedToWait(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Retry-After", "3600")
+		writer.WriteHeader(http.StatusUnauthorized)
+	})
+	client := cookieClient(t, w)
+	if err := client.UseSession([]byte(`[{"Name":"uid","Value":"a-changed-one","Path":"/"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	begun, err := client.LookAtLogin(t.Context())
+	if calls := w.took(); begun || retryOf(err) != time.Hour || len(calls) != 1 {
+		t.Errorf("begun %t, %v with a wait of %s after %q, want one call and the wait", begun, err, retryOf(err), calls)
+	}
+	if kept, _, err := client.Session(); err != nil || !strings.Contains(string(kept), "a-changed-one") {
+		t.Errorf("the session is %q, %v", kept, err)
+	}
+}
+
 // SD-3 and SD-5: the site gets the cookie with the look, the search, and the file. Another
 // host never gets it, and a link with one of its values in it is not even kept as it is.
 func TestSD3SearchWithACookie(t *testing.T) {

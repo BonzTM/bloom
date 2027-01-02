@@ -211,7 +211,7 @@ func (s *Service) settleSignedOut(ctx context.Context, site core.IndexerSite, ca
 
 // unclearAfterSignIn is for a site that does not know the account right after a good sign-in.
 func unclearAfterSignIn(err error) error {
-	if kindOf(err) != core.IndexerSignedOut {
+	if err = waitInstead(err); kindOf(err) != core.IndexerSignedOut {
 		return err
 	}
 	return &core.IndexerError{Operation: "login", Kind: core.IndexerLoginUnclear}
