@@ -82,7 +82,8 @@ in the order in which the areas need each other.
 - **A cause of an alert:** implement `core.AlertSource` in the package that knows the cause, and
   add it to `alerts` in the entry of its area. Report every cause each time, as present,
   absent, or unknown. The platform counts the time, and tells the channels. When a wider cause
-  hides a narrower one, report the narrower one as unknown. Connections have alerts already.
+  hides a narrower one, set `Held` for the narrower one: its time counts, and it does not open.
+  Connections and indexers have alerts already.
 - **A module:** write its spec first. Then add `routes_<name>.go` in `internal/api/http`,
   `module_<name>.go` in `internal/runtime`, and one line in `listModules`. Add the routes to
   `routeAreas` in the tests of `internal/api/http` too.

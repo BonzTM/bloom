@@ -33,8 +33,8 @@ function AlertsPage({ accountId }: Readonly<{ accountId: string }>): ReactNode {
         title="Alerts"
         intro={
           <>
-            Media servers and download managers that have failed for 10 minutes.
-            An alert ends after 15 minutes without the failure. A{" "}
+            Media servers, download managers, and indexers that have failed for
+            some time. An alert ends after 15 minutes without the failure. A{" "}
             <Link to="/admin/notifications">notification channel</Link> can get
             a message about both.
           </>

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -38,8 +39,13 @@ type Worker struct {
 	lookedAt time.Time
 	// counting says that the last look of this process counted.
 	counting bool
-	// unwritten is the time since the watch moved.
-	unwritten time.Duration
+	// sinceBeat is the time since the watch moved.
+	sinceBeat time.Duration
+	// unwritten is the time of each cause that the next write adds to what is stored. A look
+	// that did not see the cause, or could not store what it saw, adds nothing.
+	unwritten map[identity]time.Duration
+	// reported is what the sources said at the last look.
+	reported report
 	// seen is the watch of another process, and still for how long it did not move.
 	seen  core.AlertWatch
 	still time.Duration
@@ -90,15 +96,25 @@ func (w *Worker) look(ctx context.Context) error {
 			return err
 		}
 		// What happened before this look is not known.
-		step = 0
+		step, w.unwritten = 0, nil
 	}
-	w.unwritten += step
-	beat := !w.counting || w.unwritten >= beatInterval
+	w.sinceBeat += step
+	beat := !w.counting || w.sinceBeat >= beatInterval
 	known := w.collect(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err() // A stop in between. The report before this one still holds.
+	}
+	w.reported = known
+	return w.update(ctx, now, step, beat)
+}
+
+// update stores what the last report means for the alerts. step is the time of this look.
+func (w *Worker) update(ctx context.Context, now time.Time, step time.Duration, beat bool) error {
+	counted := w.reported.add(w.unwritten, step)
 	var changes []core.AlertChange
 	err := w.store.UpdateAlerts(ctx, w.id, now, beat, func(stored []core.Alert) ([]core.AlertChange, error) {
 		var decideErr error
-		changes, decideErr = decide(stored, known, step, core.NormalizeTime(now))
+		changes, decideErr = decide(stored, w.reported, counted, core.NormalizeTime(now), beat)
 		return changes, decideErr
 	})
 	if errors.Is(err, core.ErrAlertWatchLost) {
@@ -109,8 +125,9 @@ func (w *Worker) look(ctx context.Context) error {
 		return err
 	}
 	w.counting = true
+	w.unwritten = counted
 	if beat || len(changes) > 0 {
-		w.unwritten = 0
+		w.sinceBeat, w.unwritten = 0, w.reported.unseen(counted)
 	}
 	w.logChanges(ctx, changes)
 	return nil
@@ -145,10 +162,16 @@ func (w *Worker) takeWatch(ctx context.Context, step time.Duration) (bool, error
 	return w.store.PassAlertWatch(ctx, watch, w.id)
 }
 
-// release lets another process go on at once after an ordered stop.
+// release stores the counted time, and lets another process go on at once after an ordered
+// stop.
 func (w *Worker) release(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workLimit/2)
 	defer cancel()
+	if w.counting {
+		if err := w.update(ctx, w.lookedAt, 0, true); err != nil {
+			w.logger.WarnContext(ctx, "store the time of alerts failed", "error", err)
+		}
+	}
 	watch, err := w.store.AlertWatch(ctx)
 	if err == nil && watch.Holder == w.id {
 		_, err = w.store.PassAlertWatch(ctx, watch, "")
@@ -162,6 +185,37 @@ func (w *Worker) release(ctx context.Context) {
 type report struct {
 	known  map[core.AlertKind]bool
 	causes []core.AlertCause
+}
+
+// identity tells every cause apart.
+type identity struct {
+	kind    core.AlertKind
+	subject string
+}
+
+// add gives the time of one look to each cause that the look saw, there or away.
+func (r report) add(counted map[identity]time.Duration, step time.Duration) map[identity]time.Duration {
+	sum := maps.Clone(counted)
+	if sum == nil {
+		sum = make(map[identity]time.Duration, len(r.causes))
+	}
+	for _, cause := range r.causes {
+		if cause.Presence != core.AlertUnknown {
+			sum[identity{cause.Kind, cause.Subject}] += step
+		}
+	}
+	return sum
+}
+
+// unseen is the time that a write with this report left out, because nobody knew the cause.
+func (r report) unseen(counted map[identity]time.Duration) map[identity]time.Duration {
+	unknown := make(map[identity]bool)
+	for _, cause := range r.causes {
+		unknown[identity{cause.Kind, cause.Subject}] = cause.Presence == core.AlertUnknown
+	}
+	rest := maps.Clone(counted)
+	maps.DeleteFunc(rest, func(key identity, _ time.Duration) bool { return r.known[key.kind] && !unknown[key] })
+	return rest
 }
 
 func (w *Worker) collect(ctx context.Context) report {

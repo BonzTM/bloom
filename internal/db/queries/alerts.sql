@@ -20,7 +20,7 @@ VALUES (
     sqlc.arg(since), sqlc.arg(opened_at), sqlc.arg(quiet), sqlc.arg(counted_ms)
 )
 ON CONFLICT (id) DO UPDATE SET
-    name = excluded.name, reason = excluded.reason, opened_at = excluded.opened_at,
+    name = excluded.name, reason = excluded.reason, since = excluded.since, opened_at = excluded.opened_at,
     quiet = excluded.quiet, counted_ms = excluded.counted_ms;
 
 -- name: DeleteAlert :exec

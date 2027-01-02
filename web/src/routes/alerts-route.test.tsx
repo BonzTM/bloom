@@ -42,6 +42,32 @@ it("OP-6 lists the open alerts with their state and reason", async () => {
   expect(document.title).toBe("Alerts | Bloom");
 });
 
+it("OP-5 says why an indexer fails, and where to look when none works", async () => {
+  setMockAlerts([
+    {
+      ...alert,
+      kind: "no_indexer_answers",
+      name: "All indexers",
+      reason: "",
+    },
+    {
+      ...alert,
+      id: "7d8e9f0a-0000-4000-8000-000000000002",
+      kind: "indexer_fails",
+      name: "Alpha",
+      reason: "timeout",
+    },
+  ]);
+  signInMockSession();
+  renderApp("/admin/alerts");
+  expect(
+    await screen.findByRole("row", { name: /^All indexers / }),
+  ).toHaveTextContent("Settings → Indexers has the reason of each one.");
+  expect(screen.getByRole("row", { name: /^Alpha / })).toHaveTextContent(
+    "The site took too long to answer.",
+  );
+});
+
 it("says that no alert is open", async () => {
   signInMockSession();
   renderApp("/admin/alerts");

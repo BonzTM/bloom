@@ -37,6 +37,7 @@ func indexersModule(parts indexersParts) module {
 			{name: "release searches", run: parts.searches.Run},
 			{name: "definition sets", run: parts.loader.Run},
 		},
+		alerts: []core.AlertSource{parts.sites},
 	}
 }
 
