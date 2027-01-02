@@ -1,6 +1,6 @@
 # 0006. Title trail, calendar, alerts, API keys, and backup
 
-- Status: approved, not shipped
+- Status: shipped
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2027-01-01
 
@@ -156,3 +156,17 @@ Each one that stores something extends OP-18. The lanes do not need each other, 
   A3. Sends: OP-6, after number 3 of 0005. A4. Backup: OP-6, after B4.
 - **Trail:** T1. Requests: OP-1, OP-2. T2. Downloads: OP-1, OP-2, after number 3 of 0005.
 - **Calendar:** C1. Dates in the API: OP-3, OP-4. C2. The page: both in the browser.
+
+## Known differences
+
+Where Bloom does something else than the text above, or the text leaves something open. For each one, the
+decision of the owner is open.
+
+- **OP-6:** a backup that is too old opens its alert one hour after 2 intervals. So Bloom can first make the one that is
+  due after a long stop. A backup that was cut off opens the alert only when the next one does not work either.
+- **OP-7:** the matrix has 241 routes at the end of slice 3, and not 186.
+- **OP-10:** the limit of 600 calls and the one for wrong keys count in each process. Two processes together allow twice
+  as many ([ADR 0017](../decisions/0017-api-keys.md)).
+- **OP-11, OP-14:** two kinds of records are in no backup: the sessions of Bloom at indexer sites, and what lets a site
+  through its bot check. After a restore, a site begins again with the login that the operator entered, so a site with the
+  cookie of a browser can need a new one.

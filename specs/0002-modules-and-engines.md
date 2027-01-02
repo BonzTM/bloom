@@ -1,6 +1,6 @@
 # 0002. Bloom as a set of modules, with replaceable engines
 
-- Status: shipped for slice 2 only, on 2027-01-01. Each later slice waits for its own approved spec
+- Status: shipped for slices 1 and 2 on 2027-01-01, and for slice 3 on 2027-01-02. Each later slice waits for its own approved spec
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2026-12-31, for AC-1 to AC-3. The later criteria are approved with the spec that ships them
 

@@ -48,7 +48,8 @@ also has the order of the work. Each module gets its own spec before its code.
 
 ### Getting and organizing media
 
-This part is planned. It arrives one module at a time.
+A part of this exists: a person searches the indexers, chooses a release, and sends it to a download client. The
+rest is planned, and arrives one module at a time.
 
 - Keep a list of wanted movies, series, music, books, audiobooks, comics, and games.
 - Search indexers, choose a release by the operator's quality rules, and explain the choice.
@@ -92,8 +93,8 @@ This part is planned. It arrives one module at a time.
 | Sign-in | password, Jellyfin, OpenID Connect | trusted proxy, LDAP |
 | Metadata | TMDB, with scores from OMDb | TVDB, MusicBrainz, OpenLibrary, and sources for audiobooks, comics, and games |
 | Download manager | Radarr, Sonarr | the engines that are part of Bloom |
-| Indexers | none | Usenet and torrent indexers |
-| Download client | none | SABnzbd, NZBGet, qBittorrent, and others |
+| Indexers | Usenet and torrent indexers with an API, sites with a public definition, and 18 sites that Bloom knows by itself | more sites without a definition |
+| Download client | SABnzbd, NZBGet, qBittorrent | others |
 | Subtitles | none | subtitle sites |
 | Notifications | Discord, email, webhook | Telegram, Pushover, Gotify, ntfy, Slack, Pushbullet, web push |
 | Playback source | session polling | media-server websocket or webhooks |

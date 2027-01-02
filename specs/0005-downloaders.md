@@ -1,6 +1,6 @@
 # 0005. Downloaders: one queue for every download client
 
-- Status: approved, not shipped
+- Status: shipped
 - Owner: BonzTM
 - Criteria approved by, on: BonzTM, 2027-01-01
 
@@ -117,3 +117,7 @@ Each needs the one before it, except that 5 and 6 both need only 4, and can be b
 7. Stalled, missing, and leftover downloads, after 5 and 6: DL-10, and DL-13 without removal.
 8. Retry and block: DL-11, and DL-15 for both.
 9. Remove: DL-12, and DL-13 and DL-15 as a whole.
+
+## Known differences
+
+None in what Bloom does.
