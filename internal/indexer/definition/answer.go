@@ -21,7 +21,7 @@ const (
 	maxAnswerBytes = 10 << 20
 	maxOutputBytes = 10 << 20
 	maxResults     = 100
-	// maxWork is the limit for one answer, and shortWork the first try at it. Nearly every
+	// maxWork is the limit for one answer, and shortWork the part of it for a first try. Nearly every
 	// answer needs less than that, and then no slow one can hold it up.
 	maxWork   = time.Second
 	shortWork = 50 * time.Millisecond
@@ -62,14 +62,18 @@ type Result struct {
 
 // Reader reads the answers of all sites with a definition. One process needs one, because
 // it limits the work of all of them together.
-type Reader struct{ turns *turns }
+type Reader struct {
+	turns *turns
+	// short and whole are the limits for the first try at an answer, and for both together.
+	short, whole time.Duration
+}
 
 var setMatchClock = sync.OnceFunc(func() { regexp2.SetTimeoutCheckPeriod(matchClock) })
 
 // NewReader returns a reader without work.
 func NewReader() *Reader {
 	setMatchClock()
-	return &Reader{turns: newTurns(workers)}
+	return &Reader{turns: newTurns(workers), short: shortWork, whole: maxWork}
 }
 
 func (r *Reader) waitingFor() int { return r.turns.waiting() }
@@ -82,8 +86,11 @@ func (r *Reader) ReadAnswer(ctx context.Context, d *Definition, path Path, run R
 		return Answer{}, fmt.Errorf("the answer is larger than %d MB", maxAnswerBytes>>20)
 	}
 	run.Encoding = d.Charset
-	for _, limit := range []time.Duration{shortWork, maxWork} {
-		answer, err := r.readWithin(ctx, limit, d, path, run, data)
+	for _, try := range []struct {
+		limit time.Duration
+		long  bool
+	}{{r.short, false}, {r.whole - r.short, true}} {
+		answer, err := r.readWithin(ctx, try.limit, try.long, d, path, run, data)
 		if ctx.Err() != nil {
 			return Answer{}, ctx.Err()
 		}
@@ -94,8 +101,8 @@ func (r *Reader) ReadAnswer(ctx context.Context, d *Definition, path Path, run R
 	return Answer{}, ErrTooSlow
 }
 
-func (r *Reader) readWithin(ctx context.Context, limit time.Duration, d *Definition, path Path, run Run, data []byte) (Answer, error) {
-	if err := r.turns.take(ctx, limit == maxWork); err != nil {
+func (r *Reader) readWithin(ctx context.Context, limit time.Duration, long bool, d *Definition, path Path, run Run, data []byte) (Answer, error) {
+	if err := r.turns.take(ctx, long); err != nil {
 		return Answer{}, err
 	}
 	defer r.turns.give()
@@ -116,21 +123,22 @@ type answerReader struct {
 func (a *answerReader) read(ctx context.Context, path Path, data []byte) (Answer, error) {
 	answer := Answer{Skipped: map[core.IndexerSkip]int{}}
 	data = a.inUTF8(data)
-	if path.NoResults != nil && hasNoResults(data, *path.NoResults) {
+	rows, err := a.find(ctx, data)
+	if ctx.Err() != nil {
+		return answer, ctx.Err()
+	}
+	// A title can have the words of the message too, so results come first.
+	if len(rows) == 0 && path.NoResults != nil && hasNoResults(data, *path.NoResults) {
 		return answer, nil
 	}
-	root, err := a.parse(data)
-	if err != nil {
-		return answer, err
-	}
-	if err = ctx.Err(); err != nil {
-		return answer, err
-	}
-	rows, err := a.rows(ctx, root)
 	if err != nil {
 		return answer, err
 	}
 	for _, row := range rows {
+		if row == nil {
+			answer.Skipped[core.IndexerSkipUnreadable]++
+			continue
+		}
 		if len(answer.Results) == maxResults {
 			break
 		}
@@ -145,6 +153,15 @@ func (a *answerReader) read(ctx context.Context, path Path, data []byte) (Answer
 		}
 	}
 	return answer, nil
+}
+
+// find returns the results of an answer, without their values.
+func (a *answerReader) find(ctx context.Context, data []byte) ([]element, error) {
+	root, err := a.parse(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+	return a.rows(ctx, root)
 }
 
 // hasNoResults looks for the text that a site sends instead of an empty list. An empty
@@ -177,13 +194,13 @@ type element interface {
 	matches(test Case, text string) bool
 }
 
-func (a *answerReader) parse(data []byte) (element, error) {
+func (a *answerReader) parse(ctx context.Context, data []byte) (element, error) {
 	switch a.definition.Search.Answer {
 	case AnswerJSON:
-		root, err := parseJSON(data)
+		root, err := parseJSON(ctx, data)
 		return jsonElement{value: root, row: root, root: root}, err
 	case AnswerXML:
-		root, err := parseXML(data)
+		root, err := parseXML(ctx, data)
 		return xmlElement{root}, err
 	default:
 		return nil, errNotYet

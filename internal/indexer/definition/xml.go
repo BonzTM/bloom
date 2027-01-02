@@ -18,7 +18,7 @@ const maxXMLLevels = 100
 // capital letters in names, and the library changes those of a selector to small ones.
 // So this tree has small letters too: pubDate in a file finds <pubDate> in an answer.
 // A prefix such as torznab: is left out.
-func parseXML(data []byte) (*html.Node, error) {
+func parseXML(ctx context.Context, data []byte) (*html.Node, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	decoder.Entity = xml.HTMLEntity
 	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
@@ -26,6 +26,9 @@ func parseXML(data []byte) (*html.Node, error) {
 	for parent, level, parts := document, 0, 0; ; parts++ {
 		if parts > maxParts {
 			return nil, errTooManyParts
+		}
+		if parts%partsBetweenLooks == 0 && ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) && document.FirstChild != nil {
@@ -42,7 +45,7 @@ func parseXML(data []byte) (*html.Node, error) {
 			}
 			parent.AppendChild(element)
 			if level++; level > maxXMLLevels {
-				return nil, errors.New("the answer has too many levels")
+				return nil, errTooManyLevels
 			}
 			parent = element
 		case xml.EndElement:

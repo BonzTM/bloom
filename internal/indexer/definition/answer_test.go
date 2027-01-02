@@ -161,6 +161,7 @@ func TestAnswersWithoutResults(t *testing.T) {
 		definition, answer string
 		fails              bool
 	}{
+		"a row without its values":      {"tracker", `{"data":[{"id":"1"},"x"],"total":2}`, false},
 		"an empty list":                 {"tracker", `{"data":[],"total":0}`, false},
 		"a count of 0 and no list":      {"tracker", `{"total":0}`, false},
 		"a message that the file knows": {"movies", `{"status":"nothing found"}`, false},
@@ -171,6 +172,7 @@ func TestAnswersWithoutResults(t *testing.T) {
 		"an error of the feed":          {"feed", `<error code="100" description="Incorrect user credentials"/>`, true},
 		"a cut answer":                  {"tracker", trackerAnswer[:len(trackerAnswer)/2], true},
 		"a warning after the answer":    {"tracker", `{"data":[],"total":0}<br />Warning: cannot modify header`, true},
+		"two answers in one":            {"tracker", `{"data":[],"total":0} {"data":[]}`, true},
 		"nothing at all":                {"tracker", ``, true},
 	} {
 		d := answerDefinition(t, test.definition)
@@ -303,7 +305,7 @@ func TestSizesAndNumbersOfSites(t *testing.T) {
 			t.Errorf("%q = %d, %v, want %d", text, got, ok, want)
 		}
 	}
-	for _, text := range []string{"", "-", "unknown", "5 apples", "99999999999 TB"} {
+	for _, text := range []string{"", "-", "unknown", "5 apples", "99999999999 TB", "-1", "-1 MB", "Size: - 5 GB"} {
 		if got, ok := parseSize(text); ok {
 			t.Errorf("%q = %d", text, got)
 		}
@@ -313,32 +315,65 @@ func TestSizesAndNumbersOfSites(t *testing.T) {
 			t.Errorf("%q = %v, want %d", text, got, want)
 		}
 	}
-	if got := parseCount("none"); got != nil {
-		t.Errorf("none = %d", *got)
+	for _, text := range []string{"none", "-1", "- 3", ""} {
+		if got := parseCount(text); got != nil {
+			t.Errorf("%q = %d", text, *got)
+		}
 	}
 }
 
 // SD-6: a selector that searches below each element again and again, on a deep document.
+// The limits of the reader are its own here, so that no speed of a computer matters.
 func TestSD6DeepSearchesStop(t *testing.T) {
 	d := answerDefinition(t, "feed")
-	for selector, want := range map[string]struct {
-		chains int
-		err    error
-	}{"rss a:has(a:has(a + b))": {1000, ErrTooSlow}, "a:has(b)": {800, errNoRows}} {
-		css, _, err := parseSelector(selector, AnswerXML)
+	deep := []byte("<rss>" + strings.Repeat(strings.Repeat("<a>", 95)+strings.Repeat("</a>", 95), 500) + "</rss>")
+	for name, test := range map[string]struct {
+		selector     string
+		short, whole time.Duration
+		want         error
+	}{
+		"it stops at its limit":         {"rss a:has(a:has(a + b))", 10 * time.Millisecond, 100 * time.Millisecond, ErrTooSlow},
+		"it ends in the second attempt": {"a:has(b)", time.Nanosecond, time.Hour, errNoRows},
+	} {
+		css, _, err := parseSelector(test.selector, AnswerXML)
 		if err != nil {
 			t.Fatal(err)
 		}
 		d.Search.Rows.Selector = Selector{Answer: AnswerXML, CSS: css}
-		deep := []byte("<rss>" + strings.Repeat(strings.Repeat("<a>", 95)+strings.Repeat("</a>", 95), want.chains) + "</rss>")
-		started := time.Now()
-		_, err = NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), deep)
-		if took := time.Since(started); !errors.Is(err, want.err) || took > 2*maxWork {
-			t.Errorf("%s: %v after %s", selector, err, took)
+		reader := NewReader()
+		reader.short, reader.whole = test.short, test.whole
+		if _, err = reader.ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), deep); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
 		}
 	}
 	if _, _, err := parseSelector("a:has(a:has(a:has(b)))", AnswerXML); err == nil {
 		t.Error("three levels of :has are accepted")
+	}
+}
+
+// SD-6: the limit also ends the reading of a large answer itself, and not only the search.
+func TestSD6ReadingStops(t *testing.T) {
+	t.Parallel()
+	ended, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := parseJSON(ended, []byte(trackerAnswer)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("JSON: %v", err)
+	}
+	if _, err := parseXML(ended, []byte("<rss><channel/></rss>")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("XML: %v", err)
+	}
+	feed, err := parseXML(t.Context(), []byte("<rss><channel/></rss>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = matchesBelow(ended, feed, feedRoot, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("search: %v", err)
+	}
+	reader := NewReader()
+	reader.short, reader.whole = time.Nanosecond, 2*time.Nanosecond
+	d := answerDefinition(t, "tracker")
+	if _, err := reader.ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(trackerAnswer)); !errors.Is(err, ErrTooSlow) {
+		t.Errorf("both attempts: %v", err)
 	}
 }
 
@@ -389,5 +424,26 @@ func TestSD3AppendedFields(t *testing.T) {
 	want := "A,2026||x||0|-|[2000 5000]|-/-\nB||x||0|-|[5000]|-/-\n2026||x||0|-|[]|-/-\n"
 	if got := lines(answer); err != nil || got != want {
 		t.Errorf("%v\n%swant\n%s", err, got, want)
+	}
+}
+
+// One broken row costs only itself: a site has removed the file, but not its entry.
+func TestBrokenRowsCostOnlyThemselves(t *testing.T) {
+	t.Parallel()
+	d := answerDefinition(t, "tracker")
+	broken := strings.Replace(trackerAnswer, `{"data":[`, `{"data":[{"type":"torrent","id":"6"},{"type":"torrent","id":"5","attributes":null},`, 1)
+	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(broken))
+	if err != nil || len(answer.Results) != 2 || answer.Skipped[core.IndexerSkipUnreadable] != 2 {
+		t.Errorf("%d results, skipped %v, %v", len(answer.Results), answer.Skipped, err)
+	}
+}
+
+// A film can have the words in its title that a site sends for an empty list.
+func TestTitleWithTheMessageForNoResults(t *testing.T) {
+	t.Parallel()
+	d := answerDefinition(t, "movies")
+	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":{"movies":[{"title":"Nothing: nothing found","torrents":[{"quality":"3D","hash":"AA"}]}]}}`))
+	if err != nil || len(answer.Results) != 1 {
+		t.Errorf("%+v, %v", answer, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,55 +14,91 @@ import (
 
 const (
 	maxJSONLevels = 100
-	// maxParts limits the values of an answer. Each takes some 100 bytes of memory,
+	// maxParts limits the values of an answer. Each takes some 200 bytes of memory,
 	// however short it is in the answer. 1,000 results of a real site have 50,000.
-	maxParts = 200_000
+	maxParts = 100_000
+	// partsBetweenLooks is how often the parsers look at the time.
+	partsBetweenLooks = 1000
 )
 
-var errNotJSON = errors.New("the answer is not valid JSON")
+var (
+	errNotJSON       = errors.New("the answer is not valid JSON")
+	errTooManyLevels = errors.New("the answer has too many levels")
+	errTooManyParts  = errors.New("the answer has too many parts")
+)
 
-// parseJSON keeps numbers as the site wrote them.
-func parseJSON(data []byte) (any, error) {
-	if err := measureJSON(data); err != nil {
-		return nil, err
+// jsonParent is a list or an object that is not closed yet.
+type jsonParent struct {
+	object map[string]any
+	list   []any
+	key    string
+	hasKey bool
+}
+
+func (p *jsonParent) value() any {
+	if p.object != nil {
+		return p.object
 	}
+	return p.list
+}
+
+// parseJSON builds the values one by one, because the library cannot stop when it builds
+// all of them. Numbers stay as the site wrote them.
+func parseJSON(ctx context.Context, data []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var root any
-	if err := decoder.Decode(&root); err != nil || decoder.More() {
-		return nil, errNotJSON
-	}
-	return root, nil
-}
-
-// measureJSON counts levels and values before anything is made of them.
-func measureJSON(data []byte) error {
-	level, parts, inText := 0, 0, false
-	for index := 0; index < len(data); index++ {
-		switch character := data[index]; {
-		case inText && character == '\\':
-			index++
-		case character == '"':
-			inText = !inText
-		case inText:
-		case character == '[' || character == '{':
-			level, parts = level+1, parts+1
-		case character == ']' || character == '}':
-			level--
-		case character == ',':
-			parts++
-		}
-		if level > maxJSONLevels {
-			return errors.New("the answer has too many levels")
-		}
+	var open []*jsonParent
+	for parts := 0; ; parts++ {
 		if parts > maxParts {
-			return errTooManyParts
+			return nil, errTooManyParts
+		}
+		if parts%partsBetweenLooks == 0 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) && parts > 0 && len(open) == 0 {
+			return root, nil
+		}
+		if err != nil || parts > 0 && len(open) == 0 {
+			return nil, errNotJSON // Also when something follows after the end.
+		}
+		switch token {
+		case json.Delim('['):
+			open = append(open, &jsonParent{list: []any{}})
+		case json.Delim('{'):
+			open = append(open, &jsonParent{object: map[string]any{}})
+		case json.Delim(']'), json.Delim('}'):
+			closed := open[len(open)-1].value()
+			if open = open[:len(open)-1]; len(open) == 0 {
+				root = closed
+				continue
+			}
+			open[len(open)-1].add(closed)
+		default:
+			if len(open) == 0 {
+				root = token
+				continue
+			}
+			open[len(open)-1].add(token)
+		}
+		if len(open) > maxJSONLevels {
+			return nil, errTooManyLevels
 		}
 	}
-	return nil
 }
 
-var errTooManyParts = errors.New("the answer has too many parts")
+// add takes the next token inside of a list or an object, where every other one is a name.
+func (p *jsonParent) add(value any) {
+	switch {
+	case p.object == nil:
+		p.list = append(p.list, value)
+	case p.hasKey:
+		p.object[p.key], p.hasKey = value, false
+	default:
+		p.key, p.hasKey = value.(string) // The library refuses every other name.
+	}
+}
 
 // jsonElement is a value with the places where a selector can start: the whole answer, and
 // the row, which has the value in it when Rows.Attribute names a part.
@@ -191,7 +228,8 @@ func jsonDate(text string) string {
 	return date.UTC().Format("01/02/2006 15:04:05")
 }
 
-// rows returns the results with the part that has their values.
+// rows returns the results with the part that has their values. A result without that part
+// is broken, and nil stands for it.
 func (e jsonElement) rows(ctx context.Context, selector Selector, rows Rows) ([]element, error) {
 	value, _ := e.follow(ctx, selector.JSON)
 	if err := ctx.Err(); err != nil {
@@ -204,17 +242,17 @@ func (e jsonElement) rows(ctx context.Context, selector Selector, rows Rows) ([]
 	var found []element
 	for _, row := range list {
 		one := jsonElement{value: row, row: row, root: e.root}
+		object, isObject := row.(map[string]any)
 		if rows.Attribute == "" {
 			found = append(found, one)
 			continue
 		}
-		object, isObject := row.(map[string]any)
 		part := object[rows.Attribute]
-		if !isObject || part == nil {
-			if rows.MissingAttributeIsNoRows {
-				continue
+		if part == nil {
+			if !rows.MissingAttributeIsNoRows || !isObject {
+				found = append(found, nil)
 			}
-			return nil, errNoRows
+			continue
 		}
 		parts, isList := part.([]any)
 		if !rows.Multiple || !isList {

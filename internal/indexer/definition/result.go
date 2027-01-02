@@ -75,22 +75,23 @@ func (a *answerReader) commonCategories(ids []string, description string) []int 
 
 var (
 	// "1,234.5 MB", "1.234,5 MB", or bytes without a unit. French sites write "Mo".
-	sizeText  = regexp.MustCompile(`(?i)(\d[\d.,]*)[\s\x{a0}]*(?:([KMGTP]?)i?[BO]\b|$)`)
-	countText = regexp.MustCompile(`\d[\d., \x{a0}]*`)
+	// A minus sign before the number makes it useless, and is found for that.
+	sizeText  = regexp.MustCompile(`(?i)(-?)\s*(\d[\d.,]*)[\s\x{a0}]*(?:([KMGTP]?)i?[BO]\b|$)`)
+	countText = regexp.MustCompile(`-?\s*\d[\d., \x{a0}]*`)
 )
 
 // parseSize reads the size that a person sees. A kilobyte has 1,024 bytes there.
 func parseSize(text string) (int64, bool) {
 	parts := sizeText.FindStringSubmatch(text)
-	if parts == nil {
+	if parts == nil || parts[1] != "" {
 		return 0, false
 	}
-	number, err := strconv.ParseFloat(plainNumber(parts[1]), 64)
+	number, err := strconv.ParseFloat(plainNumber(parts[2]), 64)
 	if err != nil {
 		return 0, false
 	}
-	if parts[2] != "" {
-		number *= float64(int64(1) << (10 * (1 + strings.Index("KMGTP", strings.ToUpper(parts[2])))))
+	if parts[3] != "" {
+		number *= float64(int64(1) << (10 * (1 + strings.Index("KMGTP", strings.ToUpper(parts[3])))))
 	}
 	return int64(number), number < 1<<60
 }
@@ -114,14 +115,19 @@ func plainNumber(text string) string {
 	return strings.NewReplacer(".", "", ",", "").Replace(whole) + decimals
 }
 
-// parseCount reads a whole number, such as "1,234" or "7 seeders".
+// parseCount reads a whole number, such as "1,234" or "7 seeders". Some sites send -1 for a
+// number that they do not know.
 func parseCount(text string) *int {
+	number := countText.FindString(text)
+	if strings.HasPrefix(number, "-") {
+		return nil
+	}
 	digits := strings.Map(func(character rune) rune {
 		if character < '0' || character > '9' {
 			return -1
 		}
 		return character
-	}, countText.FindString(text))
+	}, number)
 	count, err := strconv.Atoi(digits)
 	if err != nil {
 		return nil
