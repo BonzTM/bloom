@@ -87,6 +87,27 @@ func (e entry) keepsFiles() bool {
 	return e.Kind == hidden || e.DeleteStatus == "NONE" && e.ParStatus != "FAILURE" && !e.unpackFailed()
 }
 
+// PlanRemoval says what would happen to the job. Only a finished one leaves without its folder.
+func (c *Client) PlanRemoval(ctx context.Context, ref core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
+	one, err := c.ours(ctx, "plan a removal", ref)
+	if err != nil {
+		return core.DownloadRemovalPlan{}, err
+	}
+	shown := downloader.Shown(one.location(), c.guard.HoldsSecret)
+	plan := core.DownloadRemovalPlan{Size: size(one.FileSizeHi, one.FileSizeLo), Folder: shown}
+	switch state := one.state(); {
+	case one.keepsFiles():
+		plan.Way = core.DownloadRemovalKeepsFiles
+	case !one.inQueue:
+		plan.Refusal = core.DownloadRemovalDeletesFolder
+	case state == core.DownloadQueued || state == core.DownloadDownloading || state == core.DownloadPaused:
+		plan.Way = core.DownloadRemovalPauses
+	default:
+		plan.Refusal = core.DownloadRemovalBusy
+	}
+	return plan, nil
+}
+
 // Pause stops a job that waits or downloads, and looks whether it did. The parts that are on
 // their way still come, and 21.1 forgets the pause when the first one of a job is among them.
 func (c *Client) Pause(ctx context.Context, ref core.DownloadJobRef) error {
@@ -97,7 +118,9 @@ func (c *Client) Pause(ctx context.Context, ref core.DownloadJobRef) error {
 			return err
 		}
 		switch {
-		case !one.inQueue || one.state() == core.DownloadPaused:
+		case !one.inQueue: // It ended, and a person has to see how.
+			return failure(operation, core.DownloadClientJobChanged)
+		case one.state() == core.DownloadPaused:
 			return nil
 		case one.state() == core.DownloadProcessing: // It says yes for this one too, and goes on.
 			busy := failure(operation, core.DownloadClientRejected)

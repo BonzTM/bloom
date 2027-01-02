@@ -30,6 +30,10 @@ const REASONS: Readonly<Record<string, string>> = {
   malformed:
     "The address answers, but not like this kind of client. Check the kind and the address.",
   rejected: "The client refused the check. Look at its log.",
+  job_gone: "The client does not have this job any more.",
+  job_changed:
+    "The job is not the one from Bloom any more, or it moved at this moment.",
+  cannot_keep_files: "The client would delete files with this job.",
 };
 
 // What is wrong with a client, by the reason that Bloom gives for it.

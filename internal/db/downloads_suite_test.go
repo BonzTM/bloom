@@ -64,6 +64,11 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download is missing after two lists without it":  testDownloadMissing,
 		"downloads from before count from their end":      testDownloadsFromBefore,
 		"download is left behind until it is handled":     testDownloadHandled,
+		"download is removed and its files are left":      testDownloadRemoved,
+		"download is removed and the answer is lost":      testRemovalWithoutAnswer,
+		"download is paused and followed no more":         testDownloadPausedByBloom,
+		"download stays paused after an older look":       testLookFromBeforeThePause,
+		"download that somebody dealt with is not open":   testHandledIsNotOpen,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"sends of each client for the alerts":             testClientSends,
@@ -1180,6 +1185,17 @@ func testFollowedClients(t *testing.T, s *downloadSuite) {
 	if number, err := s.store.ClaimClientLook(t.Context(), s.client.ID, next, next.Add(time.Second)); err != nil || number != 2 {
 		t.Errorf("the next look: %d, %v", number, err)
 	}
+	// Somebody removes one that was handled long ago, and the answer gets lost.
+	if err := s.store.HandleDownload(t.Context(), download.ID, core.DownloadHandledByPerson, siteStart.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	assert("it was handled more than a day ago")
+	removal := s.begin(t, download.ID, core.DownloadRemovalKeepsFiles, 2*time.Hour)
+	assert("its removal has no answer", core.FollowedClient{ID: s.client.ID})
+	if err := s.store.EndDownloadRemoval(t.Context(), removal, true, removal.At.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	assert("its removal has an answer")
 	if err := s.clients.DeleteDownloadClient(t.Context(), s.client.ID); err != nil {
 		t.Fatal(err)
 	}

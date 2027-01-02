@@ -2,14 +2,21 @@ import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
   downloadSchema,
   downloadsPageSchema,
+  removalPlanSchema,
   targetsPageSchema,
   type Download,
   type DownloadsPage,
   type DownloadTarget,
   type DownloadView,
+  type RemovalPlan,
+  type RemovalWay,
 } from "./download-schemas.js";
 
 const PATH = "api/v1/downloaders/downloads";
+
+// Above the 75 seconds after which the server ends such an answer: it asks the download client,
+// and NZBGet can take a while to pause a job.
+const CLIENT_TIMEOUT_MS = 80_000;
 
 export class DownloadsApi {
   readonly #client: ApiClient;
@@ -69,6 +76,23 @@ export class DownloadsApi {
   handled(id: string): Promise<Download> {
     return this.#client.requestJson(`${PATH}/${id}/handled`, downloadSchema, {
       method: "POST",
+    });
+  }
+
+  // The client answers now, so this can take some seconds.
+  removalPlan(id: string, signal: AbortSignal): Promise<RemovalPlan> {
+    return this.#client.requestJson(
+      `${PATH}/${id}/removal`,
+      removalPlanSchema,
+      { signal, timeoutMs: CLIENT_TIMEOUT_MS },
+    );
+  }
+
+  remove(id: string, way: RemovalWay): Promise<Download> {
+    return this.#client.requestJson(`${PATH}/${id}/removal`, downloadSchema, {
+      method: "POST",
+      body: { way },
+      timeoutMs: CLIENT_TIMEOUT_MS,
     });
   }
 

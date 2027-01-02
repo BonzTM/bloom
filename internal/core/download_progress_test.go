@@ -200,3 +200,40 @@ func TestDownloadDoesNotEndInTheFuture(t *testing.T) {
 		t.Errorf("it ends at %s", got)
 	}
 }
+
+// A look tells what came of a removal whose answer was lost, and a job that Bloom paused stays
+// handled until somebody lets it go on.
+func TestDownloadAfterARemoval(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	look := func(state DownloadState, after time.Duration) DownloadLook {
+		return DownloadLook{Number: 2, At: at.Add(after), State: state, Left: 9, Size: 9}
+	}
+	asked := Download{
+		Phase: DownloadFollowing, JobID: "job", Look: look(DownloadDownloading, -time.Minute),
+		Removal: DownloadRemoval{Way: DownloadRemovalPauses, At: at, Until: at.Add(time.Minute)},
+	}
+	if got := asked.Seen("job", look(DownloadPaused, -time.Second)); !got.HandledAt.IsZero() {
+		t.Error("a look from before the removal ended it")
+	}
+	if got := asked.Seen("job", look(DownloadDownloading, time.Second)); !got.HandledAt.IsZero() || got.Removal.At.IsZero() {
+		t.Errorf("it still downloads: handled at %s", got.HandledAt)
+	}
+	paused := asked.Seen("job", look(DownloadPaused, time.Second))
+	if paused.HandledHow != DownloadHandledByPause || paused.HandledAt.IsZero() || !paused.Removal.At.IsZero() {
+		t.Errorf("it is paused: %+v", paused)
+	}
+	if got := paused.Seen("job", look(DownloadPaused, time.Hour)); got.HandledAt.IsZero() {
+		t.Error("the next look takes it back")
+	}
+	if got := paused.Seen("job", look(DownloadQueued, time.Hour)); !got.HandledAt.IsZero() || got.HandledHow != "" {
+		t.Error("somebody resumed it, and it is still handled")
+	}
+	removed := Download{Phase: DownloadFollowing, JobID: "job", RemovedAt: at, StalledAfter: time.Hour, Idle: 2 * time.Hour, Look: look(DownloadDownloading, -time.Minute)}
+	if removed.Open() || removed.Stalled() {
+		t.Error("a removed job is open, or stalls")
+	}
+	if got := removed.Seen("job", look(DownloadDownloading, time.Hour)); !got.RemovedAt.IsZero() || !got.Open() {
+		t.Error("the job came back, and is not followed")
+	}
+}

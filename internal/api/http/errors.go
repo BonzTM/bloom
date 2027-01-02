@@ -87,6 +87,7 @@ const (
 	codeDownloadClientInUse       = "download_client_in_use"
 	codeDownloadOpen              = "download_open"
 	codeDownloadPhase             = "download_in_other_phase"
+	codeDownloadRemovalChanged    = "download_removal_changed"
 	codeModuleSwitchedAgain       = "module_switched_again"
 	codeModuleMissing             = "module_missing"
 	codeModuleInUse               = "module_in_use"

@@ -31,6 +31,7 @@ var changesWithAPIKey = []string{
 	"POST /downloaders/downloads/{id}/send-again",
 	"POST /downloaders/downloads/{id}/give-up",
 	"POST /downloaders/downloads/{id}/handled",
+	"POST /downloaders/downloads/{id}/removal",
 	"DELETE /download-managers/{id}",
 	"POST /imports",
 	"POST /imports/{id}/cancel",

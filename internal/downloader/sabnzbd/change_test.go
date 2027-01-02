@@ -2,6 +2,7 @@ package sabnzbd
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -180,15 +181,68 @@ func TestRemoveKeepsTheFiles(t *testing.T) {
 	}
 }
 
+// DL-12: the files always stay, and the person reads where.
+func TestPlanRemoval(t *testing.T) {
+	t.Parallel()
+	ours := func(change map[string]any) map[string]any {
+		fields := map[string]any{"nzo_id": "id-1"}
+		maps.Copy(fields, change)
+		return slot(fields)
+	}
+	for name, test := range map[string]struct {
+		place  string
+		record map[string]any
+		status string
+		want   core.DownloadRemovalPlan
+		err    core.DownloadClientReason
+	}{
+		"in the queue": {
+			"queue", ours(map[string]any{"status": "Paused", "mb": "2.00"}), `{"status":{"downloaddir":"/config/incomplete"}}`,
+			core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Size: 2 << 20, Folder: "/config/incomplete", Inside: true},
+			"",
+		},
+		"it does not say where": {
+			"queue", ours(map[string]any{"status": "Paused", "mb": "2.00"}), `no`, core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Size: 2 << 20, Inside: true}, "",
+		},
+		"finished": {
+			"history", ours(map[string]any{"status": "Completed", "bytes": 5, "storage": "/data/one"}), "", core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Size: 5, Folder: "/data/one"}, "",
+		},
+		"failed": {
+			"history", ours(map[string]any{"status": "Failed", "bytes": 5, "storage": "", "path": "/incomplete/one"}), "", core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Size: 5, Folder: "/incomplete/one"}, "",
+		},
+		"failed at 4.2.0, which also made an empty folder": {
+			"history", ours(map[string]any{"status": "Failed", "bytes": 5, "storage": "/complete/_FAILED_one", "path": "/incomplete/one"}), "", core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Size: 5, Folder: "/incomplete/one"}, "",
+		},
+		"it unpacks": {
+			"history", ours(map[string]any{"status": "Extracting", "bytes": 5, "storage": "", "path": "/incomplete/one"}), "", core.DownloadRemovalPlan{Refusal: core.DownloadRemovalBusy, Size: 5, Folder: "/incomplete/one"}, "",
+		},
+		"another mark": {"queue", ours(map[string]any{"filename": named("Film", "b")}), "", core.DownloadRemovalPlan{}, core.DownloadClientJobChanged},
+		"nowhere":      {"queue", slot(map[string]any{"nzo_id": "id-2"}), "", core.DownloadRemovalPlan{}, core.DownloadClientJobGone},
+	} {
+		s := newStandin(t)
+		s.answers[test.place], s.answers["fullstatus"] = says(list(t, test.place, nil, test.record)), says(test.status)
+		plan, err := s.client(testKey).PlanRemoval(t.Context(), core.DownloadJobRef{ID: "id-1", Mark: mark("a")})
+		if downloader.ReasonOf(err) != test.err || plan != test.want {
+			t.Errorf("%s: %+v, %v", name, plan, err)
+		}
+		if slices.ContainsFunc(s.received(""), func(one request) bool { return one.values["name"] == "delete" }) {
+			t.Errorf("%s: a question deleted something", name)
+		}
+	}
+}
+
 // Somebody goes back to an image of an older SABnzbd. It would delete the folder.
 func TestRemoveAsksForTheVersion(t *testing.T) {
 	t.Parallel()
 	s := newStandin(t)
 	s.answers["queue"] = says(list(t, "queue", nil, slot(map[string]any{"nzo_id": "id-1", "status": "Paused"})))
 	s.answers["version"] = says(`{"version":"4.1.0"}`)
-	err := s.client(testKey).Remove(t.Context(), core.DownloadJobRef{ID: "id-1", Mark: mark("a")})
-	if reasonOf(t, err) != core.DownloadClientOldVersion || !strings.Contains(err.Error(), "deletes the whole folder") {
-		t.Errorf("error %v", err)
+	client, ref := s.client(testKey), core.DownloadJobRef{ID: "id-1", Mark: mark("a")}
+	_, planErr := client.PlanRemoval(t.Context(), ref)
+	for name, err := range map[string]error{"the question": planErr, "the removal": client.Remove(t.Context(), ref)} {
+		if reasonOf(t, err) != core.DownloadClientOldVersion || !strings.Contains(err.Error(), "deletes the whole folder") {
+			t.Errorf("%s: error %v", name, err)
+		}
 	}
 	for _, one := range s.received("") {
 		if one.values["name"] == "delete" {

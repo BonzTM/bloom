@@ -53,9 +53,10 @@ type Client struct {
 }
 
 var (
-	_ core.DownloadClientReader = (*Client)(nil)
-	_ core.DownloadClientWriter = (*Client)(nil)
-	_ core.DownloadPauser       = (*Client)(nil)
+	_ core.DownloadClientReader   = (*Client)(nil)
+	_ core.DownloadClientWriter   = (*Client)(nil)
+	_ core.DownloadPauser         = (*Client)(nil)
+	_ core.DownloadRemovalPlanner = (*Client)(nil)
 )
 
 // New checks the configuration. It makes no call.

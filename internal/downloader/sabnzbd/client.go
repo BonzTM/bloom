@@ -54,8 +54,9 @@ type Client struct {
 }
 
 var (
-	_ core.DownloadClientReader = (*Client)(nil)
-	_ core.DownloadClientWriter = (*Client)(nil)
+	_ core.DownloadClientReader   = (*Client)(nil)
+	_ core.DownloadClientWriter   = (*Client)(nil)
+	_ core.DownloadRemovalPlanner = (*Client)(nil)
 )
 
 // New checks the configuration. It makes no call.
@@ -189,13 +190,13 @@ func readAnswer(operation string, response outbound.Response) *core.DownloadClie
 	}
 	var outcome struct {
 		Error  string
-		Status *bool
-		IDs    *[]string `json:"nzo_ids"` // SABnzbd sends an empty list with a file that it refuses.
+		Status json.RawMessage // A yes or no, and in "fullstatus" everything about SABnzbd.
+		IDs    *[]string       `json:"nzo_ids"` // SABnzbd sends an empty list with a file that it refuses.
 	}
 	failed := failure(operation, core.DownloadClientMalformed)
 	failed.Delivery = core.DownloadUncertain
 	switch err := json.Unmarshal(response.Body, &outcome); {
-	case err == nil && outcome.Status != nil && !*outcome.Status:
+	case err == nil && string(outcome.Status) == "false":
 		failed.Reason = core.DownloadClientRejected
 		if outcome.Error == "" && outcome.IDs != nil && len(*outcome.IDs) == 0 {
 			failed.Delivery = core.DownloadRefused

@@ -143,7 +143,12 @@ type Download struct {
 	// EndedAt is the first look that saw the client done with the job.
 	EndedAt time.Time
 	// HandledAt is when somebody dealt with what the job left.
-	HandledAt time.Time
+	HandledAt  time.Time
+	HandledHow DownloadHandling
+	// RemovedAt is when a person had Bloom take the job out of its client. Its files are there.
+	RemovedAt time.Time
+	// Removal is one whose answer has not come. Its At is zero without one.
+	Removal DownloadRemoval
 
 	CreatedAt, UpdatedAt time.Time
 }
@@ -155,7 +160,7 @@ func (d Download) Open() bool {
 	case DownloadWaiting, DownloadSending, DownloadUnclear:
 		return true
 	case DownloadFollowing:
-		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed && !d.Missing
+		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed && !d.Missing && d.RemovedAt.IsZero() && d.HandledAt.IsZero()
 	default:
 		return false
 	}
@@ -177,7 +182,7 @@ const (
 
 // Stalled reports whether the client says that it downloads, and no byte came for a long time.
 func (d Download) Stalled() bool {
-	return d.Phase == DownloadFollowing && d.Look.State == DownloadDownloading && !d.Missing && !d.ClientGone && d.Idle >= d.StalledAfter
+	return d.Phase == DownloadFollowing && d.Look.State == DownloadDownloading && !d.Missing && d.RemovedAt.IsZero() && !d.ClientGone && d.Idle >= d.StalledAfter
 }
 
 // hasEnded reports whether the client is done with a job in this state, or holds it for a person.
@@ -204,6 +209,8 @@ func (d Download) BeginsAnew(jobID string, now DownloadLook) bool {
 		known = &d.EndedAt
 	}
 	switch {
+	case d.HandledHow == DownloadHandledByPause && !d.HandledAt.IsZero() && now.State == DownloadPaused:
+		return false // It is as Bloom left it.
 	case d.JobID != "" && jobID != d.JobID, known != nil && now.EndedAt != nil && now.EndedAt.After(*known):
 		return true
 	case hasEnded(now.State):
@@ -211,6 +218,12 @@ func (d Download) BeginsAnew(jobID string, now DownloadLook) bool {
 	}
 	hadFinished := before.State == DownloadFinished || !hasEnded(before.State) && !d.EndedAt.IsZero()
 	return !hadFinished || now.Left > 0 || now.State == DownloadDownloading
+}
+
+// pausedByBloom reports whether a look sees the pause whose answer was lost. Somebody else did it
+// when Bloom saw the job go on after the turn.
+func (d Download) pausedByBloom(before, now DownloadLook) bool {
+	return d.Removal.Way == DownloadRemovalPauses && now.State == DownloadPaused && !now.At.Before(d.Removal.At) && !before.At.After(d.Removal.Until)
 }
 
 // Seen returns the download with what a later look says about its job.
@@ -231,14 +244,17 @@ func (d Download) Seen(jobID string, now DownloadLook) Download {
 		now.Location = before.Location // A person still has to find the files.
 	}
 	if d.BeginsAnew(jobID, now) {
-		d.EndedAt, d.HandledAt = time.Time{}, time.Time{}
+		d.EndedAt, d.HandledAt, d.HandledHow = time.Time{}, time.Time{}, ""
 	} else if now.EndedAt == nil {
 		now.EndedAt = before.EndedAt // qBittorrent does not name it while it moves the files.
 	}
 	if hasEnded(now.State) && (d.EndedAt.IsZero() || d.EndedAt.After(now.At)) {
 		d.EndedAt = now.At
 	}
-	d.JobID, d.Look, d.AbsentSince, d.Missing = jobID, now, time.Time{}, false
+	if d.pausedByBloom(before, now) {
+		d.HandledAt, d.HandledHow, d.Removal = now.At, DownloadHandledByPause, DownloadRemoval{}
+	}
+	d.JobID, d.Look, d.AbsentSince, d.Missing, d.RemovedAt = jobID, now, time.Time{}, false, time.Time{}
 	return d
 }
 
@@ -259,12 +275,15 @@ type DownloadHandling string
 // DownloadHandledByPerson is a person who chose Handled.
 const DownloadHandledByPerson DownloadHandling = "person"
 
+// DownloadHandledByPause is a job that Bloom paused and follows no more.
+const DownloadHandledByPause DownloadHandling = "paused"
+
 // DownloadView says who has to do something next. Each download is in exactly one view.
 type DownloadView string
 
 const (
 	// DownloadViewAttention is uncertain, failed at the site or the client, stalled,
-	// missing, or left behind.
+	// missing, removed with its files left, or left behind.
 	DownloadViewAttention DownloadView = "attention"
 	// DownloadViewRunning goes on by itself.
 	DownloadViewRunning DownloadView = "running"

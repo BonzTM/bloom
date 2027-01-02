@@ -297,6 +297,10 @@ type Download struct {
 	EndedAt      sql.NullTime
 	HandledAt    sql.NullTime
 	HandledHow   string
+	RemovalAt    sql.NullTime
+	RemovalUntil sql.NullTime
+	RemovalHow   string
+	RemovedAt    sql.NullTime
 }
 
 type DownloadClient struct {

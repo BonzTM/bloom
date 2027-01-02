@@ -2066,6 +2066,52 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}/removal:
+    get:
+      tags: [downloaders]
+      operationId: planDownloadRemoval
+      summary: Ask what the removal of a job would mean.
+      description: |
+        Requires `downloads.manage`. Bloom asks the client now, and changes nothing. The answer has a `way`, or a
+        `refusal` when Bloom can do nothing with the job. A download without a job at its client, such as one that
+        waits, is missing, or was removed, gets `409` with `download_in_other_phase`. When the client does not
+        answer, it is `422` with `download_client_check_failed` and a `reason`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "What Bloom can do.", content: { application/json: { schema: { $ref: "#/components/schemas/DownloadRemovalPlan" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [downloaders]
+      operationId: removeDownload
+      summary: Take a job out of its client, and keep its files.
+      description: |
+        Requires `downloads.manage`. Send the `way` that the question named. Bloom asks the client again first, and
+        when another way is right now, the answer is `409` with `download_removal_changed`, and nothing happens. No
+        file is deleted. While another removal of this download runs, the answer is `409` with
+        `download_in_other_phase`. When the answer of the client is lost, the download has a `removal`, and the next
+        look at the client tells how it went. Bloom never asks twice by itself.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RemoveDownloadRequest" } } } }
+      responses:
+        "200": { description: "The download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/searches:
     post:
       tags: [indexers]
@@ -8869,10 +8915,50 @@ components:
         ended_at: { type: string, format: date-time, description: When Bloom first saw that the client was done with the job. }
         leftover: { type: boolean, description: "It finished 14 days ago, and nobody handled it. It is absent otherwise." }
         handled_at: { type: string, format: date-time, description: When somebody dealt with it. It is absent before that. }
+        handled_how: { type: string, enum: [person, paused], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more." }
+        removed_at: { type: string, format: date-time, description: When Bloom took the job out of its client. Its files are there. }
+        removal:
+          type: object
+          description: A removal whose answer was lost or has not come.
+          required: [way, state, at]
+          additionalProperties: false
+          properties:
+            way: { $ref: "#/components/schemas/DownloadRemovalWay" }
+            state:
+              type: string
+              enum: [running, unclear, failed]
+              description: "`running`: for up to a minute. `unclear`: the next look at the client tells. `failed`: the client still has the job."
+            at: { type: string, format: date-time }
         missing_since: { type: string, format: date-time, description: Since when the client does not have the job any more. It is there after 5 minutes. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    DownloadRemovalWay:
+      type: string
+      enum: [keep_files, pause]
+      description: |
+        `keep_files`: the job leaves the client, and its files stay. `pause`: the job stays and stops, because the client
+        would delete what it has of the job with it. Bloom then follows it no more, until somebody resumes it.
+    DownloadRemovalPlan:
+      type: object
+      additionalProperties: false
+      properties:
+        way: { $ref: "#/components/schemas/DownloadRemovalWay" }
+        refusal:
+          type: string
+          enum: [deletes_folder, busy, unsupported]
+          description: |
+            `deletes_folder`: the client can delete the whole folder with the job. `busy`: it checks, unpacks, or moves
+            the files now. `unsupported`: Bloom cannot remove jobs of this kind of client.
+        size: { type: integer, format: int64 }
+        folder: { type: string, description: The folder at the client. It is absent when the client does not say it. }
+        inside: { type: boolean, description: The files are in a folder with the name of the job inside of `folder`. It is absent otherwise. }
+    RemoveDownloadRequest:
+      type: object
+      required: [way]
+      additionalProperties: false
+      properties:
+        way: { $ref: "#/components/schemas/DownloadRemovalWay" }
     DownloadClientsResponse:
       type: object
       required: [items, next_cursor]
@@ -9092,7 +9178,7 @@ components:
           properties:
             code: { const: download_client_check_failed }
             reason:
-              enum: [wrong_key, wrong_login, add_only_key, old_version, unknown_category, host_refused, access_denied, banned, unreachable, timeout, blocked_address, certificate, malformed, unavailable, rejected]
+              enum: [wrong_key, wrong_login, add_only_key, old_version, unknown_category, host_refused, access_denied, banned, unreachable, timeout, blocked_address, certificate, malformed, unavailable, rejected, job_gone, job_changed, cannot_keep_files]
         - title: Failed check of the helper for bot checks
           properties:
             code: { const: indexer_helper_check_failed }
@@ -9142,7 +9228,8 @@ components:
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
             old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,
-            needs_cookie, login_refused, login_unclear, login_paused, needs_code]
+            needs_cookie, login_refused, login_unclear, login_paused, needs_code,
+            job_gone, job_changed, cannot_keep_files]
         until:
           type: string
           format: date-time
@@ -9174,6 +9261,7 @@ components:
         - download_client_changed
         - download_client_in_use
         - download_in_other_phase
+        - download_removal_changed
         - download_open
         - indexer_check_failed
         - indexer_site_changed

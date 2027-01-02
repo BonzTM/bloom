@@ -429,6 +429,11 @@ contracts) gets an entry here.
   only when the client is ready. This needs the new permission `downloads.manage`, and sending also
   `releases.search`. Migration 00065 gives it to the `owner` role only. Migration 00063 adds the downloads.
   Each send, second send, and end is in the security log as `download.send`, `.send_again`, or `.give_up`.
+- **Remove…** under **Downloads** takes a job out of SABnzbd or NZBGet and keeps its files. NZBGet would delete what it
+  has of an unfinished job, so Bloom offers to pause that one, and leaves a failed one alone
+  ([guide](docs/download-clients.md#follow-the-downloads)). `GET` and `POST`
+  `/api/v1/downloaders/downloads/{id}/removal` do the same, with the new fields `removed_at`, `removal`, and
+  `handled_how` of a download. Each removal is in the security log as `download.remove`. Migration 00072 adds them.
 - A finished download that nobody dealt with for 14 days comes to **Needs you** under **Downloads**. **Handled** moves it,
   and each failed or missing one, to **Ended**, and changes nothing at the client
   ([guide](docs/download-clients.md#follow-the-downloads)). `POST /api/v1/downloaders/downloads/{id}/handled` does the

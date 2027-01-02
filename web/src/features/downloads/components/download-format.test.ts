@@ -28,6 +28,16 @@ it("needs a person for what is left behind, until it is handled", () => {
   }
 });
 
+it("needs a person for the files of a removed job, until it is handled", () => {
+  const removed_at = "2027-01-02T12:00:00Z";
+  for (const state of ["downloading", "finished", "failed"] as const) {
+    expect(viewOf({ ...at(state), removed_at })).toBe("attention");
+    expect(viewOf({ ...at(state), removed_at, handled_at: removed_at })).toBe(
+      "ended",
+    );
+  }
+});
+
 // The same table as testDownloadViews of the server.
 it.each([
   ["waiting", "running"],

@@ -23,6 +23,8 @@ type fakeDownloads struct {
 	calls   []string
 	filter  core.DownloadFilter
 	several int
+	plan    core.DownloadRemovalPlan
+	unclear bool // the answer to a removal is lost
 }
 
 func (*fakeDownloads) download() core.Download {
@@ -62,6 +64,19 @@ func (f *fakeDownloads) GiveUp(_ context.Context, id string) (core.Download, err
 
 func (f *fakeDownloads) Handle(_ context.Context, id string) (core.Download, error) {
 	return f.answer("handle " + id)
+}
+
+func (f *fakeDownloads) Plan(_ context.Context, id string) (core.DownloadRemovalPlan, error) {
+	_, err := f.answer("plan " + id)
+	return f.plan, err
+}
+
+func (f *fakeDownloads) Remove(_ context.Context, id string, way core.DownloadRemovalWay) (core.Download, error) {
+	download, err := f.answer("remove " + id + " " + string(way))
+	if download.RemovedAt = download.CreatedAt; f.unclear {
+		download.RemovedAt, download.Removal = time.Time{}, core.DownloadRemoval{ID: id, Way: way, At: download.CreatedAt, Until: download.CreatedAt.Add(time.Minute)}
+	}
+	return download, err
 }
 
 func (f *fakeDownloads) Get(_ context.Context, id string) (core.Download, error) {
@@ -224,7 +239,13 @@ func TestDownloadsNeedTheirPermissions(t *testing.T) {
 	h, cookie := newDownloadClientHarness(t)
 	sends := [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}}
 	others := [][3]string{
-		{http.MethodGet, downloadsRoute, ""}, {http.MethodGet, downloadPath, ""}, {http.MethodGet, downloadTargetsRoute, ""}, {http.MethodPost, downloadPath + "/give-up", ""}, {http.MethodPost, downloadPath + "/handled", ""},
+		{http.MethodGet, downloadsRoute, ""},
+		{http.MethodGet, downloadPath, ""},
+		{http.MethodGet, downloadTargetsRoute, ""},
+		{http.MethodPost, downloadPath + "/give-up", ""},
+		{http.MethodPost, downloadPath + "/handled", ""},
+		{http.MethodGet, downloadPath + "/removal", ""},
+		{http.MethodPost, downloadPath + "/removal", `{"way":"keep_files"}`},
 	}
 	for name, test := range map[string]struct {
 		permissions        []core.Permission

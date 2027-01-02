@@ -244,18 +244,18 @@ func (s *downloads) recordLook(ctx context.Context, clientID string, mark core.D
 		if errors.Is(err, core.ErrNotFound) {
 			return nil
 		}
-		if err != nil || download.Look.Number >= look.Number {
+		if err != nil || download.Look.Number >= look.Number || download.OlderThanItsRemoval(look) {
 			return wrapDB(operation, err)
 		}
 		// Somebody can choose Handled until the write. That is for this job, and not for a new one.
-		read, reopens := download.Look.Number, look.Skipped == "" && download.BeginsAnew(jobID, look)
+		read, begins := download, look.Skipped == "" && download.BeginsAnew(jobID, look)
 		between()
 		if look.Skipped == "" {
 			download = download.Seen(jobID, look)
 		} else {
 			download = download.Unread(look)
 		}
-		if written, err := s.writeLook(ctx, download, read, reopens); err != nil || written {
+		if written, err := s.writeLook(ctx, read, download, begins && download.HandledAt.IsZero()); err != nil || written {
 			return wrapDB(operation, err)
 		}
 	}
@@ -270,8 +270,9 @@ func optionalTime(at time.Time) *time.Time {
 	return new(core.NormalizeTime(at))
 }
 
-// writeLook returns false when somebody stored another look since the one with this number.
-func (s *downloads) writeLook(ctx context.Context, download core.Download, read int64, reopens bool) (bool, error) {
+// writeLook returns false when somebody stored another look since read. Of what people decide, it
+// writes only what this look changed.
+func (s *downloads) writeLook(ctx context.Context, read, download core.Download, reopens bool) (bool, error) {
 	look := download.Look
 	encoded, err := json.Marshal(look)
 	if err != nil {
@@ -279,34 +280,41 @@ func (s *downloads) writeLook(ctx context.Context, download core.Download, read 
 	}
 	at, keep := core.NormalizeTime(look.At), core.KeepsReleaseRef(core.DownloadFollowing, look.State)
 	byteAt, ended := optionalTime(download.ByteAt), optionalTime(download.EndedAt)
+	pauses := !read.Removal.At.IsZero() && download.Removal.At.IsZero()
+	comesBack := !read.RemovedAt.IsZero()
 	var rows int64
 	if s.postgres != nil {
 		rows, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
 			ClientID: download.ClientID, Mark: string(download.Mark), JobID: download.JobID, JobState: string(look.State), Look: string(encoded), LookedAt: postgresNullableTime(&at),
-			LookNumber: look.Number, Read: read, KeepRef: boolToInt32(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: postgresNullableTime(byteAt),
-			EndedAt: postgresNullableTime(ended), Reopens: boolToInt32(reopens),
+			LookNumber: look.Number, Read: read.Look.Number, KeepRef: boolToInt32(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: postgresNullableTime(byteAt),
+			EndedAt: postgresNullableTime(ended), Reopens: boolToInt32(reopens), Pauses: boolToInt32(pauses), ComesBack: boolToInt32(comesBack),
 		})
 	} else {
 		rows, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
 			ClientID: download.ClientID, Mark: string(download.Mark), JobID: download.JobID, JobState: string(look.State), Look: string(encoded), LookedAt: sqliteNullableTime(&at),
-			LookNumber: look.Number, Read: read, KeepRef: boolToInt64(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: sqliteNullableTime(byteAt),
-			EndedAt: sqliteNullableTime(ended), Reopens: boolToInt64(reopens),
+			LookNumber: look.Number, Read: read.Look.Number, KeepRef: boolToInt64(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: sqliteNullableTime(byteAt),
+			EndedAt: sqliteNullableTime(ended), Reopens: boolToInt64(reopens), Pauses: boolToInt64(pauses), ComesBack: boolToInt64(comesBack),
 		})
 	}
 	return rows == 1, err
 }
 
-// MarkAbsentDownloads is for the jobs that a whole list of the client did not have.
+// MarkAbsentDownloads is for the jobs that a whole list of the client did not have. The removals
+// without an answer come first: such a job is removed and not missing.
 func (s *downloads) MarkAbsentDownloads(ctx context.Context, clientID string, look core.DownloadLook, missingAfter time.Duration) (int, error) {
+	const operation = "mark the jobs that are absent"
 	at, from := core.NormalizeTime(look.At), core.NormalizeTime(look.At.Add(-missingAfter))
+	removed, err := s.settleRemovals(ctx, clientID, look.Number, at)
+	if err != nil {
+		return 0, wrapDB(operation, err)
+	}
 	var rows int64
-	var err error
 	if s.postgres != nil {
 		rows, err = s.postgres.MarkAbsentDownloads(ctx, postgres.MarkAbsentDownloadsParams{ClientID: clientID, LookNumber: look.Number, At: postgresNullableTime(&at), MissingFrom: postgresNullableTime(&from)})
 	} else {
 		rows, err = s.sqlite.MarkAbsentDownloads(ctx, sqlite.MarkAbsentDownloadsParams{ClientID: clientID, LookNumber: look.Number, At: sqliteNullableTime(&at), MissingFrom: sqliteNullableTime(&from)})
 	}
-	return int(rows), wrapDB("mark the jobs that are absent", err)
+	return int(removed + rows), wrapDB(operation, err)
 }
 
 func (s *downloads) downloadByMark(ctx context.Context, clientID string, mark core.DownloadMark) (core.Download, error) {

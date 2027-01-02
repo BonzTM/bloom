@@ -44,6 +44,8 @@ var downloadChecks = []struct {
 	{"module-off", checkDownloadsModuleOff},
 	{"stalled-and-missing", checkStalledAndMissing},
 	{"left-and-handled", checkLeftAndHandled},
+	{"removed-once", checkRemovedOnce},
+	{"removal-unclear", checkRemovalWithoutAnswer},
 	{"never-sent-twice", checkNothingSentTwice},
 }
 
@@ -139,6 +141,9 @@ type download struct {
 	Job                         struct{ State string }
 	Stalled                     bool
 	MissingSince                *time.Time `json:"missing_since"`
+	RemovedAt                   *time.Time `json:"removed_at"`
+	HandledHow                  string     `json:"handled_how"`
+	Removal                     struct{ State string }
 }
 
 // next takes a result that nobody used. It returns its ID and its name.

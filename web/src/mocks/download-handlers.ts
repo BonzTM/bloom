@@ -3,6 +3,7 @@ import { z } from "zod/v4";
 import type {
   Download,
   DownloadTarget,
+  RemovalPlan,
 } from "../features/downloads/api/download-schemas.js";
 import { viewOf } from "../features/downloads/components/download-format.js";
 import { indexerRefusal, mockDownloadersWork } from "./indexer-handlers.js";
@@ -19,13 +20,17 @@ const sendSchema = z.strictObject({
   client_id: z.uuid(),
 });
 
+const removeSchema = z.strictObject({ way: z.enum(["keep_files", "pause"]) });
+
 let downloads: readonly Download[] = [];
 let acted: string[] = [];
+let plan: RemovalPlan = {};
 let targets: readonly DownloadTarget[] = [];
 
 export function resetMockDownloads(): void {
   downloads = [];
   acted = [];
+  plan = {};
   targets = [];
 }
 
@@ -39,6 +44,10 @@ export function mockTarget(
 ): DownloadTarget {
   const letter = name.charCodeAt(0).toString(16).padStart(4, "0");
   return { id: `0b6c1a52-93f0-4a6e-9d4c-3f2a7f1e${letter}`, name, protocol };
+}
+
+export function setMockRemovalPlan(next: RemovalPlan): void {
+  plan = next;
 }
 
 export function setMockDownloads(next: readonly Download[]): void {
@@ -185,6 +194,25 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
           { ...old, handled_at: new Date().toISOString(), leftover: undefined },
         ]),
       ),
+    ),
+    http.get(
+      `${path}/:id/removal`,
+      jsonApi(() => refused() ?? HttpResponse.json(plan)),
+    ),
+    http.post(
+      `${path}/:id/removal`,
+      jsonApi(async (info) => {
+        const { way } = removeSchema.parse(await info.request.json());
+        const at = new Date().toISOString();
+        return act(way, ["following"], (old) => [
+          {
+            ...old,
+            ...(way === "pause"
+              ? { handled_at: at, handled_how: "paused" }
+              : { removed_at: at }),
+          },
+        ])(info);
+      }),
     ),
     http.post(
       `${path}/:id/send-again`,

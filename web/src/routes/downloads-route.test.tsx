@@ -8,6 +8,7 @@ import {
   mockDownload,
   mockDownloadsActed,
   setMockDownloads,
+  setMockRemovalPlan,
 } from "../mocks/download-handlers.js";
 import { setMockPermissions, signInMockSession } from "../mocks/handlers.js";
 import {
@@ -264,6 +265,205 @@ it("handles what ended, without a question, and says where it is", async () => {
   expect(row).toHaveTextContent("In /data/one");
   expect(row).toHaveTextContent("Handled just now");
   expect(within(row).queryByRole("button")).toBeNull();
+});
+
+const atUsenet = (number: number, more: Partial<Download> = {}): Download =>
+  mockDownload(number, {
+    phase: "following",
+    job: job(),
+    client: { ...mockDownload(number).client, kind: "nzbget" },
+    ...more,
+  });
+
+it("removes a job and keeps its files, after a question that says where", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([atUsenet(1), mockDownload(2, { phase: "following" })]);
+  setMockRemovalPlan({
+    way: "keep_files",
+    size: 1_500_000_000,
+    folder: "/data/one",
+  });
+  renderApp("/downloads");
+  const button = await screen.findByRole("button", {
+    name: "Remove… Release.1",
+  });
+  expect(within(await rowOf(/^Release\.2/u)).queryByRole("button")).toBeNull();
+  await user.click(button);
+  const question = screen.getByRole("dialog", {
+    name: "Remove this download?",
+  });
+  expect(question).toHaveTextContent("At Alpha: bloom-1");
+  const confirm = await within(question).findByRole("button", {
+    name: "Remove the job, keep its files",
+  });
+  expect(question).toHaveTextContent(
+    /Size: 1\.5 GB.*Bloom deletes no file\..*Its files stay in \/data\/one\./u,
+  );
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect(button).toHaveFocus();
+  expect(mockDownloadsActed()).toEqual([]);
+
+  await user.click(button);
+  await user.click(
+    await screen.findByRole("button", { name: confirm.textContent }),
+  );
+  expect(
+    await screen.findByText(
+      "Bloom removed Release.1 at Alpha, and its files are still there. You find it under Needs you.",
+    ),
+  ).toHaveAttribute("role", "status");
+  expect(mockDownloadsActed()).toEqual(["keep_files Release.1"]);
+  await user.click(screen.getByRole("link", { name: /^Needs you/u }));
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent("Removed");
+  expect(row).toHaveTextContent("Bloom removed it at Alpha just now");
+  expect(row).toHaveTextContent("in its folder for what is not complete.");
+  expect(within(row).queryByRole("button", { name: /^Remove/u })).toBeNull();
+  await user.click(within(row).getByRole("button", { name: /^Handled/u }));
+  expect(
+    await screen.findByText("Release.1 is handled. You find it under Ended."),
+  ).toBeVisible();
+});
+
+it("pauses what the client would delete with its folder", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([atUsenet(1)]);
+  setMockRemovalPlan({ way: "pause", folder: "/data/inter/one" });
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Pause it there" }),
+  );
+  expect(
+    await screen.findByText(
+      "Bloom paused Release.1 at Alpha. You find it under Ended.",
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole("link", { name: "Ended" }));
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent(/Paused.*Bloom paused it just now/u);
+  expect(row).toHaveTextContent("The job and its folder stay at Alpha.");
+  expect(within(row).queryByRole("button")).toBeNull();
+});
+
+it.each([
+  [
+    { refusal: "deletes_folder", folder: "/data/one" },
+    "remove the job in NZBGet",
+  ],
+  [{ refusal: "busy" }, "Wait until it is done"],
+  [{ refusal: "something_new" }, "Remove it at the client."],
+])("offers nothing when the client says %j", async (plan, text) => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([atUsenet(1, { job: job({ state: "failed" }) })]);
+  setMockRemovalPlan(plan);
+  renderApp("/downloads?view=attention");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  const question = screen.getByRole("dialog");
+  expect(
+    await within(question).findByText(new RegExp(text, "u")),
+  ).toBeVisible();
+  expect(
+    within(question)
+      .getAllByRole("button")
+      .map((one) => one.textContent),
+  ).toEqual(["Close", "Close"]);
+});
+
+it.each([
+  { way: "keep_files", inside: true, folder: "/incomplete" },
+  { way: "pause", folder: "/inter/one" },
+  { refusal: "deletes_folder", folder: "/inter/one" },
+  { refusal: "busy" },
+] as const)("names the size in the question for %j", async (plan) => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([atUsenet(1)]);
+  setMockRemovalPlan({ ...plan, size: 1_500_000_000 });
+  renderApp("/downloads");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  expect(
+    await within(screen.getByRole("dialog")).findByText("Size: 1.5 GB"),
+  ).toBeVisible();
+});
+
+it("says why the client gave no answer to the question, and what changed after it", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([atUsenet(1)]);
+  setMockRemovalPlan({ way: "keep_files" });
+  server.use(
+    http.get(
+      `${LIST}/:id/removal`,
+      () =>
+        HttpResponse.json(
+          {
+            code: "download_client_check_failed",
+            message: "m",
+            reason: "unreachable",
+            request_id: "r",
+          },
+          { status: 422 },
+        ),
+      { once: true },
+    ),
+    http.post(`${LIST}/:id/removal`, () =>
+      indexerRefusal(409, "download_removal_changed"),
+    ),
+  );
+  renderApp("/downloads");
+  const button = await screen.findByRole("button", {
+    name: "Remove… Release.1",
+  });
+  await user.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Nothing was removed. The client does not answer.",
+  );
+  const closes = screen.getAllByRole("button", { name: "Close" });
+  expect(closes).toHaveLength(2);
+  for (const close of closes.slice(1)) {
+    await user.click(close);
+  }
+  await user.click(button);
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Remove the job, keep its files",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The job has changed since the question, so nothing was done.",
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("says how a removal without an answer stands, and offers it again", async () => {
+  signIn();
+  const removal = (number: number, state: "running" | "unclear" | "failed") =>
+    atUsenet(number, { removal: { way: "keep_files", state } });
+  setMockDownloads([
+    removal(1, "running"),
+    removal(2, "unclear"),
+    removal(3, "failed"),
+  ]);
+  renderApp("/downloads");
+  for (const [number, text, buttons] of [
+    [1, "Bloom asked Alpha to remove it, and has no answer yet.", 0],
+    [2, "Alpha gave no clear answer to the removal.", 1],
+    [3, "The removal did not get through.", 1],
+  ] as const) {
+    const row = await rowOf(new RegExp(`^Release\\.${String(number)}`, "u"));
+    expect(row).toHaveTextContent(text);
+    expect(within(row).queryAllByRole("button")).toHaveLength(buttons);
+  }
 });
 
 it("asks before it sends an uncertain one again, and says where to look", async () => {

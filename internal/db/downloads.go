@@ -24,6 +24,7 @@ type DownloadStore interface {
 	core.DownloadTurns
 	core.DownloadSends
 	core.DownloadLooks
+	core.DownloadRemovals
 	core.ClientSendsReader
 }
 
@@ -142,6 +143,9 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 	absent, absentErr := parseSQLiteNullableTime(row.AbsentSince)
 	ended, endedErr := parseSQLiteNullableTime(row.EndedAt)
 	handled, handledErr := parseSQLiteNullableTime(row.HandledAt)
+	removed, removedErr := parseSQLiteNullableTime(row.RemovedAt)
+	removal, removalErr := parseSQLiteNullableTime(row.RemovalAt)
+	until, untilErr := parseSQLiteNullableTime(row.RemovalUntil)
 	return postgres.GetDownloadRow{
 		ID: row.ID, AccountID: row.AccountID, AccountName: row.AccountName, ClientID: row.ClientID, ClientKind: row.ClientKind, ClientName: row.ClientName,
 		ClientGone: int32(row.ClientGone), Category: row.Category, SiteID: row.SiteID, SiteName: row.SiteName, //nolint:gosec // 0 or 1.
@@ -150,8 +154,9 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 		NextTryAt: next, IntentAt: postgresNullableTime(intent), HashOne: row.HashOne, HashTwo: row.HashTwo,
 		JobID: row.JobID, JobState: row.JobState, Look: row.Look, LookedAt: postgresNullableTime(looked), LookNumber: row.LookNumber, CreatedAt: created, UpdatedAt: updated,
 		IdleMs: row.IdleMs, ByteAt: postgresNullableTime(byteAt), AbsentSince: postgresNullableTime(absent), IsMissing: row.IsMissing != 0, StalledAfterMinutes: row.StalledAfterMinutes,
-		EndedAt: postgresNullableTime(ended), HandledAt: postgresNullableTime(handled),
-	}, errors.Join(endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
+		EndedAt: postgresNullableTime(ended), HandledAt: postgresNullableTime(handled), HandledHow: row.HandledHow,
+		RemovedAt: postgresNullableTime(removed), RemovalAt: postgresNullableTime(removal), RemovalUntil: postgresNullableTime(until), RemovalHow: row.RemovalHow,
+	}, errors.Join(removedErr, removalErr, untilErr, endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }
 
 func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
@@ -166,6 +171,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 		Tries: int(row.Tries), NextTryAt: core.NormalizeTime(row.NextTryAt), Hashes: core.TorrentHashes{One: row.HashOne, Two: row.HashTwo},
 		JobID: row.JobID, CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
 		StalledAfter: time.Duration(row.StalledAfterMinutes) * time.Minute, Idle: time.Duration(row.IdleMs) * time.Millisecond, Missing: row.IsMissing,
+		HandledHow: core.DownloadHandling(row.HandledHow),
 	}
 	err := errors.Join(json.Unmarshal([]byte(row.Title), &download.Release.Title), json.Unmarshal([]byte(row.Look), &download.Look))
 	if err != nil {
@@ -177,9 +183,15 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 	}
 	for target, stored := range map[*time.Time]sql.NullTime{
 		&download.ByteAt: row.ByteAt, &download.AbsentSince: row.AbsentSince, &download.EndedAt: row.EndedAt, &download.HandledAt: row.HandledAt,
+		&download.RemovedAt: row.RemovedAt,
 	} {
 		if stored.Valid {
 			*target = core.NormalizeTime(stored.Time)
+		}
+	}
+	if row.RemovalAt.Valid {
+		download.Removal = core.DownloadRemoval{
+			ID: row.ID, Way: core.DownloadRemovalWay(row.RemovalHow), At: core.NormalizeTime(row.RemovalAt.Time), Until: core.NormalizeTime(row.RemovalUntil.Time),
 		}
 	}
 	if row.LookedAt.Valid {

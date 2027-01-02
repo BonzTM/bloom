@@ -244,8 +244,10 @@ func (c *collection) historyJob(slot historySlot, mark core.DownloadMark) core.D
 	if job.State == "" {
 		job.State = core.DownloadUnknown
 	}
-	if job.Location == "" {
-		job.Location = c.shown(slot.Path) // Until the files are at their last place.
+	// Until the files are at their last place. What a failed job has never comes there, and 4.2.0
+	// names an empty folder.
+	if slot.Path != "" && (job.Location == "" || job.State == core.DownloadFailed) {
+		job.Location = c.shown(slot.Path)
 	}
 	if slot.Ended > 0 && (job.State == core.DownloadFinished || job.State == core.DownloadFailed) {
 		job.EndedAt = time.Unix(slot.Ended, 0).UTC()

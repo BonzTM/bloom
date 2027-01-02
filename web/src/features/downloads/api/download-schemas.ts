@@ -25,6 +25,22 @@ const jobSchema = z.object({
   seen_at: z.iso.datetime({ offset: true }),
 });
 
+const removalWaySchema = z.enum(["keep_files", "pause"]);
+
+export type RemovalWay = z.output<typeof removalWaySchema>;
+
+// What the removal of a job would mean. Without a way, Bloom can do nothing with it now.
+export const removalPlanSchema = z.object({
+  way: removalWaySchema.optional(),
+  refusal: z.string().optional(),
+  size: z.number().nonnegative().optional(),
+  folder: z.string().optional(),
+  // The files are in a folder with the name of the job inside of `folder`.
+  inside: z.boolean().optional(),
+});
+
+export type RemovalPlan = z.output<typeof removalPlanSchema>;
+
 export const downloadSchema = z.object({
   id: z.uuid(),
   phase: z.enum([
@@ -70,6 +86,17 @@ export const downloadSchema = z.object({
   // It finished 14 days ago, and nobody handled it.
   leftover: z.boolean().optional(),
   handled_at: z.iso.datetime({ offset: true }).optional(),
+  // "paused" is Bloom itself: it paused the job and follows it no more.
+  handled_how: z.string().optional(),
+  // Bloom took the job out of its client. Its files are there.
+  removed_at: z.iso.datetime({ offset: true }).optional(),
+  // A removal without an answer.
+  removal: z
+    .object({
+      way: removalWaySchema,
+      state: z.enum(["running", "unclear", "failed"]),
+    })
+    .optional(),
   next_try_at: z.iso.datetime({ offset: true }).optional(),
   sent_at: z.iso.datetime({ offset: true }).optional(),
   created_at: z.iso.datetime({ offset: true }),

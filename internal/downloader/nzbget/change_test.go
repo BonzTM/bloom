@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,6 +134,43 @@ func TestRemoveTakesAFinishedJobOnly(t *testing.T) {
 	}
 }
 
+// DL-12: what Bloom offers is what the client can do without a file going.
+func TestPlanRemoval(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		method string
+		fields map[string]any
+		way    core.DownloadRemovalWay
+		no     core.DownloadRemovalRefusal
+		err    core.DownloadClientReason
+	}{
+		"finished":               {method: "history", way: core.DownloadRemovalKeepsFiles},
+		"it downloads":           {method: "listgroups", fields: map[string]any{"Status": "DOWNLOADING"}, way: core.DownloadRemovalPauses},
+		"it waits":               {method: "listgroups", fields: map[string]any{"Status": "QUEUED"}, way: core.DownloadRemovalPauses},
+		"it is paused":           {method: "listgroups", fields: map[string]any{"Status": "PAUSED"}, way: core.DownloadRemovalPauses},
+		"it unpacks":             {method: "listgroups", fields: map[string]any{"Status": "UNPACKING"}, no: core.DownloadRemovalBusy},
+		"a word of tomorrow":     {method: "listgroups", fields: map[string]any{"Status": "DANCING"}, no: core.DownloadRemovalBusy},
+		"the repair failed":      {method: "history", fields: map[string]any{"Status": "FAILURE/PAR", "ParStatus": "FAILURE"}, no: core.DownloadRemovalDeletesFolder},
+		"it needs a password":    {method: "history", fields: map[string]any{"Status": "WARNING/PASSWORD", "UnpackStatus": "PASSWORD"}, no: core.DownloadRemovalDeletesFolder},
+		"failed, marked as good": {method: "history", fields: map[string]any{"Status": "SUCCESS/GOOD", "UnpackStatus": "FAILURE"}, no: core.DownloadRemovalDeletesFolder},
+		"another mark":           {method: "history", fields: map[string]any{"NZBName": "x " + string(mark("b"))}, err: core.DownloadClientJobChanged},
+		"another number":         {method: "history", fields: map[string]any{"NZBID": 70}, err: core.DownloadClientJobGone},
+	} {
+		s := newStandin(t)
+		s.answers[test.method] = result(record(t, test.fields))
+		plan, err := s.client().PlanRemoval(t.Context(), core.DownloadJobRef{ID: "7", Mark: mark("a")})
+		if downloader.ReasonOf(err) != test.err || plan.Way != test.way || plan.Refusal != test.no {
+			t.Errorf("%s: %+v, %v", name, plan, err)
+		}
+		if test.err == "" && plan.Folder == "" {
+			t.Errorf("%s: it names no folder", name)
+		}
+		if changes := s.received("editqueue"); len(changes) != 0 {
+			t.Errorf("%s: a question changed something: %v", name, changes)
+		}
+	}
+}
+
 // 21.1 forgets a pause when the first part of the job comes after it, and goes on.
 func TestPauseStopsAnUnfinishedJob(t *testing.T) {
 	t.Parallel()
@@ -148,7 +186,7 @@ func TestPauseStopsAnUnfinishedJob(t *testing.T) {
 		"it unpacks":           {"listgroups", []string{"UNPACKING"}, 0, core.DownloadClientRejected},
 		"it is complete now":   {"listgroups", []string{"DOWNLOADING", "PP_QUEUED"}, 1, core.DownloadClientRejected},
 		"it never stops":       {"listgroups", []string{"DOWNLOADING"}, pauseLooks, core.DownloadClientTimeout},
-		"it failed":            {"history", []string{"FAILURE/PAR"}, 0, ""},
+		"it failed":            {"history", []string{"FAILURE/PAR"}, 0, core.DownloadClientJobChanged},
 	} {
 		s := newStandin(t)
 		looks := 0
@@ -166,6 +204,29 @@ func TestPauseStopsAnUnfinishedJob(t *testing.T) {
 		calls := s.received("editqueue")
 		if len(calls) != test.pauses || len(calls) > 0 && fmt.Sprint(calls[0].Params) != "[GroupPause 0  [7]]" {
 			t.Errorf("%s: calls %+v, want %d", name, calls, test.pauses)
+		}
+	}
+	// The last part comes with the pause, and the job ends. Nobody may read that it is paused.
+	for _, end := range []string{"SUCCESS/UNPACK", "FAILURE/PAR"} {
+		s := newStandin(t)
+		var asked atomic.Bool
+		s.answers["editqueue"] = func(w http.ResponseWriter, r *http.Request) {
+			asked.Store(true)
+			result(`true`)(w, r)
+		}
+		s.answers["listgroups"] = func(w http.ResponseWriter, r *http.Request) {
+			if asked.Load() {
+				result(`[]`)(w, r)
+				return
+			}
+			result(record(t, map[string]any{"Status": "DOWNLOADING"}))(w, r)
+		}
+		s.answers["history"] = func(w http.ResponseWriter, r *http.Request) { result(record(t, map[string]any{"Status": end}))(w, r) }
+		client := s.client()
+		client.pauseWait = time.Millisecond
+		err := client.Pause(t.Context(), core.DownloadJobRef{ID: "7", Mark: mark("a")})
+		if downloader.ReasonOf(err) != core.DownloadClientJobChanged {
+			t.Errorf("it ends as %s during the pause: %v", end, err)
 		}
 	}
 	s := newStandin(t)

@@ -462,7 +462,7 @@ func newAuthHarnessConfigured(
 		Web: web, Identity: identity, Accounts: store,
 		Authorizer: authorization, Roles: authorization, AccountAdmin: accountAdmin,
 		MediaServerReader: mediaServers, MediaServerManager: mediaServers,
-		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, IndexerHelper: helper, DefinitionSets: definitionSets, DefinitionCatalog: definitionCatalog, DownloadClients: downloadClients, Downloads: sent, ReleaseSearches: releaseSearches, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
+		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, IndexerHelper: helper, DefinitionSets: definitionSets, DefinitionCatalog: definitionCatalog, DownloadClients: downloadClients, Downloads: sent, DownloadRemovals: sent, ReleaseSearches: releaseSearches, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
 		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,

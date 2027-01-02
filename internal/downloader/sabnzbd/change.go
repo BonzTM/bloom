@@ -79,6 +79,52 @@ func (c *Client) Remove(ctx context.Context, ref core.DownloadJobRef) error {
 	return err
 }
 
+// PlanRemoval says what would happen to the job. Its files always stay. A job that is unpacked
+// has two folders at that moment, so it waits.
+func (c *Client) PlanRemoval(ctx context.Context, ref core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
+	const operation = "plan a removal"
+	if !isID(ref.ID) || !ref.Mark.Valid() {
+		return core.DownloadRemovalPlan{}, fmt.Errorf("sabnzbd job: %w", core.ErrInvalidArgument)
+	}
+	// Nobody is asked about something that the removal refuses.
+	if _, err := c.version(ctx, operation); err != nil {
+		return core.DownloadRemovalPlan{}, err
+	}
+	found, err := c.Jobs(ctx)
+	if err != nil {
+		return core.DownloadRemovalPlan{}, err
+	}
+	index := slices.IndexFunc(found.Jobs, func(job core.DownloadJob) bool { return job.ID == ref.ID })
+	if index < 0 {
+		return core.DownloadRemovalPlan{}, failure(operation, core.DownloadClientJobGone)
+	}
+	job := found.Jobs[index]
+	if job.Mark != ref.Mark {
+		return core.DownloadRemovalPlan{}, failure(operation, core.DownloadClientJobChanged)
+	}
+	plan := core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles, Size: job.Size, Folder: job.Location}
+	if job.State == core.DownloadProcessing {
+		plan.Way, plan.Refusal = "", core.DownloadRemovalBusy
+	} else if job.Location == "" {
+		plan.Folder, plan.Inside = c.unfinishedFolder(ctx, operation), true
+	}
+	return plan, nil
+}
+
+// unfinishedFolder is where the parts of the jobs in the queue are, or nothing. SABnzbd names it
+// only once for all of them. It is a help for the reader, so its absence is no error.
+func (c *Client) unfinishedFolder(ctx context.Context, operation string) string {
+	var answer struct {
+		Status struct {
+			Folder string `json:"downloaddir"`
+		}
+	}
+	if c.ask(ctx, operation, c.withKey(parameters{"mode": "fullstatus", "skip_dashboard": "1"}), &answer) != nil {
+		return ""
+	}
+	return downloader.Shown(answer.Status.Folder, c.guard.HoldsSecret)
+}
+
 // find returns the place and the name of a job.
 func (c *Client) find(ctx context.Context, operation, id string) (mode, name string, err error) {
 	for _, place := range []parameters{{"mode": "queue"}, {"mode": "history", "archive": "0"}, {"mode": "history", "archive": "1"}} {
