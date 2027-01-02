@@ -17,6 +17,13 @@ SET hash_one = CASE WHEN hash_one = '' THEN CAST(sqlc.arg(hash_one) AS TEXT) ELS
     hash_two = CASE WHEN hash_two = '' THEN CAST(sqlc.arg(hash_two) AS TEXT) ELSE hash_two END
 WHERE fingerprint = (SELECT d.fingerprint FROM downloads AS d WHERE d.id = sqlc.arg(download_id));
 
+-- What Bloom sent of a release before, for a block that knows no file.
+-- name: HashesOfRelease :many
+SELECT d.hash_one, d.hash_two FROM downloads AS d
+WHERE d.fingerprint = sqlc.arg(fingerprint) AND (d.hash_one <> '' OR d.hash_two <> '')
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT 1;
+
 -- name: GetBlockedRelease :one
 SELECT b.id, b.fingerprint, b.hash_one, b.hash_two, b.release_name, b.site_name, b.protocol, b.account_id, COALESCE(a.username, '') AS account_name, b.blocked_at
 FROM blocked_releases AS b LEFT JOIN accounts AS a ON a.id = b.account_id

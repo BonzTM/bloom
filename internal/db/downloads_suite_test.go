@@ -59,6 +59,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"release is blocked and unblocked":                testBlockedReleases,
 		"release is blocked with its download":            testBlockDownload,
 		"blocked release is never sent":                   testBlockedReleaseIsNotSent,
+		"block of a sent release knows its torrent":       testBlockOfASentRelease,
 		"download is looked for after Give up":            testLooksAfterGiveUp,
 		"downloads go on when the clock was set back":     testClockSetBack,
 		"download follows its job from each phase":        testDownloadJobSeen,

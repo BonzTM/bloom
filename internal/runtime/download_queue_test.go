@@ -1379,6 +1379,34 @@ func TestQueueSendsNothingThatIsBlocked(t *testing.T) {
 	}
 }
 
+// Somebody blocks a result of a search that Bloom has sent before. Then the same torrent from another
+// site does not pass either.
+func TestQueueKnowsATorrentThatItSentBeforeTheBlock(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "qBittorrent", core.DownloadClientQBittorrent)
+	h.site.file = core.IndexerFile{Data: []byte("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee")}
+	desk, err := queue.NewDesk(h.store, foundReleases{"bad": {
+		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerTorznab, Title: "Bad", Fingerprint: "Bad", Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+	}}, h.clients, h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.account(t, "one")
+	before := h.send(t, client, "Bad")
+	h.pass(t, 0)
+	h.assert(t, "sent before", before, core.DownloadFollowing, "")
+	if _, isNew, blockErr := desk.BlockFound(t.Context(), "one", "bad"); blockErr != nil || !isNew {
+		t.Fatalf("a block from a search: %t, %v", isNew, blockErr)
+	}
+	elsewhere := h.send(t, client, "The same torrent at another site")
+	h.pass(t, 0)
+	h.assert(t, "the same torrent", elsewhere, core.DownloadNotAccepted, core.DownloadReasonBlocked)
+	if len(client.added) != 1 {
+		t.Errorf("the client got %d calls, want the one before the block", len(client.added))
+	}
+}
+
 // A blocked release ends at once, also while its client is away and its next try is later. Nobody
 // asks the client or the site about it.
 func TestQueueEndsABlockedDownloadWhoseClientIsAway(t *testing.T) {

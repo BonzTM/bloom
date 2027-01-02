@@ -124,6 +124,42 @@ func (q *Queries) GetBlockedRelease(ctx context.Context, fingerprint string) (Ge
 	return i, err
 }
 
+const hashesOfRelease = `-- name: HashesOfRelease :many
+SELECT d.hash_one, d.hash_two FROM downloads AS d
+WHERE d.fingerprint = $1 AND (d.hash_one <> '' OR d.hash_two <> '')
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT 1
+`
+
+type HashesOfReleaseRow struct {
+	HashOne string
+	HashTwo string
+}
+
+// What Bloom sent of a release before, for a block that knows no file.
+func (q *Queries) HashesOfRelease(ctx context.Context, fingerprint string) ([]HashesOfReleaseRow, error) {
+	rows, err := q.db.QueryContext(ctx, hashesOfRelease, fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HashesOfReleaseRow{}
+	for rows.Next() {
+		var i HashesOfReleaseRow
+		if err := rows.Scan(&i.HashOne, &i.HashTwo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const learnBlockedHashes = `-- name: LearnBlockedHashes :exec
 UPDATE blocked_releases
 SET hash_one = CASE WHEN hash_one = '' THEN CAST($1 AS TEXT) ELSE hash_one END,
