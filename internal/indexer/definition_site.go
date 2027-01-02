@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -55,9 +56,18 @@ func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slo
 	}
 }
 
+// ownSite is what a site keeps instead of a definition when Bloom itself knows how to reach it:
+// one line with its ID and the number of its description. No definition looks like it.
+var ownSite = regexp.MustCompile(`\Abloom-own-site: [a-z0-9][a-z0-9-]{0,63} [1-9][0-9]{0,3}\z`)
+
+var errUnknownOwnSite = errors.New("this version of Bloom does not know the site")
+
 // readCopy reads the definition that a site keeps. A later version of Bloom can have lost
 // the way to read its format. Then this site fails, and only this one.
 func readCopy(content []byte) (*definition.Definition, error) {
+	if ownSite.Match(content) { // No version knows one yet, so a later one has made it.
+		return nil, &core.IndexerError{Operation: "read", Kind: core.IndexerNeedsNewer, Err: errUnknownOwnSite}
+	}
 	read, err := definition.Read(content)
 	if err == nil && read.Missing() != "" { // A later version could do it, before a step back.
 		return nil, &core.IndexerError{Operation: "read", Kind: core.IndexerNeedsNewer, Err: errors.New(read.Missing())}
@@ -256,6 +266,9 @@ func (s *Service) Form(ctx context.Context, id string) (sets.SiteForm, error) {
 		if slices.Contains(stored.Definition.SecretNames, form.Settings[index].Name) {
 			form.Settings[index].Type, form.Settings[index].Default = "password", "" // It was secret before, so it stays so.
 		}
+	}
+	if _, err = readCopy(stored.DefinitionContent); isNeedsNewer(err) && form.Settings == nil {
+		form.Problem = "It needs a newer version of Bloom"
 	}
 	return form, nil
 }

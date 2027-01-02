@@ -485,16 +485,26 @@ func TestAnOlderVersionWroteOverTheSealedSettings(t *testing.T) {
 	}
 }
 
-// The definition needs a login form, which a later version can read. After a step back from it,
-// the site says so and gets no call. The next upgrade tries it at once (SD-12).
+// A later version can read a login form, or knows a site without any definition. After a step
+// back from it, the site says so and gets no call. The next upgrade tries it at once (SD-12).
 func TestStepBackFromAVersionThatCanMore(t *testing.T) {
+	for name, content := range map[string]string{
+		"a login form":            strings.Replace(alpha, "search:\n", "login: {method: form, path: login}\nsearch:\n", 1),
+		"a site that Bloom knows": "bloom-own-site: some-site 1",
+	} {
+		t.Run(name, func(t *testing.T) { stepBackFrom(t, content) })
+	}
+}
+
+func stepBackFrom(t *testing.T, content string) {
+	t.Helper()
 	// It is no failure of the site, and causes no alert.
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		site := h.createAlpha(t)
 		other := h.create(t, indexer.Settings{Protocol: core.IndexerTorznab, Name: "Other", Address: "https://other.test/api"})
 		row := h.store.rows[site.ID]
-		row.DefinitionContent = []byte(strings.Replace(alpha, "search:\n", "login: {method: form, path: login}\nsearch:\n", 1))
+		row.DefinitionContent = []byte(content)
 		// The version before this one still noted it as a failure.
 		row.Failure = &core.IndexerFailure{Count: 3, Since: time.Now(), Reason: "unreadable_definition", WaitUntil: time.Now()}
 		h.store.rows[site.ID] = row
@@ -534,6 +544,9 @@ func TestStepBackFromAVersionThatCanMore(t *testing.T) {
 		}
 		if _, err = h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "needs_newer_version" {
 			t.Errorf("Test: %v", err)
+		}
+		if form, formErr := h.service.Form(t.Context(), site.ID); formErr != nil || form.Problem == "" || strings.Contains(form.Problem, "cannot read") {
+			t.Errorf("the form says %q, %v", form.Problem, formErr)
 		}
 		switched, err := h.service.Switch(t.Context(), site.ID, false)
 		if err != nil || !switched.Definition.NeedsNewer {
@@ -598,5 +611,32 @@ func TestTheGapThatADefinitionAsksFor(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// Only the exact line counts. Everything else that is no definition stays unreadable, which an
+// operator has to hear. And a set cannot make a site that Bloom itself reaches.
+func TestOnlyTheExactLineIsAnOwnSite(t *testing.T) {
+	const line = "bloom-own-site: some-site 1"
+	for _, content := range []string{
+		line + "\n", " " + line, line + "\nid: alpha", "# a comment\n" + line, "bloom-own-site: some-site", "bloom-own-site: some-site 0",
+		"bloom-own-site: some-site 1 2", "bloom-own-site: Some-Site 1", "bloom-own-site: ../x 1", "Bloom-own-site: some-site 1", "",
+	} {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		row := h.store.rows[site.ID]
+		row.DefinitionContent = []byte(content)
+		h.store.rows[site.ID] = row
+		if _, err := h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "unreadable_definition" {
+			t.Errorf("%q: %v", content, err)
+		}
+	}
+	h := newHarness(t)
+	h.definitions["alpha"] = line
+	settings := usualAlpha()
+	settings.DefinitionChecksum = checksum(line)
+	_, err := h.service.Create(t.Context(), settings)
+	if wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err); !ok || wrong.Code != "not_supported" || len(h.store.rows) != 0 || len(h.world.all()) != 0 {
+		t.Errorf("a set with that line: %v, %d sites, %d calls", err, len(h.store.rows), len(h.world.all()))
 	}
 }
