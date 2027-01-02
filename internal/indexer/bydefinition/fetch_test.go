@@ -1,6 +1,7 @@
 package bydefinition
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -45,6 +46,7 @@ func TestSD3FileBehindAPage(t *testing.T) {
 		"/api/hash":  `{"name":"A Film","hash":"` + hash + `"}`,
 		"/page":      `<p>Wait 5 seconds</p>`,
 		"/show/away": "",
+		"/show/9":    `<a class=first href="/dead">get</a><a class=second href="magnet:?xt=urn:btih:` + hash + `">magnet</a>`,
 	}
 	w := func() *world {
 		return newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
@@ -52,6 +54,8 @@ func TestSD3FileBehindAPage(t *testing.T) {
 			switch {
 			case strings.HasPrefix(r.URL.Path, "/files/"):
 				write(writer, torrent)
+			case r.URL.Path == "/show/10":
+				http.Redirect(writer, r, "magnet:?xt=urn:btih:"+hash, http.StatusFound)
 			case strings.HasSuffix(r.URL.Path, "/thanks"):
 				http.Redirect(writer, r, "/", http.StatusFound)
 			case known && page != "":
@@ -67,22 +71,24 @@ func TestSD3FileBehindAPage(t *testing.T) {
 		want               core.IndexerErrorKind
 		calls              []string
 	}{
-		"a link of the page":         {part: twoLinks, link: "/show/1", calls: []string{"GET /show/1", "GET /files/1.torrent"}},
-		"the first link is dead":     {part: twoLinks, link: "/show/2", calls: []string{"GET /show/2", "GET /dead", "GET /files/2"}},
-		"the first link is no file":  {part: twoLinks, link: "/show/3", calls: []string{"GET /show/3", "GET /page", "GET /files/3"}},
-		"the first link is no link":  {part: twoLinks, link: "/show/8", calls: []string{"GET /show/8", "GET /files/8"}},
-		"a magnet link":              {part: twoLinks, link: "/show/4", magnet: "magnet:?xt=urn:btih:" + hash, calls: []string{"GET /show/4"}},
-		"a page without a link":      {part: twoLinks, link: "/show/5", want: core.IndexerMalformed, calls: []string{"GET /show/5"}},
-		"a page that is gone":        {part: twoLinks, link: "/show/away", want: core.IndexerGone, calls: []string{"GET /show/away"}},
-		"all links are dead":         {part: twoLinks, link: "/show/7", want: core.IndexerGone, calls: []string{"GET /show/7", "GET /dead", "GET /dead2"}},
-		"a hash":                     {part: byHash, link: "/show/6", magnet: magnet, calls: []string{"GET /show/6"}},
-		"a page without a hash":      {part: byHash, link: "/show/5", want: core.IndexerMalformed, calls: []string{"GET /show/5"}},
-		"a thank you before":         {part: "  before: {path: \"{{ .DownloadUri.AbsoluteUri }}/thanks\", method: post}\n" + twoLinks, link: "/show/1", calls: []string{"POST /show/1/thanks", "GET /show/1", "GET /files/1.torrent"}},
-		"a refused thank you":        {part: "  before: {path: nowhere}\n" + twoLinks, link: "/show/1", calls: []string{"GET /nowhere", "GET /show/1", "GET /files/1.torrent"}},
-		"a hash of the call before":  {part: "  before: {path: api/hash, inputs: {id: \"{{ .DownloadUri.Query.id }}\", from: \"{{ .DownloadUri.AbsolutePath }}\"}}\n  infohash:\n    usebeforeresponse: true\n    hash: {selector: \":root\", filters: [{name: regexp, args: \"([a-fA-F0-9]{40})\"}]}\n    title: {text: A Film}\n", link: "/show/1?id=7", magnet: magnet, calls: []string{"GET /api/hash?id=7&from=%2Fshow%2F1"}},
-		"only a POST":                {part: "  method: post\n  headers: {Referer: [\"{{ .Config.sitelink }}list.php\"]}\n", link: "/files/9", calls: []string{"POST /files/9"}},
-		"three calls and no more":    {part: "  before: {path: nowhere}\n" + twoLinks, link: "/show/2", want: core.IndexerGone, calls: []string{"GET /nowhere", "GET /show/2", "GET /dead"}},
-		"another host in the result": {part: twoLinks, link: "http://files.test/show/1", want: core.IndexerBlocked},
+		"a link of the page":          {part: twoLinks, link: "/show/1", calls: []string{"GET /show/1", "GET /files/1.torrent"}},
+		"the first link is dead":      {part: twoLinks, link: "/show/2", calls: []string{"GET /show/2", "GET /dead", "GET /files/2"}},
+		"the first link is no file":   {part: twoLinks, link: "/show/3", calls: []string{"GET /show/3", "GET /page", "GET /files/3"}},
+		"the first link is no link":   {part: twoLinks, link: "/show/8", calls: []string{"GET /show/8", "GET /files/8"}},
+		"a magnet link":               {part: twoLinks, link: "/show/4", magnet: "magnet:?xt=urn:btih:" + hash, calls: []string{"GET /show/4"}},
+		"a page without a link":       {part: twoLinks, link: "/show/5", want: core.IndexerMalformed, calls: []string{"GET /show/5"}},
+		"a page that is gone":         {part: twoLinks, link: "/show/away", want: core.IndexerGone, calls: []string{"GET /show/away"}},
+		"all links are dead":          {part: twoLinks, link: "/show/7", want: core.IndexerGone, calls: []string{"GET /show/7", "GET /dead", "GET /dead2"}},
+		"a hash":                      {part: byHash, link: "/show/6", magnet: magnet, calls: []string{"GET /show/6"}},
+		"a page without a hash":       {part: byHash, link: "/show/5", want: core.IndexerMalformed, calls: []string{"GET /show/5"}},
+		"a thank you before":          {part: "  before: {path: \"{{ .DownloadUri.AbsoluteUri }}/thanks\", method: post}\n" + twoLinks, link: "/show/1", calls: []string{"POST /show/1/thanks", "GET /show/1", "GET /files/1.torrent"}},
+		"a refused thank you":         {part: "  before: {path: nowhere}\n" + twoLinks, link: "/show/1", calls: []string{"GET /nowhere", "GET /show/1", "GET /files/1.torrent"}},
+		"a hash of the call before":   {part: "  before: {path: api/hash, inputs: {id: \"{{ .DownloadUri.Query.id }}\", from: \"{{ .DownloadUri.AbsolutePath }}\"}}\n  infohash:\n    usebeforeresponse: true\n    hash: {selector: \":root\", filters: [{name: regexp, args: \"([a-fA-F0-9]{40})\"}]}\n    title: {text: A Film}\n", link: "/show/1?id=7", magnet: magnet, calls: []string{"GET /api/hash?id=7&from=%2Fshow%2F1"}},
+		"only a POST":                 {part: "  method: post\n  headers: {Referer: [\"{{ .Config.sitelink }}list.php\"]}\n", link: "/files/9", calls: []string{"POST /files/9"}},
+		"three calls and no more":     {part: "  before: {path: nowhere}\n" + twoLinks, link: "/show/2", want: core.IndexerGone, calls: []string{"GET /nowhere", "GET /show/2", "GET /dead"}},
+		"a magnet link needs no call": {part: "  before: {path: nowhere}\n" + twoLinks, link: "/show/9", magnet: "magnet:?xt=urn:btih:" + hash, calls: []string{"GET /nowhere", "GET /show/9", "GET /dead"}},
+		"a page that leads to one":    {part: twoLinks, link: "/show/10", magnet: "magnet:?xt=urn:btih:" + hash, calls: []string{"GET /show/10"}},
+		"another host in the result":  {part: twoLinks, link: "http://files.test/show/1", want: core.IndexerBlocked},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -169,6 +175,45 @@ func TestFetchEndsAtALimitOfTheSite(t *testing.T) {
 		}
 		if want := map[string]int{"/thanks": 1, "/show/1": 2, "/first": 3}[step]; calls != want {
 			t.Errorf("%s: %d calls, want %d", step, calls, want)
+		}
+	}
+}
+
+// The call before the download can show that the site refuses more than this call. Then its
+// reason counts, and nothing else is called. A second "thank you" that the site does not want
+// is harmless.
+func TestAnswerToTheCallBefore(t *testing.T) {
+	t.Parallel()
+	for answer, want := range map[int]core.IndexerErrorKind{
+		http.StatusUnauthorized: core.IndexerNeedsCookie, http.StatusTooManyRequests: core.IndexerLimited,
+		http.StatusInternalServerError: core.IndexerUnavailable, http.StatusServiceUnavailable: core.IndexerUnavailable,
+		http.StatusForbidden: "", http.StatusNotFound: "", http.StatusSeeOther: "", http.StatusOK: "",
+	} {
+		for _, method := range []string{"get", "post"} {
+			w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/thanks":
+					writer.Header().Set("Retry-After", "600")
+					writer.Header().Set("Location", "/")
+					writer.WriteHeader(answer)
+				case "/show/1":
+					write(writer, `<a class=first href="/file">get</a>`)
+				default:
+					write(writer, torrent)
+				}
+			})
+			client := quickClient(t, w, cookieSource+"download:\n  before: {path: thanks, method: "+method+"}\n"+twoLinks, func(config *Config) {
+				config.Site.Settings = map[string]string{"cookie": siteCookie}
+			})
+			_, err := client.Fetch(t.Context(), core.NewSecretText("http://site.test/show/1"))
+			if kindOf(err) != want || want == "" && err != nil {
+				t.Errorf("%s %d: %v, want %q", method, answer, err, want)
+				continue
+			}
+			failed, _ := errors.AsType[*core.IndexerError](err)
+			if calls := len(w.took()); want != "" && (calls != 1 || failed.RetryAfter != 10*time.Minute) {
+				t.Errorf("%s %d: %d calls, and the site wants a wait of %s", method, answer, calls, failed.RetryAfter)
+			}
 		}
 	}
 }

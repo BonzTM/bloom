@@ -16,7 +16,8 @@ import (
 
 const (
 	fetchOperation = "fetch"
-	// maxFetchCalls is for one file: the call before, the page of the result, and the file.
+	// maxFetchCalls is for one file: the call before, the page of the result, and the file. A
+	// redirect belongs to its call, as for every site: it neither counts nor needs a gap.
 	maxFetchCalls = 3
 	// maxPageBytes limits the page of one result.
 	maxPageBytes = 1 << 20
@@ -82,6 +83,9 @@ func (f *fetch) start(ctx context.Context, link string) (core.IndexerFile, error
 			return core.IndexerFile{}, err
 		}
 	}
+	if page.Magnet != (core.SecretText{}) {
+		return reply.Magnet(fetchOperation, page.Magnet)
+	}
 	found, err := f.reader.ReadFileLinks(ctx, f.site.Definition, f.run, page.Body)
 	f.forgetPages() // The file can need a lot of it.
 	if err != nil {
@@ -101,7 +105,8 @@ func (f *fetch) start(ctx context.Context, link string) (core.IndexerFile, error
 
 // before makes the call that the site wants first, such as a "thank you". Its answer matters
 // only when the hash is in it: a site can send a browser on to another page after it, or
-// refuse a second one for the same result.
+// refuse a second one for the same result. But when the site refuses the account, or every
+// call for now, the way ends here.
 func (f *fetch) before(ctx context.Context) (outbound.Response, error) {
 	request, ok, err := f.site.BeforeRequest(ctx, f.run)
 	if err != nil {
@@ -118,14 +123,14 @@ func (f *fetch) before(ctx context.Context) (outbound.Response, error) {
 	if err != nil {
 		return outbound.Response{}, f.guardFailure(err)
 	}
-	switch reply.FileKind(answer.Status) {
-	case "":
+	kind := reply.FileKind(answer.Status)
+	switch {
+	case kind == "":
 		return answer, nil
-	case core.IndexerLimited:
-		return outbound.Response{}, f.refusal(ctx, core.IndexerLimited, answer)
-	default:
-		return outbound.Response{}, nil
+	case answer.Status == http.StatusUnauthorized || kind == core.IndexerLimited || kind == core.IndexerUnavailable:
+		return outbound.Response{}, f.failure(fetchOperation, kind, answer)
 	}
+	return outbound.Response{}, nil
 }
 
 // next keeps the gap between two calls for one file, and ends a way without an end.
@@ -159,13 +164,13 @@ func (*fetch) guardFailure(err error) error {
 	return reply.GuardFailure(fetchOperation, refused)
 }
 
-// page gets the page of a result.
+// page gets the page of a result. It can lead to a magnet link itself.
 func (f *fetch) page(ctx context.Context, request definition.Request) (outbound.Response, error) {
 	response, err := f.get(ctx, request)
 	if err != nil {
 		return outbound.Response{}, f.guardFailure(err)
 	}
-	if kind := reply.FileKind(response.Status); kind != "" {
+	if kind := reply.FileKind(response.Status); kind != "" && response.Magnet == (core.SecretText{}) {
 		return outbound.Response{}, f.refusal(ctx, kind, response)
 	}
 	return response, nil
@@ -188,15 +193,12 @@ func noWay() error {
 }
 
 // firstFile tries the links of a page in their order. The next one is for a link that is dead
-// or leads to something else.
+// or leads to something else. A magnet link needs no call.
 func (f *fetch) firstFile(ctx context.Context, page outbound.Response, links []string) (core.IndexerFile, error) {
 	err := noWay()
 	for _, link := range links {
-		if f.calls == maxFetchCalls {
-			break
-		}
 		address := whole(page.Address.Reveal(), link)
-		if address == "" {
+		if address == "" || f.calls == maxFetchCalls && !outbound.IsMagnet(address) {
 			continue
 		}
 		var file core.IndexerFile
