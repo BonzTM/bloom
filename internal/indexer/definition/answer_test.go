@@ -422,7 +422,7 @@ func TestPagesHaveTheLimitOfTheirReader(t *testing.T) {
 	t.Parallel()
 	d := answerDefinition(t, "tracker")
 	d.Download = &Download{}
-	for limit, want := range map[time.Duration]error{time.Nanosecond: context.DeadlineExceeded, time.Hour: nil} {
+	for limit, want := range map[time.Duration]error{time.Nanosecond: ErrTooSlow, time.Hour: nil} {
 		if _, err := NewReaderWithin(limit, quiet).ReadFileLinks(t.Context(), d, answerRun(), []byte("<p>page</p>")); !errors.Is(err, want) {
 			t.Errorf("within %s: %v, want %v", limit, err, want)
 		}

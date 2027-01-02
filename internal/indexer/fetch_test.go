@@ -127,17 +127,21 @@ func TestAReferenceToASiteThatChanged(t *testing.T) {
 	}
 }
 
-// A file that is gone is no failure of the site, and a site that is down is.
+// A file that is gone is no failure of the site, and a site that is down is. A page of a file
+// that takes too long to read is none either: the site has answered.
 func TestAFailedFileAndItsSite(t *testing.T) {
-	for kind, want := range map[core.IndexerErrorKind]int{core.IndexerMalformed: 0, core.IndexerGone: 0, core.IndexerRejected: 0, core.IndexerUnavailable: 1} {
+	for failure, want := range map[core.IndexerError]int{
+		{Kind: core.IndexerMalformed}: 0, {Kind: core.IndexerGone}: 0, {Kind: core.IndexerRejected}: 0, {Kind: core.IndexerUnavailable}: 1,
+		{Kind: core.IndexerTimeout}: 1, {Kind: core.IndexerTimeout, Reason: core.IndexerSlowPage}: 0,
+	} {
 		synctest.Test(t, func(t *testing.T) {
 			h := newSearchHarness(t, "good")
 			h.world.answers = map[string]core.IndexerResults{"https://good.test/api": found("one")}
 			ref := h.foundRelease(t)
-			h.world.refuses["fetch"] = &core.IndexerError{Operation: "fetch", Kind: kind}
+			h.world.refuses["fetch"] = &core.IndexerError{Operation: "fetch", Kind: failure.Kind, Reason: failure.Reason}
 			var failed *core.IndexerError
 			if _, err := h.searches.FetchRelease(t.Context(), ref); !errors.As(err, &failed) || h.failure(t, ref.SiteID).Count != want {
-				t.Errorf("%s: %v, and the site has %+v", kind, err, h.failure(t, ref.SiteID))
+				t.Errorf("%s %s: %v, and the site has %+v", failure.Kind, failure.Reason, err, h.failure(t, ref.SiteID))
 			}
 		})
 	}

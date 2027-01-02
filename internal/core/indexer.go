@@ -200,6 +200,10 @@ type IndexerError struct {
 	Err error
 }
 
+// IndexerSlowPage is the reason of an IndexerTimeout when the page of one file takes too long
+// to read. The site has answered in time, so it concerns this file only.
+const IndexerSlowPage = "slow_page"
+
 func (e *IndexerError) Error() string {
 	parts := []string{"indexer " + e.Operation, string(e.Kind), e.Reason, e.Host}
 	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), ": ")

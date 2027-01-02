@@ -106,6 +106,9 @@ func (s *Service) judgeSite(download core.Download, err error) core.DownloadOutc
 		return s.later(download, reasonInternal)
 	}
 	reason := sitePrefix + string(failure.Kind)
+	if failure.Reason == core.IndexerSlowPage {
+		return s.counted(download, reason)
+	}
 	switch failure.Kind {
 	case core.IndexerGone:
 		return s.useless(download, reason)

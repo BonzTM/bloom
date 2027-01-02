@@ -403,6 +403,26 @@ func TestSlowSignInGoesOn(t *testing.T) {
 	})
 }
 
+// A page that takes too long to read says nothing about the session. So Bloom asks again later,
+// and the password does not go out. A session that has ended is the control.
+func TestATimeoutStartsNoSignIn(t *testing.T) {
+	for kind, want := range map[core.IndexerErrorKind]bool{core.IndexerTimeout: false, core.IndexerSignedOut: true} {
+		for _, operation := range []string{"search", "capabilities"} {
+			synctest.Test(t, func(t *testing.T) {
+				h, _ := newPasswordHarness(t)
+				defer signIns(t, h.service)()
+				before := len(h.world.all())
+				h.world.refuses[operation] = &core.IndexerError{Operation: operation, Kind: kind}
+				h.searchAt(t, h.searches)
+				h.watch(t, 12*time.Hour)
+				if calls := h.operations(before); strings.Contains(calls, "signin") != want || !strings.Contains(calls, "capabilities capabilities") && !want {
+					t.Errorf("%s of a %s: the site got %q, want a sign-in: %t", kind, operation, calls, want)
+				}
+			})
+		}
+	}
+}
+
 // A process that dies during the sending leaves it behind as an unclear one.
 func TestSignInOfAProcessThatDies(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

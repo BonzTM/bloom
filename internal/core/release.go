@@ -85,6 +85,7 @@ type ReleaseSource interface {
 	//   - IndexerMalformed, IndexerTooLarge, and IndexerBlocked concern this file or its link.
 	//     Only a person should try again, such as after a change of the allowed hosts.
 	//   - IndexerUnauthorized, IndexerLimited, IndexerUnavailable, IndexerTimeout, and
-	//     IndexerRejected concern the site or its settings. A later try can work.
+	//     IndexerRejected concern the site or its settings. A later try can work. An
+	//     IndexerTimeout with the reason IndexerSlowPage concerns this file, as above.
 	FetchRelease(ctx context.Context, ref ReleaseRef) (IndexerFile, error)
 }
