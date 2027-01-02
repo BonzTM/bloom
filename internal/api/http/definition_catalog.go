@@ -1,0 +1,105 @@
+package http
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
+)
+
+// definitionCatalog tells which sites an operator can add. *sets.Catalog satisfies it.
+type definitionCatalog interface {
+	Sites(ctx context.Context) ([]sets.AvailableSite, error)
+	Form(ctx context.Context, siteID string) (sets.SiteForm, error)
+}
+
+type availableSitesResponse struct {
+	Items []availableSiteResponse `json:"items"`
+}
+
+type availableSiteResponse struct {
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	Type        string                  `json:"type,omitempty"`
+	Language    string                  `json:"language,omitempty"`
+	Description string                  `json:"description,omitempty"`
+	MediaKinds  []core.IndexerMediaKind `json:"media_kinds"`
+	Problem     string                  `json:"problem,omitempty"`
+}
+
+type siteFormResponse struct {
+	availableSiteResponse
+
+	Addresses []string              `json:"addresses"`
+	Settings  []siteSettingResponse `json:"settings"`
+}
+
+type siteSettingResponse struct {
+	Name    string              `json:"name"`
+	Type    string              `json:"type"`
+	Label   string              `json:"label"`
+	Secret  bool                `json:"secret"`
+	Default string              `json:"default,omitempty"`
+	Options []siteSettingOption `json:"options,omitempty"`
+}
+
+type siteSettingOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+func availableSiteDTO(site sets.AvailableSite) availableSiteResponse {
+	kinds := site.MediaKinds
+	if kinds == nil {
+		kinds = []core.IndexerMediaKind{}
+	}
+	return availableSiteResponse{
+		ID: site.ID, Name: site.Name, Type: site.Type, Language: site.Language, Description: site.Description,
+		MediaKinds: kinds, Problem: site.Problem,
+	}
+}
+
+func siteFormDTO(form sets.SiteForm) siteFormResponse {
+	response := siteFormResponse{
+		availableSiteResponse: availableSiteDTO(form.AvailableSite), Addresses: append([]string{}, form.Addresses...),
+		Settings: make([]siteSettingResponse, 0, len(form.Settings)),
+	}
+	for _, setting := range form.Settings {
+		response.Settings = append(response.Settings, siteSettingDTO(setting))
+	}
+	return response
+}
+
+func siteSettingDTO(setting definition.Setting) siteSettingResponse {
+	response := siteSettingResponse{
+		Name: setting.Name, Type: setting.Type, Label: setting.Label, Secret: setting.Secret(), Default: setting.Default,
+	}
+	for _, option := range setting.Options {
+		response.Options = append(response.Options, siteSettingOption(option))
+	}
+	return response
+}
+
+func (s *Server) handleListAvailableSites(w http.ResponseWriter, r *http.Request) {
+	sites, err := s.definitionCatalog.Sites(r.Context())
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	response := availableSitesResponse{Items: make([]availableSiteResponse, 0, len(sites))}
+	for _, site := range sites {
+		response.Items = append(response.Items, availableSiteDTO(site))
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, response)
+}
+
+func (s *Server) handleGetSiteForm(w http.ResponseWriter, r *http.Request) {
+	form, err := s.definitionCatalog.Form(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, s.logger, err)
+		return
+	}
+	writeJSON(w, r, s.logger, http.StatusOK, siteFormDTO(form))
+}

@@ -225,6 +225,7 @@ type Server struct {
 	trails                 trailReader
 	downloadClients        downloadClients
 	definitionSets         definitionSets
+	definitionCatalog      definitionCatalog
 	downloadManagerReader  downloadManagerReader
 	downloadManagerManager downloadManagerManager
 	inviteReader           inviteReader
@@ -332,6 +333,8 @@ type Deps struct {
 	DownloadClients downloadClients
 	// DefinitionSets keeps the definitions of sites without an API.
 	DefinitionSets definitionSets
+	// DefinitionCatalog tells which sites the definitions describe.
+	DefinitionCatalog definitionCatalog
 	// DownloadManagerReader supplies registered Radarr and Sonarr reads.
 	DownloadManagerReader downloadManagerReader
 	// DownloadManagerManager supplies download-manager registration changes.
@@ -545,6 +548,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		trails:                 deps.Trails,
 		downloadClients:        deps.DownloadClients,
 		definitionSets:         deps.DefinitionSets,
+		definitionCatalog:      deps.DefinitionCatalog,
 		downloadManagerReader:  deps.DownloadManagerReader,
 		downloadManagerManager: deps.DownloadManagerManager,
 		inviteReader:           deps.InviteReader,

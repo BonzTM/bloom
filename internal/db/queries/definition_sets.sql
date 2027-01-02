@@ -77,3 +77,13 @@ INSERT INTO definition_source (id, current_set_id, load_wanted) VALUES (1, sqlc.
 ON CONFLICT (id) DO UPDATE SET
     previous_set_id = definition_source.current_set_id, current_set_id = excluded.current_set_id, load_wanted = FALSE,
     failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL;
+
+-- name: ListDefinitions :many
+SELECT site_id, name, site_type, format, content, problem FROM definitions
+WHERE set_id = sqlc.arg(set_id) AND site_id > sqlc.arg(after_site_id)
+ORDER BY site_id
+LIMIT sqlc.arg(page_size);
+
+-- name: GetDefinition :one
+SELECT site_id, name, site_type, format, content, problem FROM definitions
+WHERE set_id = sqlc.arg(set_id) AND site_id = sqlc.arg(site_id);

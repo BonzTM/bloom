@@ -1439,6 +1439,40 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/sites:
+    get:
+      tags: [indexers]
+      operationId: listAvailableSites
+      summary: List the sites without an API that Bloom knows.
+      description: |
+        Requires `admin.settings`. The list has each site of the definitions in use, and the sites that
+        no definition describes. One with a `problem` cannot be added. Bloom reads all definitions
+        for the first answer after a new set.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "All sites in the order of their names.", content: { application/json: { schema: { $ref: "#/components/schemas/AvailableSitesResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/sites/{id}:
+    get:
+      tags: [indexers]
+      operationId: getSiteForm
+      summary: Show what an operator enters for one of these sites.
+      description: |
+        Requires `admin.settings`. A site that no definition describes answers `404`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The addresses and the settings of the site.", content: { application/json: { schema: { $ref: "#/components/schemas/SiteForm" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/definitions/source:
     put:
       tags: [indexers]
@@ -8085,6 +8119,56 @@ components:
             tries: { type: integer, minimum: 1, description: "Failed tries in a row." }
             retry_at: { type: string, format: date-time }
         set: { $ref: "#/components/schemas/DefinitionSet" }
+    AvailableSitesResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AvailableSite" } }
+    AvailableSite:
+      type: object
+      required: [id, name, media_kinds]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string, description: "`public`, `semi-private`, or `private`. Absent when Bloom does not know it." }
+        language: { type: string, description: "Such as `en-US`." }
+        description: { type: string }
+        media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] } }
+        problem: { type: string, description: "Why Bloom cannot use the site. Absent for one that works." }
+    SiteForm:
+      type: object
+      required: [id, name, media_kinds, addresses, settings]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string, description: "`public`, `semi-private`, or `private`. Absent when Bloom does not know it." }
+        language: { type: string, description: "Such as `en-US`." }
+        description: { type: string }
+        media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] } }
+        problem: { type: string, description: "Why Bloom cannot use the site. Absent for one that works." }
+        addresses: { type: array, items: { type: string }, description: "The ones of the definition. The first one is the usual one." }
+        settings:
+          type: array
+          items:
+            type: object
+            required: [name, type, label, secret]
+            additionalProperties: false
+            properties:
+              name: { type: string }
+              type: { type: string, description: "`text`, `password`, `checkbox`, `select`, or a kind that only shows a text, such as `info`." }
+              label: { type: string }
+              secret: { type: boolean, description: "True for a key or a password." }
+              default: { type: string, description: "The value without one of the operator. For `info`, the text." }
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [value, label]
+                  additionalProperties: false
+                  properties: { value: { type: string }, label: { type: string } }
     DefinitionSet:
       type: object
       description: The set in use. Absent before the first one.

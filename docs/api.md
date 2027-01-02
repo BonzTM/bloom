@@ -129,6 +129,10 @@ definitions yet.
 - `GET /api/v1/indexers/definitions` shows the set in use with its version, date, license, and
   count, and which definitions Bloom cannot read. After a failure it says why, and when Bloom tries
   again: after 1, 5, 10, 20, and 40 minutes, and then each hour.
+- `GET /api/v1/indexers/definitions/sites` lists the sites that Bloom knows, each with its kinds of
+  media. One with a `problem` cannot be added yet, and the text says why.
+- `GET /api/v1/indexers/definitions/sites/{id}` shows the addresses of one site and what you enter for
+  it. `secret` marks a key or a password.
 - `PUT /api/v1/indexers/definitions/source` names another `.zip` archive, and the hosts that it may
   redirect to. `null` is the public one. The set in use stays until the new one is there.
 - `POST /api/v1/indexers/definitions/retry` ends the wait after a failure. It takes no body and changes

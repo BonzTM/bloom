@@ -1,0 +1,158 @@
+package sets
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/definition"
+)
+
+// catalogPage is how many files are in memory at a time. A file has up to 256 KB.
+const catalogPage = 50
+
+// AvailableSite is a site that an operator can look for in the list.
+type AvailableSite struct {
+	ID, Name string
+	// Type is public, semi-private, private, or empty when Bloom does not know it.
+	Type, Language, Description string
+	MediaKinds                  []core.IndexerMediaKind
+	// Problem is why Bloom cannot use the site, in words for an operator. It is empty for
+	// a site that can be added.
+	Problem string
+}
+
+// SiteForm is what an operator enters for a site.
+type SiteForm struct {
+	AvailableSite
+
+	// Addresses are the ones of the definition. The first one is the usual one.
+	Addresses []string
+	Settings  []definition.Setting
+}
+
+// CatalogStore is what the catalog needs from the storage.
+type CatalogStore interface {
+	DefinitionSource(ctx context.Context) (core.DefinitionSourceState, error)
+	core.DefinitionReader
+}
+
+// Catalog tells which sites the set in use has. It keeps the short result of reading all
+// files for one set.
+type Catalog struct {
+	store CatalogStore
+	// reading lets one request at a time read all files.
+	reading chan struct{}
+	// setID and sites belong to whoever is reading. They are of the last set that was read.
+	setID string
+	sites []AvailableSite
+}
+
+// NewCatalog validates the store.
+func NewCatalog(store CatalogStore) (*Catalog, error) {
+	if store == nil {
+		return nil, errors.New("definition catalog: the store is required")
+	}
+	return &Catalog{store: store, reading: make(chan struct{}, 1)}, nil
+}
+
+// Sites returns all sites in the order of their names. Before the first set, these are only
+// the ones that no definition describes.
+func (c *Catalog) Sites(ctx context.Context) ([]AvailableSite, error) {
+	select {
+	case c.reading <- struct{}{}:
+		defer func() { <-c.reading }()
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+	source, err := c.store.DefinitionSource(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c.sites != nil && c.setID == source.SetID {
+		return slices.Clone(c.sites), nil
+	}
+	sites, err := c.read(ctx, source.SetID)
+	if err != nil {
+		return nil, err
+	}
+	// Two new sets in the meantime remove the one that was read, maybe halfway.
+	now, err := c.store.DefinitionSource(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if now.SetID == source.SetID {
+		c.setID, c.sites = source.SetID, sites
+	}
+	return slices.Clone(sites), nil
+}
+
+func (c *Catalog) read(ctx context.Context, setID string) ([]AvailableSite, error) {
+	sites, inSet := []AvailableSite{}, map[string]bool{}
+	for last := ""; setID != ""; {
+		page, err := c.store.Definitions(ctx, setID, last, catalogPage)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range page {
+			if ctx.Err() != nil {
+				return nil, context.Cause(ctx)
+			}
+			site, _ := available(file)
+			sites = append(sites, site)
+			inSet[file.SiteID] = true
+			last = file.SiteID
+		}
+		if len(page) < catalogPage {
+			break
+		}
+	}
+	sites = append(sites, ownCodeSites(inSet)...)
+	slices.SortFunc(sites, func(a, b AvailableSite) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
+	return sites, nil
+}
+
+// available reads one file. The definition is nil when that is not possible.
+func available(file core.SiteDefinition) (AvailableSite, *definition.Definition) {
+	site := AvailableSite{ID: file.SiteID, Name: cmp.Or(file.Name, file.SiteID), Type: file.Type}
+	if file.Problem != "" {
+		site.Problem = unreadable(file.Problem)
+		return site, nil
+	}
+	// The file was readable for the version of Bloom that stored it.
+	read, err := definition.Read(file.Content)
+	if err != nil {
+		site.Problem = unreadable(err.Error())
+		return site, nil
+	}
+	site.Language, site.Description, site.MediaKinds = read.Language, read.Description, read.Offers().MediaKinds()
+	site.Problem = read.Missing()
+	return site, read
+}
+
+func unreadable(reason string) string { return "Bloom cannot read its definition: " + reason }
+
+// Form returns what an operator enters for a site of the set in use. It returns
+// ErrNotFound for every site that the set does not describe.
+func (c *Catalog) Form(ctx context.Context, siteID string) (SiteForm, error) {
+	source, err := c.store.DefinitionSource(ctx)
+	if err != nil {
+		return SiteForm{}, err
+	}
+	file, err := c.store.Definition(ctx, source.SetID, siteID)
+	if err != nil {
+		return SiteForm{}, fmt.Errorf("site %q: %w", siteID, err)
+	}
+	site, read := available(file)
+	form := SiteForm{AvailableSite: site}
+	if read != nil {
+		form.Addresses, form.Settings = read.Links, read.Settings
+	}
+	return form, nil
+}

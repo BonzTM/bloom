@@ -29,6 +29,7 @@ func runDefinitionEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) 
 	for name, test := range map[string]func(*testing.T, *definitionSuite){
 		"a set is used as a whole, and the one before stays": testDefinitionsKept,
 		"a failure and its wait stay after a restart":        testDefinitionsFailureStays,
+		"the files of a set are read page by page":           testDefinitionsRead,
 		"one process loads at a time":                        testDefinitionsLease,
 	} {
 		t.Run("definitions: "+name, func(t *testing.T) { test(t, newDefinitionSuite(t, pool, driver)) })
@@ -161,6 +162,33 @@ func (s *definitionSuite) checkContentIsBytes(t *testing.T) {
 	})
 	if err != nil || checked != 4 {
 		t.Errorf("checked %d definitions, %v", checked, err)
+	}
+}
+
+func testDefinitionsRead(t *testing.T, s *definitionSuite) {
+	t.Helper()
+	set := s.definitionSet(t, "1")
+	if err := s.store.UseDefinitionSet(t.Context(), s.claim(t), set); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.store.Definitions(t.Context(), set.ID, "", 1)
+	if err != nil || len(first) != 1 || !reflect.DeepEqual(first[0], set.Definitions[0]) {
+		t.Errorf("the first page: %+v, %v", first, err)
+	}
+	second, err := s.store.Definitions(t.Context(), set.ID, "api", 10)
+	if err != nil || len(second) != 1 || second[0].SiteID != "broken" || second[0].Problem == "" || len(second[0].Content) != 0 {
+		t.Errorf("the second page: %+v, %v", second, err)
+	}
+	if end, endErr := s.store.Definitions(t.Context(), set.ID, "broken", 10); endErr != nil || len(end) != 0 {
+		t.Errorf("after the last one: %+v, %v", end, endErr)
+	}
+	if one, oneErr := s.store.Definition(t.Context(), set.ID, "api"); oneErr != nil || !reflect.DeepEqual(one, set.Definitions[0]) {
+		t.Errorf("one site: %+v, %v", one, oneErr)
+	}
+	for _, missing := range [][2]string{{set.ID, "gone"}, {mustID(t), "api"}} {
+		if _, err := s.store.Definition(t.Context(), missing[0], missing[1]); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("%v: %v, want not found", missing, err)
+		}
 	}
 }
 

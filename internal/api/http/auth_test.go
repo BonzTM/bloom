@@ -268,6 +268,7 @@ type authHarness struct {
 	alerts            *fakeAlerts
 	downloadClients   *fakeDownloadClients
 	definitionSets    *fakeDefinitionSets
+	definitionCatalog *fakeDefinitionCatalog
 	invites           *fakeInviteService
 	playback          *fakePlaybackReader
 	activity          *fakeActivityReader
@@ -431,7 +432,7 @@ func newAuthHarnessConfigured(
 	downloadManagers := newFakeDownloadManagerService()
 	connections, alerts := &fakeConnections{}, &fakeAlerts{}
 	modules, moduleStore := newTestModules(t, clock)
-	indexerSites, definitionSets := &fakeIndexerSites{}, &fakeDefinitionSets{}
+	indexerSites, definitionSets, definitionCatalog := &fakeIndexerSites{}, &fakeDefinitionSets{}, &fakeDefinitionCatalog{}
 	downloadClients := &fakeDownloadClients{}
 	releaseSearches := &fakeReleaseSearches{}
 	invites := newFakeInviteService(clock.Now())
@@ -451,7 +452,7 @@ func newAuthHarnessConfigured(
 		Web: web, Identity: identity, Accounts: store,
 		Authorizer: authorization, Roles: authorization, AccountAdmin: accountAdmin,
 		MediaServerReader: mediaServers, MediaServerManager: mediaServers,
-		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, DefinitionSets: definitionSets, DownloadClients: downloadClients, ReleaseSearches: releaseSearches, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
+		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, DefinitionSets: definitionSets, DefinitionCatalog: definitionCatalog, DownloadClients: downloadClients, ReleaseSearches: releaseSearches, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
 		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,
@@ -462,7 +463,7 @@ func newAuthHarnessConfigured(
 		server: srv, h: srv.Handler(), store: store, sessions: sessions, audit: audit,
 		metrics: metrics, clock: clock, logs: logs, sessionStore: sessionStore,
 		authorization: authorization, accountAdmin: accountAdmin,
-		mediaServers: mediaServers, downloadManagers: downloadManagers, connections: connections, modules: moduleStore, indexerSites: indexerSites, definitionSets: definitionSets, downloadClients: downloadClients, releaseSearches: releaseSearches, alerts: alerts,
+		mediaServers: mediaServers, downloadManagers: downloadManagers, connections: connections, modules: moduleStore, indexerSites: indexerSites, definitionSets: definitionSets, definitionCatalog: definitionCatalog, downloadClients: downloadClients, releaseSearches: releaseSearches, alerts: alerts,
 		invites: invites, playback: playback, activity: activity, exclusions: exclusions,
 		imports: imports, stats: stats, accountMediaUsers: accountMediaUsers, people: people,
 	}

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"math"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -119,4 +120,27 @@ func (d postgresDefinitionQueries) retry(ctx context.Context) error {
 
 func (d postgresDefinitionQueries) useUploaded(ctx context.Context, setID string) error {
 	return d.q.UseUploadedDefinitionSet(ctx, sql.NullString{String: setID, Valid: true})
+}
+
+func (d postgresDefinitionQueries) definitions(
+	ctx context.Context, setID, afterSiteID string, pageSize int,
+) ([]core.SiteDefinition, error) {
+	rows, err := d.q.ListDefinitions(ctx, postgres.ListDefinitionsParams{
+		SetID: setID, AfterSiteID: afterSiteID,
+		PageSize: int32(min(pageSize, math.MaxInt32)), //nolint:gosec // The line has the bound.
+	})
+	page := make([]core.SiteDefinition, 0, len(rows))
+	for _, row := range rows {
+		page = append(page, core.SiteDefinition{
+			SiteID: row.SiteID, Name: row.Name, Type: row.SiteType, Format: int(row.Format), Content: row.Content, Problem: row.Problem,
+		})
+	}
+	return page, err
+}
+
+func (d postgresDefinitionQueries) definition(ctx context.Context, setID, siteID string) (core.SiteDefinition, error) {
+	row, err := d.q.GetDefinition(ctx, postgres.GetDefinitionParams{SetID: setID, SiteID: siteID})
+	return core.SiteDefinition{
+		SiteID: row.SiteID, Name: row.Name, Type: row.SiteType, Format: int(row.Format), Content: row.Content, Problem: row.Problem,
+	}, err
 }

@@ -50,6 +50,8 @@ POST /api/v1/imports/{id}/cancel access=permission permission=admin.settings als
 GET /api/v1/indexers/definitions access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/indexers/definitions/retry access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/indexers/definitions/set access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+GET /api/v1/indexers/definitions/sites access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/indexers/definitions/sites/{id} access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/indexers/definitions/source access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/indexers/searches access=permission permission=releases.search also= any=[] authRequired
 GET /api/v1/indexers/searches/{id} access=permission permission=releases.search also= any=[] authRequired

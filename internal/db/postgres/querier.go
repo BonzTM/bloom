@@ -291,6 +291,7 @@ type Querier interface {
 	GetCatalogItem(ctx context.Context, arg GetCatalogItemParams) (LibraryItem, error)
 	GetCatalogItemLibrary(ctx context.Context, arg GetCatalogItemLibraryParams) (string, error)
 	GetClaimedInviteProvisioningFailure(ctx context.Context, arg GetClaimedInviteProvisioningFailureParams) (GetClaimedInviteProvisioningFailureRow, error)
+	GetDefinition(ctx context.Context, arg GetDefinitionParams) (GetDefinitionRow, error)
 	// The sets of definitions of spec 0007, and the source that they come from.
 	GetDefinitionSource(ctx context.Context) (GetDefinitionSourceRow, error)
 	// The source, the set in use, and the first files with a problem, one in each row, so that all
@@ -422,6 +423,7 @@ type Querier interface {
 	// only, to ask the media server for its own score of the title.
 	ListCatalogTitleItemIDs(ctx context.Context, arg ListCatalogTitleItemIDsParams) ([]string, error)
 	ListConnectionHealth(ctx context.Context) ([]ConnectionHealth, error)
+	ListDefinitions(ctx context.Context, arg ListDefinitionsParams) ([]ListDefinitionsRow, error)
 	// What an operator deleted of one person and item, as ListStoredPlays.
 	ListDeletedPlays(ctx context.Context, arg ListDeletedPlaysParams) ([]ListDeletedPlaysRow, error)
 	ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error)

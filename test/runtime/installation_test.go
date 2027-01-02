@@ -72,13 +72,13 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		state.routes = s.probeOlder(ctx, t)
 		state.everybody = s.identities(ctx, t)
 	}
+	if olderHas(t, clientsPath) {
+		s.clientChecked(ctx, t)
+	}
 	if state.withPages {
 		state.pages = s.olderPages(ctx, t)
 		// Twice each, because nothing tells whether the first one was complete.
 		s.loadAll(ctx, t, state.pages, func(_, try int) bool { return try == 2 })
-	}
-	if olderHas(t, clientsPath) {
-		s.clientChecked(ctx, t)
 	}
 	s.leaveHalfway(ctx, t)
 	state.old = s.fillEndDates(ctx, t, endsIn)

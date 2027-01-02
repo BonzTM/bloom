@@ -308,13 +308,18 @@ func (r Run) forAddress() Run {
 // of an ordinary text.
 var secretName = regexp.MustCompile(`(?i)key|pass|cookie|token|secret|2fa|^pin$`)
 
+// Secret reports whether the value of a setting is a credential.
+func (s Setting) Secret() bool {
+	return s.Type == "password" || s.Type == "text" && secretName.MatchString(s.Name)
+}
+
 // Secrets returns the credentials, also one that is the default of its setting. A call to
 // another host must not have them.
 func (s Site) Secrets() []core.SecretText {
 	var secrets []core.SecretText
 	for _, setting := range s.Definition.Settings {
 		entered := s.entered(setting)
-		if entered != "" && (setting.Type == "password" || setting.Type == "text" && secretName.MatchString(setting.Name)) {
+		if entered != "" && setting.Secret() {
 			secrets = append(secrets, core.NewSecretText(entered))
 		}
 	}
