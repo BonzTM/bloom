@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
@@ -48,7 +49,7 @@ export function DownloadClientForm({
   const formId = useId();
   const form = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const submit = useRef<HTMLButtonElement>(null);
+  const saving = useSavingForm(pending);
   const categories = useReadCategories(accountId, client);
   const [kind, setKind] = useState<DownloadClientKind | undefined>(
     client?.kind,
@@ -100,8 +101,7 @@ export function DownloadClientForm({
     const input = read();
     if (input !== undefined) {
       categories.reset();
-      // The fields lock while it saves, and a locked one would lose the focus.
-      submit.current?.focus();
+      saving.hold();
       onSubmit(input);
     }
   }
@@ -156,8 +156,7 @@ export function DownloadClientForm({
           <p>{summary}</p>
         </div>
       )}
-      {/* What is typed during a save would be lost with the form. */}
-      <fieldset role="presentation" className="form-fields" disabled={pending}>
+      <FormFields locked={saving.isSaving}>
         <div>
           <label htmlFor={`${formId}-kind`}>Kind</label>
           <select
@@ -293,10 +292,10 @@ export function DownloadClientForm({
             </button>
           </span>
         </div>
-      </fieldset>
+      </FormFields>
       <div className="form-actions">
         <button
-          ref={submit}
+          {...saving.submit}
           type="submit"
           className="btn-primary"
           aria-disabled={busy}
