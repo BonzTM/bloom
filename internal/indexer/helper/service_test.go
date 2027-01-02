@@ -2,6 +2,7 @@ package helper_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -158,7 +159,6 @@ func TestSaveRefusesWhatIsNoHelper(t *testing.T) {
 		"a text for the version":     {says(http.StatusOK, strings.Replace(ready, "3.5.2", strings.Repeat("long ", 20), 1)), "not_a_helper"},
 		"a list":                     {says(http.StatusOK, `[]`), "not_a_helper"},
 		"a proxy that wants a login": {says(http.StatusUnauthorized, ready), "not_a_helper"},
-		"a large page":               {says(http.StatusOK, strings.Repeat("x", 2<<20)), "not_a_helper"},
 		"a redirect": {func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login", http.StatusFound)
 		}, "not_a_helper"},
@@ -180,6 +180,21 @@ func TestSaveRefusesWhatIsNoHelper(t *testing.T) {
 				t.Errorf("the error is %v, %+v is stored, and %d calls arrived", err, f.stored, len(f.calls))
 			}
 		})
+	}
+}
+
+// An answer has at most 1 MiB. Both are good answers of a helper, and only their size differs.
+func TestTheLimitOfAnAnswer(t *testing.T) {
+	t.Parallel()
+	for size, want := range map[int]string{1 << 20: "", 1<<20 + 1: "not_a_helper"} {
+		body := strings.Replace(ready, `"message":""`, `"message":"`+strings.Repeat("x", size-len(ready))+`"`, 1)
+		if len(body) != size || !json.Valid([]byte(body)) {
+			t.Fatalf("the answer has %d bytes, want JSON of %d", len(body), size)
+		}
+		f := newFixture(t, says(http.StatusOK, body))
+		if _, _, err := f.Save(t.Context(), home); reasonOf(err) != want || (err == nil) != (want == "") {
+			t.Errorf("an answer of %d bytes: %v, want %q", size, err, want)
+		}
 	}
 }
 

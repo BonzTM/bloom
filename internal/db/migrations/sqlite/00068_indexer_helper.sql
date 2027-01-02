@@ -1,4 +1,4 @@
--- SQLite migration 00071: the helper for sites with a bot check (spec 0007, SD-9).
+-- SQLite migration 00068: the helper for sites with a bot check (spec 0007, SD-9).
 -- The indexers module owns this table. It has one row, or none while the helper is off. id
 -- changes with the address, so each address has its own row in connection_health. There is no
 -- credential. An older version calls no helper and ignores the table.
