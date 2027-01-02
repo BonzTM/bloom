@@ -125,6 +125,7 @@ func checkOwnSites(ctx context.Context, t *testing.T, s *site) {
 	s.searchOwnSites(ctx, t, "a film", "done", 1)
 	s.searchOwnSites(ctx, t, "nothing", "done", 0)
 	s.checkForgottenSessions(ctx, t)
+	s.checkBotCheck(ctx, t)
 	s.searchOwnSites(ctx, t, "limit", "failed", 0)
 	before := len(s.indexer.Calls("", "/own/"))
 	s.searchOwnSites(ctx, t, "a film", "waits", 0)
@@ -188,6 +189,43 @@ func (s *site) checkForgottenSessions(ctx context.Context, t *testing.T) {
 		})
 	}
 	group.Wait()
+}
+
+// checkBotCheck: a check before a site says so at each way to sign in, and is no refusal. So when
+// it ends, the site works again at once, and gets no password for it (SD-9).
+func (s *site) checkBotCheck(ctx context.Context, t *testing.T) {
+	t.Helper()
+	ids := []string{"alpharatio", "avistaz", "iptorrents", "redacted"}
+	test := func(id string, want int, reason string) {
+		path := "/indexers/sites/" + s.indexerNamed(ctx, t, ownSiteName(id)).ID + "/test"
+		if status, refused := s.answer(ctx, t, s.api, http.MethodPost, path, nil); status != want || refused.Reason != reason {
+			t.Errorf("%s with the reason %q wanted: %d %+v", id, reason, status, refused)
+		}
+	}
+	passwords := func() (sent int) {
+		for _, id := range ids {
+			sent += len(s.indexer.Calls(http.MethodPost, ownSites[id].loginPage(id)))
+		}
+		return sent
+	}
+	before := passwords()
+	for _, isOn := range []bool{true, false} {
+		s.indexer.BotCheck(isOn)
+		var group sync.WaitGroup
+		for _, id := range ids {
+			group.Go(func() {
+				if isOn {
+					test(id, http.StatusUnprocessableEntity, "needs_helper")
+					return
+				}
+				test(id, http.StatusOK, "")
+			})
+		}
+		group.Wait()
+	}
+	if after := passwords(); after != before {
+		t.Errorf("the bot check cost %d sendings of a password", after-before)
+	}
 }
 
 // searchOwnSites searches all of them, and saves the file of each result.

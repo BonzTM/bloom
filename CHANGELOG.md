@@ -407,7 +407,7 @@ contracts) gets an entry here.
   once more. The new reasons are `needs_picture`, `picture_unusable`, and `login_or_picture_refused`. Bloom never
   reads a picture itself. `no_login_form` says that its page does not have that form, and
   `login_elsewhere` that the form leads to another host, which never gets the password. `409` with `indexer_signed_in_again` says that signing in took the whole time.
-  When a bot check stands before a site, Bloom says so and waits as after any failure. Before, it took
+  When a bot check stands before a site, with or without a definition, Bloom says so and waits as after any failure. Before, it took
   that for a refused key or an old cookie. The reasons are `needs_helper`, and `bot_check_elsewhere` for a host with the files.
   `indexer_check_failed` has the new reason `needs_cookie`. Migration 00064 adds a table. An older version
   shows these sites as off and does not call them.

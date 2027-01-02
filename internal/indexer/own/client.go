@@ -248,7 +248,7 @@ func (c *Client) call(ctx context.Context, operation string, one request, maxByt
 	if err != nil {
 		return 0, reply.GuardFailure(operation, err)
 	}
-	if one.isNarrow && response.Status == c.speaks.nothing && c.isOfSite(response) {
+	if one.isNarrow && response.Status == c.speaks.nothing && response.IsFrom(c.account.address) {
 		return 0, nil
 	}
 	kind := c.kindOf(response.Status, reply.StatusKind)
@@ -296,9 +296,14 @@ func (c *Client) send(ctx context.Context, one request, maxBytes int64, receive 
 		header.Set("Accept", "text/html")
 	}
 	if one.body != nil {
-		return c.guard.Post(ctx, outbound.Post{URL: one.url, Header: header, ContentType: jsonType, Body: one.body, MaxBytes: maxBytes, Receive: receive})
+		return c.pastBotCheck(c.guard.Post(ctx, outbound.Post{URL: one.url, Header: header, ContentType: jsonType, Body: one.body, MaxBytes: maxBytes, Receive: receive}))
 	}
-	return c.guard.Get(ctx, outbound.Request{URL: one.url, Header: header, MaxBytes: maxBytes, Receive: receive})
+	return c.pastBotCheck(c.guard.Get(ctx, outbound.Request{URL: one.url, Header: header, MaxBytes: maxBytes, Receive: receive}))
+}
+
+// pastBotCheck is around every call of a site.
+func (c *Client) pastBotCheck(response outbound.Response, err error) (outbound.Response, error) {
+	return reply.PastBotCheck(response, err, c.account.address, c.clock.Now())
 }
 
 // collect leaves out a result that shows a credential.
@@ -347,9 +352,9 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if c.speaks.header != nil && !c.speaks.bareFiles {
 		header = c.speaks.header(a)
 	}
-	response, err := guard.Get(ctx, outbound.Request{
+	response, err := c.pastBotCheck(guard.Get(ctx, outbound.Request{
 		URL: one.url, Header: header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true,
-	})
+	}))
 	if err != nil {
 		return core.IndexerFile{}, reply.GuardFailure(fetchOperation, err)
 	}

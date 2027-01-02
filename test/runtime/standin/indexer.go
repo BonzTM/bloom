@@ -130,7 +130,7 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 	addCheckedSite(mux, sites)
 	addFormSites(mux, sites)
 	addPictureSite(mux, sites)
-	server, err := start(ctx, sites.orAway(mux))
+	server, err := start(ctx, sites.orAway(sites.checkOwnSites(mux)))
 	if err != nil {
 		return nil, err
 	}

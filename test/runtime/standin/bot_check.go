@@ -2,6 +2,7 @@ package standin
 
 import (
 	"net/http"
+	"strings"
 )
 
 // CheckedPath is a site that everybody can read, like one of the PageSites, with a bot check
@@ -34,4 +35,17 @@ func addCheckedSite(mux *http.ServeMux, sites *Indexer) {
 	mux.HandleFunc("GET "+CheckedPath+"/forum/get.php", checked(func(w http.ResponseWriter, _ *http.Request) {
 		writeText(w, "application/x-bittorrent", Torrent)
 	}))
+}
+
+// checkOwnSites puts the same check before every site below /own/.
+func (i *Indexer) checkOwnSites(sites http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if i.checking.Load() && strings.HasPrefix(r.URL.Path, "/own/") {
+			w.Header().Set("Cf-Mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+			writeText(w, "text/html", "<html><title>Just a moment...</title></html>")
+			return
+		}
+		sites.ServeHTTP(w, r)
+	})
 }
