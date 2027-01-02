@@ -90,6 +90,8 @@ var laterRecords = []string{
 	`INSERT INTO library_title_records (media_server_id, library_id, walked_at) SELECT id, 'gone', '2026-03-04T05:06:07.000000Z' FROM media_servers LIMIT 1`,
 	`INSERT INTO library_title_stays (media_server_id, item_id, library_id, began_at, stock)
 		SELECT id, 'gone', 'gone', '2026-03-04T05:06:07.000000Z', FALSE FROM media_servers LIMIT 1`,
+	`INSERT INTO download_clients (id, kind, name, name_key, address, username, category, login_free_at, revision, created_at, updated_at)
+		VALUES ('00000000-0000-4000-8000-0000000000ef', 'nzbget', 'Client "A"', 'client "a"', 'http://10.0.0.5:6789', 'Zoë', 'tv', '2026-03-04T05:06:07.000000Z', 3, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO indexer_sites (id, protocol, name, name_key, address, searches_per_day, capabilities, revision, called_at, free_at, created_at, updated_at,
 		connection, failures, failed_since, failure_reason, failure_host, wait_until, turned_off_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,

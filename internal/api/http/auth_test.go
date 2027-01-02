@@ -265,6 +265,7 @@ type authHarness struct {
 	modules           *fakeModuleStore
 	indexerSites      *fakeIndexerSites
 	alerts            *fakeAlerts
+	downloadClients   *fakeDownloadClients
 	invites           *fakeInviteService
 	playback          *fakePlaybackReader
 	activity          *fakeActivityReader
@@ -429,6 +430,7 @@ func newAuthHarnessConfigured(
 	connections, alerts := &fakeConnections{}, &fakeAlerts{}
 	modules, moduleStore := newTestModules(t, clock)
 	indexerSites := &fakeIndexerSites{}
+	downloadClients := &fakeDownloadClients{}
 	invites := newFakeInviteService(clock.Now())
 	playback := &fakePlaybackReader{}
 	activity := &fakeActivityReader{}
@@ -446,7 +448,7 @@ func newAuthHarnessConfigured(
 		Web: web, Identity: identity, Accounts: store,
 		Authorizer: authorization, Roles: authorization, AccountAdmin: accountAdmin,
 		MediaServerReader: mediaServers, MediaServerManager: mediaServers,
-		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
+		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, DownloadClients: downloadClients, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
 		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,
@@ -457,7 +459,7 @@ func newAuthHarnessConfigured(
 		server: srv, h: srv.Handler(), store: store, sessions: sessions, audit: audit,
 		metrics: metrics, clock: clock, logs: logs, sessionStore: sessionStore,
 		authorization: authorization, accountAdmin: accountAdmin,
-		mediaServers: mediaServers, downloadManagers: downloadManagers, connections: connections, modules: moduleStore, indexerSites: indexerSites, alerts: alerts,
+		mediaServers: mediaServers, downloadManagers: downloadManagers, connections: connections, modules: moduleStore, indexerSites: indexerSites, downloadClients: downloadClients, alerts: alerts,
 		invites: invites, playback: playback, activity: activity, exclusions: exclusions,
 		imports: imports, stats: stats, accountMediaUsers: accountMediaUsers, people: people,
 	}

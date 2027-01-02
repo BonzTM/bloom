@@ -330,10 +330,18 @@ contracts) gets an entry here.
   takes about 4 seconds, because then every process knows the change. While a module is off,
   its routes answer `404` with the new code `module_disabled`. Each change is in the security log
   as `module.enable` or `module.disable`. Migration 00050 adds the switches. The first modules are
-  `indexers` and `downloaders`. **Settings → Modules** switches them. `downloaders` has no function yet. It needs
+  `indexers` and `downloaders`. **Settings → Modules** switches them. `downloaders` needs
   `indexers`: a switch that would break that gets `409` with `module_missing` or `module_in_use`.
   An older version does not know every module, so it can leave one on without the one that it needs. Then
   it counts as off, and `GET /api/v1/modules` names in `missing` what to turn on.
+- An administrator can add SABnzbd 4.2 or later, NZBGet 16 or later, and qBittorrent 5.0 or later,
+  through `/api/v1/downloaders/clients`. Bloom saves a client only after it signed in there and found
+  its category, and otherwise says what is wrong with the new code `download_client_check_failed` and a
+  `reason`. Keys and passwords are encrypted and never returned. Each change and each test is in the
+  security log as `download_client.create`, `.update`, `.delete`, `.test`, or `.check`. While the module
+  is on, `GET /api/v1/connections` shows their state, with the new kind `download_client` and the new
+  failure `misconfigured`. After a refused login at qBittorrent, Bloom waits for a test or a change, so
+  that qBittorrent does not ban it. Bloom sends no releases there yet. Migration 00057 adds the clients.
 - An administrator can add the sites that Bloom will search for releases, with the protocols
   Newznab for Usenet and Torznab for torrents, through `/api/v1/indexers/sites`. Bloom saves a
   site only after it answered a search with the entered key and in the entered protocol, and

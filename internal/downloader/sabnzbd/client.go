@@ -39,6 +39,8 @@ type Config struct {
 	// Address is the program, with or without the final /api.
 	Address string
 	APIKey  core.SecretText
+	// Gate starts each call. Nil lets each of them out.
+	Gate core.ModuleGate
 	// Resolver and Dialer replace the network in tests.
 	Resolver outbound.Resolver
 	Dialer   outbound.Dialer
@@ -60,7 +62,7 @@ var (
 func New(config Config) (*Client, error) {
 	guard, err := outbound.New(outbound.Policy{
 		Address: config.Address, Secrets: []core.SecretText{config.APIKey}, Timeout: callTimeout,
-		Resolver: config.Resolver, Dialer: config.Dialer,
+		Gate: config.Gate, Resolver: config.Resolver, Dialer: config.Dialer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("sabnzbd address: %w", err)
@@ -71,6 +73,9 @@ func New(config Config) (*Client, error) {
 	}
 	return &Client{endpoint: endpoint, apiKey: config.APIKey, guard: guard}, nil
 }
+
+// HoldsSecret reports whether a text has the credential in it.
+func (c *Client) HoldsSecret(text string) bool { return c.guard.HoldsSecret(text) }
 
 // Test asks for the version first, without the key: what answers wrongly never gets it.
 func (c *Client) Test(ctx context.Context, category string) (core.DownloadClientInfo, error) {

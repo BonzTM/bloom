@@ -42,7 +42,7 @@ func CallFailure(kind core.DownloadClientKind, operation string, err error) *cor
 	switch refused.Reason {
 	case outbound.FailedTimeout:
 		failed.Reason = core.DownloadClientTimeout
-	case outbound.FailedCanceled, outbound.FailedCertificate, outbound.FailedUnreachable:
+	case outbound.FailedCanceled, outbound.FailedCertificate, outbound.FailedUnreachable, outbound.RefusedStopped:
 	case outbound.FailedTooLarge, outbound.RefusedRedirects:
 		failed.Reason = core.DownloadClientMalformed
 	default: // Every other reason is a refused address or body.

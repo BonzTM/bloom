@@ -56,6 +56,7 @@ The number is the migration that a version brings.
 | 00052 indexer sites | Nothing, until you add one. An older version calls no site, and keeps them with their keys for the next upgrade. A down migration deletes the sites and their keys. |
 | 00054 backup permission | Only the `owner` role gets `admin.backup`. An older version ignores it, and the rules of [automatic approval](#automatic-approval) apply to this permission too. |
 | 00056 waits of indexer sites | Every site stays on. An older version ignores the waits, and makes no call of its own to a site that is off, which is off again after the next upgrade. A down migration turns every site on and forgets the failures. |
+| 00057 download clients | Nothing, until you add one. An older version calls no client, and keeps them with their credentials for the next upgrade. A down migration deletes them. The clients and their jobs go on. |
 
 ### Modules that are turned on
 

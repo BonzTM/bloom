@@ -33,6 +33,12 @@ POST /api/v1/download-managers access=permission permission=admin.settings also=
 GET /api/v1/download-managers access=permission permission=admin.settings also= any=[] authRequired
 DELETE /api/v1/download-managers/{id} access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/download-managers/{id}/options access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/downloaders/clients access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/downloaders/clients access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+POST /api/v1/downloaders/clients/check access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+PUT /api/v1/downloaders/clients/{id} access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+DELETE /api/v1/downloaders/clients/{id} access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/downloaders/clients/{id}/test access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 GET /api/v1/exports/activity access=permission permission=stats.read.all also= any=[] authRequired streaming
 GET /api/v1/exports/watches access=permission permission=admin.settings also=stats.read.all any=[] authRequired streaming
 POST /api/v1/imports access=permission permission=admin.settings also= any=[] authRequired

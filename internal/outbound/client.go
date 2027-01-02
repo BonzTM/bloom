@@ -51,6 +51,9 @@ type Policy struct {
 	// Admit is asked before each redirect, because it is a new call. Its error ends the
 	// call. Nil admits all of them. The caller itself decides about the first one.
 	Admit func(ctx context.Context) error
+	// Gate starts each call and each redirect, when it is set. A client that makes several
+	// calls for one task needs it, because the module can go off between them (ADR 0013).
+	Gate core.ModuleGate
 	// Timeout limits a call with its redirects and answer. The default is 30 seconds.
 	Timeout time.Duration
 	// Resolver and Dialer replace the network in tests.
@@ -104,6 +107,7 @@ type Client struct {
 	redirects int
 	magnet    bool
 	admit     func(context.Context) error
+	gate      core.ModuleGate
 	timeout   time.Duration
 	transport *http.Transport
 }
@@ -123,7 +127,7 @@ func New(policy Policy) (*Client, error) {
 	}
 	client := &Client{
 		origin: origin, secrets: secrets, redirects: policy.Redirects, magnet: policy.Magnet,
-		admit: policy.Admit, timeout: policy.Timeout,
+		admit: policy.Admit, gate: policy.Gate, timeout: policy.Timeout,
 	}
 	if client.timeout <= 0 {
 		client.timeout = defaultTimeout
@@ -301,7 +305,26 @@ func (c *Client) follow(ctx context.Context, first string, get call) (Response, 
 	}
 }
 
+// send asks the gate, when there is one, and makes the call in the time that it gives.
 func (c *Client) send(ctx context.Context, target *url.URL, one call) (Response, error) {
+	if c.gate == nil {
+		return c.transmit(ctx, target, one)
+	}
+	started := false
+	var response Response
+	err := c.gate.Do(ctx, func(ctx context.Context) error {
+		started = true
+		var callErr error
+		response, callErr = c.transmit(ctx, target, one)
+		return callErr
+	})
+	if err != nil && !started && ctx.Err() == nil {
+		err = &Error{Reason: RefusedStopped, Err: err}
+	}
+	return response, err
+}
+
+func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Response, error) {
 	request, err := http.NewRequestWithContext(context.WithValue(ctx, callKey{}, ctx), one.method, target.String(), bytes.NewReader(one.body))
 	if err != nil {
 		return Response{}, &Error{Reason: RefusedAddress}

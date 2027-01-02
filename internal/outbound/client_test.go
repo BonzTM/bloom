@@ -455,3 +455,52 @@ func TestAdmitIsAskedBeforeEachRedirect(t *testing.T) {
 		t.Errorf("%d calls and %d questions, want the first call and two redirects", calls, asked)
 	}
 }
+
+// A module can go off between two calls of one task, so each of them asks its gate.
+func TestTheGateStartsEachCall(t *testing.T) {
+	t.Parallel()
+	n := newNetwork()
+	n.name("site.test", "10.0.0.5")
+	origin := n.serve(t, "10.0.0.5:80", answer("done"))
+	gate := &countingGate{open: 2, refusal: core.ErrModuleOff}
+	client := n.client(t, Policy{Address: "http://site.test", Gate: gate})
+	get := Request{URL: "http://site.test/", MaxBytes: limit}
+	if response, err := client.Get(t.Context(), get); err != nil || string(response.Body) != "done" {
+		t.Fatalf("Get = %+v, %v", response, err)
+	}
+	post := Post{URL: "http://site.test/", ContentType: "text/plain", Body: []byte("a"), MaxBytes: limit}
+	if _, err := client.Post(t.Context(), post); err != nil {
+		t.Fatal(err)
+	}
+	_, err := client.Post(t.Context(), post)
+	failed, ok := errors.AsType[*Error](err)
+	if !ok || failed.Reason != RefusedStopped || failed.Arrived || !errors.Is(err, core.ErrModuleOff) {
+		t.Errorf("Post = %v, want %s", err, RefusedStopped)
+	}
+	if calls := len(origin.received()); calls != 2 {
+		t.Errorf("%d calls arrived, want 2", calls)
+	}
+	// The end of the time of the gate ends a call, and not the one of the caller.
+	gate.open, gate.ended = 3, true
+	if _, err := client.Get(t.Context(), get); err == nil {
+		t.Error("a call went on after its time")
+	}
+}
+
+type countingGate struct {
+	asked, open int
+	refusal     error
+	ended       bool
+}
+
+func (g *countingGate) Do(ctx context.Context, call func(context.Context) error) error {
+	if g.asked++; g.asked > g.open && !g.ended {
+		return g.refusal
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if g.ended {
+		cancel()
+	}
+	return call(ctx)
+}

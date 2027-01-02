@@ -64,7 +64,7 @@ curl -sS -b bloom.cookies -X PUT -H 'Content-Type: application/json' \
 - After a step back to an older version, a module can be enabled while one that it needs is off. Then it
   counts as off, and `missing` names what to turn on.
 
-`indexers` and `downloaders` are the first ones. `downloaders` needs `indexers`, and has no function yet.
+`indexers` and `downloaders` are the first ones. `downloaders` needs `indexers`.
 
 ## Add a site to search
 
@@ -96,6 +96,34 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 
 Bloom does not search for releases yet. It stores the daily limits, and calls each site once
 after 15 minutes without another call.
+
+## Add a download client
+
+Turn on `indexers`, and then `downloaders`. Then an account with `admin.settings` can add a client:
+
+```bash
+curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
+  -d '{"kind":"nzbget","name":"My client","address":"http://192.168.1.10:6789","username":"bloom","credential":"PASSWORD","category":"bloom"}' \
+  https://bloom.example.com/api/v1/downloaders/clients
+```
+
+- `kind` is `sabnzbd`, `nzbget`, or `qbittorrent`. The oldest versions are 4.2.0, 16, and 5.0.0.
+- `credential` is the API key of SABnzbd, not its NZB key, and the password of `username` at NZBGet. The
+  restricted user of NZBGet is enough. At qBittorrent, it is the password of `username`, or an API key
+  without a `username`, from 5.2.0 on.
+- `category` must be one that the client has. `POST /api/v1/downloaders/clients/check` takes the same
+  settings, saves nothing, and returns the categories.
+- The address can be private. Bloom follows no redirect there.
+- The `reason` of `download_client_check_failed` says what to change. `host_refused` means that the client does
+  not accept the host name or the port of the address: allow it in the settings of the client.
+- The credential is never returned. To change a client, send all its settings with the `revision` that you read.
+  Without `credential`, or with an empty one, the stored one stays, and `null` removes it. Another kind, user,
+  scheme, host, or port needs it again.
+- `login_refused` means that qBittorrent refused the password. Bloom does not try it again, because
+  qBittorrent bans an address after a few wrong ones. Repair it, and then change the client, or call
+  `POST /api/v1/downloaders/clients/{id}/test`.
+
+Bloom sends no releases to a client yet. It only watches them.
 
 ## Handle errors
 

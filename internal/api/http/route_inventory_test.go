@@ -11,7 +11,7 @@ import (
 )
 
 // routeAreas are the lists that internal/runtime gives to New, one per area.
-var routeAreas = [][]apiRoute{platformRoutes, statisticsRoutes, peopleModuleRoutes, requestsRoutes, discoveryRoutes, indexersRoutes}
+var routeAreas = [][]apiRoute{platformRoutes, statisticsRoutes, peopleModuleRoutes, requestsRoutes, discoveryRoutes, indexersRoutes, downloadersRoutes}
 
 var apiRouteInventory = slices.Concat(routeAreas...)
 

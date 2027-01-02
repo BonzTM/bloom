@@ -291,7 +291,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 		"server":       s.serverID, "profile": s.profiles["movie"], "series profile": s.profiles["series"],
 		"manager": s.managers["movie"], "series manager": s.managers["series"],
 		"channel": s.firstID(ctx, t, "/notification-channels"),
-		"indexer": s.indexer.URL, "indexer key": standin.IndexerKey, "jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
+		"indexer": s.indexer.URL, "indexer key": standin.IndexerKey, "download clients": s.downloadClients.URL, "client key": standin.ClientKey, "jellyfin": s.jellyfin.URL, "radarr": s.radarr.URL, "webhook": s.webhook.URL, "identity provider": s.identity.URL,
 		"next year": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339),
 		// Nobody may see these. They have names, so that an answer with one is noticed.
 		"jellyfin key": standin.JellyfinKey, "manager key": standin.ManagerKey, "tmdb key": standin.TMDBToken, "omdb key": "omdbstandinkey",
@@ -310,6 +310,8 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.addMailChannel(ctx, t, s.mail)
 	s.switchModule(ctx, t, "indexers", true)
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
+	s.switchModule(ctx, t, "downloaders", true)
+	s.shared["download client"], s.shared["spare download client"] = s.addClient(ctx, t, "Matrix client").ID, s.addClient(ctx, t, "Spare client").ID
 }
 
 // addMailChannel lets Bloom send mails to the stand-in.

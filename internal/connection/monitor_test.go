@@ -336,13 +336,17 @@ func TestClassify(t *testing.T) {
 	media := func(kind core.MediaServerErrorKind) error {
 		return fmt.Errorf("check: %w", &core.MediaServerError{Kind: kind})
 	}
+	client := func(reason core.DownloadClientReason) error {
+		return fmt.Errorf("check: %w", &core.DownloadClientError{Reason: reason})
+	}
 	for want, errs := range map[core.ConnectionFailure][]error{
-		"":                          {nil},
-		core.ConnectionUnreachable:  {manager(core.DownloadManagerUnavailable), media(core.MediaServerUnavailable)},
-		core.ConnectionUnauthorized: {manager(core.DownloadManagerUnauthorized), media(core.MediaServerUnauthorized)},
-		core.ConnectionNotFound:     {manager(core.DownloadManagerNotFound), media(core.MediaServerNotFound)},
-		core.ConnectionMalformed:    {manager(core.DownloadManagerMalformed), media(core.MediaServerMalformed)},
-		core.ConnectionCheckFailed:  {manager("new"), media("new")},
+		"":                           {nil},
+		core.ConnectionUnreachable:   {manager(core.DownloadManagerUnavailable), media(core.MediaServerUnavailable), client(core.DownloadClientUnreachable), client(core.DownloadClientTimeout), client(core.DownloadClientUnavailable)},
+		core.ConnectionUnauthorized:  {manager(core.DownloadManagerUnauthorized), media(core.MediaServerUnauthorized), client(core.DownloadClientWrongKey), client(core.DownloadClientWrongLogin), client(core.DownloadClientAccessDenied), client(core.DownloadClientBanned)},
+		core.ConnectionNotFound:      {manager(core.DownloadManagerNotFound), media(core.MediaServerNotFound)},
+		core.ConnectionMalformed:     {manager(core.DownloadManagerMalformed), media(core.MediaServerMalformed), client(core.DownloadClientMalformed)},
+		core.ConnectionCheckFailed:   {manager("new"), media("new"), client("new")},
+		core.ConnectionMisconfigured: {client(core.DownloadClientOldVersion), client(core.DownloadClientUnknownCategory), client(core.DownloadClientAddOnlyKey), client(core.DownloadClientHostRefused), client(core.DownloadClientBlocked)},
 	} {
 		for _, err := range errs {
 			if got, known := classify(err); got != want || !known {
@@ -353,7 +357,7 @@ func TestClassify(t *testing.T) {
 	if _, known := classify(fmt.Errorf("get: %w", core.ErrNotFound)); known {
 		t.Error("a deleted connection counts as a result")
 	}
-	for _, err := range []error{media(core.MediaServerSaturated), context.DeadlineExceeded, errors.New("decrypt")} {
+	for _, err := range []error{&core.DownloadClientError{Reason: core.DownloadClientUnreachable, Err: core.ErrModuleOff}, media(core.MediaServerSaturated), context.DeadlineExceeded, errors.New("decrypt")} {
 		if _, known := classify(err); known {
 			t.Errorf("%v never left Bloom and counts as a result", err)
 		}

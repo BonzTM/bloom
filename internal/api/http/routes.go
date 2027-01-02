@@ -182,6 +182,9 @@ func (s *Server) routeAvailable(route apiRoute) bool {
 	if route.authRequired && s.loginLimiter == nil {
 		return false
 	}
+	if strings.HasPrefix(route.path, "/api/v1/downloaders/") && s.downloadClients == nil {
+		return false
+	}
 	if strings.HasPrefix(route.path, "/api/v1/indexers/") && s.indexerSites == nil {
 		return false
 	}

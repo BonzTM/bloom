@@ -44,7 +44,7 @@ func (s *site) switchModule(ctx context.Context, t *testing.T, name string, on b
 func checkModulesOff(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
 	t.Helper()
 	if olderHas(t, "/modules/{name}") {
-		s.moduleIs(ctx, t, "indexers", "on")
+		s.moduleIsOn(ctx, t, "indexers")
 		return
 	}
 	if got := s.modules(ctx, t, "modules-after-upgrade"); !slices.Equal(got, []module{{Name: "indexers", Status: "off"}, {Name: "downloaders", Status: "off"}}) {
@@ -66,6 +66,7 @@ func checkModulesAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 		t.Fatal(err)
 	}
 	checkIndexersAfterReturn(ctx, t, s, state)
+	checkClientsAfterReturn(ctx, t, s, state)
 	rows := s.snapshot(ctx, t)["module_switches"]
 	for _, name := range []string{"indexers", "downloaders"} {
 		before, after := find(state.before["module_switches"], "name", name), find(rows, "name", name)
@@ -77,16 +78,16 @@ func checkModulesAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 				t.Errorf("%s of %s was %s, and is now %s", column, name, value, after[column])
 			}
 		}
-		s.moduleIs(ctx, t, name, "on")
+		s.moduleIsOn(ctx, t, name)
 	}
 }
 
-func (s *site) moduleIs(ctx context.Context, t *testing.T, name, status string) {
+func (s *site) moduleIsOn(ctx context.Context, t *testing.T, name string) {
 	t.Helper()
-	s.wait(ctx, t, shortPass, name+" is "+status, func(ctx context.Context) error {
+	s.wait(ctx, t, shortPass, name+" is on", func(ctx context.Context) error {
 		got := s.modules(ctx, t, "modules-"+name)
 		index := slices.IndexFunc(got, func(one module) bool { return one.Name == name })
-		if index < 0 || got[index].Status != status || got[index].Enabled != (status == "on") {
+		if index < 0 || got[index].Status != "on" || !got[index].Enabled {
 			return fmt.Errorf("the modules are %+v", got)
 		}
 		return nil

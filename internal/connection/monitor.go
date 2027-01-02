@@ -144,7 +144,7 @@ func (m *Monitor) check(
 		return
 	}
 	failure, known := classify(err)
-	m.logTrouble(ctx, connection, !known && !errors.Is(err, core.ErrNotFound))
+	m.logTrouble(ctx, connection, !known && !passedOver(err))
 	if !known {
 		return
 	}
@@ -234,11 +234,17 @@ func (m *Monitor) warn(ctx context.Context, message string, err error) {
 func key(connection core.Connection) string { return string(connection.Kind) + " " + connection.ID }
 
 // classify reduces an error to its code. Only the clients of the services make
-// the two error types, so each other error comes from Bloom itself. It is no
+// these error types, so each other error comes from Bloom itself. It is no
 // result, and classify then reports false.
 func classify(err error) (core.ConnectionFailure, bool) {
 	if err == nil {
 		return "", true
+	}
+	if passedOver(err) {
+		return "", false
+	}
+	if clientErr, ok := errors.AsType[*core.DownloadClientError](err); ok {
+		return clientFailure(clientErr.Reason), true
 	}
 	if managerErr, ok := errors.AsType[*core.DownloadManagerError](err); ok {
 		return managerFailure(managerErr.Kind), true
@@ -247,6 +253,11 @@ func classify(err error) (core.ConnectionFailure, bool) {
 		return mediaFailure(mediaErr.Kind), mediaErr.Kind != core.MediaServerSaturated
 	}
 	return "", false
+}
+
+// passedOver is why a check ended that nobody needs any more.
+func passedOver(err error) bool {
+	return errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrDownloadClientChanged)
 }
 
 func managerFailure(kind core.DownloadManagerErrorKind) core.ConnectionFailure {
@@ -259,6 +270,21 @@ func managerFailure(kind core.DownloadManagerErrorKind) core.ConnectionFailure {
 		return core.ConnectionNotFound
 	case core.DownloadManagerMalformed:
 		return core.ConnectionMalformed
+	default:
+		return core.ConnectionCheckFailed
+	}
+}
+
+func clientFailure(reason core.DownloadClientReason) core.ConnectionFailure {
+	switch reason {
+	case core.DownloadClientUnreachable, core.DownloadClientTimeout, core.DownloadClientUnavailable:
+		return core.ConnectionUnreachable
+	case core.DownloadClientWrongKey, core.DownloadClientWrongLogin, core.DownloadClientAccessDenied, core.DownloadClientBanned:
+		return core.ConnectionUnauthorized
+	case core.DownloadClientMalformed:
+		return core.ConnectionMalformed
+	case core.DownloadClientAddOnlyKey, core.DownloadClientOldVersion, core.DownloadClientUnknownCategory, core.DownloadClientHostRefused, core.DownloadClientBlocked:
+		return core.ConnectionMisconfigured
 	default:
 		return core.ConnectionCheckFailed
 	}

@@ -27,7 +27,7 @@ var backupTables = []string{
 	"account_request_quotas", "account_roles", "account_username_migration_backup", "accounts", "api_keys",
 	"calendar_dates", "calendar_reader", "calendar_titles",
 	"alert_channels", "alert_watch", "alerts",
-	"connection_health", "deleted_watches", "download_managers", "import_uploads", "imports", "indexer_sites",
+	"connection_health", "deleted_watches", "download_clients", "download_managers", "import_uploads", "imports", "indexer_sites",
 	"invite_libraries", "invite_provisioning_failures", "invite_redemptions", "invites",
 	"library_episode_files", "library_item_genres", "library_items", "library_syncs",
 	"library_title_records", "library_title_stays", "media_server_exclusions", "media_servers",

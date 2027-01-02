@@ -46,6 +46,7 @@ var Routes = map[string]Read{
 	"/invites/servers":                {Path: "/invites/servers"},
 	"/invites/servers/{media_server_id}/libraries": {Path: "/invites/servers/{server}/libraries"},
 	"/invites/{id}":                                      {Path: "/invites/{invite}"},
+	"/downloaders/clients":                               {Reason: "the module is off, so it answers 404"},
 	"/indexers/sites":                                    {Reason: "the module is off, so it answers 404"},
 	"/modules":                                           {Path: "/modules"},
 	"/library/recently-added":                            {Path: "/library/recently-added"},
