@@ -160,7 +160,7 @@ func (f *fetch) next(ctx context.Context) error {
 	if f.calls++; f.calls == 1 {
 		return nil
 	}
-	return f.pause(ctx)
+	return reply.Pause(ctx, f.gap, f.admit)
 }
 
 // get makes a call for a page on the way, which stays in memory until forgetPages.

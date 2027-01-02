@@ -20,7 +20,10 @@ import {
   LoadFailed,
   RefreshFailed,
 } from "../../requests/components/list-states.js";
-import { ConnectionStatus } from "../../system/components/connection-status.js";
+import {
+  ConnectionsNotice,
+  ConnectionStatus,
+} from "../../system/components/connection-status.js";
 import type { Helper } from "../api/indexer-schemas.js";
 import { useHelper, useHelperChange } from "../hooks/helper-queries.js";
 import { useAnswer } from "./definition-forms.js";
@@ -89,18 +92,21 @@ export function HelperSection({
             {helper === undefined ? (
               <p>No helper is set up.</p>
             ) : (
-              <dl className="facts">
-                <div>
-                  <dt>Address</dt>
-                  <dd>{helper.address}</dd>
-                </div>
-                <div>
-                  <dt>State</dt>
-                  <dd>
-                    <ConnectionStatus accountId={accountId} id={helper.id} />
-                  </dd>
-                </div>
-              </dl>
+              <>
+                <ConnectionsNotice accountId={accountId} />
+                <dl className="facts">
+                  <div>
+                    <dt>Address</dt>
+                    <dd>{helper.address}</dd>
+                  </div>
+                  <div>
+                    <dt>State</dt>
+                    <dd>
+                      <ConnectionStatus accountId={accountId} id={helper.id} />
+                    </dd>
+                  </div>
+                </dl>
+              </>
             )}
             <div className="form-actions">
               <button
