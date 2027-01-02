@@ -339,8 +339,19 @@ func withoutPassing(changes []records.Difference) []records.Difference {
 // moves the end of the session, and workers note how each connection and channel answers.
 // Only the worker of the calendar writes its tables, once a minute.
 func unrelated(d records.Difference) bool {
-	return d.Table == "connection_health" || d.Table == "download_clients" && (d.Column == "next_look_at" || d.Column == "look_number") || d.Table == "alert_watch" || d.Table == "definition_source" && slices.Contains(loaderColumns, d.Column) || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
+	return stuckSend(d) || d.Table == "connection_health" || d.Table == "download_clients" && (d.Column == "next_look_at" || d.Column == "look_number") || d.Table == "alert_watch" || d.Table == "definition_source" && slices.Contains(loaderColumns, d.Column) || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
 		d.Table == "sessions" && d.What == records.Changed && (d.Column == "data" || d.Column == "expiry")
+}
+
+// stuckSend is the alert about the uncertain download of addDownloads. Bloom looks every 15
+// seconds, counts its time, and drops it while a call has the module off. Every other alert
+// counts: none of them has a cause here that begins or ends by itself.
+func stuckSend(d records.Difference) bool {
+	row := d.After
+	if row == nil {
+		row = d.Before
+	}
+	return d.Table == "alerts" && text(row["kind"]) == "sends_stuck"
 }
 
 // outsideCalls returns each call that changes something at an outside service, and
