@@ -190,13 +190,6 @@ func TestStatsStoreFailureIsOpaque(t *testing.T) {
 	}
 }
 
-func TestStatsGETDoesNotUseCSRFAuditResourceTable(t *testing.T) {
-	t.Parallel()
-	if got := csrfAuditResource(apiRouteInventory, "/api/v1/stats/overview"); got != auditResourceRouteUnmatched {
-		t.Fatalf("stats GET CSRF resource = %q, want unmatched", got)
-	}
-}
-
 func statsRoutePaths() []string {
 	return []string{
 		"/api/v1/stats/overview", "/api/v1/stats/daily", "/api/v1/stats/patterns",

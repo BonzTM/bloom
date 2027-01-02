@@ -69,3 +69,20 @@ func TestEachNamedPathHasARoute(t *testing.T) {
 		}
 	}
 }
+
+// A call from another site is rejected before it has a route, so its name comes from the path.
+func TestARejectedCallFromAnotherSiteHasTheNameOfItsRoute(t *testing.T) {
+	t.Parallel()
+	for _, route := range apiRouteInventory {
+		path := strings.NewReplacer("{", "", "}", "").Replace(route.path)
+		want := routeResource(&http.Request{Pattern: route.path})
+		if got := csrfAuditResource(apiRouteInventory, path); got != want {
+			t.Errorf("%s is %s from another site, want %s", route.Key(), got, want)
+		}
+	}
+	for _, path := range []string{"", "/", "/api/v1/nobody", "/api/v1/requests/one/of-nobody", "/private/customer"} {
+		if got := csrfAuditResource(apiRouteInventory, path); got != auditResourceRouteUnmatched {
+			t.Errorf("%q has no route, and is %s", path, got)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -78,6 +79,16 @@ var routeResources = map[string]string{
 	"/api/v1/calendar":              auditResourceCalendar,
 	"/api/v1/connections":           auditResourceConnections,
 	"/api/v1/modules":               auditResourceModules,
+}
+
+// csrfAuditResource names a call from another site, which is rejected before it has a route. As
+// in the router, a path that is written out wins over one with a placeholder.
+func csrfAuditResource(routes []apiRoute, path string) string {
+	pattern := path
+	if !slices.ContainsFunc(routes, func(route apiRoute) bool { return route.path == path }) {
+		pattern = inventoryPattern(routes, path)
+	}
+	return routeResource(&http.Request{Pattern: pattern})
 }
 
 // routeResource looks for the route of a request, and then for each path above it.
