@@ -513,7 +513,7 @@ func testRestoreKeepsTokensSecret(t *testing.T, cfg config.DatabaseConfig, schem
 		}
 		return add(t.Context(), tableOf(t, schema, "sessions"), values)
 	})
-	if err == nil || strings.Contains(err.Error(), "secret-token") || !strings.Contains(err.Error(), "table sessions, column expiry, record 1:") {
+	if !errors.Is(err, core.ErrRestoreDamaged) || strings.Contains(err.Error(), "secret-token") || !strings.Contains(err.Error(), "table sessions, column expiry, record 1:") {
 		t.Errorf("%s: Restore = %v, want the place without the token", cfg.Driver, err)
 	}
 }

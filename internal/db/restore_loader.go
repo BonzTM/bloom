@@ -136,11 +136,11 @@ func (l *recordLoader) storedValue(index int, value any) (any, error) {
 	switch typed := value.(type) {
 	case string:
 		if sqliteSessionExpiry(l.driver, l.table.Name, l.table.Columns[index].Name) {
-			at, err := time.Parse(time.RFC3339Nano, typed)
+			at, err := restoredTime(typed)
 			return at.UnixMicro(), err
 		}
 		if l.types[index] == "timestamp with time zone" {
-			return time.Parse(time.RFC3339Nano, typed)
+			return restoredTime(typed)
 		}
 		if l.driver == config.DriverPostgres && (strings.ContainsRune(typed, 0) || !utf8.ValidString(typed)) {
 			return nil, core.ErrRestoreText
@@ -148,10 +148,20 @@ func (l *recordLoader) storedValue(index int, value any) (any, error) {
 	case int64:
 		if l.types[index] == "boolean" {
 			if typed != 0 && typed != 1 {
-				return nil, fmt.Errorf("%d is no truth value", typed)
+				return nil, fmt.Errorf("%w: %d is no truth value", core.ErrRestoreDamaged, typed)
 			}
 			return typed == 1, nil
 		}
 	}
 	return value, nil
+}
+
+// restoredTime reads a time as a backup has it. The error does not repeat the text: a
+// damaged file can have anything there.
+func restoredTime(text string) (time.Time, error) {
+	at, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: this is no time", core.ErrRestoreDamaged)
+	}
+	return at, nil
 }

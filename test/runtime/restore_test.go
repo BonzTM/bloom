@@ -278,14 +278,15 @@ func checkRestoreRefusals(ctx context.Context, t *testing.T, r *restoreRun) {
 	if code, output := empty.run(ctx, t, *binary, nil, nil, "-migrate"); code != 0 {
 		t.Fatalf("migrate: %s", output)
 	}
-	for name, test := range map[string]struct {
+	type refusal struct {
 		file      []byte
 		into      *target
 		settings  []string
 		arguments []string
 		code      int
 		says      string
-	}{
+	}
+	refusals := map[string]refusal{
 		"nobody confirms":                 {r.file, nil, nil, nil, 3, "--yes"},
 		"a database with an installation": {r.file, &full, nil, []string{"--yes"}, 4, "a database already"},
 		"a database with only the tables": {r.file, &empty, nil, []string{"--yes"}, 4, "a database already"},
@@ -295,7 +296,11 @@ func checkRestoreRefusals(ctx context.Context, t *testing.T, r *restoreRun) {
 		"half a file":                     {r.file[:len(r.file)/2], nil, nil, []string{"--yes"}, 6, "not a complete backup"},
 		"a changed file":                  {changed, nil, nil, []string{"--yes"}, 6, "not a complete backup"},
 		"a later version":                 {laterFull.backup(ctx, t, *later), nil, nil, []string{"--yes"}, 7, "later version"},
-	} {
+	}
+	for place, file := range damagedFiles(t, r.file) {
+		refusals["damage: "+place] = refusal{file, nil, nil, []string{"--yes"}, 6, "not a complete backup"}
+	}
+	for name, test := range refusals {
 		into := test.into
 		if into == nil {
 			fresh := r.newTarget(ctx, t, engine)

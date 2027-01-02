@@ -69,6 +69,9 @@ func (r *Reader) ReadRecords(ctx context.Context, add core.AddRecord) error {
 		err := r.readEntry(RecordsEntry(table.Name), func(content io.Reader) (int64, error) {
 			return readTable(ctx, content, table, add)
 		})
+		if refused, ok := errors.AsType[errAdd](err); ok {
+			return r.reasonOf(ctx, refused.error)
+		}
 		if err != nil {
 			return err
 		}
@@ -88,6 +91,26 @@ func (r *Reader) ReadRecords(ctx context.Context, add core.AddRecord) error {
 		}
 	}
 	return r.readEnd()
+}
+
+// reasonOf tells whether a record was refused because the file was changed. A changed
+// date or key can look like one until the database refuses it, and only the checksum at
+// the end of the file knows. So it reads the rest. When the file is as Bloom wrote it, the
+// fault is one of the database.
+func (r *Reader) reasonOf(ctx context.Context, refusal error) error {
+	if ctx.Err() != nil {
+		return refusal
+	}
+	if _, err := io.Copy(io.Discard, r.in); err != nil {
+		if ctx.Err() != nil {
+			return refusal
+		}
+		return damaged(fmt.Errorf("%w, after a record was refused: %v", err, refusal)) //nolint:errorlint // The refusal follows from the damage.
+	}
+	if string(r.whole.last) == r.whole.text() {
+		return refusal
+	}
+	return damaged(fmt.Errorf("it was changed, or it is cut at its end, and a record was refused: %v", refusal)) //nolint:errorlint // See above.
 }
 
 // damaged leaves an interrupt as it is, because it says nothing about the file.
@@ -213,8 +236,8 @@ func (r *Reader) readEntry(name string, read func(io.Reader) (int64, error)) err
 	compressed := &countingReader{Reader: r.in}
 	content := &counted{from: flate.NewReader(compressed), sum: sha256.New(), crc: crc32.NewIEEE()}
 	records, err := read(content)
-	if added, ok := errors.AsType[errAdd](err); ok {
-		return added.error
+	if _, ok := errors.AsType[errAdd](err); ok {
+		return err
 	}
 	if err == nil {
 		err = r.endEntry(content, compressed.size)

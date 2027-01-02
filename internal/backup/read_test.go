@@ -87,6 +87,31 @@ func TestReaderRefusesDamage(t *testing.T) {
 	}
 }
 
+// The database refuses a value, or has a fault of its own. Only the checksum at the end of
+// the file tells which of the two it is.
+func TestReaderTellsDamageFromAFaultOfTheDatabase(t *testing.T) {
+	t.Parallel()
+	file := writeSmall(t)
+	fault := errors.New("the database refuses it")
+	refuse := func(content []byte) error {
+		reader, err := backup.NewReader(t.Context(), bytes.NewReader(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reader.ReadRecords(t.Context(), func(context.Context, core.BackupTable, []any) error { return fault })
+	}
+	if err := refuse(file); !errors.Is(err, fault) || errors.Is(err, core.ErrRestoreDamaged) {
+		t.Errorf("a whole file: %v", err)
+	}
+	changed := slices.Clone(file)
+	changed[len(changed)-1] ^= 1 // Far behind the value that is refused.
+	for name, content := range map[string][]byte{"changed": changed, "cut": file[:len(file)-1], "longer": append(slices.Clone(file), 0)} {
+		if err := refuse(content); !errors.Is(err, core.ErrRestoreDamaged) || errors.Is(err, fault) || !strings.Contains(err.Error(), fault.Error()) {
+			t.Errorf("a %s file: %v", name, err)
+		}
+	}
+}
+
 func TestReaderStopsWhileNothingComes(t *testing.T) {
 	t.Parallel()
 	in, out := io.Pipe()
