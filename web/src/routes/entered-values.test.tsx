@@ -7,6 +7,7 @@ import {
   setMockContact,
 } from "../mocks/contact-handlers.js";
 import { signInMockSession } from "../mocks/handlers.js";
+import { setMockIndexerSites } from "../mocks/indexer-handlers.js";
 import { setMockMediaSignIn } from "../mocks/sign-in.js";
 import { renderApp } from "../test/render-app.js";
 
@@ -81,6 +82,25 @@ it("keeps no password after a refused link to a media user", async () => {
   await fields.findByRole("alert");
 
   expect(retained(queryClient)).toEqual(["error [null,[],null]"]);
+});
+
+// The server refuses an address with a key in it, which an operator can paste by mistake.
+it("keeps no address of a source for definitions", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([]);
+  const { queryClient } = renderApp("/admin/indexers");
+  await user.click(
+    await screen.findByRole("button", { name: "Change source" }),
+  );
+  await user.click(screen.getByLabelText("Another address"));
+  await user.type(
+    screen.getByLabelText("Address"),
+    "https://source.example.org/set.zip",
+  );
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  await screen.findByText("Saved the source.");
+
+  expect(retained(queryClient).join()).not.toContain("source.example.org");
 });
 
 it("keeps no email address after the link is sent", async () => {

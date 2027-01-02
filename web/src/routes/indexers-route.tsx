@@ -14,6 +14,7 @@ import {
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
 import type { IndexerSite } from "../features/indexers/api/indexer-schemas.js";
+import { DefinitionsSection } from "../features/indexers/components/definitions-section.js";
 import { describeSiteError } from "../features/indexers/components/indexer-errors.js";
 import { SiteForm } from "../features/indexers/components/site-form.js";
 import { SitesTable } from "../features/indexers/components/sites-table.js";
@@ -166,6 +167,7 @@ function IndexersPage({
           </>
         )}
       </section>
+      <DefinitionsSection accountId={accountId} />
     </>
   );
 }

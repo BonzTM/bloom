@@ -15,6 +15,7 @@ import {
   useReadCategories,
   useSaveDownloadClient,
 } from "../features/download-clients/hooks/download-clients-queries.js";
+import { useDefinitionChange } from "../features/indexers/hooks/definitions-queries.js";
 import { useSaveIndexerSite } from "../features/indexers/hooks/indexers-queries.js";
 import { IndexersApiContext } from "../features/indexers/indexers-context.js";
 import { useAcceptInvite } from "../features/invites/hooks/invites-queries.js";
@@ -77,6 +78,16 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
       const { mutate } = useAccountChange();
       return () => {
         mutate((api) => api.changePassword(entered));
+      };
+    },
+  ],
+  [
+    "source of the definitions",
+    IndexersApiContext,
+    () => {
+      const { mutate } = useDefinitionChange("account");
+      return () => {
+        mutate((api) => api.setDefinitionSource(entered));
       };
     },
   ],

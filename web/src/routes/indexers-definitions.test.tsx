@@ -1,0 +1,220 @@
+import { expect, it } from "@jest/globals";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import type { DefinitionState } from "../features/indexers/api/indexer-schemas.js";
+import { jsonApi, signInMockSession } from "../mocks/handlers.js";
+import {
+  indexerRefusal,
+  mockDefinitions,
+  setMockDefinitions,
+  setMockIndexerSites,
+  setMockModule,
+} from "../mocks/indexer-handlers.js";
+import { renderApp } from "../test/render-app.js";
+import { server } from "../test/server.js";
+
+const PATH = "*/api/v1/indexers/definitions";
+
+async function openDefinitions(state?: DefinitionState): Promise<HTMLElement> {
+  setMockIndexerSites([]);
+  if (state !== undefined) {
+    setMockDefinitions(state);
+  }
+  signInMockSession();
+  renderApp("/admin/indexers");
+  const section = await screen.findByRole("region", { name: "Definitions" });
+  await within(section).findByRole("button", { name: "Change source" });
+  return section;
+}
+
+// The value beside a label in the list of facts.
+function fact(section: HTMLElement, label: string): string {
+  const term = within(section).getByText(label, { selector: "dt" });
+  return term.nextElementSibling?.textContent ?? "";
+}
+
+it("shows the definitions in use, and the ones that Bloom cannot use", async () => {
+  const section = await openDefinitions();
+  expect(fact(section, "Source")).toBe(
+    "https://source.example.com/definitions.zip",
+  );
+  expect(fact(section, "Definitions")).toBe("578");
+  expect(fact(section, "Version")).toBe("ed76c8a");
+  expect(fact(section, "Date")).toContain("2026");
+  expect(fact(section, "License")).toBe("Not declared");
+  await userEvent.click(within(section).getByText("1 that Bloom cannot use"));
+  expect(within(section).getByText(/the filter x is not known/)).toBeVisible();
+  expect(within(section).queryByText(/Only the first/)).toBeNull();
+  expect(within(section).queryByRole("alert")).toBeNull();
+});
+
+it("says that the first definitions are on their way, and then shows them", async () => {
+  const { source } = mockDefinitions;
+  const section = await openDefinitions({ source, loading: true });
+  expect(within(section).getByRole("status")).toHaveTextContent(
+    "Bloom gets the definitions from https://source.example.com",
+  );
+  expect(within(section).queryByText("Version")).toBeNull();
+  setMockDefinitions(mockDefinitions);
+  await waitFor(
+    () => {
+      expect(fact(section, "Version")).toBe("ed76c8a");
+    },
+    {
+      timeout: 4_000,
+    },
+  );
+  expect(within(section).getByRole("status")).toBeEmptyDOMElement();
+});
+
+it("says why there are none, and tries again at once when asked", async () => {
+  const section = await openDefinitions({
+    source: mockDefinitions.source,
+    loading: true,
+    failure: {
+      message: "the source cannot be reached",
+      retry_at: "2027-01-01T12:30:00Z",
+    },
+  });
+  expect(within(section).getByRole("alert")).toHaveTextContent(
+    "the source cannot be reached. Next try:",
+  );
+  await userEvent.click(
+    within(section).getByRole("button", { name: "Try again now" }),
+  );
+  await waitFor(() => {
+    expect(within(section).queryByRole("alert")).toBeNull();
+  });
+  expect(within(section).getByRole("status")).toHaveTextContent(
+    "Bloom gets the definitions",
+  );
+  expect(
+    within(section).queryByRole("button", { name: "Try again now" }),
+  ).toBeNull();
+});
+
+it("names another source, and keeps the definitions until its own are there", async () => {
+  const user = userEvent.setup();
+  const section = await openDefinitions();
+  await user.click(screen.getByRole("button", { name: "Change source" }));
+  await user.click(screen.getByLabelText("Another address"));
+  const address = screen.getByLabelText("Address");
+  await user.type(address, "files.example.org/set.zip");
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  expect(address).toHaveFocus();
+  expect(address).toBeInvalid();
+  await user.clear(address);
+  await user.type(address, "https://files.example.org/set.zip");
+  await user.type(
+    screen.getByLabelText("Other allowed hosts"),
+    "CDN.example.org{enter}",
+  );
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  expect(await screen.findByText("Saved the source.")).toHaveFocus();
+  expect(within(section).getByText(/keeps the ones below/)).toBeVisible();
+  expect(fact(section, "Version")).toBe("ed76c8a");
+
+  await user.click(screen.getByRole("button", { name: "Change source" }));
+  expect(screen.getByLabelText("Address")).toHaveValue(
+    "https://files.example.org/set.zip",
+  );
+  expect(screen.getByLabelText("Other allowed hosts")).toHaveValue(
+    "cdn.example.org",
+  );
+  await user.click(screen.getByLabelText("The public source"));
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  await waitFor(() => {
+    expect(within(section).getByRole("status")).toHaveTextContent(
+      "https://source.example.com",
+    );
+  });
+});
+
+it("explains an address that the server refuses", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.put(
+      `${PATH}/source`,
+      jsonApi(() =>
+        indexerRefusal(422, "validation_failed", {
+          fields: [{ field: "address", code: "invalid", message: "no" }],
+        }),
+      ),
+    ),
+  );
+  await openDefinitions();
+  await user.click(screen.getByRole("button", { name: "Change source" }));
+  await user.click(screen.getByLabelText("Another address"));
+  await user.type(screen.getByLabelText("Address"), "http://127.0.0.1/set.zip");
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  expect(await screen.findByText(/Nothing was changed/)).toBeVisible();
+  expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(
+    /cannot lead to the computer that runs Bloom/,
+  );
+  expect(screen.getByLabelText("Address")).toHaveValue(
+    "http://127.0.0.1/set.zip",
+  );
+});
+
+it("uploads a file, after one that Bloom cannot use", async () => {
+  const user = userEvent.setup();
+  const section = await openDefinitions();
+  await user.click(screen.getByRole("button", { name: "Upload a file" }));
+  await user.click(screen.getByRole("button", { name: "Upload" }));
+  expect(screen.getByLabelText("File")).toHaveAccessibleDescription(
+    /Choose a .zip file/,
+  );
+  // Windows names the type of a zip file differently.
+  const type = "application/x-zip-compressed";
+  await user.upload(
+    screen.getByLabelText("File"),
+    new File(["holiday photos"], "photos.zip", { type }),
+  );
+  await user.click(screen.getByRole("button", { name: "Upload" }));
+  await waitFor(() => {
+    expect(screen.getByLabelText("File")).toHaveAccessibleDescription(
+      /the archive has no definition that Bloom can use/,
+    );
+  });
+  expect(fact(section, "Definitions")).toBe("578");
+
+  await user.upload(
+    screen.getByLabelText("File"),
+    new File(["one definition"], "set.zip", { type }),
+  );
+  await user.click(screen.getByRole("button", { name: "Upload" }));
+  expect(await screen.findByText("Uploaded 1 definition.")).toHaveFocus();
+  expect(fact(section, "Source")).toBe("An uploaded file");
+  expect(fact(section, "License")).toBe("MIT License");
+  expect(fact(section, "Date")).toBe("Not known");
+});
+
+it("turns into the page of a module that is off", async () => {
+  const user = userEvent.setup();
+  await openDefinitions();
+  await user.click(screen.getByRole("button", { name: "Change source" }));
+  setMockModule("off");
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  expect(await screen.findByText(/Indexers is off/)).toBeVisible();
+});
+
+it("keeps the sites usable when the definitions cannot be read", async () => {
+  server.use(
+    http.get(
+      PATH,
+      jsonApi(() => HttpResponse.json({}, { status: 500 })),
+    ),
+  );
+  setMockIndexerSites([]);
+  signInMockSession();
+  renderApp("/admin/indexers");
+  expect(
+    await screen.findByText(
+      "The definitions could not be loaded.",
+      {},
+      { timeout: 8_000 },
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add site" })).toBeVisible();
+}, 10_000);
