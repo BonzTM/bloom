@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -573,36 +574,38 @@ func TestClientClassifiesStalledResponseBodyByReceivedStatus(t *testing.T) {
 }
 
 func TestClientBoundsUnreachableOperation(t *testing.T) {
-	if metadataOperationTimeout != 6*time.Second {
-		t.Fatalf("operation timeout = %s, want 6s", metadataOperationTimeout)
-	}
-	if attemptTimeout != 5*time.Second {
-		t.Fatalf("attempt timeout = %s, want 5s", attemptTimeout)
-	}
-	defaultClient := newTestClient(t, "https://tmdb.test")
-	if defaultClient.http.Timeout != metadataOperationTimeout {
-		t.Fatalf("HTTP client timeout = %s, want %s", defaultClient.http.Timeout, metadataOperationTimeout)
-	}
-	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		<-request.Context().Done()
-		return nil, request.Context().Err()
+	synctest.Test(t, func(t *testing.T) {
+		if metadataOperationTimeout != 6*time.Second {
+			t.Fatalf("operation timeout = %s, want 6s", metadataOperationTimeout)
+		}
+		if attemptTimeout != 5*time.Second {
+			t.Fatalf("attempt timeout = %s, want 5s", attemptTimeout)
+		}
+		defaultClient := newTestClient(t, "https://tmdb.test")
+		if defaultClient.http.Timeout != metadataOperationTimeout {
+			t.Fatalf("HTTP client timeout = %s, want %s", defaultClient.http.Timeout, metadataOperationTimeout)
+		}
+		transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			<-request.Context().Done()
+			return nil, request.Context().Err()
+		})
+		clock := testutil.NewFakeClock(time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC))
+		client, err := New(testReadAccessToken, Dependencies{
+			BaseURL: "https://tmdb.test", Clock: clock, HTTPClient: &http.Client{Transport: transport},
+		})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		client.operationTimeout = 50 * time.Millisecond
+		started := time.Now()
+		_, err = client.Search(t.Context(), core.MetadataSearch{Query: "title", Page: 1})
+		if !errors.Is(err, core.ErrMetadataUnreachable) {
+			t.Fatalf("Search error = %v, want %v", err, core.ErrMetadataUnreachable)
+		}
+		if elapsed := time.Since(started); elapsed != client.operationTimeout {
+			t.Fatalf("unreachable provider elapsed = %s, want the operation budget %s", elapsed, client.operationTimeout)
+		}
 	})
-	clock := testutil.NewFakeClock(time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC))
-	client, err := New(testReadAccessToken, Dependencies{
-		BaseURL: "https://tmdb.test", Clock: clock, HTTPClient: &http.Client{Transport: transport},
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	client.operationTimeout = 50 * time.Millisecond
-	started := time.Now()
-	_, err = client.Search(t.Context(), core.MetadataSearch{Query: "title", Page: 1})
-	if !errors.Is(err, core.ErrMetadataUnreachable) {
-		t.Fatalf("Search error = %v, want %v", err, core.ErrMetadataUnreachable)
-	}
-	if elapsed := time.Since(started); elapsed >= 500*time.Millisecond {
-		t.Fatalf("unreachable provider elapsed = %s, want under 500ms", elapsed)
-	}
 }
 
 func TestRetryTransportStopsWhenAnotherAttemptCannotFit(t *testing.T) {
@@ -674,51 +677,52 @@ func TestRetryTransportBoundsEachAttemptUntilBodyClose(t *testing.T) {
 }
 
 func TestClientOperationBudgetClosesRetriedAndStalledAttempts(t *testing.T) {
-	const (
-		operationBudget = 200 * time.Millisecond
-		attemptBudget   = 150 * time.Millisecond
-		firstBodyDelay  = 80 * time.Millisecond
-		elapsedCap      = 500 * time.Millisecond
-	)
-	base := &budgetTestTransport{firstBodyDelay: firstBodyDelay}
-	clock := testutil.NewFakeClock(time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC))
-	client, err := New(testReadAccessToken, Dependencies{
-		BaseURL: "https://tmdb.test", BaseTransport: base, Clock: clock,
-		Wait: func(context.Context, time.Duration) error { return nil }, RandomInt64N: func(int64) int64 { return 0 },
-		AttemptTimeout: attemptBudget, OperationTimeout: operationBudget,
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	started := time.Now()
-	_, err = client.Movie(t.Context(), "11")
-	if elapsed := time.Since(started); elapsed >= elapsedCap {
-		t.Fatalf("Movie elapsed = %s, want under operation cap %s", elapsed, elapsedCap)
-	}
-	if !errors.Is(err, core.ErrMetadataMalformed) || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Movie error = %v, want %v caused by operation deadline", err, core.ErrMetadataMalformed)
-	}
-	if got := base.calls.Load(); got != 2 {
-		t.Fatalf("attempts = %d, want 2", got)
-	}
-	if got := base.activeBodies.Load(); got != 0 {
-		t.Fatalf("active response bodies = %d, want 0", got)
-	}
-	if got := base.closedBodies.Load(); got != 2 {
-		t.Fatalf("closed response bodies = %d, want 2", got)
-	}
-	if got := base.unauthenticated.Load(); got != 0 {
-		t.Fatalf("unauthenticated attempts = %d, want 0", got)
-	}
-	for index, attemptContext := range base.attemptContexts() {
-		if attemptContext.Err() == nil {
-			t.Errorf("attempt %d context remains active", index+1)
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			operationBudget = 200 * time.Millisecond
+			attemptBudget   = 150 * time.Millisecond
+			firstBodyDelay  = 80 * time.Millisecond
+		)
+		base := &budgetTestTransport{firstBodyDelay: firstBodyDelay}
+		clock := testutil.NewFakeClock(time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC))
+		client, err := New(testReadAccessToken, Dependencies{
+			BaseURL: "https://tmdb.test", BaseTransport: base, Clock: clock,
+			Wait: func(context.Context, time.Duration) error { return nil }, RandomInt64N: func(int64) int64 { return 0 },
+			AttemptTimeout: attemptBudget, OperationTimeout: operationBudget,
+		})
+		if err != nil {
+			t.Fatalf("New: %v", err)
 		}
-	}
-	secondStart, secondDeadline := base.secondAttemptTiming(t)
-	if remaining := secondDeadline.Sub(secondStart); remaining >= attemptBudget-firstBodyDelay/4 {
-		t.Fatalf("second attempt budget = %s, want operation deadline shorter than %s", remaining, attemptBudget)
-	}
+		started := time.Now()
+		_, err = client.Movie(t.Context(), "11")
+		if elapsed := time.Since(started); elapsed != operationBudget {
+			t.Fatalf("Movie elapsed = %s, want the operation budget %s", elapsed, operationBudget)
+		}
+		if !errors.Is(err, core.ErrMetadataMalformed) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Movie error = %v, want %v caused by operation deadline", err, core.ErrMetadataMalformed)
+		}
+		if got := base.calls.Load(); got != 2 {
+			t.Fatalf("attempts = %d, want 2", got)
+		}
+		if got := base.activeBodies.Load(); got != 0 {
+			t.Fatalf("active response bodies = %d, want 0", got)
+		}
+		if got := base.closedBodies.Load(); got != 2 {
+			t.Fatalf("closed response bodies = %d, want 2", got)
+		}
+		if got := base.unauthenticated.Load(); got != 0 {
+			t.Fatalf("unauthenticated attempts = %d, want 0", got)
+		}
+		for index, attemptContext := range base.attemptContexts() {
+			if attemptContext.Err() == nil {
+				t.Errorf("attempt %d context remains active", index+1)
+			}
+		}
+		secondStart, secondDeadline := base.secondAttemptTiming(t)
+		if remaining := secondDeadline.Sub(secondStart); remaining >= attemptBudget-firstBodyDelay/4 {
+			t.Fatalf("second attempt budget = %s, want operation deadline shorter than %s", remaining, attemptBudget)
+		}
+	})
 }
 
 type budgetTestTransport struct {
@@ -960,21 +964,23 @@ func TestClientRetries429UsingLongRetryAfterWhenBudgetFits(t *testing.T) {
 }
 
 func TestClientReturns429WhenLongRetryAfterExceedsBudget(t *testing.T) {
-	const retryDelay = 31 * time.Second
-	var calls atomic.Int32
-	started := time.Now()
-	client := newBaseTransportTestClient(t, retryAfterTestTransport(&calls, false), nil)
-	_, err := client.Movie(t.Context(), "11")
-	elapsed := time.Since(started)
-	if !errors.Is(err, core.ErrMetadataUnavailable) {
-		t.Fatalf("Movie error = %v, want %v", err, core.ErrMetadataUnavailable)
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("provider calls = %d, want 1", calls.Load())
-	}
-	if elapsed >= retryDelay/10 {
-		t.Fatalf("Movie elapsed = %s, want well under Retry-After %s", elapsed, retryDelay)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const retryDelay = 31 * time.Second
+		var calls atomic.Int32
+		started := time.Now()
+		client := newBaseTransportTestClient(t, retryAfterTestTransport(&calls, false), nil)
+		_, err := client.Movie(t.Context(), "11")
+		elapsed := time.Since(started)
+		if !errors.Is(err, core.ErrMetadataUnavailable) {
+			t.Fatalf("Movie error = %v, want %v", err, core.ErrMetadataUnavailable)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("provider calls = %d, want 1", calls.Load())
+		}
+		if elapsed != 0 {
+			t.Fatalf("Movie elapsed = %s, want an answer without the wait of %s", elapsed, retryDelay)
+		}
+	})
 }
 
 func retryAfterTestTransport(calls *atomic.Int32, succeedAfterRetry bool) http.RoundTripper {

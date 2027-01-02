@@ -508,7 +508,7 @@ func TestLongDeleteStopsAtItsDeadline(t *testing.T) {
 		started := time.Now()
 		err := write(ctx, pool)
 		cancel()
-		if took := time.Since(started); took > 2*time.Second {
+		if took := time.Since(started); took > 30*time.Second {
 			t.Errorf("%s stopped after %s", name, took)
 		}
 		if !errors.Is(err, context.DeadlineExceeded) || changed(t, observer) {

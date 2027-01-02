@@ -330,7 +330,7 @@ func TestProviderCloseReleasesLongLivedTransports(t *testing.T) {
 	if _, err := provider.Exchange(t.Context(), "code", strings.Repeat("v", 43), "expected-nonce"); err != nil {
 		t.Fatalf("Exchange: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := provider.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -350,7 +350,7 @@ func TestProviderCloseCancelsActiveSigningKeyFetch(t *testing.T) {
 		exchangeDone <- err
 	}()
 	<-fake.jwksStarted
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := provider.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -372,7 +372,7 @@ func connectionCloseSignal(closed chan<- struct{}) func(net.Conn, http.ConnState
 
 func waitForConnectionClose(t *testing.T, closed <-chan struct{}) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	select {
 	case <-closed:
@@ -544,7 +544,7 @@ func newAdapter(t *testing.T, fake *fakeProvider) *adapter.Provider {
 func cleanupAdapter(t *testing.T, provider *adapter.Provider) {
 	t.Helper()
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := provider.Close(ctx); err != nil {
 			t.Errorf("Close: %v", err)

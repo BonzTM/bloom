@@ -129,7 +129,7 @@ func newOIDCHarness(t *testing.T, mutate func(*config.AuthConfig, *config.OIDCCo
 	logs := &strings.Builder{}
 	authorization := newAuthAuthorization()
 	srv := New(config.HTTPConfig{
-		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, MaxBodyBytes: 1 << 20,
+		Addr: ":0", ReadHeaderTimeout: time.Second, WriteTimeout: 10 * time.Second, MaxBodyBytes: 1 << 20,
 	}, Deps{
 		Routes: apiRouteInventory,
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Metrics: metrics,

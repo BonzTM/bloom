@@ -148,7 +148,11 @@ func TestPostSaysWhetherTheCallCanHaveArrived(t *testing.T) {
 			if test.handler != nil {
 				origin = n.serve(t, "10.0.0.5:80", test.handler)
 			}
-			_, err := n.client(t, Policy{Address: test.address, Timeout: 300 * time.Millisecond}).Post(t.Context(), test.post)
+			limit := time.Minute
+			if test.want == FailedTimeout {
+				limit = time.Second // Time for the call to arrive, also on a slow computer.
+			}
+			_, err := n.client(t, Policy{Address: test.address, Timeout: limit}).Post(t.Context(), test.post)
 			if reason, arrived := failedPost(t, err); reason != test.want || arrived != test.arrived {
 				t.Errorf("%s, arrived %t; want %s, %t", reason, arrived, test.want, test.arrived)
 			}

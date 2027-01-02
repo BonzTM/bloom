@@ -281,6 +281,7 @@ func TestLoginUsesOneDeadlineAcrossSequentialOperations(t *testing.T) {
 	identity := &sequentialIdentity{delay: 200 * time.Millisecond, remaining: remaining}
 	h := newAuthHarnessConfigured(t, nil, store, nil, identity)
 	h.authorization.beforeSnapshot = recordDeadlineAfterDelay(remaining, 200*time.Millisecond)
+	h.server.authOperationTimeout = derivedAuthOperationTimeout(time.Second) // Of the write timeout.
 
 	synctest.Test(t, func(t *testing.T) {
 		recorder := h.login(t, "alice", "password")

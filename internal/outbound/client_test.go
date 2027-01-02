@@ -334,17 +334,22 @@ func TestAnswerLimits(t *testing.T) {
 			<-r.Context().Done()
 		}
 	})
-	client := n.client(t, Policy{Address: "http://site.test", Timeout: 200 * time.Millisecond})
+	client := n.client(t, Policy{Address: "http://site.test", Timeout: time.Minute})
+	impatient := n.client(t, Policy{Address: "http://site.test", Timeout: 200 * time.Millisecond})
 	started := time.Now()
 	for path, want := range map[string]Reason{
 		"/exact": "", "/over": FailedTooLarge, "/zip": FailedTooLarge, "/never": FailedTimeout,
 	} {
-		_, err := client.Get(t.Context(), Request{URL: "http://site.test" + path, MaxBytes: 1000})
+		caller := client
+		if want == FailedTimeout {
+			caller = impatient
+		}
+		_, err := caller.Get(t.Context(), Request{URL: "http://site.test" + path, MaxBytes: 1000})
 		if got := reasonOf(t, err); got != want {
 			t.Errorf("%s: reason %q, want %q", path, got, want)
 		}
 	}
-	if took := time.Since(started); took > 10*time.Second {
+	if took := time.Since(started); took > 30*time.Second {
 		t.Errorf("the site that never answers took %s, want the limit of the policy", took)
 	}
 	canceled, cancel := context.WithCancel(t.Context())

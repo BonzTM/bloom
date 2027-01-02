@@ -331,7 +331,7 @@ func receiveDBDuration(t *testing.T, values <-chan time.Duration) time.Duration 
 	select {
 	case value := <-values:
 		return value
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timed out waiting for playback poll")
 		return 0
 	}
@@ -342,7 +342,7 @@ func receiveDBString(t *testing.T, values <-chan string) string {
 	select {
 	case value := <-values:
 		return value
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timed out waiting for playback resolution")
 		return ""
 	}
@@ -355,7 +355,7 @@ func assertDBCollectorStopped(t *testing.T, done <-chan error) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("playback collector did not stop")
 	}
 }

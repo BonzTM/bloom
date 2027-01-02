@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -28,21 +29,23 @@ func TestCheckConnectionKeepsTheClassifiedFailure(t *testing.T) {
 // The slots are Bloom's own limit. A check that waits for one says nothing
 // about the server.
 func TestCheckConnectionDoesNotNeedASlot(t *testing.T) {
-	adapter, service, id := newBlockedImageService(t)
-	errs := make(chan error, maxConcurrentCallsPerServer)
-	fillImageSlots(t, service, id, adapter, errs)
-	setQueuedCalls(service, id, maxQueuedCallsPerServer)
-	started := time.Now()
-	if err := service.CheckConnection(context.Background(), id); err != nil {
-		t.Errorf("CheckConnection while every slot and the queue are full: %v", err)
-	}
-	if took := time.Since(started); took > time.Second {
-		t.Errorf("the check waited for %s", took)
-	}
-	assertSaturated(t, itemImage(context.Background(), service, id)) // The limit still holds for the others.
-	setQueuedCalls(service, id, 0)
-	finishImageSlots(t, adapter, errs)
-	assertLimiterIdle(t, service, id)
+	synctest.Test(t, func(t *testing.T) {
+		adapter, service, id := newBlockedImageService(t)
+		errs := make(chan error, maxConcurrentCallsPerServer)
+		fillImageSlots(t, service, id, adapter, errs)
+		setQueuedCalls(service, id, maxQueuedCallsPerServer)
+		started := time.Now()
+		if err := service.CheckConnection(context.Background(), id); err != nil {
+			t.Errorf("CheckConnection while every slot and the queue are full: %v", err)
+		}
+		if took := time.Since(started); took != 0 {
+			t.Errorf("the check waited for %s", took)
+		}
+		assertSaturated(t, itemImage(context.Background(), service, id)) // The limit still holds for the others.
+		setQueuedCalls(service, id, 0)
+		finishImageSlots(t, adapter, errs)
+		assertLimiterIdle(t, service, id)
+	})
 }
 
 // Only an error of the server itself has the type that says so.

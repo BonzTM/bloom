@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -220,27 +221,29 @@ func TestReconcilerTerminatesUnverifiableAmbiguousIdentity(t *testing.T) {
 }
 
 func TestReconcilerBoundsSettlementAndReleasesLease(t *testing.T) {
-	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
-	store := &reconcilerStore{
-		failure: reconciliationFixture(now, core.InviteProvisioningCreateAmbiguous), blockPolicy: true,
-	}
-	provisioner := &reconcilerProvisioner{
-		user: core.MediaUser{ID: store.failure.MediaUserID, Name: store.failure.Username}, found: true,
-	}
-	worker := newTestReconcilerWithConfig(t, now, store, provisioner, &reconcilerMetrics{}, ReconcilerConfig{
-		Interval: time.Second, StoreTimeout: 20 * time.Millisecond,
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+		store := &reconcilerStore{
+			failure: reconciliationFixture(now, core.InviteProvisioningCreateAmbiguous), blockPolicy: true,
+		}
+		provisioner := &reconcilerProvisioner{
+			user: core.MediaUser{ID: store.failure.MediaUserID, Name: store.failure.Username}, found: true,
+		}
+		worker := newTestReconcilerWithConfig(t, now, store, provisioner, &reconcilerMetrics{}, ReconcilerConfig{
+			Interval: time.Second, StoreTimeout: 20 * time.Millisecond,
+		})
+		started := time.Now()
+		if err := worker.runOnce(t.Context()); err == nil {
+			t.Fatal("runOnce succeeded")
+		}
+		if elapsed := time.Since(started); elapsed != 20*time.Millisecond {
+			t.Fatalf("runOnce took %s, want the store timeout of 20ms", elapsed)
+		}
+		if !errors.Is(store.settleErr, context.DeadlineExceeded) || !store.rescheduled ||
+			store.settleToken != store.failure.LeaseToken {
+			t.Fatalf("settlement error=%v rescheduled=%t token=%q", store.settleErr, store.rescheduled, store.settleToken)
+		}
 	})
-	started := time.Now()
-	if err := worker.runOnce(t.Context()); err == nil {
-		t.Fatal("runOnce succeeded")
-	}
-	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
-		t.Fatalf("runOnce took %s, want bounded settlement", elapsed)
-	}
-	if !errors.Is(store.settleErr, context.DeadlineExceeded) || !store.rescheduled ||
-		store.settleToken != store.failure.LeaseToken {
-		t.Fatalf("settlement error=%v rescheduled=%t token=%q", store.settleErr, store.rescheduled, store.settleToken)
-	}
 }
 
 // A delete that began counts, whatever it answers.

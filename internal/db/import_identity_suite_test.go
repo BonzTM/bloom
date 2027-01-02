@@ -54,7 +54,7 @@ func runImportIdentityEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		})
 	})
 	t.Run("identity: a played mark of the longest item ID", func(t *testing.T) { testLongItemMark(t, site(t), site(t)) })
-	t.Run("identity: a batch beside 80,000 watches of one person", func(t *testing.T) { testLargeHistory(t, site(t)) })
+	t.Run("identity: a batch beside 80,000 watches of one person", func(t *testing.T) { testLargeHistory(t, site(t), site(t)) })
 }
 
 func playedMark(itemID string, started time.Time) core.ImportedWatch {
@@ -308,8 +308,22 @@ func testLongItemMark(t *testing.T, origin, target bloomSite) {
 	target.wantWatches(t, 1)
 }
 
-// The worker gives one batch 5 seconds.
-func testLargeHistory(t *testing.T, site bloomSite) {
+// The worker gives one batch 5 seconds, so its time must not grow with the history of
+// the person. The same computer shows what a batch takes beside a small one. A query that
+// reads all watches of the person or of the server takes 18 times as long or more.
+func testLargeHistory(t *testing.T, small, site bloomSite) {
+	t.Helper()
+	beside := commitLargestBatch(t, small)
+	fillHistory(t, site)
+	took := commitLargestBatch(t, site)
+	t.Logf("one batch took %s, and %s beside a small history", took, beside)
+	if took > 10*beside {
+		t.Errorf("one batch took %s, want at most 10 times the %s beside a small history", took, beside)
+	}
+}
+
+// fillHistory gives one person 80,000 watches.
+func fillHistory(t *testing.T, site bloomSite) {
 	t.Helper()
 	importOnce(t, site.importFixture, core.ImportSourceStatisticsBackup, backupCopy("seed", "seed-item", site.now))
 	series := "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 80000)"
@@ -332,6 +346,10 @@ func testLargeHistory(t *testing.T, site bloomSite) {
 			t.Fatalf("collect statistics: %v", err)
 		}
 	}
+}
+
+func commitLargestBatch(t *testing.T, site bloomSite) time.Duration {
+	t.Helper()
 	job := createClaimedImport(t, site.importFixture, core.ImportSourceBloomExport, "{}")
 	batch := singleImportBatch(site.importFixture, job, core.ImportedWatch{})
 	batch.Records = nil
@@ -341,12 +359,12 @@ func testLargeHistory(t *testing.T, site bloomSite) {
 		record.OriginRecordID = record.PriorRecordID
 		batch.Records = append(batch.Records, record)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	began := time.Now()
 	result, err := site.store.CommitImportBatch(ctx, batch)
 	if err != nil || result.Imported != core.ImportBatchSize {
 		t.Fatalf("batch = %+v, %v after %s", result, err, time.Since(began))
 	}
-	t.Logf("one batch took %s", time.Since(began))
+	return time.Since(began)
 }

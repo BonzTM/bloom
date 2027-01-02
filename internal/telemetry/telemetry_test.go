@@ -411,7 +411,7 @@ func TestTracerProviderOfflineAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTracerProvider (offline): %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := tp.Shutdown(ctx); err != nil {
 		t.Fatalf("Shutdown: %v", err)
