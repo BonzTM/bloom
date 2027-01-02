@@ -121,6 +121,7 @@ WHERE site_id = sqlc.arg(site_id) AND definition_id = sqlc.arg(definition_id);
 -- name: GetIndexerSiteDefinition :one
 SELECT content FROM indexer_site_definitions WHERE site_id = sqlc.arg(site_id);
 
+-- A try goes over no wait that the site asked for.
 -- name: ClaimDefinitionSiteCall :execrows
 UPDATE indexer_site_definitions
 SET called_at = CASE WHEN sqlc.arg(is_try) = 0 THEN sqlc.arg(called_at) ELSE called_at END, free_at = sqlc.arg(until_at)
@@ -129,7 +130,10 @@ WHERE site_id = sqlc.arg(site_id) AND indexer_site_definitions.free_at <= sqlc.a
   AND turned_off_at IS NULL
   AND site_id IN (
       SELECT site.id FROM indexer_sites AS site
-      WHERE site.connection = sqlc.arg(connection) AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(waits_until))
+      WHERE site.connection = sqlc.arg(connection)
+        AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(called_at)
+             OR site.wait_until <= sqlc.arg(waits_until)
+                AND (sqlc.arg(is_try) = 0 OR site.failure_reason NOT IN ('limited', 'unavailable', 'timeout')))
   );
 
 -- name: ReleaseDefinitionSiteCall :exec
@@ -171,6 +175,12 @@ SET judged_set_id = sqlc.arg(set_id), update_state = sqlc.arg(state), update_che
     update_host = sqlc.arg(host), update_tries = sqlc.arg(tries), update_at = sqlc.narg(next_at)
 WHERE site_id = sqlc.arg(site_id)
   AND site_id IN (SELECT id FROM indexer_sites WHERE revision = sqlc.arg(revision));
+
+-- It ends the failure that somebody saw. A later one has another number or another beginning.
+-- name: EndIndexerFailure :exec
+UPDATE indexer_sites
+SET failures = 0, needs_search = FALSE, failed_since = NULL, failure_reason = '', failure_host = '', wait_until = NULL
+WHERE id = sqlc.arg(id) AND failures = sqlc.arg(failures) AND failed_since = sqlc.narg(failed_since);
 
 -- It changes nothing, but keeps the set in use until the end of the transaction.
 -- name: HoldDefinitionSet :execrows

@@ -204,7 +204,7 @@ type IndexerSiteUpdates interface {
 	// RecordDefinitionUpdate returns ErrIndexerSiteChanged when the site has another revision.
 	RecordDefinitionUpdate(ctx context.Context, siteID string, revision int64, setID string, update DefinitionUpdate) error
 	// UseNewerDefinition stores the site with its newer definition, and that it is current, in one
-	// step. The connection stays, and the failure of the old definition ends. It returns
+	// step. The connection stays. The failure that the site has here ends, and a later one stays. It returns
 	// ErrDefinitionSetChanged when another set is in use by now, and ErrIndexerSiteChanged when
 	// the site has another revision than the one before.
 	UseNewerDefinition(ctx context.Context, site IndexerSiteRecord, setID string) error
@@ -226,7 +226,7 @@ type IndexerCallClaim struct {
 	// QuietSince refuses the claim when the site had a call after this time.
 	QuietSince time.Time
 	// WaitsUntil refuses the claim when the site must wait longer than this time. A person
-	// does not have to wait.
+	// does not have to wait. A try still goes over no wait that the site asked for.
 	WaitsUntil time.Time
 }
 

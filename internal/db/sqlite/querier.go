@@ -67,6 +67,7 @@ type Querier interface {
 	ClaimBackupSchedule(ctx context.Context, arg ClaimBackupScheduleParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
+	// A try goes over no wait that the site asked for.
 	ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error)
 	// One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
@@ -244,6 +245,8 @@ type Querier interface {
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
+	// It ends the failure that somebody saw. A later one has another number or another beginning.
+	EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error
 	// Whether a definition can be read depends only on the version of Bloom, so a new start tries
 	// again. The reason stays until the site works.
 	EndUnreadableWaits(ctx context.Context, reason string) error

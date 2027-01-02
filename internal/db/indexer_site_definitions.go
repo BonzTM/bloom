@@ -274,8 +274,24 @@ func (s *indexerSites) UseNewerDefinition(ctx context.Context, site core.Indexer
 		if err := s.RecordDefinitionUpdate(ctx, site.ID, site.Revision, setID, site.Definition.Update); err != nil {
 			return err
 		}
-		return s.RecordIndexerAnswer(ctx, site.ID, site.Connection, site.Capabilities)
+		return s.endFailure(ctx, site.ID, site.Failure)
 	})
+}
+
+func (s *indexerSites) endFailure(ctx context.Context, id string, seen *core.IndexerFailure) error {
+	if seen == nil {
+		return nil
+	}
+	var err error
+	if s.postgres != nil {
+		err = s.postgres.EndIndexerFailure(ctx, postgres.EndIndexerFailureParams{ID: id, Failures: int64(seen.Count), FailedSince: postgresNullableTime(&seen.Since)})
+	} else {
+		err = s.sqlite.EndIndexerFailure(ctx, sqlite.EndIndexerFailureParams{ID: id, Failures: int64(seen.Count), FailedSince: sqliteNullableTime(&seen.Since)})
+	}
+	if err != nil {
+		return fmt.Errorf("end the failure of an indexer site: %w", err)
+	}
+	return nil
 }
 
 func (s *indexerSites) holdDefinitionSet(ctx context.Context, setID string) error {

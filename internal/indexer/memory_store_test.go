@@ -95,7 +95,7 @@ func (s *memoryStore) ClaimIndexerCall(_ context.Context, claim core.IndexerCall
 	defer s.mu.Unlock()
 	id := claim.SiteID
 	if row, ok := s.rows[id]; !ok || row.Connection != claim.Connection || s.free[id].After(claim.At) || s.called[id].After(claim.QuietSince) ||
-		row.Off || waits(row, claim.WaitsUntil) {
+		row.Off || waits(row, claim.WaitsUntil) || claim.IsTry && waits(row, claim.At) && wantsToWait(row) {
 		return false, nil
 	}
 	if s.free[id] = claim.Until; !claim.IsTry {
@@ -145,6 +145,10 @@ func (s *memoryStore) RetryUnreadableSites(context.Context) error {
 
 func waits(row core.IndexerSiteRecord, now time.Time) bool {
 	return row.Failure != nil && row.Failure.WaitUntil.After(now)
+}
+
+func wantsToWait(row core.IndexerSiteRecord) bool {
+	return slices.Contains([]string{"limited", "unavailable", "timeout"}, row.Failure.Reason)
 }
 
 func (s *memoryStore) RecordIndexerFailure(_ context.Context, id string, connection int64, failure core.IndexerFailure) error {
@@ -224,7 +228,7 @@ func (s *memoryStore) SitesToUpdate(_ context.Context, setID string, now time.Ti
 		if row.Definition == nil || row.Off {
 			continue
 		}
-		if waits(row, now) && (s.judged[id] == setID || slices.Contains([]string{"limited", "unavailable", "timeout"}, row.Failure.Reason)) {
+		if waits(row, now) && (s.judged[id] == setID || wantsToWait(row)) {
 			continue
 		}
 		update := row.Definition.Update
@@ -278,7 +282,14 @@ func (s *memoryStore) UseNewerDefinition(ctx context.Context, site core.IndexerS
 	if err := s.RecordDefinitionUpdate(ctx, site.ID, site.Revision, setID, site.Definition.Update); err != nil {
 		return err
 	}
-	return s.RecordIndexerAnswer(ctx, site.ID, site.Connection, site.Capabilities)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := s.rows[site.ID]
+	if seen := site.Failure; seen != nil && row.Failure != nil && row.Failure.Count == seen.Count && row.Failure.Since.Equal(seen.Since) {
+		row.Failure = nil
+		s.rows[site.ID] = row
+	}
+	return nil
 }
 
 func (s *memoryStore) JudgeUnusableAgain(context.Context) error {

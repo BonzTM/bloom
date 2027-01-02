@@ -83,7 +83,7 @@ func (s *Service) waitForTurn(ctx context.Context, site core.IndexerSite, wish t
 		if err != nil || claimed {
 			return claim, err
 		}
-		if err := s.stillCurrent(ctx, site, claim.WaitsUntil); err != nil {
+		if err := s.whyNoTurn(ctx, claim, site); err != nil {
 			return claim, err
 		}
 		select {
@@ -113,10 +113,17 @@ func (s *Service) newClaim(site core.IndexerSite) core.IndexerCallClaim {
 	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, Gap: site.CallGap(), At: now, Until: core.NormalizeTime(now.Add(callLease))}
 }
 
-// callClaimed asks the gate, makes the call, and lets the next one follow after the gap.
+// callClaimed asks the gate, makes the call, and lets the next one follow after the gap. When a
+// site asks a try to wait, that is no failure of the site. So its next turn carries the wait, and
+// everybody keeps to it.
 func (s *Service) callClaimed(ctx context.Context, claim core.IndexerCallClaim, call func(context.Context) error) error {
-	defer s.release(ctx, claim)
-	return s.withinClaim(ctx, claim, call)
+	pause := claim.Gap
+	defer func() { s.releaseAt(ctx, claim, s.now().Add(pause)) }()
+	err := s.withinClaim(ctx, claim, call)
+	if claim.IsTry {
+		pause = max(pause, s.askedWait(err))
+	}
+	return err
 }
 
 // withinClaim makes every call to a stored site. It ends before its claim does, because then
@@ -146,6 +153,19 @@ func (s *Service) releaseAt(ctx context.Context, claim core.IndexerCallClaim, ne
 	if err := s.Store.ReleaseIndexerCall(ctx, claim, next); err != nil {
 		s.Logger.WarnContext(ctx, "indexer site stays claimed until its lease ends", "site_id", claim.SiteID, "error", err)
 	}
+}
+
+// whyNoTurn returns why a claim will not come, or nil. A try goes over no wait that the site
+// asked for, as in the store.
+func (s *Service) whyNoTurn(ctx context.Context, claim core.IndexerCallClaim, site core.IndexerSite) error {
+	stored, err := s.Store.GetIndexerSite(ctx, site.ID)
+	if err != nil {
+		return err
+	}
+	if claim.IsTry && isAskedFor(stored.Failure) {
+		claim.WaitsUntil = claim.At
+	}
+	return whyNot(stored.IndexerSite, site, claim.WaitsUntil)
 }
 
 // stillCurrent returns why a call to the site must not start, or nil.

@@ -19,7 +19,10 @@ WHERE site_id = $4 AND indexer_site_definitions.free_at <= $2
   AND turned_off_at IS NULL
   AND site_id IN (
       SELECT site.id FROM indexer_sites AS site
-      WHERE site.connection = $6 AND (site.wait_until IS NULL OR site.wait_until <= $7)
+      WHERE site.connection = $6
+        AND (site.wait_until IS NULL OR site.wait_until <= $2
+             OR site.wait_until <= $7
+                AND ($1 = 0 OR site.failure_reason NOT IN ('limited', 'unavailable', 'timeout')))
   )
 `
 
@@ -33,6 +36,7 @@ type ClaimDefinitionSiteCallParams struct {
 	WaitsUntil sql.NullTime
 }
 
+// A try goes over no wait that the site asked for.
 func (q *Queries) ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimDefinitionSiteCall,
 		arg.IsTry,
@@ -244,6 +248,24 @@ func (q *Queries) DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const endIndexerFailure = `-- name: EndIndexerFailure :exec
+UPDATE indexer_sites
+SET failures = 0, needs_search = FALSE, failed_since = NULL, failure_reason = '', failure_host = '', wait_until = NULL
+WHERE id = $1 AND failures = $2 AND failed_since = $3
+`
+
+type EndIndexerFailureParams struct {
+	ID          string
+	Failures    int64
+	FailedSince sql.NullTime
+}
+
+// It ends the failure that somebody saw. A later one has another number or another beginning.
+func (q *Queries) EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error {
+	_, err := q.db.ExecContext(ctx, endIndexerFailure, arg.ID, arg.Failures, arg.FailedSince)
+	return err
 }
 
 const endUnreadableWaits = `-- name: EndUnreadableWaits :exec

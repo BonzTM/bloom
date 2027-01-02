@@ -169,7 +169,8 @@ the wait. Your sites with an API do not need the definitions, and work all the t
 
 - Bloom looks once a day for newer definitions at the source. Each site tries its newer one with the login
   that you entered, and uses it only when it works. That costs the site 2 or 3 calls, which do not count
-  for your limit. Until then the site goes on with its own copy.
+  for your limit. Until then the site goes on with its own copy. When the site asks for a wait during such
+  a try, Bloom keeps to it, and also your own search gets no answer from this site before it ends.
 - Bloom does not call a new address of a site, and does not give it your login. The site goes on with its
   copy.
 - **Use the set before** goes back to the last set, for example when a new one is bad. Bloom skips the
