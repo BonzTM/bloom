@@ -11,6 +11,9 @@ contracts) gets an entry here.
 
 ### Security
 
+- The web app no longer keeps a password, an email address or a confirmation code in memory
+  as part of a finished change while the page is open. This concerns the password change,
+  new accounts, the link to a media user, and the own contact.
 - Opening an invite link in a browser no longer writes its code into the
   exported trace of the page request.
 - `GET /api/v1/exports/watches` requires `stats.read.all` in addition to
