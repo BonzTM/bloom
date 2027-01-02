@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/encoding/htmlindex"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/reply"
 	"github.com/BonzTM/bloom/internal/outbound"
 )
 
@@ -300,7 +301,7 @@ func (i item) link(protocol core.IndexerProtocol, title string) string {
 	for _, candidate := range candidates {
 		candidate = strings.TrimSpace(candidate)
 		if outbound.IsMagnet(candidate) {
-			if protocol == core.IndexerTorznab && isMagnet(candidate) {
+			if protocol == core.IndexerTorznab && reply.IsMagnet(candidate) {
 				return candidate
 			}
 			continue
@@ -311,7 +312,7 @@ func (i item) link(protocol core.IndexerProtocol, title string) string {
 		}
 	}
 	if protocol == core.IndexerTorznab {
-		return magnetFor(i.attribute("infohash"), title)
+		return reply.MagnetFor(i.attribute("infohash"), title)
 	}
 	return ""
 }

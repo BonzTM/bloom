@@ -14,6 +14,7 @@ import (
 
 	"github.com/andybalholm/cascadia"
 	"github.com/dlclark/regexp2/v2"
+	"golang.org/x/net/html"
 
 	"github.com/BonzTM/bloom/internal/core"
 )
@@ -65,6 +66,7 @@ type Result struct {
 // it limits the work of all of them together.
 type Reader struct {
 	turns *turns
+	room  *room
 	// short and whole are the limits for the first try at an answer, and for both together.
 	short, whole time.Duration
 }
@@ -73,8 +75,14 @@ var setMatchClock = sync.OnceFunc(func() { regexp2.SetTimeoutCheckPeriod(matchCl
 
 // NewReader returns a reader without work.
 func NewReader() *Reader {
+	return NewReaderWithin(maxWork)
+}
+
+// NewReaderWithin returns a reader with another limit for the time of one answer, for the
+// tests of a caller that are not about that limit: a computer can be slow.
+func NewReaderWithin(limit time.Duration) *Reader {
 	setMatchClock()
-	return &Reader{turns: newTurns(workers), short: shortWork, whole: maxWork}
+	return &Reader{turns: newTurns(workers), room: newRoom(), short: min(shortWork, limit), whole: limit}
 }
 
 func (r *Reader) waitingFor() int { return r.turns.waiting() }
@@ -111,6 +119,42 @@ func (r *Reader) readWithin(ctx context.Context, limit time.Duration, long bool,
 	defer cancel()
 	run.Budget = NewBudget(maxOutputBytes)
 	return (&answerReader{definition: d, run: run}).read(ctx, path, data)
+}
+
+// maxLoginPage is how much of an answer RefusesLogin looks at. The pages and messages that
+// say no are short.
+const maxLoginPage = 256 << 10
+
+// RefusesLogin reports whether an answer is what the site shows for a wrong key or
+// password. The definition describes it as a web page, and a message in JSON counts as the
+// text of one.
+func (r *Reader) RefusesLogin(ctx context.Context, d *Definition, run Run, data []byte) (bool, error) {
+	if d.Login == nil || len(d.Login.Errors) == 0 {
+		return false, nil
+	}
+	if err := r.turns.take(ctx, false); err != nil {
+		return false, err
+	}
+	defer r.turns.give()
+	ctx, cancel := context.WithTimeout(ctx, maxWork)
+	defer cancel()
+	run.Budget, run.Encoding = NewBudget(maxOutputBytes), d.Charset
+	reader := answerReader{definition: d, run: run}
+	page, err := html.Parse(bytes.NewReader(reader.inUTF8(data[:min(len(data), maxLoginPage)])))
+	if err != nil {
+		return false, errors.New("the answer is not a web page")
+	}
+	for _, rule := range d.Login.Errors {
+		selector, err := reader.selector(ctx, rule.Selector)
+		if err != nil {
+			return false, err
+		}
+		found, err := matchesBelow(ctx, page, selector.CSS, 1)
+		if err != nil || len(found) > 0 {
+			return len(found) > 0, err
+		}
+	}
+	return false, nil
 }
 
 // answerReader reads one answer.
