@@ -1,11 +1,13 @@
 package standin
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +40,8 @@ type ClientJob struct {
 	Stays bool
 	// Failure makes it a failed job, in the words of the client.
 	Failure string
+	// Broken makes qBittorrent send a size that is no number.
+	Broken bool
 	// Got is how many more bytes it has than at its start.
 	Got int
 }
@@ -333,9 +337,19 @@ func (d *DownloadClients) listQBittorrent(w http.ResponseWriter, r *http.Request
 		if job.Failure != "" {
 			state = "error"
 		}
+		tracker := ""
+		if bytes.Contains(job.File, []byte(trackerAddress)) {
+			tracker = trackerAddress
+		}
+		var size any = 2 << 20
+		if job.Broken {
+			size = "two"
+		}
 		torrents = append(torrents, map[string]any{
+			// The real one sends both with each torrent, and so the secret of a person too.
+			"tracker": tracker, "magnet_uri": "magnet:?xt=urn:btmh:1220" + job.ID + "&tr=" + url.QueryEscape(tracker),
 			"hash": job.ID, "infohash_v1": "", "infohash_v2": job.ID + strings.Repeat("0", 24), "name": job.Name, "state": state, "tags": job.Tags, "category": job.Category,
-			"size": 2 << 20, "amount_left": left, "content_path": "/downloads/" + job.Name, "save_path": "/downloads", "completion_on": 1798842251,
+			"size": size, "amount_left": left, "content_path": "/downloads/" + job.Name, "save_path": "/downloads", "completion_on": 1798842251,
 			"seeding_time": 111600, "ratio": 0.42, // 31 hours.
 		})
 	}

@@ -106,7 +106,7 @@ func checkSaveFiles(ctx context.Context, t *testing.T, s *searchSite) {
 	if status, _, refused := s.save(ctx, t, person, releases["whole"]); status != http.StatusGone || refused.Code != "search_expired" {
 		t.Errorf("a day later: %d %+v", status, refused)
 	}
-	s.keepMetrics(ctx, t, "saved")
+	s.keepMetrics(ctx, t, "saved", s.bloom, s.second)
 }
 
 func (s *searchSite) withoutFileLimit(ctx context.Context, t *testing.T) {
@@ -184,7 +184,7 @@ func checkFileLimit(ctx context.Context, t *testing.T, s *searchSite) {
 	if status, _, _ := s.save(ctx, t, person, releases["torrent"]); status != http.StatusOK {
 		t.Errorf("the other site: %d", status)
 	}
-	s.keepMetrics(ctx, t, "limit")
+	s.keepMetrics(ctx, t, "limit", s.bloom, s.second)
 	s.withoutFileLimit(ctx, t)
 	s.onlySites(ctx, t, "Three")
 }
@@ -204,7 +204,7 @@ func (s *searchSite) callsBefore(path string, moment time.Time) int {
 // something else that is found, and the sites have got the key.
 func checkSearchSecrets(ctx context.Context, t *testing.T, s *searchSite) {
 	t.Helper()
-	s.keepMetrics(ctx, t, "end")
+	s.keepMetrics(ctx, t, "end", s.bloom, s.second)
 	if err := s.bloom.Stop(); err != nil { // It sends the last traces.
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func checkSearchSecrets(ctx context.Context, t *testing.T, s *searchSite) {
 			t.Errorf("%s did not get the key, so this shows nothing", path)
 		}
 	}
-	places := s.searchOutput(ctx, t)
+	places := s.output(ctx, t, s.collector)
 	for place, control := range map[string]string{
 		"records": "Torrents", "traces": "outbound GET", "logs": "release.save", "answers": "Torrents",
 		"saved files": standin.NZB, "refused files": "host_not_allowed", "metrics": "/indexers/releases/{id}/file",
@@ -227,11 +227,11 @@ func checkSearchSecrets(ctx context.Context, t *testing.T, s *searchSite) {
 	}
 }
 
-// keepMetrics stores what both processes counted, for the search for the key. A process
+// keepMetrics stores what these processes counted, for the search for a secret. A process
 // that starts again counts from zero.
-func (s *searchSite) keepMetrics(ctx context.Context, t *testing.T, moment string) {
+func (s *site) keepMetrics(ctx context.Context, t *testing.T, moment string, processes ...*harness.Bloom) {
 	t.Helper()
-	for index, process := range []*harness.Bloom{s.bloom, s.second} {
+	for index, process := range processes {
 		metrics, err := process.Metrics(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -242,14 +242,14 @@ func (s *searchSite) keepMetrics(ctx context.Context, t *testing.T, moment strin
 	}
 }
 
-// searchOutput is everything that Bloom stored, wrote, and sent, by its kind.
-func (s *searchSite) searchOutput(ctx context.Context, t *testing.T) map[string]string {
+// output is everything that Bloom stored, wrote, and sent, by its kind.
+func (s *site) output(ctx context.Context, t *testing.T, collector *standin.Collector) map[string]string {
 	t.Helper()
 	places := map[string]string{}
 	for table, content := range s.snapshot(ctx, t) {
 		places["records"] += fmt.Sprint(table, content.Rows)
 	}
-	for _, call := range s.collector.Calls("", "") {
+	for _, call := range collector.Calls("", "") {
 		places["traces"] += call.Body
 	}
 	err := filepath.WalkDir(s.evidence, func(path string, entry fs.DirEntry, err error) error {
