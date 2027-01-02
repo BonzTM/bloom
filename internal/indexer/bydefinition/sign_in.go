@@ -56,7 +56,7 @@ func (c *Client) SignIn(ctx context.Context) (sent bool, err error) {
 		return false, err
 	}
 	if sent, err = c.sendPassword(ctx, request, run); err == nil && c.site.Definition.Login.Test != nil {
-		if err = c.pause(ctx); err == nil {
+		if err = reply.Pause(ctx, c.gap, c.admit); err == nil {
 			err = c.lookAfterSignIn(ctx)
 		}
 	}
@@ -159,7 +159,7 @@ func (c *Client) signInRequest(ctx context.Context, showsPicture bool, answered 
 	if form.Picture != nil && !showsPicture {
 		return request, run, reply.Failure("login", core.IndexerNeedsPicture)
 	}
-	if err = c.pause(ctx); err != nil {
+	if err = reply.Pause(ctx, c.gap, c.admit); err != nil {
 		return request, run, err
 	}
 	if form.Picture != nil {

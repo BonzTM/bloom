@@ -168,7 +168,7 @@ func (c *Client) look(ctx context.Context, request definition.Request, run defin
 		return false, err
 	}
 	c.begunAgain = true
-	if err = c.pause(ctx); err != nil {
+	if err = reply.Pause(ctx, c.gap, c.admit); err != nil {
 		return false, err
 	}
 	if err = c.login(ctx, request, run); c.needsCookie(err) {
@@ -242,9 +242,7 @@ func (c *Client) failure(operation string, kind core.IndexerErrorKind, response 
 	if kind == core.IndexerUnauthorized && c.site.SignsIn() {
 		kind = core.IndexerSignedOut
 	}
-	failed := reply.Failure(operation, kind)
-	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
-	return failed
+	return reply.Refused(operation, kind, response.Header, c.clock.Now())
 }
 
 // Search returns at most 100 results, in the order of the requests, and asks no further when
@@ -266,7 +264,7 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 			break
 		}
 		if index > 0 {
-			if err := c.pause(ctx); err != nil {
+			if err := reply.Pause(ctx, c.gap, c.admit); err != nil {
 				return core.IndexerResults{}, err
 			}
 		}
@@ -278,20 +276,6 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 		c.collect(&results, c.linkBase(answer.address), answer.Answer)
 	}
 	return results, nil
-}
-
-// pause keeps the gap between two calls, which a site can want to be longer, and asks
-// whether there may be another one.
-func (c *Client) pause(ctx context.Context) error {
-	select {
-	case <-time.After(c.gap):
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
-	if c.admit != nil {
-		return c.admit(ctx)
-	}
-	return nil
 }
 
 // asked is the answer to one request of a search, with its size and where it came from.

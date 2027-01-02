@@ -131,6 +131,8 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- **Settings → Indexers** says when the state of the bot-check helper could not be refreshed, and from
+  when the shown one is, as the pages of the other connections do.
 - A web page of a site without an API that takes Bloom too long to read now has the reason `timeout`,
   as a list of results has, and no longer `malformed`. So a cookie that still works, or a right address, is
   not reported as wrong. When it is only the page of one file, the site keeps its good state, and the

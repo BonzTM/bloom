@@ -1,7 +1,8 @@
 import { expect, it } from "@jest/globals";
-import { screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import type { IndexerSite } from "../features/indexers/api/indexer-schemas.js";
 import { setMockConnectionState } from "../mocks/connections-handlers.js";
 import { jsonApi, signInMockSession } from "../mocks/handlers.js";
@@ -103,6 +104,25 @@ it("says since when the helper does not work", async () => {
   const section = await openHelper();
   expect(await section.findByText("Does not work")).toBeVisible();
   expect(section.getByText(/It does not answer/u)).toBeVisible();
+});
+
+it("says it when the state of the helper cannot be refreshed", async () => {
+  setMockIndexerSites([]);
+  setMockHelper(mockHelper);
+  const section = await openHelper();
+  expect(await section.findByText("Works")).toBeVisible();
+  expect(section.queryByRole("alert")).not.toBeInTheDocument();
+  server.use(http.get("*/api/v1/connections", () => HttpResponse.error()));
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  expect(await section.findByRole("alert")).toHaveTextContent(
+    "The state of the connections could not be refreshed.",
+  );
+  // The old state stays, because it is the last one that is known.
+  expect(section.getByText("Works")).toBeVisible();
+  focusManager.setFocused(undefined);
 });
 
 it.each([
