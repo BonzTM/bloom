@@ -206,6 +206,7 @@ type DownloadClient struct {
 	CredentialCiphertext []byte
 	KeyID                string
 	LoginRefused         bool
+	LoginFreeAt          time.Time
 	Revision             int64
 	CreatedAt            time.Time
 	UpdatedAt            time.Time

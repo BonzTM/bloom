@@ -2,7 +2,6 @@ package registry
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
 
@@ -22,23 +21,29 @@ type Client interface {
 	HoldsSecret(text string) bool
 }
 
-// New returns how to make the client for some settings. Each of its calls goes through gate.
-func New(gate core.ModuleGate) func(core.RegisteredDownloadClient, core.SecretText) (Client, error) {
-	return func(client core.RegisteredDownloadClient, credential core.SecretText) (Client, error) {
-		switch client.Kind {
-		case core.DownloadClientSABnzbd:
-			return sabnzbd.New(sabnzbd.Config{Address: client.Address, APIKey: credential, Gate: gate})
-		case core.DownloadClientNZBGet:
-			return nzbget.New(nzbget.Config{Address: client.Address, Username: client.Username, Password: credential, Gate: gate})
-		case core.DownloadClientQBittorrent:
-			config := qbittorrent.Config{Address: client.Address, Username: client.Username, Password: credential, Gate: gate}
-			if client.Username == "" {
-				config.APIKey, config.Password = credential, core.SecretText{}
-			}
-			return qbittorrent.New(config)
-		default:
-			return nil, &core.DownloadClientFieldError{Field: "kind", Code: "invalid"}
+// Access starts each call of a client, and makes each sign-in that can be refused.
+type Access interface {
+	core.ModuleGate
+	Login(ctx context.Context, attempt func(context.Context) error) error
+}
+
+// New makes the client for some settings. Only qBittorrent bans an address after wrong
+// passwords, so only its sign-ins take turns. At the others, Bloom notices by itself when
+// somebody repairs the login.
+func New(client core.RegisteredDownloadClient, credential core.SecretText, access Access) (Client, error) {
+	switch client.Kind {
+	case core.DownloadClientSABnzbd:
+		return sabnzbd.New(sabnzbd.Config{Address: client.Address, APIKey: credential, Gate: access})
+	case core.DownloadClientNZBGet:
+		return nzbget.New(nzbget.Config{Address: client.Address, Username: client.Username, Password: credential, Gate: access})
+	case core.DownloadClientQBittorrent:
+		config := qbittorrent.Config{Address: client.Address, Username: client.Username, Password: credential, Gate: access, Login: access.Login}
+		if client.Username == "" {
+			config.APIKey, config.Password = credential, core.SecretText{}
 		}
+		return qbittorrent.New(config)
+	default:
+		return nil, &core.DownloadClientFieldError{Field: "kind", Code: "invalid"}
 	}
 }
 
@@ -86,27 +91,7 @@ func (s *Service) CheckConnection(ctx context.Context, id string) error {
 		return err
 	}
 	_, err = opened.Test(ctx, stored.Category)
-	if !stopsCalls(stored.Kind, err) {
-		return err
-	}
-	if recordErr := s.recordLogin(ctx, stored.RegisteredDownloadClient, true); recordErr != nil {
-		return errors.Join(err, recordErr) // The object stays, and it tries the password no more.
-	}
-	s.forget(func(held string) bool { return held == id })
-	return err
-}
-
-// stopsCalls is true after a login that must not be tried again by itself. NZBGet and
-// SABnzbd ban nobody, so Bloom notices there when somebody repairs the login.
-func stopsCalls(kind core.DownloadClientKind, err error) bool {
-	return kind == core.DownloadClientQBittorrent && downloader.ReasonOf(err) == core.DownloadClientWrongLogin
-}
-
-// recordLogin stores the result for every process, also when the caller has left.
-func (s *Service) recordLogin(ctx context.Context, client core.RegisteredDownloadClient, refused bool) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
-	defer cancel()
-	return s.Store.RecordDownloadClientLogin(ctx, client.ID, client.Revision, refused)
+	return reason(err)
 }
 
 // open returns the object for these settings, and makes it when they are new.
@@ -120,18 +105,21 @@ func (s *Service) open(stored core.DownloadClientRecord) (Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	opened, err := s.build(stored.RegisteredDownloadClient, credential)
+	opened, err := s.build(stored.RegisteredDownloadClient, credential, &access{service: s, stored: stored.RegisteredDownloadClient, ownLogin: true})
 	if err != nil {
 		return nil, err
 	}
-	s.held[stored.ID] = heldClient{revision: stored.Revision, client: opened}
-	return opened, nil
+	s.held[stored.ID] = opened
+	return opened.client, nil
 }
 
-func (s *Service) hold(id string, held heldClient) {
+// hold keeps the object of a client that was just stored or tested, with its session.
+func (s *Service) hold(client core.RegisteredDownloadClient, opened heldClient) {
+	opened.access.saved(client)
+	opened.revision = client.Revision
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.held[id] = held
+	s.held[client.ID] = opened
 }
 
 func (s *Service) forget(gone func(id string) bool) {

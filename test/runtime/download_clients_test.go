@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/test/runtime/harness"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
@@ -195,15 +197,20 @@ func checkClientChange(ctx context.Context, t *testing.T, s *site) {
 }
 
 // checkClientHealth: the state of each client is in the connections. Somebody changes the
-// password at qBittorrent. Bloom tries the old one once, also over a restart, and is not banned.
+// password at qBittorrent, and two processes of Bloom start at the same time. They try the old
+// one once in all, also over a restart, so Bloom is not banned.
 func checkClientHealth(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	s.waitForClients(ctx, t, "all work", map[string]string{"Right NZBGet": "ok", "Right qBittorrent": "ok", "SABnzbd again": "ok"})
 	logins := s.downloadClients.Logins()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
 	s.downloadClients.ChangePassword("changed-at-the-client")
+	second := s.startTwoBlooms(ctx, t)
 	want := map[string]string{"Right NZBGet": "ok", "Right qBittorrent": "failed unauthorized", "SABnzbd again": "ok"}
 	s.waitForClients(ctx, t, "qBittorrent refuses", want)
-	if err := s.bloom.Stop(); err != nil {
+	if err := errors.Join(second.Stop(), s.bloom.Stop()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.bloom.Start(ctx, *binary); err != nil {
@@ -225,6 +232,31 @@ func checkClientHealth(ctx context.Context, t *testing.T, s *site) {
 		t.Errorf("after a good test: %+v", again)
 	}
 	s.waitForClients(ctx, t, "all work again", map[string]string{"Right NZBGet": "ok", "Right qBittorrent": "ok", "SABnzbd again": "ok"})
+}
+
+// startTwoBlooms starts the one of the site and another one on the same database at once.
+func (s *site) startTwoBlooms(ctx context.Context, t *testing.T) *harness.Bloom {
+	t.Helper()
+	folder := filepath.Join(s.evidence, "second")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	second, err := harness.NewBloom(ctx, s.database, folder, slices.Concat(s.proxy, settings)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIt(t, second.Stop) })
+	if err := s.bloom.Migrate(ctx, *binary); err != nil { // So that no start waits for the other one.
+		t.Fatal(err)
+	}
+	started := make(chan error, 2)
+	for _, bloom := range []*harness.Bloom{s.bloom, second} {
+		go func() { started <- bloom.Start(ctx, *binary) }()
+	}
+	if err := errors.Join(<-started, <-started); err != nil {
+		t.Fatal(err)
+	}
+	return second
 }
 
 func (s *site) waitForClients(ctx context.Context, t *testing.T, name string, want map[string]string) {

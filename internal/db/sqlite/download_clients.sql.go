@@ -9,14 +9,44 @@ import (
 	"context"
 )
 
+const claimDownloadClientLogin = `-- name: ClaimDownloadClientLogin :execrows
+UPDATE download_clients SET login_free_at = ?1
+WHERE id = ?2 AND revision = ?3 AND login_refused = ?4
+  AND login_free_at <= ?5
+`
+
+type ClaimDownloadClientLoginParams struct {
+	UntilAt      string
+	ID           string
+	Revision     int64
+	LoginRefused int64
+	ClaimedAt    string
+}
+
+// Only one caller gets the row, because the first one moves the time. A claim ends at
+// login_free_at when its process dies.
+func (q *Queries) ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloadClientLoginParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimDownloadClientLogin,
+		arg.UntilAt,
+		arg.ID,
+		arg.Revision,
+		arg.LoginRefused,
+		arg.ClaimedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createDownloadClient = `-- name: CreateDownloadClient :exec
 INSERT INTO download_clients (
     id, kind, name, name_key, address, username, category, credential_ciphertext, key_id,
-    login_refused, revision, created_at, updated_at
+    login_refused, login_free_at, revision, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
-    ?10, ?11, ?12, ?13
+    ?10, ?11, ?12, ?13, ?14
 )
 `
 
@@ -31,6 +61,7 @@ type CreateDownloadClientParams struct {
 	CredentialCiphertext []byte
 	KeyID                string
 	LoginRefused         int64
+	LoginFreeAt          string
 	Revision             int64
 	CreatedAt            string
 	UpdatedAt            string
@@ -48,6 +79,7 @@ func (q *Queries) CreateDownloadClient(ctx context.Context, arg CreateDownloadCl
 		arg.CredentialCiphertext,
 		arg.KeyID,
 		arg.LoginRefused,
+		arg.LoginFreeAt,
 		arg.Revision,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -191,6 +223,23 @@ func (q *Queries) RecordDownloadClientLogin(ctx context.Context, arg RecordDownl
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const releaseDownloadClientLogin = `-- name: ReleaseDownloadClientLogin :exec
+UPDATE download_clients SET login_free_at = ?1
+WHERE id = ?2 AND login_free_at = ?3
+`
+
+type ReleaseDownloadClientLoginParams struct {
+	ClaimedAt string
+	ID        string
+	UntilAt   string
+}
+
+// The end of a claim names it, so a late one never ends the claim of somebody else.
+func (q *Queries) ReleaseDownloadClientLogin(ctx context.Context, arg ReleaseDownloadClientLoginParams) error {
+	_, err := q.db.ExecContext(ctx, releaseDownloadClientLogin, arg.ClaimedAt, arg.ID, arg.UntilAt)
+	return err
 }
 
 const updateDownloadClient = `-- name: UpdateDownloadClient :execrows

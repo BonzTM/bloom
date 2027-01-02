@@ -144,8 +144,7 @@ func (m *Monitor) check(
 		return
 	}
 	failure, known := classify(err)
-	// A module can go off, and a client can be deleted, before its turn comes.
-	m.logTrouble(ctx, connection, !known && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrModuleOff))
+	m.logTrouble(ctx, connection, !known && !passedOver(err))
 	if !known {
 		return
 	}
@@ -241,8 +240,8 @@ func classify(err error) (core.ConnectionFailure, bool) {
 	if err == nil {
 		return "", true
 	}
-	if errors.Is(err, core.ErrModuleOff) {
-		return "", false // The gate refused the call.
+	if passedOver(err) {
+		return "", false
 	}
 	if clientErr, ok := errors.AsType[*core.DownloadClientError](err); ok {
 		return clientFailure(clientErr.Reason), true
@@ -254,6 +253,11 @@ func classify(err error) (core.ConnectionFailure, bool) {
 		return mediaFailure(mediaErr.Kind), mediaErr.Kind != core.MediaServerSaturated
 	}
 	return "", false
+}
+
+// passedOver is why a check ended that nobody needs any more.
+func passedOver(err error) bool {
+	return errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrDownloadClientChanged)
 }
 
 func managerFailure(kind core.DownloadManagerErrorKind) core.ConnectionFailure {

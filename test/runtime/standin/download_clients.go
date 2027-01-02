@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // What the download clients accept. ClientNZBKey is the key of SABnzbd that can only add.
@@ -18,6 +19,9 @@ const (
 
 // loginsUntilBan is how many wrong passwords qBittorrent takes from one address.
 const loginsUntilBan = 5
+
+// loginTime is how long a sign-in takes, so that two at once overlap.
+const loginTime = 300 * time.Millisecond
 
 // DownloadClients has one of each kind, each below its own path: /sabnzbd, /nzbget, and
 // /qbittorrent, and /old with a SABnzbd that is too old. They answer as the real programs do.
@@ -95,6 +99,7 @@ func answerNZBGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *DownloadClients) login(w http.ResponseWriter, r *http.Request) {
+	time.Sleep(loginTime)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.logins++

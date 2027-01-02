@@ -131,13 +131,13 @@ func (s *downloadClients) CreateDownloadClient(ctx context.Context, client core.
 		err = s.postgres.CreateDownloadClient(ctx, postgres.CreateDownloadClientParams{
 			ID: client.ID, Kind: string(client.Kind), Name: client.Name, NameKey: nameKey, Address: client.Address, Username: client.Username,
 			Category: client.Category, CredentialCiphertext: client.CredentialCiphertext, KeyID: client.KeyID,
-			LoginRefused: client.LoginRefused, Revision: 1, CreatedAt: at, UpdatedAt: at,
+			LoginRefused: client.LoginRefused, LoginFreeAt: at, Revision: 1, CreatedAt: at, UpdatedAt: at,
 		})
 	} else {
 		err = s.sqlite.CreateDownloadClient(ctx, sqlite.CreateDownloadClientParams{
 			ID: client.ID, Kind: string(client.Kind), Name: client.Name, NameKey: nameKey, Address: client.Address, Username: client.Username,
 			Category: client.Category, CredentialCiphertext: client.CredentialCiphertext, KeyID: client.KeyID,
-			LoginRefused: boolToInt64(client.LoginRefused), Revision: 1, CreatedAt: formatSQLiteTime(at), UpdatedAt: formatSQLiteTime(at),
+			LoginRefused: boolToInt64(client.LoginRefused), LoginFreeAt: formatSQLiteTime(at), Revision: 1, CreatedAt: formatSQLiteTime(at), UpdatedAt: formatSQLiteTime(at),
 		})
 	}
 	return downloadClientWriteError(operation, err)
@@ -212,4 +212,37 @@ func (s *downloadClients) RecordDownloadClientLogin(ctx context.Context, id stri
 		changed, err = s.sqlite.RecordDownloadClientLogin(ctx, sqlite.RecordDownloadClientLoginParams{ID: id, Revision: revision, LoginRefused: boolToInt64(refused)})
 	}
 	return s.changed(ctx, "record the login at a download client", id, changed, err)
+}
+
+func (s *downloadClients) ClaimDownloadClientLogin(ctx context.Context, claim core.DownloadClientLoginClaim) (bool, error) {
+	at, until := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until)
+	var claimed int64
+	var err error
+	if s.postgres != nil {
+		claimed, err = s.postgres.ClaimDownloadClientLogin(ctx, postgres.ClaimDownloadClientLoginParams{
+			ID: claim.ID, Revision: claim.Revision, LoginRefused: claim.Refused, ClaimedAt: at, UntilAt: until,
+		})
+	} else {
+		claimed, err = s.sqlite.ClaimDownloadClientLogin(ctx, sqlite.ClaimDownloadClientLoginParams{
+			ID: claim.ID, Revision: claim.Revision, LoginRefused: boolToInt64(claim.Refused), ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until),
+		})
+	}
+	if err != nil {
+		return false, fmt.Errorf("claim the login at a download client: %w", err)
+	}
+	return claimed == 1, nil
+}
+
+func (s *downloadClients) ReleaseDownloadClientLogin(ctx context.Context, claim core.DownloadClientLoginClaim) error {
+	at, until := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until)
+	var err error
+	if s.postgres != nil {
+		err = s.postgres.ReleaseDownloadClientLogin(ctx, postgres.ReleaseDownloadClientLoginParams{ID: claim.ID, ClaimedAt: at, UntilAt: until})
+	} else {
+		err = s.sqlite.ReleaseDownloadClientLogin(ctx, sqlite.ReleaseDownloadClientLoginParams{ID: claim.ID, ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until)})
+	}
+	if err != nil {
+		return fmt.Errorf("release the login at a download client: %w", err)
+	}
+	return nil
 }

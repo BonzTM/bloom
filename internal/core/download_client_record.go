@@ -78,8 +78,25 @@ type DownloadClientRecordWriter interface {
 	DeleteDownloadClient(ctx context.Context, id string) error
 }
 
-// DownloadClientLogins keeps whether a client refused its login.
+// DownloadClientLoginClaim is the turn for one sign-in with the stored login.
+type DownloadClientLoginClaim struct {
+	ID       string
+	Revision int64
+	// Refused is what the caller knows about the last one. A person can try a refused login
+	// again, and nobody else.
+	Refused bool
+	// At is when the sign-in starts, and Until when the claim ends by itself.
+	At, Until time.Time
+}
+
+// DownloadClientLogins lets one process after the other sign in, and keeps whether the
+// client refused the login.
 type DownloadClientLogins interface {
+	// ClaimDownloadClientLogin returns false when somebody else signs in now, when the last
+	// login was refused meanwhile, and when the client is gone or has another revision.
+	ClaimDownloadClientLogin(ctx context.Context, claim DownloadClientLoginClaim) (bool, error)
+	// ReleaseDownloadClientLogin ends a claim.
+	ReleaseDownloadClientLogin(ctx context.Context, claim DownloadClientLoginClaim) error
 	// RecordDownloadClientLogin returns ErrNotFound when the client is gone, and
 	// ErrDownloadClientChanged when it has another revision.
 	RecordDownloadClientLogin(ctx context.Context, id string, revision int64, refused bool) error

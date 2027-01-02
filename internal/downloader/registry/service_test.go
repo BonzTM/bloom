@@ -21,6 +21,7 @@ const password = "plum-orbit-lantern-77"
 type memoryStore struct {
 	mu       sync.Mutex
 	rows     map[string]core.DownloadClientRecord
+	claims   map[string]time.Time
 	loginErr error
 }
 
@@ -73,7 +74,7 @@ func (s *memoryStore) RecordDownloadClientLogin(ctx context.Context, id string, 
 	defer s.mu.Unlock()
 	row, ok := s.rows[id]
 	switch {
-	case s.loginErr != nil || ctx.Err() != nil:
+	case refused && s.loginErr != nil || ctx.Err() != nil:
 		return errors.Join(s.loginErr, ctx.Err())
 	case !ok:
 		return core.ErrNotFound
@@ -85,22 +86,65 @@ func (s *memoryStore) RecordDownloadClientLogin(ctx context.Context, id string, 
 	return nil
 }
 
-// program is the download client at the other end. It counts how often somebody signs in.
-type program struct {
-	password string
-	failure  core.DownloadClientReason
-	logins   int
-	tests    int
-	during   func()
+func (s *memoryStore) ClaimDownloadClientLogin(_ context.Context, claim core.DownloadClientLoginClaim) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[claim.ID]
+	if !ok || row.Revision != claim.Revision || row.LoginRefused != claim.Refused || s.claims[claim.ID].After(claim.At) {
+		return false, nil
+	}
+	s.claims[claim.ID] = claim.Until
+	return true, nil
 }
 
-// object is a client of Bloom. It remembers a refused login, as the one for qBittorrent does.
+func (s *memoryStore) ReleaseDownloadClientLogin(_ context.Context, claim core.DownloadClientLoginClaim) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.claims[claim.ID].Equal(claim.Until) {
+		delete(s.claims, claim.ID)
+	}
+	return nil
+}
+
+// program is the download client at the other end. It counts how often somebody signs in.
+type program struct {
+	mu         sync.Mutex
+	password   string
+	failure    core.DownloadClientReason
+	categories []string
+	logins     int
+	tests      int
+	calls      int
+	// during runs at the start of a check, and atLogin in the middle of a sign-in.
+	during, atLogin func()
+}
+
+func (p *program) count(number *int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	*number++
+}
+
+// signedIn counts an attempt.
+func (p *program) signedIn(password string) bool {
+	p.count(&p.logins)
+	if p.atLogin != nil {
+		p.atLogin()
+	}
+	return password == p.password
+}
+
+// object is a client of Bloom. It asks for each call and each sign-in, and remembers a
+// refused login, as the one for qBittorrent does.
 type object struct {
 	program    *program
 	kind       core.DownloadClientKind
 	credential core.SecretText
-	signedIn   bool
-	refused    bool
+	access     registry.Access
+
+	mu       sync.Mutex
+	loggedIn bool
+	refused  bool
 }
 
 func (o *object) HoldsSecret(text string) bool {
@@ -109,20 +153,51 @@ func (o *object) HoldsSecret(text string) bool {
 
 func (*object) Jobs(context.Context) (core.DownloadJobs, error) { return core.DownloadJobs{}, nil }
 
-func (o *object) Test(_ context.Context, category string) (core.DownloadClientInfo, error) {
-	o.program.tests++
+func (o *object) call(ctx context.Context) error {
+	return o.access.Do(ctx, func(context.Context) error { o.program.count(&o.program.calls); return nil })
+}
+
+func (o *object) signIn(ctx context.Context) error {
+	wrong := downloader.Failure(o.kind, "test", core.DownloadClientWrongLogin)
+	if o.loggedIn {
+		return nil
+	}
+	if o.refused {
+		return wrong
+	}
+	attempt := func(ctx context.Context) error {
+		if err := o.call(ctx); err != nil {
+			return err
+		}
+		if o.loggedIn = o.program.signedIn(o.credential.Reveal()); !o.loggedIn {
+			return wrong
+		}
+		return nil
+	}
+	login := o.access.Login
+	if o.kind != core.DownloadClientQBittorrent {
+		login = func(ctx context.Context, attempt func(context.Context) error) error { return attempt(ctx) }
+	}
+	err := login(ctx, attempt)
+	o.refused = o.kind == core.DownloadClientQBittorrent && downloader.ReasonOf(err) == core.DownloadClientWrongLogin
+	return err
+}
+
+func (o *object) Test(ctx context.Context, category string) (core.DownloadClientInfo, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.program.count(&o.program.tests)
 	if o.program.during != nil {
 		o.program.during()
 	}
-	if !o.signedIn && !o.refused {
-		o.program.logins++
-		o.signedIn = o.credential.Reveal() == o.program.password
-		o.refused = !o.signedIn
+	if err := errors.Join(o.call(ctx), o.signIn(ctx)); err != nil {
+		return core.DownloadClientInfo{}, err
 	}
-	info := core.DownloadClientInfo{Version: "5.3.2", Categories: []string{"tv", "films"}}
+	if err := o.call(ctx); err != nil {
+		return core.DownloadClientInfo{}, err
+	}
+	info := core.DownloadClientInfo{Version: "5.3.2", Categories: append([]string{"tv", "films"}, o.program.categories...)}
 	switch {
-	case o.refused:
-		return core.DownloadClientInfo{}, downloader.Failure(o.kind, "test", core.DownloadClientWrongLogin)
 	case o.program.failure != "":
 		return core.DownloadClientInfo{}, downloader.Failure(o.kind, "test", o.program.failure)
 	case category != "" && !slices.Contains(info.Categories, category):
@@ -145,7 +220,7 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{store: &memoryStore{rows: map[string]core.DownloadClientRecord{}}, program: &program{password: password}, enabled: true}
+	h := &harness{store: &memoryStore{rows: map[string]core.DownloadClientRecord{}, claims: map[string]time.Time{}}, program: &program{password: password}, enabled: true}
 	var err error
 	if h.cipher, err = secrets.New([]byte("test-key-0123456789abcdef0123456789")); err != nil {
 		t.Fatal(err)
@@ -158,10 +233,10 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restarted(t *testing.T) *registry.Service {
 	t.Helper()
 	service, err := registry.NewService(registry.Dependencies{
-		Store: h.store, Cipher: h.cipher, Clock: fixedClock{},
+		Store: h.store, Cipher: h.cipher, Clock: fixedClock{}, Gate: gate{},
 		Enabled: func(context.Context) (bool, error) { return h.enabled, nil },
-		NewClient: func(client core.RegisteredDownloadClient, credential core.SecretText) (registry.Client, error) {
-			return &object{program: h.program, kind: client.Kind, credential: credential}, nil
+		NewClient: func(client core.RegisteredDownloadClient, credential core.SecretText, access registry.Access) (registry.Client, error) {
+			return &object{program: h.program, kind: client.Kind, credential: credential, access: access}, nil
 		},
 	})
 	if err != nil {
@@ -441,12 +516,11 @@ func TestConnectionsOnlyWhileTheModuleWorks(t *testing.T) {
 func TestNewMakesEachKind(t *testing.T) {
 	t.Parallel()
 	refused := errors.New("the gate is asked")
-	open := registry.New(gate{refused})
 	for _, client := range []core.RegisteredDownloadClient{
 		{Kind: core.DownloadClientSABnzbd}, {Kind: core.DownloadClientNZBGet, Username: "a"}, {Kind: core.DownloadClientQBittorrent}, {Kind: core.DownloadClientQBittorrent, Username: "a"},
 	} {
 		client.Address = "http://10.0.0.5:1"
-		opened, err := open(client, core.NewSecretText(password))
+		opened, err := registry.New(client, core.NewSecretText(password), gate{refused})
 		if err != nil || !opened.HoldsSecret("x "+password) {
 			t.Fatalf("%s: %v", client.Kind, err)
 		}
@@ -454,11 +528,134 @@ func TestNewMakesEachKind(t *testing.T) {
 			t.Errorf("%s: a call without the gate: %v", client.Kind, err)
 		}
 	}
-	if _, err := open(core.RegisteredDownloadClient{Kind: "other"}, core.SecretText{}); !errors.Is(err, core.ErrInvalidArgument) {
+	if _, err := registry.New(core.RegisteredDownloadClient{Kind: "other"}, core.SecretText{}, gate{}); !errors.Is(err, core.ErrInvalidArgument) {
 		t.Errorf("another kind: %v", err)
 	}
 }
 
+// gate lets each call out, or refuses it.
 type gate struct{ err error }
 
-func (g gate) Do(context.Context, func(context.Context) error) error { return g.err }
+func (g gate) Do(ctx context.Context, call func(context.Context) error) error {
+	if g.err != nil {
+		return g.err
+	}
+	return call(ctx)
+}
+
+func (gate) Login(ctx context.Context, attempt func(context.Context) error) error {
+	return attempt(ctx)
+}
+
+// Somebody changes the password at qBittorrent, and two processes check at the same time.
+// The second one waits for the first sign-in, and learns from it.
+func TestOverlappingChecksSignInOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	client := h.create(t)
+	h.program.password, h.program.logins = "changed", 0
+	var together sync.WaitGroup
+	together.Add(2)
+	h.program.during = func() { together.Done(); together.Wait() }
+	h.program.atLogin = func() { time.Sleep(400 * time.Millisecond) } // as long as qBittorrent can take
+	var checks sync.WaitGroup
+	for _, process := range []*registry.Service{h.restarted(t), h.restarted(t)} {
+		checks.Go(func() {
+			if err := process.CheckConnection(t.Context(), client.ID); downloader.ReasonOf(err) != core.DownloadClientWrongLogin {
+				t.Errorf("CheckConnection: %v", err)
+			}
+		})
+	}
+	checks.Wait()
+	if h.program.logins != 1 || !h.row(t, client.ID).LoginRefused || len(h.store.claims) != 0 {
+		t.Errorf("%d wrong logins, row %+v, claims %v", h.program.logins, h.row(t, client.ID), h.store.claims)
+	}
+}
+
+// With the right password, each process gets its own session, one after the other.
+func TestOverlappingChecksWithTheRightPassword(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	client := h.create(t)
+	h.program.logins = 0
+	var checks sync.WaitGroup
+	for _, process := range []*registry.Service{h.restarted(t), h.restarted(t), h.restarted(t)} {
+		checks.Go(func() {
+			if err := process.CheckConnection(t.Context(), client.ID); err != nil {
+				t.Errorf("CheckConnection: %v", err)
+			}
+		})
+	}
+	checks.Wait()
+	if h.program.logins != 3 || h.row(t, client.ID).LoginRefused || len(h.store.claims) != 0 {
+		t.Errorf("%d logins, row %+v", h.program.logins, h.row(t, client.ID))
+	}
+}
+
+// Two people repair the same refused login at once. Both learn that it works.
+func TestTwoPeopleTestARefusedLogin(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	client := h.create(t)
+	if err := h.store.RecordDownloadClientLogin(t.Context(), client.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	h.program.atLogin = func() { time.Sleep(300 * time.Millisecond) }
+	var people sync.WaitGroup
+	for _, process := range []*registry.Service{h.restarted(t), h.restarted(t)} {
+		people.Go(func() {
+			if _, err := process.Test(t.Context(), client.ID); err != nil {
+				t.Errorf("Test: %v", err)
+			}
+		})
+	}
+	people.Wait()
+	if h.row(t, client.ID).LoginRefused {
+		t.Error("the login still counts as refused")
+	}
+}
+
+// A person changes only the category after the password changed at qBittorrent. The refusal
+// is about the stored password, so no check tries it again. A typed password is not.
+func TestAnUpdateRecordsTheRefusalOfTheStoredLogin(t *testing.T) {
+	t.Parallel()
+	films := func(s *registry.Settings) { s.Category = "films" }
+	for name, test := range map[string]struct {
+		change  func(*registry.Settings)
+		refused bool
+		logins  int
+	}{"the stored password": {keep, true, 1}, "a typed password": {wrongPassword, false, 2}} {
+		h := newHarness(t)
+		client := h.create(t)
+		if h.program.logins = 0; test.refused {
+			h.program.password = "changed"
+		}
+		process := h.restarted(t)
+		if _, err := process.Update(t.Context(), client.ID, 1, settings(test.change, films)); downloader.ReasonOf(err) != core.DownloadClientWrongLogin {
+			t.Errorf("%s: %v", name, err)
+		}
+		row := h.row(t, client.ID)
+		err := process.CheckConnection(t.Context(), client.ID)
+		if row.LoginRefused != test.refused || row.Category != "tv" || (err != nil) != test.refused || h.program.logins != test.logins {
+			t.Errorf("%s: refused %t, then %v after %d logins", name, row.LoginRefused, err, h.program.logins)
+		}
+	}
+}
+
+// Somebody else at the address sends the password back as the name of a category.
+func TestACategoryNeverHasTheCredential(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	client := h.create(t)
+	h.program.categories = []string{"x " + password}
+	checked, checkErr := h.service.Check(t.Context(), settings())
+	tested, testErr := h.service.Test(t.Context(), client.ID)
+	for name, info := range map[string]core.DownloadClientInfo{"check": checked, "test": tested} {
+		if !slices.Equal(info.Categories, []string{"films", "tv"}) {
+			t.Errorf("%s: %q", name, info.Categories)
+		}
+	}
+	if err := errors.Join(checkErr, testErr); err != nil {
+		t.Error(err)
+	}
+}

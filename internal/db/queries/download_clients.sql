@@ -15,11 +15,11 @@ WHERE id = sqlc.arg(id);
 -- name: CreateDownloadClient :exec
 INSERT INTO download_clients (
     id, kind, name, name_key, address, username, category, credential_ciphertext, key_id,
-    login_refused, revision, created_at, updated_at
+    login_refused, login_free_at, revision, created_at, updated_at
 ) VALUES (
     sqlc.arg(id), sqlc.arg(kind), sqlc.arg(name), sqlc.arg(name_key), sqlc.arg(address),
     sqlc.arg(username), sqlc.arg(category), sqlc.narg(credential_ciphertext), sqlc.arg(key_id),
-    sqlc.arg(login_refused), sqlc.arg(revision), sqlc.arg(created_at), sqlc.arg(updated_at)
+    sqlc.arg(login_refused), sqlc.arg(login_free_at), sqlc.arg(revision), sqlc.arg(created_at), sqlc.arg(updated_at)
 );
 
 -- The revision keeps two people from overwriting each other, and a deleted client from coming back.
@@ -37,3 +37,15 @@ DELETE FROM download_clients WHERE id = sqlc.arg(id);
 -- name: RecordDownloadClientLogin :execrows
 UPDATE download_clients SET login_refused = sqlc.arg(login_refused)
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision);
+
+-- Only one caller gets the row, because the first one moves the time. A claim ends at
+-- login_free_at when its process dies.
+-- name: ClaimDownloadClientLogin :execrows
+UPDATE download_clients SET login_free_at = sqlc.arg(until_at)
+WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision) AND login_refused = sqlc.arg(login_refused)
+  AND login_free_at <= sqlc.arg(claimed_at);
+
+-- The end of a claim names it, so a late one never ends the claim of somebody else.
+-- name: ReleaseDownloadClientLogin :exec
+UPDATE download_clients SET login_free_at = sqlc.arg(claimed_at)
+WHERE id = sqlc.arg(id) AND login_free_at = sqlc.arg(until_at);

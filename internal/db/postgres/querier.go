@@ -59,6 +59,9 @@ type Querier interface {
 	CheckpointLibrarySyncArchives(ctx context.Context, arg CheckpointLibrarySyncArchivesParams) (int64, error)
 	// One process reads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 	ClaimCalendarReader(ctx context.Context, arg ClaimCalendarReaderParams) (int64, error)
+	// Only one caller gets the row, because the first one moves the time. A claim ends at
+	// login_free_at when its process dies.
+	ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloadClientLoginParams) (int64, error)
 	ClaimImport(ctx context.Context, arg ClaimImportParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
 	// free_at when its process dies.
@@ -557,6 +560,8 @@ type Querier interface {
 	RecordTrailStep(ctx context.Context, arg RecordTrailStepParams) error
 	RefuseMediaUserSignIn(ctx context.Context, arg RefuseMediaUserSignInParams) error
 	ReleaseCalendarReader(ctx context.Context, arg ReleaseCalendarReaderParams) (int64, error)
+	// The end of a claim names it, so a late one never ends the claim of somebody else.
+	ReleaseDownloadClientLogin(ctx context.Context, arg ReleaseDownloadClientLoginParams) error
 	// The end of a claim names it, so a late one never ends the claim of somebody else.
 	ReleaseIndexerCall(ctx context.Context, arg ReleaseIndexerCallParams) error
 	ReleaseMediaUserLock(ctx context.Context, arg ReleaseMediaUserLockParams) error

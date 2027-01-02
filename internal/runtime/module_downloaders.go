@@ -45,7 +45,7 @@ func wireDownloaders(pool *sql.DB, cfg config.Config, switches core.ModuleSwitch
 	}
 	gate := downloadersGate(switches)
 	clients, err := registry.NewService(registry.Dependencies{
-		Store: store, Cipher: cipher, Clock: clock, NewClient: registry.New(gate),
+		Store: store, Cipher: cipher, Clock: clock, Gate: gate, NewClient: registry.New,
 		Enabled: func(ctx context.Context) (bool, error) {
 			state, stateErr := downloadersState(switches).ModuleState(ctx, moduleDownloaders)
 			return state.On, stateErr

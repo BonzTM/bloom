@@ -19,7 +19,7 @@ const (
 	credentialPurpose = "download-client-credential"
 	// checkLimit bounds a check with its few calls.
 	checkLimit = 30 * time.Second
-	// recordLimit bounds the record of a refused login, which also follows a canceled call.
+	// recordLimit bounds what Bloom stores after a login, which also follows a canceled call.
 	recordLimit = 5 * time.Second
 )
 
@@ -44,13 +44,14 @@ type Dependencies struct {
 	Store     Store
 	Cipher    credentialCipher
 	Clock     core.Clock
-	NewClient func(client core.RegisteredDownloadClient, credential core.SecretText) (Client, error)
+	NewClient func(client core.RegisteredDownloadClient, credential core.SecretText, access Access) (Client, error)
+	// Gate is the one of the module. Every call goes through it.
+	Gate core.ModuleGate
 	// Enabled says whether the module works. Without it, no client is watched.
 	Enabled func(ctx context.Context) (bool, error)
 }
 
-// Service manages the clients. Every call to one goes through the gate of the module,
-// which NewClient gives to it.
+// Service manages the clients. Every call to one goes through its access.
 type Service struct {
 	Dependencies
 
@@ -63,11 +64,12 @@ type Service struct {
 type heldClient struct {
 	revision int64
 	client   Client
+	access   *access
 }
 
 // NewService validates the dependencies.
 func NewService(deps Dependencies) (*Service, error) {
-	if deps.Store == nil || deps.Cipher == nil || deps.Clock == nil || deps.NewClient == nil || deps.Enabled == nil {
+	if deps.Store == nil || deps.Cipher == nil || deps.Clock == nil || deps.NewClient == nil || deps.Gate == nil || deps.Enabled == nil {
 		return nil, errors.New("download client service: all dependencies are required")
 	}
 	return &Service{Dependencies: deps, held: make(map[string]heldClient)}, nil
@@ -94,7 +96,7 @@ func (s *Service) Check(ctx context.Context, settings Settings) (core.DownloadCl
 	if err != nil {
 		return core.DownloadClientInfo{}, err
 	}
-	_, info, err := s.tried(ctx, client, settings.Credential)
+	_, info, err := s.tried(ctx, client, settings.Credential, &access{service: s})
 	return info, err
 }
 
@@ -108,7 +110,7 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.Registere
 	if err != nil {
 		return core.RegisteredDownloadClient{}, err
 	}
-	opened, _, err := s.tried(ctx, client, settings.Credential)
+	opened, _, err := s.tried(ctx, client, settings.Credential, &access{service: s})
 	if err != nil {
 		return core.RegisteredDownloadClient{}, err
 	}
@@ -121,7 +123,7 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.Registere
 	if err := s.Store.CreateDownloadClient(ctx, record); err != nil {
 		return core.RegisteredDownloadClient{}, err
 	}
-	s.hold(id, heldClient{revision: 1, client: opened})
+	s.hold(record.RegisteredDownloadClient, opened)
 	return record.RegisteredDownloadClient, nil
 }
 
@@ -145,23 +147,25 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 		return core.RegisteredDownloadClient{}, err
 	}
 	record := core.DownloadClientRecord{RegisteredDownloadClient: client, CredentialCiphertext: stored.CredentialCiphertext, KeyID: stored.KeyID}
-	var opened Client
+	// The stored login can be refused here too, and then nobody tries it again.
+	way := &access{service: s, stored: stored.RegisteredDownloadClient, ownLogin: settings.Credential == (core.SecretText{}) && !settings.RemoveCredential}
+	var opened heldClient
 	if settings.changeCalls(stored.RegisteredDownloadClient, client) {
-		if opened, _, err = s.tried(ctx, client, credential); err != nil {
+		if opened, _, err = s.tried(ctx, client, credential, way); err != nil {
 			return core.RegisteredDownloadClient{}, err
 		}
 		if record, err = s.encrypted(client, credential); err != nil {
 			return core.RegisteredDownloadClient{}, err
 		}
 		record.LoginRefused = false
-	} else if opened, err = s.build(client, credential); err != nil {
+	} else if opened, err = s.build(client, credential, way); err != nil {
 		return core.RegisteredDownloadClient{}, err
 	}
 	record.Revision, record.UpdatedAt = revision+1, s.now()
 	if err := s.Store.UpdateDownloadClient(ctx, record); err != nil {
 		return core.RegisteredDownloadClient{}, err
 	}
-	s.hold(id, heldClient{revision: record.Revision, client: opened})
+	s.hold(record.RegisteredDownloadClient, opened)
 	return record.RegisteredDownloadClient, nil
 }
 
@@ -191,17 +195,18 @@ func (s *Service) Test(ctx context.Context, id string) (core.DownloadClientInfo,
 	if err != nil {
 		return core.DownloadClientInfo{}, err
 	}
-	opened, info, err := s.tried(ctx, stored.RegisteredDownloadClient, credential)
-	if err != nil && !stopsCalls(stored.Kind, err) {
-		return core.DownloadClientInfo{}, err
-	}
-	if recordErr := s.recordLogin(ctx, stored.RegisteredDownloadClient, err != nil); recordErr != nil {
-		return core.DownloadClientInfo{}, errors.Join(err, recordErr)
-	}
+	way := &access{service: s, stored: stored.RegisteredDownloadClient, ownLogin: true}
+	opened, info, err := s.tried(ctx, stored.RegisteredDownloadClient, credential, way)
 	if err != nil {
 		return core.DownloadClientInfo{}, err
 	}
-	s.hold(id, heldClient{revision: stored.Revision, client: opened})
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+	defer cancel()
+	if err := s.Store.RecordDownloadClientLogin(recordCtx, id, stored.Revision, false); err != nil {
+		return core.DownloadClientInfo{}, err
+	}
+	stored.LoginRefused = false
+	s.hold(stored.RegisteredDownloadClient, opened)
 	return info, nil
 }
 
@@ -278,34 +283,36 @@ func credentialContext(client core.RegisteredDownloadClient) secrets.Context {
 
 // build refuses a client whose readable settings repeat the credential. They are in the
 // database as they are, and on the page.
-func (s *Service) build(client core.RegisteredDownloadClient, credential core.SecretText) (Client, error) {
-	opened, err := s.NewClient(client, credential)
+func (s *Service) build(client core.RegisteredDownloadClient, credential core.SecretText, way *access) (heldClient, error) {
+	opened, err := s.NewClient(client, credential, way)
 	if err != nil {
-		return nil, err
+		return heldClient{}, err
 	}
 	for _, one := range []struct{ field, text string }{
 		{"name", client.Name}, {"address", client.Address}, {"username", client.Username}, {"category", client.Category},
 	} {
 		if opened.HoldsSecret(one.text) {
-			return nil, &core.DownloadClientFieldError{Field: one.field, Code: "repeats_credential"}
+			return heldClient{}, &core.DownloadClientFieldError{Field: one.field, Code: "repeats_credential"}
 		}
 	}
-	return opened, nil
+	return heldClient{revision: client.Revision, client: opened, access: way}, nil
 }
 
 // tried calls the client with its settings. Its error is a *core.DownloadClientError, or
-// says that the module is off.
-func (s *Service) tried(ctx context.Context, client core.RegisteredDownloadClient, credential core.SecretText) (Client, core.DownloadClientInfo, error) {
-	opened, err := s.build(client, credential)
+// says why Bloom itself stopped: the module is off, or the record is gone or changed.
+func (s *Service) tried(ctx context.Context, client core.RegisteredDownloadClient, credential core.SecretText, way *access) (heldClient, core.DownloadClientInfo, error) {
+	opened, err := s.build(client, credential, way)
 	if err != nil {
-		return nil, core.DownloadClientInfo{}, err
+		return heldClient{}, core.DownloadClientInfo{}, err
 	}
 	limited, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
-	info, err := opened.Test(limited, client.Category)
+	info, err := opened.client.Test(limited, client.Category)
 	if err != nil {
-		return nil, core.DownloadClientInfo{}, err
+		return heldClient{}, core.DownloadClientInfo{}, reason(err)
 	}
+	// Somebody else can answer at the address, and send the credential back.
+	info.Categories = slices.DeleteFunc(info.Categories, opened.client.HoldsSecret)
 	slices.Sort(info.Categories)
 	return opened, info, nil
 }

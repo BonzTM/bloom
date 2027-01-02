@@ -40,6 +40,9 @@ type Config struct {
 	APIKey   core.SecretText
 	Username string
 	Password core.SecretText
+	// Login makes each sign-in, when it is set. So several processes can take turns, and
+	// it can refuse one. Its error is the one of the call then.
+	Login func(ctx context.Context, attempt func(context.Context) error) error
 	// Gate starts each call. Nil lets each of them out.
 	Gate core.ModuleGate
 	// Resolver and Dialer replace the network in tests.
@@ -74,6 +77,9 @@ func New(config Config) (*Client, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("qbittorrent address: %w", err)
+	}
+	if config.Login == nil {
+		config.Login = func(ctx context.Context, attempt func(context.Context) error) error { return attempt(ctx) }
 	}
 	client := &Client{endpoint: strings.TrimRight(config.Address, "/") + "/api/v2/", config: config, guard: guard}
 	if config.APIKey != (core.SecretText{}) {
@@ -216,7 +222,11 @@ func (c *Client) signIn(ctx context.Context, operation string) (http.Header, err
 	if !needsLogin(failed) {
 		return nil, failed
 	}
-	c.session, err = c.login(ctx, operation)
+	err = c.config.Login(ctx, func(ctx context.Context) error {
+		var loginErr error
+		c.session, loginErr = c.login(ctx, operation)
+		return loginErr
+	})
 	c.wrong = downloader.ReasonOf(err) == core.DownloadClientWrongLogin
 	return c.session, err
 }

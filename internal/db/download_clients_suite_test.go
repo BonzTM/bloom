@@ -25,6 +25,7 @@ func runDownloadClientEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		"download clients in the order of their names":  testDownloadClientPages,
 		"download client changed by two people":         testDownloadClientRevision,
 		"download client remembers a refused login":     testDownloadClientLogin,
+		"download client takes one sign-in at a time":   testDownloadClientLoginClaims,
 		"download client that is not valid, or is gone": testInvalidDownloadClient,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -154,6 +155,64 @@ func testDownloadClientLogin(t *testing.T, store db.DownloadClientStore) {
 		t.Errorf("another revision: %v", err)
 	}
 	assertDownloadClient(t, store, client)
+}
+
+// Many processes want to sign in at once. One of them gets the turn, and the next one after
+// its release, or when its time is over.
+func testDownloadClientLoginClaims(t *testing.T, store db.DownloadClientStore) {
+	t.Helper()
+	client := newDownloadClient(t, "Client")
+	createDownloadClient(t, store, client)
+	claim := func(after time.Duration) core.DownloadClientLoginClaim {
+		at := siteStart.Add(after)
+		return core.DownloadClientLoginClaim{ID: client.ID, Revision: 1, At: at, Until: at.Add(time.Minute)}
+	}
+	var won atomic.Int32
+	var processes sync.WaitGroup
+	for range 10 {
+		processes.Go(func() {
+			claimed, err := store.ClaimDownloadClientLogin(t.Context(), claim(time.Second))
+			if err != nil {
+				t.Errorf("ClaimDownloadClientLogin: %v", err)
+			}
+			if claimed {
+				won.Add(1)
+			}
+		})
+	}
+	processes.Wait()
+	if won.Load() != 1 {
+		t.Errorf("%d processes sign in at once", won.Load())
+	}
+	try := func(when string, one core.DownloadClientLoginClaim, want bool) {
+		t.Helper()
+		if claimed, err := store.ClaimDownloadClientLogin(t.Context(), one); err != nil || claimed != want {
+			t.Errorf("%s: claimed %t, %v; want %t", when, claimed, err, want)
+		}
+	}
+	release := func(one core.DownloadClientLoginClaim) {
+		t.Helper()
+		if err := store.ReleaseDownloadClientLogin(t.Context(), one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	try("before the release", claim(2*time.Second), false)
+	release(claim(5 * time.Second)) // of somebody else
+	try("after the release of another claim", claim(3*time.Second), false)
+	release(claim(time.Second))
+	try("after the release", claim(3*time.Second), true)
+	try("after a process died", claim(2*time.Minute), true)
+	other, refused := claim(time.Hour), claim(time.Hour)
+	other.Revision, refused.Refused = 2, true
+	try("another revision", other, false)
+	try("a refused login that was not refused", refused, false)
+	if err := store.RecordDownloadClientLogin(t.Context(), client.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	try("refused meanwhile", claim(time.Hour), false)
+	try("a person tries the refused one again", refused, true)
+	other.ID = newDownloadClient(t, "Gone").ID
+	try("a client that is gone", other, false)
 }
 
 func testInvalidDownloadClient(t *testing.T, store db.DownloadClientStore) {
