@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -454,52 +455,80 @@ func numberOf(t *testing.T, text string) int {
 	return number
 }
 
-// checkLiveBackup uses Bloom through its API while the backup runs. Other workers write
-// too, so it does the same without a backup first.
+// heldAfter is how much of a backup is out when it is held. It has a snapshot then, and most of
+// the records are still to be read.
+const heldAfter = 1 << 20
+
+// heldFile takes the first part of a backup, and the rest only after free is closed.
+type heldFile struct {
+	file    *os.File // Not embedded, because io.Copy would then go around Write.
+	written int
+	held    chan struct{} // Closed when the first part is there.
+	free    chan struct{}
+}
+
+func (f *heldFile) Write(data []byte) (int, error) {
+	if before := f.written; before < heldAfter && before+len(data) >= heldAfter {
+		close(f.held)
+		<-f.free
+	}
+	f.written += len(data)
+	return f.file.Write(data)
+}
+
+// checkLiveBackup uses Bloom through its API in the middle of a backup, which cannot go on
+// until the writes have their answers. So none of them waits for the backup, and how fast the
+// disk is does not matter.
 func checkLiveBackup(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
 	if err := s.bloom.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
-	quiet := make(chan error, 1)
-	time.AfterFunc(5*time.Second, func() { quiet <- nil })
-	before, usual := s.writeUntil(ctx, t, "before", quiet)
-	file, temporary := filepath.Join(t.TempDir(), "backup.zip"), t.TempDir()
-	done := make(chan error, 1)
-	go func() {
-		_, err := s.bloom.Backup(ctx, *binary, file, temporary)
-		done <- err
-	}()
-	during, slowest := s.writeUntil(ctx, t, "during", done)
-	s.readBackup(t, file)
-	if slowest > usual+maxWriteWait || during < 2 {
-		t.Errorf("%d writes through the API, and the slowest took %s", during, slowest)
+	const writes = 10
+	usual := s.slowestWrite(ctx, t, "before", writes)
+	name := filepath.Join(t.TempDir(), "backup.zip")
+	file, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	s.measure(t, "%d writes through the API during a backup, the slowest took %s. Before it: %d, and %s",
-		during, slowest.Round(time.Millisecond), before, usual.Round(time.Millisecond))
+	out := &heldFile{file: file, held: make(chan struct{}), free: make(chan struct{})}
+	temporary, done := t.TempDir(), make(chan error, 1)
+	go func() {
+		_, backupErr := s.bloom.BackupTo(ctx, *binary, out, temporary)
+		done <- errors.Join(backupErr, file.Close())
+	}()
+	goOn := sync.OnceValue(func() error {
+		close(out.free)
+		return <-done
+	})
+	defer goOn() //nolint:errcheck // Only a check that has failed already ends here.
+	select {
+	case <-out.held:
+	case err = <-done:
+		done <- err
+		t.Fatalf("the backup ended before it could be held: %v", err)
+	}
+	during := s.slowestWrite(ctx, t, "during", writes)
+	if err = goOn(); err != nil {
+		t.Fatal(err)
+	}
+	s.readBackup(t, name)
+	s.measure(t, "%d writes through the API in the middle of a backup, the slowest took %s. Before it: %s",
+		writes, during.Round(time.Millisecond), usual.Round(time.Millisecond))
 }
 
-// writeUntil renames a role until done answers, and returns how many and the longest wait.
-func (s *site) writeUntil(ctx context.Context, t *testing.T, name string, done <-chan error) (writes int, slowest time.Duration) {
+// slowestWrite makes a role and renames it, and returns the longest wait. Each write must succeed.
+func (s *site) slowestWrite(ctx context.Context, t *testing.T, name string, writes int) (slowest time.Duration) {
 	t.Helper()
 	var role struct{ ID string }
 	s.do(ctx, t, http.StatusCreated, "role-"+name, http.MethodPost, "/roles", object{"name": name, "permissions": []string{"stats.read.own"}}, &role)
-	for {
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Fatal(err)
-			}
-			return writes, slowest
-		default:
-		}
+	for number := range writes {
 		begun := time.Now()
 		s.do(ctx, t, http.StatusOK, "renamed-role", http.MethodPut, "/roles/"+role.ID,
-			object{"name": fmt.Sprintf("%s %d", name, writes), "permissions": []string{"stats.read.own"}}, nil)
+			object{"name": fmt.Sprintf("%s %d", name, number), "permissions": []string{"stats.read.own"}}, nil)
 		slowest = max(slowest, time.Since(begun))
-		writes++
-		time.Sleep(50 * time.Millisecond)
 	}
+	return slowest
 }
 
 func fileSize(t *testing.T, name string) int64 {
