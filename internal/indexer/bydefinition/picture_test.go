@@ -49,6 +49,9 @@ type pictureSite struct {
 	page, answer, index string
 	picture             []byte
 	status              int
+	// pictureCookies come with the picture. The page has one of its own, or none.
+	pictureCookies  []string
+	pageHasNoCookie bool
 	// got has each call after the host, with its cookie and its form.
 	got []string
 }
@@ -63,9 +66,14 @@ func (s *pictureSite) serve(t *testing.T) *world {
 		s.got = append(s.got, strings.TrimSpace(r.Host+r.URL.Path+" ["+r.Header.Get("Cookie")+"] "+string(sent)))
 		switch r.URL.Path {
 		case "/login.php":
-			writer.Header().Set("Set-Cookie", "guest=abcdefgh12345678; Path=/")
+			if !s.pageHasNoCookie {
+				writer.Header().Set("Set-Cookie", "guest=abcdefgh12345678; Path=/")
+			}
 			write(writer, s.page)
 		case "/image.php":
+			for _, cookie := range s.pictureCookies {
+				writer.Header().Add("Set-Cookie", cookie+"; Path=/")
+			}
 			if s.status != 0 {
 				writer.WriteHeader(s.status)
 			}
@@ -128,6 +136,91 @@ func TestSD4PictureOfALogin(t *testing.T) {
 	site.got = nil
 	if sent, err := other.SignIn(t.Context()); sent || kindOf(err) != core.IndexerNeedsPicture || len(site.got) != 1 {
 		t.Errorf("once more: sent %t, %v after %q", sent, err, site.got)
+	}
+}
+
+// Often the script that makes the picture begins the session. So the cookie that belongs to the
+// picture comes with it, and not with the page.
+func TestCookieOfAPicture(t *testing.T) {
+	t.Parallel()
+	source := formSource(usualForm + usualPicture + usualEnd)
+	for name, test := range map[string]struct {
+		site pictureSite
+		want string
+	}{
+		"the first one":        {pictureSite{pageHasNoCookie: true, pictureCookies: []string{"PHPSESSID=first123"}}, "PHPSESSID=first123"},
+		"a new one":            {pictureSite{pictureCookies: []string{"guest=renewed1234"}}, "guest=renewed1234"},
+		"one more":             {pictureSite{pictureCookies: []string{"shown=h41h41h41"}}, "guest=abcdefgh12345678; shown=h41h41h41"},
+		"one that is taken":    {pictureSite{pictureCookies: []string{"guest=; Max-Age=0"}}, ""},
+		"one with the account": {pictureSite{pictureCookies: []string{"last=me-myself", "shown=h41h41h41"}}, "guest=abcdefgh12345678; shown=h41h41h41"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			site := test.site
+			site.page, site.index, site.picture = pictureForm, signedOut, pictureOf(t, png.Encode, 120)
+			w := site.serve(t)
+			picture := askForPicture(t, pictureClient(t, w, source, nameAndPassword()))
+			if bytes.Contains(picture.Form, []byte("me-myself")) {
+				t.Errorf("the name is in %s", picture.Form)
+			}
+			other := pictureClient(t, w, source, nameAndPassword())
+			if err := other.AnswerPicture(picture.Form, "x1"); err != nil {
+				t.Fatal(err)
+			}
+			if sent, err := other.SignIn(t.Context()); !sent || err != nil || !strings.HasPrefix(site.got[2], "site.test/takelogin.php ["+test.want+"] ") {
+				t.Errorf("sent %t, %v after %q, want the cookies %q", sent, err, site.got, test.want)
+			}
+		})
+	}
+}
+
+// Some sites write the value of their cookie into a hidden field, and compare both. The field goes
+// back too.
+func TestHiddenFieldWithTheCookie(t *testing.T) {
+	t.Parallel()
+	source := formSource(usualForm + usualPicture + usualEnd)
+	site := &pictureSite{page: strings.Replace(pictureForm, "<input name=user>", "<input type=hidden name=csrf value=abcdefgh12345678><input name=user>", 1), index: signedOut, picture: pictureOf(t, png.Encode, 120)}
+	client := pictureClient(t, site.serve(t), source, nameAndPassword())
+	if err := client.AnswerPicture(askForPicture(t, client).Form, "x1"); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := client.SignIn(t.Context()); !sent || err != nil || !strings.Contains(site.got[2], "&csrf=abcdefgh12345678&") {
+		t.Errorf("sent %t, %v after %q", sent, err, site.got)
+	}
+}
+
+// The largest form that goes to the person comes back, and one byte more is refused before the
+// picture is asked for. A cookie of the picture counts too.
+func TestLargestFormOfAPicture(t *testing.T) {
+	t.Parallel()
+	source := formSource(usualForm + usualPicture + usualEnd)
+	siteOf := func(length int) *pictureSite {
+		return &pictureSite{
+			page:  strings.Replace(pictureForm, "<input name=user>", "<input type=hidden name=state value="+strings.Repeat("h", length)+"><input name=user>", 1),
+			index: signedOut, picture: pictureOf(t, png.Encode, 120),
+		}
+	}
+	most := core.MaxIndexerPictureForm - len(askForPicture(t, pictureClient(t, siteOf(1).serve(t), source, nameAndPassword())).Form) + 1
+	site := siteOf(most)
+	client := pictureClient(t, site.serve(t), source, nameAndPassword())
+	picture := askForPicture(t, client)
+	if len(picture.Form) != core.MaxIndexerPictureForm {
+		t.Fatalf("the form has %d bytes, want %d", len(picture.Form), core.MaxIndexerPictureForm)
+	}
+	if err := client.AnswerPicture(picture.Form, "x1"); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := client.SignIn(t.Context()); !sent || err != nil || !strings.Contains(site.got[2], strings.Repeat("h", most)) {
+		t.Errorf("sent %t, %v", sent, err)
+	}
+	withCookie := siteOf(most)
+	withCookie.pictureCookies = []string{"one=more"}
+	for calls, site := range map[int]*pictureSite{1: siteOf(most + 1), 2: withCookie} {
+		client = pictureClient(t, site.serve(t), source, nameAndPassword())
+		client.ShowPicture()
+		if sent, err := client.SignIn(t.Context()); sent || kindOf(err) != core.IndexerNoLoginForm || len(site.got) != calls {
+			t.Errorf("above the limit: sent %t, %v after %d calls, want %d", sent, err, len(site.got), calls)
+		}
 	}
 }
 

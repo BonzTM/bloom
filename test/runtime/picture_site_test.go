@@ -79,9 +79,11 @@ func checkPictureSite(ctx context.Context, t *testing.T, s *site) {
 		t.Errorf("a wrong answer gets %d %+v", status, refused)
 	}
 	delete(body, "picture")
+	s.indexer.LongPictureForm(true) // Its ticket is nearly the longest one.
 	body["picture"], _ = s.asked(ctx, t, "/indexers/sites", body)
 	var saved definedSite
 	s.do(ctx, t, http.StatusCreated, "picture-site", http.MethodPost, "/indexers/sites", body, &saved)
+	s.indexer.LongPictureForm(false)
 	if states := s.searchAtOnce(ctx, t, "Pictures", s.api); states[0] != "site done" {
 		t.Errorf("a search says %q", states[0])
 	}

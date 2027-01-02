@@ -24,8 +24,6 @@ const (
 	// maxPictureBytes and maxPictureSide are far above the picture of a login.
 	maxPictureBytes = 256 << 10
 	maxPictureSide  = 1000
-	// maxKeptForm bounds what goes to the person and back beside the picture.
-	maxKeptForm = 32 << 10
 	// shortestPart is the least length of a name or a password for finding it inside of another
 	// text. A shorter one counts only as a whole.
 	shortestPart = 4
@@ -53,7 +51,7 @@ func (c *Client) ShowPicture() { c.showsPicture = true }
 // without asking for the page again.
 func (c *Client) AnswerPicture(form []byte, text string) error {
 	answered := &answeredPicture{text: strings.TrimSpace(text)}
-	if len(form) > maxKeptForm || json.Unmarshal(form, &answered.keptForm) != nil || answered.Page == "" || answered.Form.Picture == nil {
+	if len(form) > core.MaxIndexerPictureForm || json.Unmarshal(form, &answered.keptForm) != nil || answered.Page == "" || answered.Form.Picture == nil {
 		return errors.New("the form of the picture is not valid") // Without its text.
 	}
 	c.answered = answered
@@ -67,10 +65,15 @@ func (c *Client) HasPicture() bool {
 }
 
 // showPicture always returns an error, because the login does not go out. The form is made
-// first, so a site whose form is too long gets no further call.
+// first, so a site whose form is too long gets no further call. It is made again after the
+// picture, whose answer can have the cookie that belongs to it.
 func (c *Client) showPicture(ctx context.Context, run definition.Run, form definition.Form, page string) error {
-	kept, err := c.keepForm(ctx, run, form, page)
+	values, err := c.site.LoginValues(ctx, run)
 	if err != nil {
+		return err
+	}
+	kept := c.keepForm(form, page, values)
+	if _, err = c.withCookies(kept, values); err != nil {
 		return err
 	}
 	address, ok := pictureAddress(page, form)
@@ -97,7 +100,11 @@ func (c *Client) showPicture(ctx context.Context, run definition.Run, form defin
 	if !ok {
 		return reply.Failure("login", core.IndexerPictureUnusable)
 	}
-	return &core.IndexerPictureError{Type: kind, Data: bytes.Clone(response.Body), Form: kept}
+	whole, err := c.withCookies(kept, values)
+	if err != nil {
+		return err
+	}
+	return &core.IndexerPictureError{Type: kind, Data: bytes.Clone(response.Body), Form: whole}
 }
 
 func unusableWhen(err error, kind core.IndexerErrorKind) error {
@@ -128,27 +135,38 @@ func pictureType(data []byte) (string, bool) {
 	return "image/" + format, true
 }
 
-// keepForm is what comes back with the answer. The name, the password, and a code are never in
-// it: Bloom has them, and puts them in when the answer is there.
-func (c *Client) keepForm(ctx context.Context, run definition.Run, form definition.Form, page string) ([]byte, error) {
-	values, err := c.site.LoginValues(ctx, run)
-	if err != nil {
-		return nil, err
-	}
-	holds := func(text string) bool { return c.guard.HoldsSecret(text) || holdsValue(text, values) }
-	form.Fields = slices.DeleteFunc(slices.Clone(form.Fields), func(field definition.FormField) bool {
-		return field.Name == form.Picture.Field || slices.Contains(form.Names, field.Name) || holds(field.Name) || holds(field.Value)
-	})
+// keepForm is what comes back with the answer, without its cookies. The name, the password, and a
+// code are never in it: Bloom has them, and puts them in when the answer is there.
+func (c *Client) keepForm(form definition.Form, page string, values []string) keptForm {
 	cookies, _ := c.cookies.Kept()
-	kept := keptForm{Page: page, Form: form, Cookies: slices.DeleteFunc(cookies, func(cookie outbound.Cookie) bool { return holdsValue(cookie.Value, values) })}
+	// Every cookie is a secret of the site, but the form has them anyway.
+	isCookie := func(value string) bool {
+		return !holdsValue(value, values) && slices.ContainsFunc(cookies, func(cookie outbound.Cookie) bool { return cookie.Value == value })
+	}
+	form.Fields = slices.DeleteFunc(slices.Clone(form.Fields), func(field definition.FormField) bool {
+		return field.Name == form.Picture.Field || slices.Contains(form.Names, field.Name) ||
+			c.holdsLogin(field.Name, values) || c.holdsLogin(field.Value, values) && !isCookie(field.Value)
+	})
+	return keptForm{Page: page, Form: form}
+}
+
+// withCookies adds those of this moment. It refuses a form that is too long, or whose addresses
+// have a part of the login.
+func (c *Client) withCookies(kept keptForm, values []string) ([]byte, error) {
+	cookies, _ := c.cookies.Kept()
+	kept.Cookies = slices.DeleteFunc(cookies, func(cookie outbound.Cookie) bool { return holdsValue(cookie.Value, values) })
 	text, err := json.Marshal(kept)
 	if err != nil {
 		return nil, err
 	}
-	if len(text) > maxKeptForm || holds(page) || holds(form.Base) || holds(form.Action) {
+	if len(text) > core.MaxIndexerPictureForm || c.holdsLogin(kept.Page, values) || c.holdsLogin(kept.Form.Base, values) || c.holdsLogin(kept.Form.Action, values) {
 		return nil, reply.Failure("login", core.IndexerNoLoginForm)
 	}
 	return text, nil
+}
+
+func (c *Client) holdsLogin(text string, values []string) bool {
+	return c.guard.HoldsSecret(text) || holdsValue(text, values)
 }
 
 // holdsValue finds a value of the login as it is, or as an address or a form has it.

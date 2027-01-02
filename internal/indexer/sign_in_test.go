@@ -1,6 +1,7 @@
 package indexer_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -41,6 +42,8 @@ type accounts struct {
 	picture string
 	// hasPicture says that its definition knows one.
 	hasPicture bool
+	// formLength makes the form of the picture longer, up to this many bytes.
+	formLength int
 	shown      int
 }
 
@@ -89,7 +92,9 @@ func (s *passwordSite) pictureFirst(ctx context.Context) error {
 	s.accounts.mu.Lock()
 	defer s.accounts.mu.Unlock()
 	s.accounts.shown++
-	return &core.IndexerPictureError{Type: "image/png", Data: []byte(picture), Form: fmt.Appendf(nil, `{"Number":%d}`, s.accounts.shown)}
+	form := fmt.Appendf(nil, `{"Number":%d}`, s.accounts.shown)
+	form = append(form, bytes.Repeat([]byte(" "), max(0, s.accounts.formLength-len(form)))...)
+	return &core.IndexerPictureError{Type: "image/png", Data: []byte(picture), Form: form}
 }
 
 func (s *passwordSite) readsPicture() bool {

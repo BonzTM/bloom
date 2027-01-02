@@ -193,6 +193,14 @@ func IsWaitOfSite(reason string) bool {
 	}
 }
 
+const (
+	// MaxIndexerPictureForm is the longest Form of an IndexerPictureError.
+	MaxIndexerPictureForm = 32 << 10
+	// MaxIndexerPictureTicket is the longest ticket that a person sends back with an answer. It
+	// has the form in it, and is longer: both the form and the sealed ticket are base64.
+	MaxIndexerPictureTicket = 64 << 10
+)
+
 // IndexerPictureError is IndexerNeedsPicture with the picture, for the person who asked. Its text
 // has neither the picture nor the form.
 type IndexerPictureError struct {

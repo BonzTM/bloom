@@ -244,6 +244,25 @@ func TestTicketThatDoesNotFit(t *testing.T) {
 	}
 }
 
+// The ticket of the largest form is one that Bloom takes back.
+func TestTicketOfTheLargestForm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPictureHarness(t)
+		defer signIns(t, h.service)()
+		h.endSession()
+		h.world.accounts.formLength = core.MaxIndexerPictureForm
+		wish := indexer.PictureWish{AccountID: reader}
+		_, err := h.service.TestWithPicture(t.Context(), site.ID, false, wish)
+		wish.Ticket, wish.Answer = shownPicture(t, err).Ticket, "x7Kp"
+		if len(wish.Ticket) > core.MaxIndexerPictureTicket {
+			t.Errorf("the ticket has %d letters, and the API takes %d", len(wish.Ticket), core.MaxIndexerPictureTicket)
+		}
+		if _, err = h.service.TestWithPicture(t.Context(), site.ID, false, wish); err != nil {
+			t.Errorf("with the answer: %v", err)
+		}
+	})
+}
+
 // Two people read their own pictures in two processes. The login goes out once.
 func TestTwoPeopleReadPictures(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

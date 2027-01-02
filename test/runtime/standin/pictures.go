@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -60,6 +61,18 @@ type pictures struct {
 	// session is the number of the last one, and known says that the site knows it.
 	session int
 	known   bool
+	// isLong says that the form has a long hidden field, as some frameworks write one.
+	isLong bool
+}
+
+// longState is nearly the most that Bloom keeps of a form.
+const longState = 31 << 10
+
+// LongPictureForm gives the login form of /pictures a long hidden field, or takes it away.
+func (i *Indexer) LongPictureForm(on bool) {
+	i.pictures.mu.Lock()
+	defer i.pictures.mu.Unlock()
+	i.pictures.isLong = on
 }
 
 // EndPictureLogin makes /pictures forget its session.
@@ -85,13 +98,21 @@ func (p *pictures) form(w http.ResponseWriter, _ *http.Request) {
 	p.given++
 	hash := fmt.Sprint("hash-", p.given)
 	p.open[hash] = true
+	state := ""
+	if p.isLong {
+		state = `<input type="hidden" name="state" value="` + strings.Repeat("s", longState) + `">`
+	}
 	p.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: "guest", Value: passwordSession + "guest", Path: "/"}) //nolint:gosec // The stand-in has no HTTPS.
 	writeText(w, "text/html", `<form method="post" action="takelogin.php"><table><tr><td><input type="text" name="username"><tr><td><input type="password" name="password">`+
 		`<tr><td><img src="image.php?action=regimage&amp;imagehash=`+hash+`" border="0" alt="CAPTCHA" />`+
-		`<tr><td><input type="text" name="imagestring"><input type="hidden" name="imagehash" value="`+hash+`"></table></form>`)
+		`<tr><td><input type="text" name="imagestring"><input type="hidden" name="imagehash" value="`+hash+`">`+state+`</table></form>`)
 }
 
+// guestOf is the cookie that belongs to a picture.
+func guestOf(number int) string { return fmt.Sprint(passwordSession, "guest-", number) }
+
+// image begins the session of the visitor, as the script of many sites does. The page before it
+// has no cookie.
 func (p *pictures) image(w http.ResponseWriter, r *http.Request) {
 	number := 0
 	if _, err := fmt.Sscanf(r.URL.Query().Get("imagehash"), "hash-%d", &number); err != nil {
@@ -102,6 +123,7 @@ func (p *pictures) image(w http.ResponseWriter, r *http.Request) {
 	if err := png.Encode(&data, image.NewGray(image.Rect(0, 0, firstWidth+number, 30))); err != nil {
 		panic(err) // It writes into memory.
 	}
+	http.SetCookie(w, &http.Cookie{Name: "guest", Value: guestOf(number), Path: "/"}) //nolint:gosec // The stand-in has no HTTPS.
 	w.Header().Set("Content-Type", "image/png")
 	if _, err := w.Write(data.Bytes()); err != nil {
 		return // The caller is gone.
@@ -116,7 +138,7 @@ func (p *pictures) signIn(w http.ResponseWriter, r *http.Request) {
 	guest, cookieErr := r.Cookie("guest")
 	isRead := err == nil && p.open[hash] && r.PostFormValue("imagestring") == textOfPicture(number)
 	delete(p.open, hash)
-	if !isRead || cookieErr != nil || guest.Value != passwordSession+"guest" || r.PostFormValue("username") != "me" || r.PostFormValue("password") != SitePassword {
+	if !isRead || cookieErr != nil || guest.Value != guestOf(number) || p.isLong && len(r.PostFormValue("state")) != longState || r.PostFormValue("username") != "me" || r.PostFormValue("password") != SitePassword {
 		writeText(w, "text/html", `<table><tr><td class="embedded"><h2>Login failed!</h2></table>`)
 		return
 	}

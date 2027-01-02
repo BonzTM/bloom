@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
@@ -82,8 +83,15 @@ func TestPictureWithoutItsParts(t *testing.T) {
 		t.Errorf("the service got %q", h.indexerSites.calls)
 	}
 	// The harness takes no body of this size.
-	if wrong := (pictureAnswer{ticket: strings.Repeat("t", maxPictureTicket+1), answer: "x", isSent: true}).wrong(); len(wrong) != 1 || wrong[0].Field != "picture.ticket" {
+	longest := strings.Repeat("t", core.MaxIndexerPictureTicket)
+	if wrong := (pictureAnswer{ticket: longest + "t", answer: "x", isSent: true}).wrong(); len(wrong) != 1 || wrong[0].Field != "picture.ticket" {
 		t.Errorf("a long ticket: %+v", wrong)
+	}
+	if wrong := (pictureAnswer{ticket: longest, answer: "x", isSent: true}).wrong(); wrong != nil {
+		t.Errorf("the longest ticket: %+v", wrong)
+	}
+	if limit := loadOpenAPI(t).validator.Components.Schemas["PictureAnswer"].Value.Properties["ticket"].Value.MaxLength; limit == nil || *limit != core.MaxIndexerPictureTicket {
+		t.Errorf("the contract has the limit %v, want %d", limit, core.MaxIndexerPictureTicket)
 	}
 	// The longest answer, in letters and not in bytes.
 	most := `{"picture":{"ticket":"t","answer":" ` + strings.Repeat("ж", 100) + ` "}}`

@@ -9299,7 +9299,7 @@ components:
       required: [ticket, answer]
       additionalProperties: false
       properties:
-        ticket: { type: string, minLength: 1, maxLength: 49152, description: "The one of the picture." }
+        ticket: { type: string, minLength: 1, maxLength: 65536, description: "The one of the picture." }
         answer: { type: string, minLength: 1, maxLength: 100, description: "What the picture shows. Spaces around it do not count." }
     ErrorResponse:
       type: object

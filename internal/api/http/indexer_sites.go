@@ -57,10 +57,7 @@ type indexerSiteRequest struct {
 	Revision *int64 `json:"revision"`
 }
 
-const (
-	maxPictureTicket = 48 << 10
-	maxPictureAnswer = 100
-)
+const maxPictureAnswer = 100
 
 // pictureAnswer comes with the ticket of the picture that it is for. Without one, its zero value
 // stays.
@@ -89,7 +86,7 @@ func (p pictureAnswer) wrong() []httputil.FieldError {
 	switch {
 	case !p.isSent || p.isNull:
 		return []httputil.FieldError{{Field: "picture", Code: "required", Message: "must be an object with a ticket and an answer"}}
-	case p.ticket == "" || len(p.ticket) > maxPictureTicket:
+	case p.ticket == "" || len(p.ticket) > core.MaxIndexerPictureTicket:
 		return []httputil.FieldError{{Field: "picture.ticket", Code: "invalid", Message: "must be the one of the picture"}}
 	case p.answer == "" || utf8.RuneCountInString(p.answer) > maxPictureAnswer:
 		return []httputil.FieldError{{Field: "picture.answer", Code: "invalid", Message: "must be what the picture shows, in 1 to 100 characters"}}

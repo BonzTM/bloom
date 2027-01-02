@@ -19,12 +19,18 @@ const (
 	ticketPurpose = "indexer-site-picture"
 	// ticketTime is a limit of Bloom. A site can end its picture earlier.
 	ticketTime = 10 * time.Minute
-	// maxTicket is longer than each ticket that Bloom makes, and maxAnswer than each picture.
-	maxTicket = 48 << 10
+	// maxAnswer is longer than what a picture shows.
 	maxAnswer = 100
+	// ticketFrame is more than a ticket has beside the form, with its seal.
+	ticketFrame = 1 << 10
+	// longestTicket is the length of a ticket with the longest form, which is base64 in it.
+	longestTicket = ((core.MaxIndexerPictureForm+2)/3*4 + ticketFrame + 2) / 3 * 4
 	// newSite stands for a site that is not stored yet, so each check of it has another ID.
 	newSite = "new"
 )
+
+// This does not compile when a person could not send the longest ticket back.
+const _ = uint(core.MaxIndexerPictureTicket - longestTicket)
 
 // pictured is a client whose site can show a picture at its login.
 type pictured interface {
@@ -106,7 +112,7 @@ func (s *Service) signInAs(ctx context.Context, client SiteClient, wish loginWis
 // openTicket returns nil for every ticket that does not fit. Then the person gets another picture.
 func (s *Service) openTicket(wish loginWish) []byte {
 	answer := strings.TrimSpace(wish.Answer)
-	if answer == "" || utf8.RuneCountInString(answer) > maxAnswer || len(wish.Ticket) > maxTicket {
+	if answer == "" || utf8.RuneCountInString(answer) > maxAnswer || len(wish.Ticket) > core.MaxIndexerPictureTicket {
 		return nil
 	}
 	sealed, err := base64.RawURLEncoding.DecodeString(wish.Ticket)
