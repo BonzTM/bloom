@@ -11,7 +11,7 @@ non-root user, and needs no writable path except the SQLite folder.
 | Tag | Use it to |
 |---|---|
 | `main` | follow the latest change that passed every check |
-| `main-<commit>` | pin one exact build; this tag never moves |
+| `main-<commit>` | pin one exact build; this tag never moves. Merges in quick succession share one image, so not every commit has one |
 
 The database holds sessions, settings, and uploads. With PostgreSQL, the container
 stores nothing on disk.

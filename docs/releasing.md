@@ -26,6 +26,16 @@ flowchart LR
 
 Moving tags never go backwards. A run again for an older commit leaves `main` as it is.
 
+## Several changes at once
+
+- **Merges to `main`:** one run builds, and at most one waits. A newer merge takes the place of the one that
+  waits, and GitHub shows that run as canceled. So the image of `main` is the newest state, and a commit in
+  between can have no `main-<commit>` image. To get one, run its workflow again while no other run waits:
+  it takes the place of a waiting one too, also when that is newer. A run that has begun is never cut off.
+- **Version tags:** each one is built, and no merge or other tag takes its place. Its run does not wait
+  for those of `main`.
+- **Moving the tags:** one run at a time, for `main` and all versions together.
+
 ## Publish a version
 
 1. Move the `Unreleased` entries of the [changelog](../CHANGELOG.md) under the version.
