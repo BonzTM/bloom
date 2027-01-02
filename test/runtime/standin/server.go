@@ -28,6 +28,7 @@ const (
 // Call is one request that Bloom sent. It has no headers, because they carry keys.
 type Call struct {
 	At     time.Time `json:"at"`
+	Ended  time.Time `json:"ended,omitzero"` // When the answer left, or zero while there is none.
 	Method string    `json:"method"`
 	Path   string    `json:"path"`
 	Query  string    `json:"query,omitempty"`
@@ -160,7 +161,7 @@ func (s *Server) record(next http.Handler) http.Handler {
 		next.ServeHTTP(answer, r)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.calls[index].Status = answer.status
+		s.calls[index].Status, s.calls[index].Ended = answer.status, time.Now()
 	})
 }
 

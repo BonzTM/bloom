@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -326,7 +329,15 @@ func checkOverlap(ctx context.Context, t *testing.T, s *signupSite) {
 		}
 		return nil
 	})
+	kept := make(chan struct{})
+	stuck := time.AfterFunc(stuckChange, func() {
+		defer close(kept)
+		s.keepStuckChange(ctx, t)
+	})
 	changed, body, err := s.api.Send(ctx, http.MethodPatch, s.people()+"/"+id, object{"disabled": true})
+	if !stuck.Stop() {
+		<-kept
+	}
 	if err != nil || changed >= http.StatusBadRequest {
 		t.Errorf("the administrator got %d (%v): %s", changed, err, body)
 	}
@@ -337,6 +348,61 @@ func checkOverlap(ctx context.Context, t *testing.T, s *signupSite) {
 		t.Errorf("%d deletes, disabled: %t; want no delete and the change of the administrator", deletes, s.jellyfin.Disabled(id))
 	}
 	s.uses(ctx, t, invite, 1)
+}
+
+// stuckChange is when the signup of checkOverlap has lost: it has 5 s, and its own change of
+// the person needs 1.5 s of them. The change of the administrator needs 1.5 s too.
+const stuckChange = 3500 * time.Millisecond
+
+// keepStuckChange writes down who waits for what: the locks and the signups in the
+// database, the connections of the media server with their unsent bytes and repeats, and
+// each goroutine of Bloom, which ends with that. The signup has already failed.
+func (s *signupSite) keepStuckChange(ctx context.Context, t *testing.T) {
+	t.Helper()
+	t.Errorf("the change of the administrator still runs after %s; see overlap-*.txt, server.log and the end of each call in jellyfin-calls.json", stuckChange)
+	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	began := time.Now().UTC().Format(time.RFC3339Nano)
+	stored, err := records.Read(readCtx, s.database.Driver, s.database.DSN)
+	if err != nil {
+		t.Errorf("read the locks: %v", err)
+	}
+	connections, err := connectionsOf(s.jellyfin.URL)
+	if err != nil {
+		t.Logf("no list of connections: %v", err)
+	}
+	if err := s.bloom.Dump(); err != nil {
+		t.Error(err)
+	}
+	locks := fmt.Sprintf("read at %s\nmedia_user_locks: %v\ninvite_provisioning_failures: %v\n", began,
+		stored["media_user_locks"].Rows, stored["invite_provisioning_failures"].Rows)
+	for name, content := range map[string][]byte{"overlap-locks.txt": []byte(locks), "overlap-connections.txt": []byte(connections)} {
+		if err := os.WriteFile(filepath.Join(s.evidence, name), content, 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// connectionsOf returns what Linux knows about each TCP connection of a server, and the
+// head of the table.
+func connectionsOf(address string) (string, error) {
+	_, port, _ := strings.Cut(strings.TrimPrefix(address, "http://"), ":")
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return "", fmt.Errorf("read the port of %s: %w", address, err)
+	}
+	table, err := os.ReadFile("/proc/net/tcp")
+	if err != nil {
+		return "", err
+	}
+	head, rest, _ := strings.Cut(string(table), "\n")
+	kept := []string{head}
+	for line := range strings.Lines(rest) {
+		if strings.Contains(line, fmt.Sprintf(":%04X ", number)) {
+			kept = append(kept, strings.TrimRight(line, " \n"))
+		}
+	}
+	return strings.Join(kept, "\n") + "\n", nil
 }
 
 // checkLateSignup: Bloom gives up, and the media server creates the person later.
