@@ -74,6 +74,22 @@ func (s *site) addClient(ctx context.Context, t *testing.T, name string) downloa
 	return saved
 }
 
+// clientChecked waits until the running version has checked each client once, which takes
+// up to a minute.
+func (s *site) clientChecked(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.wait(ctx, t, minutePass, "the download client was checked", func(ctx context.Context) error {
+		var states struct{ Items []connection }
+		err := s.api.Expect(ctx, http.StatusOK, "client-checked", http.MethodGet, "/connections", nil, &states)
+		for _, state := range states.Items {
+			if state.Kind == "download_client" && state.Status != "ok" {
+				err = errors.Join(err, fmt.Errorf("%s is %s", state.Name, state.Status))
+			}
+		}
+		return err
+	})
+}
+
 // checkClientsOff: IX-1 as DL-1 asks, on a new installation.
 func checkClientsOff(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()

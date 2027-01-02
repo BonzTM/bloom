@@ -45,6 +45,9 @@ func checkModulesOff(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
 	t.Helper()
 	if olderHas(t, "/modules/{name}") {
 		s.moduleIsOn(ctx, t, "indexers")
+		if olderHas(t, clientsPath) {
+			s.moduleIsOn(ctx, t, "downloaders")
+		}
 		return
 	}
 	if got := s.modules(ctx, t, "modules-after-upgrade"); !slices.Equal(got, []module{{Name: "indexers", Status: "off"}, {Name: "downloaders", Status: "off"}}) {
