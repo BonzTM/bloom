@@ -408,6 +408,7 @@ type Querier interface {
 	// The source has nothing new. The set in use stays, and the lease ends.
 	KeepDefinitionSet(ctx context.Context, arg KeepDefinitionSetParams) (int64, error)
 	KeepNameOfDownloadClient(ctx context.Context, clientID string) error
+	LastDownloadAnswer(ctx context.Context, arg LastDownloadAnswerParams) (time.Time, error)
 	LinkImportUpload(ctx context.Context, arg LinkImportUploadParams) (int64, error)
 	ListAccountAPIKeys(ctx context.Context, arg ListAccountAPIKeysParams) ([]ListAccountAPIKeysRow, error)
 	ListAccountMappedRoles(ctx context.Context, arg ListAccountMappedRolesParams) ([]string, error)

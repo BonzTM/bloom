@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,22 +128,55 @@ func (s *downloads) EndDownloadSend(ctx context.Context, intent core.DownloadInt
 		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
 	}
 	started, next, at := core.NormalizeTime(intent.At), core.NormalizeTime(outcome.NextTryAt), core.NormalizeTime(outcome.At)
-	var err error
+	updated, err := s.answerTime(ctx, intent.ID, outcome)
+	if err != nil {
+		return wrapDB(operation, err)
+	}
 	if s.postgres != nil {
 		_, err = s.postgres.EndDownloadSend(ctx, postgres.EndDownloadSendParams{
 			ID: intent.ID, IntentAt: postgresNullableTime(&started), Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
-			NextTryAt: next, JobID: outcome.JobID, EndedAt: at, KeepIntent: boolToInt32(canHaveJob), KeepRef: boolToInt32(keepsRef(outcome)),
+			NextTryAt: next, JobID: outcome.JobID, EndedAt: at, UpdatedAt: updated, KeepIntent: boolToInt32(canHaveJob), KeepRef: boolToInt32(keepsRef(outcome)),
 		})
 	} else {
 		_, err = s.sqlite.EndDownloadSend(ctx, sqlite.EndDownloadSendParams{
 			ID: intent.ID, IntentAt: sqliteNullableTime(&started), Phase: string(outcome.Phase), Reason: outcome.Reason, Tries: int64(outcome.Tries),
-			NextTryAt: formatSQLiteTime(next), JobID: outcome.JobID, EndedAt: formatSQLiteTime(at), KeepIntent: boolToInt64(canHaveJob), KeepRef: boolToInt64(keepsRef(outcome)),
+			NextTryAt: formatSQLiteTime(next), JobID: outcome.JobID, EndedAt: formatSQLiteTime(at), UpdatedAt: formatSQLiteTime(updated), KeepIntent: boolToInt64(canHaveJob), KeepRef: boolToInt64(keepsRef(outcome)),
 		})
 	}
 	if err == nil && canHaveJob {
 		err = s.hurryLook(ctx, intent.ID, at)
 	}
 	return wrapDB(operation, err)
+}
+
+// answerTime is when a send ended. An answer of a client never gets an earlier time than the
+// one before it, because the alerts ask for the newest ones, and the clock can go back.
+func (s *downloads) answerTime(ctx context.Context, downloadID string, outcome core.DownloadOutcome) (time.Time, error) {
+	const refused = string(core.DownloadClientRejected)
+	at := core.NormalizeTime(outcome.At)
+	if outcome.Phase != core.DownloadFollowing && (outcome.Phase != core.DownloadNotAccepted || outcome.Reason != refused) {
+		return at, nil
+	}
+	var last time.Time
+	var err error
+	if s.postgres != nil {
+		last, err = s.postgres.LastDownloadAnswer(ctx, postgres.LastDownloadAnswerParams{DownloadID: downloadID, RefusedReason: refused})
+	} else {
+		var text string
+		if text, err = s.sqlite.LastDownloadAnswer(ctx, sqlite.LastDownloadAnswerParams{DownloadID: downloadID, RefusedReason: refused}); err == nil {
+			last, err = parseSQLiteTime(text)
+		}
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return at, nil
+	case err != nil:
+		return time.Time{}, err
+	case at.After(last):
+		return at, nil
+	default:
+		return last.Add(core.TimestampPrecision).UTC(), nil
+	}
 }
 
 // hurryLook is a statement of its own. In one transaction, it would lock the download before

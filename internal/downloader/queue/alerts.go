@@ -78,7 +78,7 @@ func causeOf(client core.ClientSends, works bool) core.AlertCause {
 		cause.Presence, cause.Reason = core.AlertPresent, core.AlertReasonSendsRefused
 	case !client.UncertainSince.IsZero():
 		cause.Presence, cause.Reason = core.AlertPresent, core.AlertReasonSendsUncertain
-		cause.Since, cause.After = client.UncertainSince, uncertainFor
+		cause.Since, cause.FixedSince, cause.After = client.UncertainSince, true, uncertainFor
 	}
 	return cause
 }

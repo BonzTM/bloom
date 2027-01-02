@@ -17,6 +17,8 @@ import (
 
 // sendRig is one download client at the other end, and the site of its releases.
 type sendRig struct {
+	// clock is the one of the computer, which the worker and the person share.
+	clock  *movedClock
 	store  db.DownloadStore
 	desk   *queue.Desk
 	client core.DownloadClientRecord
@@ -41,11 +43,11 @@ func (r *alertRig) useSends() *sendRig {
 	id, err := core.NewID()
 	r.must(err)
 	now := core.NormalizeTime(time.Now())
-	s := &sendRig{store: store, client: core.DownloadClientRecord{RegisteredDownloadClient: core.RegisteredDownloadClient{
+	s := &sendRig{clock: &movedClock{}, store: store, client: core.DownloadClientRecord{RegisteredDownloadClient: core.RegisteredDownloadClient{
 		ID: id, Kind: core.DownloadClientSABnzbd, Name: "SAB", Address: "http://10.9.8.7:7878", Revision: 1, CreatedAt: now, UpdatedAt: now,
 	}}}
 	r.must(clients.CreateDownloadClient(r.Context(), s.client))
-	s.desk, err = queue.NewDesk(store, s, clients, systemClock{})
+	s.desk, err = queue.NewDesk(store, s, clients, s.clock)
 	r.must(err)
 	r.sends = s
 	return s
@@ -294,7 +296,7 @@ func alertShortUncertainSends(r *alertRig) {
 
 func alertSendsFlap(r *alertRig) {
 	s := r.useSends()
-	clock := &movedClock{}
+	clock := s.clock
 	defer r.start(clock)()
 	defer r.start(clock)()
 	id := r.send(core.DownloadUncertain)
@@ -338,6 +340,79 @@ func alertSendsOverRestarts(r *alertRig) {
 	time.Sleep(9 * time.Minute)
 	r.want("the end", "wants opened", "wants ended")
 	stop()
+}
+
+// alertRefusedBeforeClockBack: the answers keep their order, also when the clock comes to the
+// times of the old ones again.
+func alertRefusedBeforeClockBack(r *alertRig) {
+	clock := r.useSends().clock
+	defer r.start(clock)()
+	for range 3 {
+		r.send(core.DownloadRefused)
+	}
+	r.want("3 refusals", "wants opened")
+	clock.set(-2 * time.Hour)
+	time.Sleep(5 * time.Minute)
+	r.want("the refusals are still the newest answers", "wants opened")
+	r.phase(r.send(takes), core.DownloadFollowing)
+	time.Sleep(15 * time.Minute)
+	r.want("the client took one after that", "wants opened", "wants ended")
+	time.Sleep(4 * time.Hour)
+	r.want("the clock passed the times of the refusals again", "wants opened", "wants ended")
+	for range 3 {
+		r.send(core.DownloadRefused)
+	}
+	r.want("3 new refusals", "wants opened", "wants ended", "wants opened")
+}
+
+func alertRefusedWhileClockAhead(r *alertRig) {
+	clock := r.useSends().clock
+	defer r.start(clock)()
+	r.send(core.DownloadRefused)
+	clock.set(2 * time.Hour)
+	r.send(core.DownloadRefused)
+	clock.set(0)
+	r.phase(r.send(takes), core.DownloadFollowing)
+	r.send(core.DownloadRefused)
+	r.send(core.DownloadRefused)
+	time.Sleep(4 * time.Hour)
+	r.want("never 3 refusals in a row")
+	r.send(core.DownloadRefused)
+	r.want("the third one", "wants opened")
+}
+
+// alertAwayBetweenUncertain: the second send does not inherit the time of the first one.
+func alertAwayBetweenUncertain(r *alertRig) {
+	s := r.useSends()
+	defer r.start(&movedClock{})()
+	first := r.send(core.DownloadUncertain)
+	r.send(core.DownloadUncertain)
+	s.set(func() { s.away = true })
+	time.Sleep(time.Hour)
+	r.want("the client is away", "wants opened")
+	_, err := s.desk.GiveUp(r.Context(), first)
+	r.must(err)
+	s.set(func() { s.away = false })
+	time.Sleep(5 * time.Minute)
+	r.want("the second one for 4 minutes, and for 5 after the client was back", "wants opened")
+	time.Sleep(4 * time.Minute)
+	r.want("the second one for 13 minutes with a client that works", "wants opened", "wants opened")
+}
+
+func alertClockBackBetweenUncertain(r *alertRig) {
+	s := r.useSends()
+	clock := s.clock
+	defer r.start(clock)()
+	first := r.send(core.DownloadUncertain)
+	time.Sleep(time.Minute)
+	clock.set(-2 * time.Hour)
+	r.send(core.DownloadUncertain)
+	_, err := s.desk.GiveUp(r.Context(), first)
+	r.must(err)
+	time.Sleep(5 * time.Minute)
+	r.want("the second one for 9 minutes")
+	time.Sleep(3 * time.Minute)
+	r.want("the second one for 12 minutes", "wants opened")
 }
 
 // alertSendsAfterRestore: what had not been sent in the backup is uncertain, all at once.

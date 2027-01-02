@@ -69,6 +69,10 @@ type AlertCause struct {
 	// that what was there before has ended, so an alert that is not open counts only from
 	// then on. This only takes time away: nothing is added for what nobody saw.
 	Since time.Time
+	// FixedSince says that Since never changes while the same thing lasts, so that an earlier
+	// one means another thing too. Without it, the owner can correct a time after the clock
+	// went back.
+	FixedSince bool
 	// After is how long the cause must last before the alert opens.
 	After time.Duration
 	// Held says that the time counts and the alert must not open yet: a wider cause hides

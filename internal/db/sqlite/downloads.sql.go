@@ -260,10 +260,10 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 const endDownloadSend = `-- name: EndDownloadSend :execrows
 UPDATE downloads
 SET phase = ?1, reason = ?2, tries = ?3, next_try_at = ?4,
-    job_id = ?5, claim_until = ?6, updated_at = ?6,
-    intent_at = CASE WHEN CAST(?7 AS INTEGER) = 1 THEN intent_at ELSE NULL END,
-    sealed_ref = CASE WHEN CAST(?8 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE id = ?9 AND phase IN ('sending', 'uncertain') AND intent_at = ?10
+    job_id = ?5, claim_until = ?6, updated_at = ?7,
+    intent_at = CASE WHEN CAST(?8 AS INTEGER) = 1 THEN intent_at ELSE NULL END,
+    sealed_ref = CASE WHEN CAST(?9 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE id = ?10 AND phase IN ('sending', 'uncertain') AND intent_at = ?11
 `
 
 type EndDownloadSendParams struct {
@@ -273,6 +273,7 @@ type EndDownloadSendParams struct {
 	NextTryAt  string
 	JobID      string
 	EndedAt    string
+	UpdatedAt  string
 	KeepIntent int64
 	KeepRef    int64
 	ID         string
@@ -288,6 +289,7 @@ func (q *Queries) EndDownloadSend(ctx context.Context, arg EndDownloadSendParams
 		arg.NextTryAt,
 		arg.JobID,
 		arg.EndedAt,
+		arg.UpdatedAt,
 		arg.KeepIntent,
 		arg.KeepRef,
 		arg.ID,
@@ -596,6 +598,26 @@ WHERE client_id = ?1
 func (q *Queries) KeepNameOfDownloadClient(ctx context.Context, clientID string) error {
 	_, err := q.db.ExecContext(ctx, keepNameOfDownloadClient, clientID)
 	return err
+}
+
+const lastDownloadAnswer = `-- name: LastDownloadAnswer :one
+SELECT updated_at FROM downloads
+WHERE client_id = (SELECT d.client_id FROM downloads AS d WHERE d.id = ?1)
+  AND (phase = 'following' OR (phase = 'failed' AND reason = CAST(?2 AS TEXT)))
+ORDER BY updated_at DESC
+LIMIT 1
+`
+
+type LastDownloadAnswerParams struct {
+	DownloadID    string
+	RefusedReason string
+}
+
+func (q *Queries) LastDownloadAnswer(ctx context.Context, arg LastDownloadAnswerParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, lastDownloadAnswer, arg.DownloadID, arg.RefusedReason)
+	var updated_at string
+	err := row.Scan(&updated_at)
+	return updated_at, err
 }
 
 const listDownloads = `-- name: ListDownloads :many

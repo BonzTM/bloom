@@ -1021,4 +1021,13 @@ func testClientSends(t *testing.T, s *downloadSuite) {
 	want("2 uncertain ones", 3, first)
 	end(core.DownloadFollowing, "")
 	want("the client took one", 2, first)
+	back := after
+	after = -30 * time.Minute // The clock goes back, to before every answer.
+	end(core.DownloadFollowing, "")
+	want("the client took another one, and the clock was behind", 1, first)
+	end(core.DownloadNotAccepted, core.DownloadClientRejected)
+	want("a refusal after that", 1, first)
+	after = back
+	end(core.DownloadNotAccepted, core.DownloadClientRejected)
+	want("the clock is right again", 2, first)
 }
