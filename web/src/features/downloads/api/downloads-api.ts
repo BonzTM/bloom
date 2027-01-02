@@ -14,6 +14,10 @@ import {
 
 const PATH = "api/v1/downloaders/downloads";
 
+// Above the 75 seconds after which the server ends such an answer: it asks the download client,
+// and NZBGet can take a while to pause a job.
+const CLIENT_TIMEOUT_MS = 80_000;
+
 export class DownloadsApi {
   readonly #client: ApiClient;
 
@@ -80,7 +84,7 @@ export class DownloadsApi {
     return this.#client.requestJson(
       `${PATH}/${id}/removal`,
       removalPlanSchema,
-      { signal },
+      { signal, timeoutMs: CLIENT_TIMEOUT_MS },
     );
   }
 
@@ -88,6 +92,7 @@ export class DownloadsApi {
     return this.#client.requestJson(`${PATH}/${id}/removal`, downloadSchema, {
       method: "POST",
       body: { way },
+      timeoutMs: CLIENT_TIMEOUT_MS,
     });
   }
 

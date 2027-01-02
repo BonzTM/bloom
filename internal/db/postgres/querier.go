@@ -298,7 +298,8 @@ type Querier interface {
 	// A site finishes once. A late answer after the end of its time changes nothing.
 	FinishReleaseSearchSite(ctx context.Context, arg FinishReleaseSearchSiteParams) (int64, error)
 	// A job can exist after an intent, and after a restore also without one. After Give up, somebody
-	// who waits for it has some time to see it.
+	// who waits for it has some time to see it. A removal without an answer waits for a look, however
+	// old the download is, until the job was seen after its turn.
 	FollowedDownloadClients(ctx context.Context, givenUpAfter sql.NullTime) ([]FollowedDownloadClientsRow, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	// A channel that turns alerts off hears nothing more of the open ones, also after it

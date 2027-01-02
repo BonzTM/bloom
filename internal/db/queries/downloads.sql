@@ -140,11 +140,13 @@ UPDATE download_clients SET next_look_at = sqlc.arg(at)
 WHERE download_clients.id = (SELECT d.client_id FROM downloads AS d WHERE d.id = sqlc.arg(download_id)) AND next_look_at > sqlc.arg(at);
 
 -- A job can exist after an intent, and after a restore also without one. After Give up, somebody
--- who waits for it has some time to see it.
+-- who waits for it has some time to see it. A removal without an answer waits for a look, however
+-- old the download is, until the job was seen after its turn.
 -- name: FollowedDownloadClients :many
 SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.phase IN ('sending', 'uncertain') OR (d.phase = 'following' AND (d.handled_at IS NULL OR d.handled_at > sqlc.arg(given_up_after)))
+   OR (d.removal_at IS NOT NULL AND (d.looked_at IS NULL OR d.looked_at <= d.removal_until))
    OR (d.phase = 'given_up' AND d.updated_at > sqlc.arg(given_up_after)
        AND (d.intent_at IS NOT NULL OR d.restores_seen < (SELECT COUNT(*) FROM restores)))
 GROUP BY c.id
