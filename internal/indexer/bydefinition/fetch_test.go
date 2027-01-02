@@ -1,6 +1,7 @@
 package bydefinition
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -26,6 +27,26 @@ func quickClient(t *testing.T, w *world, source string, change func(*Config)) *C
 			change(config)
 		}
 	})
+}
+
+// The answer to a "thank you" is not used. So it does not keep the one place for a large
+// answer, which the page of the result needs next.
+func TestLargeAnswerBeforeALargePage(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/file":
+			write(writer, torrent)
+		default:
+			write(writer, `<a class=first href="/file">get</a>`+strings.Repeat(" ", 1<<20-35))
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := quickClient(t, w, withDownload("  before: {path: thanks}\n"+twoLinks), nil)
+	if _, err := client.Fetch(ctx, core.NewSecretText("http://site.test/show/1")); err != nil {
+		t.Errorf("the file: %v after %q", err, w.took())
+	}
 }
 
 // SD-3: the link of a result leads to its page, and the page to the file. The calls are as
@@ -82,6 +103,7 @@ func TestSD3FileBehindAPage(t *testing.T) {
 		"a hash":                      {part: byHash, link: "/show/6", magnet: magnet, calls: []string{"GET /show/6"}},
 		"a page without a hash":       {part: byHash, link: "/show/5", want: core.IndexerMalformed, calls: []string{"GET /show/5"}},
 		"a thank you before":          {part: "  before: {path: \"{{ .DownloadUri.AbsoluteUri }}/thanks\", method: post}\n" + twoLinks, link: "/show/1", calls: []string{"POST /show/1/thanks", "GET /show/1", "GET /files/1.torrent"}},
+		"a thank you with an ID":      {part: "  before: {path: \"thanks/{{ .DownloadUri.Query.id }}?id={{ .DownloadUri.Query.id }}\"}\n" + twoLinks, link: "/show/1?id=a%2Bb%26c%20d", calls: []string{"GET /thanks/a%2Bb%26c%20d?id=a%2Bb%26c%20d", "GET /show/1?id=a%2Bb%26c%20d", "GET /files/1.torrent"}},
 		"a refused thank you":         {part: "  before: {path: nowhere}\n" + twoLinks, link: "/show/1", calls: []string{"GET /nowhere", "GET /show/1", "GET /files/1.torrent"}},
 		"a hash of the call before":   {part: "  before: {path: api/hash, inputs: {id: \"{{ .DownloadUri.Query.id }}\", from: \"{{ .DownloadUri.AbsolutePath }}\"}}\n  infohash:\n    usebeforeresponse: true\n    hash: {selector: \":root\", filters: [{name: regexp, args: \"([a-fA-F0-9]{40})\"}]}\n    title: {text: A Film}\n", link: "/show/1?id=7", magnet: magnet, calls: []string{"GET /api/hash?id=7&from=%2Fshow%2F1"}},
 		"only a POST":                 {part: "  method: post\n  headers: {Referer: [\"{{ .Config.sitelink }}list.php\"]}\n", link: "/files/9", calls: []string{"POST /files/9"}},
