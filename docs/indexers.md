@@ -137,7 +137,9 @@ waits.
 
 Some sites check that a person with a browser is there before they answer. Bloom cannot pass such a bot check
 yet. It says so, and your key or cookie is not the cause. The check can end by itself, so Bloom tries again
-after the usual waits. Bloom recognizes the check of Cloudflare.
+after the usual waits. Bloom recognizes the check of Cloudflare. This holds for the
+[sites that Bloom knows without a definition](#sites-that-bloom-knows-without-a-definition) too: such a check ends no session,
+and Bloom sends no password because of it.
 
 **Needs a newer version of Bloom** is no failure. It stands at a site whose definition only a later version
 can use, for example after you went back one version. Bloom does not call the site, and tries it again after

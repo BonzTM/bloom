@@ -160,7 +160,10 @@ func (c *Client) isSignedOut() bool {
 // ofAccount finds out whether a failure is the one of the account, which then needs another
 // session or cookie.
 func (c *Client) ofAccount(ctx context.Context, kind core.IndexerErrorKind, response outbound.Response) core.IndexerErrorKind {
-	if c.login == nil || !c.isOfSite(response) {
+	switch {
+	case !response.IsFrom(c.account.address) && kind == core.IndexerUnauthorized:
+		return core.IndexerRejected // Another host never gets the login, so it refuses this call only.
+	case c.login == nil || !response.IsFrom(c.account.address):
 		return kind
 	}
 	isOpen := kind == core.IndexerUnknownAnswer || kind == core.IndexerMalformed
@@ -177,7 +180,7 @@ func (c *Client) ofAccount(ctx context.Context, kind core.IndexerErrorKind, resp
 // the account.
 func (c *Client) kindOfPage(err error, response outbound.Response) core.IndexerErrorKind {
 	kind := kindOfReading(err)
-	if kind == core.IndexerUnauthorized && c.login != nil && !c.isOfSite(response) {
+	if kind == core.IndexerUnauthorized && c.login != nil && !response.IsFrom(c.account.address) {
 		return core.IndexerUnknownAnswer
 	}
 	return kind
@@ -185,21 +188,10 @@ func (c *Client) kindOfPage(err error, response outbound.Response) core.IndexerE
 
 // ofFile is ofAccount for a file. A link that is enough says nothing about the session.
 func (c *Client) ofFile(ctx context.Context, kind core.IndexerErrorKind, response outbound.Response) core.IndexerErrorKind {
-	if c.speaks.bareFiles {
+	if c.speaks.bareFiles && response.IsFrom(c.account.address) {
 		return kind
 	}
 	return c.ofAccount(ctx, kind, response)
-}
-
-// isOfSite tells that the site itself gave the answer, and not another host after a redirect.
-func (c *Client) isOfSite(response outbound.Response) bool {
-	from, err := url.Parse(response.Address.Reveal())
-	if err != nil {
-		return false
-	}
-	origin, err := outbound.Origin(from.Scheme + "://" + from.Host)
-	own, ownErr := outbound.Origin(c.account.address)
-	return err == nil && ownErr == nil && origin == own
 }
 
 var passwordField = cascadia.MustCompile(`input[type="password"]`)
@@ -269,15 +261,18 @@ func (c *Client) sendPassword(ctx context.Context) (sent bool, page []byte, err 
 	one := c.login.ask(c.account)
 	done := func() {}
 	defer func() { done() }()
-	response, err := c.guard.SignIn(ctx, outbound.Post{
+	response, err := c.pastBotCheck(c.guard.SignIn(ctx, outbound.Post{
 		URL: one.url, Header: http.Header{}, ContentType: formType, Body: one.body, MaxBytes: maxTicketBytes,
 		Receive: func(ctx context.Context, body io.Reader) (data []byte, err error) {
 			data, done, err = c.reader.Receive(ctx, body)
 			return data, err
 		},
-	})
+	}))
 	if refused, ok := errors.AsType[*outbound.Error](err); ok && !refused.Arrived {
 		return false, nil, reply.GuardFailure(loginOperation, err)
+	}
+	if _, isChecked := errors.AsType[*core.IndexerError](err); isChecked && response.Redirects == 0 {
+		return false, nil, reply.GuardFailure(loginOperation, err) // The check stood before the site, which never read them.
 	}
 	if err != nil {
 		return true, nil, reply.Failure(loginOperation, core.IndexerLoginUnclear)
@@ -290,7 +285,7 @@ func (c *Client) judgeLogin(ctx context.Context, response outbound.Response) err
 	switch {
 	case response.Status == http.StatusTooManyRequests || outbound.RetryAfter(response.Header, c.clock.Now()) > 0:
 		return reply.Refused(loginOperation, core.IndexerLimited, response.Header, c.clock.Now())
-	case !c.isOfSite(response):
+	case !response.IsFrom(c.account.address):
 		return reply.Failure(loginOperation, core.IndexerLoginUnclear)
 	case slices.Contains(c.login.refused, response.Status), response.Status < http.StatusInternalServerError && c.asksForPassword(ctx, response.Body):
 		return reply.Failure(loginOperation, core.IndexerLoginRefused)
