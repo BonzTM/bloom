@@ -2,6 +2,7 @@
 package indexer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -206,7 +207,7 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 	if err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
-	keeps, err := s.keepsSession(ctx, stored, next, entered, client)
+	keeps, err := s.keepsSession(stored, next, entered, client)
 	if err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
@@ -220,6 +221,7 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 		}
 		// Each call of the check goes on with the session of today, as every other call.
 		client = s.withSession(client, stored.IndexerSite)
+		markReview(client, stored, entered)
 	}
 	// A newer definition can want longer pauses, and its check keeps to them already.
 	takes := stored.IndexerSite
@@ -228,6 +230,16 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 	record.KeepsSession = keeps
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
+}
+
+// markReview is for a site with a password and a newer definition that an operator has reviewed.
+func markReview(client SiteClient, stored core.IndexerSiteRecord, entered credentials) {
+	kept, ok := client.(*sessionClient)
+	if _, signs := signerOf(client); !ok || !signs || bytes.Equal(stored.DefinitionContent, entered.content) {
+		return
+	}
+	kept.isReview = true
+	kept.keeper.StayInSession()
 }
 
 // Delete removes a site with its credential.

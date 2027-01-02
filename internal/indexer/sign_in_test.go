@@ -34,6 +34,8 @@ type accounts struct {
 	quiet bool
 	// wait is what the site asks for together with a refusal of the session.
 	wait time.Duration
+	// form is a word of the definitions that know the login form of today. Empty is every one.
+	form string
 }
 
 // passwordSite is the client of such a site.
@@ -73,8 +75,8 @@ func (s *passwordSite) UseSession(text []byte) error {
 	return nil
 }
 
-func (s *passwordSite) Login(context.Context) (core.SecretText, error) {
-	return core.NewSecretText(s.values["user"] + " " + s.values["apikey"]), nil
+func (s *passwordSite) SameLogin(values map[string]string) bool {
+	return s.values["user"] == values["user"] && s.values["apikey"] == values["apikey"]
 }
 
 func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
@@ -87,6 +89,9 @@ func (s *passwordSite) SignIn(ctx context.Context) (bool, error) {
 	}
 	if away {
 		return false, &core.IndexerError{Operation: "login", Kind: before}
+	}
+	if !strings.Contains(s.content, s.accounts.form) {
+		return false, &core.IndexerError{Operation: "login", Kind: core.IndexerNoLoginForm}
 	}
 	if err := s.call(ctx, "signin"); err != nil {
 		return true, err
@@ -781,6 +786,89 @@ func TestNewerDefinitionKeepsTheMarkOfACode(t *testing.T) {
 		h.update(t, time.Minute)
 		if row := h.store.rows[site.ID]; row.Definition.Version != "2" || !slices.Equal(row.Definition.SecretNames, []string{"apikey"}) {
 			t.Errorf("the site has %+v", row.Definition)
+		}
+	})
+}
+
+// reviewed are the settings that the page sends after a review: nothing was entered again.
+func reviewed(text string) indexer.Settings {
+	settings := usualAlpha()
+	settings.Values, settings.DefinitionChecksum = nil, checksum(text)
+	return settings
+}
+
+// The site has changed its login form, which is the usual reason for a newer definition. The copy
+// cannot sign in any more, and a try never does. An operator reviews the newer definition, and
+// Bloom signs in with it, with the login that it has. That counts for the limits of this login.
+func TestReviewAfterANewLoginForm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPasswordHarness(t)
+		defer signIns(t, h.service)()
+		h.world.accounts.session, h.world.accounts.form = 0, "new form"
+		newer := version("new form")
+		h.publish("2", newer)
+		h.update(t, time.Minute)
+		if update := h.updateOf(site.ID); update.State != core.DefinitionWaiting || update.Reason != "signed_out" {
+			t.Errorf("before the review, the site stands at %+v", update)
+		}
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Reason != "no_login_form" {
+			t.Errorf("a search with the copy: %+v", alpha)
+		}
+		changed, err := h.service.Update(t.Context(), site.ID, 1, reviewed(newer))
+		if err != nil || changed.Definition.Version != "2" || changed.Failure != nil {
+			t.Fatalf("the review: %+v, %v", changed.Definition, err)
+		}
+		if h.world.accounts.made != 2 || h.uses(core.IndexerUseSignIn) != 1 || h.uses(core.IndexerUseUnsure) != 0 {
+			t.Errorf("%d sign-ins, and %d of them count", h.world.accounts.made, h.uses(core.IndexerUseSignIn))
+		}
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 2 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		}
+	})
+}
+
+// A review goes past no limit and no refusal of this login.
+func TestReviewKeepsToTheLimitsOfTheLogin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPasswordHarness(t)
+		defer signIns(t, h.service)()
+		h.world.accounts.session, h.world.accounts.password = 0, "another one"
+		h.searchAt(t, h.searches)
+		newer := version("new form")
+		h.publish("2", newer)
+		before, settings := len(h.world.all()), reviewed(newer)
+		if _, err := h.service.Update(t.Context(), site.ID, 1, settings); !errors.Is(err, core.ErrIndexerLoginWasRefused) || len(h.world.all()) != before {
+			t.Errorf("a review after a refusal: %v after %q", err, h.operations(before))
+		}
+		settings.ConfirmLogin = true
+		for try, want := range []string{"login_refused", "login_refused", "login_paused"} {
+			if _, err := h.service.Update(t.Context(), site.ID, 1, settings); indexer.FailureReason(err) != want {
+				t.Errorf("confirmed review %d: %v, want %s", try+1, err, want)
+			}
+		}
+		if got := h.operations(before); strings.Count(got, "signin") != 2 {
+			t.Errorf("the site got %q", got)
+		}
+	})
+}
+
+// A review that fails leaves the site as it was: with its copy, and with the session that works.
+func TestFailedReviewLeavesTheSiteAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, site := newPasswordHarness(t)
+		defer signIns(t, h.service)()
+		h.world.accounts.quiet = true
+		h.world.accounts.answer = &core.IndexerError{Operation: "login", Kind: core.IndexerLoginUnclear}
+		newer := version("misreads")
+		h.publish("2", newer)
+		if _, err := h.service.Update(t.Context(), site.ID, 1, reviewed(newer)); indexer.FailureReason(err) != "login_unclear" {
+			t.Errorf("the review: %v", err)
+		}
+		if row := h.store.rows[site.ID]; row.Definition.Version != "v1" || row.Revision != 1 || row.Failure != nil {
+			t.Errorf("the site has %+v with the failure %+v", row.Definition, row.Failure)
+		}
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 1 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
 		}
 	})
 }

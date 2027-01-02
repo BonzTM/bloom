@@ -121,7 +121,11 @@ func (s Site) sendsLogin(path Template, inputs []Input) bool {
 		return false
 	}
 	return slices.ContainsFunc(s.Definition.Settings, func(setting Setting) bool {
-		names := regexp.MustCompile(`\.Config\.` + regexp.QuoteMeta(setting.Name) + `\b`)
-		return setting.Secret() && (names.MatchString(path.Source) || slices.ContainsFunc(inputs, func(input Input) bool { return names.MatchString(input.Value.Source) }))
+		return setting.Secret() && (path.uses(setting.Name) || slices.ContainsFunc(inputs, func(input Input) bool { return input.Value.uses(setting.Name) }))
 	})
+}
+
+// uses tells that a template has the value of this setting in it.
+func (t Template) uses(setting string) bool {
+	return regexp.MustCompile(`\.Config\.` + regexp.QuoteMeta(setting) + `\b`).MatchString(t.Source)
 }

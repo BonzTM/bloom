@@ -71,7 +71,16 @@ func PackSet(definition []byte, date time.Time) ([]byte, error) {
 
 // PackTrackers returns an archive with the definitions of the sites of Indexer that have no
 // API: the two trackers, the ones with a cookie and with a password, PageSites, and FormSites.
-func PackTrackers() ([]byte, error) {
+func PackTrackers() ([]byte, error) { return packSites(time.Time{}, trackerDefinitions()) }
+
+// PackNewForm is PackTrackers with the definition of formhidden for its new login form.
+func PackNewForm() ([]byte, error) {
+	files := trackerDefinitions()
+	files["formhidden"] = bytes.Replace(files["formhidden"], []byte("form#login"), []byte("form#enter"), 1)
+	return packSites(time.Time{}, files)
+}
+
+func trackerDefinitions() map[string][]byte {
 	files := map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition), CookieSiteID: []byte(cookieSiteDefinition), PasswordSiteID: []byte(passwordSiteDefinition)}
 	for id, site := range PageSites {
 		files[id] = []byte(site.definition(id))
@@ -79,7 +88,7 @@ func PackTrackers() ([]byte, error) {
 	for id, site := range FormSites {
 		files[id] = []byte(site.definition(id))
 	}
-	return packSites(time.Time{}, files)
+	return files
 }
 
 // PackTrackerVersion returns an archive with another version of the tracker: each pair is a text

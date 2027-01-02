@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -33,14 +34,10 @@ func (c *Client) isSignedOut() bool {
 	return len(kept) == 0
 }
 
-// Login is what the site gets for a sign-in. Two clients with the same one have the same
-// login.
-func (c *Client) Login(ctx context.Context) (core.SecretText, error) {
-	request, _, err := c.site.WithoutCode().SignInRequest(ctx, c.clock.Now())
-	if err != nil {
-		return core.SecretText{}, fmt.Errorf("build the sign-in: %w", err)
-	}
-	return core.NewSecretText(request.URL + "\n" + string(request.Form)), nil
+// SameLogin tells that these settings have the same name and password for the site. A code of an
+// app is no part of them, and neither is what else the form has.
+func (c *Client) SameLogin(values map[string]string) bool {
+	return maps.Equal(c.site.Login(), c.site.With(values).Login())
 }
 
 // SignIn sends the name and the password once, and then looks whether the site knows the

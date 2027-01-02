@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -102,4 +103,50 @@ func (s *site) checksumOf(ctx context.Context, t *testing.T, id string) string {
 	}
 	s.do(ctx, t, http.StatusOK, "form-fields", http.MethodGet, "/indexers/sites/"+id+"/form", nil, &form)
 	return form.DefinitionChecksum
+}
+
+// checkNewLoginForm is SD-7 for a login: the site has changed its login form, so the copy cannot
+// sign in any more, and a try of the newer definition sends no password. An operator reviews the
+// newer one and enters nothing. Bloom signs in with it once, and the site works again.
+func checkNewLoginForm(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	const id = "formhidden"
+	s.uploadTrackers(ctx, t)
+	body := s.newDefinedSite(ctx, t, id, "New form", standin.FormSitesPath+"/"+id)
+	body["settings"] = object{"username": "me", "password": standin.SitePassword}
+	var saved definedSite
+	s.do(ctx, t, http.StatusCreated, "new-form-site", http.MethodPost, "/indexers/sites", body, &saved)
+	path := "/indexers/sites/" + saved.ID
+
+	s.indexer.NewLoginForm()
+	s.indexer.EndFormLogin(id, "")
+	before := s.formPosts(id)
+	archive, err := standin.PackNewForm()
+	s.uploadSet(ctx, t, archive, err)
+	s.wait(ctx, t, minutePass, "the newer definition waits for a login", func(context.Context) error {
+		if got := s.storedTracker(ctx, t, saved.ID).Definition.Update; got == nil || got.State != "waiting" || got.Reason != "signed_out" {
+			return fmt.Errorf("it is %+v", got)
+		}
+		return nil
+	})
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, path+"/test", nil); status != http.StatusUnprocessableEntity || refused.Reason != "no_login_form" {
+		t.Errorf("a test with the copy gets %d %+v", status, refused)
+	}
+	if got := s.formPosts(id) - before; got != 0 {
+		t.Errorf("before the review the site got the password %d times", got)
+	}
+	var form struct {
+		DefinitionChecksum string `json:"definition_checksum"`
+	}
+	s.do(ctx, t, http.StatusOK, "new-form-fields", http.MethodGet, path+"/form?version=newer", nil, &form)
+	change := object{"name": "New form", "address": saved.Address, "revision": s.indexerNamed(ctx, t, "New form").Revision, "definition_checksum": form.DefinitionChecksum}
+	s.do(ctx, t, http.StatusOK, "new-form-review", http.MethodPut, path, change, nil)
+	if state := s.searchAtOnce(ctx, t, "New form", s.api)[0]; state != "site done" {
+		t.Errorf("after the review, a search ended with %q", state)
+	}
+	if got := s.formPosts(id) - before; got != 1 || s.usesOf(ctx, t, saved.ID, "signin") != 1 || s.storedTracker(ctx, t, saved.ID).Definition.Update != nil {
+		t.Errorf("the site got the password %d times, %d count, and the site is %+v", got, s.usesOf(ctx, t, saved.ID, "signin"), s.storedTracker(ctx, t, saved.ID).Definition)
+	}
+	s.loginStaysInside(ctx, t, "New form")
+	s.do(ctx, t, http.StatusNoContent, "new-form-removed", http.MethodDelete, path, nil, nil)
 }

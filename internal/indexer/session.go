@@ -73,6 +73,9 @@ type sessionClient struct {
 	began time.Time
 	// isTry says that a refusal can be the fault of a new definition, so it ends no session.
 	isTry bool
+	// isReview says that the definition is not the one of the site yet. Only its success may end
+	// the session of before.
+	isReview bool
 }
 
 // withSession is for a stored site only: the check of new settings keeps its session until
@@ -167,7 +170,7 @@ func (c *sessionClient) inSession(ctx context.Context, call func() error) error 
 		c.service.Logger.LogAttrs(ctx, slog.LevelWarn, "the session at an indexer site was not stored", slog.String("site_id", c.site.ID), slog.Any("error", err))
 	}
 	waits := waitInstead(callErr)
-	if kindOf(waits) == kindOf(callErr) || c.isTry {
+	if kindOf(waits) == kindOf(callErr) || c.isTry || c.isReview {
 		return waits
 	}
 	// Without the session, the next call signs in, also when the site would ask for a wait again.
@@ -242,7 +245,7 @@ func sessionContext(site core.IndexerSite) secrets.Context {
 
 // keepsSession reports whether the changed site goes on with the session of today: while the
 // login and the origin stay, as when somebody allows a host.
-func (s *Service) keepsSession(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials, client SiteClient) (bool, error) {
+func (s *Service) keepsSession(stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials, client SiteClient) (bool, error) {
 	if next.Definition == nil || !sameOrigin(stored.Address, next.Address) {
 		return false, nil
 	}
@@ -254,22 +257,9 @@ func (s *Service) keepsSession(ctx context.Context, stored core.IndexerSiteRecor
 	if err != nil || !ok {
 		return err == nil && maps.Equal(have.secrets, entered.secrets), err
 	}
-	return s.sameLogin(ctx, stored, have, signs)
-}
-
-// sameLogin compares what the site gets, because the name of an account is no secret.
-func (s *Service) sameLogin(ctx context.Context, stored core.IndexerSiteRecord, have credentials, next signer) (bool, error) {
-	before, err := s.client(stored.IndexerSite, have, s.admitTo(stored.IndexerSite))
-	if err != nil {
-		return false, err
-	}
-	signs, ok := signerOf(before)
-	if !ok {
-		return false, nil
-	}
-	one, oneErr := signs.Login(ctx)
-	other, otherErr := next.Login(ctx)
-	return one == other, errors.Join(oneErr, otherErr)
+	values := have.revealed()
+	maps.Copy(values, stored.Definition.Settings)
+	return signs.SameLogin(values), nil
 }
 
 // entersSecret tells that somebody has filled in a secret field of the site.

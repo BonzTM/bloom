@@ -107,6 +107,8 @@ type forms struct {
 	code     string
 	// elsewhere is the address of the other host in formelsewhere.
 	elsewhere string
+	// isNew says that formhidden has its new login form.
+	isNew bool
 }
 
 // EndFormLogin makes one of the sites forget its session. formcode takes this code from now on.
@@ -123,6 +125,13 @@ func (i *Indexer) LeadFormTo(address string) {
 	i.forms.elsewhere = address
 }
 
+// NewLoginForm changes the login form of formhidden. Only the definition of PackNewForm finds it.
+func (i *Indexer) NewLoginForm() {
+	i.forms.mu.Lock()
+	defer i.forms.mu.Unlock()
+	i.forms.isNew = true
+}
+
 func addFormSites(mux *http.ServeMux, sites *Indexer) {
 	f := &sites.forms
 	f.sessions, f.known, f.code = map[string]int{}, map[string]bool{}, FormCode
@@ -130,10 +139,13 @@ func addFormSites(mux *http.ServeMux, sites *Indexer) {
 		path := FormSitesPath + "/" + id
 		mux.HandleFunc("GET "+path+"/login.php", func(w http.ResponseWriter, _ *http.Request) {
 			f.mu.Lock()
-			elsewhere := f.elsewhere
+			page := site.page(f.elsewhere)
+			if id == "formhidden" && f.isNew {
+				page = strings.Replace(page, "id=login", "id=enter", 1)
+			}
 			f.mu.Unlock()
 			w.Header().Set("Set-Cookie", "guest="+passwordSession+"guest; Path=/")
-			writeText(w, "text/html", site.encode(site.page(elsewhere)))
+			writeText(w, "text/html", site.encode(page))
 		})
 		mux.HandleFunc("POST "+path+"/take.php", func(w http.ResponseWriter, r *http.Request) { f.signIn(w, r, id, site) })
 		mux.HandleFunc("POST "+path+"/ajax/take.php", func(w http.ResponseWriter, r *http.Request) { f.signIn(w, r, id, site) })

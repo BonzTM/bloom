@@ -27,7 +27,19 @@ function reasonText({ reason, host }: DefinitionUpdate): string {
 // An operator has to look at these themselves.
 export function needsReview({ definition }: IndexerSite): boolean {
   const state = definition?.update?.state;
-  return state === "moved" || state === "settings";
+  return (
+    state === "moved" ||
+    state === "settings" ||
+    asksToSignIn(definition?.update)
+  );
+}
+
+// Only the review of an operator may sign in with a newer definition.
+function asksToSignIn(update: DefinitionUpdate | undefined): boolean {
+  return (
+    (update?.state === "waiting" && update.reason === "signed_out") ||
+    (update?.state === "broken" && update.reason === "login_not_found")
+  );
 }
 
 export function canTryAgain({ definition }: IndexerSite): boolean {
@@ -50,6 +62,11 @@ export function SiteUpdate({
 function UpdateText({
   update,
 }: Readonly<{ update: DefinitionUpdate }>): ReactNode {
+  if (asksToSignIn(update)) {
+    return update.state === "waiting"
+      ? "The site does not know Bloom any more, and a newer definition is there. When Bloom cannot sign in with its copy, review the newer one, and Bloom signs in with it once."
+      : "A newer definition does not find the login that the copy finds. Review it, and Bloom signs in with it once.";
+  }
   switch (update.state) {
     case "waiting":
       return update.reason === undefined ? (

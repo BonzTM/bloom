@@ -258,7 +258,6 @@ func TestCodeOfAnApp(t *testing.T) {
 			}
 		})
 	}
-	logins := map[core.SecretText]bool{}
 	for _, test := range []struct {
 		code []string
 		sent bool
@@ -268,13 +267,11 @@ func TestCodeOfAnApp(t *testing.T) {
 		if sent, err := one.SignIn(t.Context()); sent != test.sent || kindOf(err) != test.want || test.want == "" && err != nil {
 			t.Errorf("%q: sent %t, %v", test.code, sent, err)
 		}
-		login, err := one.Login(t.Context())
-		if err != nil {
-			t.Error(err)
+		if !one.SameLogin(map[string]string{"username": "me", "password": sitePassword, "2fa_code": "1"}) || one.SameLogin(map[string]string{"username": "you", "password": sitePassword}) {
+			t.Errorf("%q: the login is not the name and the password", test.code)
 		}
-		logins[login] = true
 	}
-	if !slices.Equal(got, []string{"481516", ""}) || len(logins) != 1 {
-		t.Errorf("the site got the codes %q, and these are %d logins", got, len(logins))
+	if !slices.Equal(got, []string{"481516", ""}) {
+		t.Errorf("the site got the codes %q", got)
 	}
 }

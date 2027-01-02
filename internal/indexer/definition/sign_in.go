@@ -3,7 +3,6 @@ package definition
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -23,14 +22,21 @@ func (s Site) UsedCode() bool {
 	})
 }
 
-// WithoutCode is the site without the codes of an app, which are no part of the login.
-func (s Site) WithoutCode() Site {
-	s.Settings = maps.Clone(s.Settings)
+// Login has the settings that the login sends, such as the name and the password.
+func (s Site) Login() map[string]string {
+	login := map[string]string{}
 	for _, setting := range s.Definition.Settings {
-		if setting.OneTime() {
-			delete(s.Settings, setting.Name)
+		isSent := slices.ContainsFunc(s.Definition.Login.Inputs, func(input Input) bool { return input.Value.uses(setting.Name) })
+		if isSent && !setting.OneTime() {
+			login[setting.Name] = s.entered(setting)
 		}
 	}
+	return login
+}
+
+// With is the same site with other settings.
+func (s Site) With(settings map[string]string) Site {
+	s.Settings = settings
 	return s
 }
 
