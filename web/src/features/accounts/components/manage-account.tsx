@@ -58,7 +58,7 @@ function AccountAccess({
   account,
 }: Readonly<{ account: AdminAccount }>): ReactNode {
   const navigate = useNavigate();
-  const change = useAccountChange<unknown>();
+  const change = useAccountChange();
   const [asking, setAsking] = useState<"disable" | "delete" | null>(null);
   const error = describeAuthorityError(
     change.error,

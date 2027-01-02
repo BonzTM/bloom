@@ -29,6 +29,7 @@ export function useSetSignupHelp(accountId: string, serverId: string) {
   const pending = useRef<string | null>(null);
   const inFlight = useRef(false);
   const { mutate, reset, isPending, isSuccess, isError, error } = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: async () => {
       const text = pending.current;
       pending.current = null;

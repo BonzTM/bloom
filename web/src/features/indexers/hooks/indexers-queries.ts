@@ -53,6 +53,7 @@ export function useSaveIndexerSite(
   const queryClient = useQueryClient();
   const entered = useRef<IndexerSiteInput | null>(null);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const input = entered.current;
       entered.current = null;

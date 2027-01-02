@@ -1,9 +1,9 @@
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useChange } from "../../../lib/react/use-change.js";
 import { useAccountsApi } from "../accounts-context.js";
 import type { AccountsApi } from "../api/accounts-api.js";
 import type { AdminAccountsPage } from "../api/accounts-schemas.js";
@@ -94,19 +94,14 @@ export function useApiKeys(viewerId: string, accountId: string | undefined) {
 // One change to accounts. Every account query is read again afterwards, and so
 // is the session: a change may concern the signed-in person. A failure is read
 // again too, because it often means that what is shown is out of date.
-export function useAccountChange<Result = void>() {
-  const api = useAccountsApi();
+export function useAccountChange() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (change: (api: AccountsApi) => Promise<Result>) => change(api),
-    // The change may carry a password, so nothing keeps it afterwards.
-    gcTime: 0,
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: accountKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ["auth", "session"] }),
-        // The help of a media server follows the link to it.
-        queryClient.invalidateQueries({ queryKey: ["signup-help"] }),
-      ]),
-  });
+  return useChange<AccountsApi>(useAccountsApi(), () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ["auth", "session"] }),
+      // The help of a media server follows the link to it.
+      queryClient.invalidateQueries({ queryKey: ["signup-help"] }),
+    ]),
+  );
 }

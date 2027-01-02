@@ -15,7 +15,7 @@ export function AccountDiscord({
 }: Readonly<{ viewerId: string; account: AdminAccount }>): ReactNode {
   const id = useId();
   const stored = useAccountDiscordID(viewerId, account.id);
-  const change = useAccountChange<unknown>();
+  const change = useAccountChange();
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState(false);
   const error = invalid

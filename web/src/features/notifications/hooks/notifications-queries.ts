@@ -60,6 +60,7 @@ export function useSaveChannel(accountId: string) {
   const pending = useRef<SaveInput | null>(null);
   const inFlight = useRef(false);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const next = pending.current;
       pending.current = null;

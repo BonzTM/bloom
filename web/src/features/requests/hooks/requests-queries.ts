@@ -232,6 +232,7 @@ export function useSetMetadataKey(
   const pending = useRef<MetadataKeyRequest | null>(null);
   const inFlight = useRef(false);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const input = pending.current;
       pending.current = null;
@@ -320,6 +321,7 @@ export function useRegisterDownloadManager(accountId: string) {
   const pending = useRef<RegisterDownloadManagerRequest | null>(null);
   const inFlight = useRef(false);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const input = pending.current;
       pending.current = null;

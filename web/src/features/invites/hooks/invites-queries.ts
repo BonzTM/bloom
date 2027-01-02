@@ -198,6 +198,7 @@ export function useAcceptInvite() {
   const onAccepted = useRef<AcceptCallbacks["onAccepted"]>(undefined);
   const inFlight = useRef(false);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const input = pending.current;
       pending.current = null;

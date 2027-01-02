@@ -68,6 +68,7 @@ export function useLogin() {
   const pending = useRef<PendingLogin | null>(null);
   const inFlight = useRef(false);
   const mutation = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const attempt = pending.current;
       pending.current = null;

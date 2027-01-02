@@ -43,6 +43,7 @@ export function useRedeemPasswordReset(code: string, onDone: () => void) {
   const api = usePeopleApi();
   const pending = useRef<string | null>(null);
   const { mutate, isPending, error } = useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: () => {
       const password = pending.current;
       pending.current = null;
