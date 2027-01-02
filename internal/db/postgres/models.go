@@ -290,6 +290,10 @@ type Download struct {
 	RestoresSeen int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	IdleMs       int64
+	ByteAt       sql.NullTime
+	AbsentSince  sql.NullTime
+	IsMissing    bool
 }
 
 type DownloadClient struct {
@@ -309,6 +313,7 @@ type DownloadClient struct {
 	UpdatedAt            time.Time
 	LookNumber           int64
 	NextLookAt           time.Time
+	StalledAfterMinutes  int64
 }
 
 type DownloadManager struct {

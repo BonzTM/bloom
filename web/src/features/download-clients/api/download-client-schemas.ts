@@ -19,6 +19,7 @@ export const downloadClientSchema = z.object({
   has_credential: z.boolean(),
   category: z.string(),
   login_refused: z.boolean(),
+  stalled_after_minutes: z.number().int().positive(),
   revision: z.number().int().min(1),
 });
 
@@ -49,4 +50,5 @@ export type DownloadClientInput = Readonly<{
   username: string;
   credential?: string | null;
   category: string;
+  stalled_after_minutes: number;
 }>;

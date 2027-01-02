@@ -11,6 +11,7 @@ export const CLIENT_FIELDS = [
   "username",
   "credential",
   "category",
+  "stalled_after_minutes",
 ] as const;
 
 export type ClientField = (typeof CLIENT_FIELDS)[number];
@@ -19,6 +20,9 @@ export type ClientFieldErrors = Readonly<Partial<Record<ClientField, string>>>;
 
 const CREDENTIAL_AGAIN =
   "Enter it again. The stored one belongs to the kind, the address, and the user before.";
+
+const STALLED_RANGE =
+  "Enter a time from 15 minutes to 7 days, in whole minutes.";
 
 type Read = Readonly<{
   input: DownloadClientInput;
@@ -43,6 +47,7 @@ export function readClientInput(
     address: text(data, "address"),
     username: text(data, "username"),
     category: text(data, "category"),
+    stalled_after_minutes: Number(text(data, "stalled_after_minutes")),
     ...(removes
       ? { credential: null }
       : credential === ""
@@ -61,6 +66,10 @@ export function readClientInput(
   }
   if (input.username.includes(":")) {
     errors.username = "A user cannot have a colon.";
+  }
+  const { stalled_after_minutes: stalled } = input;
+  if (!Number.isInteger(stalled) || stalled < 15 || stalled > 10_080) {
+    errors.stalled_after_minutes = STALLED_RANGE;
   }
   if (
     input.kind === "nzbget" &&
@@ -88,6 +97,7 @@ const SERVER_MESSAGES: Readonly<Partial<Record<ClientField, string>>> = {
   username: "Enter another user. It cannot have the credential in it.",
   category: "Enter another category. It cannot have the credential in it.",
   credential: CREDENTIAL_AGAIN,
+  stalled_after_minutes: STALLED_RANGE,
 };
 
 // What the server says about single fields, in the words of this form.

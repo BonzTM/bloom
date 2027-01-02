@@ -42,10 +42,16 @@ type downloadResponse struct {
 	Job       *downloadJobResponse    `json:"job,omitempty"`
 	NextTryAt *time.Time              `json:"next_try_at,omitempty"`
 	// SentAt is when the call began that can have made the job.
-	SentAt    *time.Time `json:"sent_at,omitempty"`
-	Replaces  string     `json:"replaces,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	SentAt *time.Time `json:"sent_at,omitempty"`
+	// Stalled says that it downloads, and no byte came for the time of its client.
+	Stalled bool `json:"stalled,omitempty"`
+	// LastByteAt is absent while no byte came at all.
+	LastByteAt *time.Time `json:"last_byte_at,omitempty"`
+	// MissingSince is the first look without the job, once it is missing.
+	MissingSince *time.Time `json:"missing_since,omitempty"`
+	Replaces     string     `json:"replaces,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 type downloadClientOfOne struct {
@@ -110,6 +116,12 @@ func downloadDTO(download core.Download) downloadResponse {
 	}
 	if !download.IntentAt.IsZero() {
 		response.SentAt = &download.IntentAt
+	}
+	if response.Stalled = download.Stalled(); !download.ByteAt.IsZero() {
+		response.LastByteAt = &download.ByteAt
+	}
+	if download.Missing {
+		response.MissingSince = &download.AbsentSince
 	}
 	if look := download.Look; !look.At.IsZero() {
 		response.Job = &downloadJobResponse{

@@ -83,6 +83,8 @@ type Settings struct {
 	Credential core.SecretText
 	// RemoveCredential takes the stored one away.
 	RemoveCredential bool
+	// StalledAfter is nil to keep the stored one, or the usual one for a new client.
+	StalledAfter *time.Duration
 }
 
 // List returns a page of clients in the order of their names.
@@ -253,6 +255,11 @@ func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }
 // client puts the settings over what stays of a client.
 func (settings Settings) client(client core.RegisteredDownloadClient) (core.RegisteredDownloadClient, error) {
 	client.Kind, client.Name, client.Username, client.Category = settings.Kind, settings.Name, settings.Username, settings.Category
+	if settings.StalledAfter != nil {
+		client.StalledAfter = *settings.StalledAfter
+	} else if client.StalledAfter == 0 {
+		client.StalledAfter = core.DefaultDownloadStalledAfter
+	}
 	if err := core.ValidateDownloadClient(client); err != nil {
 		return core.RegisteredDownloadClient{}, err
 	}

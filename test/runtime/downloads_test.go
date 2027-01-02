@@ -42,6 +42,7 @@ var downloadChecks = []struct {
 	{"jobs-of-others", checkJobsOfOthers},
 	{"client-away", checkSendsWhileAway},
 	{"module-off", checkDownloadsModuleOff},
+	{"stalled-and-missing", checkStalledAndMissing},
 	{"never-sent-twice", checkNothingSentTwice},
 }
 
@@ -130,6 +131,8 @@ type download struct {
 	ID, Phase, Reason, Replaces string
 	Release                     struct{ Name string }
 	Job                         struct{ State string }
+	Stalled                     bool
+	MissingSince                *time.Time `json:"missing_since"`
 }
 
 // next takes a result that nobody used. It returns its ID and its name.
@@ -596,6 +599,81 @@ func checkDownloadsModuleOff(ctx context.Context, t *testing.T, s *downloadSite)
 	s.switchModule(ctx, t, "downloaders", true)
 	s.until(ctx, t, "the module is on again", waits.ID, "following")
 	s.until(ctx, t, "it runs all the time", accepted.ID, "following")
+}
+
+// checkStalledAndMissing is DL-10 for each client. The clock is moved to some seconds before the
+// end of the hour, and of the 5 minutes without a job.
+func checkStalledAndMissing(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	move := func(statement string) {
+		t.Helper()
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	see := func(when, id string, want func(download) bool) {
+		t.Helper()
+		s.wait(ctx, t, shortPass, when, func(ctx context.Context) error {
+			var now download
+			err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+id, nil, &now)
+			if err == nil && !want(now) {
+				err = fmt.Errorf("it is %+v", now)
+			}
+			return err
+		})
+	}
+	// A torrent can have the name of an NZB file.
+	isOf := func(kind string, one download) func(standin.ClientJob) bool {
+		return func(job standin.ClientJob) bool {
+			return job.Client == kind && (job.Name == one.Release.Name || strings.HasPrefix(job.Name, one.Release.Name+" "))
+		}
+	}
+	for _, kind := range clientKinds {
+		silent, paused, late := s.send(ctx, t, kind, 1), s.send(ctx, t, kind, 1), s.send(ctx, t, kind, 1)
+		pausedJob, lateJob, silentJob := isOf(kind, paused), isOf(kind, late), isOf(kind, silent)
+		s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Paused = job.Paused || pausedJob(*job); return true })
+		for _, one := range []download{silent, paused, late} {
+			s.until(ctx, t, kind+" has it", one.ID, "following")
+		}
+		s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Paused = job.Paused || pausedJob(*job); return true })
+		see(kind+" pauses it", paused.ID, func(now download) bool { return now.Job.State == "paused" })
+		see(kind+" downloads it", silent.ID, func(now download) bool { return now.Job.State == "downloading" || now.Job.State == "queued" })
+		// SABnzbd says which job downloads by its place, so the other ones wait behind the silent one.
+		s.downloadClients.Change(func(job *standin.ClientJob) bool {
+			ours := silentJob(*job) || pausedJob(*job) || lateJob(*job)
+			job.Finished = job.Finished || job.Client == kind && !ours
+			return true
+		})
+		move("UPDATE downloads SET idle_ms = 3600000 - 15000 WHERE id IN ('" + silent.ID + "', '" + paused.ID + "', '" + late.ID + "')")
+		s.downloadClients.Change(func(job *standin.ClientJob) bool {
+			if lateJob(*job) {
+				job.Got += 1 << 16
+			}
+			return true
+		})
+		see(kind+" gets nothing for an hour", silent.ID, func(now download) bool { return now.Stalled })
+		for name, one := range map[string]download{"paused": paused, "late": late} {
+			if now := s.until(ctx, t, name, one.ID, "following"); now.Stalled {
+				t.Errorf("%s: the %s one is stalled too", kind, name)
+			}
+		}
+		taken := s.downloadClients.Jobs(kind)
+		s.downloadClients.Change(func(job *standin.ClientJob) bool { return !silentJob(*job) })
+		time.Sleep(12 * time.Second) // One list without it, and so nothing to say yet.
+		if now := s.until(ctx, t, "one list without it", silent.ID, "following"); now.MissingSince != nil {
+			t.Errorf("%s: it is missing after 12 seconds", kind)
+		}
+		minutesAgo := time.Now().UTC().Add(-5 * time.Minute).Format("2006-01-02T15:04:05.000000Z")
+		move("UPDATE downloads SET absent_since = '" + minutesAgo + "' WHERE id = '" + silent.ID + "' AND absent_since IS NOT NULL")
+		see(kind+" has it no more", silent.ID, func(now download) bool { return now.MissingSince != nil })
+		for _, job := range taken {
+			if silentJob(job) {
+				s.downloadClients.Put(job)
+			}
+		}
+		s.later(ctx, t)
+		see(kind+" has it again", silent.ID, func(now download) bool { return now.MissingSince == nil })
+	}
 }
 
 // checkNothingSentTwice counts at the end, after every restart: each release has its jobs, and

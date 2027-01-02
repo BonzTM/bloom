@@ -33,7 +33,9 @@ const (
 type ClientJob struct {
 	Client, ID, Name, Tags, Category string
 	File                             []byte
-	Hidden, Finished                 bool
+	Hidden, Finished, Paused         bool
+	// Got is how many more bytes it has than at its start.
+	Got int
 }
 
 // Mark is the one of Bloom in this job.
@@ -183,6 +185,16 @@ func answer(w http.ResponseWriter, value any) {
 	writeText(w, "application/json", string(text))
 }
 
+// left is how many bytes of an unfinished job are missing.
+func (j ClientJob) left() int { return 1<<20 - j.Got }
+
+func word(job ClientJob, paused, runs string) string {
+	if job.Paused {
+		return paused
+	}
+	return runs
+}
+
 // visible are the jobs in a list of this kind.
 func (d *DownloadClients) visible(kind string, finished bool) []ClientJob {
 	return slices.DeleteFunc(d.Jobs(kind), func(job ClientJob) bool { return job.Hidden || job.Finished != finished })
@@ -205,7 +217,7 @@ func (d *DownloadClients) listSABnzbd(w http.ResponseWriter, mode string) {
 	slots := []map[string]any{}
 	for _, job := range d.visible("sabnzbd", mode == "history") {
 		if mode == "queue" {
-			slots = append(slots, map[string]any{"nzo_id": job.ID, "filename": job.Name, "status": "Downloading", "priority": "Normal", "cat": job.Category, "mb": "2.00", "mbleft": "1.00"})
+			slots = append(slots, map[string]any{"nzo_id": job.ID, "filename": job.Name, "status": word(job, "Paused", "Downloading"), "priority": "Normal", "cat": job.Category, "mb": "2.00", "mbleft": fmt.Sprintf("%.2f", float64(job.left())/(1<<20))})
 		} else {
 			slots = append(slots, map[string]any{"nzo_id": job.ID, "name": job.Name, "status": "Completed", "category": job.Category, "bytes": 2 << 20, "storage": "/downloads/" + job.Name, "completed": 1798842251, "fail_message": ""})
 		}
@@ -228,10 +240,13 @@ func (d *DownloadClients) callNZBGet(w http.ResponseWriter, method string, argum
 		entries := make([]map[string]any, 0, len(jobs))
 		for _, job := range jobs {
 			id := wholeNumber(job.ID)
-			status := map[bool]string{false: "DOWNLOADING", true: "SUCCESS/UNPACK"}[job.Finished]
+			status := word(job, "PAUSED", "DOWNLOADING")
+			if job.Finished {
+				status = "SUCCESS/UNPACK"
+			}
 			entries = append(entries, map[string]any{
 				"NZBID": id, "Kind": "NZB", "NZBName": job.Name, "Status": status, "Category": job.Category, "MaxPriority": 0, "DestDir": "/downloads/" + job.Name, "FinalDir": "",
-				"FileSizeLo": 2 << 20, "FileSizeHi": 0, "RemainingSizeLo": 1 << 20, "RemainingSizeHi": 0, "ParStatus": "NONE", "UnpackStatus": "NONE", "DeleteStatus": "NONE", "HistoryTime": 1798842251,
+				"FileSizeLo": 2 << 20, "FileSizeHi": 0, "RemainingSizeLo": job.left(), "RemainingSizeHi": 0, "ParStatus": "NONE", "UnpackStatus": "NONE", "DeleteStatus": "NONE", "HistoryTime": 1798842251,
 			})
 		}
 		result(entries)
@@ -289,7 +304,7 @@ func (d *DownloadClients) listQBittorrent(w http.ResponseWriter, r *http.Request
 		if r.URL.Query().Has("hashes") && !slices.Contains(wanted, job.ID) {
 			continue
 		}
-		state, left := "downloading", 1<<20
+		state, left := word(job, "stoppedDL", "downloading"), job.left()
 		if job.Finished {
 			state, left = "uploading", 0
 		}

@@ -9,7 +9,8 @@ import {
 import type { Download, DownloadView } from "../api/download-schemas.js";
 
 // The view in which the page lists it. ListDownloads on the server has the same rule.
-export function viewOf({ phase, job, client }: Download): DownloadView {
+export function viewOf(download: Download): DownloadView {
+  const { phase, job, client } = download;
   const state = phase === "following" ? job?.state : undefined;
   if (
     phase === "given_up" ||
@@ -21,9 +22,25 @@ export function viewOf({ phase, job, client }: Download): DownloadView {
   return phase === "uncertain" ||
     phase === "failed" ||
     state === "failed" ||
-    state === "needs_attention"
+    state === "needs_attention" ||
+    download.stalled === true ||
+    download.missing_since !== undefined
     ? "attention"
     : "running";
+}
+
+// Whether the client was done with the job. Then it can go from there, and nothing is missing.
+function hasEnded({ job }: Download): boolean {
+  return (
+    job?.state === "finished" ||
+    job?.state === "failed" ||
+    job?.state === "needs_attention"
+  );
+}
+
+// Whether the client has the job no more, although it was not done.
+export function isMissing(download: Download): boolean {
+  return download.missing_since !== undefined && !hasEnded(download);
 }
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -50,7 +67,14 @@ const JOBS: Readonly<Record<NonNullable<Download["job"]>["state"], State>> = {
   unknown: { label: "Unknown", tone: "neutral" },
 };
 
-export function stateOf({ phase, job }: Download): State {
+export function stateOf(download: Download): State {
+  const { phase, job, stalled } = download;
+  if (isMissing(download)) {
+    return { label: "Missing", tone: "danger" };
+  }
+  if (stalled === true) {
+    return { label: "Stalled", tone: "warning" };
+  }
   if (phase !== "following") {
     return PHASES[phase];
   }

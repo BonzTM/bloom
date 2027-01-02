@@ -35,7 +35,7 @@ func (*fakeDownloadClients) client() core.RegisteredDownloadClient {
 	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	return core.RegisteredDownloadClient{
 		ID: strings.TrimPrefix(downloadClientPath, downloadClientsRoute+"/"), Kind: core.DownloadClientQBittorrent, Name: "Client", Address: "http://10.0.0.5:8080",
-		Username: "bloom", Category: "tv", HasCredential: true, LoginRefused: true, Revision: 1, CreatedAt: at, UpdatedAt: at,
+		Username: "bloom", Category: "tv", HasCredential: true, LoginRefused: true, StalledAfter: 90 * time.Minute, Revision: 1, CreatedAt: at, UpdatedAt: at,
 	}
 }
 
@@ -131,7 +131,7 @@ func TestDownloadClientRoutes(t *testing.T) {
 		t.Errorf("the change without a credential arrived as %+v for revision %d", got.settings, got.revision)
 	}
 	list := h.request(t, http.MethodGet, downloadClientsRoute+"?page_size=1", "", cookie).Body.String()
-	if !strings.Contains(list, `"login_refused":true`) || strings.Contains(list, `"next_cursor":""`) || strings.Count(list, `"revision"`) != 1 {
+	if !strings.Contains(list, `"login_refused":true,"stalled_after_minutes":90`) || strings.Contains(list, `"next_cursor":""`) || strings.Count(list, `"revision"`) != 1 {
 		t.Errorf("the first page of two = %s", list)
 	}
 }

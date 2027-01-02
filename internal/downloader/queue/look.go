@@ -57,7 +57,11 @@ func (s *Service) storeLook(ctx context.Context, clientID string, now core.Downl
 			return err
 		}
 	}
-	return nil
+	// Only now, because every job of the list has the number of this look.
+	limited, cancel := context.WithTimeout(ctx, storeLimit)
+	defer cancel()
+	_, err := s.Store.MarkAbsentDownloads(limited, clientID, now, missingAfter)
+	return err
 }
 
 func (s *Service) jobs(ctx context.Context, clientID string) (core.DownloadJobs, error) {

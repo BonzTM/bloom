@@ -413,6 +413,11 @@ contracts) gets an entry here.
   only when the client is ready. This needs the new permission `downloads.manage`, and sending also
   `releases.search`. Migration 00065 gives it to the `owner` role only. Migration 00063 adds the downloads.
   Each send, second send, and end is in the security log as `download.send`, `.send_again`, or `.give_up`.
+- **Downloads** shows a download as **Stalled** when its client says that it downloads and no part came for a time, and
+  as **Missing** when the client has the job no more. Each client has its own time under **Stalled after**, from 15
+  minutes to 7 days ([guide](docs/download-clients.md#follow-the-downloads)). The API has the new fields `stalled`,
+  `last_byte_at`, and `missing_since` of a download, and `stalled_after_minutes` of a client. Migration 00069 adds
+  them.
 - **Find releases** has **Send to** beside each result, for accounts with `downloads.manage`. One click sends the
   release to the download client, and with several clients Bloom asks which one
   ([guide](docs/download-clients.md#send-a-release)).

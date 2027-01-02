@@ -382,6 +382,34 @@ func TestTheCredentialIsTakenAway(t *testing.T) {
 }
 
 // Somebody else changes the client before, and during the check.
+// Older callers do not know the setting, and it needs no call to the client.
+func TestStalledAfter(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	after := func(time time.Duration) func(*registry.Settings) {
+		return func(s *registry.Settings) { s.StalledAfter = &time }
+	}
+	client := h.create(t)
+	if got := h.row(t, client.ID).StalledAfter; got != time.Hour {
+		t.Errorf("a new client has %s", got)
+	}
+	logins := h.program.logins
+	for revision, change := range []func(*registry.Settings){after(15 * time.Minute), after(7 * 24 * time.Hour), func(*registry.Settings) {}} {
+		if _, err := h.service.Update(t.Context(), client.ID, int64(revision)+1, settings(change, func(s *registry.Settings) { s.Credential = core.SecretText{} })); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.row(t, client.ID).StalledAfter; got != 7*24*time.Hour || h.program.logins != logins {
+		t.Errorf("it has %s after a change without the setting, and %d sign-ins", got, h.program.logins-logins)
+	}
+	for _, wrong := range []time.Duration{0, 14 * time.Minute, 7*24*time.Hour + time.Minute, time.Hour + time.Second} {
+		_, err := h.service.Create(t.Context(), settings(after(wrong)))
+		if field, ok := errors.AsType[*core.DownloadClientFieldError](err); !ok || field.Field != "stalled_after_minutes" {
+			t.Errorf("%s: %v", wrong, err)
+		}
+	}
+}
+
 func TestUpdateOfAnotherRevision(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

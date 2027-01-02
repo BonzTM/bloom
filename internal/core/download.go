@@ -130,6 +130,17 @@ type Download struct {
 	JobID    string
 	Look     DownloadLook
 
+	// StalledAfter is the setting of the client.
+	StalledAfter time.Duration
+	// Idle is how long the job downloaded without a byte. ByteAt is the last look with fewer
+	// missing bytes than the one before, and zero without one.
+	Idle   time.Duration
+	ByteAt time.Time
+	// AbsentSince is the first look without the job, and zero when the last one had it. Missing
+	// says that a later look did not have it either.
+	AbsentSince time.Time
+	Missing     bool
+
 	CreatedAt, UpdatedAt time.Time
 }
 
@@ -140,17 +151,66 @@ func (d Download) Open() bool {
 	case DownloadWaiting, DownloadSending, DownloadUnclear:
 		return true
 	case DownloadFollowing:
-		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed
+		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed && !d.Missing
 	default:
 		return false
 	}
+}
+
+const (
+	// countedGap bounds the time that two looks can count. A longer one means that the client did
+	// not answer, or that Bloom did not run, and nobody knows what the job did.
+	countedGap = 30 * time.Second
+	// MinDownloadStalledAfter is the shortest time that an operator can choose.
+	MinDownloadStalledAfter = 15 * time.Minute
+	// MaxDownloadStalledAfter is the longest one.
+	MaxDownloadStalledAfter = 7 * 24 * time.Hour
+	// DefaultDownloadStalledAfter is for a client without a choice.
+	DefaultDownloadStalledAfter = time.Hour
+)
+
+// Stalled reports whether the client says that it downloads, and no byte came for a long time.
+func (d Download) Stalled() bool {
+	return d.Phase == DownloadFollowing && d.Look.State == DownloadDownloading && !d.Missing && !d.ClientGone && d.Idle >= d.StalledAfter
+}
+
+// Seen returns the download with what a later look says about its job.
+func (d Download) Seen(jobID string, now DownloadLook) Download {
+	before := d.Look
+	bytes := now.Left < before.Left || before.Size == 0 && now.Size > 0
+	switch {
+	case d.JobID != "" && jobID != d.JobID:
+		d.Idle = 0
+	case bytes && !before.At.IsZero():
+		d.Idle, d.ByteAt = 0, now.At
+	case before.State == DownloadDownloading && now.State == DownloadDownloading:
+		if gap := now.At.Sub(before.At); gap > 0 {
+			d.Idle += min(gap, countedGap)
+		}
+	}
+	if now.Location == "" {
+		now.Location = before.Location // A person still has to find the files.
+	}
+	d.JobID, d.Look, d.AbsentSince, d.Missing = jobID, now, time.Time{}, false
+	return d
+}
+
+// Unread returns the download after a look that found its job and could not read it. What the
+// last full look said stays.
+func (d Download) Unread(now DownloadLook) Download {
+	d.Look.Skipped, d.Look.At, d.Look.Number = now.Skipped, now.At, now.Number
+	if d.Look.State == "" {
+		d.Look.State = DownloadUnknown
+	}
+	d.AbsentSince, d.Missing = time.Time{}, false
+	return d
 }
 
 // DownloadView says who has to do something next. Each download is in exactly one view.
 type DownloadView string
 
 const (
-	// DownloadViewAttention is uncertain, or failed at the site or the client.
+	// DownloadViewAttention is uncertain, failed at the site or the client, stalled, or missing.
 	DownloadViewAttention DownloadView = "attention"
 	// DownloadViewRunning goes on by itself.
 	DownloadViewRunning DownloadView = "running"
@@ -264,4 +324,8 @@ type DownloadLooks interface {
 	// one, and a mark that no download of this client has, change nothing.
 	// Without a folder in the look, the last one stays.
 	RecordDownloadJob(ctx context.Context, clientID string, mark DownloadMark, jobID string, look DownloadLook) error
+	// MarkAbsentDownloads is for a look whose whole list is stored. It notes the jobs that were
+	// not in it, and they are missing when an earlier look did not have them for this long. It
+	// returns how many it changed.
+	MarkAbsentDownloads(ctx context.Context, clientID string, look DownloadLook, missingAfter time.Duration) (int, error)
 }

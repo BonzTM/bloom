@@ -187,6 +187,31 @@ it("changes a client without its password, but asks for it at another address or
   expect(await screen.findByText("Without a password or key")).toBeVisible();
 });
 
+it("changes when a download counts as stalled, within its bounds", async () => {
+  const user = userEvent.setup();
+  open(mockDownloadClient);
+  await user.click(await screen.findByRole("button", { name: "Edit Alpha" }));
+  const field = screen.getByLabelText("Stalled after (minutes)");
+  expect(field).toHaveValue(60);
+  for (const wrong of ["14", "10081", "20.5", ""]) {
+    await user.clear(field);
+    if (wrong !== "") {
+      await user.type(field, wrong);
+    }
+    await user.click(screen.getByRole("button", { name: "Check and save" }));
+    expect(field).toHaveAccessibleDescription(
+      /Enter a time from 15 minutes to 7 days, in whole minutes\./u,
+    );
+    expect(field).toHaveFocus();
+  }
+  await user.clear(field);
+  await user.type(field, "90");
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+  await screen.findByText("Saved Alpha.");
+  await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
+  expect(screen.getByLabelText("Stalled after (minutes)")).toHaveValue(90);
+});
+
 it("chooses another category after the client renamed the stored one", async () => {
   const user = userEvent.setup();
   open({ ...mockDownloadClient, category: "renamed" });

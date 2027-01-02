@@ -44,7 +44,7 @@ func newDownloadClient(t *testing.T, name string) core.DownloadClientRecord {
 		t.Fatal(err)
 	}
 	return core.DownloadClientRecord{
-		ID: id, Kind: core.DownloadClientQBittorrent, Name: name, Address: "http://10.0.0.5:8080", Revision: 1, CreatedAt: siteStart, UpdatedAt: siteStart,
+		ID: id, Kind: core.DownloadClientQBittorrent, Name: name, Address: "http://10.0.0.5:8080", Revision: 1, CreatedAt: siteStart, UpdatedAt: siteStart, StalledAfter: time.Hour,
 	}
 }
 

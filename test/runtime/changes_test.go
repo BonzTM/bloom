@@ -318,6 +318,9 @@ func switchedOn(before, after records.Snapshot) []string {
 				if name == "roles" && slices.Contains(ownerGrants, column) && text(row["name"]) == "owner" {
 					continue // addedPermissions has the reason.
 				}
+				if name == "download_clients" && column == "stalled_after_minutes" && text(row[column]) == "60" {
+					continue // The usual time. It only says when a download is shown as stalled.
+				}
 				if value := text(row[column]); !slices.Contains([]string{"", "0", "false", "NULL"}, value) {
 					found = append(found, name+"."+column+" ["+key+"] = "+value)
 				}

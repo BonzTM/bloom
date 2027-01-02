@@ -223,63 +223,81 @@ func (s *downloads) ClaimClientLook(ctx context.Context, clientID string, at, ne
 	return numbers[0], nil
 }
 
+// storeLookTries bounds how often an older look can come in between.
+const storeLookTries = 3
+
+// RecordDownloadJob reads what is stored first, because the progress is the difference of two
+// looks. It writes only over what it read, so no time counts twice and no older look wins.
 func (s *downloads) RecordDownloadJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook) error {
+	return s.recordLook(ctx, clientID, mark, jobID, look, func() {})
+}
+
+// recordLook calls between after it has read, for a test.
+func (s *downloads) recordLook(ctx context.Context, clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook, between func()) error {
 	const operation = "record the job of a download"
 	if look.At.IsZero() || look.Number < 1 || (jobID == "" || look.State == "") && look.Skipped == "" {
 		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
 	}
-	if look.Skipped != "" {
-		return wrapDB(operation, s.recordSkipped(ctx, clientID, mark, look, func() {}))
-	}
-	if look.Location == "" {
-		before, err := s.downloadByMark(ctx, clientID, mark)
+	for range storeLookTries {
+		download, err := s.downloadByMark(ctx, clientID, mark)
 		if errors.Is(err, core.ErrNotFound) {
 			return nil
 		}
-		if err != nil {
+		if err != nil || download.Look.Number >= look.Number {
 			return wrapDB(operation, err)
 		}
-		look.Location = before.Look.Location // A person still has to find the files.
+		read := download.Look.Number
+		between()
+		if look.Skipped == "" {
+			download = download.Seen(jobID, look)
+		} else {
+			download = download.Unread(look)
+		}
+		if written, err := s.writeLook(ctx, download, read); err != nil || written {
+			return wrapDB(operation, err)
+		}
 	}
-	return wrapDB(operation, s.recordJob(ctx, clientID, mark, jobID, look, look.Number-1))
+	return nil // Newer looks came each time, and the next one comes soon.
 }
 
-// recordSkipped keeps what the last full look said. between runs after that is read, for a test.
-func (s *downloads) recordSkipped(ctx context.Context, clientID string, mark core.DownloadMark, now core.DownloadLook, between func()) error {
-	before, err := s.downloadByMark(ctx, clientID, mark)
-	if errors.Is(err, core.ErrNotFound) {
-		return nil
-	}
-	if err != nil || before.Look.Number >= now.Number {
-		return err
-	}
-	between()
-	look := before.Look
-	look.Skipped, look.At, look.Number = now.Skipped, now.At, now.Number
-	if look.State == "" {
-		look.State = core.DownloadUnknown
-	}
-	return s.recordJob(ctx, clientID, mark, before.JobID, look, before.Look.Number)
-}
-
-// recordJob changes nothing when the stored look has a higher number than replaces. For a full
-// look, that is every older one. A skipped one must find the look that it read.
-func (s *downloads) recordJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook, replaces int64) error {
+// writeLook returns false when somebody stored another look since the one with this number.
+func (s *downloads) writeLook(ctx context.Context, download core.Download, read int64) (bool, error) {
+	look := download.Look
 	encoded, err := json.Marshal(look)
 	if err != nil {
-		return err
+		return false, err
 	}
 	at, keep := core.NormalizeTime(look.At), core.KeepsReleaseRef(core.DownloadFollowing, look.State)
+	var byteAt *time.Time
+	if !download.ByteAt.IsZero() {
+		byteAt = new(core.NormalizeTime(download.ByteAt))
+	}
+	var rows int64
 	if s.postgres != nil {
-		_, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
-			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: string(encoded), LookedAt: postgresNullableTime(&at), LookNumber: look.Number, Replaces: replaces, KeepRef: boolToInt32(keep),
+		rows, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
+			ClientID: download.ClientID, Mark: string(download.Mark), JobID: download.JobID, JobState: string(look.State), Look: string(encoded), LookedAt: postgresNullableTime(&at),
+			LookNumber: look.Number, Read: read, KeepRef: boolToInt32(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: postgresNullableTime(byteAt),
 		})
 	} else {
-		_, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
-			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: string(encoded), LookedAt: sqliteNullableTime(&at), LookNumber: look.Number, Replaces: replaces, KeepRef: boolToInt64(keep),
+		rows, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
+			ClientID: download.ClientID, Mark: string(download.Mark), JobID: download.JobID, JobState: string(look.State), Look: string(encoded), LookedAt: sqliteNullableTime(&at),
+			LookNumber: look.Number, Read: read, KeepRef: boolToInt64(keep), IdleMs: download.Idle.Milliseconds(), ByteAt: sqliteNullableTime(byteAt),
 		})
 	}
-	return err
+	return rows == 1, err
+}
+
+// MarkAbsentDownloads is for the jobs that a whole list of the client did not have.
+func (s *downloads) MarkAbsentDownloads(ctx context.Context, clientID string, look core.DownloadLook, missingAfter time.Duration) (int, error) {
+	at, from := core.NormalizeTime(look.At), core.NormalizeTime(look.At.Add(-missingAfter))
+	var rows int64
+	var err error
+	if s.postgres != nil {
+		rows, err = s.postgres.MarkAbsentDownloads(ctx, postgres.MarkAbsentDownloadsParams{ClientID: clientID, LookNumber: look.Number, At: postgresNullableTime(&at), MissingFrom: postgresNullableTime(&from)})
+	} else {
+		rows, err = s.sqlite.MarkAbsentDownloads(ctx, sqlite.MarkAbsentDownloadsParams{ClientID: clientID, LookNumber: look.Number, At: sqliteNullableTime(&at), MissingFrom: sqliteNullableTime(&from)})
+	}
+	return int(rows), wrapDB("mark the jobs that are absent", err)
 }
 
 func (s *downloads) downloadByMark(ctx context.Context, clientID string, mark core.DownloadMark) (core.Download, error) {

@@ -31,7 +31,7 @@ finished files into the library. Bloom says where the client put them.
 | **Intent** | the record that Bloom is about to call the client. It is stored before the call |
 | **Uncertain** | there is an intent without a clear result, or a restored send without its mark at the client. Bloom keeps looking for the mark, and never sends again. A person chooses **Send again** or **Give up** |
 | **Stalled** | the client says that it downloads, but no byte came for 60 minutes. The operator can set 15 minutes to 7 days. Time in a queue, in a pause, or without an answer does not count |
-| **Missing** | the client answers, but for 5 minutes the job is not in its queue or history |
+| **Missing** | the client answers, but for 5 minutes the job is not in its queue or history. This is for a job that had not ended: a finished or failed one keeps its state, because clients clear their history by themselves |
 | **Leftover** | failed, missing, or finished 14 days ago, and nobody handled it |
 | **Blocked** | a person said that this release must not be sent again. It matches the ID at the site or the hash |
 

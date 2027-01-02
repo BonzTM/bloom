@@ -87,7 +87,7 @@ that Bloom sent, the newest first, in three views:
 
 | View | What is in it |
 |---|---|
-| **Needs you** | uncertain, failed, or a job that the client holds for your attention |
+| **Needs you** | uncertain, stalled, missing, failed, or a job that the client holds for your attention |
 | **Running** | everything that goes on by itself |
 | **Ended** | finished or given up, and every job whose client you removed from Bloom |
 
@@ -99,6 +99,15 @@ that Bloom sent, the newest first, in three views:
   last state.
 - **Give up** ends a download that waits, was not sent, or is uncertain. It removes nothing at the client.
   If its job shows up there within a day, Bloom follows it again.
+
+**Stalled** means that the client says that it downloads, and no part of it came for 60 minutes. Each client has its own
+time under **Stalled after** in its settings. Time in a queue, in a pause, or without an answer of the client does not
+count. Bloom only shows it: look in the client whether it still has a source. qBittorrent before 5.3 does not tell
+Bloom that it is paused as a whole, so its downloads can show as stalled then.
+
+**Missing** means that the client has not had the job for 5 minutes, although it was not done. Somebody can have removed
+it there. You can send the release again. When the first job comes back, there are two. A finished or failed
+download stays what it is, and says **Not at** the client **any more**.
 
 **Uncertain** means that the client can have the job, but its answer was lost. Bloom goes on looking for it and
 never sends it again by itself.

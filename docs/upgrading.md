@@ -69,6 +69,7 @@ The number is the migration that a version brings.
 | 00067 updates of sites with a definition | Nothing. Each of these sites now tries the newest definition once, which costs it 2 or 3 calls. An older version goes on with the copy that the site has, and takes no newer one. A down migration forgets how the sites stand to the newest set. |
 | 00068 helper for bot checks | It adds an empty table for the address of a helper. An older version calls no helper, and keeps the address for the next upgrade. A down migration deletes it. |
 | 00069 sessions of sites | It adds two empty tables for the sites with a definition. An older version ignores them and keeps them. A down migration deletes them. Then a site begins again with the cookie that you entered, so some sites need a new one. A backup that an older version makes has the sessions in it, encrypted, and a restore leaves them out. |
+| 00069 stalled downloads | Nothing. The time without a part begins to count at the first look after the upgrade, and each client has 60 minutes. An older version ignores it, and a job can show as missing afterwards until the next look. A down migration deletes it. |
 
 ### Modules that are turned on
 
