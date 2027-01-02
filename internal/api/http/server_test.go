@@ -296,7 +296,7 @@ func expectedAPIRoutes() []apiRoute {
 		{method: http.MethodGet, path: "/api/v1/media-servers/{id}/libraries/{library_id}/growth", access: routePermission, permission: core.PermissionStatsReadAll, authRequired: true},
 		{method: http.MethodDelete, path: "/api/v1/media-servers/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/calendar", access: routePermission, anyPermissions: []core.Permission{core.PermissionRequestsCreate, core.PermissionRequestsReadOwn}, authRequired: true},
-		{method: http.MethodGet, path: "/api/v1/modules", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/modules", access: routePermission, anyPermissions: []core.Permission{core.PermissionAdminSettings, core.PermissionReleasesSearch}, authRequired: true},
 		{method: http.MethodPut, path: "/api/v1/modules/{name}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},
 		{method: http.MethodGet, path: "/api/v1/alerts", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/connections", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},

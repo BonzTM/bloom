@@ -13,6 +13,7 @@ import {
   type MetadataTitle,
 } from "../features/requests/api/metadata-schemas.js";
 import type { MediaKind } from "../features/requests/api/requests-schemas.js";
+import { FindReleases } from "../features/indexers/components/find-releases.js";
 import { WatchLinks } from "../features/media-servers/components/watch-links.js";
 import { CollectionLink } from "../features/requests/components/collection-link.js";
 import { RelatedRow } from "../features/requests/components/related-row.js";
@@ -221,6 +222,11 @@ function TitlePage({
               </button>
             ) : null}
             {follow}
+            <FindReleases
+              kind={kind}
+              providerId={providerId}
+              title={detail.title}
+            />
             <TrailerLink trailerKey={detail.details.trailer_youtube_key} />
             {inLibrary || (specials.data ?? []).length > 0 ? (
               <ReportProblem

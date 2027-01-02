@@ -359,3 +359,28 @@ func TestARefusalOfTheGateIsNoInternalError(t *testing.T) {
 		}
 	}
 }
+
+// Somebody who may only search needs to know whether the page for it exists, and no more.
+func TestModulesForTheMenuOfSomebodyElse(t *testing.T) {
+	h := newAuthHarness(t, nil)
+	cookie := sessionCookie(t, h.login(t, "alice", "secret-password"))
+	account := h.store.accounts["alice"].ID
+	for _, name := range []string{"indexers", "needy"} {
+		if got := h.putJSON(t, modulesPath+"/"+name, `{"enabled":true}`, cookie); got.Code != http.StatusOK {
+			t.Fatalf("turn on %s: %d %s", name, got.Code, got.Body)
+		}
+	}
+	row := h.modules.rows["indexers"] // An older version turned it off, and did not know needy.
+	row.State = core.ModuleState{Change: row.State.Change + 1}
+	h.modules.rows["indexers"] = row
+	h.authorization.permissions[account] = []core.Permission{core.PermissionReleasesSearch}
+	list := h.request(t, http.MethodGet, modulesPath, "", cookie)
+	const want = `{"items":[{"name":"indexers","enabled":false},{"name":"trial","enabled":false},{"name":"needy","enabled":false}]}`
+	if list.Code != http.StatusOK || strings.TrimSpace(list.Body.String()) != want {
+		t.Errorf("list = %d %s, want %s", list.Code, list.Body, want)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), list.Body.Bytes(), "#/components/schemas/ModulesResponse")
+	if got := h.putJSON(t, indexersPath, `{"enabled":true}`, cookie); got.Code != http.StatusForbidden || h.modules.rows["indexers"].State.On {
+		t.Errorf("a switch = %d", got.Code)
+	}
+}

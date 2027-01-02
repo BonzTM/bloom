@@ -11,10 +11,12 @@ import (
 
 const (
 	// ReleaseSearchTime is how long each site has for its answer, with the wait for its turn.
-	ReleaseSearchTime = 30 * time.Second
-	// ReleaseSearchGrace is the time to store an answer. A site that is not finished after
+	// A search must end within 30 seconds for who waits at the page, which asks once a
+	// second. So the sites have a little less.
+	ReleaseSearchTime = 28 * time.Second
+	// ReleaseSearchGrace is the time to store an answer, 40 seconds after the start. A site that is not finished after
 	// both counts as stopped, because the process that asked it is gone.
-	ReleaseSearchGrace = 10 * time.Second
+	ReleaseSearchGrace = 12 * time.Second
 	// ReleaseLifetime is how long the results and the text of a search stay.
 	ReleaseLifetime = 24 * time.Hour
 	// ReleaseSearchMemory is how long Bloom still knows that there was a search.

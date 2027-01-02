@@ -17,6 +17,7 @@ type metadataDetailsResponse struct {
 	VoteCount        int                             `json:"vote_count"`
 	OriginalLanguage string                          `json:"original_language"`
 	IMDbID           string                          `json:"imdb_id"`
+	TVDBID           string                          `json:"tvdb_id,omitempty"`
 	TrailerKey       string                          `json:"trailer_youtube_key"`
 	Budget           int64                           `json:"budget"`
 	Revenue          int64                           `json:"revenue"`
@@ -89,7 +90,7 @@ func metadataDetailsDTO(details core.MetadataDetails, kind core.MediaKind) metad
 	response := metadataDetailsResponse{
 		Tagline: details.Tagline, Status: details.Status, Certification: details.Certification,
 		RuntimeMinutes: details.RuntimeMinutes, VoteAverage: details.VoteAverage, VoteCount: details.VoteCount,
-		OriginalLanguage: details.OriginalLanguage, IMDbID: details.IMDbID, TrailerKey: details.TrailerKey,
+		OriginalLanguage: details.OriginalLanguage, IMDbID: details.IMDbID, TVDBID: details.TVDBID, TrailerKey: details.TrailerKey,
 		Budget: details.Budget, Revenue: details.Revenue,
 		Genres: nonNilStrings(details.Genres), Keywords: nonNilStrings(details.Keywords),
 		Countries: mapDTOs(details.Countries, metadataCountryDTO), Studios: mapDTOs(details.Studios, metadataCompanyDTO),

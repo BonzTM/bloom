@@ -14,7 +14,7 @@ const IndexerKey = "stand-in-indexer-key-7f3a"
 // Indexer has several sites that list releases, each below its own path: /newznab,
 // /torznab, /empty without any release, /page with a web page, and /moved, which sends
 // every call to a host that nobody allowed. As most real sites, they tell what they offer without a key.
-// /three has three results. /busy, /picky, /broken, and /silent work until Trouble.
+// /three has three results. /ids has one, and can search by ID. /busy, /picky, /broken, and /silent work until Trouble.
 type Indexer struct {
 	*Server
 
@@ -72,6 +72,14 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 		fmt.Fprintf(&three, `<item><title>Release %[1]d</title><guid>%[1]d?apikey=%[2]s</guid><pubDate>Fri, 0%[1]d Jan 2027 12:00:00 +0000</pubDate>`+
 			`<link>http://files.test/%[1]d?apikey=%[2]s</link><enclosure url="http://files.test/%[1]d?apikey=%[2]s" length="1000" type="application/x-nzb"/></item>`, number, IndexerKey)
 	}
+	mux.HandleFunc("GET /ids/api", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("t") == "caps" {
+			writeText(w, "application/xml", capabilities(`<search available="yes" supportedParams="q"/><movie-search available="yes" supportedParams="q,tmdbid"/>`+
+				`<tv-search available="yes" supportedParams="q,tvdbid,season,ep"/>`))
+			return
+		}
+		answerIndexer(w, r, torrent)
+	})
 	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
 	server, err := serve(ctx, host, mux)
 	if err != nil {
@@ -83,12 +91,16 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 
 const refusedKey = `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Incorrect user credentials"/>`
 
+func capabilities(searches string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?><caps><searching>` + searches +
+		`</searching><categories><category id="2000" name="Movies"/><category id="5000" name="TV"/></categories></caps>`
+}
+
 func answerIndexer(w http.ResponseWriter, r *http.Request, items string) {
 	query := r.URL.Query()
 	switch {
 	case query.Get("t") == "caps":
-		writeText(w, "application/xml", `<?xml version="1.0" encoding="UTF-8"?><caps><searching><search available="yes" supportedParams="q"/>`+
-			`</searching><categories><category id="2000" name="Movies"/><category id="5000" name="TV"/></categories></caps>`)
+		writeText(w, "application/xml", capabilities(`<search available="yes" supportedParams="q"/>`))
 	case query.Get("apikey") != IndexerKey:
 		writeText(w, "application/xml", refusedKey)
 	default:

@@ -13,11 +13,20 @@ import {
   type IndexerSitesPage,
 } from "./indexer-schemas.js";
 
+import {
+  releaseSearchSchema,
+  releasesPageSchema,
+  type ReleaseQuery,
+  type ReleaseSearch,
+  type ReleasesPage,
+} from "./release-schemas.js";
+
 const PATH = "api/v1/indexers/sites";
 const DEFINITIONS_PATH = "api/v1/indexers/definitions";
 
 // As long as the server waits for a file by default, and then reads it.
 const UPLOAD_TIMEOUT_MS = 11 * 60_000;
+const SEARCHES_PATH = "api/v1/indexers/searches";
 
 export class IndexersApi {
   readonly #client: ApiClient;
@@ -111,6 +120,38 @@ export class IndexersApi {
         body: new Blob([file], { type: "application/zip" }),
         timeoutMs: UPLOAD_TIMEOUT_MS,
       },
+    );
+  }
+
+  // The answer comes at once, and the search goes on at the server.
+  startSearch(query: ReleaseQuery): Promise<ReleaseSearch> {
+    return this.#client.requestJson(SEARCHES_PATH, releaseSearchSchema, {
+      method: "POST",
+      body: query,
+    });
+  }
+
+  search(id: string, signal: AbortSignal): Promise<ReleaseSearch> {
+    return this.#client.requestJson(
+      `${SEARCHES_PATH}/${encodeURIComponent(id)}`,
+      releaseSearchSchema,
+      { signal },
+    );
+  }
+
+  releases(
+    id: string,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<ReleasesPage> {
+    const query = new URLSearchParams({ page_size: "50" });
+    if (cursor !== undefined) {
+      query.set("cursor", cursor);
+    }
+    return this.#client.requestJson(
+      `${SEARCHES_PATH}/${encodeURIComponent(id)}/results?${query.toString()}`,
+      releasesPageSchema,
+      { signal },
     );
   }
 }

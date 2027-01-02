@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { ApiError } from "../../../lib/api/errors.js";
 import { useSession } from "../../auth/hooks/auth-queries.js";
-import { hasPermission, permissions } from "../../auth/permissions.js";
+import { hasAnyPermission, MODULE_READERS } from "../../auth/permissions.js";
 import type { Module } from "../api/modules-api.js";
 import { useModulesApi } from "../modules-context.js";
 
@@ -73,14 +73,11 @@ export function useModuleNews(accountId: string): (error: unknown) => void {
   );
 }
 
-// The names of the modules that work, for the navigation. Only somebody who may
-// switch them can read them, and only they have pages of a module so far.
+// The names of the modules that work, for the navigation. Only somebody with a page of a
+// module may read them.
 export function useModulesOn(): readonly string[] {
   const session = useSession().data;
-  const mayRead = hasPermission(
-    session?.permissions ?? [],
-    permissions.adminSettings,
-  );
+  const mayRead = hasAnyPermission(session?.permissions ?? [], MODULE_READERS);
   const modules = useModules(mayRead ? session?.account.id : undefined);
   return (modules.data ?? []).filter(works).map((module) => module.name);
 }

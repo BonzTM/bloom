@@ -193,6 +193,9 @@ func Web(router []byte) ([]string, error) {
 			path = strings.TrimSuffix(parents[len(parents)-1].path, "/") + "/" + path
 		}
 		parents = append(parents, parent{indent, path})
+		if short, ok := strings.CutSuffix(path, "?"); ok { // Its last part can be left out.
+			addresses, path = append(addresses, parameter.ReplaceAllString(short[:strings.LastIndex(short, "/")], "1")), short
+		}
 		addresses = append(addresses, parameter.ReplaceAllString(path, "1"))
 	}
 	if len(addresses) < 2 {

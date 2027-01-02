@@ -9,6 +9,10 @@ import {
   createIndexerHandlers,
   resetMockIndexers,
 } from "./indexer-handlers.js";
+import {
+  createReleaseHandlers,
+  resetMockReleases,
+} from "./release-handlers.js";
 import { createContactHandlers, resetMockContact } from "./contact-handlers.js";
 import { createReportHandlers, resetMockReports } from "./report-handlers.js";
 import { createPeopleHandlers, mockLibraryChoices } from "./people-handlers.js";
@@ -231,6 +235,7 @@ export function resetMockSession(): void {
   resetMockReports();
   resetMockIndexers();
   resetMockDownloadClients();
+  resetMockReleases();
 }
 
 export function setMockPermissions(next: readonly KnownPermission[]): void {
@@ -2059,6 +2064,7 @@ function mockTitleDetails(
     vote_count: 12_000,
     original_language: "en",
     imdb_id: movie ? "tt1160419" : "",
+    ...(movie ? {} : { tvdb_id: "81189" }),
     trailer_youtube_key: movie ? "n9xhJrPXop4" : "",
     budget: movie ? 165_000_000 : 0,
     revenue: movie ? 402_027_830 : 0,
@@ -4971,6 +4977,12 @@ export const handlers = [
   ...createIndexerHandlers({
     jsonApi,
     denial: () => permissionDenial("admin.settings"),
+    listDenial: () =>
+      anyPermissionDenial(["admin.settings", "releases.search"]),
+  }),
+  ...createReleaseHandlers({
+    jsonApi,
+    denial: () => permissionDenial("releases.search"),
   }),
   ...createBackupHandlers({
     jsonApi,

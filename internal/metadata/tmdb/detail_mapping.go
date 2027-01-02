@@ -2,6 +2,7 @@ package tmdb
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,6 +87,9 @@ func mapFacts(raw rawDetail, kind core.MediaKind, region string) core.MetadataDe
 	}
 	if kind == core.MediaKindSeries {
 		details.Certification = seriesCertification(raw.ContentRatings.Results, region)
+		if raw.ExternalIDs.TVDBID > 0 {
+			details.TVDBID = strconv.FormatInt(raw.ExternalIDs.TVDBID, 10)
+		}
 		return details
 	}
 	details.Budget, details.Revenue = max(raw.Budget, 0), max(raw.Revenue, 0)

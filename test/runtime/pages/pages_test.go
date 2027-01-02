@@ -51,7 +51,7 @@ func TestWebAddressesHaveTheMenu(t *testing.T) {
 			t.Errorf("the menu leads to %s, which is not in %q", link[1], addresses)
 		}
 	}
-	for _, address := range []string{"/", "/search", "/requests/1/1", "/admin/libraries/1/items/1"} {
+	for _, address := range []string{"/", "/search", "/requests/1/1", "/admin/libraries/1/items/1", "/releases", "/releases/1"} {
 		if !slices.Contains(addresses, address) {
 			t.Errorf("%s is missing in %q", address, addresses)
 		}

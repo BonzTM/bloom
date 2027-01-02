@@ -71,7 +71,7 @@ const seriesDetailFixture = `{"id":1399,"name":"Show","first_air_date":"2011-04-
 "content_ratings":{"results":[{"iso_3166_1":"DE","rating":"16"},{"iso_3166_1":"US","rating":"TV-MA"}]},
 "recommendations":{"results":[{"id":60,"media_type":"tv","name":"Other Show","first_air_date":"2020-01-01"}]},
 "similar":{"results":[{"id":61,"name":"Similar Show","first_air_date":"2015-01-01"}]},
-"external_ids":{"imdb_id":"tt0944947"}}`
+"external_ids":{"imdb_id":"tt0944947","tvdb_id":121361}}`
 
 func TestClientMovieDetailMapsAppendedResponse(t *testing.T) {
 	t.Parallel()
@@ -160,7 +160,7 @@ func TestClientSeriesDetailMapsSeriesFacts(t *testing.T) {
 	}
 	details := series.Details
 	if len(series.Seasons) != 1 || details.Certification != "TV-MA" || details.RuntimeMinutes != 60 ||
-		details.IMDbID != "tt0944947" || fmt.Sprint(details.Keywords) != "[dragon]" || details.Budget != 0 ||
+		details.IMDbID != "tt0944947" || details.TVDBID != "121361" || fmt.Sprint(details.Keywords) != "[dragon]" || details.Budget != 0 ||
 		len(details.ReleaseDates) != 0 || len(details.Similar) != 1 || details.Similar[0].Kind != core.MediaKindSeries {
 		t.Fatalf("series = %+v", series)
 	}

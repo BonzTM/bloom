@@ -123,4 +123,5 @@ type rawProvider struct {
 
 type rawExternalIDs struct {
 	IMDbID string `json:"imdb_id"`
+	TVDBID int64  `json:"tvdb_id"`
 }

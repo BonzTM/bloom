@@ -20,19 +20,21 @@ type releaseSearches interface {
 	List(ctx context.Context, accountID, id string, after *core.ReleaseCursor, pageSize int) ([]core.StoredRelease, error)
 }
 
-type releaseSearchRequest struct {
+// releaseQuery is what somebody looks for, in the request and in the answer about a search.
+type releaseQuery struct {
 	Kind    core.ReleaseKind `json:"kind"`
-	Text    string           `json:"text"`
-	Year    int              `json:"year"`
-	IMDbID  string           `json:"imdb_id"`
-	TMDBID  string           `json:"tmdb_id"`
-	TVDBID  string           `json:"tvdb_id"`
-	Season  *int             `json:"season"`
-	Episode *int             `json:"episode"`
+	Text    string           `json:"text,omitempty"`
+	Year    int              `json:"year,omitempty"`
+	IMDbID  string           `json:"imdb_id,omitempty"`
+	TMDBID  string           `json:"tmdb_id,omitempty"`
+	TVDBID  string           `json:"tvdb_id,omitempty"`
+	Season  *int             `json:"season,omitempty"`
+	Episode *int             `json:"episode,omitempty"`
 }
 
 type releaseSearchResponse struct {
 	ID        string                      `json:"id"`
+	Query     releaseQuery                `json:"query"`
 	CreatedAt time.Time                   `json:"created_at"`
 	ExpiresAt time.Time                   `json:"expires_at"`
 	Finished  bool                        `json:"finished"`
@@ -72,7 +74,7 @@ type releasesResponse struct {
 }
 
 func (s *Server) handleStartReleaseSearch(w http.ResponseWriter, r *http.Request) {
-	request, ok := decodeRequest[releaseSearchRequest](s, w, r)
+	request, ok := decodeRequest[releaseQuery](s, w, r)
 	if !ok {
 		return
 	}
@@ -105,7 +107,7 @@ func (s *Server) answerReleaseSearch(w http.ResponseWriter, r *http.Request, sta
 
 func releaseSearchDTO(search core.ReleaseSearch) releaseSearchResponse {
 	response := releaseSearchResponse{
-		ID: search.ID, CreatedAt: search.CreatedAt, ExpiresAt: search.CreatedAt.Add(core.ReleaseLifetime), Finished: true,
+		ID: search.ID, Query: releaseQuery(search.Query), CreatedAt: search.CreatedAt, ExpiresAt: search.CreatedAt.Add(core.ReleaseLifetime), Finished: true,
 		Sites: make([]releaseSearchSiteResponse, 0, len(search.Sites)),
 	}
 	for _, site := range search.Sites {

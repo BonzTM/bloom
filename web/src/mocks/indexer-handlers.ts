@@ -10,6 +10,8 @@ import type { Module } from "../features/modules/api/modules-api.js";
 type IndexersMock = Readonly<{
   jsonApi: (resolver: HttpResponseResolver) => HttpResponseResolver;
   denial: () => Response | undefined;
+  // For the list of the modules, which more people may read.
+  listDenial: () => Response | undefined;
 }>;
 
 export const mockIndexerKey = "right-key";
@@ -66,6 +68,10 @@ let definitions = mockDefinitions;
 
 export function setMockDefinitions(next: DefinitionState): void {
   definitions = next;
+}
+
+export function isMockIndexersOn(): boolean {
+  return module.enabled;
 }
 
 export function resetMockIndexers(): void {
@@ -227,7 +233,11 @@ async function save(
   return HttpResponse.json(site, { status: stored === undefined ? 201 : 200 });
 }
 
-export function createIndexerHandlers({ jsonApi, denial }: IndexersMock) {
+export function createIndexerHandlers({
+  jsonApi,
+  denial,
+  listDenial,
+}: IndexersMock) {
   // As the server: first the session, then the module, and then the permission.
   const refused = (): Response | undefined => {
     const no = denial();
@@ -259,7 +269,17 @@ export function createIndexerHandlers({ jsonApi, denial }: IndexersMock) {
     http.get(
       "*/api/v1/modules",
       jsonApi(
-        () => denial() ?? HttpResponse.json({ items: [module, downloaders] }),
+        () =>
+          listDenial() ??
+          HttpResponse.json({
+            items:
+              denial() === undefined
+                ? [module, downloaders]
+                : [module, downloaders].map(({ name, enabled }) => ({
+                    name,
+                    enabled,
+                  })),
+          }),
       ),
     ),
     http.put(

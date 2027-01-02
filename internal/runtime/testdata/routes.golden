@@ -149,7 +149,7 @@ GET /api/v1/metadata/series/{id}/ratings access=permission permission= also= any
 GET /api/v1/metadata/studios/{id} access=permission permission= also= any=[requests.create requests.read.own] authRequired
 GET /api/v1/metadata/watch-providers access=permission permission= also= any=[requests.create requests.read.own] authRequired
 GET /api/v1/metadata/watch-regions access=permission permission= also= any=[requests.create requests.read.own] authRequired
-GET /api/v1/modules access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/modules access=permission permission= also= any=[admin.settings releases.search] authRequired
 PUT /api/v1/modules/{name} access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 POST /api/v1/notification-channels access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/notification-channels access=permission permission=admin.settings also= any=[] authRequired

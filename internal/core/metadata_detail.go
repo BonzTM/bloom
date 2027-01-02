@@ -117,20 +117,22 @@ type MetadataDetails struct {
 	VoteCount        int
 	OriginalLanguage string
 	IMDbID           string
-	TrailerKey       string
-	Budget           int64
-	Revenue          int64
-	Genres           []string
-	Keywords         []string
-	Countries        []MetadataCountry
-	Studios          []MetadataCompany
-	ReleaseDates     []MetadataReleaseDate
-	WatchProviders   []MetadataWatchProvider
-	Cast             []MetadataCredit
-	Crew             []MetadataCredit
-	Recommendations  []MetadataDiscoverItem
-	Similar          []MetadataDiscoverItem
-	Series           MetadataSeriesFacts
+	// TVDBID is of a series, and empty when the provider does not know it.
+	TVDBID          string
+	TrailerKey      string
+	Budget          int64
+	Revenue         int64
+	Genres          []string
+	Keywords        []string
+	Countries       []MetadataCountry
+	Studios         []MetadataCompany
+	ReleaseDates    []MetadataReleaseDate
+	WatchProviders  []MetadataWatchProvider
+	Cast            []MetadataCredit
+	Crew            []MetadataCredit
+	Recommendations []MetadataDiscoverItem
+	Similar         []MetadataDiscoverItem
+	Series          MetadataSeriesFacts
 	// GenreRefs and KeywordRefs carry the identifiers a browse filter needs.
 	GenreRefs   []MetadataNamed
 	KeywordRefs []MetadataNamed

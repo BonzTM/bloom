@@ -122,7 +122,7 @@ func TestASearchAtDifferentSites(t *testing.T) {
 		if states["silent"].State != core.ReleaseSearchRunning {
 			t.Errorf("the silent site is %+v", states["silent"])
 		}
-		time.Sleep(26 * time.Second)
+		time.Sleep(24 * time.Second) // The page needs a second to see the end, so the 30 of the spec are over.
 		states = h.states(t, id)
 		for name, want := range map[string]core.ReleaseSearchSite{
 			"empty": {State: core.ReleaseSearchDone}, "broken": {State: core.ReleaseSearchFailed, Reason: "unavailable"},

@@ -21,6 +21,13 @@ export const permissions = {
   reportsManage: "reports.manage",
 } as const satisfies Record<string, KnownPermission>;
 
+// Whose pages can belong to a module with a switch. Only they may read which modules are on,
+// as the list of the server says.
+export const MODULE_READERS: readonly KnownPermission[] = [
+  permissions.adminSettings,
+  permissions.releasesSearch,
+];
+
 export const ADMIN_PERMISSIONS: readonly KnownPermission[] = [
   permissions.adminSettings,
   permissions.adminRoles,
