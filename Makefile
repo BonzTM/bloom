@@ -23,7 +23,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade verify-upgrade-before verify-backup definitions-report web-ci web-verify web-build
+.PHONY: help generate generate-check tidy tidy-check fmt fmt-check lint vet test race race-part cover vuln build run verify verify-go verify-go-checks verify-runtime verify-workers verify-upgrade verify-upgrade-before verify-backup definitions-report web-ci web-verify web-build
 
 help: ## Show this help.
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -74,8 +74,13 @@ test: ## Run all tests.
 # modernc.org/sqlite/lib is SQLite's C code translated to Go. Instrumenting it
 # checks nothing of ours and slows every query many times over, until the suite
 # nears its timeout. Everything else, the driver around it included, stays checked.
+RACE := go test -race -timeout 20m -gcflags='modernc.org/sqlite/lib=-race=false'
+
 race: ## Run all tests under the race detector.
-	go test -race -timeout 20m -gcflags='modernc.org/sqlite/lib=-race=false' ./...
+	$(RACE) ./...
+
+race-part: ## The same for one part of the packages, as CI does: PART=db, runtime or others.
+	packages="$$(scripts/race-packages.sh '$(PART)')"; $(RACE) $$packages
 
 cover: ## Write cover.out and print total coverage (atomic mode is race-safe).
 	go test -covermode=atomic -coverprofile=cover.out ./...
@@ -124,7 +129,7 @@ web-verify: ## Run the frontend gate (format, lint, typecheck, tests, audit, bui
 web-build: ## Build the SPA into internal/api/web/dist for embedding.
 	cd web && npm run build
 
-# CI runs verify-go-checks, race and web-verify as separate jobs (.github/workflows/ci.yml).
+# CI runs verify-go-checks, race in three parts, and web-verify as separate jobs (.github/workflows/ci.yml).
 verify-go-checks: generate-check tidy-check fmt-check lint vet test vuln build ## Backend gate without the race tests.
 
 verify-go: verify-go-checks race ## Backend gate only.

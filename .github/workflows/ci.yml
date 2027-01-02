@@ -36,15 +36,22 @@ jobs:
           cache-name: go
       - run: make verify-go-checks # generated code/tidy/fmt/lint/vet/test/vuln/build
 
+  # The two largest packages would share four processors, so each has a machine of its own.
+  # test/scripts checks that the parts have each package exactly once. For verify, race is
+  # good only when every part is.
   race:
+    strategy:
+      fail-fast: false # a failure in one part does not hide one in another
+      matrix:
+        part: [db, runtime, others]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go
         with:
-          cache-name: race
-      - run: make race
+          cache-name: race-${{ matrix.part }}
+      - run: make race-part PART=${{ matrix.part }}
 
   web:
     runs-on: ubuntu-latest
