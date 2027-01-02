@@ -24,6 +24,9 @@ const (
 	DownloadFilesCrowded DownloadDeletionRefusal = "crowded"
 	// DownloadFilesBusy is a job whose files the client checks or moves now.
 	DownloadFilesBusy DownloadDeletionRefusal = "busy"
+	// DownloadFilesMissing is a client that finds none of the files now. Its disk can be away, and
+	// then they are only hidden.
+	DownloadFilesMissing DownloadDeletionRefusal = "missing"
 	// DownloadFilesUnknown is a client that does not say exactly which files it has.
 	DownloadFilesUnknown DownloadDeletionRefusal = "unknown"
 )

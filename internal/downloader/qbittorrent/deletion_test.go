@@ -1,6 +1,7 @@
 package qbittorrent
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +108,35 @@ func (test deletionCase) standin(t *testing.T) *standin {
 		test.files = map[string]string{hashA: filmFiles}
 	}
 	s.withFiles(test.files)
+	s.answers["app/getDirectoryContent"] = s.folder(test.files[hashA])
 	return s
+}
+
+// folder answers as the disk does: with the files of this torrent, and after a deletion without them.
+func (s *standin) folder(list string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var files []fileName
+		if err := json.Unmarshal([]byte(list), &files); err != nil {
+			s.t.Error(err)
+		}
+		left := []string{}
+		for _, file := range files {
+			path := fmt.Sprint(s.torrents[0]["save_path"]) + "/" + file.Name
+			if filepath.Dir(path) == r.Form.Get("dirPath") && !s.hasDeleted() {
+				left = append(left, strconv.Quote(path))
+			}
+		}
+		if len(left) == 0 {
+			text(http.StatusNotFound, "Directory does not exist")(w, r)
+			return
+		}
+		text(http.StatusOK, "["+strings.Join(left, ",")+"]")(w, r)
+	}
+}
+
+// hasDeleted is only for an answer, which has the lock.
+func (s *standin) hasDeleted() bool {
+	return slices.ContainsFunc(s.calls, func(one request) bool { return one.path == "torrents/delete" })
 }
 
 // deletions are the calls that delete files.
@@ -240,8 +271,12 @@ func TestDeletionIsSeen(t *testing.T) {
 		"qBittorrent ends now":               {[]string{``}, http.StatusBadGateway, true},
 	} {
 		s := deletionCase{}.standin(t)
-		looks := 0
+		looks, before := 0, s.answers["app/getDirectoryContent"]
 		s.answers["app/getDirectoryContent"] = func(w http.ResponseWriter, r *http.Request) {
+			if !s.hasDeleted() {
+				before(w, r)
+				return
+			}
 			if r.Form.Get("dirPath") != folder {
 				t.Errorf("%s: it looks into %q", name, r.Form.Get("dirPath"))
 			}
@@ -311,5 +346,48 @@ func TestDeletionToTheTrash(t *testing.T) {
 	}
 	if free, err := with("Delete").PlanDeletion(t.Context(), ref); err != nil || free.Trash {
 		t.Errorf("without the trash: %+v, %v", free, err)
+	}
+}
+
+// A disk that is not mounted looks like one whose files are gone. Then nobody may read that they were
+// deleted, because they are there again when the disk is.
+func TestDeletionNeedsTheFilesThere(t *testing.T) {
+	t.Parallel()
+	ref := core.DownloadJobRef{ID: hashA, Mark: mark("a")}
+	free, err := deletionCase{}.standin(t).client().PlanDeletion(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		status int
+		body   string
+		offers bool
+		no     core.DownloadDeletionRefusal
+		err    core.DownloadClientReason
+	}{
+		"the disk is not mounted":        {status: http.StatusNotFound, body: "Directory does not exist", no: core.DownloadFilesMissing},
+		"the folder is empty":            {status: http.StatusOK, body: `[]`, no: core.DownloadFilesMissing},
+		"only files of others are there": {status: http.StatusOK, body: `["/downloads/tv/x/Film/notes.txt"]`, no: core.DownloadFilesMissing},
+		"one of the files is there":      {status: http.StatusOK, body: `["/downloads/tv/x/Film/b.srt"]`, offers: true},
+		"one that is not complete":       {status: http.StatusOK, body: `["/downloads/tv/x/Film/a.mkv.!qB"]`, offers: true},
+		"nobody can look":                {status: http.StatusNotFound, body: "<html>", err: core.DownloadClientMalformed},
+	} {
+		s := deletionCase{}.standin(t)
+		there := text(test.status, test.body)
+		s.answers["app/getDirectoryContent"] = func(w http.ResponseWriter, r *http.Request) {
+			if s.hasDeleted() {
+				text(http.StatusNotFound, "Directory does not exist")(w, r)
+				return
+			}
+			there(w, r)
+		}
+		plan, err := s.client().PlanDeletion(t.Context(), ref)
+		if plan.Refusal != test.no || downloader.ReasonOf(err) != test.err || (plan.Fingerprint != "") != test.offers {
+			t.Errorf("%s: the question is %+v, %v", name, plan, err)
+		}
+		_, err = s.client().RemoveWithFiles(t.Context(), ref, free.Fingerprint)
+		if calls := len(s.received("torrents/delete")); (calls == 1) != test.offers || (err == nil) != test.offers || test.no != "" && !errors.Is(err, core.ErrDownloadFilesChanged) {
+			t.Errorf("%s: %d calls, %v", name, calls, err)
+		}
 	}
 }

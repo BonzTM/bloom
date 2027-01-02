@@ -156,7 +156,8 @@ question and the download say so, because the files still take space there. In a
 
 Only the files of this torrent go, and folders that are empty then. Files of others in the same folder stay. Bloom
 offers no deletion when another torrent of this qBittorrent has one of the files, when more than 50 others lie in the
-same folder, or while the files are checked. It cannot see a second client that uses the same folder, a link to one of
+same folder, while the files are checked, or when qBittorrent finds none of them. Then a disk can be away, and the files
+are there again when it is back. It cannot see a second client that uses the same folder, a link to one of
 the files, or a file that somebody puts there under the same name. SABnzbd and NZBGet can only delete a whole folder,
 with files of others in it, so Bloom never asks them to.
 

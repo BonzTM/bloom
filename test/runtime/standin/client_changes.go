@@ -136,3 +136,13 @@ func (d *DownloadClients) filesQBittorrent(w http.ResponseWriter, r *http.Reques
 	}
 	answer(w, files)
 }
+
+// folderQBittorrent has the file of each torrent that is there. All are in one folder.
+func (d *DownloadClients) folderQBittorrent(w http.ResponseWriter) {
+	jobs := d.Jobs("qbittorrent")
+	files := make([]string, 0, len(jobs))
+	for _, job := range jobs {
+		files = append(files, "/downloads/"+job.Name)
+	}
+	answer(w, files)
+}

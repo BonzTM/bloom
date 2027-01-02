@@ -9105,10 +9105,11 @@ components:
           properties:
             refusal:
               type: string
-              enum: [shared, crowded, busy, unknown]
+              enum: [shared, crowded, busy, missing, unknown]
               description: |
                 Why the files must stay. `shared`: another torrent at this client has one of them. `crowded`: more than 50
-                other torrents lie in the same folder. `busy`: the client checks the files now. `unknown`: it did not say
+                other torrents lie in the same folder. `busy`: the client checks the files now. `missing`: the client finds
+                none of them now, for example because a disk is not mounted. `unknown`: it did not say
                 exactly which files it has.
             fingerprint: { type: string, description: "Send it back with `delete_files`. It is good for 10 minutes, and only as long as the files are the same." }
             trash: { type: boolean, description: "The client moves them to its trash, where they still take space. It is absent otherwise." }

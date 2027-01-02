@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -102,6 +103,14 @@ func (c *Client) refusesDeletion(ctx context.Context, operation string, files []
 	if len(files) == 0 || content == "" || slices.ContainsFunc(files, func(file core.DownloadFile) bool { return !lies(content, file.Path) }) {
 		return core.DownloadFilesUnknown, nil
 	}
+	// A disk that is not mounted would look afterwards as if the files were gone.
+	found, err := c.findsOne(ctx, operation, files)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return core.DownloadFilesMissing, nil
+	}
 	return c.sharing(ctx, operation, files, neighbors(all, own))
 }
 
@@ -111,17 +120,7 @@ const goneLooks = 8
 // seesGone looks into the folders, because qBittorrent says yes before it deletes, and writes only
 // into its log when it cannot. Without an answer, nobody has seen it.
 func (c *Client) seesGone(ctx context.Context, operation string, files []core.DownloadFile) bool {
-	folders := map[string]map[string]bool{}
-	for _, file := range files {
-		folder := file.Path[:strings.LastIndexAny(file.Path, `/\`)+1]
-		if folder == "" {
-			return false
-		}
-		if folders[folder] == nil {
-			folders[folder] = map[string]bool{}
-		}
-		folders[folder][place(file.Path)] = true
-	}
+	folders := byFolder(files)
 	if len(folders) > maxNeighbors {
 		return false
 	}
@@ -138,7 +137,7 @@ func (c *Client) seesGone(ctx context.Context, operation string, files []core.Do
 			if err != nil {
 				return false
 			}
-			if !slices.ContainsFunc(left, func(name string) bool { return ours[place(strings.TrimSuffix(name, unfinishedEnding))] }) {
+			if !hasAny(left, ours) {
 				delete(folders, folder)
 			}
 		}
@@ -147,6 +146,38 @@ func (c *Client) seesGone(ctx context.Context, operation string, files []core.Do
 		}
 	}
 	return false
+}
+
+// findsOne reports whether at least one of the files is on the disk. It looks into a few folders.
+func (c *Client) findsOne(ctx context.Context, operation string, files []core.DownloadFile) (bool, error) {
+	folders := byFolder(files)
+	for index, folder := range slices.Sorted(maps.Keys(folders)) {
+		if index == maxNeighbors {
+			break
+		}
+		names, err := c.inFolder(ctx, operation, folder)
+		if err != nil || hasAny(names, folders[folder]) {
+			return err == nil, err
+		}
+	}
+	return false, nil
+}
+
+// byFolder has the place of each file below its folder.
+func byFolder(files []core.DownloadFile) map[string]map[string]bool {
+	folders := map[string]map[string]bool{}
+	for _, file := range files {
+		folder := file.Path[:strings.LastIndexAny(file.Path, `/\`)+1]
+		if folders[folder] == nil {
+			folders[folder] = map[string]bool{}
+		}
+		folders[folder][place(file.Path)] = true
+	}
+	return folders
+}
+
+func hasAny(names []string, ours map[string]bool) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return ours[place(strings.TrimSuffix(name, unfinishedEnding))] })
 }
 
 // unfinishedEnding is what qBittorrent can add to the name of a file while parts are missing.

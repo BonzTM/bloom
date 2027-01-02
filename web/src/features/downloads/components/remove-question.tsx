@@ -249,6 +249,8 @@ function deletionRefusalText(
       return `More than 50 other torrents lie in the same folder at ${client.name}. ${keep}`;
     case "busy":
       return `${client.name} checks the files now. Until it is done, Bloom can only keep them.`;
+    case "missing":
+      return `${client.name} does not find the files now. A disk can be away. Bloom can only remove the torrent.`;
     case undefined:
     default:
       return `${client.name} does not say exactly which files these are. ${keep}`;

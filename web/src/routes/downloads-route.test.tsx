@@ -518,6 +518,7 @@ it.each([
   ["shared", "Another torrent at Alpha has some of these files too."],
   ["crowded", "More than 50 other torrents lie in the same folder at Alpha."],
   ["busy", "Alpha checks the files now."],
+  ["missing", "Alpha does not find the files now. A disk can be away."],
   ["unknown", "Alpha does not say exactly which files these are."],
 ])("says why the files must stay: %s", async (refusal, text) => {
   const user = userEvent.setup();
