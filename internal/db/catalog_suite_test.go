@@ -17,10 +17,6 @@ import (
 
 const (
 	catalogPagingServerID = "82000000-0000-4000-8000-000000000001"
-	catalogPlanServerID   = "87000000-0000-4000-8000-000000000001"
-	catalogPlanSeriesID   = "catalog-plan-series"
-	catalogPlanUserID     = "catalog-plan-user-000"
-	catalogPlanWatchCount = 1500
 )
 
 func runCatalogEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
@@ -36,12 +32,6 @@ func runCatalogEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	})
 	t.Run("genre aggregation is not bounded by library size", func(t *testing.T) {
 		testLargeCatalogGenres(t, pool, driver)
-	})
-	t.Run("every catalog sort plan is index backed", func(t *testing.T) {
-		testCatalogPlans(t, pool, driver)
-	})
-	t.Run("catalog detail and history plans seek target watches", func(t *testing.T) {
-		testCatalogDetailHistoryPlans(t, pool, driver)
 	})
 	t.Run("catalog detail and history include scoped descendants", func(t *testing.T) {
 		testCatalogDescendantReads(t, pool, driver)
@@ -715,7 +705,6 @@ SELECT media_server_id,item_id,'Large' FROM library_items WHERE media_server_id=
 
 func testCatalogPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
-	seedCatalogSortPlanFixture(t, pool, driver)
 	fields := []catalogPlanField{
 		{name: "name", column: "name", kind: "text"},
 		{name: "date", column: "date_created", kind: "nullable"},
@@ -737,160 +726,12 @@ func testCatalogPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 // that reads every watch on the server fails here.
 func testCatalogDetailHistoryPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
-	seedCatalogPlanFixture(t, pool, driver)
-	analyzeCatalogPlanTables(t, pool, driver)
 	for name, run := range catalogTargetReads(driver) {
 		capture := &capturingDB{DB: pool}
 		if err := run(t.Context(), capture); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		assertCatalogWatchSeeks(t, explainCatalogQuery(t, pool, driver, capture.query, capture.args...), name)
-	}
-}
-
-func seedCatalogPlanFixture(t *testing.T, pool *sql.DB, driver config.Driver) {
-	t.Helper()
-	now := time.Date(2026, 9, 27, 18, 0, 0, 0, time.UTC)
-	// Seeding thousands of rows is the slow part of the suite under the race
-	// detector, so the fixture is seeded once and kept for every plan test;
-	// the suite's final migration teardown removes it.
-	if catalogPlanServerExists(t, pool, catalogPlanServerID) {
-		return
-	}
-	createCatalogServer(t, pool, driver, catalogPlanServerID, "Catalog Plan", now)
-	store, err := db.NewLibraryCatalogStore(pool, driver)
-	if err != nil {
-		t.Fatalf("NewLibraryCatalogStore: %v", err)
-	}
-	sync := claimCatalogSync(t, store, catalogPlanServerID, now)
-	sync, err = store.CommitLibrarySyncPage(t.Context(), sync, catalogPlanItems(now), "", now)
-	if err != nil {
-		t.Fatalf("seed catalog plan items: %v", err)
-	}
-	if _, err = store.FinishLibrarySync(t.Context(), sync, now); err != nil {
-		t.Fatalf("finish catalog plan items: %v", err)
-	}
-	seedCatalogPlanWatches(t, pool, driver, now)
-	fillCatalogPlanServer(t, pool)
-}
-
-// fillCatalogPlanServer adds 20,000 watches of other titles. PostgreSQL sometimes expects
-// that all items of the server belong to the title: its sample of a large library can have
-// none with a season. In a small table, a walk is then the better plan. Here it is dearer
-// by far, whatever the other tests have left in the tables.
-func fillCatalogPlanServer(t *testing.T, pool *sql.DB) {
-	t.Helper()
-	execTestSQL(t, pool, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
-INSERT INTO watches (id, media_server_id, media_user_id, username, device_id, device_name, client, server_session_id,
-    item_id, item_name, item_type, series_name, library_id, library_name, play_method, state, started_at, last_seen_at,
-    ended_at, active_seconds, last_position_ms, source, created_at, updated_at)
-SELECT w.id || '-' || n.i, w.media_server_id, w.media_user_id || '-' || (n.i % 256), w.username, w.device_id, w.device_name, w.client, '',
-    'catalog-plan-other-' || (n.i % 5000), w.item_name, w.item_type, w.series_name, w.library_id, w.library_name, w.play_method, 'stopped', w.started_at, w.last_seen_at,
-    COALESCE(w.ended_at, w.last_seen_at), w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at
-FROM watches w CROSS JOIN n WHERE w.media_server_id = $1 AND w.item_id = $2`, catalogPlanServerID, "catalog-plan-episode-0")
-}
-
-const (
-	catalogSortPlanServerID = "87000000-0000-4000-8000-0000000000c3"
-	catalogPlanLibraryID    = "catalog-plan-library"
-	catalogPlanItemCount    = 800
-)
-
-// seedCatalogSortPlanFixture fills one library on its own server with enough
-// items that a sorted page is cheaper through its index than through a sort,
-// as it is in production; the detail and history plan fixture stays untouched.
-func seedCatalogSortPlanFixture(t *testing.T, pool *sql.DB, driver config.Driver) {
-	t.Helper()
-	now := time.Date(2026, 9, 27, 18, 0, 0, 0, time.UTC)
-	if catalogPlanServerExists(t, pool, catalogSortPlanServerID) {
-		analyzeCatalogPlanTables(t, pool, driver)
-		return
-	}
-	createCatalogServer(t, pool, driver, catalogSortPlanServerID, "Catalog Sort Plan", now)
-	store, err := db.NewLibraryCatalogStore(pool, driver)
-	if err != nil {
-		t.Fatalf("NewLibraryCatalogStore: %v", err)
-	}
-	sync := claimCatalogSync(t, store, catalogSortPlanServerID, now)
-	bulk := catalogPlanBulkItems(now)
-	for start := 0; start < len(bulk); start += core.CatalogPageSize {
-		end := min(start+core.CatalogPageSize, len(bulk))
-		sync, err = store.CommitLibrarySyncPage(t.Context(), sync, bulk[start:end], "", now)
-		if err != nil {
-			t.Fatalf("seed catalog sort plan library: %v", err)
-		}
-	}
-	if _, err = store.FinishLibrarySync(t.Context(), sync, now); err != nil {
-		t.Fatalf("finish catalog sort plan library: %v", err)
-	}
-	analyzeCatalogPlanTables(t, pool, driver)
-}
-
-// catalogPlanBulkItems spreads names, dates, and plays so every sort field
-// has distinct values and the planner sees a real distribution.
-func catalogPlanServerExists(t *testing.T, pool *sql.DB, serverID string) bool {
-	t.Helper()
-	var count int
-	if err := pool.QueryRowContext(t.Context(),
-		"SELECT COUNT(*) FROM media_servers WHERE id=$1", serverID).Scan(&count); err != nil {
-		t.Fatalf("count plan server: %v", err)
-	}
-	return count > 0
-}
-
-func catalogPlanBulkItems(now time.Time) []core.LibraryItem {
-	items := make([]core.LibraryItem, 0, catalogPlanItemCount)
-	for index := range catalogPlanItemCount {
-		item := catalogSuiteItem(catalogSortPlanServerID,
-			fmt.Sprintf("catalog-plan-movie-%04d", index), fmt.Sprintf("Plan Movie %04d", (index*7919)%catalogPlanItemCount), now)
-		item.LibraryID, item.ItemType = catalogPlanLibraryID, "Movie"
-		created := now.Add(-time.Duration(index) * time.Hour)
-		item.DateCreated, item.PremiereDate = &created, &created
-		items = append(items, item)
-	}
-	return items
-}
-
-func catalogPlanItems(now time.Time) []core.LibraryItem {
-	series := catalogSuiteItem(catalogPlanServerID, catalogPlanSeriesID, "Plan Series", now)
-	series.ItemType = "Series"
-	season := catalogSuiteItem(catalogPlanServerID, "catalog-plan-season", "Plan Season", now)
-	season.ItemType, season.ParentID, season.SeriesID = "Season", series.ItemID, series.ItemID
-	items := make([]core.LibraryItem, 0, 6)
-	items = append(items, series, season)
-	for index := range 4 {
-		episode := catalogSuiteItem(catalogPlanServerID,
-			fmt.Sprintf("catalog-plan-episode-%d", index), fmt.Sprintf("Plan Episode %d", index), now)
-		episode.ItemType, episode.ParentID = "Episode", season.ItemID
-		episode.SeriesID, episode.SeasonID = series.ItemID, season.ItemID
-		items = append(items, episode)
-	}
-	return items
-}
-
-func seedCatalogPlanWatches(t *testing.T, pool *sql.DB, driver config.Driver, now time.Time) {
-	t.Helper()
-	mutations := make([]core.PlaybackMutation, 0, catalogPlanWatchCount)
-	for index := range catalogPlanWatchCount {
-		watch := playbackStoreWatch(t, catalogPlanServerID, now.Add(time.Duration(index)*time.Second))
-		watch.MediaUserID = fmt.Sprintf("catalog-plan-user-%03d", index%256)
-		watch.ItemID = fmt.Sprintf("catalog-plan-item-%03d", index%128)
-		watch.SeriesID = fmt.Sprintf("catalog-plan-decoy-series-%02d", index%64)
-		watch.ServerSessionID = fmt.Sprintf("catalog-plan-session-%03d", index)
-		if index < 4 {
-			watch.ItemID = fmt.Sprintf("catalog-plan-episode-%d", index)
-			watch.SeriesID = catalogPlanSeriesID
-		} else if index == 4 {
-			watch.ItemID, watch.SeriesID = catalogPlanSeriesID, catalogPlanSeriesID
-		}
-		mutations = append(mutations, core.PlaybackMutation{Watch: watch})
-	}
-	store := newPlaybackTestStore(t, pool, driver)
-	for start := 0; start < len(mutations); start += core.MaxPlaybackMutations {
-		end := min(start+core.MaxPlaybackMutations, len(mutations))
-		if err := store.SaveWatches(t.Context(), mutations[start:end]); err != nil {
-			t.Fatalf("seed catalog plan watches: %v", err)
-		}
 	}
 }
 
@@ -934,7 +775,7 @@ func assertCatalogPlan(
 ) {
 	t.Helper()
 	filter, prefix := "", ""
-	args := []any{catalogSortPlanServerID, catalogPlanLibraryID, false}
+	args := []any{planServerID, planLibraryID, false}
 	if filtered {
 		filter, prefix = " AND item_type=$4", "type_"
 		args = append(args, "UnexpectedType")

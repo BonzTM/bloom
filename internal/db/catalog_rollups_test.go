@@ -390,7 +390,7 @@ func testLargeRollupRebuild(t *testing.T, pool *sql.DB, driver config.Driver) {
 	if settled > largeRollupBudget {
 		t.Errorf("settled rebuild took %s; want under %s", settled, largeRollupBudget)
 	}
-	// Later plan tests read planner statistics, so none may describe this data.
+	// Later tests read planner statistics, so none may describe this data.
 	execTestSQL(t, pool, "DELETE FROM media_servers WHERE id=$1", serverID)
 	analyzeCatalogPlanTables(t, pool, driver)
 }
@@ -483,7 +483,7 @@ func (c *capturingDB) QueryRowContext(ctx context.Context, query string, args ..
 
 // catalogTargetReads lists the statements that touch one item's watches.
 func catalogTargetReads(driver config.Driver) map[string]func(context.Context, *capturingDB) error {
-	const server, series = catalogPlanServerID, catalogPlanSeriesID
+	const server, series = planServerID, planSeriesID
 	late := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
 	if driver == config.DriverPostgres {
 		return map[string]func(context.Context, *capturingDB) error{

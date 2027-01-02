@@ -44,9 +44,6 @@ func runPeakStreamsEngineTests(t *testing.T, pool *sql.DB, driver config.Driver)
 	t.Run("peak streams count intervals longer than a day", func(t *testing.T) {
 		testPeakStreamsLongIntervals(t, newPeakFixture(t, pool, driver))
 	})
-	t.Run("peak streams read no more than the window", func(t *testing.T) {
-		testPeakStreamsUsesIndexes(t, pool, driver)
-	})
 }
 
 func newPeakFixture(t *testing.T, pool *sql.DB, driver config.Driver) peakFixture {
@@ -195,13 +192,11 @@ func testPeakStreamsLongIntervals(t *testing.T, fixture peakFixture) {
 // query that reads every watch or interval takes seconds.
 func testPeakStreamsUsesIndexes(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
-	engine, prefix := "sqlite", "EXPLAIN QUERY PLAN "
 	indexes := []string{"watch_segments_started_idx", "watch_segments_open_idx", "watch_segments_long_idx"}
 	if driver == config.DriverPostgres {
-		// On a table this small PostgreSQL finds long intervals by their start too.
-		engine, prefix, indexes = "postgres", "EXPLAIN ", indexes[:2]
+		indexes[2] = "watch_segments_length_idx"
 	}
-	source, err := os.ReadFile("queries/stats_" + engine + ".sql")
+	source, err := os.ReadFile("queries/stats_" + string(driver) + ".sql")
 	if err != nil {
 		t.Fatalf("read query: %v", err)
 	}
@@ -216,7 +211,7 @@ func testPeakStreamsUsesIndexes(t *testing.T, pool *sql.DB, driver config.Driver
 		"sqlc.arg(media_server_filter)", "''", "sqlc.arg(library_filter)", "''",
 		"sqlc.arg(user_server_filter)", "''", "sqlc.arg(media_user_filter)", "''",
 	).Replace(query)
-	plan := explainPlan(t, pool, driver, prefix+query)
+	plan := explainCatalogQuery(t, pool, driver, query)
 	for _, index := range indexes {
 		if !strings.Contains(plan, index) {
 			t.Errorf("plan does not use %s:\n%s", index, plan)

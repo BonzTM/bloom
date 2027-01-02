@@ -20,9 +20,6 @@ func runActivityEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("activity filters exclusions and uses literal search", func(t *testing.T) {
 		testActivityVisibility(t, pool, driver)
 	})
-	t.Run("activity and timeline plans use keyset indexes", func(t *testing.T) {
-		testActivityPlans(t, pool, driver)
-	})
 	t.Run("activity search has ASCII parity", func(t *testing.T) {
 		testActivitySearchParity(t, pool, driver)
 	})
@@ -126,8 +123,6 @@ func activityIDDigits(value string) string {
 
 func testActivityPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
-	seedCatalogPlanFixture(t, pool, driver)
-	analyzeCatalogPlanTables(t, pool, driver)
 	tests := []struct {
 		name, index string
 		filters     activityPlanFilters
@@ -135,10 +130,10 @@ func testActivityPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 	}{
 		{name: "empty filters", index: "watches_started_idx", terms: []string{"started_at", "id"}},
 		{name: "per server", index: "watches_server_started_idx", filters: activityPlanFilters{
-			serverID: catalogPlanServerID,
+			serverID: planServerID,
 		}, terms: []string{"started_at", "id"}},
 		{name: "selective user", index: "watches_server_user_started_idx", filters: activityPlanFilters{
-			serverID: catalogPlanServerID, userID: catalogPlanUserID,
+			serverID: planServerID, userID: planUserID,
 		}, terms: []string{"media_server_id", "media_user_id", "started_at", "id"}},
 		{name: "title search", index: "watches_started_idx", filters: activityPlanFilters{
 			search: "literal",
@@ -163,7 +158,7 @@ func testActivityPlans(t *testing.T, pool *sql.DB, driver config.Driver) {
 		before = "9999-12-31T23:59:59.999999Z"
 	}
 	plan := explainCatalogQuery(t, pool, driver, timeline,
-		catalogPlanServerID, catalogPlanUserID, before, "z", 50)
+		planServerID, planUserID, before, "z", 50)
 	assertTimelinePlan(t, driver, plan)
 }
 
