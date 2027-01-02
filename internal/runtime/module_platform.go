@@ -34,6 +34,7 @@ type platformParts struct {
 	signupHelp          core.SignupHelpStore
 	backups             *backupMaker
 	backupSchedule      *backup.Schedule // Or nil, when the operator chose no directory.
+	backupStatus        *backup.StatusReader
 	metadata            *metadata.Service
 	ratings             *ratings.Service
 	notifications       *notifyapp.Service
@@ -119,6 +120,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.MediaSignIn = p.authority
 	deps.SignupHelp = p.signupHelp
 	deps.Backups = p.backups
+	deps.BackupStatus = p.backupStatus
 	deps.RoleManager = p.authority
 	deps.AccountRoles = p.authority
 	deps.AccountManager = p.authority
@@ -160,7 +162,7 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, err
 	}
-	schedule, err := newBackupSchedule(pool, cfg, backups, deps.Clock, logger)
+	schedule, backupStatus, err := newBackupSchedule(pool, cfg, backups, deps.Clock, logger)
 	if err != nil {
 		return platformParts{}, err
 	}
@@ -192,6 +194,7 @@ func wireAccounts(
 		connections: connections, switches: switches,
 		trails:         trails,
 		backupSchedule: schedule,
+		backupStatus:   backupStatus,
 	}, nil
 }
 

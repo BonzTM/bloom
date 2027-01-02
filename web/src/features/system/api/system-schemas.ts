@@ -24,6 +24,39 @@ export const connectionsSchema = z.object({
   items: z.array(connectionSchema),
 });
 
+// Wire contract for `GET /api/v1/backup/schedule`. `reason` is a code that a newer
+// server can extend.
+export const backupConfirmationSchema = z.object({
+  series: z.string().min(1),
+  failed_at: z.iso.datetime(),
+});
+
+export const backupScheduleSchema = z.object({
+  enabled: z.boolean(),
+  started_at: z.iso.datetime().optional(),
+  last_good: z
+    .object({
+      at: z.iso.datetime(),
+      bytes: z.number().int().nonnegative(),
+      missing: z.boolean(),
+    })
+    .optional(),
+  overdue: z.boolean(),
+  failure: z
+    .object({
+      reason: z.string().max(100),
+      at: z.iso.datetime().optional(),
+      retry_at: z.iso.datetime().optional(),
+    })
+    .optional(),
+  confirmation: backupConfirmationSchema.optional(),
+  leftover_files: z
+    .object({ count: z.number().int().positive(), reason: z.string().max(100) })
+    .optional(),
+});
+
+export type BackupConfirmation = z.output<typeof backupConfirmationSchema>;
+export type BackupSchedule = z.output<typeof backupScheduleSchema>;
 export type Connection = z.output<typeof connectionSchema>;
 export type Connections = z.output<typeof connectionsSchema>;
 

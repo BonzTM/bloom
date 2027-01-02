@@ -121,6 +121,7 @@ var Calls = map[string]Call{
 	"DELETE /indexers/sites/{id}":                                           {Path: "/indexers/sites/{spare indexer site}"},
 	"PUT /indexers/sites/{id}/enabled":                                      {Body: `{"enabled":false}`},
 	"POST /indexers/sites/{id}/test":                                        {},
+	"POST /backup/schedule/confirm-directory":                               {Body: `{"series":"0123456789abcdef0123456789abcdef","failed_at":"2026-03-04T05:06:07Z"}`},
 	"PUT /modules/{name}":                                                   {Body: `{"enabled":false}`},
 	"POST /notification-channels":                                           {Body: channel, Stronger: &Call{Body: strongChannel}},
 	"PUT /notification-channels/{id}":                                       {Body: channel, Stronger: &Call{Body: strongChannel}},

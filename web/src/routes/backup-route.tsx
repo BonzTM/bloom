@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { PageHead } from "../components/create-flow.js";
+import { useSession } from "../features/auth/hooks/auth-queries.js";
 import { BACKUP_PATH } from "../features/system/backup-path.js";
+import { BackupScheduleCard } from "../features/system/components/backup-schedule.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
 export default function BackupRoute(): ReactNode {
   usePageTitle(pageTitle("Backup"));
+  const accountId = useSession().data?.account.id;
   return (
     <>
       <PageHead
@@ -33,6 +36,9 @@ export default function BackupRoute(): ReactNode {
           database.
         </p>
       </section>
+      {accountId === undefined ? null : (
+        <BackupScheduleCard key={accountId} accountId={accountId} />
+      )}
     </>
   );
 }

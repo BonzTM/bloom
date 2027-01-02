@@ -204,20 +204,25 @@ Bloom can write one backup a day into a directory that you choose, and keep the 
 4. Look into the directory after a minute. It has the first file, such as
    `bloom-backup-2027-01-31T040000Z-<series>.zip`.
 
+**Settings → Backup** shows the last good backup with its time and size, a backup that is under way,
+and why the last one failed. It says so when the last good backup is older than two days.
+
 - Bloom reads each file back before it gets its name. A name that begins with a dot and ends with
   `.partial` is a file that is not finished.
 - Bloom deletes only files that are on its own list. It compares the name, the size, and the checksum
   at the end, so a file that you put in the place of one stays. It does not read old files again, and
   does not find one that the disk damaged later.
 - When a file cannot be deleted, for example because the storage locks it, Bloom still makes each new
-  backup, and tries the old file again after it. The log names the file.
+  backup, and tries the old file again after it. The page says how many files stay, and the log names them.
 - The order of writing decides which 14 files stay, also after a change of the clock.
 - When a backup fails, the log says why, and Bloom tries again after an hour. When the machine stops
   during a backup, the next try comes within about an hour.
 - A backup has at most 50 minutes. When the volume stops answering, Bloom gives the backup up after that
   time and goes on with everything else. It begins no other one while the volume hangs.
 - When the newest backup is not in the directory any more, Bloom writes nothing. The volume may not be
-  mounted.
+  mounted. Mount it again, and Bloom goes on within an hour. If you moved or deleted the files on purpose, select
+  **Use this directory** under **Settings → Backup**. This counts for the next backup
+  only, and only for what the page shows at that time.
 - After a restore, Bloom begins a new series of files. It never deletes the ones from before the
   restore. Delete them yourself when you do not need them any more.
 

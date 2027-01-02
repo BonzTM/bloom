@@ -20,6 +20,7 @@ var changesWithAPIKey = []string{
 	"DELETE /accounts/{id}/request-quota",
 	"PUT /accounts/{id}/roles/{role_id}",
 	"DELETE /accounts/{id}/roles/{role_id}",
+	"POST /backup/schedule/confirm-directory",
 	"POST /download-managers",
 	"POST /downloaders/clients",
 	"POST /downloaders/clients/check",

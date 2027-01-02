@@ -27,6 +27,8 @@ POST /api/v1/auth/oidc/start access=public permission= also= any=[] sessions aut
 GET /api/v1/auth/permissions access=public permission= also= any=[]
 GET /api/v1/auth/providers access=public permission= also= any=[]
 GET /api/v1/backup access=permission permission=admin.backup also= any=[] authRequired streaming
+GET /api/v1/backup/schedule access=permission permission=admin.backup also= any=[] authRequired
+POST /api/v1/backup/schedule/confirm-directory access=permission permission=admin.backup also= any=[] authRequired
 GET /api/v1/calendar access=permission permission= also= any=[requests.create requests.read.own] authRequired
 GET /api/v1/connections access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/download-managers access=permission permission=admin.settings also= any=[] authRequired

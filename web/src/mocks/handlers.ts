@@ -1,4 +1,5 @@
 import type { Calendar } from "../features/requests/api/calendar-schemas.js";
+import { createBackupHandlers } from "./backup-handlers.js";
 import { createConnectionsHandlers } from "./connections-handlers.js";
 import {
   createDownloadClientHandlers,
@@ -4970,6 +4971,10 @@ export const handlers = [
   ...createIndexerHandlers({
     jsonApi,
     denial: () => permissionDenial("admin.settings"),
+  }),
+  ...createBackupHandlers({
+    jsonApi,
+    denial: () => permissionDenial("admin.backup"),
   }),
   ...createConnectionsHandlers({
     jsonApi,

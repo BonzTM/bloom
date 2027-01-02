@@ -30,6 +30,7 @@ type backupScheduleQueries interface {
 	claim(ctx context.Context, lease core.BackupLease, now, latestExpiry time.Time) (int64, error)
 	release(ctx context.Context, token string, state core.BackupState) (int64, error)
 	hold(ctx context.Context, token string) (int64, error)
+	confirm(ctx context.Context, seen core.BackupConfirmation) (int64, error)
 	startSeries(ctx context.Context, series string) error
 	deleteFiles(ctx context.Context) error
 	files(ctx context.Context) ([]core.BackupFile, error)
@@ -48,6 +49,7 @@ var (
 	_ core.BackupScheduleStore = (*BackupScheduleStore)(nil)
 	_ core.BackupSeriesStore   = (*BackupScheduleStore)(nil)
 	_ core.BackupFileStore     = (*BackupScheduleStore)(nil)
+	_ core.BackupConfirmer     = (*BackupScheduleStore)(nil)
 )
 
 // NewBackupScheduleStore returns the schedule of one engine.
@@ -107,6 +109,18 @@ func (s *BackupScheduleStore) ReleaseBackupSchedule(ctx context.Context, token s
 	}
 	if released == 0 {
 		return core.ErrBackupLeaseLost
+	}
+	return nil
+}
+
+// ConfirmBackupDirectory lets the next run write into a directory without the newest file.
+func (s *BackupScheduleStore) ConfirmBackupDirectory(ctx context.Context, seen core.BackupConfirmation) error {
+	confirmed, err := s.queries.confirm(ctx, seen)
+	if err != nil {
+		return fmt.Errorf("confirm the directory of the backups: %w", err)
+	}
+	if confirmed == 0 {
+		return core.ErrBackupDirectoryChanged
 	}
 	return nil
 }

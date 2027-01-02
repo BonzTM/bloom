@@ -88,6 +88,7 @@ var quietSettings = []string{
 	"BLOOM_LOG_LEVEL=debug", "BLOOM_PLAYBACK_POLL_ACTIVE=60s", "BLOOM_PLAYBACK_POLL_IDLE=10m", "BLOOM_IMPORT_WORKER_INTERVAL=1h",
 	"BLOOM_LIBRARY_SYNC_INTERVAL=24h", "BLOOM_INVITE_RECONCILE_INTERVAL=1h", "BLOOM_REQUEST_AVAILABILITY_INTERVAL=24h",
 	"BLOOM_NOTIFY_WORKER_INTERVAL=1h",
+	"BLOOM_BACKUP_DIR=/nobody-makes-this-directory", // See waitingBackup.
 }
 
 // fillSettings keep the watch that runs open on a slow machine. Bloom ends a watch as
@@ -165,6 +166,18 @@ var openAlert = []string{
 		SELECT '00000000-0000-4000-8000-0000000000dd', id, id FROM notification_channels WHERE name = 'Stand-in'`,
 }
 
+// waitingBackup is a schedule that waits until somebody confirms the directory. Another
+// process holds its lease, so no backup begins during the check.
+func waitingBackup() []string {
+	lease := time.Now().UTC().Add(50 * time.Minute).Format("2006-01-02T15:04:05.000000Z")
+	return []string{
+		`INSERT INTO backup_schedule (id, series, lease_token, lease_expires_at, last_good_at, last_good_size, failure, failed_at, retry_at,
+			leftovers, leftover_reason, handled_restores)
+			VALUES (1, '0123456789abcdef0123456789abcdef', 'another process', '` + lease + `', '2026-03-03T05:06:07.000000Z', 42, 'last_file_missing',
+			'2026-03-04T05:06:07.000000Z', '2026-03-04T06:06:07.000000Z', 1, 'failed', (SELECT count(*) FROM restores))`,
+	}
+}
+
 // startQuietly starts Bloom, waits for the first pass of each worker, and brings back
 // the records from before it.
 func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
@@ -183,7 +196,7 @@ func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, forgetChecks); err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range openAlert {
+	for _, statement := range slices.Concat(openAlert, waitingBackup()) {
 		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, statement); err != nil {
 			t.Fatal(err)
 		}

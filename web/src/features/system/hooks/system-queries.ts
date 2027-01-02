@@ -1,5 +1,11 @@
-import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryFunctionContext,
+} from "@tanstack/react-query";
 import { accessDenial } from "../../../lib/api/errors.js";
+import type { BackupConfirmation } from "../api/system-schemas.js";
 import { useSystemApi } from "../system-context.js";
 
 export const systemKeys = {
@@ -8,6 +14,8 @@ export const systemKeys = {
   connections: (accountId: string) =>
     ["system", "connections", accountId] as const,
   alerts: (accountId: string) => ["system", "alerts", accountId] as const,
+  backupSchedule: (accountId: string) =>
+    ["system", "backup-schedule", accountId] as const,
 };
 
 export function useVersion() {
@@ -64,5 +72,31 @@ export function useAlerts(accountId: string) {
     queryFn: droppedOnDenial((signal) => api.alerts(signal)),
     refetchInterval: REFRESH_MS,
     meta: { sessionScoped: true },
+  });
+}
+
+export function useBackupSchedule(accountId: string) {
+  const api = useSystemApi();
+  return useQuery({
+    queryKey: systemKeys.backupSchedule(accountId),
+    queryFn: droppedOnDenial((signal) => api.backupSchedule(signal)),
+    refetchInterval: REFRESH_MS,
+    meta: { sessionScoped: true },
+  });
+}
+
+export function useConfirmBackupDirectory(accountId: string) {
+  const api = useSystemApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (seen: BackupConfirmation) => api.confirmBackupDirectory(seen),
+    onSuccess: (schedule) => {
+      queryClient.setQueryData(systemKeys.backupSchedule(accountId), schedule);
+    },
+    // The state can have changed since the person saw it.
+    onError: () =>
+      queryClient.invalidateQueries({
+        queryKey: systemKeys.backupSchedule(accountId),
+      }),
   });
 }

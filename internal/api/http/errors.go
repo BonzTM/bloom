@@ -85,6 +85,7 @@ const (
 	reasonUnavailable             = "unavailable"
 	oidcFailureClassification     = "OpenID Connect callback failure"
 	maxLoggedErrorBytes           = 512
+	codeBackupDirectoryChanged    = "backup_directory_changed"
 )
 
 // errorClass is the boundary mapping from a domain error to its documented
@@ -161,6 +162,8 @@ func accessErrorClass(err error) (status int, code string) {
 		return http.StatusServiceUnavailable, codeUnavailable
 	case errors.Is(err, core.ErrModuleOff):
 		return http.StatusNotFound, codeModuleDisabled
+	case errors.Is(err, core.ErrBackupDirectoryChanged):
+		return http.StatusConflict, codeBackupDirectoryChanged
 	case errors.Is(err, core.ErrModuleSwitchedAgain):
 		return http.StatusConflict, codeModuleSwitchedAgain
 	case errors.Is(err, errAuthenticationRequired):

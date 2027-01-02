@@ -65,6 +65,10 @@ func (b sqliteBackupSchedule) hold(ctx context.Context, token string) (int64, er
 	return b.q.HoldBackupSchedule(ctx, token)
 }
 
+func (b sqliteBackupSchedule) confirm(ctx context.Context, seen core.BackupConfirmation) (int64, error) {
+	return b.q.ConfirmBackupDirectory(ctx, sqlite.ConfirmBackupDirectoryParams{Series: seen.Series, FailedAt: sqliteNullableTime(&seen.FailedAt)})
+}
+
 func (b sqliteBackupSchedule) startSeries(ctx context.Context, series string) error {
 	return b.q.StartBackupSeries(ctx, series)
 }

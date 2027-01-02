@@ -109,3 +109,48 @@ type BackupFileStore interface {
 	ChangeBackupFile(ctx context.Context, token string, file BackupFile) error
 	ForgetBackupFile(ctx context.Context, token, name string) error
 }
+
+// ErrBackupDirectoryChanged means that the directory has another state than the one that
+// the operator confirms.
+var ErrBackupDirectoryChanged = errors.New("the state of the daily backup has changed; look at it again")
+
+// GoodBackup is the newest one that was written and read back. Missing means that its file
+// is not in the directory any more.
+type GoodBackup struct {
+	At      time.Time
+	Size    int64
+	Missing bool
+}
+
+// BackupConfirmation names the failure that the operator saw. A later one, and one of
+// another installation, needs its own.
+type BackupConfirmation struct {
+	Series   string
+	FailedAt time.Time
+}
+
+// BackupStatus is what an operator sees of the schedule.
+type BackupStatus struct {
+	Enabled bool
+	// StartedAt is set while a run is under way.
+	StartedAt *time.Time
+	LastGood  *GoodBackup
+	// Overdue means that the last good backup is older than two intervals.
+	Overdue  bool
+	Failure  BackupFailure
+	FailedAt *time.Time
+	RetryAt  *time.Time
+	// Confirmation is set while Bloom writes nothing before the operator confirms the
+	// directory.
+	Confirmation *BackupConfirmation
+	// Leftovers counts the old files that Bloom could not remove, and LeftoverReason is why.
+	Leftovers      int
+	LeftoverReason BackupFailure
+}
+
+// BackupConfirmer accepts the directory without the newest file.
+type BackupConfirmer interface {
+	// ConfirmBackupDirectory returns ErrBackupDirectoryChanged when the schedule does not
+	// wait for exactly this, or when a run is under way.
+	ConfirmBackupDirectory(ctx context.Context, seen BackupConfirmation) error
+}

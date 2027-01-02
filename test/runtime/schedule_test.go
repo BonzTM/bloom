@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,7 @@ var scheduleChecks = []struct {
 }{
 	{"two-processes", checkScheduleTwoProcesses},
 	{"killed", checkScheduleKilled},
+	{"page", checkSchedulePage},
 }
 
 // scheduleSite is an installation with a directory for backups and two processes.
@@ -174,6 +176,60 @@ func checkScheduleKilled(ctx context.Context, t *testing.T, s *scheduleSite) {
 		t.Fatal(err)
 	}
 	waitBackups(ctx, t, s.site, s.directory, 3)
+}
+
+// checkSchedulePage (OP-13): the page says that the schedule is off, or why it fails, next
+// to the last good backup. Bloom starts each time, and writes nowhere else.
+func checkSchedulePage(ctx context.Context, t *testing.T, s *scheduleSite) {
+	t.Helper()
+	s.nextDay(ctx, t)
+	parent := t.TempDir()
+	empty := filepath.Join(parent, "empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		directory string
+		want      []string
+	}{
+		{"", []string{"The daily backup is off."}},
+		{filepath.Join(parent, "missing"), []string{"Last good backup:", "The directory does not exist.", "Bloom tries again"}},
+		{empty, []string{"Last good backup:", "The newest backup is not in the directory.", "Use this directory"}},
+	} {
+		if err := s.bloom.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		// The next try would come after an hour.
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "UPDATE backup_schedule SET retry_at = NULL"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.bloom.Start(ctx, *binary, "BLOOM_BACKUP_DIR="+step.directory); err != nil {
+			t.Fatal(err)
+		}
+		s.wait(ctx, t, shortPass, "the page tells about the schedule", func(ctx context.Context) error {
+			document, _, err := s.browse(ctx, t, s.api.Cookie(), "/admin/backup", "--dump-dom")
+			text := strings.Join(visibleText(document), " ")
+			for _, want := range step.want {
+				if err == nil && !strings.Contains(text, want) {
+					err = fmt.Errorf("with %q, the page has no %q: %s", step.directory, want, text)
+				}
+			}
+			return err
+		})
+	}
+	if entries, err := os.ReadDir(parent); err != nil || len(entries) != 1 {
+		t.Errorf("Bloom made something beside the directory: %v, %v", entries, err)
+	}
+	if finished, unfinished := backupsIn(t, empty); len(finished)+len(unfinished) != 0 {
+		t.Errorf("Bloom wrote %q and %q before the operator confirmed the directory", finished, unfinished)
+	}
+	var schedule struct{ Confirmation object }
+	s.do(ctx, t, http.StatusOK, "schedule", http.MethodGet, "/backup/schedule", nil, &schedule)
+	s.do(ctx, t, http.StatusOK, "confirm-directory", http.MethodPost, "/backup/schedule/confirm-directory", schedule.Confirmation, nil)
+	if err := errors.Join(s.bloom.Stop(), s.bloom.Start(ctx, *binary, "BLOOM_BACKUP_DIR="+empty)); err != nil {
+		t.Fatal(err)
+	}
+	waitBackups(ctx, t, s.site, empty, 1)
 }
 
 // addUploads makes the database larger, so that a backup takes a moment.

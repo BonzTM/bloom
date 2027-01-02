@@ -330,6 +330,18 @@ GET /backup
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.backup
 	almost owner, owner | 200 | logs backup.download success downloaded
+GET /backup/schedule
+	needs: admin.backup
+	fields: .confirmation .confirmation.failed_at .confirmation.series .enabled .failure .failure.at .failure.reason .failure.retry_at .last_good .last_good.at .last_good.bytes .last_good.missing .leftover_files .leftover_files.count .leftover_files.reason .overdue
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.backup
+	almost owner, owner | 200
+POST /backup/schedule/confirm-directory
+	needs: admin.backup
+	fields: .enabled .failure .failure.at .failure.reason .last_good .last_good.at .last_good.bytes .last_good.missing .leftover_files .leftover_files.count .leftover_files.reason .overdue
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.backup
+	almost owner, owner | 200 | changes ~backup_schedule(id=1) confirmed=1 retry_at=NULL | logs backup.confirm_directory success changed
 GET /calendar
 	needs: requests.create or requests.read.own
 	the records of others need: requests.approve

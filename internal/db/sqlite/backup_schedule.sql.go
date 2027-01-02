@@ -65,6 +65,25 @@ func (q *Queries) ClaimBackupSchedule(ctx context.Context, arg ClaimBackupSchedu
 	return result.RowsAffected()
 }
 
+const confirmBackupDirectory = `-- name: ConfirmBackupDirectory :execrows
+UPDATE backup_schedule SET confirmed = TRUE, retry_at = NULL
+WHERE id = 1 AND failure = 'last_file_missing' AND NOT confirmed AND started_at IS NULL
+  AND series = ?1 AND failed_at = ?2
+`
+
+type ConfirmBackupDirectoryParams struct {
+	Series   string
+	FailedAt sql.NullString
+}
+
+func (q *Queries) ConfirmBackupDirectory(ctx context.Context, arg ConfirmBackupDirectoryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, confirmBackupDirectory, arg.Series, arg.FailedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countRestores = `-- name: CountRestores :one
 SELECT count(*) FROM restores
 `

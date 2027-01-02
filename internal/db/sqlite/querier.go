@@ -89,6 +89,7 @@ type Querier interface {
 	CompleteMediaUserPasswordReset(ctx context.Context, arg CompleteMediaUserPasswordResetParams) error
 	CompleteNotificationMessage(ctx context.Context, arg CompleteNotificationMessageParams) (int64, error)
 	CompleteNotificationOutbox(ctx context.Context, arg CompleteNotificationOutboxParams) (int64, error)
+	ConfirmBackupDirectory(ctx context.Context, arg ConfirmBackupDirectoryParams) (int64, error)
 	ConfirmMediaUserSignIn(ctx context.Context, arg ConfirmMediaUserSignInParams) error
 	CountAccountIdentities(ctx context.Context, arg CountAccountIdentitiesParams) (int64, error)
 	CountAccounts(ctx context.Context) (int64, error)

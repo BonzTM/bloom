@@ -28,6 +28,7 @@ var Routes = map[string]Read{
 	"/activity":                       {Path: "/activity"},
 	"/alerts":                         {Path: "/alerts"},
 	"/backup":                         {Path: "/backup"},
+	"/backup/schedule":                {Path: "/backup/schedule"},
 	"/auth/me":                        {Path: "/auth/me"},
 	"/auth/oidc/callback":             {Reason: "only an identity provider sends people here"},
 	"/auth/permissions":               {Path: "/auth/permissions"},

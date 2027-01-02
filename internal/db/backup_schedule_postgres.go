@@ -60,6 +60,10 @@ func (b postgresBackupSchedule) hold(ctx context.Context, token string) (int64, 
 	return b.q.HoldBackupSchedule(ctx, token)
 }
 
+func (b postgresBackupSchedule) confirm(ctx context.Context, seen core.BackupConfirmation) (int64, error) {
+	return b.q.ConfirmBackupDirectory(ctx, postgres.ConfirmBackupDirectoryParams{Series: seen.Series, FailedAt: postgresNullableTime(&seen.FailedAt)})
+}
+
 func (b postgresBackupSchedule) startSeries(ctx context.Context, series string) error {
 	return b.q.StartBackupSeries(ctx, series)
 }
