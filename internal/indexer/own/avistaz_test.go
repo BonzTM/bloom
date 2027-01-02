@@ -217,6 +217,9 @@ func TestPIDWithSpaces(t *testing.T) {
 	if calls := w.took(); len(calls) != 1 || !strings.HasSuffix(calls[0], "password=a+password+&pid=a-pid-of-somebody&username=somebody") {
 		t.Errorf("the site gets %q", calls)
 	}
+	if !one.SameLogin(settings) { // What is stored has the spaces still.
+		t.Error("the same login with the spaces is another one")
+	}
 	settings["pid"] = " \t"
 	if sent, err := client().SignIn(t.Context()); sent || kindOf(err) != core.IndexerMissingCredentials || len(w.took()) != 0 {
 		t.Errorf("a PID of spaces: %t, %v", sent, err)

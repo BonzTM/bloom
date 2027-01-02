@@ -232,7 +232,7 @@ const cookieSetting = "cookie"
 // when the cookie of a browser stood in place of them.
 func (c *Client) SameLogin(values map[string]string) bool {
 	other := c.account
-	other.values = values
+	other.values = c.speaks.prepared(values)
 	return values[cookieSetting] == "" && bytes.Equal(c.login.ask(other).body, c.login.ask(c.account).body)
 }
 

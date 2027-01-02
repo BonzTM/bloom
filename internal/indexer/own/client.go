@@ -149,12 +149,7 @@ func New(config Config) (*Client, error) {
 	if !known || config.Reader == nil || config.Clock == nil || config.CallGap <= 0 {
 		return nil, fmt.Errorf("own site: %w", core.ErrInvalidArgument)
 	}
-	values := maps.Clone(config.Settings)
-	for _, name := range one.speaks.trimmed {
-		if value, entered := values[name]; entered {
-			values[name] = strings.TrimSpace(value)
-		}
-	}
+	values := one.speaks.prepared(config.Settings)
 	about := definition.Site{Definition: &one.about, Address: config.Address, Settings: values, SecretNames: config.SecretNames}
 	a := account{address: config.Address, values: values, about: about}
 	secrets := about.Secrets()
@@ -174,6 +169,17 @@ func New(config Config) (*Client, error) {
 		return nil, fmt.Errorf("site address: %w", err)
 	}
 	return &Client{account: a, speaks: one.speaks, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, policy: policy, gap: config.CallGap, session: kept}, nil
+}
+
+// prepared are the settings as they go to the site.
+func (s speaker) prepared(settings map[string]string) map[string]string {
+	values := maps.Clone(settings)
+	for _, name := range s.trimmed {
+		if value, entered := values[name]; entered {
+			values[name] = strings.TrimSpace(value)
+		}
+	}
+	return values
 }
 
 // HoldsSecret reports whether a text has a credential of the site in it.
