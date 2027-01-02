@@ -35,6 +35,9 @@ type SwitchedModule struct {
 	Name    string
 	Enabled bool
 	Status  ModuleStatus
+	// Missing names the modules that this one needs and that are off. While there is one, the
+	// module does not work, although it is enabled. Only an older version can leave it so.
+	Missing []string
 	// ChangedAt is nil when nobody ever switched the module.
 	ChangedAt *time.Time
 }

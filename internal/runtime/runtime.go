@@ -222,7 +222,7 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	downloaders := downloadersParts{gate: newModuleGate(moduleDownloaders, platform.switches, defaultSwitchTimings())}
+	downloaders := downloadersParts{gate: downloadersGate(platform.switches)}
 	return serviceWiring{
 		platform: platform, requests: requests, people: people, statistics: statistics, indexers: indexers, downloaders: downloaders,
 	}, nil

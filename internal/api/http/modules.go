@@ -33,6 +33,7 @@ type moduleResponse struct {
 	Name      string            `json:"name"`
 	Enabled   bool              `json:"enabled"`
 	Status    core.ModuleStatus `json:"status"`
+	Missing   []string          `json:"missing,omitempty"`
 	ChangedAt *time.Time        `json:"changed_at,omitempty"`
 }
 

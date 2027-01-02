@@ -93,10 +93,14 @@ func (s *Service) list(ctx context.Context) ([]core.SwitchedModule, []int64, err
 			continue
 		}
 		changes[position] = stored[index].State.Change
-		modules = append(modules, core.SwitchedModule{
-			Name: module.Name, Enabled: stored[index].State.On, ChangedAt: &stored[index].ChangedAt,
-			Status: s.status(stored[index], module.Period()),
-		})
+		listed := core.SwitchedModule{Name: module.Name, Enabled: stored[index].State.On, ChangedAt: &stored[index].ChangedAt}
+		effective := stored[index]
+		if listed.Enabled {
+			listed.Missing = switchedOff(stored, module.Needs)
+			effective.State.On = len(listed.Missing) == 0
+		}
+		listed.Status = s.status(effective, module.Period())
+		modules = append(modules, listed)
 	}
 	return modules, changes, nil
 }
@@ -119,11 +123,15 @@ func (s *Service) status(stored core.ModuleSwitch, period Period) core.ModuleSta
 	}
 }
 
-// Enabled reads the switch of one module from the store.
+// Enabled reads from the store whether one module works. One without what it needs does not.
 func (s *Service) Enabled(ctx context.Context, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	state, err := s.store.ModuleState(ctx, name)
+	var needs []string
+	if index := slices.IndexFunc(s.modules, func(module Module) bool { return module.Name == name }); index >= 0 {
+		needs = s.modules[index].Needs
+	}
+	state, err := Needing(s.store, needs...).ModuleState(ctx, name)
 	if err != nil {
 		return false, fmt.Errorf("read module %q: %w", name, err)
 	}
