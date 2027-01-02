@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -358,6 +359,34 @@ func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
 	return append(more, monitor.Run, alerts.Run, messages.Run, superviseModule(trial, logger).run)
 }
 
+var randomID = regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
+
+// secretIn finds a part of the address or of the login of a service. A random ID can have
+// the digits of the port by chance, so the IDs do not count.
+func secretIn(text string) string {
+	text = randomID.ReplaceAllString(text, "")
+	for _, secret := range []string{"10.9.8.7", "7878", "secret", "http"} {
+		if strings.Contains(text, secret) {
+			return secret
+		}
+	}
+	return ""
+}
+
+func TestSecretInAMessage(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"AlertID:1f636756-4d10-48a1-bb54-349edde78784 DeliveryID:78787878-2743-4e5f-b11b-010e28787865": "",
+		"AlertID:1f636756-4d10-48a1-bb54-349edde78784 on port 7878":                                    "7878",
+		"AlertID:http://films":   "http",
+		"dial 10.9.8.7: refused": "10.9.8.7",
+	} {
+		if got := secretIn(text); got != want {
+			t.Errorf("%s: found %q, want %q", text, got, want)
+		}
+	}
+}
+
 // want compares everything that any channel got.
 func (r *alertRig) want(when string, events ...string) {
 	r.Helper()
@@ -367,10 +396,8 @@ func (r *alertRig) want(when string, events ...string) {
 	got := make([]string, 0, len(r.sent))
 	for _, message := range r.sent {
 		got = append(got, names[message.channel]+" "+strings.TrimPrefix(string(message.event), "alert."))
-		for _, secret := range []string{"10.9.8.7", "7878", "secret", "http"} {
-			if strings.Contains(message.text, secret) {
-				r.Errorf("a message has %q: %s", secret, message.text)
-			}
+		if secret := secretIn(message.text); secret != "" {
+			r.Errorf("a message has %q: %s", secret, message.text)
 		}
 		if !slices.ContainsFunc(r.labels, func(label string) bool { return strings.Contains(message.text, label) }) { // The control for the search above.
 			r.Errorf("a message does not name the service: %s", message.text)
