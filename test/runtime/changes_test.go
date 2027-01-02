@@ -142,14 +142,15 @@ func countedChanges(before records.Snapshot) []records.Expected {
 	}
 }
 
-// awayClient is the download client that leaveDownloads leaves without an answer.
-const awayClient = "Away"
+// awayClients are the download clients that leaveDownloads leaves without an answer, by kind.
+var awayClients = map[string]string{"nzbget": "Away", "qbittorrent": "Away with torrents"}
 
 // downloadChanges: a version with downloads asks their clients all the time. What waits for
 // a client that is away is tried again, and is not sent.
 func downloadChanges(after records.Snapshot) []records.Expected {
 	away := func(id string) bool {
-		return text(find(after["download_clients"], "id", id)["name"]) == awayClient
+		client := find(after["download_clients"], "id", id)
+		return client != nil && awayClients[text(client["kind"])] == text(client["name"])
 	}
 	return []records.Expected{
 		{

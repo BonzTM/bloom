@@ -4,7 +4,6 @@ package runtime_test
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -48,12 +47,15 @@ var downloadChecks = map[string][]downloadCheck{
 		{"jobs-of-others", checkJobsOfOthers},
 		{"client-away", checkSendsWhileAway},
 		{"module-off", checkDownloadsModuleOff},
+		{"used-id", checkUsedID},
 	},
 	"follow": {
 		{"stalled-and-missing", checkStalledAndMissing},
 		{"left-and-handled", checkLeftAndHandled},
 		{"removed-once", checkRemovedOnce},
 		{"removal-unclear", checkRemovalWithoutAnswer},
+		{"only-searching", checkOnlySearching},
+		{"secret-of-a-torrent", checkTrackerSecret},
 	},
 }
 
@@ -63,6 +65,8 @@ var lastDownloadCheck = downloadCheck{"never-sent-twice", checkNothingSentTwice}
 // downloadSite has the three clients, and results of a search for each kind.
 type downloadSite struct {
 	*site
+
+	collector *standin.Collector // of the traces
 
 	clients  map[string]string   // the ID of each kind
 	releases map[string][]string // the IDs of results, by protocol
@@ -109,7 +113,13 @@ func (s *downloadSite) runChecks(ctx context.Context, t *testing.T, checks []dow
 
 func newDownloadSite(ctx context.Context, t *testing.T, engine, name string) *downloadSite {
 	t.Helper()
-	s := &downloadSite{site: newSite(ctx, t, engine, engine+"-"+name, *binary), clients: map[string]string{}, releases: map[string][]string{}, wanted: map[string]int{}}
+	collector, err := standin.NewCollector(ctx, *address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIt(t, collector.Close) })
+	traces := []string{"BLOOM_OTLP_ENDPOINT=" + strings.TrimPrefix(collector.URL, "http://"), "BLOOM_OTLP_INSECURE=true", "BLOOM_TRACE_SAMPLE_RATIO=1", "BLOOM_LOG_LEVEL=debug"}
+	s := &downloadSite{site: newSite(ctx, t, engine, engine+"-"+name, *binary, traces...), collector: collector, clients: map[string]string{}, releases: map[string][]string{}, wanted: map[string]int{}}
 	s.switchModule(ctx, t, "indexers", true)
 	s.switchModule(ctx, t, "downloaders", true)
 	for name, protocol := range map[string]string{"many-nzb": "newznab", "many-torrents": "torznab"} {
@@ -140,7 +150,7 @@ func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int)
 	found := 0
 	s.eachResult(ctx, t, func(one foundRelease) {
 		found++
-		if one.Title != "Release" { // another site
+		if strings.HasPrefix(one.Title, "Release ") { // Other sites have releases with one title.
 			s.releases[one.Protocol] = append(s.releases[one.Protocol], one.Title+"|"+one.ID)
 		}
 	})
@@ -181,7 +191,7 @@ type download struct {
 	Retry                       string
 	Blocked                     bool
 	Release                     struct{ Name string }
-	Job                         struct{ State string }
+	Job                         struct{ State, Problem string }
 	Stalled                     bool
 	MissingSince                *time.Time `json:"missing_since"`
 	RemovedAt                   *time.Time `json:"removed_at"`
@@ -962,22 +972,21 @@ func checkNothingSentTwice(ctx context.Context, t *testing.T, s *downloadSite) {
 		kind, name, _ := strings.Cut(release, " ")
 		s.assertJobs(t, "at the end", kind, name, want)
 	}
-	for table, content := range s.snapshot(ctx, t) { // DL-16: each link of these releases has the key of the site.
-		for _, row := range content.Rows {
-			for column, value := range row {
-				if strings.Contains(value, standin.IndexerKey) || strings.Contains(value, hex.EncodeToString([]byte(standin.IndexerKey))) {
-					t.Errorf("%s.%s has the key of the site", table, column)
-				}
-			}
-		}
-	}
+	s.assertNoSecret(ctx, t)
 	t.Logf("%s releases have the jobs that they must have", strconv.Itoa(len(s.wanted)))
 }
 
-// leftDownloads are the three of DL-17: one runs, one waits, and the answer to one got lost.
+// leftDownloads are the ones of DL-17: one runs, one waits, and the answer to one got lost.
 type leftDownloads struct {
-	site                 *downloadSite
-	runs, waits, unclear download
+	site *downloadSite
+	all  []leftDownload
+}
+
+type leftDownload struct {
+	download
+
+	kind string
+	jobs int // while the older version runs
 }
 
 // leaveFinished sends a release of the last search, and waits until Bloom knows that its
@@ -1008,19 +1017,32 @@ func (s *site) leaveDownloads(ctx context.Context, t *testing.T, state *rollback
 	t.Helper()
 	d := &downloadSite{site: s, clients: map[string]string{"sabnzbd": s.clientNamed(ctx, t, "New client").ID}, releases: map[string][]string{}, wanted: map[string]int{}}
 	s.do(ctx, t, http.StatusCreated, "left-download-site", http.MethodPost, "/indexers/sites", s.newIndexer("Many", "newznab", "/many-nzb/api", standin.IndexerKey), nil)
-	var saved downloadClient
-	s.do(ctx, t, http.StatusCreated, "left-download-client", http.MethodPost, clientsPath, s.newClient(awayClient, "nzbget", standin.ClientUser, standin.ClientPassword), &saved)
-	d.clients["nzbget"] = saved.ID
-	d.findReleases(ctx, t, standin.ManyReleases)
-	left := leftDownloads{site: d, runs: d.send(ctx, t, "sabnzbd", 1)}
-	d.until(ctx, t, "it runs", left.runs.ID, "following")
-	s.downloadClients.Away("nzbget", true)
-	left.waits = d.send(ctx, t, "nzbget", 1)
-	s.downloadClients.Fault("sabnzbd", standin.AddHiddenAccepted)
-	left.unclear = d.send(ctx, t, "sabnzbd", 1)
-	d.until(ctx, t, "its answer is lost", left.unclear.ID, "uncertain")
-	s.downloadClients.Fault("sabnzbd", "")
-	state.downloads = left
+	s.do(ctx, t, http.StatusCreated, "left-torrent-site", http.MethodPost, "/indexers/sites", s.newIndexer("Many torrents", "torznab", "/many-torrents/api", standin.IndexerKey), nil)
+	for kind, name := range awayClients {
+		var saved downloadClient
+		s.do(ctx, t, http.StatusCreated, "left-download-client", http.MethodPost, clientsPath, s.newClient(name, kind, standin.ClientUser, standin.ClientPassword), &saved)
+		d.clients[kind] = saved.ID
+	}
+	d.findReleases(ctx, t, 2*standin.ManyReleases)
+	state.downloads = leftDownloads{site: d}
+	leave := func(kind, phase string, jobs int) {
+		t.Helper()
+		one := d.send(ctx, t, kind, 1)
+		if phase != "waiting" {
+			d.until(ctx, t, "left at "+kind, one.ID, phase)
+		}
+		state.downloads.all = append(state.downloads.all, leftDownload{one, kind, jobs})
+	}
+	for _, kind := range []string{"sabnzbd", "qbittorrent"} {
+		leave(kind, "following", 1)
+		s.downloadClients.Fault(kind, standin.AddHiddenAccepted)
+		leave(kind, "uncertain", 1)
+		s.downloadClients.Fault(kind, "")
+	}
+	for kind := range awayClients {
+		s.downloadClients.Away(kind, true)
+		leave(kind, "waiting", 0)
+	}
 }
 
 // checkDownloadsAfterReturn: the older version sent nothing, and the newer one goes on.
@@ -1028,17 +1050,19 @@ func checkDownloadsAfterReturn(ctx context.Context, t *testing.T, s *site, state
 	t.Helper()
 	left := state.downloads
 	left.site.site = s
-	for kind, one := range map[string]download{"sabnzbd": left.runs, "nzbget": left.waits} {
-		left.site.assertJobs(t, "on the older version", kind, one.Release.Name, map[string]int{"sabnzbd": 1, "nzbget": 0}[kind])
+	for _, one := range left.all {
+		left.site.assertJobs(t, "on the older version", one.kind, one.Release.Name, one.jobs)
 	}
-	s.downloadClients.Away("nzbget", false)
+	for kind := range awayClients {
+		s.downloadClients.Away(kind, false)
+	}
 	s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Hidden = false; return true })
 	left.site.later(ctx, t)
-	for _, one := range []download{left.runs, left.waits, left.unclear} {
-		left.site.until(ctx, t, "after the second upgrade", one.ID, "following")
+	for _, one := range left.all {
+		left.site.until(ctx, t, "after the second upgrade, at "+one.kind, one.ID, "following")
 	}
 	time.Sleep(5 * time.Second)
-	left.site.assertJobs(t, "after the second upgrade", "sabnzbd", left.runs.Release.Name, 1)
-	left.site.assertJobs(t, "after the second upgrade", "nzbget", left.waits.Release.Name, 1)
-	left.site.assertJobs(t, "after the second upgrade", "sabnzbd", left.unclear.Release.Name, 1)
+	for _, one := range left.all {
+		left.site.assertJobs(t, "after the second upgrade", one.kind, one.Release.Name, 1)
+	}
 }

@@ -162,10 +162,16 @@ func many(r *http.Request, kind string) string {
 	return items.String()
 }
 
+// TrackerKey is the secret of a person in the address of the tracker, as private sites write it
+// into each torrent. Who has it downloads in the name of this person.
+const TrackerKey = "9c41d7e05ab84f6e8d2b730f1e6a5c98"
+
+const trackerAddress = "https://tracker.test/" + TrackerKey + "/announce"
+
 // TorrentOf is the file of a release of /many-torrents.
 func TorrentOf(number string) []byte {
 	name := "release-" + number
-	return fmt.Appendf(nil, "d4:infod6:lengthi16384e4:name%d:%s12:piece lengthi16384e6:pieces20:%see", len(name), name, strings.Repeat("x", 20))
+	return fmt.Appendf(nil, "d8:announce%d:%s4:infod6:lengthi16384e4:name%d:%s12:piece lengthi16384e6:pieces20:%see", len(trackerAddress), trackerAddress, len(name), name, strings.Repeat("x", 20))
 }
 
 // Fetched runs once, while the site has the question for a file and has not answered.
