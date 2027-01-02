@@ -30,7 +30,8 @@ func quickClient(t *testing.T, w *world, source string, change func(*Config)) *C
 }
 
 // The answer to a "thank you" is not used. So it does not keep the one place for a large
-// answer, which the page of the result needs next.
+// answer, which the page of the result needs next: that would wait until the time is over.
+// How long a large page takes to read is no part of this test.
 func TestLargeAnswerBeforeALargePage(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
@@ -41,9 +42,9 @@ func TestLargeAnswerBeforeALargePage(t *testing.T) {
 			write(writer, `<a class=first href="/file">get</a>`+strings.Repeat(" ", 1<<20-35))
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	client := quickClient(t, w, withDownload("  before: {path: thanks}\n"+twoLinks), nil)
+	client := quickClient(t, w, withDownload("  before: {path: thanks}\n"+twoLinks), patient)
 	if _, err := client.Fetch(ctx, core.NewSecretText("http://site.test/show/1")); err != nil {
 		t.Errorf("the file: %v after %q", err, w.took())
 	}

@@ -417,6 +417,21 @@ func TestSD6WorkOnJSONStops(t *testing.T) {
 	}
 }
 
+// A page has the limit of its reader too, and NewReader gives it the one for every answer.
+func TestPagesHaveTheLimitOfTheirReader(t *testing.T) {
+	t.Parallel()
+	d := answerDefinition(t, "tracker")
+	d.Download = &Download{}
+	for limit, want := range map[time.Duration]error{time.Nanosecond: context.DeadlineExceeded, time.Hour: nil} {
+		if _, err := NewReaderWithin(limit, quiet).ReadFileLinks(t.Context(), d, answerRun(), []byte("<p>page</p>")); !errors.Is(err, want) {
+			t.Errorf("within %s: %v, want %v", limit, err, want)
+		}
+	}
+	if reader := NewReader(quiet); reader.whole != maxWork {
+		t.Errorf("the limit of Bloom is %s, want %s", reader.whole, maxWork)
+	}
+}
+
 // SD-3: a file adds to an earlier field, for example the year to the title. Some results
 // do not have that part.
 func TestSD3AppendedFields(t *testing.T) {
