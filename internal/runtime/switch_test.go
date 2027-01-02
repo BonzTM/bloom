@@ -77,8 +77,12 @@ func runSwitchSuite(t *testing.T, cfg config.Config) {
 	if got := service.count("/"); got != answered {
 		t.Errorf("%d calls after the answer", got-answered)
 	}
-	if waiting := jobsIn(t, pool, "waiting"); waiting == 0 || waiting+done+1 != trialJobs {
-		t.Errorf("jobs: %d wait and %d are done, want some waiting and %d together", waiting, done+1, trialJobs)
+	// The switch can stop a worker between its claim of a job and the answer of the database.
+	// Such a job was not sent, and waits for the end of its lease.
+	claimed := jobsWithLease(t, pool)
+	if waiting := jobsIn(t, pool, "waiting"); waiting == 0 || claimed > len(blooms) || waiting+claimed+done+1 != trialJobs {
+		t.Errorf("jobs: %d wait, %d have a lease and %d are done, want some waiting, one lease for each Bloom at most, and %d together",
+			waiting, claimed, done+1, trialJobs)
 	}
 
 	blooms[0].switchTrial(t, true)
@@ -355,6 +359,15 @@ func jobsIn(t *testing.T, pool *sql.DB, state string) int {
 	var count int
 	if err := pool.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM trial_jobs WHERE state = $1`, state).Scan(&count); err != nil {
 		t.Fatalf("count jobs: %v", err)
+	}
+	return count
+}
+
+func jobsWithLease(t *testing.T, pool *sql.DB) int {
+	t.Helper()
+	var count int
+	if err := pool.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM trial_jobs WHERE state = 'running' AND lease_until > $1`, time.Now().UnixMilli()).Scan(&count); err != nil {
+		t.Fatalf("count jobs with a lease: %v", err)
 	}
 	return count
 }
