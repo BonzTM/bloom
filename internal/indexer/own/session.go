@@ -52,7 +52,7 @@ func newSession(by *login, a account, clock core.Clock) session {
 	if by == nil {
 		return session{}
 	}
-	pasted := outbound.PastedCookies(definition.PlainCookie(a.values["cookie"]))
+	pasted := outbound.PastedCookies(definition.PlainCookie(a.values[cookieSetting]))
 	return session{login: by, pasted: pasted, cookies: outbound.NewCookies(pasted, clock.Now)}
 }
 
@@ -176,11 +176,15 @@ const signInCallTime = 20 * time.Second
 
 const loginOperation = "login"
 
-// Login is what the site gets for a sign-in. Two clients with the same one have the same
-// login.
-func (c *Client) Login(context.Context) (core.SecretText, error) {
-	one := c.login.ask(c.account)
-	return core.NewSecretText(one.url + "\n" + string(one.body)), nil
+// cookieSetting is the cookie of a browser, which stands in place of a login.
+const cookieSetting = "cookie"
+
+// SameLogin tells that these settings have the same name and password for the site. They do not
+// when the cookie of a browser stood in place of them.
+func (c *Client) SameLogin(values map[string]string) bool {
+	other := c.account
+	other.values = values
+	return values[cookieSetting] == "" && bytes.Equal(c.login.ask(other).body, c.login.ask(c.account).body)
 }
 
 // SignIn sends the name and the password once, and then looks whether the site knows the

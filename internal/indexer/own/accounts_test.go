@@ -382,17 +382,22 @@ func TestCookieInPlaceOfAPassword(t *testing.T) {
 	}
 }
 
-// Two clients have the same login when the site gets the same.
+// A session stays while the site gets the same name and password.
 func TestSameLogin(t *testing.T) {
-	login := func(id string) core.SecretText {
-		client := newClient(t, newWorld(t, says(http.StatusOK, "")), id)
-		one, err := client.Login(t.Context())
-		if err != nil || strings.Contains(fmt.Sprintf("%+v", one), siteKey) {
-			t.Errorf("%s: %v, %v", id, one, err)
+	client := newClient(t, newWorld(t, says(http.StatusOK, "")), "alpharatio")
+	for name, test := range map[string]struct {
+		values map[string]string
+		want   bool
+	}{
+		"the same":           {map[string]string{"username": "somebody", "password": siteKey}, true},
+		"another setting":    {map[string]string{"username": "somebody", "password": siteKey, "gone": "x"}, true},
+		"another name":       {map[string]string{"username": "nobody", "password": siteKey}, false},
+		"another password":   {map[string]string{"username": "somebody", "password": "x"}, false},
+		"a cookie before it": {map[string]string{"username": "somebody", "password": siteKey, "cookie": "session=x"}, false},
+		"nothing":            {nil, false},
+	} {
+		if got := client.SameLogin(test.values); got != test.want {
+			t.Errorf("%s: %t", name, got)
 		}
-		return one
-	}
-	if one, other := login("alpharatio"), login("alpharatio"); one != other || one == (core.SecretText{}) {
-		t.Error("the same login is not the same")
 	}
 }

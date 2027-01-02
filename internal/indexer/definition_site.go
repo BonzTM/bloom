@@ -64,6 +64,16 @@ func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slo
 	}
 }
 
+// The service finds out with a type assertion what a client can do. So the compiler has to check
+// that both can sign in and keep a session: otherwise a changed method would only switch that off.
+var (
+	_ signer        = (*bydefinition.Client)(nil)
+	_ sessionKeeper = (*bydefinition.Client)(nil)
+	_ loginLooker   = (*bydefinition.Client)(nil)
+	_ signer        = (*own.Client)(nil)
+	_ sessionKeeper = (*own.Client)(nil)
+)
+
 var errUnknownOwnSite = errors.New("this version of Bloom does not know the site")
 
 // readCopy reads the definition that a site keeps. A later version of Bloom can have lost
