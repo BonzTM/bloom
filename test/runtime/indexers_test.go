@@ -197,7 +197,8 @@ func checkIndexerSave(ctx context.Context, t *testing.T, s *site) {
 	}
 	dead := s.newIndexer("Dead", "newznab", "/newznab/api", standin.IndexerKey)
 	dead["address"] = gone.URL + "/newznab/api"
-	closeIt(t, gone.Close)
+	closeIt(t, gone.TakeDown)
+	defer closeIt(t, gone.Close)
 	for name, test := range map[string]struct {
 		input object
 		want  refusal

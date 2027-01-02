@@ -73,7 +73,7 @@ func TestOutage(t *testing.T) {
 		t.Skip("no -outage")
 	}
 	ways := map[string]func(*standin.Server) error{
-		"refuses": (*standin.Server).Close,
+		"refuses": (*standin.Server).TakeDown,
 		"hangs":   func(server *standin.Server) error { server.Hang(); return nil },
 	}
 	databases := strings.Split(*engines, ",")
@@ -359,7 +359,7 @@ func checkRecovery(ctx context.Context, t *testing.T, s *outageSite) {
 		t.Fatal(err)
 	}
 	t.Logf("the outage lasted %s", time.Since(s.stoppedAt).Round(time.Second))
-	if err := s.radarr.Resume(ctx); err != nil {
+	if err := s.radarr.Resume(); err != nil {
 		t.Fatal(err)
 	}
 	resumed := time.Now()

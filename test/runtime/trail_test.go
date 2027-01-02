@@ -122,7 +122,7 @@ func checkStuckRequests(ctx context.Context, t *testing.T, s *outageSite) {
 		s.approve(ctx, t, s.ask(ctx, t, "movie", film))
 	}
 	s.waitStatus(ctx, t, s.askOther(ctx, t, strandedFilm), "processing")
-	if err := s.other.Close(); err != nil {
+	if err := s.other.TakeDown(); err != nil {
 		t.Fatal(err)
 	}
 	s.askOther(ctx, t, unsentFilm)

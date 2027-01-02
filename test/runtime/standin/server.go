@@ -40,12 +40,14 @@ type Call struct {
 type Server struct {
 	URL string
 
-	http    *http.Server
-	handler http.Handler
-	mu      sync.Mutex
-	calls   []Call
-	open    map[net.Conn][]int // The calls of each connection whose answer is not written yet.
-	hanging bool
+	http     *http.Server
+	listener net.Listener
+	handler  http.Handler
+	mu       sync.Mutex
+	calls    []Call
+	open     map[net.Conn][]int // The calls of each connection whose answer is not written yet.
+	hanging  bool
+	held     *heldPort // While the server is down.
 }
 
 // CheckAddress refuses what Bloom or the network must not see: Bloom rejects
@@ -74,7 +76,7 @@ func listen(ctx context.Context, host string, handler http.Handler, certificates
 	if err != nil {
 		return nil, fmt.Errorf("stand-in: %w", err)
 	}
-	s := &Server{URL: "http://" + listener.Addr().String(), open: map[net.Conn][]int{}}
+	s := &Server{URL: "http://" + listener.Addr().String(), listener: listener, open: map[net.Conn][]int{}}
 	s.handler = s.record(handler)
 	s.http = s.newHTTP()
 	start := s.http.Serve
@@ -119,8 +121,30 @@ func (s *Server) noteEnd(connection net.Conn, state http.ConnState) {
 	delete(s.open, connection)
 }
 
-// Close stops the stand-in and drops its open connections.
-func (s *Server) Close() error { return s.http.Close() }
+// Close stops the stand-in for good and drops its open connections.
+func (s *Server) Close() error {
+	err := s.http.Close()
+	if s.held != nil {
+		err = errors.Join(err, s.held.release())
+		s.held = nil
+	}
+	return err
+}
+
+// TakeDown drops the open connections and refuses each new one until Resume. It keeps the port,
+// because any program of this machine could get a free one meanwhile.
+func (s *Server) TakeDown() error {
+	if err := s.http.Close(); err != nil {
+		return err
+	}
+	// A server that has only just begun does not know its listener yet, and closes it later.
+	err := s.listener.Close()
+	if err != nil && !errors.Is(err, net.ErrClosed) {
+		return err
+	}
+	s.held, err = holdPort(strings.TrimPrefix(s.URL, "http://"))
+	return err
+}
 
 // Hang makes the server take each call and never answer it.
 func (s *Server) Hang() {
@@ -129,9 +153,9 @@ func (s *Server) Hang() {
 	s.hanging = true
 }
 
-// Resume makes a server work again that hangs or that Close stopped. It keeps
-// its address. It does not work for a server with a certificate.
-func (s *Server) Resume(ctx context.Context) error {
+// Resume makes a server work again that hangs or is down. It keeps its address. It does
+// not work for a server with a certificate.
+func (s *Server) Resume() error {
 	s.mu.Lock()
 	wasHanging := s.hanging
 	s.hanging = false
@@ -139,13 +163,18 @@ func (s *Server) Resume(ctx context.Context) error {
 	if wasHanging {
 		return nil
 	}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", strings.TrimPrefix(s.URL, "http://"))
+	if s.held == nil {
+		return errors.New("stand-in: it was not down")
+	}
+	listener, err := s.held.listen()
+	s.held = nil
 	if err != nil {
 		return fmt.Errorf("stand-in: %w", err)
 	}
-	s.http = s.newHTTP()
+	server := s.newHTTP()
+	s.http, s.listener = server, listener
 	go func() {
-		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			panic(err) // The listener is ours, so nothing else can end it.
 		}
 	}()

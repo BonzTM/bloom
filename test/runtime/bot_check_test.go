@@ -257,7 +257,7 @@ func (s *site) searchHelped(ctx context.Context, t *testing.T, when, want string
 // helperAway: only the sites that need the helper fail, and they work again with it.
 func (s *site) helperAway(ctx context.Context, t *testing.T, ids map[string]string) {
 	t.Helper()
-	if err := s.helper.Close(); err != nil {
+	if err := s.helper.TakeDown(); err != nil {
 		t.Fatal(err)
 	}
 	s.indexer.EndPasses()
@@ -265,7 +265,7 @@ func (s *site) helperAway(ctx context.Context, t *testing.T, ids map[string]stri
 	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+s.indexerNamed(ctx, t, "Beside").ID+"/test", nil); status != http.StatusOK {
 		t.Errorf("a site without a check: %d %+v", status, refused)
 	}
-	if err := s.helper.Resume(ctx); err != nil {
+	if err := s.helper.Resume(); err != nil {
 		t.Fatal(err)
 	}
 	for name, id := range ids {

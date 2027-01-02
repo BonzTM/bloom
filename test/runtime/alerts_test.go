@@ -88,7 +88,7 @@ func checkAlerts(ctx context.Context, t *testing.T, s *site) {
 	s.count(ctx, t, name, "opened_at IS NULL", 10*time.Minute-time.Second)
 	s.wait(ctx, t, minutePass, "the alert opens", s.gotAlerts("alert.opened"))
 	s.openAlert(ctx, t, name, true)
-	if err := manager.Resume(ctx); err != nil {
+	if err := manager.Resume(); err != nil {
 		t.Fatal(err)
 	}
 	s.count(ctx, t, name, "quiet = TRUE", 15*time.Minute-time.Second)
@@ -274,14 +274,14 @@ func checkIndexerAlerts(ctx context.Context, t *testing.T, s *site) {
 			}
 		}
 	}
-	if err := s.indexer.Close(); err != nil {
+	if err := s.indexer.TakeDown(); err != nil {
 		t.Fatal(err)
 	}
 	test("all are away", http.StatusUnprocessableEntity, sites.Items...)
 	s.count(ctx, t, all, "opened_at IS NULL", 30*time.Minute-time.Second)
 	s.wait(ctx, t, minutePass, "the alert opens", s.gotAlerts("alert.opened"))
 	s.openAlertOf(ctx, t, all, "", true)
-	if err := s.indexer.Resume(ctx); err != nil {
+	if err := s.indexer.Resume(); err != nil {
 		t.Fatal(err)
 	}
 	test("one works again", http.StatusOK, sites.Items[0])
