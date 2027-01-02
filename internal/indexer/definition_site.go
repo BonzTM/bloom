@@ -274,7 +274,7 @@ func (s *Service) redefined(ctx context.Context, stored core.IndexerSiteRecord, 
 // operator saw its form. At another origin they enter every secret again, also one that was an
 // ordinary text before (SD-8 in spec 0007).
 func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, error) {
-	file, set, err := s.Definitions.File(ctx, stored.Definition.ID)
+	file, set, err := s.newerFile(ctx, stored)
 	if errors.Is(err, core.ErrNotFound) || err == nil && settings.DefinitionChecksum != file.Checksum() {
 		return next, credentials{}, core.ErrIndexerDefinitionChanged
 	}
@@ -375,7 +375,7 @@ func (s *Service) Form(ctx context.Context, id string, newer bool) (sets.SiteFor
 	}
 	file := core.SiteDefinition{SiteID: stored.Definition.ID, Format: stored.Definition.Format, Content: stored.DefinitionContent}
 	if newer {
-		if file, _, err = s.Definitions.File(ctx, stored.Definition.ID); err != nil {
+		if file, _, err = s.newerFile(ctx, stored); err != nil {
 			return sets.SiteForm{}, err
 		}
 	}

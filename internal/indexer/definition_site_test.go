@@ -733,7 +733,7 @@ func TestStoredSiteKeepsItsDefinition(t *testing.T) {
 		if calls := h.world.all(); calls[len(calls)-1].key != "apikey="+siteKey+" sort=big" {
 			t.Errorf("it gets %+v", calls[len(calls)-1])
 		}
-		form, err := h.service.Form(t.Context(), site.ID)
+		form, err := h.service.Form(t.Context(), site.ID, false)
 		if err != nil || form.Settings[0].Name != "apikey" {
 			t.Errorf("its form is %+v, %v", form, err)
 		}

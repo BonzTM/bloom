@@ -171,8 +171,8 @@ key. When an answer is not what Bloom expects, it says so, and never shows an em
 FileList and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour. It makes a call only
 for a search, a file, a test, and its check after 15 quiet minutes.
 
-A site that you added from a definition stays as it is, also when a later version of Bloom knows the same site
-without one. To change over, remove it and add it again.
+A site that you added from a definition goes on with definitions, also when a later version of Bloom knows
+the same site without one. To change over, remove it and add it again.
 
 ## Definitions of sites without an API
 

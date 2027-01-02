@@ -10,6 +10,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
 
@@ -272,6 +273,48 @@ func TestAnApprovalKeepsTheGapOfTheNewerDefinition(t *testing.T) {
 		calls := h.world.all()[before:]
 		if len(calls) != 2 || calls[1].at.Sub(calls[0].ended) < 10*time.Second {
 			t.Errorf("%d calls, %+v", len(calls), calls)
+		}
+	})
+}
+
+// A set can have a file with the name of a site that Bloom itself can reach. Only a site that
+// came from a file takes it, also when an operator asks for it.
+func TestOnlyASiteFromAFileTakesAnother(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.world.speaks = core.IndexerTorznab
+		line, _ := own.File("filelist")
+		mine := h.create(t, indexer.Settings{
+			DefinitionID: "filelist", DefinitionChecksum: line.Checksum(), Name: "Mine", Address: "https://files.test/",
+			Values: map[string]*string{"username": new("somebody"), "passkey": new(siteKey)},
+		})
+		fromFile := h.createAlpha(t)
+		used := *h.store.rows[fromFile.ID].Definition
+		used.ID = "filelist" // As a version before this one stored it.
+		row := h.store.rows[fromFile.ID]
+		sealed, err := h.service.Cipher.Encrypt([]byte(`{"apikey":"`+siteKey+`"}`), secrets.Context{Purpose: "indexer-site-settings", RecordID: row.ID, Kind: "filelist", BaseURL: "https://alpha.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Definition, row.CredentialCiphertext = &used, sealed
+		h.store.rows[row.ID] = row
+		newer := version("newer")
+		h.definitions["filelist"] = newer
+		time.Sleep(time.Minute)
+
+		if form, formErr := h.service.Form(t.Context(), mine.ID, true); !errors.Is(formErr, core.ErrNotFound) {
+			t.Errorf("the newer form of the own site: %+v, %v", form, formErr)
+		}
+		change := indexer.Settings{Name: "Mine", Address: "https://files.test/", DefinitionChecksum: checksum(newer), Values: map[string]*string{"apikey": new(siteKey)}}
+		if _, err = h.service.Update(t.Context(), mine.ID, mine.Revision, change); !errors.Is(err, core.ErrIndexerDefinitionChanged) || string(h.store.rows[mine.ID].DefinitionContent) != string(line.Content) {
+			t.Errorf("the own site takes the file: %v", err)
+		}
+		change.Name, change.Address = "Alpha", "https://alpha.test/"
+		if _, err = h.service.Form(t.Context(), fromFile.ID, true); err != nil {
+			t.Errorf("the newer form of the site from a file: %v", err)
+		}
+		if _, err = h.service.Update(t.Context(), fromFile.ID, h.store.rows[fromFile.ID].Revision, change); err != nil || string(h.store.rows[fromFile.ID].DefinitionContent) != newer {
+			t.Errorf("the site from a file does not take the newer one: %v", err)
 		}
 	})
 }
