@@ -71,6 +71,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		s.uploadTrackers(ctx, t)
 		s.addTracker(ctx, t, "Old tracker")
 		s.fillSession(ctx, t)
+		s.fillRefusedLogin(ctx, t)
 	}
 	if olderHas(t, uploadPath) {
 		s.uploadDefinitions(ctx, t) // It replaces the set of the trackers, and their sites keep a copy.
