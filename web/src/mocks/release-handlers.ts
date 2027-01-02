@@ -13,6 +13,9 @@ type ReleasesMock = Readonly<{
   denial: () => Response | undefined;
 }>;
 
+export const MOCK_MAGNET =
+  "magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+
 export const MOCK_SEARCH_ID = "7d1f9a52-93f0-4a6e-9d4c-3f2a7f1c0009";
 
 const CREATED = { created_at: "2027-01-02T12:00:00Z" };
@@ -147,6 +150,24 @@ export function createReleaseHandlers({ jsonApi, denial }: ReleasesMock) {
           items: releases.slice(from, to),
           next_cursor: to < releases.length ? String(to) : "",
         });
+      }),
+    ),
+    http.post(
+      "*/api/v1/indexers/releases/:id/file",
+      jsonApi(({ params }) => {
+        const no = refused();
+        const release = releases.find(({ id }) => id === params.id);
+        if (no !== undefined || release === undefined) {
+          return no ?? indexerRefusal(404, "not_found");
+        }
+        return release.title.startsWith("Magnet")
+          ? HttpResponse.json({ magnet: MOCK_MAGNET })
+          : new HttpResponse("a file", {
+              headers: {
+                "Content-Type": "application/x-bittorrent",
+                "Content-Disposition": `attachment; filename*=utf-8''${encodeURIComponent(release.title)}.torrent`,
+              },
+            });
       }),
     ),
   ];

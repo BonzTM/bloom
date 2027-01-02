@@ -392,3 +392,37 @@ func TestTheFingerprintKeepsWhatIsBesideTheKey(t *testing.T) {
 		}
 	})
 }
+
+// Somebody saves a file in the browser. The result of somebody else does not exist for them,
+// also when it is old.
+func TestOnlyWhoSearchedSavesAFile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newSearchHarness(t, "good")
+		release := h.foundLink(t, "https://good.test/get?id=1", siteKey)
+		h.world.file = core.IndexerFile{Data: []byte("the file")}
+		const other = "00000000-0000-4000-8000-00000000000b"
+		before := len(h.world.all())
+		for name, test := range map[string]struct {
+			account, id string
+			want        error
+		}{"somebody else": {other, release.ID, core.ErrNotFound}, "no such result": {searcher, release.ID + "9", core.ErrNotFound}, "no ID": {searcher, "nonsense", core.ErrNotFound}} {
+			if _, _, err := h.searches.SaveFile(t.Context(), test.account, test.id); !errors.Is(err, test.want) {
+				t.Errorf("%s: %v, want %v", name, err, test.want)
+			}
+		}
+		if calls := len(h.world.all()) - before; calls != 0 {
+			t.Errorf("the site got %d calls", calls)
+		}
+		found, file, err := h.searches.SaveFile(t.Context(), searcher, release.ID)
+		if err != nil || string(file.Data) != "the file" || found.Title != "one" || found.SiteID != release.SiteID {
+			t.Errorf("SaveFile = %+v, %q, %v", found, file.Data, err)
+		}
+		time.Sleep(24 * time.Hour)
+		if _, _, err := h.searches.SaveFile(t.Context(), searcher, release.ID); !errors.Is(err, core.ErrReleaseExpired) {
+			t.Errorf("a day later: %v", err)
+		}
+		if _, _, err := h.searches.SaveFile(t.Context(), other, release.ID); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("somebody else a day later: %v", err)
+		}
+	})
+}

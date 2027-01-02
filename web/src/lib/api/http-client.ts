@@ -20,6 +20,8 @@ type RequestOptions = Readonly<{
 // to the instance, each bounded on its side, before it answers.
 export const PROBE_TIMEOUT_MS = 60_000;
 
+export type DownloadedFile = Readonly<{ name: string; content: Blob }>;
+
 export class ApiClient {
   readonly #baseUrl: URL;
   readonly #timeoutMs: number;
@@ -60,6 +62,28 @@ export class ApiClient {
           cause: error,
         },
       );
+    }
+  }
+
+  // Gets a file, or what the server says in JSON instead of one.
+  async requestFile<S extends ZodType>(
+    path: string,
+    schema: S,
+    options: RequestOptions = {},
+  ): Promise<DownloadedFile | output<S>> {
+    const response = await this.#request(path, options);
+    if (isJson(response)) {
+      return schema.parse(JSON.parse(await readBoundedBody(response)));
+    }
+    try {
+      return {
+        name: fileName(response.headers.get("content-disposition")),
+        content: await response.blob(),
+      };
+    } catch (error: unknown) {
+      throw new ApiError("network", "The file did not arrive", {
+        cause: error,
+      });
     }
   }
 
@@ -148,9 +172,28 @@ function normalizeBaseUrl(baseUrl: URL): URL {
   return normalized;
 }
 
+// The form of our own server: a plain name, or one in UTF-8 with percent signs.
+function fileName(disposition: string | null): string {
+  const encoded = /filename\*=utf-8''([^;]+)/iu.exec(disposition ?? "")?.[1];
+  const plain = /filename="?([^";]+)"?/iu.exec(disposition ?? "")?.[1];
+  try {
+    return encoded === undefined ? (plain ?? "") : decodeURIComponent(encoded);
+  } catch {
+    return "";
+  }
+}
+
+function isJson(response: Response): boolean {
+  return (
+    response.headers
+      .get("content-type")
+      ?.toLowerCase()
+      .includes("application/json") === true
+  );
+}
+
 function assertJsonContentType(response: Response): void {
-  const contentType = response.headers.get("content-type");
-  if (contentType?.toLowerCase().includes("application/json") !== true) {
+  if (!isJson(response)) {
     throw new ApiError("invalid-response", "The server response was not JSON");
   }
 }

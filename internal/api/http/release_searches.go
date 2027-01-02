@@ -18,6 +18,7 @@ type releaseSearches interface {
 	Start(ctx context.Context, accountID string, query core.ReleaseQuery) (core.ReleaseSearch, error)
 	Get(ctx context.Context, accountID, id string) (core.ReleaseSearch, error)
 	List(ctx context.Context, accountID, id string, after *core.ReleaseCursor, pageSize int) ([]core.StoredRelease, error)
+	SaveFile(ctx context.Context, accountID, id string) (core.FoundRelease, core.IndexerFile, error)
 }
 
 // releaseQuery is what somebody looks for, in the request and in the answer about a search.

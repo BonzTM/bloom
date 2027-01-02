@@ -29,4 +29,5 @@ var indexersRoutes = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/indexers/searches", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleStartReleaseSearch},
 	{method: http.MethodGet, path: "/api/v1/indexers/searches/{id}", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleGetReleaseSearch},
 	{method: http.MethodGet, path: "/api/v1/indexers/searches/{id}/results", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleListReleases},
+	{method: http.MethodPost, path: "/api/v1/indexers/releases/{id}/file", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleSaveRelease},
 }

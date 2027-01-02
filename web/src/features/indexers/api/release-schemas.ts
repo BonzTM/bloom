@@ -59,6 +59,11 @@ const releaseSchema = z.object({
 
 export type Release = z.output<typeof releaseSchema>;
 
+// What a torrent site has instead of a file.
+export const releaseMagnetSchema = z.object({
+  magnet: z.string().regex(/^magnet:\?/u),
+});
+
 export const releasesPageSchema = z.object({
   items: z.array(releaseSchema).max(100),
   next_cursor: z.string().max(400),

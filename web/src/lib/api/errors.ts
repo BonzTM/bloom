@@ -24,6 +24,8 @@ const envelopeSchema = z.object({
   // Present only when an upstream probe, or the check of a site or a client, failed.
   reason: z.string().max(100).optional(),
   host: z.string().max(253).optional(),
+  // When a site that waits can get its next call.
+  until: z.iso.datetime().optional(),
   // The other modules that stand in the way of a switch.
   modules: z.array(z.string().max(100)).max(50).optional(),
 });
@@ -40,6 +42,7 @@ type ApiErrorOptions = Readonly<{
   siteCheck?: SiteCheckFailure;
   // Why the check of a download client failed. A text, for the same reason.
   clientCheck?: string;
+  sitePause?: SitePause;
   modules?: readonly string[];
   fields?: readonly FieldFailure[];
 }>;
@@ -49,6 +52,12 @@ type ApiErrorOptions = Readonly<{
 export type SiteCheckFailure = Readonly<{
   reason: string;
   host: string | undefined;
+}>;
+
+// Why a site gets no call for now, and until when.
+export type SitePause = Readonly<{
+  reason: string;
+  until: string | undefined;
 }>;
 
 // One field the server refused, with its own sentence about why.
@@ -63,6 +72,7 @@ export class ApiError extends Error {
   readonly reason: ProbeFailureReason | undefined;
   readonly siteCheck: SiteCheckFailure | undefined;
   readonly clientCheck: string | undefined;
+  readonly sitePause: SitePause | undefined;
   readonly modules: readonly string[];
   readonly fields: readonly FieldFailure[];
 
@@ -81,6 +91,7 @@ export class ApiError extends Error {
     this.reason = options.reason;
     this.siteCheck = options.siteCheck;
     this.clientCheck = options.clientCheck;
+    this.sitePause = options.sitePause;
     this.modules = options.modules ?? [];
     this.fields = options.fields ?? [];
   }
@@ -91,6 +102,7 @@ export type AccessDenial = "unauthenticated" | "forbidden";
 export const CSRF_REJECTED = "csrf_rejected";
 const INDEXER_CHECK_FAILED = "indexer_check_failed";
 const CLIENT_CHECK_FAILED = "download_client_check_failed";
+const INDEXER_SITE_WAITS = "indexer_site_waits";
 
 // Whether a failed request means the session is gone (401) or the account may
 // not do this (403). Both are terminal for the caller: retrying the same
@@ -144,7 +156,7 @@ export function mapHttpError(
   if (envelope.data.fields !== undefined) {
     options.fields = envelope.data.fields;
   }
-  const { code, reason, host, modules } = envelope.data;
+  const { code, reason, host, until, modules } = envelope.data;
   if (modules !== undefined) {
     options.modules = modules;
   }
@@ -153,6 +165,9 @@ export function mapHttpError(
   }
   if (reason !== undefined && code === CLIENT_CHECK_FAILED) {
     options.clientCheck = reason;
+  }
+  if (reason !== undefined && code === INDEXER_SITE_WAITS) {
+    options.sitePause = { reason, until };
   }
   const probe = probeFailureReasonSchema.safeParse(reason);
   if (probe.success) {

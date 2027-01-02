@@ -69,7 +69,17 @@ the site can do that, and by its name otherwise.
 - A search has its own address. Opening it again shows the same results and asks no site.
 - Only you see your searches. Bloom deletes the results after 24 hours.
 - You can run three searches at once.
-- Bloom only lists what the sites have. It chooses and downloads nothing.
+- Bloom only lists what the sites have. It chooses and downloads nothing by itself.
+
+### Save a file
+
+**Save** beside a result gets its `.nzb` or `.torrent` from the site, and your browser stores it. Give it to
+your download client. Some torrent sites have a magnet link instead, which you can open or copy.
+
+- Each file counts for the daily limit of files of the site. A magnet link does not.
+- At the limit, or while the site waits after a failure, Bloom says when the next file can be saved.
+- Results can be saved for 24 hours, and only by who searched.
+- The security log has who saved a result of which site, and how it ended. It does not have the title.
 
 ## Change, test, or remove a site
 

@@ -73,6 +73,8 @@ const (
 	codeIndexerSiteChanged        = "indexer_site_changed"
 	codeIndexerSiteOff            = "indexer_site_off"
 	codeIndexerSiteBusy           = "indexer_site_busy"
+	codeIndexerSiteWaits          = "indexer_site_waits"
+	codeReleaseMoved              = "release_moved"
 	codeSearchExpired             = "search_expired"
 	codeTooManySearches           = "too_many_searches"
 	codeDownloadClientCheckFailed = "download_client_check_failed"
@@ -330,6 +332,7 @@ func writeError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err
 		Message:   safeMessage(status, err),
 		Reason:    upstreamFailureReason(err, code),
 		Host:      refusedIndexerHost(err, code),
+		Until:     pauseEnd(err),
 		Modules:   otherModules(err),
 		RequestID: requestIDFrom(r.Context()),
 	})
@@ -355,6 +358,8 @@ func upstreamFailureReason(err error, code string) string {
 		return indexer.FailureReason(err)
 	case codeDownloadClientCheckFailed:
 		return downloadClientFailureReason(err)
+	case codeIndexerSiteWaits:
+		return pauseReason(err)
 	default:
 		return ""
 	}
