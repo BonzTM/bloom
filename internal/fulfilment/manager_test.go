@@ -18,6 +18,8 @@ type managerFixture struct {
 	// Each download manager has its own goroutine.
 	mu                 sync.Mutex
 	requests           []core.MediaRequest
+	loads              string
+	askedOwn           *core.TrailTitle
 	profile            core.RequestProfile
 	addErrors          []error
 	itemID             string
@@ -52,6 +54,16 @@ func (f *managerFixture) Queued(context.Context, string) (core.DownloadQueue, er
 	defer f.mu.Unlock()
 	f.queueReads++
 	return f.queue, f.queueErr
+}
+
+func (f *managerFixture) Loads(_ context.Context, title core.TrailTitle, _ []int) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.askedOwn = &title
+	if f.loads == "broken" {
+		return false, errors.New("database is locked")
+	}
+	return f.loads == "yes", nil
 }
 
 func (f *managerFixture) HasFiles(_ context.Context, _, item string, _ []int) (bool, error) {
@@ -548,7 +560,7 @@ func (f *managerFixture) managerWithBatchSize(t *testing.T, batchSize int) *Mana
 	t.Helper()
 	f.clock = testutil.NewFakeClock(time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC))
 	manager, err := New(Config{BatchSize: batchSize, AvailabilityInterval: time.Minute, RetryBase: time.Second}, Dependencies{
-		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Queue: f, Trail: f, Managers: f, Available: f,
+		Requests: f, Writer: f, Dispatch: f, AvailabilityRequests: f, Profiles: f, Download: f, Queue: f, Trail: f, OwnDownloads: f, Managers: f, Available: f,
 		Clock:  f.clock,
 		Events: f, Audit: f, Logger: slog.New(slog.DiscardHandler), Wait: f.wait,
 	})

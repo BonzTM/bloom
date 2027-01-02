@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,15 +61,91 @@ func (*trailRequests) RecordedSteps(context.Context, []string) (map[string][]cor
 	}}}, nil
 }
 
-func serveTrail(t *testing.T, store *trailRequests, kind, id, accountID string, permission core.Permission) *httptest.ResponseRecorder {
+// TitleDownloads has one failed download for the film, and one that the site did not give.
+func (*trailRequests) TitleDownloads(_ context.Context, title core.TrailTitle, _ []int, _ int) ([]core.TrailDownload, bool, error) {
+	if title.Kind != core.MediaKindMovie || title.ProviderID != "603" && title.ProviderID != "700" {
+		return nil, false, nil
+	}
+	moment := time.Date(2027, 1, 1, 15, 0, 0, 0, time.UTC)
+	return core.TrailDownloadsOf([]core.Download{
+		{
+			ID: testTrailDownloadID, AccountID: testTrailSenderID, AccountName: "sender-bob", ClientID: testTrailClientID, ClientName: "My SABnzbd",
+			Phase: core.DownloadFollowing, JobID: "the-job", CreatedAt: moment, IntentAt: moment.Add(time.Minute), EndedAt: moment.Add(time.Hour),
+			Look:    core.DownloadLook{State: core.DownloadFailed, At: moment.Add(2 * time.Hour), Location: "/the/folder", Failure: "words of the client"},
+			Release: core.DownloadRelease{Name: "The.Release", SiteID: testTrailSiteID, SiteName: "My site", Title: core.DownloadSubject{Kind: core.MediaKindMovie, TMDBID: 603, Name: "Film", Year: 1999}},
+		},
+		{
+			ID: testTrailDownloadID, AccountID: testTrailSenderID, AccountName: "sender-bob", ClientID: testTrailClientID, ClientName: "My SABnzbd", Phase: core.DownloadNotAccepted, Reason: "site_gone",
+			CreatedAt: moment, UpdatedAt: moment.Add(time.Minute), Release: core.DownloadRelease{Name: "The.Release", SiteID: testTrailSiteID, SiteName: "My site"},
+		},
+	}), false, nil
+}
+
+const (
+	testTrailDownloadID = "66666666-6666-4666-8666-666666666666"
+	testTrailClientID   = "77777777-7777-4777-8777-777777777777"
+	testTrailSiteID     = "88888888-8888-4888-8888-888888888888"
+	testTrailSenderID   = "99999999-9999-4999-8999-999999999999"
+)
+
+// Spec 0006, OP-2: what each person sees of the downloads, searched in the whole answer. Nobody
+// learns here who sent one, or the words of the client.
+func TestTitleTrailShowsDownloadsByPermission(t *testing.T) {
+	const other = "55555555-5555-4555-8555-555555555555"
+	store := &trailRequests{requests: []core.MediaRequest{{ID: closingRequestID, Kind: core.MediaKindMovie, ProviderID: "603", Title: "Film", RequesterID: testRequestAccountID, Status: core.RequestProcessing}}}
+	connections := []string{testTrailClientID, "My SABnzbd", testTrailSiteID, "My site"}
+	names := []string{testTrailDownloadID, "The.Release", "/the/folder"}
+	never := []string{"sender-bob", testTrailSenderID, "words of the client", "the-job"}
+	for name, test := range map[string]struct {
+		id, account string
+		permissions []core.Permission
+		status      int
+		visible     []string
+	}{
+		"requester":                         {"603", testRequestAccountID, []core.Permission{core.PermissionRequestsReadOwn}, http.StatusOK, nil},
+		"requester who manages downloads":   {"603", testRequestAccountID, []core.Permission{core.PermissionRequestsReadOwn, core.PermissionDownloadsManage}, http.StatusOK, nil},
+		"another member":                    {"603", other, []core.Permission{core.PermissionRequestsReadOwn}, http.StatusNotFound, nil},
+		"another who manages downloads":     {"603", other, []core.Permission{core.PermissionRequestsReadOwn, core.PermissionDownloadsManage}, http.StatusNotFound, nil},
+		"approver":                          {"603", other, []core.Permission{core.PermissionRequestsApprove}, http.StatusOK, connections},
+		"approver who manages downloads":    {"603", other, []core.Permission{core.PermissionRequestsApprove, core.PermissionDownloadsManage}, http.StatusOK, slices.Concat(connections, names)},
+		"member, a title without a request": {"700", testRequestAccountID, []core.Permission{core.PermissionRequestsReadOwn}, http.StatusNotFound, nil},
+		"approver, the same title":          {"700", other, []core.Permission{core.PermissionRequestsApprove}, http.StatusOK, connections},
+	} {
+		got := serveTrail(t, store, "movie", test.id, test.account, test.permissions...)
+		text := got.Body.String()
+		if got.Code != test.status {
+			t.Errorf("%s: status = %d, want %d: %s", name, got.Code, test.status, text)
+			continue
+		}
+		for _, word := range slices.Concat(connections, names, never) {
+			if want := slices.Contains(test.visible, word); strings.Contains(text, word) != want {
+				t.Errorf("%s: the answer has %q = %t", name, word, !want)
+			}
+		}
+		if test.status != http.StatusOK {
+			if strings.Contains(text, "download") {
+				t.Errorf("%s: %s", name, text)
+			}
+			continue
+		}
+		assertJSONMatchesSchema(t, loadOpenAPI(t), got.Body.Bytes(), "#/components/schemas/TitleTrail")
+		for _, step := range []string{`"step":"download_failed","at":"2027-01-01T16:00:00Z"`, `"step":"download_not_sent","at":"2027-01-01T15:01:00Z","failure":"not_found"`} {
+			if !strings.Contains(text, step) {
+				t.Errorf("%s: no %s in %s", name, step, text)
+			}
+		}
+	}
+}
+
+func serveTrail(t *testing.T, store *trailRequests, kind, id, accountID string, permission ...core.Permission) *httptest.ResponseRecorder {
 	t.Helper()
 	service, err := trail.NewService(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.Join([]core.TrailSource{store})
+	service.Join([]core.TrailSource{store}, store)
 	server := &Server{logger: slog.New(slog.DiscardHandler), trails: service}
-	request := requestWithAccount(t, http.MethodGet, "/trail", "", permission)
+	request := requestWithAccount(t, http.MethodGet, "/trail", "", permission...)
 	request = request.WithContext(context.WithValue(request.Context(), accountKey, core.Account{ID: accountID}))
 	request.SetPathValue("kind", kind)
 	request.SetPathValue("provider", "tmdb")

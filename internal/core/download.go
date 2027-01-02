@@ -334,6 +334,24 @@ type DownloadReader interface {
 	ListDownloads(ctx context.Context, filter DownloadFilter) ([]Download, error)
 }
 
+// TitleDownloadReader finds the downloads that were sent from the page of a title.
+type TitleDownloadReader interface {
+	// DownloadsOfTitle returns the newest first.
+	DownloadsOfTitle(ctx context.Context, filter TitleDownloadFilter) ([]Download, error)
+}
+
+// TitleDownloadFilter chooses the downloads of one title.
+type TitleDownloadFilter struct {
+	Title TrailTitle
+	// Seasons leaves out what is not ForSeasons.
+	Seasons []int
+	// OnlyOpen leaves out what is not Open, and what is at a client that somebody removed: Bloom
+	// learns nothing about that any more.
+	OnlyOpen bool
+	// Limit is how many it returns at most, after the rest was left out.
+	Limit int
+}
+
 // DownloadWriter does what a person asks for.
 type DownloadWriter interface {
 	// CreateDownload stores a download that waits. When an open one has the same release and

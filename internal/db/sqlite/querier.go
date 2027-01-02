@@ -258,6 +258,9 @@ type Querier interface {
 	DeleteWatch(ctx context.Context, id string) (int64, error)
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
+	// The JSON of a title begins with its kind and its number, and after the number comes a comma or
+	// the end. So one number is never found in a longer one.
+	DownloadsOfTitle(ctx context.Context, arg DownloadsOfTitleParams) ([]DownloadsOfTitleRow, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
 	// Some for each client, so that many for one of them hide no other one.
 	DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error)

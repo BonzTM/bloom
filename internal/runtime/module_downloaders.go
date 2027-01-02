@@ -25,6 +25,7 @@ type downloadersParts struct {
 	worker  *queue.Service
 	alerts  *queue.Alerts
 	marks   gatedMarks
+	trail   *queue.Trail
 }
 
 // downloadersNeeds are the modules that must be on for this one: a release comes from a search.
@@ -38,7 +39,8 @@ func downloadersModule(parts downloadersParts) module {
 		permissions: []core.Permission{core.PermissionDownloadsManage},
 		workers:     []worker{{name: "downloads", run: parts.worker.Run}},
 		connections: []core.ConnectionChecker{parts.clients},
-		alerts:      []core.AlertSource{parts.alerts},
+		alerts:      []core.AlertSource{parts.alerts}, trailDownloads: parts.trail,
+		provides: []capability{capabilityOwnDownloads},
 	}
 }
 
@@ -84,6 +86,9 @@ func (p downloadersParts) withQueue(
 		return downloadersParts{}, err
 	}
 	p.marks = gatedMarks{gate: p.gate, blocks: store}
+	if p.trail, err = queue.NewTrail(store); err != nil {
+		return downloadersParts{}, err
+	}
 	if p.alerts, err = queue.NewAlerts(store, health); err != nil {
 		return downloadersParts{}, err
 	}
@@ -93,6 +98,15 @@ func (p downloadersParts) withQueue(
 	}
 	p.worker, err = queue.NewService(queue.Dependencies{Store: store, Clients: opened, Files: releases, Clock: clock, Logger: logger})
 	return p, err
+}
+
+// trailOfDownloads only reads, so the requests can have their own one before this area is built.
+func trailOfDownloads(pool *sql.DB, cfg config.Config) (*queue.Trail, error) {
+	store, err := db.NewDownloadStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build download store: %w", err)
+	}
+	return queue.NewTrail(store)
 }
 
 // queueClients gives the worker the clients with their sessions.

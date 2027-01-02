@@ -90,6 +90,7 @@ type Dependencies struct {
 	Download             Downloader
 	Queue                Queue
 	Trail                Trail
+	OwnDownloads         core.OwnDownloads
 	Managers             ManagerRegistrations
 	Available            Availability
 	Clock                core.Clock
@@ -123,7 +124,7 @@ func New(config Config, deps Dependencies) (*Manager, error) {
 	if config.RetryBase <= 0 {
 		config.RetryBase = time.Second
 	}
-	if deps.Requests == nil || deps.Writer == nil || deps.Dispatch == nil || deps.AvailabilityRequests == nil || deps.Profiles == nil || deps.Download == nil || deps.Queue == nil || deps.Trail == nil || deps.Managers == nil ||
+	if deps.Requests == nil || deps.Writer == nil || deps.Dispatch == nil || deps.AvailabilityRequests == nil || deps.Profiles == nil || deps.Download == nil || deps.Queue == nil || deps.Trail == nil || deps.OwnDownloads == nil || deps.Managers == nil ||
 		deps.Available == nil || deps.Clock == nil || deps.Events == nil || deps.Audit == nil || deps.Logger == nil {
 		return nil, errors.New("fulfilment manager: all dependencies are required")
 	}

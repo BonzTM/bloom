@@ -235,7 +235,7 @@ func (f *dispatchFixture) run(t *testing.T, work func()) {
 	}, fulfilment.Dependencies{
 		Requests: f, Writer: f.writer.(fulfilment.RequestWriter), Dispatch: f, AvailabilityRequests: f, Profiles: f.profiles, //nolint:errcheck // A panic fails the test.
 		Download: f, Available: f, Events: f, Audit: f, Clock: testutil.NewFakeClock(f.now.Add(time.Hour)), Logger: slog.New(slog.DiscardHandler),
-		Managers: f.managers, Queue: f, Trail: f.trail,
+		Managers: f.managers, Queue: f, Trail: f.trail, OwnDownloads: f,
 	})
 	must(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -359,6 +359,10 @@ func (f *dispatchFixture) Progress(context.Context, string, string, []int) (core
 // Queued has no download for any title.
 func (f *dispatchFixture) Queued(context.Context, string) (core.DownloadQueue, error) {
 	return core.DownloadQueue{Complete: true}, nil
+}
+
+func (f *dispatchFixture) Loads(context.Context, core.TrailTitle, []int) (bool, error) {
+	return false, nil
 }
 
 func (f *dispatchFixture) HasFiles(context.Context, string, string, []int) (bool, error) {

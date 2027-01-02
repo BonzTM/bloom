@@ -2,8 +2,10 @@ package trail_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +58,7 @@ func service(t *testing.T, record fakeRecord, sources ...core.TrailSource) *trai
 	if err != nil {
 		t.Fatal(err)
 	}
-	result.Join(sources)
+	result.Join(sources, nil)
 	return result
 }
 
@@ -185,5 +187,154 @@ func TestReadRefuses(t *testing.T) {
 				t.Errorf("error = %v, want %v", err, test.want)
 			}
 		})
+	}
+}
+
+type fakeDownloads struct {
+	found []core.TrailDownload
+	more  bool
+	err   error
+	asked *int
+}
+
+func (f fakeDownloads) TitleDownloads(_ context.Context, _ core.TrailTitle, seasons []int, limit int) ([]core.TrailDownload, bool, error) {
+	if f.asked != nil {
+		*f.asked++
+	}
+	copied := make([]core.TrailDownload, 0, len(f.found))
+	for _, one := range f.found {
+		if !(core.DownloadSubject{Season: one.Season}).ForSeasons(seasons) {
+			continue
+		}
+		one.Steps = slices.Clone(one.Steps)
+		copied = append(copied, one)
+	}
+	return copied[:min(limit, len(copied))], f.more, f.err
+}
+
+// OP-2: who sees which names of a download. The steps, their times, and the kinds of failures are
+// the same for everybody.
+func TestDownloadsForEachPerson(t *testing.T) {
+	t.Parallel()
+	client := &core.Connection{Kind: core.ConnectionDownloadClient, ID: "the-client-id", Name: "The client"}
+	site := &core.Connection{Kind: core.ConnectionIndexerSite, ID: "the-site-id", Name: "The site"}
+	downloads := fakeDownloads{found: []core.TrailDownload{{
+		ID: "the-download-id", Title: "A film", Release: "The.Release", Folder: "/the/folder",
+		Steps: []core.TrailStep{
+			{Name: core.StepDownloadWaits, At: at(1), Connection: client}, {Name: core.StepDownloadNotSent, At: at(2), Failure: core.TrailNotFound, Connection: site},
+		},
+	}}}
+	requests := fakeSource{items: []core.TrailItem{{RequestID: requestID, Steps: []core.TrailStep{step(core.StepRequested, at(0))}}}}
+	connections := []string{"the-client-id", "The client", "the-site-id", "The site"}
+	names := []string{"the-download-id", "The.Release", "/the/folder"}
+	for _, test := range []struct {
+		name    string
+		viewer  core.TrailViewer
+		visible []string
+	}{
+		{"member", core.TrailViewer{}, nil},
+		{"member who manages downloads", core.TrailViewer{Downloads: true}, nil},
+		{"approver", core.TrailViewer{Approver: true}, connections},
+		{"approver who manages downloads", core.TrailViewer{Approver: true, Downloads: true}, slices.Concat(connections, names)},
+	} {
+		test.viewer.AccountID = viewerID
+		s := service(t, fakeRecord{})
+		s.Join([]core.TrailSource{requests}, downloads)
+		got, err := s.Read(t.Context(), test.viewer, film)
+		if err != nil || len(got.Downloads) != 1 {
+			t.Fatalf("%s: %+v, %v", test.name, got, err)
+		}
+		text, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range slices.Concat(connections, names) {
+			if want := slices.Contains(test.visible, name); strings.Contains(string(text), name) != want {
+				t.Errorf("%s: %q is there: %t", test.name, name, !want)
+			}
+		}
+		if steps := got.Downloads[0].Steps; len(steps) != 2 || !steps[1].At.Equal(*at(2)) || steps[1].Failure != core.TrailNotFound {
+			t.Errorf("%s: steps %+v", test.name, steps)
+		}
+	}
+}
+
+// Only one kind of client can delete files, so a member does not learn that they went.
+func TestRemovedFilesForEachPerson(t *testing.T) {
+	t.Parallel()
+	downloads := fakeDownloads{found: []core.TrailDownload{{Steps: []core.TrailStep{step(core.StepDownloadRemovedWithFiles, at(1)), step(core.StepDownloadRemovedToTrash, at(2))}}}}
+	for approver, want := range map[bool]string{false: "download_removed 1h, download_removed 2h", true: "download_removed_with_files 1h, download_removed_to_trash 2h"} {
+		s := service(t, fakeRecord{})
+		s.Join([]core.TrailSource{fakeSource{items: []core.TrailItem{{RequestID: requestID}}}}, downloads)
+		got, err := s.Read(t.Context(), core.TrailViewer{AccountID: viewerID, Approver: approver}, film)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if steps := describe(got.Downloads[0].Steps); steps != want {
+			t.Errorf("approver %t: %q, want %q", approver, steps, want)
+		}
+	}
+}
+
+// A member without an own request gets the same answer with downloads and without. Nobody even
+// asks for them. An approver sees a title that has only downloads.
+func TestDownloadsWithoutARequest(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	downloads := fakeDownloads{found: []core.TrailDownload{{ID: "d", Title: "A film"}}, more: true, asked: &asked}
+	for _, downloadsToo := range []bool{false, true} {
+		s := service(t, fakeRecord{})
+		s.Join([]core.TrailSource{fakeSource{}}, downloads)
+		if got, err := s.Read(t.Context(), core.TrailViewer{AccountID: viewerID, Downloads: downloadsToo}, film); !errors.Is(err, core.ErrNotFound) || asked != 0 {
+			t.Errorf("a member: %+v, %v, asked %d times", got, err, asked)
+		}
+		asked = 0
+		got, err := s.Read(t.Context(), core.TrailViewer{AccountID: viewerID, Approver: true, Downloads: downloadsToo}, film)
+		if err != nil || len(got.Items) != 0 || len(got.Downloads) != 1 || !got.OlderDownloads || got.Truncated {
+			t.Errorf("an approver: %+v, %v", got, err)
+		}
+		asked = 0
+	}
+	s := service(t, fakeRecord{})
+	s.Join([]core.TrailSource{fakeSource{}}, fakeDownloads{})
+	if _, err := s.Read(t.Context(), core.TrailViewer{AccountID: viewerID, Approver: true}, film); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("an approver without anything: %v", err)
+	}
+	s.Join([]core.TrailSource{fakeSource{}}, fakeDownloads{err: errors.New("broken")})
+	if _, err := s.Read(t.Context(), core.TrailViewer{AccountID: viewerID, Approver: true}, film); err == nil || errors.Is(err, core.ErrNotFound) {
+		t.Errorf("without the records: %v", err)
+	}
+}
+
+// A member sees the downloads for the seasons of their own requests, and those for the whole
+// series.
+func TestDownloadsForTheSeasonsOfAMember(t *testing.T) {
+	t.Parallel()
+	downloads := fakeDownloads{found: []core.TrailDownload{{Title: "one", Season: new(1)}, {Title: "two", Season: new(2)}, {Title: "all"}, {Title: "three", Season: new(3)}}}
+	for name, test := range map[string]struct {
+		viewer   core.TrailViewer
+		requests [][]int
+		want     string
+	}{
+		"one season":            {core.TrailViewer{}, [][]int{{2}}, "two all"},
+		"two requests":          {core.TrailViewer{}, [][]int{{2}, {3}}, "two all three"},
+		"the whole series":      {core.TrailViewer{}, [][]int{{2}, {}}, "one two all three"},
+		"somebody who approves": {core.TrailViewer{Approver: true}, [][]int{{2}}, "one two all three"},
+	} {
+		source := fakeSource{}
+		for _, seasons := range test.requests {
+			source.items = append(source.items, core.TrailItem{RequestID: requestID, Seasons: seasons})
+		}
+		test.viewer.AccountID = viewerID
+		s := service(t, fakeRecord{})
+		s.Join([]core.TrailSource{source}, downloads)
+		got, err := s.Read(t.Context(), test.viewer, film)
+		titles := make([]string, 0, len(got.Downloads))
+		for _, one := range got.Downloads {
+			titles = append(titles, one.Title)
+		}
+		if err != nil || strings.Join(titles, " ") != test.want {
+			t.Errorf("%s: %q, %v, want %q", name, titles, err, test.want)
+		}
 	}
 }
