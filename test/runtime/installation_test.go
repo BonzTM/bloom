@@ -56,6 +56,10 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	if olderHas(t, "/indexers/sites") {
 		s.addIndexer(ctx, t, "Old site")
 	}
+	if olderHas(t, clientsPath) {
+		s.switchModule(ctx, t, "downloaders", true)
+		s.addClient(ctx, t, "Old client")
+	}
 	s.fillAlerts(ctx, t)
 	state.people = s.signInEverybody(ctx, t)
 	if s.binary == *older { // The list of routes is the one of that version.
@@ -66,6 +70,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		state.pages = s.olderPages(ctx, t)
 		// Twice each, because nothing tells whether the first one was complete.
 		s.loadAll(ctx, t, state.pages, func(_, try int) bool { return try == 2 })
+	}
+	if olderHas(t, clientsPath) {
+		s.clientChecked(ctx, t)
 	}
 	s.leaveHalfway(ctx, t)
 	state.old = s.fillEndDates(ctx, t, endsIn)

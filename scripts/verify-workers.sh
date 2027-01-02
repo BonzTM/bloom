@@ -179,7 +179,8 @@ if [ "$mode" = upgrade ] || [ "$mode" = backup ]; then
   fi
   git -C "$repo" cat-file -e "$base_commit^{commit}" 2>/dev/null || die "no commit $base_commit for the routes and the pages of BASE_BIN"
   # The routes were in one file, and are in one for each area in later versions.
-  git -C "$repo" grep -h 'method: http.Method' "$base_commit" -- 'internal/api/http/routes*.go' >"$work/routes.txt" ||
+  # Some areas give a path a name, so its line counts too.
+  git -C "$repo" grep -hE 'method: http.Method|Route = "/api/' "$base_commit" -- 'internal/api/http/routes*.go' >"$work/routes.txt" ||
     die "no routes in $base_commit"
   # Since #251, a version settles an interrupted signup without the operator.
   if git -C "$repo" grep -q InviteReservationError "$base_commit" -- internal/core; then options+=(-older-settles); fi

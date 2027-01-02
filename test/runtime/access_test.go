@@ -210,6 +210,10 @@ func checkStoredSignup(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
 // connection that the older version stored, and finds that it works.
 func checkStoredConnections(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
 	t.Helper()
+	want := 3 // The media server and both managers.
+	if olderHas(t, clientsPath) {
+		want++
+	}
 	s.wait(ctx, t, minutePass, "each stored connection was checked", func(ctx context.Context) error {
 		var states struct{ Items []connection }
 		err := s.api.Expect(ctx, http.StatusOK, "connections-after", http.MethodGet, "/connections", nil, &states)
@@ -219,8 +223,8 @@ func checkStoredConnections(ctx context.Context, t *testing.T, s *site, _ *upgra
 				working++
 			}
 		}
-		if err == nil && (working != 3 || len(states.Items) != 3) {
-			err = fmt.Errorf("the connections are %+v, want the media server and both managers, all working", states.Items)
+		if err == nil && (working != want || len(states.Items) != want) {
+			err = fmt.Errorf("the connections are %+v, want %d, all working", states.Items, want)
 		}
 		return err
 	})
