@@ -364,8 +364,8 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.shared["definition set"] = text(find(now, "site_id", "api")["set_id"])
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 	s.switchModule(ctx, t, "downloaders", true)
-	s.shared["download"] = s.addEndedDownload(ctx, t)
 	s.shared["download client"], s.shared["spare download client"] = s.addClient(ctx, t, "Matrix client").ID, s.addClient(ctx, t, "Spare client").ID
+	s.addDownloads(ctx, t)
 }
 
 // addMailChannel lets Bloom send mails to the stand-in.
@@ -629,15 +629,26 @@ func (s *matrixSite) giveRoles(ctx context.Context, t *testing.T) {
 	maps.Copy(s.shared, roles)
 }
 
-// addEndedDownload leaves one that somebody gave up long ago, so no worker touches it.
-func (s *site) addEndedDownload(ctx context.Context, t *testing.T) string {
+// addDownloads leaves one that failed and one that is uncertain. The looks change neither,
+// because the client knows no job of theirs.
+func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 	t.Helper()
-	const id = "00000000-0000-4000-8000-0000000000d1"
-	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, `INSERT INTO downloads (id, client_id, client_kind, client_name, site_id, site_name, protocol, fingerprint, release_name,
-		mark, phase, next_try_at, claim_until, restores_seen, created_at, updated_at)
-		VALUES ('`+id+`', 'gone', 'sabnzbd', 'Removed client', 'gone', 'Removed site', 'newznab', 'print', 'Old release', 'bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa', 'given_up',
-		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', 0, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')`); err != nil {
+	const at = "'2026-03-04T05:06:07.000000Z'"
+	insert := func(id, phase, mark string) string {
+		return `INSERT INTO downloads (id, client_id, client_kind, client_name, site_id, site_name, protocol, fingerprint, release_name,
+			mark, phase, next_try_at, claim_until, intent_at, restores_seen, created_at, updated_at)
+			SELECT '` + id + `', '` + s.shared["download client"] + `', 'sabnzbd', 'Matrix client', 'gone', 'Removed site', 'newznab', '` + id + `', 'Old release',
+			'bloom-` + strings.Repeat(mark, 26) + `', '` + phase + `', ` + at + `, ` + at + `, ` + at + `, COUNT(*), ` + at + `, ` + at + ` FROM restores`
+	}
+	s.shared["download"], s.shared["uncertain download"] = "00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	for _, statement := range []string{insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b")} {
+		if _, err := pool.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.ExecContext(ctx, "UPDATE downloads SET sealed_ref = $1", []byte{0, 1, 255}); err != nil {
 		t.Fatal(err)
 	}
-	return id
 }

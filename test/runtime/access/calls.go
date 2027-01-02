@@ -118,8 +118,8 @@ var Calls = map[string]Call{
 	"PUT /downloaders/clients/{id}":                                         {Body: `{"kind":"sabnzbd","name":"Another name","address":"{download clients}/sabnzbd","category":"bloom-tv","revision":1}`},
 	"DELETE /downloaders/clients/{id}":                                      {Path: "/downloaders/clients/{spare download client}"},
 	"POST /downloaders/clients/{id}/test":                                   {},
-	"POST /downloaders/downloads":                                           {Body: `{"release_id":"{search}.999","client_id":"{download client}"}`}, // no such result, because the worker would change a real one during the call
-	"POST /downloaders/downloads/{id}/send-again":                           {},
+	"POST /downloaders/downloads":                                           {Body: `{"release_id":"{search}.1000","client_id":"{spare download client}"}`},
+	"POST /downloaders/downloads/{id}/send-again":                           {Path: "/downloaders/downloads/{uncertain download}/send-again"},
 	"POST /downloaders/downloads/{id}/give-up":                              {},
 	"POST /indexers/definitions/retry":                                      {},
 	"PUT /indexers/definitions/source":                                      {Body: `{"address":"https://sets.invalid/set.zip","allowed_hosts":["files.invalid"]}`},

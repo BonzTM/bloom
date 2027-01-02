@@ -46,6 +46,7 @@ func (s *site) olderPages(ctx context.Context, t *testing.T) []*page {
 		"/reset/:code": s.resetPath, "/invite/:code": "/invite/" + s.inviteCode,
 		"/browse/*": "/browse/movies/popular", "/people/:id": "/people/3001", "/collections/:id": "/collections/3001",
 		"/requests/:kind/:id":                       "/requests/movies/3001",
+		"/releases/:id?":                            "/releases",
 		"/requests/:kind/:id/steps":                 "/requests/movies/3001/steps",
 		"/admin/people/:serverId/:personId":         "/admin/people/" + s.serverID + "/" + viewer,
 		"/admin/accounts/:accountId":                "/admin/accounts/" + s.memberID,

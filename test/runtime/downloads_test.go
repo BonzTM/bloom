@@ -621,6 +621,30 @@ type leftDownloads struct {
 	runs, waits, unclear download
 }
 
+// leaveFinished sends a release of the last search, and waits until Bloom knows that its
+// job is finished. No worker changes such a download again, so an upgrade must keep it as it is.
+func (s *site) leaveFinished(ctx context.Context, t *testing.T, client string) {
+	t.Helper()
+	var page struct{ Items []struct{ ID string } }
+	s.do(ctx, t, http.StatusOK, "old-results", http.MethodGet, "/indexers/searches/"+s.leaveSearch(ctx, t).ID+"/results", nil, &page)
+	if len(page.Items) == 0 {
+		t.Fatal("the search found nothing to send")
+	}
+	d := &downloadSite{site: s}
+	var sent download
+	s.do(ctx, t, http.StatusCreated, "old-download", http.MethodPost, downloadsPath, object{"release_id": page.Items[0].ID, "client_id": client}, &sent)
+	d.until(ctx, t, "the old download runs", sent.ID, "following")
+	s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Finished = true; return true })
+	d.later(ctx, t)
+	s.wait(ctx, t, shortPass, "the old download is finished", func(ctx context.Context) error {
+		err := s.api.Expect(ctx, http.StatusOK, "old-download", http.MethodGet, downloadsPath+"/"+sent.ID, nil, &sent)
+		if err == nil && sent.Job.State != "finished" {
+			err = fmt.Errorf("its job is %q", sent.Job.State)
+		}
+		return err
+	})
+}
+
 func (s *site) leaveDownloads(ctx context.Context, t *testing.T, state *rollback) {
 	t.Helper()
 	d := &downloadSite{site: s, clients: map[string]string{"sabnzbd": s.clientNamed(ctx, t, "New client").ID}, releases: map[string][]string{}, wanted: map[string]int{}}
