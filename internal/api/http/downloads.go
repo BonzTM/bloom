@@ -17,6 +17,7 @@ import (
 type downloads interface {
 	Send(ctx context.Context, accountID, releaseID, clientID string) (core.Download, bool, error)
 	SendAgain(ctx context.Context, accountID, id string) (core.Download, error)
+	Retry(ctx context.Context, accountID, id string) (core.Download, error)
 	GiveUp(ctx context.Context, id string) (core.Download, error)
 	Handle(ctx context.Context, id string) (core.Download, error)
 	Get(ctx context.Context, id string) (core.Download, error)
@@ -55,12 +56,15 @@ type downloadResponse struct {
 	// Leftover says that it finished long ago, and nobody dealt with its files.
 	Leftover  bool       `json:"leftover,omitempty"`
 	HandledAt *time.Time `json:"handled_at,omitempty"`
-	// HandledHow is absent before that. Bloom itself handles one that it paused.
+	// HandledHow is absent before that. Bloom itself handles one that it paused, and a retry the
+	// one that it sends once more.
 	HandledHow core.DownloadHandling `json:"handled_how,omitempty"`
 	// RemovedAt is when Bloom took the job out of its client. Its files are there.
 	RemovedAt *time.Time `json:"removed_at,omitempty"`
 	// Removal is one without an answer.
 	Removal *downloadRemovalResponse `json:"removal,omitempty"`
+	// Retry says for a failed or missing one whether it can be sent once more, or why not.
+	Retry core.DownloadRetry `json:"retry,omitempty"`
 	// MissingSince is the first look without the job, once it is missing.
 	MissingSince *time.Time `json:"missing_since,omitempty"`
 	Replaces     string     `json:"replaces,omitempty"`
@@ -119,7 +123,7 @@ func downloadDTO(download core.Download, now time.Time) downloadResponse {
 		ID: download.ID, Phase: download.Phase, Reason: download.Reason, SentBy: download.AccountName,
 		Client:   downloadClientOfOne{ID: download.ClientID, Name: download.ClientName, Kind: download.ClientKind, Removed: download.ClientGone},
 		JobName:  downloader.JobName(download.ClientKind, release.Name, download.Mark),
-		Category: download.Category, Replaces: download.Replaces, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
+		Category: download.Category, Replaces: download.Replaces, Retry: download.Retry(), HandledHow: download.HandledHow, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
 		Release: downloadReleaseResponse{Name: release.Name, SiteName: release.SiteName, Protocol: release.Protocol, Size: release.Size},
 	}
 	if release.Title != (core.DownloadSubject{}) {
@@ -195,6 +199,16 @@ func (s *Server) handleSendDownloadAgain(w http.ResponseWriter, r *http.Request)
 	account, _ := accountFrom(r.Context())
 	download, err := s.downloads.SendAgain(r.Context(), account.ID, id)
 	s.answerDownload(w, r, "send_again", id, http.StatusCreated, download, err)
+}
+
+func (s *Server) handleRetryDownload(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	account, _ := accountFrom(r.Context())
+	download, err := s.downloads.Retry(r.Context(), account.ID, id)
+	s.answerDownload(w, r, "retry", id, http.StatusCreated, download, err)
 }
 
 func (s *Server) handleGiveUpDownload(w http.ResponseWriter, r *http.Request) {

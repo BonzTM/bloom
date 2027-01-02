@@ -309,7 +309,7 @@ function doneText({ kind, download }: DownloadAction, now: Download): string {
   if (kind === "remove") {
     return removedText(name, now);
   }
-  if (kind === "send-again") {
+  if (kind === "send-again" || kind === "retry") {
     return `Bloom sends ${name} again. See Running.`;
   }
   if (kind === "handled") {

@@ -300,6 +300,55 @@ func (s *downloads) ReplaceDownload(ctx context.Context, next core.Download) err
 	return nil
 }
 
+// RetryDownload ends the old one first, so the second of two clicks finds it ended.
+func (s *downloads) RetryDownload(ctx context.Context, next core.Download) error {
+	const operation = "retry download"
+	if !validDownload(next) || !core.ValidID(next.Replaces) {
+		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
+	}
+	err := s.locked(ctx, next.ClientID, func(tx *downloads) error {
+		if err := tx.endRetried(ctx, next.Replaces, next.CreatedAt); err != nil {
+			return err
+		}
+		if open, err := tx.openDownload(ctx, next); err != nil || open != "" {
+			return cmp.Or(err, core.ErrDownloadOpen)
+		}
+		return tx.insert(ctx, next)
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+	return nil
+}
+
+func (s *downloads) endRetried(ctx context.Context, id string, at time.Time) error {
+	before, err := s.GetDownload(ctx, id)
+	if err != nil {
+		return err
+	}
+	switch before.Retry() {
+	case "":
+		return core.ErrDownloadPhase
+	case core.DownloadRetryPossible:
+	default:
+		return core.ErrDownloadRetry
+	}
+	if before.Phase == core.DownloadFollowing {
+		return s.handle(ctx, id, core.DownloadHandledByRetry, at)
+	}
+	at = core.NormalizeTime(at)
+	var rows int64
+	if s.postgres != nil {
+		rows, err = s.postgres.EndRetriedDownload(ctx, postgres.EndRetriedDownloadParams{ID: id, At: at, HandledAt: postgresNullableTime(&at), HandledHow: string(core.DownloadHandledByRetry)})
+	} else {
+		rows, err = s.sqlite.EndRetriedDownload(ctx, sqlite.EndRetriedDownloadParams{ID: id, At: formatSQLiteTime(at), HandledAt: sqliteNullableTime(&at), HandledHow: string(core.DownloadHandledByRetry)})
+	}
+	if err == nil && rows == 0 {
+		err = core.ErrDownloadPhase
+	}
+	return err
+}
+
 func (s *downloads) GiveUpDownload(ctx context.Context, id string, at time.Time) error {
 	given, err := s.giveUp(ctx, id, at, false)
 	if err != nil {
@@ -316,6 +365,18 @@ func (s *downloads) GiveUpDownload(ctx context.Context, id string, at time.Time)
 
 func (s *downloads) HandleDownload(ctx context.Context, id string, how core.DownloadHandling, at time.Time) error {
 	const operation = "handle download"
+	err := s.handle(ctx, id, how, at)
+	if !errors.Is(err, core.ErrDownloadPhase) {
+		return wrapDB(operation, err)
+	}
+	if stored, err := s.GetDownload(ctx, id); err != nil || !stored.HandledAt.IsZero() {
+		return err
+	}
+	return fmt.Errorf("%s: %w", operation, core.ErrDownloadPhase)
+}
+
+// handle returns ErrDownloadPhase when nothing changed.
+func (s *downloads) handle(ctx context.Context, id string, how core.DownloadHandling, at time.Time) error {
 	at = core.NormalizeTime(at)
 	var rows int64
 	var err error
@@ -324,16 +385,10 @@ func (s *downloads) HandleDownload(ctx context.Context, id string, how core.Down
 	} else {
 		rows, err = s.sqlite.HandleDownload(ctx, sqlite.HandleDownloadParams{ID: id, HandledHow: string(how), HandledAt: sqliteNullableTime(&at)})
 	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", operation, err)
+	if err == nil && rows == 0 {
+		err = core.ErrDownloadPhase
 	}
-	if rows == 1 {
-		return nil
-	}
-	if stored, err := s.GetDownload(ctx, id); err != nil || !stored.HandledAt.IsZero() {
-		return err
-	}
-	return fmt.Errorf("%s: %w", operation, core.ErrDownloadPhase)
+	return err
 }
 
 func (s *downloads) giveUp(ctx context.Context, id string, at time.Time, uncertainOnly bool) (int64, error) {

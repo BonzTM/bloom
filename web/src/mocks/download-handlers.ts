@@ -114,7 +114,7 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
       const next = change(old);
       downloads = [...next, ...downloads.filter(({ id }) => id !== old.id)];
       return HttpResponse.json(stored(next[0] ?? old), {
-        status: name === "send again" ? 201 : 200,
+        status: name === "send again" || name === "retry" ? 201 : 200,
       });
     };
   const send: HttpResponseResolver = async ({ request }) => {
@@ -213,6 +213,27 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
           },
         ])(info);
       }),
+    ),
+    http.post(
+      `${path}/:id/retry`,
+      jsonApi(
+        act("retry", ["failed", "following"], (old) => [
+          {
+            ...old,
+            id: crypto.randomUUID(),
+            phase: "waiting",
+            job: undefined,
+            retry: undefined,
+          },
+          {
+            ...old,
+            phase: old.phase === "failed" ? "given_up" : "following",
+            handled_at: new Date().toISOString(),
+            handled_how: "retried",
+            retry: undefined,
+          },
+        ]),
+      ),
     ),
     http.post(
       `${path}/:id/send-again`,

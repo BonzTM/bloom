@@ -81,6 +81,29 @@ func (d *Desk) SendAgain(ctx context.Context, accountID, id string) (core.Downlo
 	if before.Phase != core.DownloadUnclear {
 		return core.Download{}, core.ErrDownloadPhase
 	}
+	return d.replace(ctx, accountID, before, d.store.ReplaceDownload)
+}
+
+// Retry sends the release of a failed or missing download once more, to the client as it is
+// now, and ends the old one.
+func (d *Desk) Retry(ctx context.Context, accountID, id string) (core.Download, error) {
+	before, err := d.store.GetDownload(ctx, id)
+	if err != nil {
+		return core.Download{}, err
+	}
+	switch before.Retry() {
+	case "":
+		return core.Download{}, core.ErrDownloadPhase
+	case core.DownloadRetryPossible:
+		return d.replace(ctx, accountID, before, d.store.RetryDownload)
+	default:
+		return core.Download{}, core.ErrDownloadRetry
+	}
+}
+
+// replace stores a new download of the same release, for the title that it was for. store ends
+// the one before it in the same step.
+func (d *Desk) replace(ctx context.Context, accountID string, before core.Download, store func(context.Context, core.Download) error) (core.Download, error) {
 	client, err := d.clients.GetDownloadClient(ctx, before.ClientID)
 	if err != nil {
 		return core.Download{}, err
@@ -91,7 +114,7 @@ func (d *Desk) SendAgain(ctx context.Context, accountID, id string) (core.Downlo
 	if err != nil {
 		return core.Download{}, err
 	}
-	if err := d.store.ReplaceDownload(ctx, next); err != nil {
+	if err := store(ctx, next); err != nil {
 		return core.Download{}, err
 	}
 	return d.store.GetDownload(ctx, next.ID)

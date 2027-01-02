@@ -416,13 +416,13 @@ POST /downloaders/clients/{id}/test
 	almost owner, owner | 200 | lists .categories 2 | logs download_client.test success
 GET /downloaders/downloads
 	needs: downloads.manage
-	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].ended_at .items[].id .items[].job .items[].job.left .items[].job.seen_at .items[].job.state .items[].job_name .items[].missing_since .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].sent_at .items[].updated_at .next_cursor
+	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].ended_at .items[].id .items[].job .items[].job.left .items[].job.seen_at .items[].job.state .items[].job_name .items[].missing_since .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].retry .items[].sent_at .items[].updated_at .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «download», «ended download», «removable download», «uncertain download» | lists .items 4
 GET /downloaders/downloads/{id}
 	needs: downloads.manage
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .phase .release .release.name .release.protocol .release.site_name .sent_at .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .phase .release .release.name .release.protocol .release.site_name .retry .sent_at .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «download»
@@ -455,10 +455,16 @@ GET /downloaders/downloads/{id}/removal
 	almost owner, owner | 200
 POST /downloaders/downloads/{id}/removal
 	needs: downloads.manage
-	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .ended_at .id .job .job.left .job.seen_at .job.state .job_name .phase .release .release.name .release.protocol .release.site_name .removed_at .sent_at .updated_at
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .ended_at .id .job .job.left .job.seen_at .job.state .job_name .phase .release .release.name .release.protocol .release.site_name .removed_at .retry .sent_at .updated_at
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
 	almost owner, owner | 200 | sees «download client», «removable download» | changes ~downloads(«removable download») removed_at=<now> | logs download.remove success keep_files
+POST /downloaders/downloads/{id}/retry
+	needs: downloads.manage and releases.search
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .next_try_at .phase .release .release.name .release.protocol .release.site_name .replaces .sent_by .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 201 | sees «download client», «download», «own username» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«download client» client_kind=sabnzbd client_name=Matrix client created_at=<now> id=<new downloads 1> look={} mark=<new mark 1> phase=waiting protocol=newznab release_name=Old release replaces=«download» sealed_ref=<bytes> site_id=gone site_name=Removed site title={} updated_at=<now>), ~downloads(«download») handled_at=<now> handled_how=retried phase=given_up sealed_ref=NULL updated_at=<now> | logs download.retry success
 POST /downloaders/downloads/{id}/send-again
 	needs: downloads.manage and releases.search
 	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .next_try_at .phase .release .release.name .release.protocol .release.site_name .replaces .sent_by .updated_at

@@ -2026,6 +2026,27 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/downloaders/downloads/{id}/retry:
+    post:
+      tags: [downloaders]
+      operationId: retryDownload
+      summary: Send the release of a failed or missing download once more.
+      description: |
+        Requires `downloads.manage` and `releases.search`. It ends the old download and makes a new one for the same
+        title, for the client as it is now. In another phase, and for the second of two calls, the answer is `409`
+        with `download_in_other_phase`. With `download_cannot_be_retried`, `retry` of the download says why. While
+        another download of the release is open at this client, it is `409` with `download_open`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "201": { description: "The new download.", content: { application/json: { schema: { $ref: "#/components/schemas/Download" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/downloaders/downloads/{id}/give-up:
     post:
       tags: [downloaders]
@@ -8915,7 +8936,7 @@ components:
         ended_at: { type: string, format: date-time, description: When Bloom first saw that the client was done with the job. }
         leftover: { type: boolean, description: "It finished 14 days ago, and nobody handled it. It is absent otherwise." }
         handled_at: { type: string, format: date-time, description: When somebody dealt with it. It is absent before that. }
-        handled_how: { type: string, enum: [person, paused], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more." }
+        handled_how: { type: string, enum: [person, paused, retried], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more. `retried`: the release was sent once more. Later versions add values." }
         removed_at: { type: string, format: date-time, description: When Bloom took the job out of its client. Its files are there. }
         removal:
           type: object
@@ -8929,6 +8950,12 @@ components:
               enum: [running, unclear, failed]
               description: "`running`: for up to a minute. `unclear`: the next look at the client tells. `failed`: the client still has the job."
             at: { type: string, format: date-time }
+        retry:
+          type: string
+          enum: [possible, client_removed, release_gone, still_at_client]
+          description: |
+            Only for a download that failed or is missing. Whether it can be sent once more, or why not: its client was
+            removed from Bloom, nothing leads to the file any more, or qBittorrent still has the failed torrent.
         missing_since: { type: string, format: date-time, description: Since when the client does not have the job any more. It is there after 5 minutes. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
         created_at: { type: string, format: date-time }
@@ -9262,6 +9289,7 @@ components:
         - download_client_in_use
         - download_in_other_phase
         - download_removal_changed
+        - download_cannot_be_retried
         - download_open
         - indexer_check_failed
         - indexer_site_changed

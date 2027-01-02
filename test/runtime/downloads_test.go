@@ -39,6 +39,7 @@ var downloadChecks = []struct {
 	{"two-processes", checkTwoSenders},
 	{"stop-during-a-send", checkStopDuringDownload},
 	{"send-again-and-give-up", checkSendAgain},
+	{"retry", checkRetry},
 	{"jobs-of-others", checkJobsOfOthers},
 	{"client-away", checkSendsWhileAway},
 	{"module-off", checkDownloadsModuleOff},
@@ -137,6 +138,7 @@ func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int)
 
 type download struct {
 	ID, Phase, Reason, Replaces string
+	Retry                       string
 	Release                     struct{ Name string }
 	Job                         struct{ State string }
 	Stalled                     bool
@@ -517,6 +519,74 @@ func checkSendAgain(ctx context.Context, t *testing.T, s *downloadSite) {
 	}
 }
 
+// checkRetry: DL-11. The job fails at each client, and two people retry it at once.
+func checkRetry(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	for _, kind := range clientKinds {
+		jobs := 2 // the failed one, and the retry
+		if kind == "qbittorrent" {
+			jobs = 1 // Somebody removes the failed one.
+		}
+		sent := s.send(ctx, t, kind, jobs)
+		s.until(ctx, t, kind+" has it", sent.ID, "following")
+		isIt := func(job standin.ClientJob) bool {
+			return job.Client == kind && (job.Name == sent.Release.Name || strings.HasPrefix(job.Name, sent.Release.Name+" "))
+		}
+		s.downloadClients.Change(func(job *standin.ClientJob) bool {
+			if isIt(*job) {
+				job.Failure = "Duplicate NZB"
+			}
+			return true
+		})
+		path := downloadsPath + "/" + sent.ID
+		if kind == "qbittorrent" {
+			s.untilRetry(ctx, t, kind, sent.ID, "still_at_client")
+			if status, refused := s.answer(ctx, t, s.api, http.MethodPost, path+"/retry", nil); status != http.StatusConflict || refused.Code != "download_cannot_be_retried" {
+				t.Errorf("a retry while the torrent is there: %d %+v", status, refused)
+			}
+			s.downloadClients.Change(func(job *standin.ClientJob) bool { return !isIt(*job) })
+		}
+		s.untilRetry(ctx, t, kind, sent.ID, "possible")
+		answers := make(chan int, 2)
+		for range cap(answers) {
+			go func() {
+				status, _, err := s.api.Send(ctx, http.MethodPost, path+"/retry", nil)
+				if err != nil {
+					t.Error(err)
+				}
+				answers <- status
+			}()
+		}
+		if one, two := <-answers, <-answers; one+two != http.StatusCreated+http.StatusConflict {
+			t.Errorf("%s: two retries at once got %d and %d", kind, one, two)
+		}
+		var page struct{ Items []download }
+		s.do(ctx, t, http.StatusOK, "retried", http.MethodGet, downloadsPath+"?page_size=100", nil, &page)
+		next := slices.IndexFunc(page.Items, func(one download) bool { return one.Replaces == sent.ID })
+		if next < 0 || page.Items[next].Release.Name != sent.Release.Name {
+			t.Fatalf("%s: no new download of %s", kind, sent.Release.Name)
+		}
+		s.until(ctx, t, kind+" has the retry", page.Items[next].ID, "following")
+		if old := s.until(ctx, t, kind+", the old one", sent.ID, "following"); old.HandledHow != "retried" || old.Retry != "" {
+			t.Errorf("%s: the old one is %+v", kind, old)
+		}
+		s.assertJobs(t, "after the retry", kind, sent.Release.Name, jobs)
+	}
+}
+
+func (s *downloadSite) untilRetry(ctx context.Context, t *testing.T, kind, id, want string) {
+	t.Helper()
+	s.wait(ctx, t, shortPass, kind+": retry is "+want, func(ctx context.Context) error {
+		s.later(ctx, t)
+		var now download
+		err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+id, nil, &now)
+		if err == nil && now.Retry != want {
+			err = fmt.Errorf("it is %+v", now)
+		}
+		return err
+	})
+}
+
 // checkJobsOfOthers: DL-7. Others use the same category. One of them has added a torrent just
 // before Bloom. And qBittorrent can merge the trackers of both.
 func checkJobsOfOthers(ctx context.Context, t *testing.T, s *downloadSite) {
@@ -680,7 +750,15 @@ func checkStalledAndMissing(ctx context.Context, t *testing.T, s *downloadSite) 
 			t.Errorf("%s: it is missing after 12 seconds", kind)
 		}
 		minutesAgo := time.Now().UTC().Add(-5 * time.Minute).Format("2006-01-02T15:04:05.000000Z")
-		move("UPDATE downloads SET absent_since = '" + minutesAgo + "' WHERE id = '" + silent.ID + "' AND absent_since IS NOT NULL")
+		// Bloom asks every 10 seconds and some more, so the first list without it can still be to come.
+		s.wait(ctx, t, shortPass, kind+" gives a list without it", func(ctx context.Context) error {
+			moved, err := records.Exec(ctx, s.database.Driver, s.database.DSN,
+				"UPDATE downloads SET absent_since = '"+minutesAgo+"' WHERE id = '"+silent.ID+"' AND absent_since IS NOT NULL")
+			if err == nil && moved != 1 {
+				err = errors.New("no look has missed it yet")
+			}
+			return err
+		})
 		see(kind+" has it no more", silent.ID, func(now download) bool { return now.MissingSince != nil })
 		for _, job := range taken {
 			if silentJob(job) {

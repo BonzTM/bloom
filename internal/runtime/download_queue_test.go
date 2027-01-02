@@ -1193,3 +1193,119 @@ func TestDeskSendsWhatTheAccountFound(t *testing.T) {
 		t.Errorf("the list has %d, %v", len(list), err)
 	}
 }
+
+// DL-11: a retry makes one new job for the same title, whoever clicks how often.
+func TestDeskRetriesAFailedDownload(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	season := 2
+	desk, err := queue.NewDesk(h.store, foundReleases{"first": {
+		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerNewznab, Title: "A.Release", Size: 7, Fingerprint: "print",
+		Wanted: core.WantedTitle{Kind: core.MediaKindSeries, TMDBID: 5, Name: "Zoë", Season: &season}, Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+	}}, h.clients, h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.account(t, "one")
+	h.account(t, "two")
+	first, _, err := desk.Send(t.Context(), "one", "first", h.idOf(t, client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := desk.Retry(t.Context(), "two", first.ID); !errors.Is(err, core.ErrDownloadPhase) {
+		t.Errorf("a retry of one that waits: %v", err)
+	}
+	h.pass(t, 0)
+	client.set(func(p *program) { p.jobs[0].State, p.jobs[0].Failure = core.DownloadFailed, "Duplicate NZB" })
+	h.pass(t, 48*time.Hour) // The result of the search is gone since yesterday.
+	if got := h.assert(t, "failed there", first, core.DownloadFollowing, ""); got.Retry() != core.DownloadRetryPossible || got.Look.Failure != "Duplicate NZB" {
+		t.Fatalf("it is %+v, retry %q", got.Look, got.Retry())
+	}
+	var clicks sync.WaitGroup
+	var mu sync.Mutex
+	var made []core.Download
+	for range 5 {
+		clicks.Go(func() {
+			next, err := desk.Retry(t.Context(), "two", first.ID)
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				made = append(made, next)
+			} else if !errors.Is(err, core.ErrDownloadPhase) {
+				t.Errorf("a click: %v", err)
+			}
+		})
+	}
+	clicks.Wait()
+	if len(made) != 1 {
+		t.Fatalf("5 clicks made %d downloads", len(made))
+	}
+	next := made[0]
+	if next.Replaces != first.ID || next.Mark == first.Mark || next.Release.Title.Name != "Zoë" || *next.Release.Title.Season != 2 || next.Release.Name != "A.Release" || next.AccountName != "two" {
+		t.Errorf("the new one is %+v", next)
+	}
+	h.pass(t, 0)
+	h.assert(t, "sent once more", next, core.DownloadFollowing, "")
+	h.pass(t, 24*time.Hour)
+	if client.accepted() != 2 {
+		t.Errorf("%d jobs, want the failed one and one more", client.accepted())
+	}
+	// The failed job is still in the history there, and each look reads it again.
+	if old := h.assert(t, "the old one, a day later", first, core.DownloadFollowing, ""); old.HandledHow != core.DownloadHandledByRetry || old.HandledAt.IsZero() || old.Retry() != "" {
+		t.Errorf("the old one is handled %q at %s, retry %q", old.HandledHow, old.HandledAt, old.Retry())
+	}
+	if fresh := h.assert(t, "the new one, a day later", next, core.DownloadFollowing, ""); fresh.HandledHow != "" || !fresh.HandledAt.IsZero() || !fresh.EndedAt.IsZero() || fresh.Look.State != core.DownloadDownloading {
+		t.Errorf("the new one is %+v", fresh)
+	}
+}
+
+// What a retry meets when something is gone. Nothing is sent in any case.
+func TestDeskRefusesARetryThatCannotWork(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	usenet, torrents := h.client(t, "SABnzbd", core.DownloadClientSABnzbd), h.client(t, "qBittorrent", core.DownloadClientQBittorrent)
+	desk, err := queue.NewDesk(h.store, foundReleases{}, h.clients, h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string, download core.Download, want core.DownloadRetry) {
+		t.Helper()
+		if got, getErr := h.store.GetDownload(t.Context(), download.ID); getErr != nil || got.Retry() != want {
+			t.Errorf("%s: retry is %q, %v, want %q", when, got.Retry(), getErr, want)
+		}
+		if _, retryErr := desk.Retry(t.Context(), "", download.ID); !errors.Is(retryErr, core.ErrDownloadRetry) {
+			t.Errorf("%s: %v", when, retryErr)
+		}
+	}
+	h.site.err = core.ErrNotFound
+	gone := h.send(t, usenet, "gone")
+	h.pass(t, 0)
+	h.assert(t, "its site was removed", gone, core.DownloadNotAccepted, "site_removed")
+	refused("its site was removed", gone, core.DownloadRetryReleaseGone)
+	h.site.err = nil
+
+	h.site.file = core.IndexerFile{Data: []byte("d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxee")}
+	torrent := h.send(t, torrents, "torrent")
+	h.pass(t, 0)
+	torrents.set(func(p *program) { p.jobs[0].State = core.DownloadFailed })
+	h.pass(t, 10*time.Second)
+	refused("the failed torrent is still there", torrent, core.DownloadRetryStillAtClient)
+	torrents.set(func(p *program) { p.jobs = nil })
+	h.pass(t, 5*time.Minute)
+	next, err := desk.Retry(t.Context(), "", torrent.ID)
+	if err != nil {
+		t.Fatalf("after somebody removed it there: %v", err)
+	}
+	h.pass(t, 0)
+	h.assert(t, "the torrent once more", next, core.DownloadFollowing, "")
+
+	usenet.answer = clientFailure(core.DownloadClientAlreadyThere, core.DownloadRefused)
+	left := h.send(t, usenet, "left")
+	h.pass(t, 0)
+	h.assert(t, "not sent", left, core.DownloadNotAccepted, "already_there")
+	if err := h.clients.DeleteDownloadClient(t.Context(), h.idOf(t, usenet)); err != nil {
+		t.Fatal(err)
+	}
+	refused("its client was removed", left, core.DownloadRetryClientRemoved)
+}

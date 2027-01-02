@@ -92,7 +92,7 @@ export function useRemovalPlan(accountId: string, id: string) {
 
 export type DownloadAction = Readonly<{ download: Download }> &
   (
-    | Readonly<{ kind: "give-up" | "send-again" | "handled" }>
+    | Readonly<{ kind: "give-up" | "send-again" | "handled" | "retry" }>
     | Readonly<{ kind: "remove"; way: RemovalWay }>
   );
 
@@ -114,6 +114,8 @@ export function useDownloadAction(accountId: string) {
           return api.handled(id);
         case "remove":
           return api.remove(id, action.way);
+        case "retry":
+          return api.retry(id);
       }
     },
     networkMode: "always", // As useChange explains.

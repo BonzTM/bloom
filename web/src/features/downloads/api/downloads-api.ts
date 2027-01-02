@@ -96,6 +96,12 @@ export class DownloadsApi {
     });
   }
 
+  retry(id: string): Promise<Download> {
+    return this.#client.requestJson(`${PATH}/${id}/retry`, downloadSchema, {
+      method: "POST",
+    });
+  }
+
   sendAgain(id: string): Promise<Download> {
     return this.#client.requestJson(
       `${PATH}/${id}/send-again`,

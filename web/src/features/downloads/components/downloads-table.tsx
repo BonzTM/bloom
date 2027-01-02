@@ -11,6 +11,7 @@ import {
   endText,
   isMissing,
   nameOf,
+  noRetryText,
   problemText,
   progressText,
   reasonText,
@@ -138,7 +139,8 @@ function DownloadState({
         </span>
       ) : download.handled_at !== undefined ? (
         <span className="row-detail">
-          Handled <When at={download.handled_at} past />
+          {download.handled_how === "retried" ? "Sent again" : "Handled"}{" "}
+          <When at={download.handled_at} past />
         </span>
       ) : download.leftover === true ? (
         <span className="row-detail">
@@ -231,46 +233,54 @@ function Actions({
       <span className="visually-hidden"> {nameOf(download)}</span>
     </button>
   );
+  const choose =
+    (kind: "give-up" | "send-again" | "handled" | "retry") => () => {
+      onChoose({ kind, download });
+    };
+  const unsent =
+    phase === "waiting" || phase === "failed" || phase === "uncertain";
   const handled = canBeHandled(download);
   const removes = canBeRemoved(download);
-  if (handled || removes) {
-    return (
-      <span className="row-actions">
-        {handled
-          ? button("Handled", () => {
-              onChoose({ kind: "handled", download });
-            })
-          : null}
-        {removes
-          ? button("Remove…", () => {
-              onRemove(download);
-            })
-          : null}
-      </span>
-    );
-  }
-  if (phase !== "waiting" && phase !== "failed" && phase !== "uncertain") {
+  if (!unsent && !handled && !removes) {
     return <span className="row-detail">None</span>;
   }
   return (
     <>
       <span className="row-actions">
         {phase === "uncertain" && maySend
-          ? button("Send again", () => {
-              onChoose({ kind: "send-again", download });
+          ? button("Send again", choose("send-again"))
+          : null}
+        {download.retry === "possible" && maySend
+          ? button("Retry", choose("retry"))
+          : null}
+        {unsent ? button("Give up", choose("give-up")) : null}
+        {handled ? button("Handled", choose("handled")) : null}
+        {removes
+          ? button("Remove…", () => {
+              onRemove(download);
             })
           : null}
-        {button("Give up", () => {
-          onChoose({ kind: "give-up", download });
-        })}
       </span>
       {phase === "uncertain" && !maySend ? (
-        <span className="row-detail">
-          To send it again, you need the permission to search for releases.
-        </span>
+        <span className="row-detail">{NEEDS_SEARCH}</span>
       ) : null}
+      <NoRetry download={download} maySend={maySend} />
     </>
   );
+}
+
+const NEEDS_SEARCH =
+  "To send it again, you need the permission to search for releases.";
+
+function NoRetry({
+  download,
+  maySend,
+}: Readonly<{ download: Download; maySend: boolean }>): ReactNode {
+  const text =
+    download.retry === "possible" && !maySend
+      ? NEEDS_SEARCH
+      : noRetryText(download);
+  return text === undefined ? null : <span className="row-detail">{text}</span>;
 }
 
 // What helps to find it at the client or the site, closed until asked for.

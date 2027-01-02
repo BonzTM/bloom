@@ -86,7 +86,8 @@ export const downloadSchema = z.object({
   // It finished 14 days ago, and nobody handled it.
   leftover: z.boolean().optional(),
   handled_at: z.iso.datetime({ offset: true }).optional(),
-  // "paused" is Bloom itself: it paused the job and follows it no more.
+  // "paused" is Bloom itself: it paused the job and follows it no more. Later versions can add
+  // values.
   handled_how: z.string().optional(),
   // Bloom took the job out of its client. Its files are there.
   removed_at: z.iso.datetime({ offset: true }).optional(),
@@ -97,6 +98,8 @@ export const downloadSchema = z.object({
       state: z.enum(["running", "unclear", "failed"]),
     })
     .optional(),
+  // Only for one that failed or is missing: whether a retry can work, or why not.
+  retry: z.string().optional(),
   next_try_at: z.iso.datetime({ offset: true }).optional(),
   sent_at: z.iso.datetime({ offset: true }).optional(),
   created_at: z.iso.datetime({ offset: true }),

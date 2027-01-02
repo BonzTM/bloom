@@ -261,6 +261,8 @@ type Querier interface {
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
 	// It ends a failure, but no wait that the site asked for.
 	EndIndexerFailure(ctx context.Context, arg EndIndexerFailureParams) error
+	// The same for one that was not sent, when its successor is stored.
+	EndRetriedDownload(ctx context.Context, arg EndRetriedDownloadParams) (int64, error)
 	// Whether a definition can be read depends only on the version of Bloom, so a new start tries
 	// again. The reason stays until the site works.
 	EndUnreadableWaits(ctx context.Context, reason string) error
