@@ -82,8 +82,8 @@ Do not add tool names or generated-by lines to commits, comments, or pull reques
 
 Your contribution is licensed under the [license of the project](LICENSE), AGPL-3.0-only.
 
-To change an accepted decision, add a new record in [decisions/](decisions/). Do not
-rewrite the old one.
+Until the first release, change an accepted decision in place, in [decisions/](decisions/).
+From then on, add a new record and do not rewrite the old one.
 
 ## Report a problem
 
