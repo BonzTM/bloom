@@ -7,6 +7,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import {
   authModeSchema,
@@ -53,6 +54,7 @@ export function ChannelForm({
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const fieldRefs = useFieldRefs();
+  const saving = useSavingForm(pending);
   const [errors, setErrors] = useState<ChannelFieldErrors>({});
   const [kind, setKind] = useState<NotificationKind | "">(channel?.kind ?? "");
   const summary = describeChannelError(serverError);
@@ -79,6 +81,7 @@ export function ChannelForm({
       return;
     }
     setErrors({});
+    saving.hold();
     onSubmit(result.input);
   }
 
@@ -98,103 +101,105 @@ export function ChannelForm({
           {summary}
         </p>
       )}
-      <KindField
-        formId={formId}
-        value={kind}
-        onChange={setKind}
-        error={errors.kind}
-        fieldRef={fieldRefs.kind}
-      />
-      <TextField
-        formId={formId}
-        name="name"
-        label="Name"
-        defaultValue={channel?.name}
-        error={errors.name}
-        fieldRef={fieldRefs.name}
-      />
-      <CheckboxField
-        formId={formId}
-        name="enabled"
-        label="Enabled. Subscribed events are delivered while this is on."
-        defaultChecked={channel?.enabled ?? true}
-      />
-      <SubscriptionsField
-        formId={formId}
-        defaultValue={
-          channel?.subscriptions ?? ["approved", "available", "failed"]
-        }
-        canSubscribePlayback={canSubscribePlayback}
-        error={errors.subscriptions}
-        fieldRef={fieldRefs.subscriptions}
-      />
-      <div className="checkbox-field">
-        <label htmlFor={`${formId}-problem-reports`}>
-          <input
-            id={`${formId}-problem-reports`}
-            name="problem_reports"
-            type="checkbox"
-            defaultChecked={channel?.problem_reports ?? false}
-            aria-describedby={`${formId}-problem-reports-hint`}
-          />{" "}
-          Problem reports
-        </label>
-        <p id={`${formId}-problem-reports-hint`} className="field-hint">
-          One message for each new report, with the title and a link. It does
-          not say who reported the problem.
-          {kind === "discord"
-            ? " When a report is resolved, the channel also gets a mention of the reporter, if they allowed it. Everybody in the channel then sees who reported the problem."
-            : ""}{" "}
-          Templates do not apply to these messages.
-        </p>
-      </div>
-      <div className="checkbox-field">
-        <label htmlFor={`${formId}-health-alerts`}>
-          <input
-            id={`${formId}-health-alerts`}
-            name="health_alerts"
-            type="checkbox"
-            defaultChecked={channel?.health_alerts ?? false}
-            aria-describedby={`${formId}-health-alerts-hint`}
-          />{" "}
-          Alerts
-        </label>
-        <p id={`${formId}-health-alerts-hint`} className="field-hint">
-          One message when a media server or a download manager has failed for
-          10 minutes, and one when it has worked for 15 minutes again. Templates
-          do not apply to these messages.
-        </p>
-      </div>
-      {kind === "webhook" ? (
-        <WebhookFields
+      <FormFields locked={saving.isSaving}>
+        <KindField
+          formId={formId}
+          value={kind}
+          onChange={setKind}
+          error={errors.kind}
+          fieldRef={fieldRefs.kind}
+        />
+        <TextField
+          formId={formId}
+          name="name"
+          label="Name"
+          defaultValue={channel?.name}
+          error={errors.name}
+          fieldRef={fieldRefs.name}
+        />
+        <CheckboxField
+          formId={formId}
+          name="enabled"
+          label="Enabled. Subscribed events are delivered while this is on."
+          defaultChecked={channel?.enabled ?? true}
+        />
+        <SubscriptionsField
+          formId={formId}
+          defaultValue={
+            channel?.subscriptions ?? ["approved", "available", "failed"]
+          }
+          canSubscribePlayback={canSubscribePlayback}
+          error={errors.subscriptions}
+          fieldRef={fieldRefs.subscriptions}
+        />
+        <div className="checkbox-field">
+          <label htmlFor={`${formId}-problem-reports`}>
+            <input
+              id={`${formId}-problem-reports`}
+              name="problem_reports"
+              type="checkbox"
+              defaultChecked={channel?.problem_reports ?? false}
+              aria-describedby={`${formId}-problem-reports-hint`}
+            />{" "}
+            Problem reports
+          </label>
+          <p id={`${formId}-problem-reports-hint`} className="field-hint">
+            One message for each new report, with the title and a link. It does
+            not say who reported the problem.
+            {kind === "discord"
+              ? " When a report is resolved, the channel also gets a mention of the reporter, if they allowed it. Everybody in the channel then sees who reported the problem."
+              : ""}{" "}
+            Templates do not apply to these messages.
+          </p>
+        </div>
+        <div className="checkbox-field">
+          <label htmlFor={`${formId}-health-alerts`}>
+            <input
+              id={`${formId}-health-alerts`}
+              name="health_alerts"
+              type="checkbox"
+              defaultChecked={channel?.health_alerts ?? false}
+              aria-describedby={`${formId}-health-alerts-hint`}
+            />{" "}
+            Alerts
+          </label>
+          <p id={`${formId}-health-alerts-hint`} className="field-hint">
+            One message when a media server or a download manager has failed for
+            10 minutes, and one when it has worked for 15 minutes again.
+            Templates do not apply to these messages.
+          </p>
+        </div>
+        {kind === "webhook" ? (
+          <WebhookFields
+            formId={formId}
+            channel={channel}
+            errors={errors}
+            fieldRefs={fieldRefs}
+          />
+        ) : kind === "discord" ? (
+          <DiscordFields
+            formId={formId}
+            channel={channel}
+            errors={errors}
+            fieldRefs={fieldRefs}
+          />
+        ) : kind === "email" ? (
+          <EmailFields
+            formId={formId}
+            channel={channel}
+            errors={errors}
+            fieldRefs={fieldRefs}
+          />
+        ) : null}
+        <TemplateFields
           formId={formId}
           channel={channel}
           errors={errors}
           fieldRefs={fieldRefs}
         />
-      ) : kind === "discord" ? (
-        <DiscordFields
-          formId={formId}
-          channel={channel}
-          errors={errors}
-          fieldRefs={fieldRefs}
-        />
-      ) : kind === "email" ? (
-        <EmailFields
-          formId={formId}
-          channel={channel}
-          errors={errors}
-          fieldRefs={fieldRefs}
-        />
-      ) : null}
-      <TemplateFields
-        formId={formId}
-        channel={channel}
-        errors={errors}
-        fieldRefs={fieldRefs}
-      />
+      </FormFields>
       <div className="form-actions">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button {...saving.submit} type="submit" className="btn-primary">
           {pending
             ? "Checking the channel…"
             : editing

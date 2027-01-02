@@ -80,6 +80,7 @@ function ChannelsPage({
   const isEmpty = channels.data !== undefined && items.length === 0;
   const button = <CreateButton flow={flow}>Add channel</CreateButton>;
   const shownChannel = items.find((channel) => channel.id === shown);
+  const tested = items.find((channel) => channel.id === test.variables);
   return (
     <>
       <PageHead
@@ -106,6 +107,10 @@ function ChannelsPage({
                 { id: subject?.id, input },
                 {
                   onSuccess: (channel) => {
+                    // A test says nothing about a channel that was changed after it.
+                    if (test.variables === channel.id) {
+                      test.reset();
+                    }
                     flow.finish(`Saved ${channel.name}.`);
                   },
                 },
@@ -121,12 +126,18 @@ function ChannelsPage({
           <SignInNotConfirmed noun="channels" onRetry={channels.refetch} />
         ) : (
           <>
-            <TestOutcome test={test} channels={items} />
+            {test.isSuccess && tested !== undefined ? (
+              <AsyncStatus>
+                Test message sent through {tested.name}.
+              </AsyncStatus>
+            ) : null}
             <ChannelsTable
               query={channels}
               removing={remove.isPending ? remove.variables : undefined}
               testing={test.isPending ? test.variables : undefined}
-              actionError={remove.error ?? test.error}
+              actionError={
+                remove.error ?? (tested === undefined ? null : test.error)
+              }
               shown={shown}
               emptyAction={button}
               onEdit={flow.open}
@@ -155,23 +166,5 @@ function ChannelsPage({
         </section>
       )}
     </>
-  );
-}
-
-function TestOutcome({
-  test,
-  channels,
-}: Readonly<{
-  test: ReturnType<typeof useTestChannel>;
-  channels: readonly NotificationChannel[];
-}>): ReactNode {
-  if (!test.isSuccess) {
-    return null;
-  }
-  const name = channels.find((channel) => channel.id === test.variables)?.name;
-  return (
-    <AsyncStatus>
-      Test message sent{name === undefined ? "" : ` through ${name}`}.
-    </AsyncStatus>
   );
 }

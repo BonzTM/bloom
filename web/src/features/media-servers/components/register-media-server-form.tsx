@@ -7,6 +7,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
 import type { RegisterMediaServerInput } from "../api/media-servers-schemas.js";
 import { describeRegisterError } from "./media-server-errors.js";
@@ -35,6 +36,7 @@ export function RegisterMediaServerForm({
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const fieldRefs = useFieldRefs();
+  const saving = useSavingForm(pending);
   const [errors, setErrors] = useState<RegisterFieldErrors>({});
   const summary = describeRegisterError(serverError);
 
@@ -56,6 +58,7 @@ export function RegisterMediaServerForm({
       return;
     }
     setErrors({});
+    saving.hold();
     onSubmit(result.input);
   }
 
@@ -73,38 +76,40 @@ export function RegisterMediaServerForm({
           {summary}
         </p>
       )}
-      <TextField
-        formId={formId}
-        name="name"
-        inputRef={fieldRefs.name}
-        label="Name"
-        type="text"
-        error={errors.name}
-      />
-      <TextField
-        formId={formId}
-        name="base_url"
-        inputRef={fieldRefs.base_url}
-        label="Address"
-        type="url"
-        placeholder="https://jellyfin.example"
-        error={errors.base_url}
-      />
-      <TextField
-        formId={formId}
-        name="api_key"
-        inputRef={fieldRefs.api_key}
-        label="API key"
-        type="password"
-        error={errors.api_key}
-      />
-      <InsecureField
-        formId={formId}
-        error={errors.allow_insecure}
-        inputRef={fieldRefs.allow_insecure}
-      />
+      <FormFields locked={saving.isSaving}>
+        <TextField
+          formId={formId}
+          name="name"
+          inputRef={fieldRefs.name}
+          label="Name"
+          type="text"
+          error={errors.name}
+        />
+        <TextField
+          formId={formId}
+          name="base_url"
+          inputRef={fieldRefs.base_url}
+          label="Address"
+          type="url"
+          placeholder="https://jellyfin.example"
+          error={errors.base_url}
+        />
+        <TextField
+          formId={formId}
+          name="api_key"
+          inputRef={fieldRefs.api_key}
+          label="API key"
+          type="password"
+          error={errors.api_key}
+        />
+        <InsecureField
+          formId={formId}
+          error={errors.allow_insecure}
+          inputRef={fieldRefs.allow_insecure}
+        />
+      </FormFields>
       <div className="form-actions">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button {...saving.submit} type="submit" className="btn-primary">
           {pending ? "Checking the server…" : "Register server"}
         </button>
         <button type="button" className="btn-ghost" onClick={onCancel}>

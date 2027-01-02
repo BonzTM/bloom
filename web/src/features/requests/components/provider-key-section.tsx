@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { FormFields, useSavingForm } from "../../../components/form-fields.js";
 import { AsyncStatus } from "../../../components/async-status.js";
 import { clearAnswer } from "../../../components/create-flow.js";
 import { FieldError, fieldErrorId } from "../../auth/components/field-error.js";
@@ -291,6 +292,7 @@ function KeyFields({
   const formId = useId();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const saving = useSavingForm(pending);
   const [error, setError] = useState<string | undefined>(undefined);
   useEffect(() => {
     inputRef.current?.focus();
@@ -325,6 +327,7 @@ function KeyFields({
       return;
     }
     setError(undefined);
+    saving.hold();
     onSubmit(parsed.data.api_key);
   }
 
@@ -345,25 +348,28 @@ function KeyFields({
           {summary}
         </p>
       )}
-      <div>
-        <label htmlFor={id}>
-          {configured ? `New ${copy.label}` : copy.label}
-        </label>
-        <input
-          ref={inputRef}
-          id={id}
-          name="api_key"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          required
-          aria-invalid={error !== undefined}
-          aria-describedby={fieldErrorId(formId, "api_key")}
-        />
-        <FieldError formId={formId} field="api_key" message={error} />
-      </div>
+      {/* Each key has its own save, which also closes a form that was opened again. */}
+      <FormFields locked={pending}>
+        <div>
+          <label htmlFor={id}>
+            {configured ? `New ${copy.label}` : copy.label}
+          </label>
+          <input
+            ref={inputRef}
+            id={id}
+            name="api_key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            aria-invalid={error !== undefined}
+            aria-describedby={fieldErrorId(formId, "api_key")}
+          />
+          <FieldError formId={formId} field="api_key" message={error} />
+        </div>
+      </FormFields>
       <div className="form-actions">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button {...saving.submit} type="submit" className="btn-primary">
           {pending
             ? "Saving…"
             : configured

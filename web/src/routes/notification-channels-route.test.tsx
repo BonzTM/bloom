@@ -1,6 +1,6 @@
 import { expect, it } from "@jest/globals";
 import type { QueryClient } from "@tanstack/react-query";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import {
@@ -239,6 +239,33 @@ it("reports a test send and its failure", async () => {
   expect(alert).toHaveTextContent(
     "The channel could not be reached or refused the message.",
   );
+});
+
+it("forgets a test message when its channel is changed or removed", async () => {
+  const user = userEvent.setup();
+  const { table } = await openChannels();
+  const press = async (name: string) => {
+    await user.click(await within(table).findByRole("button", { name }));
+  };
+  await press("Test ops-hooks");
+  expect(
+    await screen.findByText("Test message sent through ops-hooks."),
+  ).toBeVisible();
+  await press("Edit ops-hooks");
+  await user.click(screen.getByRole("button", { name: "Save channel" }));
+  expect(await screen.findByText("Saved ops-hooks.")).toBeVisible();
+  expect(screen.queryByText(/^Test message sent/)).not.toBeInTheDocument();
+
+  await press("Test chat-ops");
+  expect(await screen.findByRole("alert")).toBeVisible();
+  await press("Remove chat-ops");
+  await press("Confirm removing chat-ops");
+  await waitFor(() => {
+    expect(
+      within(table).queryByRole("row", { name: /^chat-ops / }),
+    ).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("shows the deliveries of one channel", async () => {

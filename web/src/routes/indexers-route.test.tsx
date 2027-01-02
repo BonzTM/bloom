@@ -163,6 +163,34 @@ it("offers to allow the other host of a site", async () => {
   ).toBeVisible();
 });
 
+it("offers no host of an address that was changed since", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([]);
+  server.use(
+    http.post(
+      PATH,
+      jsonApi(() =>
+        indexerRefusal(422, "indexer_check_failed", {
+          reason: "host_not_allowed",
+          host: "files.example.org",
+        }),
+      ),
+    ),
+  );
+  signInMockSession();
+  renderApp("/admin/indexers");
+  await addSite(user, mockIndexerKey);
+  const allow = { name: "Allow files.example.org" };
+  expect(await screen.findByRole("button", allow)).toBeVisible();
+  await change(user, "Name", "Gamma");
+  expect(screen.getByRole("button", allow)).toBeVisible();
+  await change(user, "Address", "https://gamma.example.net/api");
+  expect(screen.queryByRole("button", allow)).not.toBeInTheDocument();
+  // The next answer is about the new address.
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+  expect(await screen.findByRole("button", allow)).toBeVisible();
+});
+
 it("changes a site without its key, but asks for the key at another address", async () => {
   const user = userEvent.setup();
   setMockIndexerSites([mockIndexerSite]);
@@ -237,6 +265,50 @@ it("tests a site, and removes it after a question", async () => {
       /No site yet/,
     ),
   ).toBeVisible();
+});
+
+it("forgets a test when its site is changed or removed", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([
+    mockIndexerSite,
+    {
+      ...mockIndexerSite,
+      id: "7b6c1a52-93f0-4a6e-9d4c-3f2a7f1c0009",
+      name: "Other",
+    },
+  ]);
+  await openSites();
+  const test = async (name: string) => {
+    await user.click(
+      await screen.findByRole("button", { name: `Test ${name}` }),
+    );
+    expect(await screen.findByText(`${name} works.`)).toBeVisible();
+  };
+  const remove = async (name: string) => {
+    await user.click(screen.getByRole("button", { name: `Remove ${name}` }));
+    await user.click(
+      screen.getByRole("button", { name: `Confirm removing ${name}` }),
+    );
+  };
+  await test("Alpha");
+  await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
+  await change(user, "Name", "Alpha 2");
+  await user.click(screen.getByRole("button", { name: "Check and save" }));
+  expect(
+    await screen.findByRole("button", { name: "Test Alpha 2" }),
+  ).toBeVisible();
+  expect(screen.queryByText(/ works\.$/)).not.toBeInTheDocument();
+
+  await test("Alpha 2");
+  await remove("Other");
+  await waitFor(() => {
+    expect(screen.queryByRole("row", { name: /^Other/ })).toBeNull();
+  });
+  expect(screen.getByText("Alpha 2 works.")).toBeVisible();
+  await remove("Alpha 2");
+  await waitFor(() => {
+    expect(screen.queryByText("Alpha 2 works.")).not.toBeInTheDocument();
+  });
 });
 
 it("says that a site was not asked while other calls to it run", async () => {
