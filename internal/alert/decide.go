@@ -9,11 +9,8 @@ import (
 // decide compares the stored alerts with the report. An alert of a kind that no source
 // answered for stays as it is, also when only a later version knows the kind. Without beat,
 // it returns nothing when only the counted time moved: that can wait for the next write.
-func decide(stored []core.Alert, now report, step time.Duration, at time.Time, beat bool) ([]core.AlertChange, error) {
-	type identity struct {
-		kind    core.AlertKind
-		subject string
-	}
+// counted has the time of each cause that is not stored yet.
+func decide(stored []core.Alert, now report, counted map[identity]time.Duration, at time.Time, beat bool) ([]core.AlertChange, error) {
 	existing := make(map[identity]core.Alert, len(stored))
 	for _, alert := range stored {
 		existing[identity{alert.Kind, alert.Subject}] = alert
@@ -24,7 +21,7 @@ func decide(stored []core.Alert, now report, step time.Duration, at time.Time, b
 		key := identity{cause.Kind, cause.Subject}
 		alert, found := existing[key]
 		delete(existing, key)
-		change, changed, err := next(alert, found, cause, step, at)
+		change, changed, err := next(alert, found, cause, counted[key], at)
 		if err != nil {
 			return nil, err
 		}

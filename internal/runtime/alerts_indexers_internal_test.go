@@ -259,6 +259,38 @@ func alertIndexerWorksOnce(r *alertRig) {
 	r.want("32 minutes after the good answer", "wants opened")
 }
 
+// alertDatabaseAwayAfterFailure: the time in which Bloom could not check does not count.
+func alertDatabaseAwayAfterFailure(r *alertRig) {
+	r.useIndexers()
+	defer r.start(&movedClock{})()
+	r.fail(siteIsAway, "Alpha", "Beta", "Gamma")
+	time.Sleep(time.Minute)
+	r.databaseAway(30 * time.Minute)
+	time.Sleep(26 * time.Minute)
+	r.want("27 minutes of failures, and 30 minutes without a database")
+	time.Sleep(5 * time.Minute)
+	r.want("32 minutes of failures", "wants opened")
+}
+
+func alertDatabaseAwayWhileQuiet(r *alertRig) {
+	r.useIndexers()
+	defer r.start(&movedClock{})()
+	r.fail(siteIsAway, "Alpha", "Beta", "Gamma")
+	time.Sleep(32 * time.Minute)
+	r.want("32 minutes of failures", "wants opened")
+	alpha := r.sites()[0].ID
+	r.recover("Alpha", "Beta", "Gamma")
+	if _, err := r.indexers.Test(r.Context(), alpha); err != nil {
+		r.Fatal(err)
+	}
+	time.Sleep(5 * time.Minute)
+	r.databaseAway(30 * time.Minute)
+	time.Sleep(8 * time.Minute)
+	r.want("13 minutes with an indexer that works, and 30 minutes without a database", "wants opened")
+	time.Sleep(4 * time.Minute)
+	r.want("17 minutes with an indexer that works", "wants opened", "wants ended")
+}
+
 func alertIndexersStopped(r *alertRig) {
 	r.useIndexers()
 	stop := r.start(&movedClock{})

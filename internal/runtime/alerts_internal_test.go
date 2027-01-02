@@ -78,6 +78,8 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"indexers off", alertIndexersOff},
 		{"indexers fail while Bloom is stopped", alertIndexersStopped},
 		{"an indexer works once in between", alertIndexerWorksOnce},
+		{"database away after a failure", alertDatabaseAwayAfterFailure},
+		{"database away after the indexers recovered", alertDatabaseAwayWhileQuiet},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)
@@ -638,6 +640,35 @@ func alertRestartAfterAnswer(r *alertRig) {
 	r.want("no second copy after a clear answer", "wants opened")
 }
 
+// holdDatabase keeps every connection, so that no work of Bloom reaches the database.
+func (r *alertRig) holdDatabase() (release func()) {
+	r.Helper()
+	connections := make([]*sql.Conn, 0, r.pool.Stats().MaxOpenConnections)
+	for range cap(connections) {
+		connection, err := r.pool.Conn(r.Context())
+		if err != nil {
+			r.Error(err)
+			break
+		}
+		connections = append(connections, connection)
+	}
+	return func() {
+		for _, connection := range connections {
+			if err := connection.Close(); err != nil {
+				r.Error(err)
+			}
+		}
+	}
+}
+
+// databaseAway is an outage of the database while Bloom runs on.
+func (r *alertRig) databaseAway(lasts time.Duration) {
+	r.Helper()
+	release := r.holdDatabase()
+	time.Sleep(lasts)
+	release()
+}
+
 // alertDatabaseBusy: other work keeps every connection to the database for 12 seconds, from
 // the moment at which the channel has the message. Nobody restarts Bloom.
 func alertDatabaseBusy(r *alertRig) {
@@ -645,23 +676,9 @@ func alertDatabaseBusy(r *alertRig) {
 	held := false
 	r.set(func() {
 		r.answered = func() {
-			connections := make([]*sql.Conn, 0, r.pool.Stats().MaxOpenConnections)
-			for range cap(connections) {
-				connection, err := r.pool.Conn(r.Context())
-				if err != nil {
-					r.Error(err)
-					return
-				}
-				connections = append(connections, connection)
-			}
+			release := r.holdDatabase()
 			held = true
-			time.AfterFunc(12*time.Second, func() {
-				for _, connection := range connections {
-					if err := connection.Close(); err != nil {
-						r.Error(err)
-					}
-				}
-			})
+			time.AfterFunc(12*time.Second, release)
 		}
 	})
 	r.breaks()
