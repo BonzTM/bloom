@@ -1844,7 +1844,7 @@ paths:
           in: query
           description: |
             Each download is in one view. `attention`: uncertain, or failed at the site or the client. `running`: it
-            goes on by itself. `ended`: finished or given up, or its client was removed before the end.
+            goes on by itself. `ended`: finished or given up, or the client that has its job was removed.
           schema: { type: string, enum: [attention, running, ended] }
         - { name: cursor, in: query, schema: { type: string, format: uuid } }
         - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -8630,7 +8630,7 @@ components:
         next_cursor: { type: string, description: Empty on the last page. }
     Download:
       type: object
-      required: [id, phase, client, category, release, created_at, updated_at]
+      required: [id, phase, client, category, job_name, release, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -8652,6 +8652,11 @@ components:
             kind: { type: string, enum: [sabnzbd, nzbget, qbittorrent] }
             removed: { type: boolean, description: Somebody removed the client. Bloom asks no more about the job. }
         category: { type: string }
+        job_name:
+          type: string
+          description: |
+            What to look for at the client: the name of the job at SABnzbd and NZBGet, and the tag of the torrent at
+            qBittorrent.
         release:
           type: object
           required: [name, site_name, protocol]

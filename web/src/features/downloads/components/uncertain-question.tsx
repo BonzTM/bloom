@@ -18,7 +18,7 @@ export function UncertainQuestion({
   onCancel: () => void;
 }>): ReactNode {
   const { kind, download } = action;
-  const { client, release, sent_at: sent } = download;
+  const { client, release, job_name: jobName, sent_at: sent } = download;
   const again = kind === "send-again";
   return (
     <ModalDialog
@@ -40,11 +40,14 @@ export function UncertainQuestion({
         {reasonText(download)}
       </p>
       <p className="download-look">
-        Look in {client.name} for a job with the name{" "}
-        <strong>{release.name}</strong>.{" "}
+        Look in {client.name} for{" "}
+        {client.kind === "qbittorrent"
+          ? "a torrent with the tag"
+          : "a job with the name"}{" "}
+        <strong>{jobName}</strong>.{" "}
         {again
           ? "If it is there, this makes a second job, and the same files come twice."
-          : "Giving up does not remove it there. If Bloom still finds it later, it follows it again."}
+          : "Giving up does not remove it there. If it shows up there within a day, Bloom follows it again."}
       </p>
       <span className="row-actions">
         <button

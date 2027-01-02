@@ -91,9 +91,10 @@ function DownloadsPage({
   // So nobody misses a failed one while they look at another view.
   const attention = useDownloads(accountId, "attention", moduleOn);
   const act = useDownloadAction(accountId);
-  const denial = accessDenial(downloads.error) ?? accessDenial(act.error);
+  // Only the list decides about the page. An action can need one permission more.
+  const denial = accessDenial(downloads.error);
   useSessionRecheck(
-    denial !== undefined,
+    denial !== undefined || accessDenial(act.error) !== undefined,
     Math.max(downloads.errorUpdatedAt, act.submittedAt),
   );
   if (denial === "forbidden") {
@@ -278,9 +279,14 @@ function View({
 }
 
 function doneText({ kind, download }: DownloadAction): string {
-  return kind === "give-up"
-    ? `Gave up ${nameOf(download)}.`
-    : `Bloom sends ${nameOf(download)} again. See Running.`;
+  const name = nameOf(download);
+  if (kind === "send-again") {
+    return `Bloom sends ${name} again. See Running.`;
+  }
+  // It can have been sent between the last read and the click.
+  return download.phase === "waiting"
+    ? `Gave up ${name}. If ${download.client.name} got it at this moment, Bloom follows it again.`
+    : `Gave up ${name}.`;
 }
 
 function DownloadsAreOff({

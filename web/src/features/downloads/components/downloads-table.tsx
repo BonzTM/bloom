@@ -7,6 +7,7 @@ import type { DownloadAction } from "../hooks/downloads-queries.js";
 import {
   endText,
   nameOf,
+  problemText,
   progressText,
   reasonText,
   stateOf,
@@ -180,6 +181,12 @@ function Details({ download }: Readonly<{ download: Download }>): ReactNode {
     ["Release", release.name],
     ["Site", `${release.site_name}, ${releaseKind(release.protocol)}`],
     ["Client", `${client.name}, ${kindOf(client.kind).label}`],
+    [
+      client.kind === "qbittorrent"
+        ? "Tag at the client"
+        : "Name at the client",
+      download.job_name,
+    ],
     ["Folder at the client", job?.location],
     ["The client says", job?.client_state],
     ["Why the client gave up", job?.failure],
@@ -187,12 +194,7 @@ function Details({ download }: Readonly<{ download: Download }>): ReactNode {
       "Last answer of the client",
       job === undefined ? undefined : <When at={job.seen_at} past />,
     ],
-    [
-      "Problem",
-      job?.problem === undefined
-        ? undefined
-        : "The last answer about it could not be read. The rest is from before.",
-    ],
+    ["Problem", problemText(download)],
   ];
   return (
     <details className="download-more">

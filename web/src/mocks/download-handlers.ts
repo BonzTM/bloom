@@ -43,6 +43,7 @@ export function mockDownload(
       removed: false,
     },
     category: "tv",
+    job_name: `bloom-${String(number)}`,
     release: {
       name: `Release.${String(number)}`,
       site_name: "Site",
@@ -58,17 +59,17 @@ export function mockDownload(
 function viewOf({ phase, job, client }: Download): DownloadView {
   const state = phase === "following" ? job?.state : undefined;
   if (
-    phase === "uncertain" ||
+    phase === "given_up" ||
+    state === "finished" ||
+    (phase === "following" && client.removed)
+  ) {
+    return "ended";
+  }
+  return phase === "uncertain" ||
     phase === "failed" ||
     state === "failed" ||
     state === "needs_attention"
-  ) {
-    return "attention";
-  }
-  return phase === "given_up" ||
-    state === "finished" ||
-    (phase === "following" && client.removed)
-    ? "ended"
+    ? "attention"
     : "running";
 }
 

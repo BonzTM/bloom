@@ -16,7 +16,7 @@ import (
 // Add looks at the categories first.
 func (c *Client) Add(ctx context.Context, addition core.DownloadAddition) (string, error) {
 	const operation = "add"
-	name := downloader.MarkedName(addition.Name, addition.Mark, cleanName)
+	name := downloader.JobName(core.DownloadClientSABnzbd, addition.Name, addition.Mark)
 	unusable := len(addition.File) == 0 || addition.Magnet != (core.SecretText{}) || c.guard.HoldsSecret(name)
 	// A title with the mark of another download would give the job two marks, and so none.
 	if unusable || !addition.Mark.Valid() || core.FindDownloadMark(name) != addition.Mark {
@@ -51,10 +51,6 @@ func (c *Client) checkCategory(ctx context.Context, operation, category string) 
 	}
 	return downloader.WithDelivery(err, core.DownloadNotSent)
 }
-
-// SABnzbd reads a password out of a name, after a slash, "{{", or "password=", and drops
-// the rest of the name with it. So none of them may come before the mark.
-var cleanName = strings.NewReplacer("/", "-", `\`, "-", "{{", "(", "}}", ")", "password=", "password ")
 
 // Remove finds the job again and removes it where it is now. The queue says whether it
 // had the job. The history always agrees, so only the look before finds a wrong one.

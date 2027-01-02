@@ -154,7 +154,7 @@ const (
 	DownloadViewAttention DownloadView = "attention"
 	// DownloadViewRunning goes on by itself.
 	DownloadViewRunning DownloadView = "running"
-	// DownloadViewEnded is finished or given up, or its client was removed before it ended.
+	// DownloadViewEnded is finished or given up, or the client that has its job was removed.
 	DownloadViewEnded DownloadView = "ended"
 )
 

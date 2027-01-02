@@ -559,8 +559,8 @@ FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST($1 AS TEXT) = '' OR d.phase = CAST($1 AS TEXT))
   AND (CAST($2 AS TEXT) = '' OR CAST($2 AS TEXT) = CASE
-       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
        WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (d.job_state = 'finished' OR c.id IS NULL)) THEN 'ended'
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
        ELSE 'running' END)
   AND (CAST($3 AS TEXT) = ''
        OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))

@@ -86,6 +86,8 @@ it("shows each state in words, with what is missing and why", async () => {
     following(6, { state: "processing", left: 0 }),
     following(7, { state: "unknown", client_state: "Repairing" }),
     following(8, { problem: "invalid_size" }),
+    following(9, { problem: "no_id" }),
+    following(10, { problem: "unreadable" }),
   ]);
   renderApp("/downloads");
   for (const [number, ...texts] of [
@@ -96,9 +98,11 @@ it("shows each state in words, with what is missing and why", async () => {
     [5, "Paused"],
     [6, "Processing"],
     [7, "Unknown", "Repairing"],
-    [8, "Downloading", "could not be read"],
+    [8, "Downloading", "Its size is not a number. The rest is from before."],
+    [9, "Downloading", "The client gave it no ID."],
+    [10, "Downloading", "Bloom could not read what the client said about it."],
   ] as const) {
-    const row = await rowOf(new RegExp(`^Release\\.${String(number)}`, "u"));
+    const row = await rowOf(new RegExp(`^Release\\.${String(number)}\\b`, "u"));
     for (const text of texts) {
       expect(row).toHaveTextContent(text);
     }
@@ -162,10 +166,11 @@ it("gives up one that waits, says so once, and keeps the keyboard in the list", 
   await user.click(
     await screen.findByRole("button", { name: "Give up Release.1" }),
   );
-  expect(await screen.findByText("Gave up Release.1.")).toHaveAttribute(
-    "role",
-    "status",
-  );
+  expect(
+    await screen.findByText(
+      "Gave up Release.1. If Alpha got it at this moment, Bloom follows it again.",
+    ),
+  ).toHaveAttribute("role", "status");
   expect(screen.getByRole("heading", { name: "Running" })).toHaveFocus();
   expect(await screen.findByText("No download is running.")).toBeVisible();
   expect(mockDownloadsActed()).toEqual(["give up Release.1"]);
@@ -181,7 +186,7 @@ it("asks before it sends an uncertain one again, and says where to look", async 
   const question = screen.getByRole("dialog", { name: "Send it again?" });
   expect(question).toHaveTextContent(/Zoë.*Bloom sent this to Alpha/u);
   expect(question).toHaveTextContent(
-    "Look in Alpha for a job with the name Release.1. If it is there, this makes a second job",
+    "Look in Alpha for a torrent with the tag bloom-1. If it is there, this makes a second job",
   );
   await user.click(within(question).getByRole("button", { name: "Cancel" }));
   expect(button).toHaveFocus();
@@ -198,6 +203,26 @@ it("asks before it sends an uncertain one again, and says where to look", async 
   ).toBeVisible();
   expect(screen.getByRole("heading", { name: "Needs you" })).toHaveFocus();
   expect(mockDownloadsActed()).toEqual(["send again Release.1"]);
+});
+
+it("names the job as the client shows it", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    uncertain(1, {
+      job_name: "Release.1 [bloom-1]",
+      client: { ...mockDownload(1).client, kind: "sabnzbd" },
+    }),
+  ]);
+  renderApp("/downloads?view=attention");
+  await user.click(
+    await screen.findByRole("button", { name: "Give up Release.1" }),
+  );
+  const question = screen.getByRole("dialog", { name: "Give it up?" });
+  expect(question).toHaveTextContent(
+    "Look in Alpha for a job with the name Release.1 [bloom-1].",
+  );
+  expect(question).toHaveTextContent("shows up there within a day");
 });
 
 it("does not offer Send again without the permission to search, and says why", async () => {
@@ -229,6 +254,35 @@ it("says that somebody else was faster, and shows the state now", async () => {
   expect(alert).toHaveTextContent(/has changed in the meantime/u);
   expect(alert).toHaveFocus();
   expect(await rowOf(/^Release\.1/u)).toHaveTextContent("Being sent");
+});
+
+it("keeps the list when only sending is refused, and the button goes", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([uncertain(1)]);
+  renderApp("/downloads?view=attention");
+  await user.click(
+    await screen.findByRole("button", { name: "Send again Release.1" }),
+  );
+  server.use(
+    http.post(`${LIST}/:id/send-again`, () => indexerRefusal(403, "forbidden")),
+  );
+  setMockPermissions(["downloads.manage"]); // Somebody took the other one away.
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Send again",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "You no longer have permission to do this.",
+  );
+  expect(await rowOf(/^Release\.1/u)).toBeVisible();
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: /^Send again/u })).toBeNull();
+  });
+  expect(
+    screen.getByRole("button", { name: "Give up Release.1" }),
+  ).toBeVisible();
 });
 
 it("keeps the list while Bloom does not answer, and says from when it is", async () => {

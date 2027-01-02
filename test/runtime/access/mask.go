@@ -18,11 +18,12 @@ import (
 type Names map[string]string
 
 // generated finds what Bloom can have made during a call: times, identifiers,
-// password hashes, encrypted bytes, codes, and times as a number.
+// password hashes, encrypted bytes, marks of downloads, codes, and times as a number.
 var generated = regexp.MustCompile(`(?P<time>\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d(?::?\d\d)?)?)` +
 	`|(?P<id>\b[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\b)` +
 	`|(?P<password>\$argon2id\$[^'"\s)]+)` +
 	`|(?P<bytes>(?:X'|\\+x)[0-9A-Fa-f]{20,}'?)` +
+	`|(?P<mark>\bbloom-[a-z2-7]{26}\b)` +
 	`|(?P<code>[A-Za-z0-9_-]{22,})` +
 	`|(?P<number>\b\d{10,19}\b)`)
 

@@ -99,7 +99,7 @@ func TestDownloadRoutes(t *testing.T) {
 			continue
 		}
 		assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/"+call.schema)
-		for _, hidden := range []string{sealedReference, "print", "bloom-aaaa", "10.0.0.5"} {
+		for _, hidden := range []string{sealedReference, "print", "10.0.0.5"} {
 			if strings.Contains(response.Body.String(), hidden) {
 				t.Errorf("%s %s shows %q", call.method, call.path, hidden)
 			}
@@ -123,6 +123,22 @@ func TestDownloadRoutes(t *testing.T) {
 	}
 	if h.downloads.filter != (core.DownloadFilter{Phase: core.DownloadUnclear, View: core.DownloadViewAttention, PageSize: 3}) {
 		t.Errorf("the filter is %+v", h.downloads.filter)
+	}
+}
+
+// A person looks for the job in the client, so Bloom says what that client shows.
+func TestDownloadNamesItsJob(t *testing.T) {
+	t.Parallel()
+	long, mark := strings.Repeat("Long.Name.", 20), core.DownloadMark("bloom-"+strings.Repeat("a", 26))
+	for kind, want := range map[core.DownloadClientKind]string{
+		core.DownloadClientSABnzbd:     long[:150] + " [" + string(mark) + "]",
+		core.DownloadClientNZBGet:      long[:150] + " [" + string(mark) + "]",
+		core.DownloadClientQBittorrent: string(mark),
+	} {
+		got := downloadDTO(core.Download{ClientKind: kind, Mark: mark, Release: core.DownloadRelease{Name: long}})
+		if got.JobName != want {
+			t.Errorf("%s shows %q, want %q", kind, got.JobName, want)
+		}
 	}
 }
 

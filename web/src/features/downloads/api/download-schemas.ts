@@ -44,6 +44,8 @@ export const downloadSchema = z.object({
     removed: z.boolean(),
   }),
   category: z.string(),
+  // What to look for at the client.
+  job_name: z.string(),
   release: z.object({
     name: z.string(),
     site_name: z.string(),

@@ -19,7 +19,7 @@ const pauseLooks = 15
 // Add gives NZBGet an NZB file. A file that is none becomes a failed job, which Jobs shows.
 func (c *Client) Add(ctx context.Context, addition core.DownloadAddition) (string, error) {
 	const operation = "add"
-	name := downloader.MarkedName(addition.Name, addition.Mark, downloader.CleanName)
+	name := downloader.JobName(core.DownloadClientNZBGet, addition.Name, addition.Mark)
 	if len(addition.File) == 0 || !addition.Mark.Valid() || core.FindDownloadMark(name) != addition.Mark || c.guard.HoldsSecret(name) {
 		return "", fmt.Errorf("nzbget addition: %w", core.ErrInvalidArgument)
 	}

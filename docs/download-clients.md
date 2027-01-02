@@ -73,21 +73,23 @@ that Bloom sent, the newest first, in three views:
 |---|---|
 | **Needs you** | uncertain, failed, or a job that the client holds for your attention |
 | **Running** | everything that goes on by itself |
-| **Ended** | finished or given up, and a job whose client you removed from Bloom |
+| **Ended** | finished or given up, and every job whose client you removed from Bloom |
 
-- **Details** has the name of the release, its site, and the folder where the client put the files. Bloom does not
+- **Details** has the name of the release, its site, the name of the job or its tag, and the folder where the client put the files. Bloom does not
   move them. Move them into your library yourself.
 - The page reads the list again every few seconds. Bloom asks the clients every 10 seconds while a download runs,
   however many people look.
 - **Last seen** is when the client last spoke of the job. While a client does not answer, its downloads keep their
   last state.
 - **Give up** ends a download that waits, was not sent, or is uncertain. It removes nothing at the client.
+  If its job shows up there within a day, Bloom follows it again.
 
 **Uncertain** means that the client can have the job, but its answer was lost. Bloom goes on looking for it and
 never sends it again by itself.
 
-1. Look in your client for a job with the name of the release.
-2. If it is there, wait. Bloom finds it by its mark, when nobody has removed that from the name or the tags.
-3. If it is not there, choose **Send again**. This also needs `releases.search`.
+1. Choose **Send again**. The question says what to look for in your client: the name of the job, or the tag of the
+   torrent in qBittorrent.
+2. If it is there, choose **Cancel** and wait. Bloom finds it by its mark, when nobody has removed that from the name or the tags.
+3. If it is not there, choose **Send again**. Sending also needs `releases.search`.
 
 WARNING: when the client has the first job all the same, **Send again** makes a second one.

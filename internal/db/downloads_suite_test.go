@@ -277,9 +277,9 @@ func testDownloadViews(t *testing.T, s *downloadSuite) {
 		if err := errors.Join(s.store.RecordDownloadJob(t.Context(), gone.ClientID, gone.Mark, "job", look), s.clients.DeleteDownloadClient(t.Context(), gone.ClientID)); err != nil {
 			t.Fatal(err)
 		}
-		if want["gone "+string(state)] = view; view == core.DownloadViewRunning {
-			want["gone "+string(state)] = core.DownloadViewEnded // Bloom never hears of it again.
-		}
+		// Bloom never hears of it again, and nobody can do anything about it. The plan for the page
+		// says that it has ended, whatever its last state was.
+		want["gone "+string(state)] = core.DownloadViewEnded
 	}
 	got := map[string]core.DownloadView{}
 	for _, view := range []core.DownloadView{core.DownloadViewAttention, core.DownloadViewRunning, core.DownloadViewEnded} {

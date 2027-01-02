@@ -20,8 +20,8 @@ FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST(sqlc.arg(phase) AS TEXT) = '' OR d.phase = CAST(sqlc.arg(phase) AS TEXT))
   AND (CAST(sqlc.arg(view) AS TEXT) = '' OR CAST(sqlc.arg(view) AS TEXT) = CASE
-       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
        WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (d.job_state = 'finished' OR c.id IS NULL)) THEN 'ended'
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
        ELSE 'running' END)
   AND (CAST(sqlc.arg(after_id) AS TEXT) = ''
        OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))

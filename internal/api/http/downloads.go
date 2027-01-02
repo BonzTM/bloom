@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/downloader"
 	"github.com/BonzTM/bloom/internal/downloader/queue"
 	"github.com/BonzTM/bloom/internal/httputil"
 	"github.com/BonzTM/bloom/internal/telemetry"
@@ -31,9 +32,11 @@ type downloadResponse struct {
 	Phase  core.DownloadPhase `json:"phase"`
 	Reason string             `json:"reason,omitempty"`
 	// SentBy is empty after the deletion of the account.
-	SentBy    string                  `json:"sent_by,omitempty"`
-	Client    downloadClientOfOne     `json:"client"`
-	Category  string                  `json:"category"`
+	SentBy   string              `json:"sent_by,omitempty"`
+	Client   downloadClientOfOne `json:"client"`
+	Category string              `json:"category"`
+	// JobName is what to look for at the client.
+	JobName   string                  `json:"job_name"`
 	Release   downloadReleaseResponse `json:"release"`
 	Title     *core.DownloadSubject   `json:"title,omitempty"`
 	Job       *downloadJobResponse    `json:"job,omitempty"`
@@ -95,6 +98,7 @@ func downloadDTO(download core.Download) downloadResponse {
 	response := downloadResponse{
 		ID: download.ID, Phase: download.Phase, Reason: download.Reason, SentBy: download.AccountName,
 		Client:   downloadClientOfOne{ID: download.ClientID, Name: download.ClientName, Kind: download.ClientKind, Removed: download.ClientGone},
+		JobName:  downloader.JobName(download.ClientKind, release.Name, download.Mark),
 		Category: download.Category, Replaces: download.Replaces, CreatedAt: download.CreatedAt, UpdatedAt: download.UpdatedAt,
 		Release: downloadReleaseResponse{Name: release.Name, SiteName: release.SiteName, Protocol: release.Protocol, Size: release.Size},
 	}

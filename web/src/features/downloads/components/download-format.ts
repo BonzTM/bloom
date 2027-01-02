@@ -73,6 +73,18 @@ export function endText({ job }: Download): string | undefined {
     : undefined;
 }
 
+const PROBLEMS: Readonly<Record<string, string>> = {
+  invalid_size: "Its size is not a number.",
+  no_id: "The client gave it no ID.",
+};
+
+// Why the last answer about it was of no use.
+export function problemText({ job }: Download): string | undefined {
+  return job?.problem === undefined
+    ? undefined
+    : `${PROBLEMS[job.problem] ?? "Bloom could not read what the client said about it."} The rest is from before.`;
+}
+
 const REASONS: Readonly<Record<string, string>> = {
   already_there:
     "The client has this torrent already, and not from Bloom. So Bloom leaves it alone.",
