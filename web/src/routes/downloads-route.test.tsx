@@ -434,6 +434,32 @@ it("deletes the files only after the second choice, and shows them first", async
   ).toEqual(["Block… Release.1"]);
 });
 
+it("sends a broken download once more after it was deleted with its files", async () => {
+  const user = userEvent.setup();
+  signIn();
+  const deleted = (number: number, more: Partial<Download>) =>
+    mockDownload(number, {
+      phase: "following",
+      job: job({ state: "failed" }),
+      removed_at: "2027-01-02T12:00:00Z",
+      handled_at: "2027-01-02T12:00:00Z",
+      handled_how: "files_deleted",
+      files_gone: "files_deleted",
+      ...more,
+    });
+  setMockDownloads([
+    deleted(1, { retry: "possible" }),
+    deleted(2, { handled_how: "retried" }),
+  ]);
+  renderApp("/downloads?view=ended");
+  const before = await rowOf(/^Release\.2/u);
+  expect(before).toHaveTextContent(", with its files.");
+  expect(before).toHaveTextContent("Sent again");
+  expect(within(before).queryByRole("button", { name: /^Retry/u })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Retry Release.1" }));
+  expect(mockDownloadsActed()).toEqual(["retry Release.1"]);
+});
+
 it("does not say that the files are there when nobody knows", async () => {
   const user = userEvent.setup();
   signIn();

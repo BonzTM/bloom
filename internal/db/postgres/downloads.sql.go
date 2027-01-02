@@ -296,28 +296,31 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 
 const endDownloadRemoval = `-- name: EndDownloadRemoval :exec
 UPDATE downloads
-SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = COALESCE($1, removed_at), handled_at = COALESCE($2, handled_at),
-    handled_how = CASE WHEN $2 IS NULL THEN handled_how ELSE $3 END
+SET removal_at = NULL, removal_until = NULL,
+    removal_how = CASE WHEN CAST($1 AS TEXT) IN ('files_deleted', 'files_trashed') THEN CAST($1 AS TEXT) ELSE '' END,
+    removed_at = COALESCE($2, removed_at), handled_at = COALESCE($3, handled_at),
+    handled_how = CASE WHEN CAST($1 AS TEXT) = '' THEN handled_how ELSE CAST($1 AS TEXT) END
 WHERE id = $4 AND (removal_at = $5
     OR (removal_at IS NULL AND removal_how = 'delete_files' AND removed_at >= $5))
 `
 
 type EndDownloadRemovalParams struct {
+	SettledHow string
 	RemovedAt  sql.NullTime
 	SettledAt  sql.NullTime
-	SettledHow string
 	ID         string
 	BegunAt    sql.NullTime
 }
 
 // A clear answer of the client. The times are empty for what it did not do. settled_at is for what
 // leaves nothing for a person. A look can be faster than a deletion, and knows nothing about the
-// files, so this answer still counts then.
+// files, so this answer still counts then. removal_how keeps what happened to the files, because a
+// retry changes handled_how.
 func (q *Queries) EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error {
 	_, err := q.db.ExecContext(ctx, endDownloadRemoval,
+		arg.SettledHow,
 		arg.RemovedAt,
 		arg.SettledAt,
-		arg.SettledHow,
 		arg.ID,
 		arg.BegunAt,
 	)
@@ -747,8 +750,9 @@ func (q *Queries) GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) 
 }
 
 const handleDownload = `-- name: HandleDownload :execrows
-UPDATE downloads SET handled_at = $1, handled_how = $2
-WHERE downloads.id = $3 AND phase = 'following' AND handled_at IS NULL
+UPDATE downloads SET handled_at = $1, handled_how = CAST($2 AS TEXT)
+WHERE downloads.id = $3 AND phase = 'following'
+  AND (handled_at IS NULL OR (CAST($2 AS TEXT) = 'retried' AND job_state = 'failed' AND handled_how IN ('files_deleted', 'files_trashed')))
   AND (job_state IN ('finished', 'failed', 'needs_attention') OR is_missing OR removed_at IS NOT NULL
        OR NOT EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id))
 `
@@ -761,6 +765,7 @@ type HandleDownloadParams struct {
 
 // The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
 // the time of the last answer, and this is none.
+// A failed one that was deleted with its files can still be sent once more.
 func (q *Queries) HandleDownload(ctx context.Context, arg HandleDownloadParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, handleDownload, arg.HandledAt, arg.HandledHow, arg.ID)
 	if err != nil {

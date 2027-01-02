@@ -119,6 +119,8 @@ export const downloadSchema = z.object({
   handled_how: z.string().optional(),
   // Bloom took the job out of its client. Its files are there.
   removed_at: z.iso.datetime({ offset: true }).optional(),
+  // What happened to its files with the job: "files_deleted" or "files_trashed", also after a retry.
+  files_gone: z.string().optional(),
   // Nobody knows whether its files were deleted with it.
   files_unclear: z.boolean().optional(),
   // A removal without an answer.

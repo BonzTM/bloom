@@ -12,7 +12,7 @@ import {
   canBeHandled,
   canBeRemoved,
   endText,
-  isDeleted,
+  filesFate,
   isMissing,
   nameOf,
   noRetryText,
@@ -142,7 +142,8 @@ function DownloadState({
           <When at={download.handled_at ?? job?.seen_at ?? ""} past />. The job
           and its folder stay at {client.name}.
         </span>
-      ) : download.handled_at !== undefined && !isDeleted(download) ? (
+      ) : download.handled_at !== undefined &&
+        download.handled_how?.startsWith("files_") !== true ? (
         <span className="row-detail">
           {HANDLED[download.handled_how ?? ""] ?? "Handled"}{" "}
           <When at={download.handled_at} past />
@@ -210,12 +211,9 @@ function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
   ) : null;
 }
 
-function removedFilesText({
-  client,
-  job,
-  handled_how: how,
-  files_unclear: unclear,
-}: Download): string {
+function removedFilesText(download: Download): string {
+  const { client, job, files_unclear: unclear } = download;
+  const how = filesFate(download);
   if (how === "files_deleted") {
     return ", with its files.";
   }

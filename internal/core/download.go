@@ -156,6 +156,9 @@ type Download struct {
 	// FilesUnclear says that Bloom asked for its files to be deleted, and the answer got lost. The
 	// job is gone, and nobody knows about the files.
 	FilesUnclear bool
+	// FilesGone says that the files went with the job, whoever dealt with the download later. It is
+	// DownloadHandledByDeletion or DownloadHandledByTrash, or nothing.
+	FilesGone DownloadHandling
 	// Removal is one whose answer has not come. Its At is zero without one.
 	Removal DownloadRemoval
 	// Blocked says that nobody may send the release now.
@@ -266,7 +269,7 @@ func (d Download) Seen(jobID string, now DownloadLook) Download {
 		d.HandledAt, d.HandledHow, d.Removal = now.At, DownloadHandledByPause, DownloadRemoval{}
 	}
 	d.JobID, d.Look, d.AbsentSince, d.Missing, d.RemovedAt = jobID, now, time.Time{}, false, time.Time{}
-	d.FilesUnclear = false
+	d.FilesUnclear, d.FilesGone = false, ""
 	return d
 }
 

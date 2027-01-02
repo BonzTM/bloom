@@ -260,7 +260,8 @@ type Querier interface {
 	DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error)
 	// A clear answer of the client. The times are empty for what it did not do. settled_at is for what
 	// leaves nothing for a person. A look can be faster than a deletion, and knows nothing about the
-	// files, so this answer still counts then.
+	// files, so this answer still counts then. removal_how keeps what happened to the files, because a
+	// retry changes handled_how.
 	EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
@@ -394,6 +395,7 @@ type Querier interface {
 	GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) (int64, error)
 	// The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
 	// the time of the last answer, and this is none.
+	// A failed one that was deleted with its files can still be sent once more.
 	HandleDownload(ctx context.Context, arg HandleDownloadParams) (int64, error)
 	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
 	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)

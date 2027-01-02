@@ -9036,7 +9036,8 @@ components:
         leftover: { type: boolean, description: "It finished 14 days ago, and nobody handled it. It is absent otherwise." }
         handled_at: { type: string, format: date-time, description: When somebody dealt with it. It is absent before that. }
         handled_how: { type: string, enum: [person, paused, retried, blocked, files_deleted, files_trashed], description: "`person`: somebody chose Handled. `paused`: Bloom paused the job and follows it no more. `retried`: the release was sent once more. `blocked`: the release was blocked. `files_deleted`: somebody had its files deleted with it, and Bloom has seen that they are gone. `files_trashed`: the same, and they are in the trash of the client, where they still take space. Later versions add values." }
-        removed_at: { type: string, format: date-time, description: "When Bloom took the job out of its client. Its files are there, except with `files_deleted`, `files_trashed`, or `files_unclear`." }
+        removed_at: { type: string, format: date-time, description: "When Bloom took the job out of its client. Its files are there, except with `files_gone` or `files_unclear`." }
+        files_gone: { type: string, enum: [files_deleted, files_trashed], description: "What happened to the files with the job. It stays when `handled_how` changes, for example after a retry. It is absent when they are there." }
         files_unclear: { type: boolean, description: "The files were to go with the job, and Bloom has not seen that they are gone. It is absent otherwise." }
         removal:
           type: object

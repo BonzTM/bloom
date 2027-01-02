@@ -334,3 +334,50 @@ func testDownloadFilesDeleted(t *testing.T, s *downloadSuite) {
 		t.Errorf("now its files are kept: %+v", got)
 	}
 }
+
+// Somebody deletes a broken download with its files, and then wants it again.
+func testRetryOfADeletedDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	at := siteStart.Add(time.Hour)
+	retry := func(before core.Download) (core.Download, error) {
+		t.Helper()
+		next := s.newDownload(t, before.Release.Fingerprint, at)
+		next.Replaces = before.ID
+		return next, s.store.RetryDownload(t.Context(), next)
+	}
+	for name, test := range map[string]struct {
+		state core.DownloadState
+		trash bool
+		files core.DownloadHandling
+		want  error
+	}{
+		"failed":             {state: core.DownloadFailed, files: core.DownloadHandledByDeletion},
+		"failed, with trash": {state: core.DownloadFailed, trash: true, files: core.DownloadHandledByTrash},
+		"finished":           {state: core.DownloadFinished, files: core.DownloadHandledByDeletion, want: core.ErrDownloadPhase},
+	} {
+		before := s.create(t, name)
+		s.saw(t, before, 0, test.state)
+		removal := s.begin(t, before.ID, core.DownloadRemovalDeletesFiles, 10*time.Second)
+		removal.Trash = test.trash
+		if err := s.store.EndDownloadRemoval(t.Context(), removal, true, removal.At); err != nil {
+			t.Fatal(err)
+		}
+		next, err := retry(before)
+		if !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+		old := s.get(t, before.ID)
+		if old.FilesGone != test.files || old.FilesUnclear || (old.HandledHow == core.DownloadHandledByRetry) != (test.want == nil) {
+			t.Errorf("%s: what happened to the files is lost: %+v", name, old)
+		}
+		if test.want != nil {
+			continue
+		}
+		if stored := s.get(t, next.ID); stored.Phase != core.DownloadWaiting || stored.Replaces != before.ID {
+			t.Errorf("%s: the new one is %+v", name, stored)
+		}
+		if _, err := retry(before); !errors.Is(err, core.ErrDownloadPhase) {
+			t.Errorf("%s, the second click: %v", name, err)
+		}
+	}
+}

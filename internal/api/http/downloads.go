@@ -67,6 +67,8 @@ type downloadResponse struct {
 	RemovedAt *time.Time `json:"removed_at,omitempty"`
 	// FilesUnclear says that nobody knows whether the files were deleted with it.
 	FilesUnclear bool `json:"files_unclear,omitempty"`
+	// FilesGone is files_deleted or files_trashed, also after a retry.
+	FilesGone core.DownloadHandling `json:"files_gone,omitempty"`
 	// Removal is one without an answer.
 	Removal *downloadRemovalResponse `json:"removal,omitempty"`
 	// Retry says for a failed or missing one whether it can be sent once more, or why not.
@@ -154,7 +156,7 @@ func downloadDTO(download core.Download, now time.Time) downloadResponse {
 		response.HandledAt, response.HandledHow = &download.HandledAt, download.HandledHow
 	}
 	if response.Removal = downloadRemovalDTO(download, now); !download.RemovedAt.IsZero() {
-		response.RemovedAt, response.FilesUnclear = &download.RemovedAt, download.FilesUnclear
+		response.RemovedAt, response.FilesUnclear, response.FilesGone = &download.RemovedAt, download.FilesUnclear, download.FilesGone
 	}
 	if download.Missing {
 		response.MissingSince = &download.AbsentSince

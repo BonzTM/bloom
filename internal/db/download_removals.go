@@ -48,7 +48,10 @@ func (s *downloads) EndDownloadRemoval(ctx context.Context, removal core.Downloa
 	if how == core.DownloadHandledByDeletion && removal.Trash {
 		how = core.DownloadHandledByTrash
 	}
-	if worked && how != "" {
+	if !worked {
+		how = ""
+	}
+	if how != "" {
 		settled = optionalTime(at)
 	}
 	begun := optionalTime(removal.At)

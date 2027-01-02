@@ -156,6 +156,16 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 	}, errors.Join(removedErr, removalErr, untilErr, endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }
 
+// filesGone reads what a removal left in its column.
+func filesGone(how string) core.DownloadHandling {
+	switch word := core.DownloadHandling(how); word {
+	case core.DownloadHandledByDeletion, core.DownloadHandledByTrash:
+		return word
+	default:
+		return ""
+	}
+}
+
 func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 	download := core.Download{
 		ID: row.ID, AccountID: row.AccountID.String, AccountName: row.AccountName, ClientID: row.ClientID, ClientKind: core.DownloadClientKind(row.ClientKind),
@@ -171,6 +181,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 		StalledAfter: time.Duration(row.StalledAfterMinutes) * time.Minute, Idle: time.Duration(row.IdleMs) * time.Millisecond, Missing: row.IsMissing,
 		HandledHow: core.DownloadHandling(row.HandledHow), Blocked: row.IsBlocked != 0,
 		FilesUnclear: row.RemovedAt.Valid && row.RemovalHow == string(core.DownloadRemovalDeletesFiles),
+		FilesGone:    filesGone(row.RemovalHow),
 	}
 	err := errors.Join(json.Unmarshal([]byte(row.Title), &download.Release.Title), json.Unmarshal([]byte(row.Look), &download.Look))
 	if err != nil {

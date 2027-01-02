@@ -118,12 +118,18 @@ export function removalText({ removal, client }: Download): string | undefined {
 
 // Whether its files are where the client put them. A newer version can have done something else with
 // them, and its words for that begin with "files_".
-export function knowsItsFiles({ handled_how: how }: Download): boolean {
-  return how?.startsWith("files_") !== true;
+export function knowsItsFiles(download: Download): boolean {
+  return filesFate(download)?.startsWith("files_") !== true;
+}
+
+// What happened to its files. A retry changes who dealt with the download, and not this.
+export function filesFate(download: Download): string | undefined {
+  return download.files_gone ?? download.handled_how;
 }
 
 // Whether its files went with the job, and Bloom has seen it.
-export function isDeleted({ handled_how: how }: Download): boolean {
+export function isDeleted(download: Download): boolean {
+  const how = filesFate(download);
   return how === "files_deleted" || how === "files_trashed";
 }
 
