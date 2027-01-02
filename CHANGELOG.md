@@ -134,6 +134,9 @@ contracts) gets an entry here.
 - Signing in with OpenID Connect works when the provider also publishes a signing key that
   Bloom cannot use, such as one on the curve secp256k1. Before, that one key made every
   sign-in through the provider fail.
+- On SQLite, the log no longer says "database is busy" when the time of a request was over before
+  it asked the database, for example after a slow password check on a busy computer. It says
+  that now. The answer is still `503`.
 - `bloom restore` says that a file is damaged also when the damage made a value that the database
   refuses, such as a date. The exit code is 6. Before, it could be 1 or 8.
 - A form that checks a service before it saves takes no changes while it does. Before, what

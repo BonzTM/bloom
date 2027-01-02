@@ -163,7 +163,7 @@ func withSQLiteWriteTransaction(
 	if pool == nil || work == nil {
 		return fmt.Errorf("SQLite write transaction: %w", core.ErrInvalidArgument)
 	}
-	conn, err := pool.Conn(ctx)
+	conn, err := pool.Conn(inTime(ctx))
 	if err != nil {
 		return fmt.Errorf("acquire SQLite write connection: %w", busyError(err))
 	}
