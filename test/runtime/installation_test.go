@@ -75,6 +75,9 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 		s.addTracker(ctx, t, "Old tracker")
 		s.fillSession(ctx, t)
 		s.fillRefusedLogin(ctx, t)
+		if s.keepsPasses(ctx, t) {
+			s.leaveHelpedSite(ctx, t, oldHelpedSite)
+		}
 	}
 	if olderHas(t, uploadPath) {
 		s.uploadDefinitions(ctx, t) // It replaces the set of the trackers, and their sites keep a copy.
@@ -90,6 +93,7 @@ func (s *site) fill(ctx context.Context, t *testing.T, state *upgrade, endsIn ti
 	}
 	if olderHas(t, helperPath) {
 		s.waitForHelper(ctx, t, "the older version has checked it", "ok")
+		s.fillPass(ctx, t)
 	}
 	if state.withPages {
 		state.pages = s.olderPages(ctx, t)
