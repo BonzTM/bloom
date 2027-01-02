@@ -21,8 +21,8 @@
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run audit && npm run build"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "5.3.0",
-    "@tanstack/react-query": "5.108.10",
+    "@fontsource-variable/inter": "6.0.1",
+    "@tanstack/react-query": "5.109.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.8",
@@ -35,7 +35,7 @@
     "@babel/preset-typescript": "7.29.17",
     "@eslint/js": "9.39.5",
     "@jest/globals": "30.5.2",
-    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.15",
     "@types/jest": "30.0.0",
@@ -53,7 +53,7 @@
     "msw": "3.0.13",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0",
+    "typescript-eslint": "8.79.0",
     "undici": "8.14.1",
     "vite": "8.4.6"
   },
