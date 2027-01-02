@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
@@ -21,13 +20,12 @@ const (
 	maxFetchCalls = 3
 	// maxPageBytes limits the page of one result.
 	maxPageBytes = 1 << 20
-	// fetchTime is for all these calls together. The site stays claimed a little longer.
-	fetchTime = 35 * time.Second
 )
 
 // Fetch gets the file behind the link of a release. The site gets the same headers as in a
 // search, because some have the key only there. At some sites the link leads to a page, which
-// has the way to the file. The rules for addresses hold for each step.
+// has the way to the file. The rules for addresses hold for each step. The caller ends all
+// calls together before the turn of the site ends.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
 	if outbound.IsMagnet(link.Reveal()) {
 		return reply.Magnet(fetchOperation, link)
@@ -41,8 +39,6 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 		return core.IndexerFile{}, fmt.Errorf("build the fetch: %w", err)
 	}
 	header.Del("Accept") // It is for the answer to a search.
-	ctx, cancel := context.WithTimeout(ctx, fetchTime)
-	defer cancel()
 	fetch := &fetch{Client: c, run: run, header: header}
 	defer fetch.forgetPages()
 	return fetch.start(ctx, link.Reveal())
