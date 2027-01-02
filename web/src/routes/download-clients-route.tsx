@@ -73,6 +73,11 @@ function DownloadClientsPage({
   const isEmpty = clients.data !== undefined && items.length === 0;
   const button = <CreateButton flow={flow}>Add download client</CreateButton>;
   const subject = flow.draft?.subject;
+  // A test says nothing about a client that was changed or removed after it.
+  const tested = test.variables;
+  const isCurrent = items.some(
+    ({ id, revision }) => id === tested?.id && revision === tested.revision,
+  );
   return (
     <>
       <PageHead
@@ -122,7 +127,7 @@ function DownloadClientsPage({
               />
             ) : null}
             <ConnectionsNotice accountId={accountId} />
-            <TestResult test={test} />
+            <TestResult test={test} isCurrent={isCurrent} />
             <ActionFailed summary={describeClientError(remove.error)} />
             {isEmpty ? (
               <EmptyState action={button}>
@@ -211,26 +216,33 @@ function DownloadersAreOff(): ReactNode {
   );
 }
 
-// What the last test said about its client. It stays until the next one.
+// What the last test said about its client. It stays until the next one, or
+// until the client is changed or removed.
 function TestResult({
   test,
-}: Readonly<{ test: ReturnType<typeof useTestDownloadClient> }>): ReactNode {
+  isCurrent,
+}: Readonly<{
+  test: ReturnType<typeof useTestDownloadClient>;
+  isCurrent: boolean;
+}>): ReactNode {
   const name = test.variables?.name ?? "";
   return (
     <>
       <p role="status" className="create-note">
-        {test.isPending
-          ? `Testing ${name}. This can take 30 seconds.`
-          : test.isSuccess
-            ? [
-                `${name} works, with version ${test.data.version}.`,
-                refusalText(test.data),
-              ]
-                .filter((part) => part !== undefined)
-                .join(" ")
-            : ""}
+        {!isCurrent
+          ? ""
+          : test.isPending
+            ? `Testing ${name}. This can take 30 seconds.`
+            : test.isSuccess
+              ? [
+                  `${name} works, with version ${test.data.version}.`,
+                  refusalText(test.data),
+                ]
+                  .filter((part) => part !== undefined)
+                  .join(" ")
+              : ""}
       </p>
-      {test.isError ? (
+      {isCurrent && test.isError ? (
         <p role="alert">
           {name}: {describeClientError(test.error)}
         </p>

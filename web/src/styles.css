@@ -895,7 +895,8 @@ form {
   max-width: 28rem;
 }
 
-form > div {
+form > div,
+.form-fields > div {
   display: grid;
   gap: var(--space-1);
 }
@@ -988,6 +989,11 @@ input[type="radio"] {
 
 .field-error:empty {
   display: none;
+}
+
+/* It only locks its fields, and has no look of its own. */
+.form-fields {
+  display: contents;
 }
 
 fieldset.field,

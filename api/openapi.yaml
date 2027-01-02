@@ -1602,7 +1602,7 @@ paths:
       description: |
         Requires `admin.settings`. It answers with the categories, so that one can be chosen before the
         client is saved. With the `id` of a saved client, an empty `credential` means the saved one. It
-        works for the same kind, user, and origin only. A failed check is `422` with `download_client_check_failed` and a `reason`.
+        works for the same kind, user, and origin only, and can change `login_refused` of that client. A failed check is `422` with `download_client_check_failed` and a `reason`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CheckDownloadClientRequest" } } } }
       responses:

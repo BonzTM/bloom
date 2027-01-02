@@ -200,6 +200,98 @@ it("chooses another category after the client renamed the stored one", async () 
   );
 });
 
+it("takes no change while it saves, and keeps Cancel and the focus", async () => {
+  const user = userEvent.setup();
+  const gate = createGate();
+  open();
+  server.use(
+    http.post(
+      PATH,
+      jsonApi(async () => {
+        await gate.wait;
+        return indexerRefusal(422, "download_client_check_failed", {
+          reason: "timeout",
+        });
+      }),
+    ),
+  );
+  await fillNew(user, mockClientCredential);
+  // Enter sends the form, and the field with the focus is one of those that lock.
+  await user.type(screen.getByLabelText("Name"), "{Enter}");
+  const sent = await screen.findByRole("button", {
+    name: "Checking the client…",
+  });
+  expect(sent).toHaveFocus();
+  expect(screen.getByText(/Bloom signs in to the client/)).toBeVisible();
+  for (const label of ["Kind", "Name", "Address", "User", "Category"]) {
+    expect(screen.getByLabelText(label)).toBeDisabled();
+  }
+  await user.type(screen.getByLabelText("Name"), "Gamma");
+  expect(screen.getByLabelText("Name")).toHaveValue("Beta");
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  gate.open();
+  expect(await screen.findByRole("alert")).toHaveFocus();
+  await change(user, "Name", "Gamma");
+  expect(screen.getByLabelText("Name")).toHaveValue("Gamma");
+});
+
+it.each([
+  ["Address", "http://192.168.1.99:8080"],
+  ["User", "somebody"],
+  ["Password or API key", "another"],
+])("forgets the categories after another %s", async (label, value) => {
+  const user = userEvent.setup();
+  open();
+  await fillNew(user, mockClientCredential);
+  await user.click(screen.getByRole("button", { name: "Show categories" }));
+  expect(await screen.findByText(/has 2 categories/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("Category"), "films");
+  await change(user, label, value);
+  expect(screen.queryByText(/has 2 categories/)).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Category" })).toHaveValue(
+    "films",
+  );
+});
+
+it("forgets a test when its client is changed or removed", async () => {
+  const user = userEvent.setup();
+  open(mockDownloadClient, {
+    ...mockDownloadClient,
+    id: "0b6c1a52-93f0-4a6e-9d4c-3f2a7f1c0003",
+    name: "Other",
+  });
+  const test = async (name: string) => {
+    await user.click(
+      await screen.findByRole("button", { name: `Test ${name}` }),
+    );
+    expect(await screen.findByText(new RegExp(`${name} works`))).toBeVisible();
+  };
+  await test("Alpha");
+  await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
+  await change(user, "Name", "Alpha 2");
+  await save(user);
+  expect(
+    await screen.findByRole("button", { name: "Test Alpha 2" }),
+  ).toBeVisible();
+  expect(screen.queryByText(/works, with/)).not.toBeInTheDocument();
+  await test("Alpha 2");
+  await user.click(screen.getByRole("button", { name: "Remove Other" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm removing Other" }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole("row", { name: /^Other/ })).toBeNull();
+  });
+  expect(screen.getByText(/Alpha 2 works/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Remove Alpha 2" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm removing Alpha 2" }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByText(/works, with/)).not.toBeInTheDocument();
+  });
+});
+
 it("does not overwrite what somebody else changed", async () => {
   const user = userEvent.setup();
   open(mockDownloadClient);

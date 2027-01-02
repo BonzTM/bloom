@@ -112,8 +112,8 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   restricted user of NZBGet is enough. At qBittorrent, it is the password of `username`, or an API key
   without a `username`, from 5.2.0 on.
 - `category` must be one that the client has. `POST /api/v1/downloaders/clients/check` takes the same
-  settings, saves nothing, and returns the categories. With the `id` of a saved client, an empty `credential`
-  means the saved one, as in a change.
+  settings and returns the categories. It saves no settings. With the `id` of a saved client, an empty `credential`
+  means the saved one, as in a change. Only `login_refused` of that client can change then, in both directions.
 - The address can be private. Bloom follows no redirect there.
 - The `reason` of `download_client_check_failed` says what to change. `host_refused` means that the client does
   not accept the host name or the port of the address: allow it in the settings of the client.
