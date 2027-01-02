@@ -299,7 +299,7 @@ func TestSizesAndNumbersOfSites(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]int64{
 		"5368709120": 5368709120, "25GB": 25 << 30, "1.5 GiB": 3 << 29, "512 MB": 512 << 20, "0 B": 0, "700 KB": 700 << 10, "2 TB": 2 << 40,
-		"1,024.5 MB": 1024<<20 + 1<<19, "1.024,5 MB": 1024<<20 + 1<<19, "1,5 GB": 3 << 29, "1,024 MB": 1 << 30, "Size: 2 MB": 2 << 20, "3 Mo": 3 << 20, "1\u00a0GB": 1 << 30,
+		"1,024.5 MB": 1024<<20 + 1<<19, "1.024,5 MB": 1024<<20 + 1<<19, "1,5 GB": 3 << 29, "1,024 MB": 1 << 30, "1 024 MB": 1 << 30, "1\u00a0024,5 Mo": 1024<<20 + 1<<19, "3 files, 2 MB": 2 << 20, "Size: 2 MB": 2 << 20, "3 Mo": 3 << 20, "1\u00a0GB": 1 << 30,
 	} {
 		if got, ok := parseSize(text); !ok || got != want {
 			t.Errorf("%q = %d, %v, want %d", text, got, ok, want)
@@ -445,5 +445,30 @@ func TestTitleWithTheMessageForNoResults(t *testing.T) {
 	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun(), []byte(`{"data":{"movies":[{"title":"Nothing: nothing found","torrents":[{"quality":"3D","hash":"AA"}]}]}}`))
 	if err != nil || len(answer.Results) != 1 {
 		t.Errorf("%+v, %v", answer, err)
+	}
+}
+
+// SD-3: a case can depend on a setting, and a value can have a part that is none of it.
+func TestSD3CasesAndRemovedPartsInXML(t *testing.T) {
+	t.Parallel()
+	head, _, _ := strings.Cut(fixture(t, "feed"), "  rows:")
+	head = strings.Replace(head, "caps:", "settings:\n  - {name: kind, type: text, label: Kind}\ncaps:", 1)
+	d, err := Read([]byte(head + `  rows: {selector: item}
+  fields:
+    _free:
+      case:
+        "[name=\"{{ .Config.kind }}\"]": free
+        "*": paid
+    title: {selector: title, remove: span, filters: [{name: append, args: " {{ .Result._free }}"}]}
+    details: {selector: title}
+    download: {text: x}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := `<rss><channel><item><title>A <span>new</span>Film</title><attr name="gold"/></item><item><title>B</title></item></channel></rss>`
+	answer, err := NewReader().ReadAnswer(t.Context(), d, d.Search.Paths[0], answerRun("Config.kind", "gold"), []byte(feed))
+	if want := "A Film free|A newFilm|x||0|-|[]|-/-\nB paid|B|x||0|-|[]|-/-\n"; err != nil || lines(answer) != want {
+		t.Errorf("%v\n%swant\n%s", err, lines(answer), want)
 	}
 }

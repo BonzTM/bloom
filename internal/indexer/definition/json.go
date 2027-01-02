@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/andybalholm/cascadia"
 )
 
 const (
@@ -175,9 +177,12 @@ func (e jsonElement) fulfils(ctx context.Context, condition *JSONCondition) bool
 	return (found && value != nil) == (condition.Kind == "has")
 }
 
-func (e jsonElement) text(string) (string, bool) { return jsonText(e.value), e.value != nil }
+func (e jsonElement) text(string, cascadia.Matcher) (string, bool) {
+	return jsonText(e.value), e.value != nil
+}
 
-func (e jsonElement) matches(test Case, text string) bool { return test.Match == text }
+// holds is for selectors of XML. A case in JSON is the text of the value.
+func (e jsonElement) holds(context.Context, Selector) (bool, error) { return false, nil }
 
 // isoDate is how most sites write a date in JSON.
 var isoDate = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(Z|[+-]\d\d:?\d\d)?$`)

@@ -74,9 +74,9 @@ func (a *answerReader) commonCategories(ids []string, description string) []int 
 }
 
 var (
-	// "1,234.5 MB", "1.234,5 MB", or bytes without a unit. French sites write "Mo".
+	// "1,234.5 MB", "1.234,5 MB", "1 234 MB", or bytes without a unit. French sites write "Mo".
 	// A minus sign before the number makes it useless, and is found for that.
-	sizeText  = regexp.MustCompile(`(?i)(-?)\s*(\d[\d.,]*)[\s\x{a0}]*(?:([KMGTP]?)i?[BO]\b|$)`)
+	sizeText  = regexp.MustCompile(`(?i)(-?)\s*(\d{1,3}(?:[ \x{a0}\x{202f}]\d{3})+(?:[.,]\d+)?|\d[\d.,]*)[\s\x{a0}]*(?:([KMGTP]?)i?[BO]\b|$)`)
 	countText = regexp.MustCompile(`-?\s*\d[\d., \x{a0}]*`)
 )
 
@@ -100,7 +100,7 @@ func parseSize(text string) (int64, bool) {
 // signs stands before the decimals. A comma with three digits after it does not, and a
 // sign that is there twice does not either.
 func plainNumber(text string) string {
-	text = strings.TrimRight(text, ".,")
+	text = strings.NewReplacer(" ", "", "\u00a0", "", "\u202f", "").Replace(strings.TrimRight(text, ".,"))
 	last := strings.LastIndexAny(text, ".,")
 	if last < 0 {
 		return text

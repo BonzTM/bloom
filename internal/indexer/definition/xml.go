@@ -86,7 +86,7 @@ func matchesBelow(ctx context.Context, node *html.Node, selector cascadia.Matche
 	return found, nil
 }
 
-func (e xmlElement) text(attribute string) (string, bool) {
+func (e xmlElement) text(attribute string, remove cascadia.Matcher) (string, bool) {
 	if attribute != "" {
 		for _, known := range e.node.Attr {
 			if known.Key == strings.ToLower(attribute) {
@@ -96,16 +96,29 @@ func (e xmlElement) text(attribute string) (string, bool) {
 		return "", false
 	}
 	var text strings.Builder
-	for node := range e.node.Descendants() {
-		if node.Type == html.TextNode {
-			text.WriteString(node.Data)
-		}
-	}
+	writeText(&text, e.node, remove)
 	return text.String(), true
 }
 
-func (e xmlElement) matches(test Case, _ string) bool {
-	return test.Selector != nil && (test.Selector.CSS.Match(e.node) || cascadia.Query(e.node, test.Selector.CSS) != nil)
+// writeText leaves the document as it is, because other fields read it too. parseXML limits
+// how deep it can go.
+func writeText(text *strings.Builder, node *html.Node, remove cascadia.Matcher) {
+	for child := range node.ChildNodes() {
+		switch {
+		case child.Type == html.TextNode:
+			text.WriteString(child.Data)
+		case remove == nil || !remove.Match(child):
+			writeText(text, child, remove)
+		}
+	}
+}
+
+func (e xmlElement) holds(ctx context.Context, selector Selector) (bool, error) {
+	if selector.CSS.Match(e.node) {
+		return true, nil
+	}
+	found, err := matchesBelow(ctx, e.node, selector.CSS, 1)
+	return len(found) > 0, err
 }
 
 // rows returns nothing for a feed without items. Another document has no results, and

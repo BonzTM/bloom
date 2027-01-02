@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andybalholm/cascadia"
 	"github.com/dlclark/regexp2/v2"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -188,10 +189,11 @@ func (a *answerReader) inUTF8(data []byte) []byte {
 type element interface {
 	// find returns the first match of a selector. Without one it returns false.
 	find(ctx context.Context, selector Selector) (element, bool, error)
-	// text is the value, or the one of an attribute.
-	text(attribute string) (string, bool)
-	// matches tests a case.
-	matches(test Case, text string) bool
+	// text is the value, or the one of an attribute. The elements that remove finds are no
+	// part of it. It is nil for nothing.
+	text(attribute string, remove cascadia.Matcher) (string, bool)
+	// holds reports whether a selector finds the element itself or something in it.
+	holds(ctx context.Context, selector Selector) (bool, error)
 }
 
 func (a *answerReader) parse(ctx context.Context, data []byte) (element, error) {
@@ -247,7 +249,7 @@ func (a *answerReader) rows(ctx context.Context, root element) ([]element, error
 			return nil, err
 		}
 		if ok {
-			if text, _ := found.text(""); text == "0" {
+			if text, _ := found.text("", nil); text == "0" {
 				return nil, nil
 			}
 		}
@@ -370,9 +372,23 @@ func (a *answerReader) raw(ctx context.Context, row element, block Block) (text 
 			return "", false, err
 		}
 	}
-	text, found = place.text(block.Attribute)
+	var remove cascadia.Matcher
+	if block.Remove != nil {
+		selector, wrong := a.selector(ctx, *block.Remove)
+		if wrong != nil {
+			return "", false, wrong
+		}
+		if selector.CSS != nil {
+			remove = selector.CSS
+		}
+	}
+	text, found = place.text(block.Attribute, remove)
 	for _, test := range block.Case {
-		if test.Match == "*" || place.matches(test, text) {
+		fits, wrong := a.fits(ctx, place, test, text)
+		if wrong != nil {
+			return "", false, wrong
+		}
+		if fits {
 			text, err = a.run.Fill(ctx, test.Value)
 			return text, err == nil, err
 		}
@@ -381,4 +397,16 @@ func (a *answerReader) raw(ctx context.Context, row element, block Block) (text 
 		return "", false, nil // No case fits.
 	}
 	return text, true, nil
+}
+
+// fits tests a case: by the text of a value, or by a selector.
+func (a *answerReader) fits(ctx context.Context, place element, test Case, text string) (bool, error) {
+	if test.Selector == nil {
+		return test.Match == "*" || test.Match == text, nil
+	}
+	selector, err := a.selector(ctx, *test.Selector)
+	if err != nil {
+		return false, err
+	}
+	return place.holds(ctx, selector)
 }
