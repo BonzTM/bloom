@@ -33,7 +33,7 @@ type site struct {
 // sites is the closed list, by the IDs that the list of all sites has.
 var sites = func() map[string]site {
 	byID := map[string]site{}
-	for _, one := range []site{broadcastheNet, fileList, gazelleGames, hdBits, orpheus, passThePopcorn, redacted} {
+	for _, one := range []site{broadcastheNet, fileList, gazelleGames, hdBits, ipTorrents, orpheus, passThePopcorn, redacted} {
 		one.about.ID = strings.ToLower(one.about.Name)
 		one.about.Type, one.about.Language = "private", cmp.Or(one.about.Language, "en-US")
 		byID[one.about.ID] = one

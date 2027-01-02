@@ -73,26 +73,31 @@ type row struct {
 	elsewhere bool
 }
 
-// read makes the results of rows. One that cannot be used is skipped with the reason.
+// withRow adds one result. One that cannot be used is skipped with the reason.
+func (l listing) withRow(made row) listing {
+	l.rows++
+	release, skip := made.release()
+	switch {
+	case skip == "":
+		l.releases = append(l.releases, release)
+		return l
+	case made.elsewhere:
+		l.elsewhere++
+	}
+	l.skipped[skip]++
+	return l
+}
+
+// read makes the results of rows.
 func read[T any](raw []json.RawMessage, convert func(T) row) listing {
 	found := newListing()
-	found.rows = len(raw)
 	for _, one := range raw {
 		var fields T
 		if json.Unmarshal(one, &fields) != nil {
-			found.skipped[core.IndexerSkipUnreadable]++
+			found = found.with(unreadable())
 			continue
 		}
-		made := convert(fields)
-		release, skip := made.release()
-		if skip != "" {
-			if made.elsewhere {
-				found.elsewhere++
-			}
-			found.skipped[skip]++
-			continue
-		}
-		found.releases = append(found.releases, release)
+		found = found.withRow(convert(fields))
 	}
 	return found
 }

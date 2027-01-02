@@ -2,6 +2,7 @@ package own
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -56,6 +57,9 @@ func newWorld(t *testing.T, answer http.HandlerFunc) *world {
 		login := r.Header.Get("Authorization") + r.Header.Get("ApiUser") + " " + r.Header.Get("ApiKey")
 		if key := r.Header.Get("X-Api-Key"); key != "" {
 			login = "key " + key
+		}
+		if cookie := r.Header.Get("Cookie"); cookie != "" {
+			login = cookie + " " + r.Header.Get("User-Agent")
 		}
 		w.mu.Lock()
 		w.calls = append(w.calls, strings.TrimSpace(r.Method+" "+r.Host+r.URL.RequestURI()+" "+strings.TrimSpace(login)+string(body)))
@@ -150,6 +154,8 @@ type known struct {
 	ticket     string
 	// unknown are answers of another form.
 	unknown []string
+	// stranger is what an answer means that no account can get. Without it, that is unknown too.
+	stranger core.IndexerErrorKind
 }
 
 type search struct {
@@ -172,6 +178,7 @@ func (k known) callsOf(calls ...string) []string {
 }
 
 var knownSites = map[string]known{
+	"iptorrents": ipTorrentsOfTests,
 	"broadcasthenet": {
 		post: "/",
 		searches: map[string]search{
@@ -366,9 +373,14 @@ func TestSD10SearchAndFetch(t *testing.T) {
 // these sites say to a wrong key, so it can be that.
 func TestUnknownAnswersAreNoEmptyList(t *testing.T) {
 	for id, site := range knownSites {
-		for _, answer := range append(site.unknown, `<html>Sign in</html>`, ``, `"text"`, `[{"id":`, strings.Repeat("[", 200)+strings.Repeat("]", 200)) {
+		strange := []string{`<html>Sign in</html>`, ``, `"text"`, `[{"id":`, strings.Repeat("[", 200) + strings.Repeat("]", 200)}
+		for index, answer := range append(slices.Clone(site.unknown), strange...) {
+			want := core.IndexerUnknownAnswer
+			if index >= len(site.unknown) {
+				want = cmp.Or(site.stranger, want)
+			}
 			client := newClient(t, newWorld(t, says(http.StatusOK, answer)), id)
-			if results, err := client.Search(t.Context(), core.IndexerQuery{}); kindOf(err) != core.IndexerUnknownAnswer {
+			if results, err := client.Search(t.Context(), core.IndexerQuery{}); kindOf(err) != want {
 				t.Errorf("%s: %.60q is %+v, %v", id, answer, results, err)
 			}
 		}
@@ -383,6 +395,7 @@ func TestStatusOfAFailure(t *testing.T) {
 		"gazellegames":   {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"hdbits":         {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"filelist":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
+		"iptorrents":     {401: core.IndexerNeedsCookie, 403: core.IndexerNeedsCookie, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"passthepopcorn": {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 	} {
 		for status, want := range kinds {
