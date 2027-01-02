@@ -3,6 +3,7 @@
 package bydefinition
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -312,14 +313,16 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 		refused, err = c.reader.ShowsLoginForm(ctx, c.site.Definition, run, response.Body)
 	}
 	switch {
-	case err == nil && refused:
+	case err == nil && refused && response.IsFrom(c.site.Address):
 		kind = core.IndexerUnauthorized
+	case err == nil && refused: // The login of another host is no list.
+		kind = cmp.Or(kind, core.IndexerMalformed)
 	case kind == "" && err != nil:
 		return asked{}, fmt.Errorf("look for a refused login: %w", err)
 	case kind == "":
 		return answer, nil
 	}
-	return asked{}, c.failure(operation, kind, response)
+	return asked{}, c.failure(operation, c.judged(kind, response), response)
 }
 
 // kindOfReading says why there are no results in an answer that arrived. Only an answer of
@@ -432,7 +435,19 @@ func whole(start, link string) string {
 
 // refuses reports whether an answer that is no file is what the site shows for a wrong key.
 // When it cannot be read, the call keeps the reason that it has.
-func (c *Client) refuses(ctx context.Context, run definition.Run, body []byte) bool {
-	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, body)
+func (c *Client) refuses(ctx context.Context, run definition.Run, response outbound.Response) bool {
+	if !response.IsFrom(c.site.Address) {
+		return false
+	}
+	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
 	return err == nil && refused
+}
+
+// judged is the kind of an answer of any host. Another one, such as a store of files, never gets
+// the login, so what it refuses is this call and not the account.
+func (c *Client) judged(kind core.IndexerErrorKind, response outbound.Response) core.IndexerErrorKind {
+	if kind == core.IndexerUnauthorized && !response.IsFrom(c.site.Address) {
+		return core.IndexerRejected
+	}
+	return kind
 }

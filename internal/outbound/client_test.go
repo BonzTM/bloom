@@ -509,3 +509,15 @@ func (g *countingGate) Do(ctx context.Context, call func(context.Context) error)
 	}
 	return call(ctx)
 }
+
+func TestIsFrom(t *testing.T) {
+	t.Parallel()
+	for answered, want := range map[string]bool{
+		"https://site.test/a?b=c": true, "https://SITE.test:443/": true,
+		"https://files.site.test/": false, "http://site.test/": false, "https://site.test:8443/": false, "": false, "://": false,
+	} {
+		if got := (Response{Address: core.NewSecretText(answered)}).IsFrom("https://site.test/path/"); got != want {
+			t.Errorf("%q: %t, want %t", answered, got, want)
+		}
+	}
+}
