@@ -118,10 +118,7 @@ func (s Site) categories(numbers []int) []string {
 func (s Site) values(query core.IndexerQuery) map[string]string {
 	values := map[string]string{"Config.sitelink": strings.TrimRight(s.Address, "/") + "/"}
 	for _, setting := range s.Definition.Settings {
-		entered, ok := s.Settings[setting.Name]
-		if !ok {
-			entered = setting.Default
-		}
+		entered := s.entered(setting)
 		if setting.Type == "checkbox" {
 			entered = truth(strings.EqualFold(entered, "true"))
 		}
@@ -129,6 +126,14 @@ func (s Site) values(query core.IndexerQuery) map[string]string {
 	}
 	maps.Copy(values, s.searchValues(query))
 	return values
+}
+
+// entered is the value of a setting. Only an operator who never saw it has its default.
+func (s Site) entered(setting Setting) string {
+	if value, ok := s.Settings[setting.Name]; ok {
+		return value
+	}
+	return setting.Default
 }
 
 func (s Site) searchValues(query core.IndexerQuery) map[string]string {
@@ -300,11 +305,11 @@ func (r Run) forAddress() Run {
 // of an ordinary text.
 var secretName = regexp.MustCompile(`(?i)key|pass|cookie|token|secret|2fa|^pin$`)
 
-// Secrets returns the entered credentials. A call to another host must not have them.
+// Secrets returns the credentials, also one that is the default of its setting. A call to another host must not have them.
 func (s Site) Secrets() []core.SecretText {
 	var secrets []core.SecretText
 	for _, setting := range s.Definition.Settings {
-		entered := s.Settings[setting.Name]
+		entered := s.entered(setting)
 		if entered != "" && (setting.Type == "password" || setting.Type == "text" && secretName.MatchString(setting.Name)) {
 			secrets = append(secrets, core.NewSecretText(entered))
 		}

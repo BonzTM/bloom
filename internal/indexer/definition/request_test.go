@@ -195,3 +195,26 @@ search:
 		t.Errorf("without a login: %v, %v", got, err)
 	}
 }
+
+// A file can bring a key of its own as the default of a setting. It is a credential too,
+// until the operator enters another one or none.
+func TestSecretsOfASite(t *testing.T) {
+	t.Parallel()
+	source := strings.Replace(fixture(t, "tracker"), "  - {name: apikey, type: text, label: Key}\n",
+		"  - {name: apikey, type: text, label: Key, default: shared-key}\n  - {name: pin, type: password, label: Pin}\n  - {name: username, type: text, label: User}\n", 1)
+	d, err := Read([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, settings := range map[string]map[string]string{
+		"shared-key": nil, "own 1234": {"apikey": "own", "pin": "1234", "username": "me"}, "": {"apikey": ""},
+	} {
+		var got []string
+		for _, secret := range (Site{Definition: d, Settings: settings}).Secrets() {
+			got = append(got, secret.Reveal())
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("secrets with %v = %q, want %q", settings, got, want)
+		}
+	}
+}

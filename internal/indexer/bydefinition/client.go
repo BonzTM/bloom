@@ -130,17 +130,26 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 	if err != nil {
 		return definition.Answer{}, reply.GuardFailure(operation, err)
 	}
+	var none definition.Answer
 	kind := reply.StatusKind(response.Status)
 	if kind == "" {
-		answer, err := c.reader.ReadAnswer(ctx, c.site.Definition, request.Path, run, response.Body)
-		if err == nil || ctx.Err() != nil {
+		var answer definition.Answer
+		answer, err = c.reader.ReadAnswer(ctx, c.site.Definition, request.Path, run, response.Body)
+		if ctx.Err() != nil || err == nil && len(answer.Results)+len(answer.Skipped) > 0 {
 			return answer, err
 		}
-		kind = core.IndexerMalformed
+		if err != nil {
+			kind = core.IndexerMalformed
+		}
+		none = answer
 	}
-	// Some sites send their login page, or a message, with a good status.
-	if refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body); err == nil && refused {
+	// Some sites send their login page, or a message beside an empty list, with a good status.
+	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
+	switch {
+	case err == nil && refused:
 		kind = core.IndexerUnauthorized
+	case kind == "":
+		return none, nil
 	}
 	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())

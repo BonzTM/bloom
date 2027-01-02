@@ -262,6 +262,7 @@ func TestFailuresOfASite(t *testing.T) {
 	}{
 		"a wrong key":                       {status(http.StatusUnauthorized, ""), core.IndexerUnauthorized, 0},
 		"a wrong key with status 200":       {status(http.StatusOK, `{"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
+		"a wrong key beside an empty list":  {status(http.StatusOK, `{"data":[],"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
 		"a wrong key with a strange status": {status(http.StatusBadRequest, `{"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
 		"the login page": {func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/login" {
