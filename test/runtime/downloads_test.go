@@ -650,7 +650,7 @@ func (s *site) leaveDownloads(ctx context.Context, t *testing.T, state *rollback
 	d := &downloadSite{site: s, clients: map[string]string{"sabnzbd": s.clientNamed(ctx, t, "New client").ID}, releases: map[string][]string{}, wanted: map[string]int{}}
 	s.do(ctx, t, http.StatusCreated, "left-download-site", http.MethodPost, "/indexers/sites", s.newIndexer("Many", "newznab", "/many-nzb/api", standin.IndexerKey), nil)
 	var saved downloadClient
-	s.do(ctx, t, http.StatusCreated, "left-download-client", http.MethodPost, clientsPath, s.newClient("Away", "nzbget", standin.ClientUser, standin.ClientPassword), &saved)
+	s.do(ctx, t, http.StatusCreated, "left-download-client", http.MethodPost, clientsPath, s.newClient(awayClient, "nzbget", standin.ClientUser, standin.ClientPassword), &saved)
 	d.clients["nzbget"] = saved.ID
 	d.findReleases(ctx, t, standin.ManyReleases)
 	left := leftDownloads{site: d, runs: d.send(ctx, t, "sabnzbd", 1)}

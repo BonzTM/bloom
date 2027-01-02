@@ -13,10 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/test/runtime/records"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
 const trackerPath = "/tracker"
+
+// storedFormPath is the route of a version that has sites with a definition.
+const storedFormPath = "/indexers/sites/{id}/form"
 
 type definedSite struct {
 	indexerSite
@@ -233,15 +237,30 @@ func (s *site) leaveTrackers(ctx context.Context, t *testing.T) {
 // leftTrackers are the definitions of these sites by their names.
 var leftTrackers = map[string]string{"Left tracker": standin.TrackerID, "Left public tracker": standin.PublicTrackerID}
 
+// storedTracker returns the definition of one site. Another site can have the same definition.
+func storedTracker(snapshot records.Snapshot, name, definition string) records.Row {
+	return find(snapshot["indexer_site_definitions"], "site_id", text(find(snapshot["indexer_sites"], "name", name)["id"]), "definition_id", definition)
+}
+
 // checkTrackerOnOlder: the older version would take these sites for ones with an API. It
 // shows them as off. When somebody turns them on there, a test gives an error, and the
 // trackers get no call (SD-12), also the public one, which has no key that could be missing.
 func checkTrackerOnOlder(ctx context.Context, t *testing.T, s *site, state *rollback) {
 	t.Helper()
 	for name, id := range leftTrackers {
-		if find(state.before["indexer_site_definitions"], "definition_id", id) == nil {
+		if storedTracker(state.before, name, id) == nil {
 			t.Fatalf("the newer version left no %s behind", name)
 		}
+	}
+	if olderHas(t, storedFormPath) { // It knows these sites, so they go on working there.
+		for name := range leftTrackers {
+			site := s.indexerNamed(ctx, t, name)
+			if !site.Enabled || site.Failure != nil {
+				t.Errorf("the older version shows %+v", site)
+			}
+			s.do(ctx, t, http.StatusOK, "tracker-on-older", http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
+		}
+		return
 	}
 	if !olderHas(t, "/indexers/sites/{id}/enabled") {
 		t.Log("the older version cannot turn a site on")
@@ -290,8 +309,10 @@ func checkTrackerAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 		}
 		s.do(ctx, t, http.StatusOK, "tracker-after-return", http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
 		after := s.snapshot(ctx, t)
-		before := find(state.before["indexer_site_definitions"], "definition_id", id)
-		now := find(after["indexer_site_definitions"], "definition_id", id)
+		before, now := storedTracker(state.before, name, id), storedTracker(after, name, id)
+		if before == nil || now == nil {
+			t.Fatalf("the definition of %s was %v, and is now %v", name, before, now)
+		}
 		for column, value := range before {
 			if now[column] != value && column != "called_at" && column != "free_at" {
 				t.Errorf("%s of %s was %s, and is now %s", column, name, value, now[column])
