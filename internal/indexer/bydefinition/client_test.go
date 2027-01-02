@@ -667,6 +667,29 @@ func TestLinksStartAtTheFinalPage(t *testing.T) {
 	}
 }
 
+// Some sites take the search as a form that is sent. The links of that page start there too.
+func TestLinksOfASearchByPost(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			write(writer, `<table><tr><td><a class=page href="show.php">One</a><td><a class=get href="get.php?id=1">get</a></table>`)
+			return
+		}
+		write(writer, torrent)
+	})
+	client := newClient(t, w, strings.Replace(pageSource, "path: forum/list.php\n", "path: forum/list.php\n      method: post\n", 1), func(config *Config) { config.CallGap = time.Nanosecond })
+	results, err := client.Search(t.Context(), text("a"))
+	if err != nil || len(results.Releases) != 1 || results.Releases[0].Link.Reveal() != "http://site.test/forum/get.php?id=1" {
+		t.Fatalf("%+v, %v", results, err)
+	}
+	if _, err = client.Fetch(t.Context(), results.Releases[0].Link); err != nil {
+		t.Error(err)
+	}
+	if calls, want := w.took(), []string{"POST site.test/forum/list.php", "GET site.test/forum/get.php?id=1"}; !slices.Equal(calls, want) {
+		t.Errorf("calls = %q, want %q", calls, want)
+	}
+}
+
 // The message of a wrong key wins over the text for an empty list, which can be in a script.
 func TestRefusedLoginBesideTheTextForNothing(t *testing.T) {
 	t.Parallel()

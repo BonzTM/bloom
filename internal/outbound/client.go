@@ -269,6 +269,7 @@ func (c *Client) post(ctx context.Context, post Post) (Response, *Error) {
 		failed.Arrived = arrived
 		return Response{}, &failed
 	}
+	response.Address = core.NewSecretText(target.String())
 	return response, nil
 }
 
