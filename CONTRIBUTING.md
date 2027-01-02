@@ -45,7 +45,7 @@ Keep the same `BLOOM_SECRET_KEY` while you use the same `bloom.db`. Bloom does n
 | `make verify-workers` | the background work of the built program, and what every person gets from every route, on SQLite and PostgreSQL; needs `make web-build` and Docker |
 | `make verify-upgrade` | an installation of an older version after an upgrade and after the step back, on both databases; needs the same and Chrome |
 | `make verify-upgrade-before` | the same from the version directly before, for a change to a migration; CI runs it for each pull request that has one. When you change on purpose who may call a route, name the route in `checkRoutes`, or this run is red |
-| `make definitions-report` | how many of the public site definitions Bloom reads, and why not the others; downloads the set once |
+| `make definitions-report` | how many of the public site definitions Bloom can use, and why not the others; CI demands 549; downloads the set once |
 | `make verify-backup` | a backup during writes, and its restore into each database and a later version; needs the same |
 
 Run the database tests on PostgreSQL too when you change SQL:

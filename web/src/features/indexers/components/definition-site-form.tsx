@@ -20,6 +20,13 @@ import {
   type DefinitionSiteErrors,
 } from "./definition-site-input.js";
 import { asksToConfirmLogin, describeSiteError } from "./indexer-errors.js";
+import {
+  codeOfApp,
+  PICTURE_ANSWER,
+  pictureOf,
+  PictureQuestion,
+  wantsNewPicture,
+} from "./picture-question.js";
 import { SettingFields } from "./setting-fields.js";
 import {
   AllowHost,
@@ -56,13 +63,19 @@ export function DefinitionSiteForm({
   const summaryRef = useRef<HTMLDivElement>(null);
   const saving = useSavingForm(pending);
   const confirmed = useRef(false);
+  // The last one went out as a confirmed login, or is for a new picture.
+  const wasConfirmed = useRef(false);
+  const asksForPicture = useRef(false);
   const answer = useAnswer(serverError);
   const [errors, setErrors] = useState<DefinitionSiteErrors>({});
   const shown =
     answer.error instanceof ApiError
       ? { ...definitionSiteServerErrors(answer.error.fields), ...errors }
       : errors;
-  const summary = describeSiteError(answer.error);
+  // It stays while somebody types, until the form goes out again.
+  const picture = pictureOf(serverError);
+  const summary =
+    picture === undefined ? describeSiteError(answer.error) : undefined;
   const { field, after } = siteFields(formId, shown);
   // An address that the operator chose is in no definition, and stays.
   const hasMoved = newer && site?.definition?.update?.state === "moved";
@@ -79,19 +92,38 @@ export function DefinitionSiteForm({
     if (pending) {
       return;
     }
-    const confirms = confirmed.current;
+    const entered = new FormData(event.currentTarget);
+    const isNew = asksForPicture.current;
+    asksForPicture.current = false;
+    const answered = entered.get(PICTURE_ANSWER);
+    // Without the field, the browser could not show the picture.
+    const read = isNew || answered === null ? undefined : picture;
+    const text = typeof answered === "string" ? answered.trim() : "";
+    // The wish to send a refused login again also holds for its picture.
+    const confirms =
+      confirmed.current ||
+      (wasConfirmed.current && (isNew || picture !== undefined));
     confirmed.current = false;
-    const result = readDefinitionSiteInput(
-      new FormData(event.currentTarget),
-      known,
-      site,
-    );
+    if (read !== undefined && text === "") {
+      setErrors({ [PICTURE_ANSWER]: "Enter what the picture shows." });
+      const field = event.currentTarget.elements.namedItem(PICTURE_ANSWER);
+      if (field instanceof HTMLElement) {
+        field.focus();
+      }
+      return;
+    }
+    const result = readDefinitionSiteInput(entered, known, site);
     if ("input" in result) {
       setErrors({});
       saving.hold();
-      onSubmit(
-        confirms ? { ...result.input, confirm_login: true } : result.input,
-      );
+      wasConfirmed.current = confirms;
+      onSubmit({
+        ...result.input,
+        ...(confirms ? { confirm_login: true } : {}),
+        ...(read === undefined
+          ? {}
+          : { picture: { ticket: read.ticket, answer: text } }),
+      });
       return;
     }
     setErrors(result.errors);
@@ -103,6 +135,11 @@ export function DefinitionSiteForm({
     if (first instanceof HTMLElement) {
       first.focus();
     }
+  }
+
+  function showNewPicture(): void {
+    asksForPicture.current = true;
+    form.current?.requestSubmit();
   }
 
   return (
@@ -140,7 +177,20 @@ export function DefinitionSiteForm({
               Send this login again
             </button>
           ) : null}
+          {wantsNewPicture(answer.error) ? (
+            <button type="button" disabled={pending} onClick={showNewPicture}>
+              Show a new picture
+            </button>
+          ) : null}
         </div>
+      )}
+      {picture === undefined ? null : (
+        <PictureQuestion
+          picture={picture}
+          code={codeOfApp(known.settings)}
+          error={errors[PICTURE_ANSWER]}
+          onNewPicture={showNewPicture}
+        />
       )}
       {site === undefined || movedTo === undefined ? null : (
         <p>

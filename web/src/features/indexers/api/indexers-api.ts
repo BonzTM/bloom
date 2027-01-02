@@ -14,6 +14,7 @@ import {
   type IndexerSite,
   type IndexerSiteInput,
   type IndexerSitesPage,
+  type PictureAnswer,
   type SiteFormFields,
 } from "./indexer-schemas.js";
 
@@ -83,11 +84,19 @@ export class IndexersApi {
   }
 
   // confirmed sends a login once more that the site has refused.
-  test(id: string, confirmed: boolean): Promise<IndexerSite> {
+  test(
+    id: string,
+    confirmed: boolean,
+    picture: PictureAnswer | undefined,
+  ): Promise<IndexerSite> {
     return this.#client.requestJson(
       `${PATH}/${id}/test${confirmed ? "?confirm_login=true" : ""}`,
       indexerSiteSchema,
-      { method: "POST", timeoutMs: CHECK_TIMEOUT_MS },
+      {
+        method: "POST",
+        timeoutMs: CHECK_TIMEOUT_MS,
+        ...(picture === undefined ? {} : { body: { picture } }),
+      },
     );
   }
 

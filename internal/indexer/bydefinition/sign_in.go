@@ -48,7 +48,9 @@ func (c *Client) SignIn(ctx context.Context) (sent bool, err error) {
 		return false, reply.Failure("login", core.IndexerNeedsCode)
 	}
 	c.guard.ReplaceCookies(outbound.PastedCookies(strings.Join(c.site.Definition.Login.Cookies, "; ")), true)
-	request, run, err := c.signInRequest(ctx)
+	shows, answered := c.showsPicture, c.answered
+	c.showsPicture, c.answered = false, nil
+	request, run, err := c.signInRequest(ctx, shows, answered)
 	if err != nil {
 		c.guard.ReplaceCookies(nil, true)
 		return false, err
@@ -60,6 +62,9 @@ func (c *Client) SignIn(ctx context.Context) (sent bool, err error) {
 	}
 	if err != nil {
 		c.guard.ReplaceCookies(nil, true)
+	}
+	if failed, ok := errors.AsType[*core.IndexerError](err); ok && answered != nil && failed.Kind == core.IndexerLoginRefused {
+		err = reply.Failure("login", core.IndexerLoginOrPictureRefused)
 	}
 	return sent, err
 }
@@ -130,7 +135,7 @@ func (c *Client) judgeWithoutTest(ctx context.Context, run definition.Run, page 
 }
 
 // signInRequest has the name and the password. A site with a form is asked for its page first.
-func (c *Client) signInRequest(ctx context.Context) (definition.Request, definition.Run, error) {
+func (c *Client) signInRequest(ctx context.Context, showsPicture bool, answered *answeredPicture) (definition.Request, definition.Run, error) {
 	if !c.site.ByForm() {
 		request, run, err := c.site.SignInRequest(ctx, c.clock.Now())
 		if err != nil {
@@ -142,18 +147,41 @@ func (c *Client) signInRequest(ctx context.Context) (definition.Request, definit
 	if err != nil {
 		return request, run, fmt.Errorf("build the page of the login form: %w", err)
 	}
+	if answered != nil {
+		c.guard.ReplaceCookies(answered.Cookies, true)
+		request, err = c.fillAndSubmit(ctx, run, answered.Form, answered.Page, answered.text)
+		return request, run, err
+	}
 	form, page, err := c.readForm(ctx, request, run)
 	if err != nil {
 		return request, run, err
 	}
+	if form.Picture != nil && !showsPicture {
+		return request, run, reply.Failure("login", core.IndexerNeedsPicture)
+	}
 	if err = c.pause(ctx); err != nil {
 		return request, run, err
 	}
-	request, err = c.site.SubmitRequest(ctx, run, form, page)
+	if form.Picture != nil {
+		return request, run, c.showPicture(ctx, run, form, page)
+	}
+	request, err = c.fillAndSubmit(ctx, run, form, page, "")
+	return request, run, err
+}
+
+func (c *Client) fillAndSubmit(ctx context.Context, run definition.Run, form definition.Form, page, answer string) (definition.Request, error) {
+	form, err := c.site.FillForm(ctx, run, form, answer)
+	if errors.Is(err, definition.ErrTooMuchOutput) {
+		return definition.Request{}, reply.Failure("login", core.IndexerTooLarge)
+	}
+	if err != nil {
+		return definition.Request{}, err
+	}
+	request, err := c.site.SubmitRequest(ctx, run, form, page)
 	if errors.Is(err, definition.ErrNoForm) {
 		err = reply.Failure("login", core.IndexerNoLoginForm)
 	}
-	return request, run, err
+	return request, err
 }
 
 func (c *Client) readForm(ctx context.Context, request definition.Request, run definition.Run) (form definition.Form, page string, err error) {

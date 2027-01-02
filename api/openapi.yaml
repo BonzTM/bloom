@@ -1639,6 +1639,8 @@ paths:
         A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
         for a refused address its `host`. The check takes up to 30 seconds, and up to two minutes when
         Bloom has to sign in.
+        When the site shows a picture at its login, the answer is `409` with `indexer_picture_needed` and
+        the picture. Nothing is sent or saved: send the same request again with what it shows.
         When the definition is not the one of the form that you read, the answer is `409` with
         `indexer_definition_changed`, and Bloom neither calls nor saves the site. Read the form again.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
@@ -1670,6 +1672,7 @@ paths:
         When other calls to the site took the whole time, it is `409` with `indexer_site_busy`. Try again.
         When the site has refused this name and password before, it is `409` with `login_was_refused`, and
         nothing is sent or saved. With `confirm_login`, they go out once more.
+        When the site shows a picture at its login, it is `409` with `indexer_picture_needed`, as for a new site.
         A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
         for a refused address its `host`. The check takes up to 30 seconds, and up to two minutes when
         Bloom has to sign in.
@@ -1777,7 +1780,8 @@ paths:
         For a site that is off it is `409` with `indexer_site_off`. When other calls to the site took the
         whole time, it is `409` with `indexer_site_busy`: the site was not asked, so nothing changed.
         When the site has refused this name and password before, it is `409` with `login_was_refused`, and
-        nothing is sent. With `confirm_login=true`, they go out once more. Many sites lock an account after
+        nothing is sent. When the site shows a picture at its login, it is `409` with
+        `indexer_picture_needed` and the picture. With `confirm_login=true`, they go out once more. Many sites lock an account after
         a few wrong ones, so Bloom sends them at most three times in 24 hours without a success, and ten times in all. After
         that, the check fails with the reason `login_paused`, nothing is sent, and `until` says when it can be
         again. Another name or password goes out at once. `indexer_signed_in_again`
@@ -1786,12 +1790,24 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
         - { name: confirm_login, in: query, schema: { type: boolean, default: false }, description: Send a refused login once more. }
+      requestBody:
+        description: Only for what a person has read in a picture. A test without one needs no body and no content type.
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [picture]
+              additionalProperties: false
+              properties:
+                picture: { $ref: "#/components/schemas/PictureAnswer" }
       responses:
         "200": { description: "The site after the check.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/IndexersPaused" }
@@ -8884,6 +8900,7 @@ components:
         definition_id: { type: string, description: "A site of `/indexers/definitions/sites` instead of a `protocol` and an `api_key`. It can be left out, and never changes." }
         definition_checksum: { type: string, description: "The one of the form of the site that you read. A change with `settings` needs it." }
         confirm_login: { type: boolean, default: false, description: "Send a name and a password once more that the site has refused." }
+        picture: { $ref: "#/components/schemas/PictureAnswer" }
         settings:
           type: object
           additionalProperties: { type: [string, "null"], maxLength: 8192 }
@@ -9288,6 +9305,14 @@ components:
       additionalProperties: false
       properties:
         enabled: { type: boolean }
+    PictureAnswer:
+      type: object
+      description: What a person has read after `indexer_picture_needed`, for the same request once more.
+      required: [ticket, answer]
+      additionalProperties: false
+      properties:
+        ticket: { type: string, minLength: 1, maxLength: 65536, description: "The one of the picture." }
+        answer: { type: string, minLength: 1, maxLength: 100, description: "What the picture shows. Spaces around it do not count." }
     ErrorResponse:
       type: object
       description: The single structured error envelope returned by every endpoint.
@@ -9326,13 +9351,13 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, needs_picture, picture_unusable, login_or_picture_refused, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere, needs_helper, needs_picture, picture_unusable, login_or_picture_refused, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere, daily_limit]
       properties:
         code:
@@ -9340,6 +9365,18 @@ components:
         message:
           type: string
           description: Human-readable and safe to surface. Generic for 5xx.
+        picture:
+          type: object
+          description: |
+            Only with `indexer_picture_needed`. The site shows this picture at its login. Nothing was sent.
+            Show it to a person, and send the same request again within ten minutes, with `picture` and their answer.
+          required: [type, data, ticket, sendings_left]
+          additionalProperties: false
+          properties:
+            type: { enum: [image/png, image/jpeg, image/gif] }
+            data: { type: string, contentEncoding: base64 }
+            ticket: { type: string, description: "It fits this picture, this account, and this site. Without it, or with one that does not fit, you get another picture." }
+            sendings_left: { type: integer, minimum: 0, description: "How many answers can still go out in 24 hours without a success. 0 for a site that is not saved, where Bloom does not count them." }
         host:
           type: string
           description: The other host of a refused address. Only with `indexer_check_failed`.
@@ -9368,7 +9405,8 @@ components:
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
             old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,
             needs_cookie, login_refused, login_unclear, login_paused, needs_code, no_login_form, login_elsewhere,
-            job_gone, job_changed, cannot_keep_files]
+            job_gone, job_changed, cannot_keep_files,
+            needs_picture, picture_unusable, login_or_picture_refused, limit_or_key, unknown_answer]
         until:
           type: string
           format: date-time
@@ -9413,6 +9451,7 @@ components:
         - indexer_site_busy
         - indexer_signed_in_again
         - login_was_refused
+        - indexer_picture_needed
         - indexer_site_waits
         - release_moved
         - search_expired

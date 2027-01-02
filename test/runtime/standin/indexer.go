@@ -50,6 +50,8 @@ type Indexer struct {
 	checking atomic.Bool
 	// forms are the sites below /forms.
 	forms forms
+	// pictures is the site /pictures.
+	pictures pictures
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
@@ -127,6 +129,7 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 	addPasswordSite(mux, sites)
 	addCheckedSite(mux, sites)
 	addFormSites(mux, sites)
+	addPictureSite(mux, sites)
 	server, err := start(ctx, sites.orAway(mux))
 	if err != nil {
 		return nil, err

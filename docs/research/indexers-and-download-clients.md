@@ -46,6 +46,9 @@ Jackett, in a daily sync.
 
 These numbers say what the files declare. They do not say that a site works.
 
+Bloom can use 571 of them (99.0%). CI counts that for each pull request, and demands at least 549. The others have a
+selector or a template that Bloom cannot read: 97d, ebookbay, puntotorrent, siambit, tasmanit, and unlimitz.
+
 **Dates in JSON answers.** 91 files, all with JSON answers, read a date in the form
 `MM/dd/yyyy HH:mm:ss`, although the sites send ISO 8601. 89 of them say why in a comment, for example
 [97d.yml, line 96](https://github.com/Prowlarr/Indexers/blob/ed76c8a33982323ed26881b330c68d103a95b83d/definitions/v11/97d.yml#L96):

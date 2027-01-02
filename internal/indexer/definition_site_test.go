@@ -73,7 +73,7 @@ func (s definitionShelf) File(ctx context.Context, siteID string) (core.SiteDefi
 }
 
 func usualDefinitions() definitionShelf {
-	return definitionShelf{"alpha": alpha, "beta": strings.ReplaceAll(strings.Replace(alpha, "search:\n", "login: {method: form, path: login, captcha: {type: image, selector: img.code, input: code}}\nsearch:\n", 1), "alpha", "beta"), "broken": "id: ["}
+	return definitionShelf{"alpha": alpha, "beta": strings.ReplaceAll(strings.Replace(alpha, "search:\n", "login: {method: post, path: login}\nsearch:\n", 1), "alpha", "beta"), "broken": "id: ["}
 }
 
 // newDefinitionSite puts the values that the site gets in the place of the key. The real
@@ -301,7 +301,7 @@ func TestDefinitionSettingsThatCannotBeUsed(t *testing.T) {
 		field, code string
 	}{
 		"a site that is not in the set": {func(s *indexer.Settings) { s.DefinitionID = "gone" }, "definition_id", "invalid"},
-		"a site with a picture":         {seen("beta"), "definition_id", "not_supported"},
+		"a login without a proof":       {seen("beta"), "definition_id", "not_supported"},
 		"an unreadable one":             {seen("broken"), "definition_id", "not_supported"},
 		"nobody saw its form":           {func(s *indexer.Settings) { s.DefinitionChecksum = "" }, "definition_checksum", "required"},
 		"a setting of another site":     {func(s *indexer.Settings) { s.Values = given("cookie", "x") }, "settings.cookie", "invalid"},
@@ -636,7 +636,7 @@ func TestAnOlderVersionWroteOverTheSealedSettings(t *testing.T) {
 // back from it, the site says so and gets no call. The next upgrade tries it at once (SD-12).
 func TestStepBackFromAVersionThatCanMore(t *testing.T) {
 	for name, content := range map[string]string{
-		"a login form":            strings.Replace(alpha, "search:\n", "login: {method: form, path: login, captcha: {type: image, selector: img.code, input: code}}\nsearch:\n", 1),
+		"a login without a proof": strings.Replace(alpha, "search:\n", "login: {method: post, path: login}\nsearch:\n", 1),
 		"a site that Bloom knows": "bloom-own-site: some-site 1",
 	} {
 		t.Run(name, func(t *testing.T) { stepBackFrom(t, content) })

@@ -26,6 +26,15 @@ const envelopeSchema = z.object({
   host: z.string().max(253).optional(),
   // When a site that waits can get its next call.
   until: z.iso.datetime().optional(),
+  // What a person has to read first.
+  picture: z
+    .object({
+      type: z.enum(["image/png", "image/jpeg", "image/gif"]),
+      data: z.base64(),
+      ticket: z.string().min(1),
+      sendings_left: z.number().int().min(0),
+    })
+    .optional(),
   // The other modules that stand in the way of a switch.
   modules: z.array(z.string().max(100)).max(50).optional(),
 });
@@ -43,9 +52,15 @@ type ApiErrorOptions = Readonly<{
   // Why the check of a download client failed. A text, for the same reason.
   clientCheck?: string;
   sitePause?: SitePause;
+  picture?: PictureToRead;
   modules?: readonly string[];
   fields?: readonly FieldFailure[];
 }>;
+
+// A picture of another site, as text. The ticket goes back with what it shows.
+export type PictureToRead = Readonly<
+  NonNullable<z.output<typeof envelopeSchema>["picture"]>
+>;
 
 // Why the check of an indexer site failed. The reasons grow with the server, so this is
 // a text. The host is another one to which the site led.
@@ -75,6 +90,7 @@ export class ApiError extends Error {
   readonly siteCheck: SiteCheckFailure | undefined;
   readonly clientCheck: string | undefined;
   readonly sitePause: SitePause | undefined;
+  readonly picture: PictureToRead | undefined;
   readonly modules: readonly string[];
   readonly fields: readonly FieldFailure[];
 
@@ -94,6 +110,7 @@ export class ApiError extends Error {
     this.siteCheck = options.siteCheck;
     this.clientCheck = options.clientCheck;
     this.sitePause = options.sitePause;
+    this.picture = options.picture;
     this.modules = options.modules ?? [];
     this.fields = options.fields ?? [];
   }
@@ -158,7 +175,10 @@ export function mapHttpError(
   if (envelope.data.fields !== undefined) {
     options.fields = envelope.data.fields;
   }
-  const { code, reason, host, until, modules } = envelope.data;
+  const { code, reason, host, until, modules, picture } = envelope.data;
+  if (picture !== undefined) {
+    options.picture = picture;
+  }
   if (modules !== undefined) {
     options.modules = modules;
   }

@@ -63,6 +63,10 @@ type Client struct {
 	stays bool
 	// answeredBefore is the result for which the site has answered the call before a download.
 	answeredBefore string
+	// showsPicture says that a person waits for the picture of a login, and answered is their
+	// answer to one. Each is for the next sign-in only.
+	showsPicture bool
+	answered     *answeredPicture
 }
 
 var _ core.Indexer = (*Client)(nil)

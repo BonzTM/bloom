@@ -250,8 +250,8 @@ func (s *site) testAfterKill(ctx context.Context, t *testing.T, path, want strin
 // The same places have the name of the site, and the site has got the password.
 func (s *site) loginStaysInside(ctx context.Context, t *testing.T, name string) {
 	t.Helper()
-	if !slices.ContainsFunc(s.indexer.Calls(http.MethodPost, standin.PasswordSitePath), func(call standin.Call) bool { return standin.HasLogin(call.Body) }) {
-		t.Error("the site never got the password, so this shows nothing")
+	if !slices.ContainsFunc(s.indexer.Calls(http.MethodPost, ""), func(call standin.Call) bool { return standin.HasLogin(call.Body) }) {
+		t.Error("no site ever got the password, so this shows nothing")
 	}
 	places := map[string]string{}
 	for table, content := range s.snapshot(ctx, t) {

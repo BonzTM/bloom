@@ -402,7 +402,10 @@ contracts) gets an entry here.
   without a confirmation: `409` with `login_was_refused`, and `confirm_login` for a test or a change. The new reasons
   are `login_refused`, `login_unclear`, `login_paused`, when it went out as often as it may in a
   day, and `needs_code`, when the site also wants a new code of an app. Bloom
-  fills in the login form of a site. `no_login_form` says that its page does not have that form, and
+  fills in the login form of a site. When that has a picture that a person has to read, **Settings → Indexers** shows
+  it, and the API answers `409` with `indexer_picture_needed`, the `picture`, and a `ticket` for the same request
+  once more. The new reasons are `needs_picture`, `picture_unusable`, and `login_or_picture_refused`. Bloom never
+  reads a picture itself. `no_login_form` says that its page does not have that form, and
   `login_elsewhere` that the form leads to another host, which never gets the password. `409` with `indexer_signed_in_again` says that signing in took the whole time.
   When a bot check stands before a site, Bloom says so and waits as after any failure. Before, it took
   that for a refused key or an old cookie. The reasons are `needs_helper`, and `bot_check_elsewhere` for a host with the files.

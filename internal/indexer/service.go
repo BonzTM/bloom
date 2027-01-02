@@ -86,6 +86,8 @@ type Settings struct {
 	Values map[string]*string
 	// ConfirmLogin sends a name and a password again that the site has refused.
 	ConfirmLogin bool
+	// Picture is from a person who can read the picture of a login.
+	Picture PictureWish
 }
 
 // List returns a page of sites in the order of their names.
@@ -117,7 +119,9 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()), false)
+	wish := loginWish{PictureWish: settings.Picture, about: site}
+	wish.about.ID = ""
+	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()), wish)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -156,7 +160,7 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	}
 	var record core.IndexerSiteRecord
 	if connects {
-		record, err = s.reconnected(ctx, stored, site, entered, settings.ConfirmLogin)
+		record, err = s.reconnected(ctx, stored, site, entered, loginWish{PictureWish: settings.Picture, confirmed: settings.ConfirmLogin, about: site})
 	} else if _, err = s.client(site, entered, s.admit); err == nil {
 		record, err = s.sealed(site, entered)
 	}
@@ -199,7 +203,7 @@ func opensRefusedHost(stored, next core.IndexerSite) bool {
 }
 
 // reconnected checks the new connection of a stored site. The old failure ends with it.
-func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials, confirmed bool) (core.IndexerSiteRecord, error) {
+func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials, wish loginWish) (core.IndexerSiteRecord, error) {
 	if stored.Off {
 		return core.IndexerSiteRecord{}, core.ErrIndexerSiteOff
 	}
@@ -216,7 +220,7 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 		lease = signInLease
 	}
 	if keeps {
-		if err = s.refusedBefore(ctx, stored.IndexerSite, client, confirmed); err != nil {
+		if err = s.refusedBefore(ctx, stored.IndexerSite, client, wish.confirmed); err != nil {
 			return core.IndexerSiteRecord{}, err
 		}
 		// Each call of the check goes on with the session of today, as every other call.
@@ -226,7 +230,7 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 	// A newer definition can want longer pauses, and its check keeps to them already.
 	takes := stored.IndexerSite
 	takes.Definition = next.Definition
-	record, err := s.checked(ctx, next, entered, client, s.turnFor(takes, turnWish{overWaits: true, lease: lease}), confirmed)
+	record, err := s.checked(ctx, next, entered, client, s.turnFor(takes, turnWish{overWaits: true, lease: lease}), wish)
 	record.KeepsSession = keeps
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
@@ -266,15 +270,21 @@ func (s *Service) Switch(ctx context.Context, id string, on bool) (core.IndexerS
 // Test calls a stored site also when it waits, and keeps what comes of it. With a login that
 // the site has refused, it returns ErrIndexerLoginWasRefused and makes no call.
 func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error) {
-	return s.test(ctx, id, false)
+	return s.test(ctx, id, loginWish{})
 }
 
 // TestConfirmed is Test for a person who wants a refused login to go out again.
 func (s *Service) TestConfirmed(ctx context.Context, id string) (core.IndexerSite, error) {
-	return s.test(ctx, id, true)
+	return s.test(ctx, id, loginWish{confirmed: true})
 }
 
-func (s *Service) test(ctx context.Context, id string, confirmed bool) (core.IndexerSite, error) {
+// TestWithPicture is the same for a person who can read a picture. When the site wants that, they
+// get it as a *PictureError, and ask again with what they have read.
+func (s *Service) TestWithPicture(ctx context.Context, id string, confirmed bool, wish PictureWish) (core.IndexerSite, error) {
+	return s.test(ctx, id, loginWish{PictureWish: wish, confirmed: confirmed})
+}
+
+func (s *Service) test(ctx context.Context, id string, wish loginWish) (core.IndexerSite, error) {
 	stored, err := s.Store.GetIndexerSite(ctx, id)
 	if err != nil {
 		return core.IndexerSite{}, err
@@ -286,11 +296,12 @@ func (s *Service) test(ctx context.Context, id string, confirmed bool) (core.Ind
 	if err != nil {
 		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
-	if err = s.refusedBefore(ctx, stored.IndexerSite, client, confirmed); err != nil {
+	if err = s.refusedBefore(ctx, stored.IndexerSite, client, wish.confirmed); err != nil {
 		return core.IndexerSite{}, err
 	}
+	wish.about = stored.IndexerSite
 	take := s.turnOf(stored.IndexerSite, true)
-	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, take, s.signInOfCheck(client, take, confirmed))
+	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, take, s.signInOfCheck(client, take, wish))
 	if err != nil {
 		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
@@ -372,9 +383,9 @@ func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, core.
 
 // checked calls the site with its new settings, and returns what to store. A new login begins
 // its session here.
-func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn, confirmed bool) (core.IndexerSiteRecord, error) {
+func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn, wish loginWish) (core.IndexerSiteRecord, error) {
 	var err error
-	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take, s.signInOfCheck(client, take, confirmed)); err != nil {
+	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take, s.signInOfCheck(client, take, wish)); err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
 	record, err := s.sealed(site, entered)

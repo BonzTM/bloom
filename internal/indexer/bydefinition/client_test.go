@@ -1076,7 +1076,7 @@ func TestPageThatReportsAFailure(t *testing.T) {
 func TestSitesThatAreNotSupportedYet(t *testing.T) {
 	t.Parallel()
 	for want, text := range map[string]string{
-		"cannot show the picture": strings.Replace(source, "  method: get\n", "  method: form\n  captcha: {type: image, selector: img.code, input: code}\n", 1),
+		"cannot tell whether a sign-in": strings.Replace(source, "  method: get\n", "  method: post\n", 1),
 	} {
 		d, err := definition.Read([]byte(text))
 		if err != nil {

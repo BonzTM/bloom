@@ -30,6 +30,12 @@ import {
   asksToConfirmLogin,
   describeSiteError,
 } from "../features/indexers/components/indexer-errors.js";
+import {
+  PICTURE_ANSWER,
+  pictureOf,
+  PictureQuestion,
+  wantsNewPicture,
+} from "../features/indexers/components/picture-question.js";
 import { SiteForm } from "../features/indexers/components/site-form.js";
 import { SitesTable } from "../features/indexers/components/sites-table.js";
 import { useSiteForm } from "../features/indexers/hooks/available-sites-queries.js";
@@ -52,7 +58,11 @@ import {
   RefreshFailed,
   SignInNotConfirmed,
 } from "../features/requests/components/list-states.js";
-import { accessDenial } from "../lib/api/errors.js";
+import {
+  accessDenial,
+  ApiError,
+  type PictureToRead,
+} from "../lib/api/errors.js";
 import { AccessDeniedRoute } from "./access-denied-route.js";
 import { pageTitle, usePageTitle } from "./use-page-title.js";
 
@@ -105,6 +115,14 @@ function IndexersPage({
   const isCurrent = items.some(
     ({ id, revision }) => id === tested?.id && revision === tested.revision,
   );
+  // Somebody else removed it while a person read its picture, or before their answer arrived.
+  const isGone =
+    sites.data !== undefined &&
+    tested !== undefined &&
+    tested.id !== remove.variables?.id &&
+    !items.some(({ id }) => id === tested.id) &&
+    (pictureOf(test.error) !== undefined ||
+      (test.error instanceof ApiError && test.error.code === "not_found"));
   return (
     <>
       <PageHead
@@ -188,13 +206,7 @@ function IndexersPage({
                 onRetry={sites.refetch}
               />
             ) : null}
-            <TestResult
-              test={test}
-              isCurrent={isCurrent}
-              onConfirm={(site) => {
-                test.mutate({ site, confirmed: true });
-              }}
-            />
+            <TestResult test={test} isCurrent={isCurrent} isGone={isGone} />
             <ActionFailed
               summary={describeSiteError(
                 change.error ?? remove.error ?? again.error,
@@ -400,13 +412,15 @@ function IndexersAreOff(): ReactNode {
 function TestResult({
   test,
   isCurrent,
-  onConfirm,
+  isGone,
 }: Readonly<{
   test: ReturnType<typeof useTestIndexerSite>;
   isCurrent: boolean;
-  onConfirm: (site: IndexerSite) => void;
+  isGone: boolean;
 }>): ReactNode {
   const site = test.variables?.site;
+  const confirmed = test.variables?.confirmed ?? false;
+  const picture = pictureOf(test.error);
   const name = site?.name ?? "";
   const time = site?.definition === undefined ? "30 seconds" : "two minutes";
   return (
@@ -420,7 +434,24 @@ function TestResult({
               ? `${test.data.name} works.`
               : ""}
       </p>
-      {isCurrent && test.isError ? (
+      {isGone ? <p role="alert">{name}: It no longer exists.</p> : null}
+      {isCurrent && site !== undefined && picture !== undefined ? (
+        <TestPicture
+          name={name}
+          picture={picture}
+          onAnswer={(answer) => {
+            test.mutate({
+              site,
+              confirmed,
+              picture: { ticket: picture.ticket, answer },
+            });
+          }}
+          onNewPicture={() => {
+            test.mutate({ site, confirmed });
+          }}
+        />
+      ) : null}
+      {isCurrent && test.isError && picture === undefined ? (
         <div role="alert">
           <p>
             {name}: {describeSiteError(test.error)}
@@ -429,14 +460,69 @@ function TestResult({
             <button
               type="button"
               onClick={() => {
-                onConfirm(site);
+                test.mutate({ site, confirmed: true });
               }}
             >
               Send this login again
             </button>
           ) : null}
+          {site !== undefined && wantsNewPicture(test.error) ? (
+            <button
+              type="button"
+              onClick={() => {
+                test.mutate({ site, confirmed });
+              }}
+            >
+              Show a new picture
+            </button>
+          ) : null}
         </div>
       ) : null}
     </>
+  );
+}
+
+// The picture of a saved site. The test goes on with what somebody reads in it.
+function TestPicture({
+  name,
+  picture,
+  onAnswer,
+  onNewPicture,
+}: Readonly<{
+  name: string;
+  picture: PictureToRead;
+  onAnswer: (answer: string) => void;
+  onNewPicture: () => void;
+}>): ReactNode {
+  const [isMissing, setMissing] = useState(false);
+  return (
+    <form
+      aria-label={`Picture of ${name}`}
+      className="picture-of-site"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        const entered = new FormData(event.currentTarget).get(PICTURE_ANSWER);
+        if (entered === null) {
+          onNewPicture(); // The browser could not show this one.
+          return;
+        }
+        const answer = typeof entered === "string" ? entered.trim() : "";
+        setMissing(answer === "");
+        if (answer !== "") {
+          onAnswer(answer);
+        }
+      }}
+    >
+      <h2>{name}</h2>
+      <PictureQuestion
+        picture={picture}
+        error={isMissing ? "Enter what the picture shows." : undefined}
+        onNewPicture={onNewPicture}
+      />
+      <button type="submit" className="btn-primary">
+        Send the answer
+      </button>
+    </form>
   );
 }

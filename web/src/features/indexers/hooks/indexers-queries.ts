@@ -4,7 +4,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
-import type { IndexerSite, IndexerSiteInput } from "../api/indexer-schemas.js";
+import type {
+  IndexerSite,
+  IndexerSiteInput,
+  PictureAnswer,
+} from "../api/indexer-schemas.js";
 import { useModuleNews } from "../../modules/hooks/modules-queries.js";
 import { useIndexersApi } from "../indexers-context.js";
 
@@ -84,11 +88,16 @@ export function useTestIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: ({
       site,
       confirmed = false,
-    }: Readonly<{ site: IndexerSite; confirmed?: boolean }>) =>
-      api.test(site.id, confirmed),
+      picture,
+    }: Readonly<{
+      site: IndexerSite;
+      confirmed?: boolean;
+      picture?: PictureAnswer;
+    }>) => api.test(site.id, confirmed, picture),
     onError: news,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: sitesKey(accountId) }),
@@ -100,6 +109,7 @@ export function useRemoveIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: (site: IndexerSite) => api.remove(site.id),
     onError: news,
     onSettled: () =>
@@ -112,6 +122,7 @@ export function useRetrySiteUpdate(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: (site: IndexerSite) => api.retryUpdate(site.id),
     onError: news,
     onSettled: () =>
@@ -124,6 +135,7 @@ export function useSwitchIndexerSite(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: "always", // As useChange explains.
     mutationFn: (site: IndexerSite) => api.switch(site.id, !site.enabled),
     onError: news,
     onSettled: () =>
