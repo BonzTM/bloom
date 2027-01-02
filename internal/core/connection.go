@@ -134,7 +134,9 @@ func (h ConnectionHealth) Status() ConnectionStatus {
 		return ConnectionOK
 	case h.CheckedAt.Sub(*h.FailedSince) >= ConnectionFailureConfirmedAfter:
 		return ConnectionFailed
-	case h.AnsweredAt == nil:
+	case h.AnsweredAt == nil || h.AnsweredAt.After(*h.FailedSince):
+		// The answer is older than the failure. With a later time, it comes from a clock that
+		// went back since, and says nothing about now.
 		return ConnectionUnchecked
 	default:
 		return ConnectionOK

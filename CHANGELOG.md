@@ -313,6 +313,8 @@ contracts) gets an entry here.
 - A message no longer arrives twice when the database is busy right after the channel took it.
 - Bloom ends after `BLOOM_SHUTDOWN_GRACE` also when background work hangs, and says so in the log.
   A mail server that goes silent no longer holds up a stop.
+- When the clock of the server goes back while a service fails, the service no longer shows as
+  working for up to 30 seconds, and the time until its alert no longer starts again.
 - Something that was made a few seconds ago reads "just now", and no longer "in a moment".
 
 ### Added
