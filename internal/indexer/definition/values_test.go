@@ -255,9 +255,10 @@ func TestSD6HostileValuesAreRefused(t *testing.T) {
 }
 
 // SD-6: an expression that tries without end stops by itself, and its work ends: no
-// goroutine goes on. The control finds a match at once.
-func TestSD6ExpressionWithoutEndStops(t *testing.T) {
-	t.Parallel()
+// goroutine goes on. The control finds a match at once. The check reads the stacks of the
+// whole process, so this test is not parallel: the parallel ones also search, and they
+// wait until it is done.
+func TestSD6ExpressionWithoutEndStops(t *testing.T) { //nolint:paralleltest // See above.
 	expression, err := compileExpression(`^(a+)+$`)
 	if err != nil {
 		t.Fatal(err)
