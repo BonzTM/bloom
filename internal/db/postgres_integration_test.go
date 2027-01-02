@@ -64,6 +64,22 @@ func TestPostgresEngineSuite(t *testing.T) {
 	assertPostgresSchema(t, pool)
 }
 
+func TestPostgresPlans(t *testing.T) {
+	dsn := os.Getenv("BLOOM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("BLOOM_TEST_POSTGRES_DSN not set; skipping live PostgreSQL plan test")
+	}
+	pool, err := db.Open(t.Context(), config.DatabaseConfig{
+		Driver: config.DriverPostgres, DSN: ownSchema(t, dsn, "plans"), MaxOpenConns: 1, MaxIdleConns: 1,
+		ConnMaxLifetime: time.Hour, ConnMaxIdleTime: time.Hour,
+	}, discardLogger())
+	if err != nil {
+		t.Fatalf("Open postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	runPlanTests(t, pool, config.DriverPostgres)
+}
+
 func testConcurrentPostgresCrossSourceDeduplication(
 	t *testing.T, pool *sql.DB, fixture importFixture,
 ) {

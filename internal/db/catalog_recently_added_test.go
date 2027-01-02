@@ -21,9 +21,6 @@ func runRecentlyAddedEngineTests(t *testing.T, pool *sql.DB, driver config.Drive
 	t.Run("recently added lists newest active movies and series outside excluded libraries", func(t *testing.T) {
 		testRecentlyAddedTitles(t, pool, driver)
 	})
-	t.Run("recently added reads its partial index", func(t *testing.T) {
-		testRecentlyAddedUsesIndex(t, pool, driver)
-	})
 }
 
 func testRecentlyAddedTitles(t *testing.T, pool *sql.DB, driver config.Driver) {
@@ -137,61 +134,8 @@ func testRecentlyAddedUsesIndex(t *testing.T, pool *sql.DB, driver config.Driver
 		t.Fatal("recently added query has no sqlc header")
 	}
 	query = strings.Replace(query, "CAST(sqlc.arg(row_limit) AS BIGINT)", "20", 1)
-	query = strings.TrimSuffix(strings.TrimSpace(query), ";")
-	tx, err := pool.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	defer func() {
-		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-			t.Errorf("rollback: %v", rollbackErr)
-		}
-	}()
-	explain := "EXPLAIN QUERY PLAN "
-	if driver == config.DriverPostgres {
-		// The suite's table is tiny, so a sequential scan would win on cost.
-		if _, err = tx.ExecContext(t.Context(), "SET LOCAL enable_seqscan = off"); err != nil {
-			t.Fatalf("disable seqscan: %v", err)
-		}
-		explain = "EXPLAIN "
-	}
-	plan := readQueryPlan(t, tx, explain+query)
+	plan := explainCatalogQuery(t, pool, driver, query)
 	if !strings.Contains(plan, "library_items_recently_added_idx") {
 		t.Fatalf("recently added plan does not use its index:\n%s", plan)
 	}
-}
-
-func readQueryPlan(t *testing.T, tx *sql.Tx, query string) string {
-	t.Helper()
-	rows, err := tx.QueryContext(t.Context(), query)
-	if err != nil {
-		t.Fatalf("explain: %v", err)
-	}
-	defer func() { _ = rows.Close() }()
-	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatalf("plan columns: %v", err)
-	}
-	var plan strings.Builder
-	for rows.Next() {
-		values := make([]any, len(columns))
-		pointers := make([]any, len(columns))
-		for index := range values {
-			pointers[index] = &values[index]
-		}
-		if err = rows.Scan(pointers...); err != nil {
-			t.Fatalf("scan plan: %v", err)
-		}
-		for _, value := range values {
-			if text, ok := value.(string); ok {
-				plan.WriteString(text + "\n")
-			} else if raw, ok := value.([]byte); ok {
-				plan.WriteString(string(raw) + "\n")
-			}
-		}
-	}
-	if err = rows.Err(); err != nil {
-		t.Fatalf("plan rows: %v", err)
-	}
-	return plan.String()
 }

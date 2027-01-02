@@ -24,9 +24,6 @@ func runCatalogTitleEngineTests(t *testing.T, pool *sql.DB, driver config.Driver
 	t.Run("catalog title items resolve active items by kind and TMDB ID", func(t *testing.T) {
 		testCatalogTitleItems(t, pool, driver)
 	})
-	t.Run("catalog title items read their partial index", func(t *testing.T) {
-		testCatalogTitleItemsUsesIndex(t, pool, driver)
-	})
 }
 
 func testCatalogTitleItems(t *testing.T, pool *sql.DB, driver config.Driver) {
@@ -139,28 +136,10 @@ func testCatalogTitleItemsUsesIndex(t *testing.T, pool *sql.DB, driver config.Dr
 		t.Fatal("catalog title query has no sqlc header")
 	}
 	query = strings.NewReplacer(
-		"sqlc.arg(media_server_id)", "'"+catalogTitleServerID+"'", "sqlc.arg(item_type)", "'Movie'",
+		"sqlc.arg(media_server_id)", "'"+planServerID+"'", "sqlc.arg(item_type)", "'Movie'",
 		"sqlc.arg(tmdb_id)", "603", "CAST(sqlc.arg(row_limit) AS BIGINT)", "5",
 	).Replace(query)
-	query = strings.TrimSuffix(strings.TrimSpace(query), ";")
-	tx, err := pool.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	defer func() {
-		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-			t.Errorf("rollback: %v", rollbackErr)
-		}
-	}()
-	explain := "EXPLAIN QUERY PLAN "
-	if driver == config.DriverPostgres {
-		// The suite's table is tiny, so a sequential scan would win on cost.
-		if _, err = tx.ExecContext(t.Context(), "SET LOCAL enable_seqscan = off"); err != nil {
-			t.Fatalf("disable seqscan: %v", err)
-		}
-		explain = "EXPLAIN "
-	}
-	plan := readQueryPlan(t, tx, explain+query)
+	plan := explainCatalogQuery(t, pool, driver, query)
 	if !strings.Contains(plan, "library_items_tmdb_idx") {
 		t.Fatalf("catalog title plan does not use its index:\n%s", plan)
 	}
