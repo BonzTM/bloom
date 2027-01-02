@@ -48,6 +48,11 @@ func (b *Bloom) Beside(ctx context.Context, database *Database) (*Bloom, error) 
 		"BLOOM_DB_DRIVER="+database.Driver, "BLOOM_DB_DSN="+database.DSN)}, nil
 }
 
+// MoveTo changes the database of a stopped installation. Its address stays.
+func (b *Bloom) MoveTo(database *Database) {
+	b.settings = append(b.settings, "BLOOM_DB_DRIVER="+database.Driver, "BLOOM_DB_DSN="+database.DSN)
+}
+
 // Command prepares a command of Bloom that the caller runs. It has no terminal.
 func (b *Bloom) Command(ctx context.Context, binary string, settings []string, arguments ...string) *exec.Cmd {
 	command := exec.CommandContext(ctx, binary, arguments...)

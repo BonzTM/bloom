@@ -5,6 +5,7 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/test/runtime/harness"
 	"github.com/BonzTM/bloom/test/runtime/records"
 )
 
@@ -43,16 +45,24 @@ type upgrade struct {
 	withPages bool
 }
 
+// oneDay is longer than the time between the pages of the older version and the same pages
+// of the newer one. The statistics list the last 30 days, so a midnight takes one away.
+const oneDay = 5 * time.Minute
+
 func TestUpgrade(t *testing.T) {
 	if *older == "" {
 		return // TestWorkers is the one that runs.
 	}
 	t.Parallel() // The upgrade and the step back have their own installations.
-	ctx := expect(t, (len(upgradeChecks)+len(workers)+1)*len(strings.Split(*engines, ",")), 10*time.Minute)
+	ctx := expect(t, (len(upgradeChecks)+len(workers)+1)*len(strings.Split(*engines, ",")), 10*time.Minute+oneDay)
+	if err := harness.WaitPastMidnight(ctx, oneDay); err != nil {
+		t.Fatal(err)
+	}
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
 			s := newSite(ctx, t, engine, engine, *older)
+			s.comeFromBackup(ctx, t)
 			state := &upgrade{withPages: true}
 			s.fill(ctx, t, state, time.Minute)
 			state.before = s.stoppedSnapshot(ctx, t)
@@ -69,6 +79,38 @@ func TestUpgrade(t *testing.T) {
 				checkStoredEndDate(ctx, t, s, state)
 			})
 		})
+	}
+}
+
+// comeFromBackup moves the installation to a new database with the backup and the
+// restore of its own version, as after the loss of a disk. People then go on to use it.
+// A version without the restore stays where it is.
+func (s *site) comeFromBackup(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if _, exists := s.snapshot(ctx, t)["restores"]; !exists {
+		return
+	}
+	// A first sync that has ended is not repeated after the start, where it would be in the
+	// way of the next one. Bloom refuses the request when the first one runs already.
+	path := "/media-servers/" + s.serverID + "/catalog/sync"
+	if status, _, err := s.api.Send(ctx, http.MethodPost, path, nil); err != nil || status != http.StatusAccepted && status != http.StatusConflict {
+		t.Fatalf("the first sync: %d, %v", status, err)
+	}
+	s.waitSyncEnd(ctx, t)
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	file := s.backupFile(ctx, t, s.binary)
+	restored, err := harness.NewDatabase(ctx, s.database.Driver, t.TempDir())
+	t.Cleanup(func() { closeIt(t, restored.Close) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.database = restored
+	s.bloom.MoveTo(restored)
+	target{database: restored, bloom: s.bloom}.restore(ctx, t, s.binary, file)
+	if err := s.bloom.Start(ctx, s.binary); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -93,7 +135,6 @@ func (s *site) snapshot(ctx context.Context, t *testing.T) records.Snapshot {
 // emptyTables have no record in the older installation, each for its reason.
 var emptyTables = map[string]string{
 	"account_username_migration_backup": "only migration 00004 writes it, for usernames of a version before that",
-	"restores":                          "only bloom restore writes it, in the database that it makes",
 }
 
 // checkFilled: a comparison of empty tables proves nothing.

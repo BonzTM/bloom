@@ -121,7 +121,7 @@ func newRestoreRun(ctx context.Context, t *testing.T, engine string) *restoreRun
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.file = s.backupFile(ctx, t)
+	run.file = s.backupFile(ctx, t, *binary)
 	if run.backup, err = records.ReadBackup(bytes.NewReader(run.file), func(string, records.Row) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +146,10 @@ func withoutEmptyTables(digests map[string]records.Digest) map[string]records.Di
 	return left
 }
 
-func (s *site) backupFile(ctx context.Context, t *testing.T) []byte {
+func (s *site) backupFile(ctx context.Context, t *testing.T, version string) []byte {
 	t.Helper()
 	name := filepath.Join(t.TempDir(), "backup.zip")
-	if _, err := s.bloom.Backup(ctx, *binary, name, t.TempDir()); err != nil {
+	if _, err := s.bloom.Backup(ctx, version, name, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	file, err := os.ReadFile(name)
@@ -644,7 +644,7 @@ func checkRestoredText(ctx context.Context, t *testing.T, r *restoreRun) {
 	if err != nil || changed != 1 {
 		t.Fatalf("%d watches have the old ID, %v", changed, err)
 	}
-	file := s.backupFile(ctx, t)
+	file := s.backupFile(ctx, t, *binary)
 	into := r.newTarget(ctx, t, "postgres")
 	code, output := into.run(ctx, t, *binary, nil, file, "restore", "--yes")
 	if code != 8 || !strings.Contains(output, "table watches, column device_id, record ") {
