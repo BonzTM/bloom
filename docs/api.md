@@ -117,6 +117,10 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   `bloom`: it still waits for the answer, made no call, or stopped, such as when the module went off.
 - `GET /api/v1/indexers/searches/{id}/results` lists what was found, the newest first. A result has
   no link, because links of sites often hold a key.
+- `POST /api/v1/indexers/releases/{id}/file` gets the file of a result, with the `id` from the results. The
+  answer is the file, or `{"magnet": "..."}`. It is not a GET, because it counts for the daily limit
+  of files. `429` with `indexer_site_waits` says in `until` when the next one can start. `409` with
+  `release_moved` means that the address of the site has changed: search again.
 - You see only your own searches. The one of somebody else is `404`.
 - Three searches of one account can run at once. One more is `429` with `too_many_searches`.
 - After 24 hours the results are deleted, and the answer is `410` with `search_expired`. After 7 days it is `404`.

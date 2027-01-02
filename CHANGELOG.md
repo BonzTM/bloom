@@ -414,6 +414,10 @@ contracts) gets an entry here.
   [Find releases](docs/indexers.md#find-releases). Accounts with `releases.search` can read the names of
   the modules and whether they are on, from `GET /api/v1/modules`. The details of a series have
   the new optional field `tvdb_id`.
+- **Save** beside a release gets its file from the site, or its magnet link. `POST
+  /api/v1/indexers/releases/{id}/file` does the same. It counts for the daily limit of files of the site. New
+  codes are `indexer_site_waits`, with `until`, and `release_moved`. The security events have `release.save`
+  with the site and the ID of the result, and not the title.
 - Alerts. When a media server or a download manager has failed for 10 minutes, each notification
   channel with **Alerts** turned on gets one message, and one more when it has worked for 15
   minutes again. This is off for every channel. **Settings → Alerts** lists what is open. The

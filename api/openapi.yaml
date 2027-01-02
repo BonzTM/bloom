@@ -1852,6 +1852,45 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/releases/{id}/file:
+    post:
+      tags: [indexers]
+      operationId: saveReleaseFile
+      summary: Get the file of a result, or its magnet link.
+      description: |
+        Requires `releases.search`, and works only for a result of an own search. Bloom gets the file from
+        the site, which counts for the daily limit of files. So this is not a GET. A file can have 100 MiB.
+        When the site has a magnet link instead, the answer is JSON with the link, and the site gets no call.
+
+        `422` with `indexer_check_failed` says in `reason` why there is no file, such as `gone`, or `malformed`
+        for a web page. `409` is `indexer_site_off`, `indexer_site_busy`, `indexer_site_changed`, or `release_moved`: the
+        site has another address since the search, so search again.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, description: The `id` of a release in the results., schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: The file, or the magnet link.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+            X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+            Content-Disposition:
+              description: The title of the release as a file name. Absent for a magnet link.
+              schema: { type: string }
+          content:
+            application/x-nzb: { schema: { type: string, format: binary } }
+            application/x-bittorrent: { schema: { type: string, format: binary } }
+            application/json: { schema: { $ref: "#/components/schemas/ReleaseMagnet" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/SearchExpired" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/IndexerSiteWaits" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/IndexersPaused" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/modules:
     get:
       tags: [modules]
@@ -5215,6 +5254,17 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    IndexerSiteWaits:
+      description: The site gets no call until the time in `until` (`indexer_site_waits`).
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+        Retry-After:
+          description: The seconds until then.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     SearchExpired:
       description: The search is older than 24 hours, so its results are gone (`search_expired`).
       headers:
@@ -8280,6 +8330,12 @@ components:
           type: object
           description: How many results could not be used, for each reason.
           additionalProperties: { type: integer, minimum: 1 }
+    ReleaseMagnet:
+      type: object
+      required: [magnet]
+      additionalProperties: false
+      properties:
+        magnet: { type: string, pattern: "^magnet:[?]" }
     ReleasesResponse:
       type: object
       required: [items, next_cursor]
@@ -8523,7 +8579,7 @@ components:
           properties:
             code:
               not:
-                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed, download_client_check_failed]
+                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed, download_client_check_failed, indexer_site_waits]
           not:
             required: [reason]
         - title: Media-server failure
@@ -8547,10 +8603,14 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, malformed, limited, unavailable, timeout, too_large, rejected, certificate,
-                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address,
-            wrong_protocol, limited, timeout, too_large, rejected, certificate, invalid_address, forbidden_address,
-            private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
+              enum: [unauthorized, wrong_protocol, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
+                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
+        - title: An indexer site that gets no call for now
+          properties:
+            code: { const: indexer_site_waits }
+            reason:
+              enum: [unauthorized, wrong_protocol, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
+                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, daily_limit]
       properties:
         code:
           $ref: "#/components/schemas/ErrorCode"
@@ -8563,7 +8623,9 @@ components:
         reason:
           type: string
           description: |
-            For `indexer_check_failed` it is what the operator can act on.
+            For `indexer_check_failed` it is what the operator can act on. `gone` says that the site does not
+            have the file of a release any more. For `indexer_site_waits` it is the last failure of the
+            site, or `daily_limit`.
             Present only for `media_server_failure`, `download_manager_failure`,
             `metadata_provider_failure`, `indexer_check_failed`, and `download_client_check_failed`. For
             the last two, it names what the operator can act on. For metadata failures, `unreachable`
@@ -8579,7 +8641,11 @@ components:
           enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large,
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
-            old_version, unknown_category, host_refused, access_denied, banned, blocked_address]
+            old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit]
+        until:
+          type: string
+          format: date-time
+          description: When the site can get the next call. Only with `indexer_site_waits`.
         modules:
           type: array
           description: |
@@ -8610,6 +8676,8 @@ components:
         - indexer_site_changed
         - indexer_site_off
         - indexer_site_busy
+        - indexer_site_waits
+        - release_moved
         - search_expired
         - too_many_searches
         - module_switched_again

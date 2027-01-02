@@ -1,3 +1,5 @@
+import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
+import { ApiError, type SitePause } from "../../../lib/api/errors.js";
 import type { MetadataDetails } from "../../requests/api/metadata-schemas.js";
 import type { IndexerProtocol } from "../api/indexer-schemas.js";
 import {
@@ -58,6 +60,57 @@ export function skippedText(skipped: SearchedSite["skipped"]): string {
       `${String(count)} ${SKIPPED[reason] ?? "for another reason"}`,
   );
   return `${String(total)} skipped: ${parts.join(", ")}.`;
+}
+
+// Why there is no file, in the words of somebody who wanted to save it.
+const NO_FILE: Readonly<Record<string, string>> = {
+  gone: "does not have this file any more.",
+  malformed: "sent something else, such as a web page.",
+  too_large: "sent more than 100 MiB, which Bloom does not take.",
+  rejected: "refuses this file.",
+  unauthorized: "refuses the API key of Bloom.",
+  limited: "says that there were too many calls.",
+  unavailable: "does not answer.",
+  timeout: "took too long to answer.",
+};
+
+function saveErrors(site: string): Readonly<Record<string, string>> {
+  const busy = `Bloom is still busy with ${site}. Try again in a minute.`;
+  return {
+    search_expired: "This result is from yesterday. Search again.",
+    release_moved: `The settings of ${site} have changed since this search. Search again.`,
+    indexer_site_off: `${site} is turned off.`,
+    indexer_site_busy: busy,
+    indexer_site_changed: busy,
+    not_found: "This result is not there any more. Search again.",
+  };
+}
+
+export function describeSaveError(error: unknown, site: string): string {
+  if (error instanceof ApiError) {
+    const { code, siteCheck } = error;
+    if (siteCheck?.reason === "host_not_allowed") {
+      return `${site} sends Bloom to ${siteCheck.host ?? "another address"}, which is not allowed.`;
+    }
+    if (siteCheck !== undefined) {
+      return `${site} ${NO_FILE[siteCheck.reason] ?? "has settings in Bloom that do not work any more."}`;
+    }
+    const known = code === undefined ? undefined : saveErrors(site)[code];
+    if (known !== undefined) {
+      return known;
+    }
+  }
+  return (
+    describeAuthorityError(error, "The file did not arrive. Try again.") ??
+    "The file did not arrive. Try again."
+  );
+}
+
+// Why Bloom does not ask the site now. The page adds until when.
+export function pauseText({ reason }: SitePause, site: string): string {
+  return reason === "daily_limit"
+    ? `The daily limit of files of ${site} is reached.`
+    : `Bloom waits after a failure: ${site} ${NO_FILE[reason] ?? "did not work."}`;
 }
 
 export function countText(count: number, one: string, more: string): string {

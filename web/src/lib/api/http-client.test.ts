@@ -183,3 +183,33 @@ it("fails a request that no MSW handler covers", async () => {
 it("refuses a base URL that is not HTTP", () => {
   expect(() => new ApiClient(new URL("ftp://localhost/"))).toThrow(TypeError);
 });
+
+// The headers are what the server writes for these names.
+it.each([
+  [
+    'attachment; filename="Film; Directors Cut.torrent"',
+    "Film; Directors Cut.torrent",
+  ],
+  ["attachment; filename=ubuntu.torrent", "ubuntu.torrent"],
+  [
+    "attachment; filename*=utf-8''Am%C3%A9lie%3B%20Directors%20Cut.nzb",
+    "Amélie; Directors Cut.nzb",
+  ],
+])("names a file by %s", async (disposition, name) => {
+  server.use(
+    http.post(
+      "*/file",
+      () =>
+        new HttpResponse("content", {
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": disposition,
+          },
+        }),
+    ),
+  );
+
+  await expect(
+    client.requestFile("file", z.object({}), { method: "POST" }),
+  ).resolves.toMatchObject({ name });
+});

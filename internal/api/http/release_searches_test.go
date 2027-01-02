@@ -24,6 +24,9 @@ type fakeReleaseSearches struct {
 	cursor  *core.ReleaseCursor
 	err     error
 	calls   int
+	saved   core.FoundRelease
+	savedID string
+	file    core.IndexerFile
 }
 
 func (f *fakeReleaseSearches) search() core.ReleaseSearch {
@@ -51,6 +54,12 @@ func (f *fakeReleaseSearches) Get(_ context.Context, account, _ string) (core.Re
 	f.calls++
 	f.account = account
 	return f.search(), f.err
+}
+
+func (f *fakeReleaseSearches) SaveFile(_ context.Context, account, id string) (core.FoundRelease, core.IndexerFile, error) {
+	f.calls++
+	f.account, f.savedID = account, id
+	return f.saved, f.file, f.err
 }
 
 func (f *fakeReleaseSearches) List(_ context.Context, account, _ string, after *core.ReleaseCursor, pageSize int) ([]core.StoredRelease, error) {
@@ -137,7 +146,7 @@ func TestReleaseSearchFailures(t *testing.T) {
 func TestReleaseSearchesNeedTheirPermission(t *testing.T) {
 	h, cookie := newIndexerHarness(t)
 	h.authorization.permissions[h.store.accounts["alice"].ID] = []core.Permission{core.PermissionAdminSettings}
-	for _, call := range [][2]string{{http.MethodPost, releaseSearchesPath}, {http.MethodGet, releaseSearchPath}, {http.MethodGet, releaseSearchPath + "/results"}} {
+	for _, call := range [][2]string{{http.MethodPost, releaseSearchesPath}, {http.MethodGet, releaseSearchPath}, {http.MethodGet, releaseSearchPath + "/results"}, {http.MethodPost, releaseFilePath}} {
 		h.audit.reset()
 		if got := h.sendJSON(t, call[0], call[1], `{"kind":"text","text":"x"}`, cookie); got.Code != http.StatusForbidden {
 			t.Errorf("%s %s = %d", call[0], call[1], got.Code)

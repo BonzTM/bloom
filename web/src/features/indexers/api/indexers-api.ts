@@ -1,6 +1,7 @@
 import {
   PROBE_TIMEOUT_MS,
   type ApiClient,
+  type DownloadedFile,
 } from "../../../lib/api/http-client.js";
 import {
   definitionStateSchema,
@@ -14,6 +15,7 @@ import {
 } from "./indexer-schemas.js";
 
 import {
+  releaseMagnetSchema,
   releaseSearchSchema,
   releasesPageSchema,
   type ReleaseQuery,
@@ -27,6 +29,8 @@ const DEFINITIONS_PATH = "api/v1/indexers/definitions";
 // As long as the server waits for a file by default, and then reads it.
 const UPLOAD_TIMEOUT_MS = 11 * 60_000;
 const SEARCHES_PATH = "api/v1/indexers/searches";
+// A file can be large, and the site can be slow.
+const FILE_TIMEOUT_MS = 300_000;
 
 export class IndexersApi {
   readonly #client: ApiClient;
@@ -152,6 +156,15 @@ export class IndexersApi {
       `${SEARCHES_PATH}/${encodeURIComponent(id)}/results?${query.toString()}`,
       releasesPageSchema,
       { signal },
+    );
+  }
+
+  // The site gets a call for it, which counts for its daily limit.
+  saveFile(id: string): Promise<DownloadedFile | { magnet: string }> {
+    return this.#client.requestFile(
+      `api/v1/indexers/releases/${encodeURIComponent(id)}/file`,
+      releaseMagnetSchema,
+      { method: "POST", timeoutMs: FILE_TIMEOUT_MS },
     );
   }
 }

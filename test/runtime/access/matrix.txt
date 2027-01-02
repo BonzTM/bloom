@@ -487,6 +487,14 @@ PUT /indexers/definitions/source
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .set.problems 0, .source.allowed_hosts 1 | changes ~definition_source(id=1) address=https://sets.invalid/set.zip hosts=files.invalid load_wanted=1 | logs definition_source.update success
+POST /indexers/releases/{id}/file
+	needs: releases.search
+	other needs: nobody, else 404 not_found
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	own: almost owner, owner | 200 | changes +indexer_site_uses(id=<new indexer_site_uses 1> kind=fetch site_id=«indexer site» used_at=<now>) | logs release.save success saved
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing releases.search
+	other: almost owner, owner | 404 not_found | logs release.save failure not_found
 POST /indexers/searches
 	needs: releases.search
 	fields: .created_at .expires_at .finished .found .id .query .query.kind .query.text .sites .sites[].found .sites[].from .sites[].id .sites[].name .sites[].skipped .sites[].state

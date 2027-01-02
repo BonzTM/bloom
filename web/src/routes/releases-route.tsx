@@ -25,10 +25,12 @@ import {
 } from "../features/indexers/components/release-format.js";
 import { ReleaseSearchForm } from "../features/indexers/components/release-search-form.js";
 import { ReleasesTable } from "../features/indexers/components/releases-table.js";
+import { keepFile } from "../features/indexers/components/save-release.js";
 import { SearchedSites } from "../features/indexers/components/searched-sites.js";
 import {
   useReleases,
   useReleaseSearch,
+  useSaveRelease,
   useStartReleaseSearch,
 } from "../features/indexers/hooks/release-queries.js";
 import {
@@ -117,7 +119,7 @@ function ReleasesPage({ accountId, mayChangeSites }: PageProps): ReactNode {
     <>
       <PageHead
         title="Find releases"
-        intro="Asks every site that is on. Nothing is downloaded."
+        intro="Asks every site that is on. Save a file to give it to your download client."
       />
       <section className="card" aria-label="What to look for">
         {titled.loading ? (
@@ -277,6 +279,8 @@ function Found({
   mayChangeSites,
 }: PageProps & Readonly<{ search: ReleaseSearch; lost: boolean }>): ReactNode {
   const releases = useReleases(accountId, search);
+  const save = useSaveRelease(accountId, keepFile);
+  useSessionRecheck(accessDenial(save.error) !== undefined, save.submittedAt);
   const items = releases.data?.pages.flatMap((page) => page.items) ?? [];
   const summary = summaryText(search);
   return (
@@ -299,7 +303,7 @@ function Found({
       ) : null}
       <SearchedSites sites={search.sites} mayChangeSites={mayChangeSites} />
       {search.found === 0 ? null : items.length > 0 ? (
-        <ReleasesTable releases={items} />
+        <ReleasesTable releases={items} save={save} />
       ) : releases.isError ? (
         <LoadFailed noun="releases" onRetry={releases.refetch} />
       ) : (

@@ -10,7 +10,12 @@ import {
   isModuleOff,
   useModuleNews,
 } from "../../modules/hooks/modules-queries.js";
-import type { ReleaseQuery, ReleaseSearch } from "../api/release-schemas.js";
+import type { DownloadedFile } from "../../../lib/api/http-client.js";
+import type {
+  Release,
+  ReleaseQuery,
+  ReleaseSearch,
+} from "../api/release-schemas.js";
 import { useIndexersApi } from "../indexers-context.js";
 
 const RUNNING_INTERVAL_MS = 1_000;
@@ -103,5 +108,26 @@ export function useStartReleaseSearch(accountId: string) {
     onSuccess: (search) => {
       queryClient.setQueryData(searchKey(accountId, search.id), search);
     },
+  });
+}
+
+// Saves one file at a time. The list of the results stays as it is.
+export function useSaveRelease(
+  accountId: string,
+  onFile: (file: DownloadedFile) => void,
+) {
+  const api = useIndexersApi();
+  const news = useModuleNews(accountId);
+  return useMutation({
+    mutationFn: async ({ id }: Pick<Release, "id">) => {
+      const answer = await api.saveFile(id);
+      if ("magnet" in answer) {
+        return answer.magnet;
+      }
+      onFile(answer); // The file itself stays out of the cache.
+      return undefined;
+    },
+    networkMode: "always", // As useChange explains.
+    onError: news,
   });
 }

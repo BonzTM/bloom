@@ -462,6 +462,7 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodPost, path: "/api/v1/indexers/searches", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/indexers/searches/{id}", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true},
 		{method: http.MethodGet, path: "/api/v1/indexers/searches/{id}/results", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true},
+		{method: http.MethodPost, path: "/api/v1/indexers/releases/{id}/file", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true, streaming: true, passiveSession: true},
 	}
 }
 

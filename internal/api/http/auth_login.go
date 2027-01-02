@@ -432,7 +432,7 @@ func maintenanceRouteResource(pattern string) string {
 	case "/api/v1/indexers/definitions", "/api/v1/indexers/definitions/source", "/api/v1/indexers/definitions/set",
 		"/api/v1/indexers/definitions/retry", "/api/v1/indexers/definitions/sites", "/api/v1/indexers/definitions/sites/{id}":
 		return auditResourceDefinitions
-	case "/api/v1/indexers/searches", "/api/v1/indexers/searches/{id}", "/api/v1/indexers/searches/{id}/results":
+	case "/api/v1/indexers/searches", "/api/v1/indexers/searches/{id}", "/api/v1/indexers/searches/{id}/results", "/api/v1/indexers/releases/{id}/file":
 		return auditResourceReleaseSearches
 	case "/api/v1/imports", "/api/v1/imports/{id}", "/api/v1/imports/{id}/cancel":
 		return auditResourceImports

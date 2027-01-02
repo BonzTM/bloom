@@ -1,4 +1,4 @@
-import { expect, it } from "@jest/globals";
+import { afterEach, expect, it, jest } from "@jest/globals";
 import {
   focusManager,
   onlineManager,
@@ -15,6 +15,7 @@ import {
 } from "../mocks/handlers.js";
 import { indexerRefusal, setMockModule } from "../mocks/indexer-handlers.js";
 import {
+  MOCK_MAGNET,
   MOCK_SEARCH_ID,
   mockRelease,
   mockSearchedSite as site,
@@ -26,6 +27,10 @@ import { openAccountMenu } from "../test/account-menu.js";
 import { createGate } from "../test/gate.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 const SEARCH = "*/api/v1/indexers/searches/:id";
 
@@ -538,4 +543,157 @@ it("looks again when the time of the results is over", async () => {
 function comeBack(): void {
   focusManager.setFocused(false);
   focusManager.setFocused(true);
+}
+
+// jsdom cannot save a file, so the two ends of it are watched.
+function watchDownloads(): { name: string; content: Blob | undefined }[] {
+  const saved: { name: string; content: Blob | undefined }[] = [];
+  let content: Blob | undefined;
+  URL.createObjectURL = (blob) => {
+    content = blob instanceof Blob ? blob : undefined;
+    return "blob:http://localhost/1";
+  };
+  URL.revokeObjectURL = () => undefined;
+  jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    saved.push({ name: this.download, content });
+  });
+  return saved;
+}
+
+it("saves a file under its title, and a second one after it", async () => {
+  const user = userEvent.setup();
+  signInSearcher();
+  const saved = watchDownloads();
+  setMockSearch(
+    [site("Alpha", { found: 2 })],
+    [mockRelease(1, { title: "Zoë 1" }), mockRelease(2)],
+  );
+  const results = await openSearch();
+  await user.click(await screen.findByRole("button", { name: "Save Zoë 1" }));
+  expect(await within(results).findByText("Saved.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Save Release 2" }));
+  await waitFor(() => {
+    expect(saved.map(({ name }) => name)).toEqual([
+      "Zoë 1.torrent",
+      "Release 2.torrent",
+    ]);
+  });
+  expect(saved[0]?.content?.size).toBe("a file".length);
+});
+
+it("shows a magnet link to open or to copy", async () => {
+  const user = userEvent.setup();
+  signInSearcher();
+  const saved = watchDownloads();
+  setMockSearch(
+    [site("Alpha", { found: 1 })],
+    [mockRelease(1, { title: "Magnet 1" })],
+  );
+  const copied = jest.spyOn(navigator.clipboard, "writeText");
+  await openSearch();
+  await user.click(
+    await screen.findByRole("button", { name: "Save Magnet 1" }),
+  );
+  const link = await screen.findByRole("group", { name: "Magnet link" });
+  expect(
+    within(link).getByRole("link", { name: "Open it for Magnet 1" }),
+  ).toHaveAttribute("href", MOCK_MAGNET);
+  await user.click(within(link).getByRole("button", { name: "Copy" }));
+  expect(await within(link).findByText("Copied.")).toBeVisible();
+  expect(copied).toHaveBeenCalledWith(MOCK_MAGNET);
+  expect(saved).toEqual([]);
+});
+
+it("shows the magnet link to select when the page has no clipboard, as over plain HTTP", async () => {
+  const user = userEvent.setup();
+  signInSearcher();
+  setMockSearch(
+    [site("Alpha", { found: 1 })],
+    [mockRelease(1, { title: "Magnet 1" })],
+  );
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  });
+  await openSearch();
+  await user.click(
+    await screen.findByRole("button", { name: "Save Magnet 1" }),
+  );
+  const link = within(
+    await screen.findByRole("group", { name: "Magnet link" }),
+  );
+  await user.click(link.getByRole("button", { name: "Copy" }));
+  expect(
+    await link.findByText(
+      "Copying failed. Select the link and copy it by hand.",
+    ),
+  ).toBeVisible();
+  expect(link.getByText(MOCK_MAGNET)).toBeVisible();
+});
+
+it.each([
+  [
+    429,
+    "indexer_site_waits",
+    { reason: "daily_limit", until: inHours(3) },
+    /^The daily limit of files of Alpha is reached\. The next file can be saved in 3 h/u,
+  ],
+  [
+    429,
+    "indexer_site_waits",
+    { reason: "unavailable", until: inHours(1) },
+    /^Bloom waits after a failure: Alpha does not answer\./u,
+  ],
+  [
+    422,
+    "indexer_check_failed",
+    { reason: "gone" },
+    "Alpha does not have this file any more.",
+  ],
+  [
+    422,
+    "indexer_check_failed",
+    { reason: "malformed" },
+    "Alpha sent something else, such as a web page.",
+  ],
+  [
+    422,
+    "indexer_check_failed",
+    { reason: "host_not_allowed", host: "files.example.com" },
+    "Alpha sends Bloom to files.example.com, which is not allowed.",
+  ],
+  [410, "search_expired", {}, "This result is from yesterday. Search again."],
+  [
+    409,
+    "release_moved",
+    {},
+    "The settings of Alpha have changed since this search. Search again.",
+  ],
+  [503, "unavailable", {}, /Try again/u],
+])(
+  "says beside the result why there is no file: %i %s %j",
+  async (status, code, more, text) => {
+    const user = userEvent.setup();
+    signInSearcher();
+    setMockSearch([site("Alpha", { found: 1 })], [mockRelease(1)]);
+    server.use(
+      http.post("*/api/v1/indexers/releases/:id/file", () =>
+        indexerRefusal(status, code, more),
+      ),
+    );
+    await openSearch();
+    await user.click(
+      await screen.findByRole("button", { name: "Save Release 1" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(
+      screen.getByRole("button", { name: "Save Release 1" }),
+    ).toBeVisible();
+  },
+);
+
+function inHours(hours: number): string {
+  return new Date(Date.now() + hours * 3_600_000 + 30_000).toISOString();
 }

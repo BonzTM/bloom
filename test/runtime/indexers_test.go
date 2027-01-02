@@ -400,7 +400,7 @@ func checkIndexerSecrets(ctx context.Context, t *testing.T, s *site) {
 	for table, content := range s.snapshot(ctx, t) {
 		for _, row := range content.Rows {
 			for column, value := range row {
-				if strings.Contains(value, standin.IndexerKey) {
+				if standin.HasIndexerKey(value) {
 					t.Errorf("%s.%s has the key", table, column)
 				}
 				named = named || strings.Contains(value, "Right again")
@@ -414,7 +414,7 @@ func checkIndexerSecrets(ctx context.Context, t *testing.T, s *site) {
 		}
 		content, err := os.ReadFile(path)
 		files++
-		if strings.Contains(string(content), standin.IndexerKey) {
+		if standin.HasIndexerKey(string(content)) {
 			t.Errorf("%s has the key", filepath.Base(path))
 		}
 		return err

@@ -1,13 +1,19 @@
 import type { ReactNode } from "react";
 import { When } from "../../../components/when.js";
 import type { Release } from "../api/release-schemas.js";
+import type { useSaveRelease } from "../hooks/release-queries.js";
+import { SaveRelease } from "./save-release.js";
 import { releaseKind, sizeText } from "./release-format.js";
 
 // What the sites list. Each text comes from a site, and is only ever text here. Without room
 // for the columns, each release is a block.
 export function ReleasesTable({
   releases,
-}: Readonly<{ releases: readonly Release[] }>): ReactNode {
+  save,
+}: Readonly<{
+  releases: readonly Release[];
+  save: ReturnType<typeof useSaveRelease>;
+}>): ReactNode {
   return (
     <div
       className="table-scroll releases-box"
@@ -24,6 +30,7 @@ export function ReleasesTable({
             <th scope="col">Size</th>
             <th scope="col">Listed</th>
             <th scope="col">Seeders</th>
+            <th scope="col">File</th>
           </tr>
         </thead>
         <tbody>
@@ -52,6 +59,9 @@ export function ReleasesTable({
                 {release.protocol === "newznab"
                   ? "–"
                   : (release.seeders?.toLocaleString("en") ?? "Not known")}
+              </td>
+              <td data-label="File" className="release-file">
+                <SaveRelease release={release} save={save} />
               </td>
             </tr>
           ))}

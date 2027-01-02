@@ -27,18 +27,22 @@ var searchChecks = []struct {
 	{"accounts", checkSearchesOfAccounts},
 	{"titles", checkSearchOfTitles},
 	{"daily-limit", checkSearchLimit},
+	{"save-files", checkSaveFiles},
+	{"file-limit", checkFileLimit},
 	{"module-off", checkModuleOffDuringSearches},
 	{"dead-process", checkSearchOfDeadProcess},
 	{"a-day-later", checkSearchADayLater},
+	{"secrets", checkSearchSecrets},
 }
 
 // searchSite has a second process on the same database, and people who may search.
 type searchSite struct {
 	*site
 
-	second *harness.Bloom
-	ids    map[string]string // of the sites, by name
-	people []string          // names of accounts with only releases.search
+	second    *harness.Bloom
+	collector *standin.Collector
+	ids       map[string]string // of the sites, by name
+	people    []string          // names of accounts with only releases.search
 }
 
 func TestSearches(t *testing.T) {
@@ -63,7 +67,13 @@ func TestSearches(t *testing.T) {
 
 func newSearchSite(ctx context.Context, t *testing.T, engine string) *searchSite {
 	t.Helper()
-	s := &searchSite{site: newSite(ctx, t, engine, engine+"-searches", *binary), ids: map[string]string{}}
+	collector, err := standin.NewCollector(ctx, *address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIt(t, collector.Close) })
+	traces := []string{"BLOOM_OTLP_ENDPOINT=" + strings.TrimPrefix(collector.URL, "http://"), "BLOOM_OTLP_INSECURE=true", "BLOOM_TRACE_SAMPLE_RATIO=1"}
+	s := &searchSite{site: newSite(ctx, t, engine, engine+"-searches", *binary, traces...), collector: collector, ids: map[string]string{}}
 	s.switchModule(ctx, t, "indexers", true)
 	for name, path := range map[string]string{"Three": "/three", "Empty": "/empty", "Broken": "/broken", "Silent": "/silent"} {
 		var saved indexerSite
@@ -76,7 +86,6 @@ func newSearchSite(ctx context.Context, t *testing.T, engine string) *searchSite
 		s.do(ctx, t, http.StatusCreated, "search-"+name, http.MethodPost, "/accounts", object{"username": name, "password": memberPassword, "role_ids": []string{role.ID}}, nil)
 		s.people = append(s.people, name)
 	}
-	var err error
 	if s.second, err = s.bloom.Beside(ctx, s.database); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +217,7 @@ func checkSearchAtDifferentSites(ctx context.Context, t *testing.T, s *searchSit
 	for table, content := range s.snapshot(ctx, t) { // IX-11: each link and each ID of the three has the key.
 		for _, row := range content.Rows {
 			for column, value := range row {
-				if strings.Contains(value, standin.IndexerKey) {
+				if standin.HasIndexerKey(value) {
 					t.Errorf("%s.%s has the key", table, column)
 				}
 			}

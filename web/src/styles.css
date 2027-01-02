@@ -2884,7 +2884,8 @@ form[role="search"]:not(.global-search) {
   padding: var(--space-5);
 }
 
-.invite-link code {
+.invite-link code,
+.link-text {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -4884,7 +4885,7 @@ a.calendar-release:hover {
 }
 
 /* Without room for the columns, each release is a block with a name before each value. */
-@container (width < 46rem) {
+@container (width < 56rem) {
   .releases,
   .releases tbody,
   .releases caption {
@@ -4927,4 +4928,14 @@ a.calendar-release:hover {
     display: block;
     font-size: 0.75rem;
   }
+}
+
+.releases .release-file {
+  min-width: 9rem;
+}
+
+.release-failed {
+  color: var(--danger);
+  max-width: 18rem;
+  white-space: normal;
 }

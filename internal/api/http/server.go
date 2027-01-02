@@ -221,6 +221,7 @@ type Server struct {
 	modules                moduleSwitches
 	indexerSites           indexerSites
 	releaseSearches        releaseSearches
+	saving                 chan struct{}
 	alerts                 core.AlertReader
 	trails                 trailReader
 	downloadClients        downloadClients
@@ -544,6 +545,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		modules:                deps.Modules,
 		indexerSites:           deps.IndexerSites,
 		releaseSearches:        deps.ReleaseSearches,
+		saving:                 make(chan struct{}, savingAtOnce),
 		alerts:                 deps.Alerts,
 		trails:                 deps.Trails,
 		downloadClients:        deps.DownloadClients,
