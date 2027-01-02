@@ -1,0 +1,78 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/db/postgres"
+)
+
+type postgresDefinitionQueries struct{ q *postgres.Queries }
+
+func newPostgresDefinitionSets(pool *sql.DB) *DefinitionSetStore {
+	return &DefinitionSetStore{
+		queries: postgresDefinitionQueries{postgres.New(pool)},
+		write: func(ctx context.Context, work func(definitionQueries) error) error {
+			return withTransaction(ctx, pool, func(tx *sql.Tx) error {
+				return work(postgresDefinitionQueries{postgres.New(tx)})
+			})
+		},
+	}
+}
+
+func (d postgresDefinitionQueries) source(ctx context.Context) (core.DefinitionSourceState, error) {
+	row, err := d.q.GetDefinitionSource(ctx)
+	if err != nil {
+		return core.DefinitionSourceState{}, err
+	}
+	return storedDefinitionSource(
+		row.Address, row.Hosts, row.LoadWanted, row.CurrentSetID, int64(row.Failures), row.Failure, pointerTime(row.RetryAt),
+	), nil
+}
+
+func (d postgresDefinitionQueries) claim(
+	ctx context.Context, lease core.DefinitionLease, now, latestExpiry time.Time,
+) (int64, error) {
+	return d.q.ClaimDefinitionSource(ctx, postgres.ClaimDefinitionSourceParams{
+		LeaseToken: lease.Token, LeaseExpiresAt: postgresNullableTime(&lease.ExpiresAt),
+		Now: postgresNullableTime(&now), LatestExpiry: postgresNullableTime(&latestExpiry),
+	})
+}
+
+func (d postgresDefinitionQueries) release(
+	ctx context.Context, token string, state core.DefinitionSourceState,
+) (int64, error) {
+	return d.q.ReleaseDefinitionSource(ctx, postgres.ReleaseDefinitionSourceParams{
+		LeaseToken: token, Failure: state.Failure, RetryAt: postgresNullableTime(state.RetryAt),
+		Failures: int32(state.Failures), //nolint:gosec // One try each minute at most.
+	})
+}
+
+func (d postgresDefinitionQueries) createSet(ctx context.Context, set core.DefinitionSet) error {
+	return d.q.CreateDefinitionSet(ctx, postgres.CreateDefinitionSetParams{
+		ID: set.ID, Address: set.Address, Version: set.Version, Sha256: set.SHA256,
+		PublishedAt: postgresNullableTime(set.Date), License: set.License, AddedAt: core.NormalizeTime(set.AddedAt),
+	})
+}
+
+func (d postgresDefinitionQueries) createDefinition(
+	ctx context.Context, setID string, definition core.SiteDefinition,
+) error {
+	return d.q.CreateDefinition(ctx, postgres.CreateDefinitionParams{
+		SetID: setID, SiteID: definition.SiteID, Name: definition.Name, SiteType: definition.Type,
+		Content: storedContent(definition), Problem: definition.Problem,
+		Format: int32(definition.Format), //nolint:gosec // The reader knows two formats.
+	})
+}
+
+func (d postgresDefinitionQueries) use(ctx context.Context, token, setID string) (int64, error) {
+	return d.q.UseDefinitionSet(ctx, postgres.UseDefinitionSetParams{
+		LeaseToken: token, SetID: sql.NullString{String: setID, Valid: true},
+	})
+}
+
+func (d postgresDefinitionQueries) deleteUnused(ctx context.Context) error {
+	return d.q.DeleteUnusedDefinitionSets(ctx)
+}
