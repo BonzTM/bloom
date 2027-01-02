@@ -43,6 +43,9 @@ type program struct {
 	checks  int
 	// during runs in the middle of a check, and atAdd while the client takes a file.
 	during, atAdd func()
+	// plan is what the removal of a job means here, and removed what it was asked for.
+	plan    core.DownloadRemovalPlan
+	removed []string
 }
 
 func (p *program) Test(context.Context, string) (core.DownloadClientInfo, error) {
@@ -81,7 +84,34 @@ func (p *program) Add(_ context.Context, addition core.DownloadAddition) (string
 	return "job", nil
 }
 
-func (*program) Remove(context.Context, core.DownloadJobRef) error { return errors.New("not here") }
+func (p *program) PlanRemoval(context.Context, core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.plan, p.notReady
+}
+
+func (p *program) Remove(_ context.Context, job core.DownloadJobRef) error {
+	return p.change("remove "+job.ID+" "+string(job.Mark), func() {
+		p.jobs = slices.DeleteFunc(p.jobs, func(one core.DownloadJob) bool { return one.Mark == job.Mark })
+	})
+}
+
+func (p *program) Pause(_ context.Context, job core.DownloadJobRef) error {
+	return p.change("pause "+job.ID+" "+string(job.Mark), func() { p.jobs[0].State = core.DownloadPaused })
+}
+
+func (p *program) change(call string, does func()) error {
+	if p.atAdd != nil {
+		p.atAdd()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.removed = append(p.removed, call)
+	if p.accepts || p.answer == nil {
+		does()
+	}
+	return p.answer
+}
 
 func (p *program) set(change func(*program)) {
 	p.mu.Lock()
@@ -661,7 +691,7 @@ func TestQueueNoticesWhatStalls(t *testing.T) {
 	}
 }
 
-// DL-13: 20 downloads finish, fail, go missing, or are taken out of the history. After 30 days,
+// DL-13: 20 downloads finish, fail, go missing, or are taken out of the history, two of them by Bloom. After 30 days,
 // each is still there with its folder, until somebody says Handled.
 func TestQueueLosesNoDownload(t *testing.T) {
 	t.Parallel()
@@ -711,6 +741,13 @@ func TestQueueLosesNoDownload(t *testing.T) {
 		h.pass(t, 10*time.Second)
 	}
 	inViews("after some minutes", 10, 0, 10)
+	client.plan = core.DownloadRemovalPlan{Way: core.DownloadRemovalKeepsFiles}
+	for _, one := range sent[:2] { // One finished, and one failed.
+		if _, err := h.remover(t).Remove(t.Context(), one.ID, core.DownloadRemovalKeepsFiles); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inViews("two are removed, and their files are left", 11, 0, 9)
 	for range 30 {
 		h.pass(t, 24*time.Hour)
 	}

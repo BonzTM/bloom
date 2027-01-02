@@ -11,6 +11,37 @@ import (
 	"time"
 )
 
+const beginDownloadRemoval = `-- name: BeginDownloadRemoval :execrows
+UPDATE downloads SET removal_at = $1, removal_until = $2, removal_how = $3
+WHERE downloads.id = $4 AND phase = 'following' AND removed_at IS NULL AND NOT is_missing
+  AND (removal_at IS NULL OR removal_until <= $1 OR removal_until > $5)
+  AND EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id)
+`
+
+type BeginDownloadRemovalParams struct {
+	BegunAt  sql.NullTime
+	UntilAt  sql.NullTime
+	How      string
+	ID       string
+	UnrealAt sql.NullTime
+}
+
+// The turn ends by itself at until_at. One that ends after unreal_at was begun while the clock was
+// ahead.
+func (q *Queries) BeginDownloadRemoval(ctx context.Context, arg BeginDownloadRemovalParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, beginDownloadRemoval,
+		arg.BegunAt,
+		arg.UntilAt,
+		arg.How,
+		arg.ID,
+		arg.UnrealAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimDownload = `-- name: ClaimDownload :execrows
 UPDATE downloads SET claim_until = $1
 WHERE downloads.id = $2 AND phase = 'waiting' AND next_try_at <= $3
@@ -136,7 +167,7 @@ SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') 
        CAST(COUNT(*) AS INTEGER) AS all_open
 FROM downloads
 WHERE client_id = $1
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing))
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL))
 `
 
 type CountOpenDownloadsRow struct {
@@ -258,6 +289,31 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 	return items, nil
 }
 
+const endDownloadRemoval = `-- name: EndDownloadRemoval :exec
+UPDATE downloads
+SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = COALESCE($1, removed_at), handled_at = COALESCE($2, handled_at),
+    handled_how = CASE WHEN $2 IS NULL THEN handled_how ELSE 'paused' END
+WHERE id = $3 AND removal_at = $4
+`
+
+type EndDownloadRemovalParams struct {
+	RemovedAt sql.NullTime
+	PausedAt  sql.NullTime
+	ID        string
+	BegunAt   sql.NullTime
+}
+
+// A clear answer of the client. The times are empty for what it did not do.
+func (q *Queries) EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error {
+	_, err := q.db.ExecContext(ctx, endDownloadRemoval,
+		arg.RemovedAt,
+		arg.PausedAt,
+		arg.ID,
+		arg.BegunAt,
+	)
+	return err
+}
+
 const endDownloadSend = `-- name: EndDownloadSend :execrows
 UPDATE downloads
 SET phase = $1, reason = $2, tries = $3, next_try_at = $4,
@@ -339,7 +395,7 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 }
 
 const followedDownloadClients = `-- name: FollowedDownloadClients :many
-SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
+SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.phase IN ('sending', 'uncertain') OR (d.phase = 'following' AND (d.handled_at IS NULL OR d.handled_at > $1))
    OR (d.phase = 'given_up' AND d.updated_at > $1
@@ -385,7 +441,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = $1
@@ -431,6 +487,11 @@ type GetDownloadRow struct {
 	StalledAfterMinutes int64
 	EndedAt             sql.NullTime
 	HandledAt           sql.NullTime
+	HandledHow          string
+	RemovedAt           sql.NullTime
+	RemovalAt           sql.NullTime
+	RemovalUntil        sql.NullTime
+	RemovalHow          string
 }
 
 func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, error) {
@@ -476,6 +537,11 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 		&i.StalledAfterMinutes,
 		&i.EndedAt,
 		&i.HandledAt,
+		&i.HandledHow,
+		&i.RemovedAt,
+		&i.RemovalAt,
+		&i.RemovalUntil,
+		&i.RemovalHow,
 	)
 	return i, err
 }
@@ -487,7 +553,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = $1 AND d.mark = $2
@@ -538,6 +604,11 @@ type GetDownloadByMarkRow struct {
 	StalledAfterMinutes int64
 	EndedAt             sql.NullTime
 	HandledAt           sql.NullTime
+	HandledHow          string
+	RemovedAt           sql.NullTime
+	RemovalAt           sql.NullTime
+	RemovalUntil        sql.NullTime
+	RemovalHow          string
 }
 
 func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkParams) (GetDownloadByMarkRow, error) {
@@ -583,6 +654,11 @@ func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkPa
 		&i.StalledAfterMinutes,
 		&i.EndedAt,
 		&i.HandledAt,
+		&i.HandledHow,
+		&i.RemovedAt,
+		&i.RemovalAt,
+		&i.RemovalUntil,
+		&i.RemovalHow,
 	)
 	return i, err
 }
@@ -610,7 +686,7 @@ func (q *Queries) GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) 
 const handleDownload = `-- name: HandleDownload :execrows
 UPDATE downloads SET handled_at = $1, handled_how = $2
 WHERE downloads.id = $3 AND phase = 'following' AND handled_at IS NULL
-  AND (job_state IN ('finished', 'failed', 'needs_attention') OR is_missing
+  AND (job_state IN ('finished', 'failed', 'needs_attention') OR is_missing OR removed_at IS NOT NULL
        OR NOT EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id))
 `
 
@@ -683,14 +759,14 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
-       d.ended_at, d.handled_at
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST($1 AS TEXT) = '' OR d.phase = CAST($1 AS TEXT))
   AND (CAST($2 AS TEXT) = '' OR CAST($2 AS TEXT) = CASE
        WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (c.id IS NULL OR d.handled_at IS NOT NULL
-            OR (d.job_state = 'finished' AND (d.ended_at IS NULL OR d.ended_at > $3)))) THEN 'ended'
-       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND (d.job_state IN ('finished', 'needs_attention', 'failed') OR d.is_missing
+            OR (d.job_state = 'finished' AND d.removed_at IS NULL AND (d.ended_at IS NULL OR d.ended_at > $3)))) THEN 'ended'
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND (d.job_state IN ('finished', 'needs_attention', 'failed') OR d.is_missing OR d.removed_at IS NOT NULL
             OR (d.job_state = 'downloading' AND d.idle_ms >= c.stalled_after_minutes * 60000))) THEN 'attention'
        ELSE 'running' END)
   AND (CAST($4 AS TEXT) = ''
@@ -749,6 +825,11 @@ type ListDownloadsRow struct {
 	StalledAfterMinutes int64
 	EndedAt             sql.NullTime
 	HandledAt           sql.NullTime
+	HandledHow          string
+	RemovedAt           sql.NullTime
+	RemovalAt           sql.NullTime
+	RemovalUntil        sql.NullTime
+	RemovalHow          string
 }
 
 // A view is what the person has to do next, as core.DownloadView says. A job whose client was
@@ -808,6 +889,11 @@ func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([
 			&i.StalledAfterMinutes,
 			&i.EndedAt,
 			&i.HandledAt,
+			&i.HandledHow,
+			&i.RemovedAt,
+			&i.RemovalAt,
+			&i.RemovalUntil,
+			&i.RemovalHow,
 		); err != nil {
 			return nil, err
 		}
@@ -840,7 +926,7 @@ const markAbsentDownloads = `-- name: MarkAbsentDownloads :execrows
 UPDATE downloads
 SET is_missing = CASE WHEN absent_since IS NOT NULL AND absent_since <= $1 THEN TRUE ELSE is_missing END,
     absent_since = CASE WHEN absent_since IS NULL OR absent_since > $2 THEN $2 ELSE absent_since END
-WHERE client_id = $3 AND phase = 'following' AND look_number < $4
+WHERE client_id = $3 AND phase = 'following' AND removed_at IS NULL AND look_number < $4
   AND (absent_since IS NULL OR absent_since > $2 OR (NOT is_missing AND absent_since <= $1))
 `
 
@@ -870,7 +956,7 @@ func (q *Queries) MarkAbsentDownloads(ctx context.Context, arg MarkAbsentDownloa
 const openDownloadOfRelease = `-- name: OpenDownloadOfRelease :many
 SELECT id FROM downloads
 WHERE client_id = $1 AND fingerprint = $2
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing))
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL))
 LIMIT 1
 `
 
@@ -907,10 +993,15 @@ UPDATE downloads
 SET phase = 'following', reason = '', job_id = $1, job_state = $2, look = $3,
     looked_at = $4, look_number = $5,
     idle_ms = $6, byte_at = $7, absent_since = NULL, is_missing = FALSE,
-    ended_at = $8, handled_at = CASE WHEN CAST($9 AS INTEGER) = 1 THEN NULL ELSE handled_at END,
-    handled_how = CASE WHEN CAST($9 AS INTEGER) = 1 THEN '' ELSE handled_how END,
-    sealed_ref = CASE WHEN CAST($10 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = $11 AND mark = $12 AND look_number = $13
+    ended_at = $8,
+    handled_at = CASE WHEN CAST($9 AS INTEGER) = 1 THEN NULL WHEN CAST($10 AS INTEGER) = 1 THEN $4 ELSE handled_at END,
+    handled_how = CASE WHEN CAST($9 AS INTEGER) = 1 THEN '' WHEN CAST($10 AS INTEGER) = 1 THEN 'paused' ELSE handled_how END,
+    removal_at = CASE WHEN CAST($10 AS INTEGER) = 1 THEN NULL ELSE removal_at END,
+    removal_until = CASE WHEN CAST($10 AS INTEGER) = 1 THEN NULL ELSE removal_until END,
+    removal_how = CASE WHEN CAST($10 AS INTEGER) = 1 THEN '' ELSE removal_how END,
+    removed_at = CASE WHEN CAST($11 AS INTEGER) = 1 THEN NULL ELSE removed_at END,
+    sealed_ref = CASE WHEN CAST($12 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE client_id = $13 AND mark = $14 AND look_number = $15
 `
 
 type RecordDownloadJobParams struct {
@@ -923,6 +1014,8 @@ type RecordDownloadJobParams struct {
 	ByteAt     sql.NullTime
 	EndedAt    sql.NullTime
 	Reopens    int32
+	Pauses     int32
+	ComesBack  int32
 	KeepRef    int32
 	ClientID   string
 	Mark       string
@@ -930,7 +1023,8 @@ type RecordDownloadJobParams struct {
 }
 
 // The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
-// can choose Handled meanwhile, so only a look that reopens the download writes there.
+// can choose Handled or Remove meanwhile, so a look writes there only what it has to change: it
+// reopens the download, it sees the pause that Bloom asked for, or a removed job is there again.
 func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, recordDownloadJob,
 		arg.JobID,
@@ -942,11 +1036,36 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 		arg.ByteAt,
 		arg.EndedAt,
 		arg.Reopens,
+		arg.Pauses,
+		arg.ComesBack,
 		arg.KeepRef,
 		arg.ClientID,
 		arg.Mark,
 		arg.Read,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleDownloadRemovals = `-- name: SettleDownloadRemovals :execrows
+UPDATE downloads
+SET removal_at = NULL, removal_until = NULL, removal_how = '', removed_at = $1, absent_since = NULL
+WHERE client_id = $2 AND phase = 'following' AND look_number < $3
+  AND removal_how = 'keep_files' AND removal_at < $1 AND (looked_at IS NULL OR looked_at <= removal_until)
+`
+
+type SettleDownloadRemovalsParams struct {
+	At         sql.NullTime
+	ClientID   string
+	LookNumber int64
+}
+
+// The answer to a removal was lost, and the job is gone. One that a look saw after the turn was
+// not removed by Bloom.
+func (q *Queries) SettleDownloadRemovals(ctx context.Context, arg SettleDownloadRemovalsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleDownloadRemovals, arg.At, arg.ClientID, arg.LookNumber)
 	if err != nil {
 		return 0, err
 	}

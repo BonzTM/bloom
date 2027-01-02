@@ -42,6 +42,7 @@ func NewDownloadClients(ctx context.Context, host string) (*DownloadClients, err
 	d := &DownloadClients{
 		password: ClientPassword, session: "first",
 		faults: map[string]AddFault{}, away: map[string]bool{}, before: map[string]func() bool{}, taken: map[string]func(){},
+		changeFaults: map[string]AddFault{}, listed: map[string]func() bool{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sabnzbd/api", func(w http.ResponseWriter, r *http.Request) { d.answerSABnzbd(w, r, "5.2.1") })
@@ -89,6 +90,10 @@ func (d *DownloadClients) answerSABnzbd(w http.ResponseWriter, r *http.Request, 
 	case mode == "get_cats":
 		d.categories("sabnzbd")
 		writeText(w, "application/json", `{"categories":["*","`+ClientCategory+`"]}`)
+	case (mode == "queue" || mode == "history") && r.FormValue("name") == "delete":
+		d.deleteSABnzbd(w, r, mode)
+	case mode == "fullstatus":
+		writeText(w, "application/json", `{"status":{"downloaddir":"/downloads/incomplete"}}`)
 	case mode == "queue" || mode == "history":
 		d.listSABnzbd(w, mode)
 	default:

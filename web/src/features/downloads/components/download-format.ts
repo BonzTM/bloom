@@ -1,6 +1,9 @@
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import { ApiError } from "../../../lib/api/errors.js";
-import { clientReasonText } from "../../download-clients/components/download-client-errors.js";
+import {
+  clientReasonText,
+  describeClientError,
+} from "../../download-clients/components/download-client-errors.js";
 import {
   describeQuery,
   siteReasonText,
@@ -16,7 +19,9 @@ export function viewOf(download: Download): DownloadView {
     phase === "given_up" ||
     (phase === "following" &&
       (client.removed || download.handled_at !== undefined)) ||
-    (state === "finished" && download.leftover !== true)
+    (state === "finished" &&
+      download.leftover !== true &&
+      download.removed_at === undefined)
   ) {
     return "ended";
   }
@@ -26,6 +31,7 @@ export function viewOf(download: Download): DownloadView {
     state === "needs_attention" ||
     download.stalled === true ||
     download.leftover === true ||
+    download.removed_at !== undefined ||
     download.missing_since !== undefined
     ? "attention"
     : "running";
@@ -46,8 +52,40 @@ export function canBeHandled(download: Download): boolean {
   return (
     phase === "following" &&
     handled === undefined &&
-    (hasEnded(download) || gone !== undefined || client.removed)
+    (hasEnded(download) ||
+      gone !== undefined ||
+      download.removed_at !== undefined ||
+      client.removed)
   );
+}
+
+// Whether Bloom can ask the client what a removal would mean.
+export function canBeRemoved(download: Download): boolean {
+  const { phase, client, removal } = download;
+  return (
+    phase === "following" &&
+    !client.removed &&
+    client.kind !== "qbittorrent" &&
+    download.missing_since === undefined &&
+    download.removed_at === undefined &&
+    download.handled_how !== "paused" &&
+    removal?.state !== "running"
+  );
+}
+
+// Where a removal stands whose answer did not come.
+export function removalText({ removal, client }: Download): string | undefined {
+  const pause = removal?.way === "pause";
+  switch (removal?.state) {
+    case "running":
+      return `Bloom asked ${client.name} to ${pause ? "pause" : "remove"} it, and has no answer yet.`;
+    case "unclear":
+      return `${client.name} gave no clear answer to the ${pause ? "pause" : "removal"}. Bloom looks when it answers again.`;
+    case "failed":
+      return `The ${pause ? "pause" : "removal"} did not get through. ${client.name} goes on with the job.`;
+    case undefined:
+      return undefined;
+  }
 }
 
 // Whether the client has the job no more, although it was not done.
@@ -81,6 +119,12 @@ const JOBS: Readonly<Record<NonNullable<Download["job"]>["state"], State>> = {
 
 export function stateOf(download: Download): State {
   const { phase, job, stalled } = download;
+  if (download.removed_at !== undefined) {
+    return { label: "Removed", tone: "neutral" };
+  }
+  if (download.handled_how === "paused") {
+    return JOBS.paused; // The next look comes later.
+  }
   if (isMissing(download)) {
     return { label: "Missing", tone: "danger" };
   }
@@ -109,10 +153,13 @@ export function nameOf({ title, release }: Download): string {
 }
 
 // How much is missing, while it says something.
-export function progressText({ job }: Download): string | undefined {
+export function progressText({
+  job,
+  removed_at: removed,
+}: Download): string | undefined {
   const size = job?.size ?? 0;
   const left = job?.state === "finished" ? 0 : (job?.left ?? 0);
-  return size === 0 || left === 0
+  return size === 0 || left === 0 || removed !== undefined
     ? undefined
     : `${sizeText(left)} of ${sizeText(size)} left`;
 }
@@ -224,6 +271,10 @@ export function describeActionError(
     switch (error.code) {
       case "download_in_other_phase":
         return "This download has changed in the meantime, so nothing was done. The list shows its state now.";
+      case "download_removal_changed":
+        return `The job has changed since the question, so nothing was done. Choose Remove again to see what ${client.name} can do now.`;
+      case "download_client_check_failed":
+        return `Nothing was removed. ${describeClientError(error) ?? ""}`.trim();
       case "download_open":
         return `Another download of this release runs at ${client.name}, so nothing was sent.`;
       case "download_client_changed":

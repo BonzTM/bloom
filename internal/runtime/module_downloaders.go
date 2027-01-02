@@ -21,6 +21,7 @@ type downloadersParts struct {
 	gate    *moduleGate
 	clients *registry.Service
 	desk    *queue.Desk
+	remover *queue.Remover
 	worker  *queue.Service
 	alerts  *queue.Alerts
 }
@@ -41,7 +42,7 @@ func downloadersModule(parts downloadersParts) module {
 }
 
 func (p downloadersParts) addHandlers(deps *httpapi.Deps) {
-	deps.DownloadClients, deps.Downloads = p.clients, p.desk
+	deps.DownloadClients, deps.Downloads, deps.DownloadRemovals = p.clients, p.desk, p.remover
 }
 
 // wireDownloaders gets the releases from the other module, which must be on for this one.
@@ -84,7 +85,11 @@ func (p downloadersParts) withQueue(
 	if p.alerts, err = queue.NewAlerts(store, health); err != nil {
 		return downloadersParts{}, err
 	}
-	p.worker, err = queue.NewService(queue.Dependencies{Store: store, Clients: queueClients{p.clients}, Files: releases, Clock: clock, Logger: logger})
+	opened := queueClients{p.clients}
+	if p.remover, err = queue.NewRemover(store, opened, clock, logger); err != nil {
+		return downloadersParts{}, err
+	}
+	p.worker, err = queue.NewService(queue.Dependencies{Store: store, Clients: opened, Files: releases, Clock: clock, Logger: logger})
 	return p, err
 }
 

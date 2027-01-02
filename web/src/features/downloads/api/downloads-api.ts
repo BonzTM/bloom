@@ -2,11 +2,14 @@ import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
   downloadSchema,
   downloadsPageSchema,
+  removalPlanSchema,
   targetsPageSchema,
   type Download,
   type DownloadsPage,
   type DownloadTarget,
   type DownloadView,
+  type RemovalPlan,
+  type RemovalWay,
 } from "./download-schemas.js";
 
 const PATH = "api/v1/downloaders/downloads";
@@ -69,6 +72,22 @@ export class DownloadsApi {
   handled(id: string): Promise<Download> {
     return this.#client.requestJson(`${PATH}/${id}/handled`, downloadSchema, {
       method: "POST",
+    });
+  }
+
+  // The client answers now, so this can take some seconds.
+  removalPlan(id: string, signal: AbortSignal): Promise<RemovalPlan> {
+    return this.#client.requestJson(
+      `${PATH}/${id}/removal`,
+      removalPlanSchema,
+      { signal },
+    );
+  }
+
+  remove(id: string, way: RemovalWay): Promise<Download> {
+    return this.#client.requestJson(`${PATH}/${id}/removal`, downloadSchema, {
+      method: "POST",
+      body: { way },
     });
   }
 

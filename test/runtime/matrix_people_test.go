@@ -655,13 +655,19 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 			'bloom-` + strings.Repeat(mark, 26) + `', '` + phase + `', ` + at + `, ` + at + `, ` + at + `, COUNT(*), ` + at + `, ` + at + ` FROM restores`
 	}
 	s.shared["download"], s.shared["uncertain download"] = "00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"
-	s.shared["ended download"] = "00000000-0000-4000-8000-0000000000d3"
+	s.shared["ended download"], s.shared["removable download"] = "00000000-0000-4000-8000-0000000000d3", "00000000-0000-4000-8000-0000000000d4"
+	// This one is at the client, and stays there after each removal. So Bloom must not look.
+	s.downloadClients.Put(standin.ClientJob{Client: "sabnzbd", ID: "904", Name: "Old release [bloom-" + strings.Repeat("d", 26) + "]", Finished: true, Stays: true})
 	pool := s.open(t)
 	defer func() { closeIt(t, pool.Close) }()
+	nextLook := time.Now().UTC().Add(14 * time.Minute).Format("2006-01-02T15:04:05.000000Z") // Not further ahead than a clock can be.
 	for _, statement := range []string{
+		`UPDATE download_clients SET next_look_at = '` + nextLook + `'`,
 		insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b"), insert(s.shared["ended download"], "following", "c"),
 		// The client has it no more, so no look changes it.
 		`UPDATE downloads SET job_state = 'failed', looked_at = intent_at, ended_at = intent_at, absent_since = intent_at, is_missing = TRUE WHERE phase = 'following'`,
+		insert(s.shared["removable download"], "following", "d"),
+		`UPDATE downloads SET job_id = '904', job_state = 'failed', looked_at = intent_at, ended_at = intent_at WHERE id = '` + s.shared["removable download"] + `'`,
 	} {
 		if _, err := pool.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)

@@ -7,12 +7,14 @@ import type { Download } from "../api/download-schemas.js";
 import type { DownloadAction } from "../hooks/downloads-queries.js";
 import {
   canBeHandled,
+  canBeRemoved,
   endText,
   isMissing,
   nameOf,
   problemText,
   progressText,
   reasonText,
+  removalText,
   stateOf,
 } from "./download-format.js";
 
@@ -25,11 +27,13 @@ export function DownloadsTable({
   maySend,
   busy,
   onChoose,
+  onRemove,
 }: Readonly<{
   downloads: readonly Download[];
   maySend: boolean;
   busy: boolean;
   onChoose: Choose;
+  onRemove: (download: Download) => void;
 }>): ReactNode {
   return (
     <div
@@ -81,6 +85,7 @@ export function DownloadsTable({
                   maySend={maySend}
                   busy={busy}
                   onChoose={onChoose}
+                  onRemove={onRemove}
                 />
               </td>
             </tr>
@@ -100,13 +105,15 @@ function DownloadState({
     progressText(download),
     reasonText(download),
     endText(download),
+    removalText(download),
   ];
   const isOpen =
     phase === "following" &&
     job !== undefined &&
     job.state !== "finished" &&
     job.state !== "failed" &&
-    download.missing_since === undefined;
+    download.missing_since === undefined &&
+    download.removed_at === undefined;
   return (
     <>
       <span className={`badge badge-${tone}`}>{label}</span>
@@ -123,7 +130,13 @@ function DownloadState({
         </span>
       )}
       <JobNotes download={download} />
-      {download.handled_at !== undefined ? (
+      {download.handled_how === "paused" ? (
+        <span className="row-detail">
+          Bloom paused it{" "}
+          <When at={download.handled_at ?? job?.seen_at ?? ""} past />. The job
+          and its folder stay at {client.name}.
+        </span>
+      ) : download.handled_at !== undefined ? (
         <span className="row-detail">
           Handled <When at={download.handled_at} past />
         </span>
@@ -146,6 +159,19 @@ function DownloadState({
 // What a look at the client found besides the state.
 function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
   const { client, stalled, last_byte_at: byte, missing_since: gone } = download;
+  if (download.removed_at !== undefined) {
+    return (
+      <span className="row-detail">
+        Bloom removed it at {client.name} <When at={download.removed_at} past />
+        . Its files are still there
+        {download.job?.state === "finished"
+          ? "."
+          : download.job?.location === undefined
+            ? ", in its folder for what is not complete."
+            : `, in ${download.job.location}.`}
+      </span>
+    );
+  }
   if (gone !== undefined) {
     return (
       <span className="row-detail">
@@ -182,20 +208,22 @@ function Actions({
   maySend,
   busy,
   onChoose,
+  onRemove,
 }: Readonly<{
   download: Download;
   maySend: boolean;
   busy: boolean;
   onChoose: Choose;
+  onRemove: (download: Download) => void;
 }>): ReactNode {
   const { phase } = download;
-  const button = (kind: DownloadAction["kind"], label: string) => (
+  const button = (label: string, act: () => void) => (
     <button
       type="button"
       aria-disabled={busy}
       onClick={() => {
         if (!busy) {
-          onChoose({ kind, download });
+          act();
         }
       }}
     >
@@ -203,8 +231,23 @@ function Actions({
       <span className="visually-hidden"> {nameOf(download)}</span>
     </button>
   );
-  if (canBeHandled(download)) {
-    return button("handled", "Handled");
+  const handled = canBeHandled(download);
+  const removes = canBeRemoved(download);
+  if (handled || removes) {
+    return (
+      <span className="row-actions">
+        {handled
+          ? button("Handled", () => {
+              onChoose({ kind: "handled", download });
+            })
+          : null}
+        {removes
+          ? button("Remove…", () => {
+              onRemove(download);
+            })
+          : null}
+      </span>
+    );
   }
   if (phase !== "waiting" && phase !== "failed" && phase !== "uncertain") {
     return <span className="row-detail">None</span>;
@@ -213,9 +256,13 @@ function Actions({
     <>
       <span className="row-actions">
         {phase === "uncertain" && maySend
-          ? button("send-again", "Send again")
+          ? button("Send again", () => {
+              onChoose({ kind: "send-again", download });
+            })
           : null}
-        {button("give-up", "Give up")}
+        {button("Give up", () => {
+          onChoose({ kind: "give-up", download });
+        })}
       </span>
       {phase === "uncertain" && !maySend ? (
         <span className="row-detail">

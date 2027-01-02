@@ -40,6 +40,9 @@ type Querier interface {
 	BackfillWatchLibrary(ctx context.Context, arg BackfillWatchLibraryParams) (int64, error)
 	// The first statement of each change, so that no process writes after it lost the watch.
 	BeatAlertWatch(ctx context.Context, holder string) (int64, error)
+	// The turn ends by itself at until_at. One that ends after unreal_at was begun while the clock was
+	// ahead.
+	BeginDownloadRemoval(ctx context.Context, arg BeginDownloadRemovalParams) (int64, error)
 	BlockAccountMediaMatch(ctx context.Context, arg BlockAccountMediaMatchParams) error
 	// Runs before other accounts lose their link to a media user, so that an equal
 	// username does not restore it later.
@@ -257,6 +260,8 @@ type Querier interface {
 	// Some for each client, so that many for one of them hide no other one.
 	DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error)
 	DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error)
+	// A clear answer of the client. The times are empty for what it did not do.
+	EndDownloadRemoval(ctx context.Context, arg EndDownloadRemovalParams) error
 	// A late result still counts for an uncertain download, because nobody else sends it.
 	EndDownloadSend(ctx context.Context, arg EndDownloadSendParams) (int64, error)
 	EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams) (int64, error)
@@ -670,7 +675,8 @@ type Querier interface {
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
 	// The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
-	// can choose Handled meanwhile, so only a look that reopens the download writes there.
+	// can choose Handled or Remove meanwhile, so a look writes there only what it has to change: it
+	// reopens the download, it sees the pause that Bloom asked for, or a removed job is there again.
 	RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error)
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)
@@ -743,6 +749,9 @@ type Querier interface {
 	SetNotificationChannelMessages(ctx context.Context, arg SetNotificationChannelMessagesParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
+	// The answer to a removal was lost, and the job is gone. One that a look saw after the turn was
+	// not removed by Bloom.
+	SettleDownloadRemovals(ctx context.Context, arg SettleDownloadRemovalsParams) (int64, error)
 	// A turn that ends after unreal_at is longer than any turn: the clock was set back.
 	SettleInterruptedDownloads(ctx context.Context, arg SettleInterruptedDownloadsParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)

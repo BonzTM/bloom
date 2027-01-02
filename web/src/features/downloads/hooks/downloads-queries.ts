@@ -1,6 +1,7 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import type {
   Download,
   DownloadsPage,
   DownloadView,
+  RemovalWay,
 } from "../api/download-schemas.js";
 import { useDownloadsApi } from "../downloads-context.js";
 
@@ -32,8 +34,9 @@ export function nextRead(
   return first?.items.some(isMoving) === true ? MOVING_MS : RESTING_MS;
 }
 
-function isMoving({ phase, job, client }: Download): boolean {
+function isMoving({ phase, job, client, removal }: Download): boolean {
   return (
+    removal?.state === "running" ||
     phase === "waiting" ||
     phase === "sending" ||
     (phase === "following" &&
@@ -72,10 +75,26 @@ export function useDownloads(
   });
 }
 
-export type DownloadAction = Readonly<{
-  kind: "give-up" | "send-again" | "handled";
-  download: Download;
-}>;
+// What a removal would mean, asked each time, because the job goes on.
+export function useRemovalPlan(accountId: string, id: string) {
+  const api = useDownloadsApi();
+  return useQuery({
+    queryKey: ["downloaders", "removal", accountId, id],
+    queryFn: ({ signal }) => api.removalPlan(id, signal),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    meta: { sessionScoped: true },
+  });
+}
+
+export type DownloadAction = Readonly<{ download: Download }> &
+  (
+    | Readonly<{ kind: "give-up" | "send-again" | "handled" }>
+    | Readonly<{ kind: "remove"; way: RemovalWay }>
+  );
 
 // Does what a person chose for one download. A refusal can mean that it has changed, so
 // every view is read again in any case.
@@ -84,14 +103,17 @@ export function useDownloadAction(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, download: { id } }: DownloadAction) => {
-      switch (kind) {
+    mutationFn: (action: DownloadAction) => {
+      const { id } = action.download;
+      switch (action.kind) {
         case "give-up":
           return api.giveUp(id);
         case "send-again":
           return api.sendAgain(id);
         case "handled":
           return api.handled(id);
+        case "remove":
+          return api.remove(id, action.way);
       }
     },
     networkMode: "always", // As useChange explains.

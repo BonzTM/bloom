@@ -454,6 +454,8 @@ func expectedRequestAPIRoutes() []apiRoute {
 		{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/send-again", access: routePermission, permission: core.PermissionDownloadsManage, alsoPermission: core.PermissionReleasesSearch, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/give-up", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/handled", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true},
+		{method: http.MethodGet, path: "/api/v1/downloaders/downloads/{id}/removal", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, streaming: true, passiveSession: true},
+		{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/removal", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, streaming: true, passiveSession: true},
 		{method: http.MethodGet, path: "/api/v1/indexers/sites", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true},
 		{method: http.MethodPost, path: "/api/v1/indexers/sites", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},
 		{method: http.MethodPut, path: "/api/v1/indexers/sites/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true},

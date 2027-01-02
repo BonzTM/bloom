@@ -11,13 +11,16 @@ import {
 import { hasPermission, permissions } from "../features/auth/permissions.js";
 import {
   DOWNLOAD_VIEWS,
+  type Download,
   type DownloadView,
 } from "../features/downloads/api/download-schemas.js";
 import {
   describeActionError,
   nameOf,
+  viewOf,
 } from "../features/downloads/components/download-format.js";
 import { DownloadsTable } from "../features/downloads/components/downloads-table.js";
+import { RemoveQuestion } from "../features/downloads/components/remove-question.js";
 import { UncertainQuestion } from "../features/downloads/components/uncertain-question.js";
 import {
   useDownloadAction,
@@ -116,6 +119,7 @@ function DownloadsPage({
         ) : (
           <View
             key={view}
+            accountId={accountId}
             view={view}
             maySend={maySend}
             downloads={downloads}
@@ -163,11 +167,13 @@ function Views({
 }
 
 function View({
+  accountId,
   view,
   maySend,
   downloads,
   act,
 }: Readonly<{
+  accountId: string;
   view: DownloadView;
   maySend: boolean;
   downloads: ReturnType<typeof useDownloads>;
@@ -175,6 +181,7 @@ function View({
 }>): ReactNode {
   const heading = useRef<HTMLHeadingElement>(null);
   const [question, setQuestion] = useState<DownloadAction>();
+  const [removing, setRemoving] = useState<Download>();
   const [note, setNote] = useState("");
   // The button of a download goes away with what it did, so the heading gets the focus.
   // That comes after the question has closed and given it back.
@@ -186,12 +193,12 @@ function View({
   const run = (action: DownloadAction): void => {
     setNote("");
     act.mutate(action, {
-      onSuccess: () => {
-        setQuestion(undefined);
-        setNote(doneText(action));
+      onSuccess: (now) => {
+        setNote(doneText(action, now));
       },
-      onError: () => {
+      onSettled: () => {
         setQuestion(undefined);
+        setRemoving(undefined);
       },
     });
   };
@@ -213,7 +220,7 @@ function View({
       <p role="status" className="create-note download-look">
         {note}
       </p>
-      {act.isError && question === undefined ? (
+      {act.isError && question === undefined && removing === undefined ? (
         <ActionFailed
           summary={describeActionError(act.error, act.variables.download)}
         />
@@ -227,6 +234,19 @@ function View({
           }}
           onCancel={() => {
             setQuestion(undefined);
+          }}
+        />
+      )}
+      {removing === undefined ? null : (
+        <RemoveQuestion
+          accountId={accountId}
+          download={removing}
+          pending={act.isPending}
+          onConfirm={(way) => {
+            run({ kind: "remove", download: removing, way });
+          }}
+          onCancel={() => {
+            setRemoving(undefined);
           }}
         />
       )}
@@ -263,6 +283,11 @@ function View({
               maySend={maySend}
               busy={act.isPending}
               onChoose={choose}
+              onRemove={(download) => {
+                act.reset();
+                setNote("");
+                setRemoving(download);
+              }}
             />
           )}
           <Pager
@@ -279,8 +304,11 @@ function View({
   );
 }
 
-function doneText({ kind, download }: DownloadAction): string {
+function doneText({ kind, download }: DownloadAction, now: Download): string {
   const name = nameOf(download);
+  if (kind === "remove") {
+    return removedText(name, now);
+  }
   if (kind === "send-again") {
     return `Bloom sends ${name} again. See Running.`;
   }
@@ -291,6 +319,17 @@ function doneText({ kind, download }: DownloadAction): string {
   return download.phase === "waiting"
     ? `Gave up ${name}. If ${download.client.name} got it at this moment, Bloom follows it again.`
     : `Gave up ${name}.`;
+}
+
+function removedText(name: string, now: Download): string {
+  const { client, removed_at: removed, handled_how: how } = now;
+  const place = `You find it under ${VIEWS[viewOf(now)].label}.`;
+  if (removed !== undefined) {
+    return `Bloom removed ${name} at ${client.name}, and its files are still there. ${place}`;
+  }
+  return how === "paused"
+    ? `Bloom paused ${name} at ${client.name}. ${place}`
+    : `${client.name} gave no clear answer about ${name}. The list says soon how it went.`;
 }
 
 function DownloadsAreOff({

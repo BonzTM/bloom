@@ -34,4 +34,6 @@ var downloadersRoutes = []apiRoute{
 	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/send-again", access: routePermission, permission: core.PermissionDownloadsManage, alsoPermission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleSendDownloadAgain},
 	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/give-up", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleGiveUpDownload},
 	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/handled", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, handler: (*Server).handleHandledDownload},
+	{method: http.MethodGet, path: "/api/v1/downloaders/downloads/{id}/removal", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handlePlanDownloadRemoval},
+	{method: http.MethodPost, path: "/api/v1/downloaders/downloads/{id}/removal", access: routePermission, permission: core.PermissionDownloadsManage, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleRemoveDownload},
 }

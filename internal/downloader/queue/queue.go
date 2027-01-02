@@ -170,9 +170,13 @@ func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }
 
 // stored runs a write that must not get lost with the end of the module.
 func (s *Service) stored(ctx context.Context, what, id string, write func(context.Context) error) {
+	storeResult(ctx, s.Logger, what, id, write)
+}
+
+func storeResult(ctx context.Context, logger *slog.Logger, what, id string, write func(context.Context) error) {
 	limited, cancel := outbound.Outlast(ctx, storeLimit, storeAfterStop)
 	defer cancel()
 	if err := write(limited); err != nil {
-		s.Logger.ErrorContext(ctx, "the result of a download could not be stored", "step", what, "download_id", id, "error", err)
+		logger.ErrorContext(ctx, "the result of a download could not be stored", "step", what, "download_id", id, "error", err)
 	}
 }

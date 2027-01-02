@@ -34,6 +34,8 @@ type ClientJob struct {
 	Client, ID, Name, Tags, Category string
 	File                             []byte
 	Hidden, Finished, Paused         bool
+	// Stays is a job that a removal leaves, for a check that removes it many times.
+	Stays bool
 	// Got is how many more bytes it has than at its start.
 	Got int
 }
@@ -52,6 +54,12 @@ type clientJobs struct {
 	// when the client has the job and has not answered yet.
 	before map[string]func() bool
 	taken  map[string]func()
+	// changes are the calls that remove or pause a job, such as "sabnzbd delete 101".
+	// changeFaults make them fail, and listed runs at each question for the jobs until it
+	// returns true.
+	changes      []string
+	changeFaults map[string]AddFault
+	listed       map[string]func() bool
 }
 
 // Fault makes each following addition at this kind fail, until it is "".
@@ -214,6 +222,7 @@ func (d *DownloadClients) addSABnzbd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *DownloadClients) listSABnzbd(w http.ResponseWriter, mode string) {
+	d.askJobs("sabnzbd")
 	slots := []map[string]any{}
 	for _, job := range d.visible("sabnzbd", mode == "history") {
 		if mode == "queue" {
@@ -236,6 +245,7 @@ func (d *DownloadClients) callNZBGet(w http.ResponseWriter, method string, argum
 	case "status":
 		result(map[string]any{"DownloadPaused": false})
 	case "listgroups", "history":
+		d.askJobs("nzbget")
 		jobs := d.visible("nzbget", method == "history")
 		entries := make([]map[string]any, 0, len(jobs))
 		for _, job := range jobs {
@@ -250,6 +260,8 @@ func (d *DownloadClients) callNZBGet(w http.ResponseWriter, method string, argum
 			})
 		}
 		result(entries)
+	case "editqueue":
+		d.changeNZBGet(w, arguments, result)
 	case "append":
 		var name, file, category string
 		if len(arguments) < 3 || json.Unmarshal(arguments[0], &name) != nil || json.Unmarshal(arguments[1], &file) != nil || json.Unmarshal(arguments[2], &category) != nil {

@@ -87,9 +87,9 @@ that Bloom sent, the newest first, in three views:
 
 | View | What is in it |
 |---|---|
-| **Needs you** | uncertain, stalled, missing, failed, a job that the client holds for your attention, or one that finished 14 days ago and that nobody handled |
+| **Needs you** | uncertain, stalled, missing, failed, a job that the client holds for your attention, one that you removed and whose files are left, or one that finished 14 days ago and that nobody handled |
 | **Running** | everything that goes on by itself |
-| **Ended** | finished, given up, or handled, and every job whose client you removed from Bloom |
+| **Ended** | finished, given up, paused by Bloom, or handled, and every job whose client you removed from Bloom |
 
 - **Details** has the name of the release, its site, the name of the job or its tag, and the folder where the client put the files. Bloom does not
   move them. Move them into your library yourself.
@@ -113,6 +113,24 @@ download stays what it is, and says **Not at** the client **any more**.
 job that finished, failed, is missing, or needs attention, and for one whose client you removed. It changes nothing at the
 client, and the download stays under **Ended** with its folder. When somebody starts the job again at the client within a
 day, Bloom follows it again. Moving its files in qBittorrent does not count as that. Without **Handled**, a finished download comes back to **Needs you** after 14 days.
+
+**Remove…** takes a job out of SABnzbd or NZBGet, and keeps its files. Bloom first asks the client, and then says
+where the files are and what it can do. It deletes no file.
+
+| | What Bloom offers |
+|---|---|
+| SABnzbd, each job that it does not check, unpack, or move now | **Remove the job, keep its files**. What an unfinished job has stays in the folder of SABnzbd for incomplete downloads |
+| NZBGet, finished | **Remove the job, keep its files** |
+| NZBGet, waiting, downloading, or paused | **Pause it there**. NZBGet would delete what it has of the job. The job and its folder stay, and Bloom follows it no more. When somebody resumes it within a day, Bloom follows it again |
+| NZBGet, failed or held for your attention | nothing, because NZBGet can delete the whole folder with the job, also files of others. Look at the folder, and remove the job in NZBGet |
+| qBittorrent | nothing yet. Remove the torrent there |
+
+1. Choose **Remove…**, and read the question. When the job changes before you answer, Bloom does nothing and says so.
+2. Choose what it offers. The download comes to **Needs you** as **Removed**, because its files still take space.
+3. Deal with the files, and choose **Handled**.
+
+When the answer of the client is lost, Bloom does not ask again. It says so, looks whether the job is gone, and offers
+**Remove…** again when it is still there.
 
 **Uncertain** means that the client can have the job, but its answer was lost. Bloom goes on looking for it and
 never sends it again by itself.

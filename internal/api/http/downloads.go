@@ -55,6 +55,12 @@ type downloadResponse struct {
 	// Leftover says that it finished long ago, and nobody dealt with its files.
 	Leftover  bool       `json:"leftover,omitempty"`
 	HandledAt *time.Time `json:"handled_at,omitempty"`
+	// HandledHow is absent before that. Bloom itself handles one that it paused.
+	HandledHow core.DownloadHandling `json:"handled_how,omitempty"`
+	// RemovedAt is when Bloom took the job out of its client. Its files are there.
+	RemovedAt *time.Time `json:"removed_at,omitempty"`
+	// Removal is one without an answer.
+	Removal *downloadRemovalResponse `json:"removal,omitempty"`
 	// MissingSince is the first look without the job, once it is missing.
 	MissingSince *time.Time `json:"missing_since,omitempty"`
 	Replaces     string     `json:"replaces,omitempty"`
@@ -133,7 +139,10 @@ func downloadDTO(download core.Download, now time.Time) downloadResponse {
 		response.EndedAt = &download.EndedAt
 	}
 	if !download.HandledAt.IsZero() {
-		response.HandledAt = &download.HandledAt
+		response.HandledAt, response.HandledHow = &download.HandledAt, download.HandledHow
+	}
+	if response.Removal = downloadRemovalDTO(download, now); !download.RemovedAt.IsZero() {
+		response.RemovedAt = &download.RemovedAt
 	}
 	if download.Missing {
 		response.MissingSince = &download.AbsentSince
