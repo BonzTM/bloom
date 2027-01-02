@@ -70,7 +70,7 @@ const smallFeed = `<?xml version="1.0" encoding="UTF-8"?><!-- x --><rss xmlns:to
 // SD-2: a selector for XML finds names with capital letters, such as pubDate.
 func TestSD2SelectorForXMLFindsNamesWithCapitalLetters(t *testing.T) {
 	t.Parallel()
-	document, err := parseXML([]byte(smallFeed))
+	document, err := parseXML(t.Context(), []byte(smallFeed))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestSD2SelectorForXMLFindsNamesWithCapitalLetters(t *testing.T) {
 		"cut": smallFeed[:200], "nothing": "", "only text": "x", "entity": `<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>`,
 		"deep": strings.Repeat("<a>", maxXMLLevels+1) + strings.Repeat("</a>", maxXMLLevels+1),
 	} {
-		if _, err := parseXML([]byte(source)); err == nil {
+		if _, err := parseXML(t.Context(), []byte(source)); err == nil {
 			t.Errorf("%s is accepted", name)
 		}
 	}

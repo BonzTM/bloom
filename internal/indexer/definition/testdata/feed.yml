@@ -1,0 +1,55 @@
+# Written for the tests of Bloom.
+id: feed
+name: Feed
+type: public
+encoding: UTF-8
+links: [https://feed.test/]
+caps:
+  categorymappings:
+    - {id: 2000, cat: Movies}
+    - {id: 5070, cat: TV/Anime}
+  modes:
+    search: [q]
+search:
+  paths:
+    - path: api
+      response: {type: xml}
+  rows:
+    selector: rss > channel > item
+    filters:
+      - name: andmatch
+  fields:
+    category_parent:
+      selector: "[name=category]"
+      attribute: value
+    category_sub:
+      selector: "[name=category]:nth-of-type(2)"
+      attribute: value
+      optional: true
+    category:
+      text: "{{ if .Result.category_sub }}{{ .Result.category_sub }}{{ else }}{{ .Result.category_parent }}{{ end }}"
+    title:
+      selector: title
+    details:
+      selector: comments
+    download:
+      selector: enclosure
+      attribute: url
+    infohash:
+      selector: "[name=infohash]"
+      attribute: value
+      optional: true
+    date:
+      selector: pubDate
+      filters:
+        - name: dateparse
+          args: "ddd, dd MMM yyyy HH:mm:ss zzz"
+    size:
+      selector: "[name=size]"
+      attribute: value
+    seeders:
+      selector: "[name=seeders]"
+      attribute: value
+    peers:
+      selector: "[name=peers]"
+      attribute: value
