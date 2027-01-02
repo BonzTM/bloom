@@ -69,6 +69,36 @@ func TestDL8EachState(t *testing.T) {
 	}
 }
 
+// A paused session leaves its torrents at their word. 5.3 says it beside them, and the versions
+// before do not.
+func TestJobsOfAPausedSession(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		word, server string
+		want         core.DownloadState
+		asks         bool
+	}{
+		"5.3 in a pause":             {"stalledDL", `{"server_state":{"session_state":true}}`, core.DownloadPaused, true},
+		"5.3 while it runs":          {"metaDL", `{"server_state":{"session_state":false}}`, core.DownloadDownloading, true},
+		"5.2 does not say it":        {"stalledDL", `{"server_state":{"queueing":true}}`, core.DownloadDownloading, true},
+		"something else":             {"stalledDL", `no`, core.DownloadDownloading, true},
+		"a torrent that gets a byte": {"downloading", `{"server_state":{"session_state":true}}`, core.DownloadDownloading, false},
+	} {
+		s := newStandin(t, "5.3.2")
+		s.torrents = []map[string]any{record(map[string]any{"state": test.word})}
+		s.answers["sync/maindata"] = text(http.StatusOK, test.server)
+		client := s.client()
+		for range 2 {
+			if found, err := client.Jobs(t.Context()); err != nil || len(found.Jobs) != 1 || found.Jobs[0].State != test.want || found.Jobs[0].ClientState != test.word {
+				t.Errorf("%s: %+v, %v", name, found.Jobs, err)
+			}
+		}
+		if asked := len(s.received("sync/maindata")); asked != map[bool]int{true: 1}[test.asks] {
+			t.Errorf("%s: %d questions about the session in two looks", name, asked)
+		}
+	}
+}
+
 // DL-8: a broken record is reported with its reason, and the others are current.
 func TestDL8BrokenRecords(t *testing.T) {
 	t.Parallel()

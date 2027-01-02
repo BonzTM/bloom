@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,8 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download follows its job from each phase":        testDownloadJobSeen,
 		"download ignores an old look and a broken job":   testDownloadLooks,
 		"download keeps the last folder of its job":       testDownloadFolder,
+		"download stalls, also with two processes":        testDownloadIdle,
+		"download is missing after two lists without it":  testDownloadMissing,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"sends of each client for the alerts":             testClientSends,
@@ -158,7 +161,7 @@ func testDownloadRecord(t *testing.T, s *downloadSuite) {
 	if err != nil || !created {
 		t.Fatalf("CreateDownload = %t, %v", created, err)
 	}
-	want.AccountName, want.ClientName, want.Phase, want.NextTryAt, want.UpdatedAt = "sender", "Client", core.DownloadWaiting, siteStart, siteStart
+	want.AccountName, want.ClientName, want.Phase, want.NextTryAt, want.UpdatedAt, want.StalledAfter = "sender", "Client", core.DownloadWaiting, siteStart, siteStart, time.Hour
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("stored %+v\nwant   %+v", got, want)
 	}
@@ -804,6 +807,151 @@ func testDownloadJobSeen(t *testing.T, s *downloadSuite) {
 	}
 }
 
+// once runs between the two statements of the first try only.
+func once(run func()) func() {
+	done := false
+	return func() {
+		if !done {
+			done = true
+			run()
+		}
+	}
+}
+
+// DL-10. Looks of two processes overlap: each part of the time counts once, and a folder that
+// one of them read stays.
+func testDownloadIdle(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	look := func(number int, after time.Duration, location string) core.DownloadLook {
+		return core.DownloadLook{Number: int64(number), At: siteStart.Add(after), State: core.DownloadDownloading, Size: 9, Left: 9, Location: location}
+	}
+	record := func(now core.DownloadLook, between func()) {
+		t.Helper()
+		if err := db.RecordLook(t.Context(), s.store, s.client.ID, download.Mark, "job", now, once(between)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(look(1, 0, ""), func() {})
+	// The look after this one reads and writes while this one is between its two statements.
+	record(look(3, 20*time.Second, ""), func() { record(look(2, 10*time.Second, "/data/new"), func() {}) })
+	got := s.get(t, download.ID)
+	if got.Idle != 20*time.Second || got.Look.Location != "/data/new" || got.Look.Number != 3 {
+		t.Errorf("after two looks at once: idle %s in %q, look %d", got.Idle, got.Look.Location, got.Look.Number)
+	}
+	// An older one that comes late changes nothing.
+	record(look(4, 30*time.Second, ""), func() { record(look(5, 40*time.Second, "/data/newer"), func() {}) })
+	if got = s.get(t, download.ID); got.Idle != 40*time.Second || got.Look.Location != "/data/newer" || got.Look.Number != 5 {
+		t.Errorf("after a late look: idle %s in %q, look %d", got.Idle, got.Look.Location, got.Look.Number)
+	}
+	at := 40 * time.Second
+	for number := 6; at < 21*time.Minute; number++ {
+		at += 10 * time.Second
+		record(look(number, at, ""), func() {})
+	}
+	if view := s.viewOf(t, download.ID); view != core.DownloadViewRunning || s.get(t, download.ID).Stalled() {
+		t.Errorf("after 21 of 60 minutes it is in %s", view)
+	}
+	// Another setting counts at once for what is idle already.
+	s.client.StalledAfter, s.client.Revision = 20*time.Minute, 2
+	if err := s.clients.UpdateDownloadClient(t.Context(), s.client); err != nil {
+		t.Fatal(err)
+	}
+	if view := s.viewOf(t, download.ID); view != core.DownloadViewAttention || !s.get(t, download.ID).Stalled() {
+		t.Errorf("after 21 of 20 minutes it is in %s", view)
+	}
+	byteCame := look(9000, at+10*time.Second, "")
+	byteCame.Left = 8
+	record(byteCame, func() {})
+	if got = s.get(t, download.ID); s.viewOf(t, download.ID) != core.DownloadViewRunning || got.Idle != 0 || !got.ByteAt.Equal(byteCame.At) {
+		t.Errorf("a byte came, and it is idle for %s since %s", got.Idle, got.ByteAt)
+	}
+}
+
+// viewOf fails when the download is in no view, or in two.
+func (s *downloadSuite) viewOf(t *testing.T, id string) core.DownloadView {
+	t.Helper()
+	var in []core.DownloadView
+	for _, view := range []core.DownloadView{core.DownloadViewAttention, core.DownloadViewRunning, core.DownloadViewEnded} {
+		found, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{View: view, PageSize: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(found, func(one core.Download) bool { return one.ID == id }) {
+			in = append(in, view)
+		}
+	}
+	if len(in) != 1 {
+		t.Fatalf("the download is in the views %v", in)
+	}
+	return in[0]
+}
+
+// A job can be between two places of its client for a moment, so one list without it says nothing.
+func testDownloadMissing(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	runs, ended, sent := s.create(t, "runs"), s.create(t, "ended"), s.create(t, "sent")
+	s.saw(t, runs, 0, core.DownloadDownloading)
+	s.saw(t, ended, 0, core.DownloadFinished)
+	intent := s.send(t, sent.ID, 0)
+	if err := s.store.EndDownloadSend(t.Context(), intent, core.DownloadOutcome{Phase: core.DownloadFollowing, JobID: "job", NextTryAt: siteStart, At: siteStart}); err != nil {
+		t.Fatal(err)
+	}
+	waits := s.create(t, "waits")
+	absent := func(number int64, after time.Duration) {
+		t.Helper()
+		if _, err := s.store.MarkAbsentDownloads(t.Context(), s.client.ID, core.DownloadLook{Number: number, At: siteStart.Add(after)}, 5*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	missing := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, one := range []core.Download{runs, ended, sent, waits} {
+			if now := s.get(t, one.ID); now.Missing {
+				got = append(got, now.Release.Fingerprint)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s, these are missing: %q, want %q", when, got, want)
+		}
+	}
+	absent(1, 0) // The look that found two of them.
+	if got := s.get(t, runs.ID); !got.AbsentSince.IsZero() {
+		t.Error("a look marks the jobs that it found itself")
+	}
+	absent(2, time.Minute)
+	absent(3, 5*time.Minute+30*time.Second)
+	missing("after 4.5 minutes", "sent") // It was not in the first list either.
+	s.saw(t, runs, 350*time.Second, core.DownloadDownloading)
+	absent(351, 350*time.Second)
+	absent(352, 400*time.Second)
+	absent(353, 690*time.Second)
+	missing("one came back in between", "ended", "sent")
+	absent(354, 720*time.Second)
+	missing("after 320 seconds", "runs", "ended", "sent")
+	if got := s.get(t, runs.ID); got.AbsentSince != siteStart.Add(400*time.Second) || got.Look.State != core.DownloadDownloading {
+		t.Errorf("it is missing since %s, and was %q", got.AbsentSince, got.Look.State)
+	}
+	for id, want := range map[string]core.DownloadView{runs.ID: core.DownloadViewAttention, sent.ID: core.DownloadViewAttention, ended.ID: core.DownloadViewEnded, waits.ID: core.DownloadViewRunning} {
+		if view := s.viewOf(t, id); view != want {
+			t.Errorf("%s is in %s, want %s", s.get(t, id).Release.Fingerprint, view, want)
+		}
+	}
+	// It holds no new download of the release. When it shows up again, it goes on.
+	if _, created, err := s.store.CreateDownload(t.Context(), s.newDownload(t, "runs", siteStart.Add(time.Hour))); err != nil || !created {
+		t.Errorf("a new one beside one that is missing: %t, %v", created, err)
+	}
+	s.saw(t, runs, 2000*time.Second, core.DownloadDownloading)
+	missing("one is back", "ended", "sent")
+	// The clock was ahead during the first list without it.
+	absent(2002, 9*time.Hour)
+	absent(2003, 2010*time.Second)
+	if got := s.get(t, runs.ID); got.Missing || got.AbsentSince != siteStart.Add(2010*time.Second) {
+		t.Errorf("after the clock was set back: missing %t since %s", got.Missing, got.AbsentSince)
+	}
+}
+
 // NZBGet names no folder for a job that somebody hid, and SABnzbd none for one that began again.
 // The person still has to find the files.
 func testDownloadFolder(t *testing.T, s *downloadSuite) {
@@ -852,9 +1000,10 @@ func testDownloadLooks(t *testing.T, s *downloadSuite) {
 	// Another process stores a full look, while this one is between reading and writing.
 	newer := core.DownloadLook{Number: 7, At: at.Add(2 * time.Minute), State: core.DownloadFailed, Location: "/data/failed", Failure: "missing articles"}
 	skipped := core.DownloadLook{Number: 8, At: at.Add(3 * time.Minute), Skipped: core.DownloadSkipSize}
-	if err := db.RecordSkippedLook(t.Context(), s.store, s.client.ID, download.Mark, skipped, func() { record(s.client.ID, download.Mark, "newer", newer) }); err != nil {
+	if err := db.RecordLook(t.Context(), s.store, s.client.ID, download.Mark, "", skipped, once(func() { record(s.client.ID, download.Mark, "newer", newer) })); err != nil {
 		t.Fatal(err)
 	}
+	newer.Number, newer.At, newer.Skipped = skipped.Number, skipped.At, skipped.Skipped
 	if got := s.get(t, download.ID); got.JobID != "newer" || got.Look != newer {
 		t.Errorf("a skipped look overwrote a full one: %s %+v", got.JobID, got.Look)
 	}

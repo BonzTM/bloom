@@ -33,6 +33,8 @@ type downloadClientRequest struct {
 	Username   string                  `json:"username"`
 	Credential credentialChange        `json:"credential"`
 	Category   string                  `json:"category"`
+	// StalledAfterMinutes is absent from a caller that does not know it. Then it stays.
+	StalledAfterMinutes *int64 `json:"stalled_after_minutes"`
 	// Revision is the one that the caller saw. Only a change has it.
 	Revision *int64 `json:"revision"`
 }
@@ -45,17 +47,18 @@ type downloadClientCheckRequest struct {
 }
 
 type downloadClientResponse struct {
-	ID            string                  `json:"id"`
-	Kind          core.DownloadClientKind `json:"kind"`
-	Name          string                  `json:"name"`
-	Address       string                  `json:"address"`
-	Username      string                  `json:"username"`
-	HasCredential bool                    `json:"has_credential"`
-	Category      string                  `json:"category"`
-	LoginRefused  bool                    `json:"login_refused"`
-	Revision      int64                   `json:"revision"`
-	CreatedAt     time.Time               `json:"created_at"`
-	UpdatedAt     time.Time               `json:"updated_at"`
+	ID                  string                  `json:"id"`
+	Kind                core.DownloadClientKind `json:"kind"`
+	Name                string                  `json:"name"`
+	Address             string                  `json:"address"`
+	Username            string                  `json:"username"`
+	HasCredential       bool                    `json:"has_credential"`
+	Category            string                  `json:"category"`
+	LoginRefused        bool                    `json:"login_refused"`
+	StalledAfterMinutes int64                   `json:"stalled_after_minutes"`
+	Revision            int64                   `json:"revision"`
+	CreatedAt           time.Time               `json:"created_at"`
+	UpdatedAt           time.Time               `json:"updated_at"`
 }
 
 type downloadClientsResponse struct {
@@ -74,7 +77,8 @@ func downloadClientDTO(client core.RegisteredDownloadClient) downloadClientRespo
 	return downloadClientResponse{
 		ID: client.ID, Kind: client.Kind, Name: client.Name, Address: client.Address, Username: client.Username,
 		HasCredential: client.HasCredential, Category: client.Category, LoginRefused: client.LoginRefused,
-		Revision: client.Revision, CreatedAt: client.CreatedAt, UpdatedAt: client.UpdatedAt,
+		StalledAfterMinutes: int64(client.StalledAfter / time.Minute),
+		Revision:            client.Revision, CreatedAt: client.CreatedAt, UpdatedAt: client.UpdatedAt,
 	}
 }
 
@@ -87,8 +91,14 @@ func downloadClientCheckDTO(info core.DownloadClientInfo) downloadClientCheckRes
 }
 
 func (request downloadClientRequest) settings() registry.Settings {
+	var stalledAfter *time.Duration
+	if minutes := request.StalledAfterMinutes; minutes != nil {
+		// Larger than every allowed one, and small enough for a duration.
+		stalledAfter = new(time.Duration(min(max(*minutes, 0), 1<<20)) * time.Minute)
+	}
 	return registry.Settings{
-		Kind: request.Kind, Name: request.Name, Address: request.Address, Username: request.Username, Category: request.Category,
+		StalledAfter: stalledAfter,
+		Kind:         request.Kind, Name: request.Name, Address: request.Address, Username: request.Username, Category: request.Category,
 		Credential: core.NewSecretText(request.Credential.entered), RemoveCredential: request.Credential.remove,
 	}
 }
@@ -243,9 +253,11 @@ func downloadClientFieldMessage(wrong *core.DownloadClientFieldError) string {
 		return "must be entered again, because it belongs to the kind, the address, and the user before"
 	case "repeats_credential":
 		return "must not have the key or the password in it, because everybody who may see the client can read it"
-	default:
-		return "is not valid"
 	}
+	if wrong.Field == "stalled_after_minutes" {
+		return "must be from 15 minutes to 7 days"
+	}
+	return "is not valid"
 }
 
 // auditDownloadClient names the reason of a failure, and never the address or the credential.

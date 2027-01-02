@@ -23,6 +23,9 @@ const (
 	// Only ended downloads are left. Somebody can still start one again at the client.
 	endedLookInterval = 5 * time.Minute
 
+	// A job that no list has for this long is missing. It can be between two places for a moment.
+	missingAfter = 5 * time.Minute
+
 	// A job can show up late, and it wins also after Give up (ADR 0018).
 	searchAfterGiveUp = 24 * time.Hour
 

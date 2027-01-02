@@ -252,6 +252,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
           username: "a",
           credential: "entered",
           category: "",
+          stalled_after_minutes: 60,
         });
       };
     },
@@ -269,6 +270,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
           username: "a",
           credential: "entered",
           category: "",
+          stalled_after_minutes: 60,
         });
       };
     },

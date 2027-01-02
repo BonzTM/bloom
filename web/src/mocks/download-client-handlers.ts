@@ -22,6 +22,7 @@ export const mockDownloadClient: DownloadClient = {
   has_credential: true,
   category: "tv",
   login_refused: false,
+  stalled_after_minutes: 60,
   revision: 1,
 };
 
@@ -53,6 +54,7 @@ const bodySchema = z.strictObject({
   username: z.string(),
   credential: z.string().nullable().optional(),
   category: z.string(),
+  stalled_after_minutes: z.number().int().min(15).max(10_080).optional(),
   revision: z.number().int().optional(),
 });
 
@@ -96,6 +98,8 @@ async function save(
         ? (stored?.has_credential ?? false)
         : credential !== null,
     login_refused: false,
+    stalled_after_minutes:
+      settings.stalled_after_minutes ?? stored?.stalled_after_minutes ?? 60,
     revision: (stored?.revision ?? 0) + 1,
   };
   clients = [...clients.filter(({ id }) => id !== client.id), client].sort(

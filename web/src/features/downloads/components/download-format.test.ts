@@ -12,6 +12,14 @@ const at = (state: State, removed = false): Download =>
     job: { state, left: 0, seen_at: "2027-01-02T12:00:00Z" },
   });
 
+it("needs a person for what stalls or is missing, but not when it was done", () => {
+  const missing_since = "2027-01-02T12:00:00Z";
+  expect(viewOf({ ...at("downloading"), stalled: true })).toBe("attention");
+  expect(viewOf({ ...at("paused"), missing_since })).toBe("attention");
+  expect(viewOf({ ...at("finished"), missing_since })).toBe("ended");
+  expect(viewOf({ ...at("downloading", true), missing_since })).toBe("ended");
+});
+
 // The same table as testDownloadViews of the server.
 it.each([
   ["waiting", "running"],

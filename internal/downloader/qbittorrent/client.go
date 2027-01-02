@@ -62,6 +62,11 @@ type Client struct {
 	// wrong is true after a refused login. qBittorrent bans an address for an hour after five
 	// of them, so this client never tries a wrong login again. Another one has new settings.
 	wrong bool
+
+	pause sync.Mutex
+	// paused is what the session said at pauseRead.
+	paused    bool
+	pauseRead time.Time
 }
 
 var (

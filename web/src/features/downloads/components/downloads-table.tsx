@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatDuration } from "../../../components/charts/chart-data.js";
 import { When } from "../../../components/when.js";
 import { releaseKind } from "../../indexers/components/release-format.js";
 import { kindOf } from "../../download-clients/components/download-client-kinds.js";
@@ -6,6 +7,7 @@ import type { Download } from "../api/download-schemas.js";
 import type { DownloadAction } from "../hooks/downloads-queries.js";
 import {
   endText,
+  isMissing,
   nameOf,
   problemText,
   progressText,
@@ -102,7 +104,8 @@ function DownloadState({
     phase === "following" &&
     job !== undefined &&
     job.state !== "finished" &&
-    job.state !== "failed";
+    job.state !== "failed" &&
+    download.missing_since === undefined;
   return (
     <>
       <span className={`badge badge-${tone}`}>{label}</span>
@@ -118,6 +121,7 @@ function DownloadState({
           Next try <When at={next} />
         </span>
       )}
+      <JobNotes download={download} />
       {isOpen ? (
         <span className="row-detail">
           {client.removed ? "Bloom asks no more about it. " : null}
@@ -126,6 +130,40 @@ function DownloadState({
       ) : null}
     </>
   );
+}
+
+// What a look at the client found besides the state.
+function JobNotes({ download }: Readonly<{ download: Download }>): ReactNode {
+  const { client, stalled, last_byte_at: byte, missing_since: gone } = download;
+  if (gone !== undefined) {
+    return (
+      <span className="row-detail">
+        {isMissing(download) ? (
+          <>
+            {client.name} does not have it any more since{" "}
+            <When at={gone} past />. Somebody can have removed it there.
+          </>
+        ) : (
+          `Not at ${client.name} any more.`
+        )}
+      </span>
+    );
+  }
+  return stalled === true ? (
+    <span className="row-detail">
+      No new part for {formatDuration(download.idle_seconds ?? 0)}.{" "}
+      {byte === undefined ? (
+        "None came since Bloom follows it."
+      ) : (
+        <>
+          The last one came <When at={byte} past />.
+        </>
+      )}
+      {client.kind === "qbittorrent"
+        ? " qBittorrent can be paused as a whole."
+        : null}
+    </span>
+  ) : null;
 }
 
 function Actions({

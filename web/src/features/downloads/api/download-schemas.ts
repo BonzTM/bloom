@@ -61,6 +61,11 @@ export const downloadSchema = z.object({
     })
     .optional(),
   job: jobSchema.optional(),
+  // No byte came for the time that the client has in its settings.
+  stalled: z.boolean().optional(),
+  idle_seconds: z.number().nonnegative().optional(),
+  last_byte_at: z.iso.datetime({ offset: true }).optional(),
+  missing_since: z.iso.datetime({ offset: true }).optional(),
   next_try_at: z.iso.datetime({ offset: true }).optional(),
   sent_at: z.iso.datetime({ offset: true }).optional(),
   created_at: z.iso.datetime({ offset: true }),

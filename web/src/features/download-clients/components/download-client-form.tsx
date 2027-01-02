@@ -292,6 +292,24 @@ export function DownloadClientForm({
             </button>
           </span>
         </div>
+        <div>
+          <label htmlFor={`${formId}-stalled_after_minutes`}>
+            Stalled after (minutes)
+          </label>
+          <input
+            {...field("stalled_after_minutes")}
+            type="number"
+            inputMode="numeric"
+            min={15}
+            max={10_080}
+            step={1}
+            defaultValue={client?.stalled_after_minutes ?? 60}
+          />
+          {after(
+            "stalled_after_minutes",
+            "Bloom shows a download as stalled when no part of it came for this time. From 15 minutes to 7 days, which are 10,080 minutes.",
+          )}
+        </div>
       </FormFields>
       <div className="form-actions">
         <button

@@ -1941,7 +1941,7 @@ paths:
         - name: view
           in: query
           description: |
-            Each download is in one view. `attention`: uncertain, or failed at the site or the client. `running`: it
+            Each download is in one view. `attention`: uncertain, stalled, missing, or failed at the site or the client. `running`: it
             goes on by itself. `ended`: finished or given up, or the client that has its job was removed.
           schema: { type: string, enum: [attention, running, ended] }
         - { name: cursor, in: query, schema: { type: string, format: uuid } }
@@ -8829,6 +8829,10 @@ components:
             seen_at: { type: string, format: date-time }
         next_try_at: { type: string, format: date-time, description: Only while it waits. }
         sent_at: { type: string, format: date-time, description: When the call to the client began. It is absent while there was no such call. }
+        stalled: { type: boolean, description: "The client says that it downloads, and no byte came for `stalled_after_minutes` of the client. It is absent otherwise." }
+        idle_seconds: { type: integer, format: int64, description: "How long the client said that it downloads, and no byte came. A byte sets it to 0, and then it is absent." }
+        last_byte_at: { type: string, format: date-time, description: When the client last had more of it than before. It is absent while no byte came. }
+        missing_since: { type: string, format: date-time, description: Since when the client does not have the job any more. It is there after 5 minutes. }
         replaces: { type: string, format: uuid, description: The download that somebody gave up to send this one. }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -8842,7 +8846,7 @@ components:
     DownloadClient:
       type: object
       description: A download client without its credential.
-      required: [id, kind, name, address, username, has_credential, category, login_refused, revision, created_at, updated_at]
+      required: [id, kind, name, address, username, has_credential, category, login_refused, stalled_after_minutes, revision, created_at, updated_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -8852,6 +8856,7 @@ components:
         username: { type: string }
         has_credential: { type: boolean }
         category: { type: string }
+        stalled_after_minutes: { type: integer, format: int64, minimum: 15, maximum: 10080, description: How long a job may download without a byte until Bloom shows it as stalled. }
         login_refused:
           type: boolean
           description: |
@@ -8885,6 +8890,7 @@ components:
         username: { type: string, maxLength: 255, description: "For NZBGet and qBittorrent. Without one, qBittorrent gets `credential` as a key." }
         credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
         category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
+        stalled_after_minutes: { type: integer, format: int64, minimum: 15, maximum: 10080, description: "Without it, the stored one stays, and a new client gets 60." }
     CreateDownloadClientRequest:
       type: object
       required: [kind, name, address]
@@ -8896,6 +8902,7 @@ components:
         username: { type: string, maxLength: 255, description: "For NZBGet and qBittorrent. Without one, qBittorrent gets `credential` as a key." }
         credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
         category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
+        stalled_after_minutes: { type: integer, format: int64, minimum: 15, maximum: 10080, description: "Without it, the stored one stays, and a new client gets 60." }
     UpdateDownloadClientRequest:
       type: object
       required: [kind, name, address, revision]
@@ -8907,6 +8914,7 @@ components:
         username: { type: string, maxLength: 255, description: "For NZBGet and qBittorrent. Without one, qBittorrent gets `credential` as a key." }
         credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
         category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
+        stalled_after_minutes: { type: integer, format: int64, minimum: 15, maximum: 10080, description: "Without it, the stored one stays, and a new client gets 60." }
         revision: { type: integer, format: int64, minimum: 1, description: The one that you read. }
     BackupConfirmation:
       type: object

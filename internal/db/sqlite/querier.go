@@ -597,6 +597,10 @@ type Querier interface {
 	LockTombstonedNotificationChannels(ctx context.Context, arg LockTombstonedNotificationChannelsParams) ([]string, error)
 	LockWatchDedup(ctx context.Context) (int64, error)
 	MakeUnreadableSitesDue(ctx context.Context, arg MakeUnreadableSitesDueParams) error
+	// Every job that this look found has its number. A job counts as missing when an earlier look,
+	// at missing_from or before, did not have it either. A first time in the future is from a clock
+	// that was ahead.
+	MarkAbsentDownloads(ctx context.Context, arg MarkAbsentDownloadsParams) (int64, error)
 	MarkNotificationEventFanned(ctx context.Context, arg MarkNotificationEventFannedParams) (int64, error)
 	MediaServerHasInvites(ctx context.Context, id string) (bool, error)
 	MediaUserExpiryExists(ctx context.Context, arg MediaUserExpiryExistsParams) (bool, error)
@@ -642,7 +646,7 @@ type Querier interface {
 	RecordDefinitionUpdate(ctx context.Context, arg RecordDefinitionUpdateParams) (int64, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
-	// The job exists, whatever Bloom believed before.
+	// The job exists, whatever Bloom believed before. read is the look that the caller read.
 	RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error)
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)

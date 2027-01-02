@@ -226,7 +226,7 @@ func (h *queueHarness) client(t *testing.T, name string, kind core.DownloadClien
 	t.Helper()
 	id := newID(t)
 	if err := h.clients.CreateDownloadClient(t.Context(), core.DownloadClientRecord{
-		ID: id, Kind: kind, Name: name, Address: "http://10.0.0.5", Revision: 1, CreatedAt: queueStart,
+		ID: id, Kind: kind, Name: name, Address: "http://10.0.0.5", Revision: 1, CreatedAt: queueStart, StalledAfter: time.Hour,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -595,6 +595,125 @@ func TestQueueWhileTheModuleGoesOff(t *testing.T) {
 }
 
 // Run ends with the module, and waits for the call that it started.
+// DL-10, with two processes that look at once, and a restart in between.
+func TestQueueNoticesWhatStalls(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	silent, paused, queued, late := h.send(t, client, "silent"), h.send(t, client, "paused"), h.send(t, client, "queued"), h.send(t, client, "late")
+	h.pass(t, 0)
+	other := h.process(t)
+	both := func(after time.Duration) {
+		t.Helper()
+		h.clock.Advance(after)
+		if err := errors.Join(h.queue.Pass(t.Context()), other.Pass(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		h.queue.Wait()
+		other.Wait()
+	}
+	client.set(func(p *program) {
+		for index := range p.jobs {
+			p.jobs[index].ID, p.jobs[index].Size, p.jobs[index].Left = strconv.Itoa(index), 9, 9
+			switch p.jobs[index].Mark {
+			case paused.Mark:
+				p.jobs[index].State = core.DownloadPaused
+			case queued.Mark:
+				p.jobs[index].State = core.DownloadQueued
+			}
+		}
+	})
+	stalled := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, one := range []core.Download{silent, paused, queued, late} {
+			if now := h.assert(t, when, one, core.DownloadFollowing, ""); now.Stalled() {
+				got = append(got, now.Release.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s, these are stalled: %q, want %q", when, got, want)
+		}
+	}
+	both(10 * time.Second) // Each has its own ID from now on, so the time begins.
+	began := h.clock.Now()
+	for h.clock.Now().Sub(began) < 59*time.Minute {
+		both(10 * time.Second)
+	}
+	stalled("after 59 minutes")
+	client.set(func(p *program) {
+		for index := range p.jobs {
+			if p.jobs[index].Mark == late.Mark {
+				p.jobs[index].Left = 8
+			}
+		}
+	})
+	// Bloom ends, and comes back two hours later. Nobody knows what happened meanwhile.
+	both(2 * time.Hour)
+	h.queue, other = h.process(t), h.process(t)
+	stalled("after two hours without Bloom")
+	for range 6 {
+		both(10 * time.Second)
+	}
+	stalled("after 61 minutes that count", "silent")
+	if got := h.assert(t, "silent", silent, core.DownloadFollowing, ""); got.Idle > 61*time.Minute || !got.ByteAt.IsZero() {
+		t.Errorf("%s count, and the last byte came at %s", got.Idle, got.ByteAt)
+	}
+}
+
+// A job can leave its client while nobody looks. Only whole lists tell that it is missing, and
+// it is found again when it comes back.
+func TestQueueMissesAJobThatIsGone(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	download := h.send(t, client, "A.Release")
+	h.pass(t, 0)
+	h.pass(t, 10*time.Second)
+	jobs := slices.Clone(client.jobs)
+	missing := func(when string, want bool) {
+		t.Helper()
+		if got := h.assert(t, when, download, core.DownloadFollowing, ""); got.Missing != want || got.Look.State != core.DownloadDownloading {
+			t.Errorf("%s: missing %t since %s, and it was %q", when, got.Missing, got.AbsentSince, got.Look.State)
+		}
+	}
+	client.set(func(p *program) { p.jobs, p.notReady = nil, clientFailure(core.DownloadClientMalformed, "") })
+	for range 60 {
+		h.pass(t, 10*time.Second)
+	}
+	missing("10 minutes of lists that break", false)
+	client.set(func(p *program) { p.notReady = nil })
+	h.pass(t, 10*time.Second)
+	missing("one list without it", false)
+	for range 29 {
+		h.pass(t, 10*time.Second)
+	}
+	missing("after 290 seconds", false)
+	h.pass(t, 10*time.Second)
+	missing("after 5 minutes", true)
+	// Nothing else runs there, so Bloom looks less often, but it still looks.
+	asked := client.asked
+	for range 60 {
+		h.pass(t, 10*time.Second)
+	}
+	if more := client.asked - asked; more != 2 {
+		t.Errorf("Bloom asked %d times in 10 minutes, want 2", more)
+	}
+	client.set(func(p *program) {
+		p.skipped = []core.SkippedDownloadJob{{Mark: download.Mark, Reason: core.DownloadSkipSize}}
+	})
+	h.pass(t, 5*time.Minute)
+	missing("it is there, and cannot be read", false)
+	client.set(func(p *program) { p.skipped = nil })
+	for range 70 { // The first look comes after 5 minutes, because nothing else ran.
+		h.pass(t, 10*time.Second)
+	}
+	missing("gone again", true)
+	client.set(func(p *program) { p.jobs = jobs })
+	h.pass(t, 5*time.Minute)
+	missing("it came back", false)
+}
+
 func TestQueueRunEndsWithItsCalls(t *testing.T) {
 	t.Parallel()
 	h := newQueueHarness(t)

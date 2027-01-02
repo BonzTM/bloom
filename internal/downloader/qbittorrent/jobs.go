@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,9 @@ const (
 	pageSize = 200
 	// maxPages bounds the list. A longer one is an error: a cut list would make jobs missing.
 	maxPages = 50
+	// pauseFor is how long one answer about the session counts. It can be large, because it has
+	// every torrent.
+	pauseFor = time.Minute
 )
 
 // states has the words of qBittorrent 5. "stalled" means that no other computer gives or
@@ -75,7 +79,38 @@ func (c *Client) Jobs(ctx context.Context) (core.DownloadJobs, error) {
 	if err != nil {
 		return core.DownloadJobs{}, err
 	}
+	if slices.ContainsFunc(found.Jobs, silent) && c.sessionPaused(ctx) {
+		for index := range found.Jobs {
+			if found.Jobs[index].State == core.DownloadDownloading {
+				found.Jobs[index].State = core.DownloadPaused
+			}
+		}
+	}
 	return found, nil
+}
+
+// silent is a torrent that gets nothing now. It can be the pause of the whole session, because
+// a torrent does not say so itself.
+func silent(job core.DownloadJob) bool {
+	return job.ClientState == "stalledDL" || job.ClientState == "metaDL" || job.ClientState == "forcedMetaDL"
+}
+
+// sessionPaused is false for a version before 5.3, which does not say it. Its answer is only
+// for the state, so a failure changes nothing.
+func (c *Client) sessionPaused(ctx context.Context) bool {
+	c.pause.Lock()
+	defer c.pause.Unlock()
+	if time.Since(c.pauseRead) < pauseFor {
+		return c.paused
+	}
+	var answer struct {
+		Server struct {
+			Paused bool `json:"session_state"`
+		} `json:"server_state"`
+	}
+	err := c.read(ctx, "jobs", "sync/maindata", nil, &answer)
+	c.paused, c.pauseRead = err == nil && answer.Server.Paused, time.Now()
+	return c.paused
 }
 
 // pages reads the record of each torrent.

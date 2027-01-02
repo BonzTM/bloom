@@ -49,6 +49,8 @@ type RegisteredDownloadClient struct {
 	// LoginRefused stops every call until somebody changes or tests the client. qBittorrent
 	// bans an address after a few wrong passwords.
 	LoginRefused bool
+	// StalledAfter is how long a job may download without a byte until a person should look.
+	StalledAfter time.Duration
 	// Revision grows with each change of the settings.
 	Revision             int64
 	CreatedAt, UpdatedAt time.Time
@@ -133,6 +135,8 @@ func ValidateDownloadClient(client RegisteredDownloadClient) error {
 		return invalid("username")
 	case !validClientText(client.Category):
 		return invalid("category")
+	case client.StalledAfter < MinDownloadStalledAfter || client.StalledAfter > MaxDownloadStalledAfter || client.StalledAfter%time.Minute != 0:
+		return invalid("stalled_after_minutes")
 	}
 	return nil
 }

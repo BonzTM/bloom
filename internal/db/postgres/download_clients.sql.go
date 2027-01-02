@@ -46,11 +46,12 @@ func (q *Queries) ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloa
 const createDownloadClient = `-- name: CreateDownloadClient :exec
 INSERT INTO download_clients (
     id, kind, name, name_key, address, username, category, credential_ciphertext, key_id,
-    login_refused, login_free_at, revision, created_at, updated_at
+    login_refused, login_free_at, revision, created_at, updated_at, stalled_after_minutes
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8, $9,
-    $10, $11, $12, $13, $14
+    $10, $11, $12, $13, $14,
+    $15
 )
 `
 
@@ -69,6 +70,7 @@ type CreateDownloadClientParams struct {
 	Revision             int64
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	StalledAfterMinutes  int64
 }
 
 func (q *Queries) CreateDownloadClient(ctx context.Context, arg CreateDownloadClientParams) error {
@@ -87,6 +89,7 @@ func (q *Queries) CreateDownloadClient(ctx context.Context, arg CreateDownloadCl
 		arg.Revision,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.StalledAfterMinutes,
 	)
 	return err
 }
@@ -105,7 +108,7 @@ func (q *Queries) DeleteDownloadClient(ctx context.Context, id string) (int64, e
 
 const getDownloadClient = `-- name: GetDownloadClient :one
 SELECT id, kind, name, address, username, category, credential_ciphertext, key_id, login_refused,
-       revision, created_at, updated_at
+       revision, created_at, updated_at, stalled_after_minutes
 FROM download_clients
 WHERE id = $1
 `
@@ -123,6 +126,7 @@ type GetDownloadClientRow struct {
 	Revision             int64
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	StalledAfterMinutes  int64
 }
 
 func (q *Queries) GetDownloadClient(ctx context.Context, id string) (GetDownloadClientRow, error) {
@@ -141,13 +145,14 @@ func (q *Queries) GetDownloadClient(ctx context.Context, id string) (GetDownload
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StalledAfterMinutes,
 	)
 	return i, err
 }
 
 const listDownloadClients = `-- name: ListDownloadClients :many
 SELECT id, kind, name, address, username, category, credential_ciphertext, key_id, login_refused,
-       revision, created_at, updated_at
+       revision, created_at, updated_at, stalled_after_minutes
 FROM download_clients
 WHERE name_key > $1
 ORDER BY name_key
@@ -172,6 +177,7 @@ type ListDownloadClientsRow struct {
 	Revision             int64
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	StalledAfterMinutes  int64
 }
 
 func (q *Queries) ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error) {
@@ -196,6 +202,7 @@ func (q *Queries) ListDownloadClients(ctx context.Context, arg ListDownloadClien
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.StalledAfterMinutes,
 		); err != nil {
 			return nil, err
 		}
@@ -251,8 +258,9 @@ UPDATE download_clients
 SET kind = $1, name = $2, name_key = $3, address = $4,
     username = $5, category = $6,
     credential_ciphertext = $7, key_id = $8,
-    login_refused = $9, revision = revision + 1, updated_at = $10
-WHERE id = $11 AND revision = $12
+    login_refused = $9, stalled_after_minutes = $10,
+    revision = revision + 1, updated_at = $11
+WHERE id = $12 AND revision = $13
 `
 
 type UpdateDownloadClientParams struct {
@@ -265,6 +273,7 @@ type UpdateDownloadClientParams struct {
 	CredentialCiphertext []byte
 	KeyID                string
 	LoginRefused         bool
+	StalledAfterMinutes  int64
 	UpdatedAt            time.Time
 	ID                   string
 	PreviousRevision     int64
@@ -282,6 +291,7 @@ func (q *Queries) UpdateDownloadClient(ctx context.Context, arg UpdateDownloadCl
 		arg.CredentialCiphertext,
 		arg.KeyID,
 		arg.LoginRefused,
+		arg.StalledAfterMinutes,
 		arg.UpdatedAt,
 		arg.ID,
 		arg.PreviousRevision,

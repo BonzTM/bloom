@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
@@ -102,7 +103,7 @@ func sqliteDownloadClientRow(row sqlite.GetDownloadClientRow) (postgres.GetDownl
 	return postgres.GetDownloadClientRow{
 		ID: row.ID, Kind: row.Kind, Name: row.Name, Address: row.Address, Username: row.Username, Category: row.Category,
 		CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID, LoginRefused: row.LoginRefused != 0, Revision: row.Revision,
-		CreatedAt: created, UpdatedAt: updated,
+		CreatedAt: created, UpdatedAt: updated, StalledAfterMinutes: row.StalledAfterMinutes,
 	}, errors.Join(createdErr, updatedErr)
 }
 
@@ -111,6 +112,7 @@ func downloadClientRecord(row postgres.GetDownloadClientRow) core.DownloadClient
 		ID: row.ID, Kind: core.DownloadClientKind(row.Kind), Name: row.Name, Address: row.Address, Username: row.Username,
 		Category: row.Category, HasCredential: row.CredentialCiphertext != nil, LoginRefused: row.LoginRefused, Revision: row.Revision,
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
+		StalledAfter:         time.Duration(row.StalledAfterMinutes) * time.Minute,
 		CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID,
 	}
 }
@@ -132,13 +134,13 @@ func (s *downloadClients) CreateDownloadClient(ctx context.Context, client core.
 		err = s.postgres.CreateDownloadClient(ctx, postgres.CreateDownloadClientParams{
 			ID: client.ID, Kind: string(client.Kind), Name: client.Name, NameKey: nameKey, Address: client.Address, Username: client.Username,
 			Category: client.Category, CredentialCiphertext: client.CredentialCiphertext, KeyID: client.KeyID,
-			LoginRefused: client.LoginRefused, LoginFreeAt: at, Revision: 1, CreatedAt: at, UpdatedAt: at,
+			LoginRefused: client.LoginRefused, LoginFreeAt: at, Revision: 1, CreatedAt: at, UpdatedAt: at, StalledAfterMinutes: int64(client.StalledAfter / time.Minute),
 		})
 	} else {
 		err = s.sqlite.CreateDownloadClient(ctx, sqlite.CreateDownloadClientParams{
 			ID: client.ID, Kind: string(client.Kind), Name: client.Name, NameKey: nameKey, Address: client.Address, Username: client.Username,
 			Category: client.Category, CredentialCiphertext: client.CredentialCiphertext, KeyID: client.KeyID,
-			LoginRefused: boolToInt64(client.LoginRefused), LoginFreeAt: formatSQLiteTime(at), Revision: 1, CreatedAt: formatSQLiteTime(at), UpdatedAt: formatSQLiteTime(at),
+			LoginRefused: boolToInt64(client.LoginRefused), LoginFreeAt: formatSQLiteTime(at), Revision: 1, CreatedAt: formatSQLiteTime(at), UpdatedAt: formatSQLiteTime(at), StalledAfterMinutes: int64(client.StalledAfter / time.Minute),
 		})
 	}
 	return downloadClientWriteError(operation, err)
@@ -198,13 +200,13 @@ func (s *downloadClients) update(ctx context.Context, operation string, client c
 		changed, err = s.postgres.UpdateDownloadClient(ctx, postgres.UpdateDownloadClientParams{
 			ID: client.ID, Kind: string(client.Kind), Name: client.Name, NameKey: nameKey, Address: client.Address, Username: client.Username,
 			Category: client.Category, CredentialCiphertext: client.CredentialCiphertext, KeyID: client.KeyID,
-			LoginRefused: client.LoginRefused, UpdatedAt: at, PreviousRevision: client.Revision - 1,
+			LoginRefused: client.LoginRefused, UpdatedAt: at, PreviousRevision: client.Revision - 1, StalledAfterMinutes: int64(client.StalledAfter / time.Minute),
 		})
 	} else {
 		changed, err = s.sqlite.UpdateDownloadClient(ctx, sqlite.UpdateDownloadClientParams{
 			ID: client.ID, Kind: string(client.Kind), Name: client.Name, NameKey: nameKey, Address: client.Address, Username: client.Username,
 			Category: client.Category, CredentialCiphertext: client.CredentialCiphertext, KeyID: client.KeyID,
-			LoginRefused: boolToInt64(client.LoginRefused), UpdatedAt: formatSQLiteTime(at), PreviousRevision: client.Revision - 1,
+			LoginRefused: boolToInt64(client.LoginRefused), UpdatedAt: formatSQLiteTime(at), PreviousRevision: client.Revision - 1, StalledAfterMinutes: int64(client.StalledAfter / time.Minute),
 		})
 	}
 	return s.changed(ctx, operation, client.ID, changed, err)

@@ -3,7 +3,8 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = sqlc.arg(id);
@@ -15,13 +16,15 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST(sqlc.arg(phase) AS TEXT) = '' OR d.phase = CAST(sqlc.arg(phase) AS TEXT))
   AND (CAST(sqlc.arg(view) AS TEXT) = '' OR CAST(sqlc.arg(view) AS TEXT) = CASE
        WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (d.job_state = 'finished' OR c.id IS NULL)) THEN 'ended'
-       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND d.job_state IN ('needs_attention', 'failed')) THEN 'attention'
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND (d.job_state IN ('needs_attention', 'failed') OR d.is_missing
+            OR (d.job_state = 'downloading' AND d.idle_ms >= c.stalled_after_minutes * 60000))) THEN 'attention'
        ELSE 'running' END)
   AND (CAST(sqlc.arg(after_id) AS TEXT) = ''
        OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))
@@ -38,7 +41,7 @@ UPDATE download_clients SET id = id WHERE id = sqlc.arg(id);
 -- name: OpenDownloadOfRelease :many
 SELECT id FROM downloads
 WHERE client_id = sqlc.arg(client_id) AND fingerprint = sqlc.arg(fingerprint)
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed')))
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing))
 LIMIT 1;
 
 -- What a client must still get, and every open job of it.
@@ -47,7 +50,7 @@ SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') 
        CAST(COUNT(*) AS INTEGER) AS all_open
 FROM downloads
 WHERE client_id = sqlc.arg(client_id)
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed')));
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing));
 
 -- name: KeepNameOfDownloadClient :exec
 UPDATE downloads SET client_name = (SELECT c.name FROM download_clients AS c WHERE c.id = downloads.client_id)
@@ -136,7 +139,7 @@ WHERE download_clients.id = (SELECT d.client_id FROM downloads AS d WHERE d.id =
 -- A job can exist after an intent, and after a restore also without one. After Give up, somebody
 -- who waits for it has some time to see it.
 -- name: FollowedDownloadClients :many
-SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed'))) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
+SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.phase IN ('sending', 'uncertain', 'following')
    OR (d.phase = 'given_up' AND d.updated_at > sqlc.arg(given_up_after)
@@ -151,20 +154,32 @@ UPDATE download_clients SET next_look_at = sqlc.arg(next_at), look_number = look
 WHERE id = sqlc.arg(id) AND (next_look_at <= sqlc.arg(claimed_at) OR next_look_at > sqlc.arg(unreal_at))
 RETURNING look_number;
 
--- The job exists, whatever Bloom believed before.
+-- The job exists, whatever Bloom believed before. read is the look that the caller read.
 -- name: RecordDownloadJob :execrows
 UPDATE downloads
 SET phase = 'following', reason = '', job_id = sqlc.arg(job_id), job_state = sqlc.arg(job_state), look = sqlc.arg(look),
     looked_at = sqlc.narg(looked_at), look_number = sqlc.arg(look_number),
+    idle_ms = sqlc.arg(idle_ms), byte_at = sqlc.narg(byte_at), absent_since = NULL, is_missing = FALSE,
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number <= sqlc.arg(replaces);
+WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number = sqlc.arg(read);
+
+-- Every job that this look found has its number. A job counts as missing when an earlier look,
+-- at missing_from or before, did not have it either. A first time in the future is from a clock
+-- that was ahead.
+-- name: MarkAbsentDownloads :execrows
+UPDATE downloads
+SET is_missing = CASE WHEN absent_since IS NOT NULL AND absent_since <= sqlc.arg(missing_from) THEN TRUE ELSE is_missing END,
+    absent_since = CASE WHEN absent_since IS NULL OR absent_since > sqlc.arg(at) THEN sqlc.arg(at) ELSE absent_since END
+WHERE client_id = sqlc.arg(client_id) AND phase = 'following' AND look_number < sqlc.arg(look_number)
+  AND (absent_since IS NULL OR absent_since > sqlc.arg(at) OR (NOT is_missing AND absent_since <= sqlc.arg(missing_from)));
 
 -- name: GetDownloadByMark :one
 SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = sqlc.arg(client_id) AND d.mark = sqlc.arg(mark);

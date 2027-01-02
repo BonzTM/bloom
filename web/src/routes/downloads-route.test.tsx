@@ -110,6 +110,54 @@ it("shows each state in words, with what is missing and why", async () => {
   }
 });
 
+it("says what stalls, and what its client has no more", async () => {
+  signIn();
+  const gone = { missing_since: "2027-01-02T11:00:00Z" };
+  const following = (number: number, more: Partial<Download>) =>
+    mockDownload(number, { phase: "following", job: job(), ...more });
+  setMockDownloads([
+    following(1, {
+      stalled: true,
+      idle_seconds: 3_660,
+      last_byte_at: "2027-01-02T11:00:00Z",
+    }),
+    following(2, { stalled: true, idle_seconds: 90_000 }),
+    following(3, gone),
+    following(4, { ...gone, job: job({ state: "failed" }) }),
+  ]);
+  const first = renderApp("/downloads?view=attention");
+  for (const [number, ...texts] of [
+    [
+      1,
+      "Stalled",
+      "No new part for 1h 1m. The last one came",
+      "qBittorrent can be paused",
+    ],
+    [
+      2,
+      "Stalled",
+      "500 MB of 1.5 GB left",
+      "No new part for 25h. None came since Bloom follows it.",
+    ],
+    [3, "Missing", "Alpha does not have it any more since"],
+    [4, "Failed", "Not at Alpha any more."],
+  ] as const) {
+    const row = await rowOf(new RegExp(`^Release\\.${String(number)}`, "u"));
+    for (const text of texts) {
+      expect(row).toHaveTextContent(text);
+    }
+  }
+  first.unmount();
+
+  setMockDownloads([
+    following(5, { ...gone, job: job({ state: "finished", left: 0 }) }),
+  ]);
+  renderApp("/downloads?view=ended");
+  const ended = await rowOf(/^Release\.5/u);
+  expect(ended).toHaveTextContent("Finished");
+  expect(ended).toHaveTextContent("Not at Alpha any more.");
+});
+
 it("names what came from a title page by its title", async () => {
   signIn();
   setMockDownloads([
