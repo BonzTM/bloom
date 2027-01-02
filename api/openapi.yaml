@@ -9077,14 +9077,14 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
-                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
-                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, daily_limit]
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, needs_helper, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+                invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, bot_check_elsewhere, daily_limit]
       properties:
         code:
           $ref: "#/components/schemas/ErrorCode"
@@ -9113,7 +9113,8 @@ components:
             `unauthorized` covers 401 or 403. `not_found` covers an upstream 404.
             `malformed` covers anything else, including unexpected statuses,
             redirects, and responses that do not fit the upstream's contract.
-          enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large,
+          enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large, unreadable_definition,
+            needs_newer_version, missing_credentials, needs_helper, bot_check_elsewhere,
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
             old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,

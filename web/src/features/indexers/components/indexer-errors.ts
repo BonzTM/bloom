@@ -20,6 +20,10 @@ const REASONS: Readonly<Record<string, string>> = {
     "The site got the name and the password, but its answer does not show whether it took them. Sign in there with your browser to see what it wants, then test the site again.",
   needs_code:
     "The site has forgotten Bloom, and your account there needs a code of your app. Edit the site, and enter the code of this moment. Nothing was sent. When your account does not use an app any more, enter your password again without a code.",
+  needs_helper:
+    "The site checks that a person with a browser is there, and Bloom cannot pass that yet. Your settings are not the cause.",
+  bot_check_elsewhere:
+    "Another host that the site uses checks that a person with a browser is there, and Bloom cannot pass that.",
   wrong_protocol:
     "The site answers, but for the other kind. Choose the other kind and try again.",
   malformed:

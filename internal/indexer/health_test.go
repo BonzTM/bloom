@@ -104,6 +104,32 @@ func TestASiteThatAsksForAWaitGetsNoCallBefore(t *testing.T) {
 	}
 }
 
+// A bot check stands before the search, and the page for the light check has none. Bloom waits
+// as after any failure and not the 6 hours of a refused key, and the failure stays until a
+// search works.
+func TestSD9ABotCheckWaitsAndStays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.create(t, usual())
+		h.world.refuses["search"] = &core.IndexerError{Operation: "search", Kind: core.IndexerNeedsHelper}
+		if _, err := h.service.Test(t.Context(), site.ID); err == nil {
+			t.Fatal("the test passed")
+		}
+		if failure := h.failure(t, site.ID); failure.Reason != "needs_helper" || failure.WaitUntil.Sub(failure.Since) != time.Minute {
+			t.Errorf("after the first failure: %+v, want a wait of a minute", failure)
+		}
+		h.watch(t, time.Hour)
+		if failure := h.failure(t, site.ID); failure.Count < 2 || failure.Reason != "needs_helper" {
+			t.Errorf("after an hour: %+v, want more failures", failure)
+		}
+		delete(h.world.refuses, "search")
+		h.watch(t, 2*time.Hour)
+		if failure := h.failure(t, site.ID); failure.Count != 0 {
+			t.Errorf("the check is gone, and the site shows %+v", failure)
+		}
+	})
+}
+
 // The site gives the list of what it offers for any key. That must not look like an end
 // of the refused key.
 func TestAGoodListDoesNotHideARefusedKey(t *testing.T) {

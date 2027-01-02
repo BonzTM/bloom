@@ -152,6 +152,9 @@ const (
 	// IndexerLoginPaused reports that the name and the password went out as often as Bloom sends
 	// them in a day, so this time they did not. RetryAfter says when they can again.
 	IndexerLoginPaused IndexerErrorKind = "login_paused"
+	// IndexerNeedsHelper reports that a bot check stands before the site, which only a real
+	// browser passes. The site itself got no call.
+	IndexerNeedsHelper IndexerErrorKind = "needs_helper"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerGone reports that the site does not have the file of a release any more. Only

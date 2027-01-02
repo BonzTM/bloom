@@ -182,7 +182,7 @@ if [ "${REPEAT_SYNC:-}" = yes ]; then options+=(-repeat-sync); fi
 case "$mode" in
   workers) options+=(-outage=1s) ;;
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
-  indexers) options+=(-module-off=10m '-test.run=TestIndexers|TestDownloadClients') ;;
+  indexers) options+=(-module-off=10m '-test.run=TestIndexers|TestDownloadClients|TestBotChecks') ;;
   alerts) options+=(-search-alerts -test.run=TestSearchAlerts) ;;
   access) options+=(-test.run=TestAccess) ;;
   calendar) options+=(-many-titles -test.run=TestCalendar) ;;

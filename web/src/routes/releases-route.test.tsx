@@ -664,6 +664,18 @@ it.each([
     { reason: "host_not_allowed", host: "files.example.com" },
     "Alpha sends Bloom to files.example.com, which is not allowed.",
   ],
+  [
+    422,
+    "indexer_check_failed",
+    { reason: "needs_helper" },
+    "Alpha has a bot check, which Bloom cannot pass yet.",
+  ],
+  [
+    422,
+    "indexer_check_failed",
+    { reason: "bot_check_elsewhere", host: "files.example.com" },
+    "Alpha keeps this file at a host with a bot check, which Bloom cannot pass.",
+  ],
   [410, "search_expired", {}, "This result is from yesterday. Search again."],
   [
     409,

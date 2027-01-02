@@ -40,6 +40,11 @@ func Pause(ctx context.Context, gap time.Duration, admit func(context.Context) e
 
 // GuardFailure explains why a call had no answer.
 func GuardFailure(operation string, err error) error {
+	if known, isKnown := errors.AsType[*core.IndexerError](err); isKnown {
+		named := *known
+		named.Operation = operation
+		return &named
+	}
 	refused, ok := errors.AsType[*outbound.Error](err)
 	if !ok {
 		return Failure(operation, core.IndexerUnavailable)

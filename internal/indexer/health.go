@@ -50,9 +50,10 @@ func FailureReason(err error) string {
 }
 
 // showsOnlyInSearch tells that a good list of what a site offers does not end such a
-// failure. Most sites give that list for any key.
+// failure. Most sites give that list for any key, and a bot check can stand before the search alone.
 func showsOnlyInSearch(kind core.IndexerErrorKind) bool {
-	return kind == core.IndexerUnauthorized || kind == core.IndexerWrongProtocol || kind == core.IndexerRejected
+	return kind == core.IndexerUnauthorized || kind == core.IndexerWrongProtocol || kind == core.IndexerRejected ||
+		kind == core.IndexerNeedsHelper
 }
 
 // noteFailure stores a failed call of a site, and returns the error of the call. A call
