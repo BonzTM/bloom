@@ -247,14 +247,15 @@ func (s *downloads) recordLook(ctx context.Context, clientID string, mark core.D
 		if err != nil || download.Look.Number >= look.Number {
 			return wrapDB(operation, err)
 		}
-		read, handled := download.Look.Number, !download.HandledAt.IsZero()
+		// Somebody can choose Handled until the write. That is for this job, and not for a new one.
+		read, reopens := download.Look.Number, look.Skipped == "" && download.BeginsAnew(jobID, look)
 		between()
 		if look.Skipped == "" {
 			download = download.Seen(jobID, look)
 		} else {
 			download = download.Unread(look)
 		}
-		if written, err := s.writeLook(ctx, download, read, handled && download.HandledAt.IsZero()); err != nil || written {
+		if written, err := s.writeLook(ctx, download, read, reopens); err != nil || written {
 			return wrapDB(operation, err)
 		}
 	}

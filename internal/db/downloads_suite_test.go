@@ -1070,6 +1070,19 @@ func testDownloadHandled(t *testing.T, s *downloadSuite) {
 	if err := s.pool.QueryRowContext(t.Context(), "SELECT handled_how FROM downloads WHERE id = '"+failed.ID+"'").Scan(&how); err != nil || how != "" || !s.get(t, failed.ID).HandledAt.IsZero() {
 		t.Errorf("it runs again, and is handled by %q: %v", how, err)
 	}
+	// The click is for the old job, and the look that is stored at this moment sees a new one.
+	retried := s.create(t, "retried")
+	s.saw(t, retried, 20*time.Second, core.DownloadFailed)
+	if err := db.RecordLook(t.Context(), s.store, s.client.ID, retried.Mark, "another job", core.DownloadLook{Number: 99, At: siteStart.Add(16 * day), State: core.DownloadFinished}, once(func() {
+		if err := handle(retried.ID); err != nil {
+			t.Error(err)
+		}
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, retried.ID); !got.HandledAt.IsZero() || got.JobID != "another job" {
+		t.Errorf("the new job is handled before anybody saw it: %+v", got)
+	}
 	// Nobody has to do anything for what runs at a client that is gone, and may say so all the same.
 	if err := s.store.GiveUpDownload(t.Context(), waits.ID, siteStart); err != nil {
 		t.Fatal(err)
