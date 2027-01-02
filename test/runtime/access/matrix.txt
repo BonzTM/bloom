@@ -355,7 +355,7 @@ GET /connections
 	fields: .items .items[].checked_at .items[].id .items[].kind .items[].name .items[].status
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | sees «download client», «manager», «series manager», «server», «spare download client», «spare manager», «spare server» | lists .items 7
+	almost owner, owner | 200 | sees «download client», «manager», «series manager», «server», «spare download client», «spare manager», «spare server» | lists .items 8
 GET /download-managers
 	needs: admin.settings
 	fields: .items .items[].allow_insecure .items[].base_url .items[].created_at .items[].id .items[].kind .items[].name .items[].updated_at .next_cursor
@@ -536,7 +536,7 @@ DELETE /indexers/helper
 	needs: admin.settings
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 204 | changes -indexer_helper(singleton=1) | logs indexer_helper.delete success
+	almost owner, owner | 204 | changes -indexer_helper(«helper») | logs indexer_helper.delete success
 GET /indexers/helper
 	needs: admin.settings
 	fields: .helper .helper.address .helper.changed_at .helper.id
@@ -548,7 +548,7 @@ PUT /indexers/helper
 	fields: .helper .helper.address .helper.changed_at .helper.id .version
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | sees «helper» | changes ~indexer_helper(singleton=1) address=«helper»/v1 changed_at=<now> id=<new indexer_helper 1> | logs indexer_helper.update success
+	almost owner, owner | 200 | sees «helper» | changes ~indexer_helper(«helper») address=«helper»/v1 changed_at=<now> id=<new id 1> | logs indexer_helper.update success
 POST /indexers/releases/{id}/file
 	needs: releases.search
 	other needs: nobody, else 404 not_found
