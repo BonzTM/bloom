@@ -21,6 +21,8 @@ type State struct {
 	IsDefault bool
 	// Set is nil before the first one.
 	Set *core.DefinitionSetSummary
+	// Before is nil when there is no set to go back to.
+	Before *core.DefinitionSetBefore
 }
 
 // Store is what the manager needs from the storage.
@@ -56,7 +58,11 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	state := State{Source: source, Set: set, IsDefault: source.Address == ""}
+	before, err := m.store.DefinitionSetBefore(ctx)
+	if err != nil {
+		return State{}, err
+	}
+	state := State{Source: source, Set: set, Before: before, IsDefault: source.Address == ""}
 	state.Source.Address, state.Source.Hosts = placeOf(source)
 	return state, nil
 }
@@ -85,6 +91,14 @@ func (m *Manager) SetSource(ctx context.Context, address string, hosts []string)
 // stored now. Somebody else can have entered another one since the operator looked.
 func (m *Manager) Retry(ctx context.Context) (State, error) {
 	if err := m.store.RetryDefinitionSource(ctx); err != nil {
+		return State{}, err
+	}
+	return m.State(ctx)
+}
+
+// UseBefore goes back to the set before, which the operator names by its ID.
+func (m *Manager) UseBefore(ctx context.Context, setID string) (State, error) {
+	if err := m.store.UseDefinitionSetBefore(ctx, setID); err != nil {
 		return State{}, err
 	}
 	return m.State(ctx)

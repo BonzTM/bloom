@@ -121,6 +121,7 @@ var Calls = map[string]Call{
 	"POST /downloaders/downloads":                                           {Body: `{"release_id":"{search}.1000","client_id":"{spare download client}"}`},
 	"POST /downloaders/downloads/{id}/send-again":                           {Path: "/downloaders/downloads/{uncertain download}/send-again"},
 	"POST /downloaders/downloads/{id}/give-up":                              {},
+	"POST /indexers/definitions/before":                                     {Body: `{"id":"{tracker set}"}`},
 	"POST /indexers/definitions/retry":                                      {},
 	"PUT /indexers/definitions/source":                                      {Body: `{"address":"https://sets.invalid/set.zip","allowed_hosts":["files.invalid"]}`},
 	"PUT /indexers/definitions/set":                                         {Body: "{definitions}", Archive: true},

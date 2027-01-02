@@ -355,6 +355,9 @@ contracts) gets an entry here.
 - An administrator can see that set, name another source, or upload a `.zip` archive, through
   `/api/v1/indexers/definitions`. Each change is in the security log as
   `definition_source.update`, `definition_source.retry`, or `definition_set.upload`.
+- Bloom looks once a day for a newer set of definitions at its source. **Use the set before** and
+  `POST /api/v1/indexers/definitions/before` go back to the last one (`definition_set.restore` in the
+  security log). Migration 00066 adds two columns.
 - `GET /api/v1/indexers/definitions/sites` lists the sites without an API that Bloom knows, and why it
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, with
   the key or password that its definition asks for. Migration 00064 adds a table. An older version

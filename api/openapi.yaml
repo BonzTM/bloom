@@ -1493,6 +1493,35 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/definitions/before:
+    post:
+      tags: [indexers]
+      operationId: useDefinitionsBefore
+      summary: Go back to the set of definitions before.
+      description: |
+        Requires `admin.settings`. The two stored sets change places. Bloom does not take the one that was in
+        use again by itself, but the next version of its source. When the named set is not the one before
+        any more, the answer is `409` with `definition_set_changed`, and nothing changes.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              additionalProperties: false
+              properties: { id: { type: string, format: uuid, description: The `id` in `before`. } }
+      responses:
+        "200": { description: "The definitions and their source.", content: { application/json: { schema: { $ref: "#/components/schemas/DefinitionState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/definitions/retry:
     post:
       tags: [indexers]
@@ -8315,6 +8344,20 @@ components:
             tries: { type: integer, minimum: 1, description: "Failed tries in a row." }
             retry_at: { type: string, format: date-time }
         set: { $ref: "#/components/schemas/DefinitionSet" }
+        before:
+          type: object
+          description: The set that you can go back to. Absent when there is none.
+          required: [id, uploaded, is_default, version, added_at, sites]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            uploaded: { type: boolean }
+            is_default: { type: boolean, description: "True for the public set." }
+            address: { type: string, description: "Where Bloom downloaded it." }
+            version: { type: string }
+            published_at: { type: string, format: date-time }
+            added_at: { type: string, format: date-time }
+            sites: { type: integer, minimum: 0, description: "How many of your sites use a definition." }
     IndexerSiteDefinition:
       type: object
       description: How Bloom reaches a site without an API. Absent for one with an API.
@@ -8960,6 +9003,7 @@ components:
         - indexer_check_failed
         - indexer_site_changed
         - indexer_definition_changed
+        - definition_set_changed
         - indexer_site_off
         - indexer_site_busy
         - indexer_site_waits

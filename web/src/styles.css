@@ -4504,6 +4504,7 @@ td > .row-actions button {
 
 .sign-in-settings,
 .confirm-panel {
+  overflow-wrap: anywhere;
   margin-top: var(--space-4);
 }
 

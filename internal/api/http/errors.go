@@ -71,6 +71,7 @@ const (
 	codeModuleDisabled            = "module_disabled"
 	codeIndexerCheckFailed        = "indexer_check_failed"
 	codeIndexerSiteChanged        = "indexer_site_changed"
+	codeDefinitionSetChanged      = "definition_set_changed"
 	codeIndexerDefinitionChanged  = "indexer_definition_changed"
 	codeIndexerSiteOff            = "indexer_site_off"
 	codeIndexerSiteBusy           = "indexer_site_busy"

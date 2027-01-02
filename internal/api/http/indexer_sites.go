@@ -331,6 +331,8 @@ func indexerErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeIndexerSiteBusy, true
 	case errors.Is(err, core.ErrIndexerSiteChanged):
 		return http.StatusConflict, codeIndexerSiteChanged, true
+	case errors.Is(err, core.ErrDefinitionSetChanged):
+		return http.StatusConflict, codeDefinitionSetChanged, true
 	case errors.Is(err, core.ErrIndexerDefinitionChanged):
 		return http.StatusConflict, codeIndexerDefinitionChanged, true
 	case errors.Is(err, core.ErrModuleOff): // It can end a call in the middle.

@@ -41,7 +41,11 @@ export function DefinitionProgress({
       </p>
       {failure === undefined ? null : (
         <p role="alert">
-          Bloom has no definitions from {from}: {failure.message}.
+          {loading
+            ? "Bloom has no definitions from "
+            : "Bloom could not look for newer definitions at "}
+          {from}: {failure.message}.
+          {loading ? null : " It keeps the ones below."}
           {failure.retry_at === undefined ? null : (
             <>
               {" "}

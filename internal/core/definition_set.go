@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+// ErrDefinitionSetChanged reports that the set before is not the one that the operator saw.
+var ErrDefinitionSetChanged = errors.New("the set of definitions before has changed")
+
 // ErrDefinitionLeaseLost reports that another process loads the set of definitions now.
 var ErrDefinitionLeaseLost = errors.New("definition lease lost")
 
@@ -25,6 +28,8 @@ type DefinitionSet struct {
 	License     string
 	AddedAt     time.Time
 	Definitions []SiteDefinition
+	// NextLookAt is when Bloom looks for a newer one. Nil is at once, and an upload has none.
+	NextLookAt *time.Time
 }
 
 // SiteDefinition is one file of a set. It has either a content or a problem.
@@ -54,6 +59,12 @@ type DefinitionSourceState struct {
 	Wanted bool
 	// SetID is the set in use. It is empty before the first one.
 	SetID string
+	// SetAddress is where the set in use is from, and SetSHA256 its checksum. An uploaded set
+	// has no address, and Bloom never looks for a newer one.
+	SetAddress, SetSHA256 string
+	// SkippedSHA256 is the set that the operator went back from. Bloom does not take it again.
+	SkippedSHA256 string
+	NextLookAt    *time.Time
 	// Failures counts the failed tries in a row, and Failure is why the last one failed.
 	Failures int
 	Failure  string
@@ -80,6 +91,8 @@ type DefinitionSourceStore interface {
 // ErrDefinitionLeaseLost without a change when the lease is gone.
 type DefinitionSetWriter interface {
 	UseDefinitionSet(ctx context.Context, token string, set DefinitionSet) error
+	// KeepDefinitionSet ends the same when the source has nothing new.
+	KeepDefinitionSet(ctx context.Context, token string, nextLook time.Time) error
 }
 
 // DefinitionSetSummary describes the set in use without its contents.
@@ -90,6 +103,13 @@ type DefinitionSetSummary struct {
 	Definitions, Unreadable int
 	// Problems are the first unreadable files in the order of their names.
 	Problems []DefinitionProblem
+}
+
+// DefinitionSetBefore is the set that an operator can go back to, without its contents.
+type DefinitionSetBefore struct {
+	Set DefinitionSet
+	// Sites counts the configured sites with a definition.
+	Sites int
 }
 
 // DefinitionProblem is why Bloom cannot use a file.
@@ -106,6 +126,11 @@ type DefinitionSettings interface {
 	SetDefinitionSource(ctx context.Context, address string, hosts []string) error
 	// RetryDefinitionSource ends the wait after a failure. The source stays as it is.
 	RetryDefinitionSource(ctx context.Context) error
+	// DefinitionSetBefore is nil when there is none.
+	DefinitionSetBefore(ctx context.Context) (*DefinitionSetBefore, error)
+	// UseDefinitionSetBefore goes back to this set, and skips the one in use from now on. It
+	// returns ErrDefinitionSetChanged when it is not the set before any more.
+	UseDefinitionSetBefore(ctx context.Context, setID string) error
 	// UploadDefinitionSet stores a set and uses it at once.
 	UploadDefinitionSet(ctx context.Context, set DefinitionSet) error
 }

@@ -25,6 +25,7 @@ var indexersRoutes = []apiRoute{
 	{method: http.MethodGet, path: "/api/v1/indexers/definitions/sites", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleListAvailableSites},
 	{method: http.MethodGet, path: "/api/v1/indexers/definitions/sites/{id}", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleGetSiteForm},
 	{method: http.MethodPut, path: "/api/v1/indexers/definitions/source", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleSetDefinitionSource},
+	{method: http.MethodPost, path: "/api/v1/indexers/definitions/before", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleUseDefinitionsBefore},
 	{method: http.MethodPost, path: "/api/v1/indexers/definitions/retry", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, handler: (*Server).handleRetryDefinitions},
 	{method: http.MethodPut, path: "/api/v1/indexers/definitions/set", access: routePermission, permission: core.PermissionAdminSettings, authRequired: true, streaming: true, passiveSession: true, handler: (*Server).handleUploadDefinitions},
 	{method: http.MethodPost, path: "/api/v1/indexers/searches", access: routePermission, permission: core.PermissionReleasesSearch, authRequired: true, handler: (*Server).handleStartReleaseSearch},

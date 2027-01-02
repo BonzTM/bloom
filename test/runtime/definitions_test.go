@@ -90,7 +90,12 @@ type definitionsState struct {
 		Tries   int
 		RetryAt time.Time `json:"retry_at"`
 	}
+	Before *struct {
+		ID    string
+		Sites int
+	}
 	Set *struct {
+		SHA256      string
 		Uploaded    bool
 		Address     string
 		Version     string
@@ -195,7 +200,58 @@ func (s *site) checkDefinitions(ctx context.Context, t *testing.T) {
 	}
 	callsAre(2, "after a restart")
 	s.checkStoredSet(ctx, t, source.URL+"/set.zip")
+	s.checkDailyLook(ctx, t, source)
 	s.checkOwnSet(ctx, t, source)
+}
+
+// checkDailyLook is SD-7 for the set itself. Two processes run, and one of them is killed
+// while it loads the newer set.
+func (s *site) checkDailyLook(ctx context.Context, t *testing.T, source *definitionSource) {
+	t.Helper()
+	first := s.definitions(ctx, t, "definitions-first").Set.SHA256
+	dayIsOver := func() time.Time {
+		s.changeSource(ctx, t, "UPDATE definition_source SET next_look_at = '2020-01-01T00:00:00.000000Z'")
+		return time.Now()
+	}
+	looked := func(since time.Time, calls int, sha256, when string) {
+		t.Helper()
+		select {
+		case <-time.After(loaderPass):
+		case <-ctx.Done():
+		}
+		state := s.definitions(ctx, t, "definitions-"+when)
+		if got := source.callsSince(since); got != calls || state.Set.SHA256 != sha256 || state.Loading || state.Failure != nil {
+			t.Errorf("%s: %d calls, want %d, and %+v", when, got, calls, state)
+		}
+	}
+	looked(dayIsOver(), 1, first, "nothing-new")
+	if err := source.Publish(s.definition(t), "second"); err != nil {
+		t.Fatal(err)
+	}
+	dayIsOver()
+	if err := errors.Join(s.bloom.Kill(), s.bloom.Start(ctx, *binary)); err != nil {
+		t.Fatal(err)
+	}
+	s.wait(ctx, t, 4*time.Minute, "the newer set is used", func(ctx context.Context) error {
+		if state := s.definitions(ctx, t, "definitions-second"); state.Set.SHA256 == first || state.Before == nil {
+			return fmt.Errorf("the state is %+v", state)
+		}
+		return nil
+	})
+	state := s.definitions(ctx, t, "definitions-second")
+	second := state.Set.SHA256
+	body := object{"id": state.Before.ID}
+	s.do(ctx, t, http.StatusOK, "definitions-back", http.MethodPost, "/indexers/definitions/before", body, &state)
+	if state.Set.SHA256 != first {
+		t.Errorf("after going back: %+v", state)
+	}
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/definitions/before", body); status != http.StatusConflict || refused.Code != "definition_set_changed" {
+		t.Errorf("going back a second time gets %d %+v", status, refused)
+	}
+	looked(dayIsOver(), 1, first, "bad-one-skipped")
+	if second == first {
+		t.Error("both sets are the same")
+	}
 }
 
 // checkOwnSet does what an operator does without the public source: another one that is

@@ -28,8 +28,11 @@ func (d sqliteDefinitionQueries) source(ctx context.Context) (core.DefinitionSou
 	if err != nil {
 		return core.DefinitionSourceState{}, err
 	}
-	retryAt, err := sqliteOptionalTime(row.RetryAt)
-	return storedDefinitionSource(row.Address, row.Hosts, row.LoadWanted != 0, row.CurrentSetID, row.Failures, row.Failure, retryAt), err
+	retryAt, retryErr := sqliteOptionalTime(row.RetryAt)
+	nextLookAt, lookErr := sqliteOptionalTime(row.NextLookAt)
+	state := storedDefinitionSource(row.Address, row.Hosts, row.LoadWanted != 0, row.CurrentSetID, row.Failures, row.Failure, retryAt)
+	state.SetAddress, state.SetSHA256, state.SkippedSHA256, state.NextLookAt = row.SetAddress.String, row.SetSha256.String, row.SkippedSha256, nextLookAt
+	return state, errors.Join(retryErr, lookErr)
 }
 
 func (d sqliteDefinitionQueries) claim(
@@ -67,9 +70,9 @@ func (d sqliteDefinitionQueries) createDefinition(
 	})
 }
 
-func (d sqliteDefinitionQueries) use(ctx context.Context, token, setID string) (int64, error) {
+func (d sqliteDefinitionQueries) use(ctx context.Context, token string, set core.DefinitionSet) (int64, error) {
 	return d.q.UseDefinitionSet(ctx, sqlite.UseDefinitionSetParams{
-		LeaseToken: token, SetID: sql.NullString{String: setID, Valid: true},
+		LeaseToken: token, SetID: sql.NullString{String: set.ID, Valid: true}, NextLookAt: sqliteNullableTime(set.NextLookAt),
 	})
 }
 
@@ -143,4 +146,24 @@ func (d sqliteDefinitionQueries) definition(ctx context.Context, setID, siteID s
 	return core.SiteDefinition{
 		SiteID: row.SiteID, Name: row.Name, Type: row.SiteType, Format: int(row.Format), Content: row.Content, Problem: row.Problem,
 	}, err
+}
+
+func (d sqliteDefinitionQueries) setBefore(ctx context.Context) (core.DefinitionSetBefore, error) {
+	row, err := d.q.GetDefinitionSetBefore(ctx)
+	if err != nil {
+		return core.DefinitionSetBefore{}, err
+	}
+	published, publishedErr := sqliteOptionalTime(row.PublishedAt)
+	added, addedErr := parseSQLiteTime(row.AddedAt)
+	return core.DefinitionSetBefore{Sites: int(row.Sites), Set: core.DefinitionSet{
+		ID: row.ID, Address: row.Address, Version: row.Version, SHA256: row.Sha256, License: row.License, Date: published, AddedAt: added,
+	}}, errors.Join(publishedErr, addedErr)
+}
+
+func (d sqliteDefinitionQueries) useBefore(ctx context.Context, setID string) (int64, error) {
+	return d.q.UseDefinitionSetBefore(ctx, sql.NullString{String: setID, Valid: true})
+}
+
+func (d sqliteDefinitionQueries) keep(ctx context.Context, token string, nextLook time.Time) (int64, error) {
+	return d.q.KeepDefinitionSet(ctx, sqlite.KeepDefinitionSetParams{LeaseToken: token, NextLookAt: sqliteNullableTime(&nextLook)})
 }

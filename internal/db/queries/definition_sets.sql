@@ -1,7 +1,11 @@
 -- The sets of definitions of spec 0007, and the source that they come from.
 
 -- name: GetDefinitionSource :one
-SELECT address, hosts, load_wanted, current_set_id, failures, failure, retry_at FROM definition_source WHERE id = 1;
+SELECT source.address, source.hosts, source.load_wanted, source.current_set_id, source.failures, source.failure, source.retry_at,
+       source.next_look_at, source.skipped_sha256, used.address AS set_address, used.sha256 AS set_sha256
+FROM definition_source AS source
+LEFT JOIN definition_sets AS used ON used.id = source.current_set_id
+WHERE source.id = 1;
 
 -- One process loads at a time. A lease that ends after latest_expiry comes from a wrong clock.
 -- name: ClaimDefinitionSource :execrows
@@ -15,6 +19,13 @@ WHERE definition_source.lease_expires_at IS NULL OR definition_source.lease_expi
 UPDATE definition_source
 SET lease_token = '', lease_expires_at = NULL, failures = sqlc.arg(failures), failure = sqlc.arg(failure),
     retry_at = sqlc.arg(retry_at)
+WHERE id = 1 AND lease_token = sqlc.arg(lease_token);
+
+-- The source has nothing new. The set in use stays, and the lease ends.
+-- name: KeepDefinitionSet :execrows
+UPDATE definition_source
+SET load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL, next_look_at = sqlc.narg(next_look_at),
+    lease_token = '', lease_expires_at = NULL
 WHERE id = 1 AND lease_token = sqlc.arg(lease_token);
 
 -- name: CreateDefinitionSet :exec
@@ -35,7 +46,7 @@ VALUES (
 -- name: UseDefinitionSet :execrows
 UPDATE definition_source
 SET previous_set_id = current_set_id, current_set_id = sqlc.arg(set_id), load_wanted = FALSE, failures = 0, failure = '', retry_at = NULL,
-    lease_token = '', lease_expires_at = NULL
+    lease_token = '', lease_expires_at = NULL, next_look_at = sqlc.narg(next_look_at), skipped_sha256 = ''
 WHERE id = 1 AND lease_token = sqlc.arg(lease_token);
 
 -- name: DeleteUnusedDefinitionSets :exec
@@ -65,7 +76,7 @@ LIMIT CAST(sqlc.arg(row_limit) AS BIGINT);
 INSERT INTO definition_source (id, address, hosts) VALUES (1, sqlc.arg(address), sqlc.arg(hosts))
 ON CONFLICT (id) DO UPDATE SET
     address = excluded.address, hosts = excluded.hosts, load_wanted = TRUE, failures = 0, failure = '', retry_at = NULL,
-    lease_token = '', lease_expires_at = NULL;
+    lease_token = '', lease_expires_at = NULL, skipped_sha256 = '';
 
 -- An operator does not want to wait any longer. Everything else stays, also a source that
 -- somebody else entered in the meantime, and the lease of a process that loads right now.
@@ -76,7 +87,23 @@ UPDATE definition_source SET failures = 0, failure = '', retry_at = NULL WHERE i
 INSERT INTO definition_source (id, current_set_id, load_wanted) VALUES (1, sqlc.arg(set_id), FALSE)
 ON CONFLICT (id) DO UPDATE SET
     previous_set_id = definition_source.current_set_id, current_set_id = excluded.current_set_id, load_wanted = FALSE,
-    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL;
+    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL, next_look_at = NULL, skipped_sha256 = '';
+
+-- name: GetDefinitionSetBefore :one
+SELECT before.id, before.address, before.version, before.sha256, before.published_at, before.license, before.added_at,
+       (SELECT COUNT(*) FROM indexer_site_definitions) AS sites
+FROM definition_source AS source
+JOIN definition_sets AS before ON before.id = source.previous_set_id
+WHERE source.id = 1;
+
+-- Both sets change places. The one that was in use is skipped from now on. It ends the lease
+-- of a process that loads, because its set is a step forward again.
+-- name: UseDefinitionSetBefore :execrows
+UPDATE definition_source
+SET current_set_id = previous_set_id, previous_set_id = current_set_id,
+    skipped_sha256 = COALESCE((SELECT sha256 FROM definition_sets WHERE definition_sets.id = definition_source.current_set_id), ''),
+    failures = 0, failure = '', retry_at = NULL, lease_token = '', lease_expires_at = NULL
+WHERE id = 1 AND previous_set_id = sqlc.arg(set_id);
 
 -- name: ListDefinitions :many
 SELECT site_id, name, site_type, format, content, problem FROM definitions
