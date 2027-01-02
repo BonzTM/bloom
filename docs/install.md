@@ -317,6 +317,8 @@ Work that waited in the backup goes on. Some of it can have happened since:
 | end date | applied as it stands in the backup, also when it was changed later |
 | unfinished signup | Bloom looks for the user on the media server first |
 | message | can arrive a second time |
+| download that was not sent yet | it can have been sent since. Bloom looks for its job at the [download client](download-clients.md#follow-the-downloads), and follows it when it is there. Otherwise the download is **Uncertain**, and you decide. Bloom does not send it by itself |
+| indexer with a [cookie of your browser](indexers.md#sites-that-need-the-cookie-of-your-browser) | begins again with the cookie that you entered. When the site has changed it since, it can need a new one, and **Settings → Indexers** says so |
 
 ### If the key is lost
 
