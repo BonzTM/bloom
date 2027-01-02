@@ -81,6 +81,16 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"an indexer works once in between", alertIndexerWorksOnce},
 		{"database away after a failure", alertDatabaseAwayAfterFailure},
 		{"database away after the indexers recovered", alertDatabaseAwayWhileQuiet},
+		{"client refuses releases", alertClientRefuses},
+		{"send is uncertain, and then its job shows", alertSendUncertain},
+		{"send is uncertain, and a person decides", alertPersonDecides},
+		{"client goes away while a send is uncertain", alertClientAwayWhileUncertain},
+		{"short uncertain sends", alertShortUncertainSends},
+		{"sends flap under two processes and a clock that moves", alertSendsFlap},
+		{"sends are stuck over restarts", alertSendsOverRestarts},
+		{"sends after a restore", alertSendsAfterRestore},
+		{"sends that wait or fail for another reason", alertOtherSends},
+		{"downloaders off, and client deleted", alertSendsModuleOff},
 		{"backup fails", alertBackupFails},
 		{"backup fails, with two processes and a clock that moves", alertBackupUnderTwo},
 		{"backups off", alertBackupsOff},
@@ -126,6 +136,7 @@ type alertRig struct {
 	down     map[string]*core.IndexerError
 	useSites bool
 
+	sends   *sendRig   // a download client, for the scenarios about it
 	backups *backupRig // the daily backup, for the scenarios about it
 
 	mu       sync.Mutex
@@ -336,6 +347,7 @@ func (r *alertRig) process(clock core.Clock) []func(context.Context) error {
 	if r.useSites {
 		r.addIndexers(&trial, clock, logger)
 	}
+	r.sends.join(r, &trial, monitor, clock, logger)
 	platform := module{name: "platform", alerts: []core.AlertSource{monitor}}
 	more := r.backups.join(r, &platform, clock)
 	modules := []module{platform, trial}
@@ -365,7 +377,7 @@ var randomID = regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
 // the digits of the port by chance, so the IDs do not count.
 func secretIn(text string) string {
 	text = randomID.ReplaceAllString(text, "")
-	for _, secret := range []string{"10.9.8.7", "7878", "secret", "http"} {
+	for _, secret := range []string{"10.9.8.7", "7878", "secret", "http", "Private.Release"} {
 		if strings.Contains(text, secret) {
 			return secret
 		}

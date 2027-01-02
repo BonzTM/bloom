@@ -168,3 +168,21 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = sqlc.arg(client_id) AND d.mark = sqlc.arg(mark);
+
+-- The newest answers of a client are its accepted jobs and its clear refusals. A failure of a
+-- site says nothing about the client.
+-- name: ClientSends :many
+WITH answers AS (
+    SELECT d.client_id, d.phase,
+           ROW_NUMBER() OVER (PARTITION BY d.client_id ORDER BY d.updated_at DESC, d.id DESC) AS place
+    FROM downloads AS d
+    WHERE d.phase = 'following' OR (d.phase = 'failed' AND d.reason = CAST(sqlc.arg(refused_reason) AS TEXT))
+)
+SELECT c.id, c.name,
+       CAST((SELECT COUNT(*) FROM answers AS a
+             WHERE a.client_id = c.id AND a.phase = 'failed' AND a.place <= CAST(sqlc.arg(in_row) AS INTEGER)) AS INTEGER) AS refused
+FROM download_clients AS c
+ORDER BY c.id;
+
+-- name: UncertainDownloads :many
+SELECT client_id, updated_at FROM downloads WHERE phase = 'uncertain' ORDER BY updated_at;

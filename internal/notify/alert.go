@@ -55,6 +55,24 @@ func backupText(reason string, ended bool, since string) (subject, body string) 
 	return "Backup fails", strings.TrimSpace(body + " " + backupReasons[reason])
 }
 
+// sendsReasons says in words why downloads do not get through to a client that works.
+var sendsReasons = map[string]string{
+	core.AlertReasonSendsRefused:   "It refused the last 3 releases.",
+	core.AlertReasonSendsUncertain: "Bloom does not know whether the client took a release, and does not send it again by itself. Send it again, or give it up.",
+}
+
+func sendsText(name, reason string, ended bool, since string) (subject, body string) {
+	if name == "" {
+		name = "a download client"
+	}
+	if ended {
+		return "Downloads are no longer stuck: " + name,
+			fmt.Sprintf("No download for %s has been stuck for %d minutes. The first one was stuck at %s.", name, core.AlertQuietAfter/time.Minute, since)
+	}
+	body = fmt.Sprintf("Downloads for %s have been stuck since %s. %s", name, since, sendsReasons[reason])
+	return "Downloads are stuck: " + name, strings.TrimSpace(body)
+}
+
 // renderAlert writes its own text. The templates of a channel are for requests and
 // playback. An alert never has a link, because it must not show an address.
 func renderAlert(payload core.NotificationPayload) core.RenderedNotification {
@@ -66,6 +84,8 @@ func renderAlert(payload core.NotificationPayload) core.RenderedNotification {
 		subject, body = noIndexerText(ended, since)
 	case core.AlertBackupFails:
 		subject, body = backupText(payload.Reason, ended, since)
+	case core.AlertSendsStuck:
+		subject, body = sendsText(payload.Title, payload.Reason, ended, since)
 	default:
 		subject, body = failureText(payload, ended, since)
 	}

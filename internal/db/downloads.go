@@ -24,6 +24,7 @@ type DownloadStore interface {
 	core.DownloadTurns
 	core.DownloadSends
 	core.DownloadLooks
+	core.ClientSendsReader
 }
 
 // downloads has the queries of one engine, or of one transaction in it.

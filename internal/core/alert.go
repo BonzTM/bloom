@@ -19,6 +19,9 @@ const (
 	AlertIndexerFails AlertKind = "indexer_fails"
 	// AlertBackupFails means that there is no good daily backup.
 	AlertBackupFails AlertKind = "backup_fails"
+	// AlertSendsStuck means that one download client works, and what Bloom sends to it does
+	// not get through.
+	AlertSendsStuck AlertKind = "sends_stuck"
 )
 
 // AlertReasonBackupTooOld says that no run failed, and the last good backup is too old.
@@ -63,8 +66,8 @@ type AlertCause struct {
 	// hold an address or a key.
 	Reason string
 	// Since is when the cause began, if the owner knows it. A later one than before says
-	// that the cause was away in between, so the time of an alert that is not open begins
-	// again. No other time counts from it.
+	// that what was there before has ended, so an alert that is not open counts only from
+	// then on. This only takes time away: nothing is added for what nobody saw.
 	Since time.Time
 	// After is how long the cause must last before the alert opens.
 	After time.Duration

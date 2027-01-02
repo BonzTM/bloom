@@ -110,3 +110,19 @@ it("has the words of the daily backup for its alert", async () => {
   const row = await screen.findByRole("row", { name: /^Daily backup / });
   expect(row).toHaveTextContent("The last good backup is older than two days.");
 });
+
+it.each([
+  ["refused", "The client refused the last 3 releases."],
+  [
+    "uncertain",
+    "Bloom does not know whether the client took a release. Send it again, or give it up.",
+  ],
+  ["of_a_later_version", "Downloads do not get through to the client."],
+])("says why downloads are stuck: %s", async (reason, text) => {
+  setMockAlerts([{ ...alert, kind: "sends_stuck", name: "SAB", reason }]);
+  signInMockSession();
+  renderApp("/admin/alerts");
+
+  const row = await screen.findByRole("row", { name: /^SAB / });
+  expect(row).toHaveTextContent(text);
+});

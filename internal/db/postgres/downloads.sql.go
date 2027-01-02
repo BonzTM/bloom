@@ -81,6 +81,56 @@ func (q *Queries) ClaimDownloadClientLook(ctx context.Context, arg ClaimDownload
 	return items, nil
 }
 
+const clientSends = `-- name: ClientSends :many
+WITH answers AS (
+    SELECT d.client_id, d.phase,
+           ROW_NUMBER() OVER (PARTITION BY d.client_id ORDER BY d.updated_at DESC, d.id DESC) AS place
+    FROM downloads AS d
+    WHERE d.phase = 'following' OR (d.phase = 'failed' AND d.reason = CAST($1 AS TEXT))
+)
+SELECT c.id, c.name,
+       CAST((SELECT COUNT(*) FROM answers AS a
+             WHERE a.client_id = c.id AND a.phase = 'failed' AND a.place <= CAST($2 AS INTEGER)) AS INTEGER) AS refused
+FROM download_clients AS c
+ORDER BY c.id
+`
+
+type ClientSendsParams struct {
+	RefusedReason string
+	InRow         int32
+}
+
+type ClientSendsRow struct {
+	ID      string
+	Name    string
+	Refused int32
+}
+
+// The newest answers of a client are its accepted jobs and its clear refusals. A failure of a
+// site says nothing about the client.
+func (q *Queries) ClientSends(ctx context.Context, arg ClientSendsParams) ([]ClientSendsRow, error) {
+	rows, err := q.db.QueryContext(ctx, clientSends, arg.RefusedReason, arg.InRow)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientSendsRow{}
+	for rows.Next() {
+		var i ClientSendsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Refused); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countOpenDownloads = `-- name: CountOpenDownloads :one
 SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsent,
        CAST(COUNT(*) AS INTEGER) AS all_open
@@ -834,6 +884,38 @@ func (q *Queries) StartDownload(ctx context.Context, arg StartDownloadParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const uncertainDownloads = `-- name: UncertainDownloads :many
+SELECT client_id, updated_at FROM downloads WHERE phase = 'uncertain' ORDER BY updated_at
+`
+
+type UncertainDownloadsRow struct {
+	ClientID  string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UncertainDownloads(ctx context.Context) ([]UncertainDownloadsRow, error) {
+	rows, err := q.db.QueryContext(ctx, uncertainDownloads)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UncertainDownloadsRow{}
+	for rows.Next() {
+		var i UncertainDownloadsRow
+		if err := rows.Scan(&i.ClientID, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const wakeDownloads = `-- name: WakeDownloads :exec

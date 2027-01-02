@@ -22,6 +22,7 @@ type downloadersParts struct {
 	clients *registry.Service
 	desk    *queue.Desk
 	worker  *queue.Service
+	alerts  *queue.Alerts
 }
 
 // downloadersNeeds are the modules that must be on for this one: a release comes from a search.
@@ -35,6 +36,7 @@ func downloadersModule(parts downloadersParts) module {
 		permissions: []core.Permission{core.PermissionDownloadsManage},
 		workers:     []worker{{name: "downloads", run: parts.worker.Run}},
 		connections: []core.ConnectionChecker{parts.clients},
+		alerts:      []core.AlertSource{parts.alerts},
 	}
 }
 
@@ -44,7 +46,7 @@ func (p downloadersParts) addHandlers(deps *httpapi.Deps) {
 
 // wireDownloaders gets the releases from the other module, which must be on for this one.
 func wireDownloaders(
-	pool *sql.DB, cfg config.Config, switches core.ModuleSwitchStore, releases core.ReleaseSource, clock core.Clock, logger *slog.Logger,
+	pool *sql.DB, cfg config.Config, switches core.ModuleSwitchStore, releases core.ReleaseSource, health queue.Health, clock core.Clock, logger *slog.Logger,
 ) (downloadersParts, error) {
 	store, err := db.NewDownloadClientStore(pool, cfg.Database.Driver)
 	if err != nil {
@@ -66,17 +68,20 @@ func wireDownloaders(
 		return downloadersParts{}, fmt.Errorf("build download client service: %w", err)
 	}
 	parts := downloadersParts{gate: gate, clients: clients}
-	return parts.withQueue(pool, cfg, store, releases, clock, logger)
+	return parts.withQueue(pool, cfg, store, releases, health, clock, logger)
 }
 
 func (p downloadersParts) withQueue(
-	pool *sql.DB, cfg config.Config, records core.DownloadClientRecordReader, releases core.ReleaseSource, clock core.Clock, logger *slog.Logger,
+	pool *sql.DB, cfg config.Config, records core.DownloadClientRecordReader, releases core.ReleaseSource, health queue.Health, clock core.Clock, logger *slog.Logger,
 ) (downloadersParts, error) {
 	store, err := db.NewDownloadStore(pool, cfg.Database.Driver)
 	if err != nil {
 		return downloadersParts{}, fmt.Errorf("build download store: %w", err)
 	}
 	if p.desk, err = queue.NewDesk(store, releases, records, clock); err != nil {
+		return downloadersParts{}, err
+	}
+	if p.alerts, err = queue.NewAlerts(store, health); err != nil {
 		return downloadersParts{}, err
 	}
 	p.worker, err = queue.NewService(queue.Dependencies{Store: store, Clients: queueClients{p.clients}, Files: releases, Clock: clock, Logger: logger})

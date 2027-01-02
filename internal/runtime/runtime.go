@@ -223,7 +223,7 @@ func wireServiceDependencies(
 	if err != nil {
 		return serviceWiring{}, err
 	}
-	downloaders, err := wireDownloaders(pool, cfg, platform.switches, indexers.searches, deps.Clock, logger)
+	downloaders, err := wireDownloaders(pool, cfg, platform.switches, indexers.searches, platform.connections, deps.Clock, logger)
 	if err != nil {
 		return serviceWiring{}, err
 	}

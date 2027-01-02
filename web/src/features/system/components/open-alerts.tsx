@@ -44,12 +44,29 @@ export function OpenAlerts({
   );
 }
 
+const stuckSends: ReadonlyMap<string, string> = new Map([
+  ["refused", "The client refused the last 3 releases."],
+  [
+    "uncertain",
+    "Bloom does not know whether the client took a release. Send it again, or give it up.",
+  ],
+]);
+
+function stuckSendsText(reason: string): string {
+  return (
+    stuckSends.get(reason) ?? "Downloads do not get through to the client."
+  );
+}
+
 function lastFailure({ kind, reason }: Alert): string {
   if (kind === "no_indexer_answers") {
     return "No indexer that is on works. Settings → Indexers has the reason of each one.";
   }
   if (kind === "backup_fails") {
     return backupFailureText(reason);
+  }
+  if (kind === "sends_stuck") {
+    return stuckSendsText(reason);
   }
   return kind === "indexer_fails"
     ? describeCheck({ reason })

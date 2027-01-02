@@ -57,6 +57,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download keeps the last folder of its job":       testDownloadFolder,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
+		"sends of each client for the alerts":             testClientSends,
 		"download client is removed while somebody sends": testClientRemovedDuringASend,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -961,4 +962,63 @@ func testClientRemovedDuringASend(t *testing.T, s *downloadSuite) {
 			}
 		}
 	}
+}
+
+// testClientSends counts what a client refused in a row. What a site failed at does not count.
+func testClientSends(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	other := newDownloadClient(t, "Other")
+	createDownloadClient(t, s.clients, other)
+	after := time.Duration(0)
+	end := func(phase core.DownloadPhase, reason core.DownloadClientReason) string {
+		t.Helper()
+		after += time.Hour
+		id := s.create(t, after.String()).ID
+		intent := s.send(t, id, after)
+		at := siteStart.Add(after + time.Second)
+		outcome := core.DownloadOutcome{Phase: phase, Reason: string(reason), NextTryAt: at, At: at}
+		if phase == core.DownloadFollowing {
+			outcome.JobID = "job"
+		}
+		if err := s.store.EndDownloadSend(t.Context(), intent, outcome); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	want := func(when string, refused int, uncertain time.Time) {
+		t.Helper()
+		got, err := s.store.ClientSends(t.Context())
+		if err != nil || len(got) != 2 {
+			t.Fatalf("%s: %+v, %v", when, got, err)
+		}
+		for _, client := range got {
+			expected := core.ClientSends{ClientID: other.ID, ClientName: "Other"}
+			if client.ClientID == s.client.ID {
+				expected = core.ClientSends{ClientID: s.client.ID, ClientName: "Client", Refused: refused, UncertainSince: uncertain}
+			}
+			if client != expected {
+				t.Errorf("%s: %+v, want %+v", when, client, expected)
+			}
+		}
+	}
+	want("nothing sent", 0, time.Time{})
+	end(core.DownloadFollowing, "")
+	end(core.DownloadNotAccepted, core.DownloadClientRejected)
+	end(core.DownloadNotAccepted, core.DownloadClientRejected)
+	end(core.DownloadNotAccepted, "site_gone")
+	end(core.DownloadNotAccepted, core.DownloadClientAlreadyThere)
+	want("2 refusals after a job", 2, time.Time{})
+	last := end(core.DownloadNotAccepted, core.DownloadClientRejected)
+	end(core.DownloadNotAccepted, core.DownloadClientRejected)
+	want("4 refusals", 3, time.Time{})
+	if err := s.store.GiveUpDownload(t.Context(), last, siteStart.Add(after)); err != nil {
+		t.Fatal(err)
+	}
+	want("3 refusals, and one given up", 3, time.Time{})
+	end(core.DownloadUnclear, core.DownloadClientTimeout)
+	first := siteStart.Add(after + time.Second)
+	end(core.DownloadUnclear, core.DownloadClientTimeout)
+	want("2 uncertain ones", 3, first)
+	end(core.DownloadFollowing, "")
+	want("the client took one", 2, first)
 }

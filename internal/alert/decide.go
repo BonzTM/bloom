@@ -78,8 +78,9 @@ func present(alert core.Alert, cause core.AlertCause, step time.Duration, at tim
 	}
 	alert.Counted += step
 	if since := core.NormalizeTime(cause.Since); since.After(alert.Since) {
-		// The cause was away between two looks, and came back. Only its owner saw that.
-		alert.Since, alert.Counted = since, 0
+		// The cause was away between two looks and came back, or an older part of it ended.
+		// Only its owner saw that. What was counted before the new start counts no more.
+		alert.Since, alert.Counted = since, min(alert.Counted, max(at.Sub(since), 0))
 	}
 	if alert.Counted < cause.After || cause.Held {
 		return core.AlertChange{Alert: alert}
