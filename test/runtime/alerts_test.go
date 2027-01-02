@@ -43,14 +43,16 @@ func alertMessages(server *standin.Server, path string) ([]alertMessage, error) 
 }
 
 // addAlertChannel uses its own path, so that its messages are apart from the others.
-func (s *site) addAlertChannel(ctx context.Context, t *testing.T, name string, wants bool) {
+func (s *site) addAlertChannel(ctx context.Context, t *testing.T, name string, wants bool) (id string) {
 	t.Helper()
+	var saved struct{ ID string }
 	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/notification-channels", object{
 		"kind": "webhook", "name": name, "enabled": true, "subscriptions": []string{"failed"}, "health_alerts": wants,
 		"subject_template": "", "body_template": "", "webhook": object{
 			"url": s.webhook.URL + "/" + name, "shared_secret": "stand-in-alert-secret", "allow_insecure": true, "allow_private": true,
 		},
-	}, nil)
+	}, &saved)
+	return saved.ID
 }
 
 // count moves the time that Bloom counted for the alert of a service, because 10 and 15
@@ -259,7 +261,7 @@ func checkAlertsUpAgain(ctx context.Context, t *testing.T, s *site, _ *rollback)
 // the operator presses Test. The time itself is proven in internal/runtime.
 func checkIndexerAlerts(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
-	const all = "All indexers"
+	const all = allIndexers
 	s.addAlertChannel(ctx, t, "alerts-wanted", true)
 	s.addAlertChannel(ctx, t, "alerts-off", false)
 	var sites struct{ Items []indexerSite }
