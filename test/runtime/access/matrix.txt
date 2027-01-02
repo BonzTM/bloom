@@ -1147,10 +1147,10 @@ PUT /notification-channels/{id}
 	stronger: owner | 200 | sees «channel» | lists .subscriptions 1 | changes +notification_channel_subscriptions(channel_id=«channel» event_type=playback.session_started), -notification_channel_subscriptions(«channel»), ~notification_channels(«channel») name=Another channel name_key=another channel secret_ciphertext=<new bytes 1>, webhook POST /other | logs notification_channel.update success
 GET /notification-channels/{id}/deliveries
 	needs: admin.settings
-	fields: .items .items[].attempts .items[].created_at .items[].event_type .items[].id .items[].last_error .items[].next_attempt_at .items[].request_id .items[].sent_at .items[].status .items[].updated_at .next_cursor
+	fields: .items .items[].alert_id .items[].alert_name .items[].attempts .items[].created_at .items[].event_type .items[].id .items[].last_error .items[].next_attempt_at .items[].request_id .items[].sent_at .items[].status .items[].updated_at .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | sees «higher closed request», «higher request», «higher sent request», «other closed request», «other request», «other sent request», «own closed request», «own request», «own sent request», «third closed request» x5, «third request» x5, «third sent request» x5 | lists .items 24
+	almost owner, owner | 200 | sees «higher closed request», «higher request», «higher sent request», «other closed request», «other request», «other sent request», «own closed request», «own request», «own sent request», «third closed request» x5, «third request» x5, «third sent request» x5 | lists .items 25
 POST /notification-channels/{id}/test
 	needs: admin.settings
 	fields: .outcome
