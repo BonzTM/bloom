@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -109,7 +110,7 @@ func newClient(t *testing.T, w *world, text string, change func(*Config)) *Clien
 	config := Config{
 		CallGap: core.IndexerCallGap,
 		Site:    definition.Site{Definition: d, Address: "http://site.test", Settings: map[string]string{"apikey": siteKey}},
-		Reader:  definition.NewReader(), Clock: testutil.NewFakeClock(testNow), Resolver: w, Dialer: w,
+		Reader:  definition.NewReader(slog.New(slog.DiscardHandler)), Clock: testutil.NewFakeClock(testNow), Resolver: w, Dialer: w,
 	}
 	if change != nil {
 		change(&config)
@@ -360,7 +361,7 @@ func TestLargeAnswersWaitForEachOther(t *testing.T) {
 			}
 			write(writer, `"]}`)
 		})
-		reader := definition.NewReaderWithin(time.Hour)
+		reader := definition.NewReaderWithin(time.Hour, slog.New(slog.DiscardHandler))
 		share := func(config *Config) { config.Reader = reader }
 		first := make(chan error, 1)
 		go func() {
@@ -503,7 +504,9 @@ func TestSearchWithSeveralRequests(t *testing.T) {
 
 // patient gives a client so much time to read that only the other limits end its work, on any
 // computer.
-func patient(config *Config) { config.Reader = definition.NewReaderWithin(time.Hour) }
+func patient(config *Config) {
+	config.Reader = definition.NewReaderWithin(time.Hour, slog.New(slog.DiscardHandler))
+}
 
 // The site is fine, but its answer is more work than Bloom does for one. The operator must
 // not look for a wrong address.
@@ -514,7 +517,9 @@ func TestReasonOfAnAnswerWithTooMuchWork(t *testing.T) {
 		change func(*Config)
 		want   core.IndexerErrorKind
 	}{
-		"too much time": {func(config *Config) { config.Reader = definition.NewReaderWithin(time.Nanosecond) }, core.IndexerTimeout},
+		"too much time": {func(config *Config) {
+			config.Reader = definition.NewReaderWithin(time.Nanosecond, slog.New(slog.DiscardHandler))
+		}, core.IndexerTimeout},
 		"too much text": {patient, core.IndexerTooLarge},
 	} {
 		w := newWorld(t, status(http.StatusOK, `{"text":"`+strings.Repeat("a", 1<<20)+`","data":[`+strings.Repeat("{},", 20)+`{}]}`))
@@ -566,11 +571,133 @@ func TestResultsAreKeptBesideAMessage(t *testing.T) {
 	}
 }
 
+func kindOf(err error) core.IndexerErrorKind {
+	failed, _ := errors.AsType[*core.IndexerError](err)
+	if failed == nil {
+		return ""
+	}
+	return failed.Kind
+}
+
+// pageSource is a site with web pages in a folder, which everybody can read.
+const pageSource = `id: pages
+name: Pages
+type: public
+links: [http://site.test/]
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies}
+  modes:
+    search: [q]
+search:
+  paths:
+    - path: forum/list.php
+  inputs: {q: "{{ .Keywords }}"}
+  error:
+    - selector: div.error
+  rows: {selector: "tr:has(a.get)"}
+  fields:
+    title: {selector: a.page}
+    details: {selector: a.page, attribute: href}
+    download: {selector: a.get, attribute: href}
+`
+
+// SD-3: a person searches a site with web pages and saves a file. A relative link starts at
+// the page that has it, as in a browser.
+func TestSD3SearchAndFetchOnWebPages(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/forum/list.php" {
+			write(writer, torrent)
+			return
+		}
+		writer.Header().Set("Content-Type", "text/html")
+		write(writer, `<table>`+
+			`<tr><td><a class=page href="show.php?id=1">One</a><td><a class=get href="get.php?id=1">get</a>`+
+			`<tr><td><a class=page href="/show/2">Two</a><td><a class=get href="//files.test/2">get</a>`+
+			`<tr><td><a class=page href="show.php?id=3">Three</a><td><a class=get href="javascript:get(3)">get</a></table>`)
+	})
+	client := newClient(t, w, pageSource, nil)
+	results, err := client.Search(t.Context(), text("a film"))
+	if err != nil || len(results.Releases) != 3 {
+		t.Fatalf("%+v, %v", results, err)
+	}
+	for index, want := range []string{"http://site.test/forum/show.php?id=1 http://site.test/forum/get.php?id=1", "http://site.test/show/2 http://files.test/2"} {
+		if got := results.Releases[index].ID.Reveal() + " " + results.Releases[index].Link.Reveal(); got != want {
+			t.Errorf("the links are %s, want %s", got, want)
+		}
+	}
+	file, err := client.Fetch(t.Context(), results.Releases[0].Link)
+	if err != nil || string(file.Data) != torrent {
+		t.Errorf("the file: %q, %v", file.Data, err)
+	}
+	if got, want := w.took(), []string{"GET site.test/forum/list.php?q=a+film", "GET site.test/forum/get.php?id=1"}; !slices.Equal(got, want) {
+		t.Errorf("calls %q, want %q", got, want)
+	}
+	for _, index := range []int{1, 2} { // SD-5: another host, and no address at all
+		if _, err := client.Fetch(t.Context(), results.Releases[index].Link); kindOf(err) != core.IndexerBlocked {
+			t.Errorf("link %d: %v", index, err)
+		}
+	}
+	if calls := w.took(); len(calls) != 0 {
+		t.Errorf("refused links made the calls %q", calls)
+	}
+}
+
+// A site can send the search to another page. Its links start there, also at another host,
+// which still needs the permission of the operator.
+func TestLinksStartAtTheFinalPage(t *testing.T) {
+	t.Parallel()
+	for target, want := range map[string]string{
+		"/browse/list.php?q=a":           "http://site.test/browse/get.php?id=1",
+		"http://api.test/other/list.php": "http://api.test/other/get.php?id=1",
+	} {
+		w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/forum/list.php" {
+				http.Redirect(writer, r, target, http.StatusFound)
+				return
+			}
+			write(writer, `<table><tr><td><a class=page href="show.php">One</a><td><a class=get href="get.php?id=1">get</a></table>`)
+		})
+		client := newClient(t, w, pageSource, func(config *Config) { config.Hosts = []string{"api.test"} })
+		results, err := client.Search(t.Context(), text("a"))
+		if err != nil || len(results.Releases) != 1 || results.Releases[0].Link.Reveal() != want {
+			t.Errorf("%s: %+v, %v, want %s", target, results, err, want)
+		}
+	}
+}
+
+// The message of a wrong key wins over the text for an empty list, which can be in a script.
+func TestRefusedLoginBesideTheTextForNothing(t *testing.T) {
+	t.Parallel()
+	source := strings.Replace(pageSource, "    - path: forum/list.php\n", "    - path: forum/list.php\n      response: {type: html, noResultsMessage: Nothing}\n", 1)
+	source = strings.Replace(source, "search:\n  paths", "login: {method: get, path: me, error: [{selector: div.login}]}\nsearch:\n  paths", 1)
+	for page, want := range map[string]core.IndexerErrorKind{
+		`<script>"Nothing"</script><div class=login>Sign in</div>`:                         core.IndexerUnauthorized,
+		`<script>"Nothing"</script><div class=error>x</div><div class=login>Sign in</div>`: core.IndexerUnauthorized,
+		`<script>"Nothing"</script><div class=error>x</div>`:                               core.IndexerUnavailable,
+		`<p>Nothing</p>`: "",
+	} {
+		_, err := newClient(t, newWorld(t, status(http.StatusOK, page)), source, nil).Search(t.Context(), text("a"))
+		if kindOf(err) != want || want == "" && err != nil {
+			t.Errorf("%s: %v, want %q", page, err, want)
+		}
+	}
+}
+
+// A page that says that the search failed is no empty list.
+func TestPageThatReportsAFailure(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, status(http.StatusOK, `<div class=error>The database is down</div>`))
+	if _, err := newClient(t, w, pageSource, nil).Search(t.Context(), text("a")); kindOf(err) != core.IndexerUnavailable {
+		t.Errorf("%v", err)
+	}
+}
+
 // The operator reads why a site is not supported yet.
 func TestSitesThatAreNotSupportedYet(t *testing.T) {
 	t.Parallel()
 	for want, text := range map[string]string{
-		"cannot read web pages":                strings.Replace(source, "      response: {type: json}\n", "", 1),
 		"cannot use the cookie":                strings.Replace(source, "  method: get\n", "  method: cookie\n  inputs: {cookie: x}\n", 1),
 		"cannot fill in a login form":          strings.Replace(source, "  method: get\n", "  method: form\n", 1),
 		"cannot open a page before a download": source + "download:\n  selectors:\n    - selector: a\n      attribute: href\n",
@@ -580,7 +707,7 @@ func TestSitesThatAreNotSupportedYet(t *testing.T) {
 			t.Errorf("%s: %v", want, err)
 			continue
 		}
-		_, err = New(Config{Site: definition.Site{Definition: d, Address: "http://site.test"}, Reader: definition.NewReader(), Clock: testutil.NewFakeClock(testNow), CallGap: core.IndexerCallGap})
+		_, err = New(Config{Site: definition.Site{Definition: d, Address: "http://site.test"}, Reader: definition.NewReader(slog.New(slog.DiscardHandler)), Clock: testutil.NewFakeClock(testNow), CallGap: core.IndexerCallGap})
 		if !errors.Is(err, ErrNotSupported) || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v, want %s", err, want)
 		}

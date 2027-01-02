@@ -40,7 +40,7 @@ func (r *repeated) Read(into []byte) (int, error) {
 // limit of output. All of it together stays within 128 MB. Not parallel, because it counts memory.
 func TestSD6AnswersWaitOutsideOfMemory(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(10)) // Count what is in use, and not what is left over.
-	d, reader := answerDefinition(t, "tracker"), NewReader()
+	d, reader := answerDefinition(t, "tracker"), NewReader(quiet)
 	reader.short, reader.whole = time.Hour, 2*time.Hour // All of the work, on any computer.
 	runtime.GC()
 	var before runtime.MemStats
@@ -84,7 +84,7 @@ func TestSD6AnswersWaitOutsideOfMemory(t *testing.T) {
 // second large one waits at its site.
 func TestSmallAnswersPassALargeOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		reader := NewReader()
+		reader := NewReader(quiet)
 		large := bytes.Repeat([]byte("x"), 2*smallAnswer)
 		slow, send := io.Pipe()
 		go func() {

@@ -3,6 +3,7 @@ package indexer_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -18,7 +19,7 @@ import (
 
 const cipherKey = "0123456789abcdef0123456789abcdef"
 
-// alpha is a site that Bloom can use. beta needs web pages, which comes later.
+// alpha is a site that Bloom can use. beta needs a login form, which comes later.
 const alpha = `id: alpha
 name: Alpha
 type: private
@@ -51,13 +52,13 @@ func (s definitionShelf) File(_ context.Context, siteID string) (core.SiteDefini
 }
 
 func usualDefinitions() definitionShelf {
-	return definitionShelf{"alpha": alpha, "beta": strings.ReplaceAll(strings.Replace(alpha, ", response: {type: json}", "", 1), "alpha", "beta"), "broken": "id: ["}
+	return definitionShelf{"alpha": alpha, "beta": strings.ReplaceAll(strings.Replace(alpha, "search:\n", "login: {method: form, path: login}\nsearch:\n", 1), "alpha", "beta"), "broken": "id: ["}
 }
 
 // newDefinitionSite puts the values that the site gets in the place of the key. The real
 // client is made too, because it reads the copy of the definition.
 func (w *world) newDefinitionSite(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (indexer.SiteClient, error) {
-	if _, err := indexer.NewDefinitionSites(definition.NewReader(), bubbleClock{})(site, content, values, admit); err != nil {
+	if _, err := indexer.NewDefinitionSites(definition.NewReader(slog.New(slog.DiscardHandler)), bubbleClock{}, slog.New(slog.DiscardHandler))(site, content, values, admit); err != nil {
 		return nil, err
 	}
 	parts := make([]string, 0, len(values))
@@ -153,7 +154,7 @@ func TestDefinitionSettingsThatCannotBeUsed(t *testing.T) {
 		field, code string
 	}{
 		"a site that is not in the set": {func(s *indexer.Settings) { s.DefinitionID = "gone" }, "definition_id", "invalid"},
-		"a site with web pages":         {seen("beta"), "definition_id", "not_supported"},
+		"a site with a login form":      {seen("beta"), "definition_id", "not_supported"},
 		"an unreadable one":             {seen("broken"), "definition_id", "not_supported"},
 		"nobody saw its form":           {func(s *indexer.Settings) { s.DefinitionChecksum = "" }, "definition_checksum", "required"},
 		"a setting of another site":     {func(s *indexer.Settings) { s.Values = given("cookie", "x") }, "settings.cookie", "invalid"},
@@ -484,7 +485,7 @@ func TestAnOlderVersionWroteOverTheSealedSettings(t *testing.T) {
 	}
 }
 
-// The definition needs web pages, which a later version can read. After a step back from it,
+// The definition needs a login form, which a later version can read. After a step back from it,
 // the site says so and gets no call. The next upgrade tries it at once (SD-12).
 func TestStepBackFromAVersionThatCanMore(t *testing.T) {
 	// It is no failure of the site, and causes no alert.
@@ -493,7 +494,7 @@ func TestStepBackFromAVersionThatCanMore(t *testing.T) {
 		site := h.createAlpha(t)
 		other := h.create(t, indexer.Settings{Protocol: core.IndexerTorznab, Name: "Other", Address: "https://other.test/api"})
 		row := h.store.rows[site.ID]
-		row.DefinitionContent = []byte(strings.Replace(alpha, ", response: {type: json}", "", 1))
+		row.DefinitionContent = []byte(strings.Replace(alpha, "search:\n", "login: {method: form, path: login}\nsearch:\n", 1))
 		// The version before this one still noted it as a failure.
 		row.Failure = &core.IndexerFailure{Count: 3, Since: time.Now(), Reason: "unreadable_definition", WaitUntil: time.Now()}
 		h.store.rows[site.ID] = row

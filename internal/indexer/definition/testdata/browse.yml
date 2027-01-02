@@ -1,0 +1,59 @@
+# Written for the tests of Bloom. Many sites have a table of this shape.
+id: browse
+name: Browse
+type: public
+language: en-US
+links: [https://browse.test/]
+settings:
+  - {name: free, type: checkbox, label: Free only}
+caps:
+  categorymappings:
+    - {id: 1, cat: Movies/HD, desc: Films}
+    - {id: 2, cat: TV, desc: Shows}
+  modes:
+    search: [q]
+search:
+  paths:
+    - path: forum/browse.php
+      response: {type: html, noResultsMessage: "Nothing here"}
+  inputs: {search: "{{ .Keywords }}"}
+  error:
+    - selector: div.error:not(:contains("Nothing here"))
+  rows:
+    selector: "table#list > tbody > tr:has(a[href^=\"details.php?id=\"]){{ if .Config.free }}:has(b:contains(\"Free\")){{ else }}{{ end }}"
+    filters:
+      - name: andmatch
+  fields:
+    category:
+      selector: a[href^="?cat="]
+      attribute: href
+      filters:
+        - {name: querystring, args: cat}
+    title:
+      selector: a[href^="details.php?id="]
+      remove: span
+    title|append:
+      selector: a[title]
+      attribute: title
+      optional: true
+    details:
+      selector: a[href^="details.php?id="]
+      attribute: href
+    download:
+      selector: a[href^="get.php"]
+      attribute: href
+    date:
+      selector: td:nth-child(3)
+      optional: true
+      filters:
+        - {name: dateparse, args: "yyyy-MM-dd HH:mm"}
+    size:
+      selector: td:nth-last-child(3)
+    seeders:
+      selector: td:nth-last-child(2)
+    leechers:
+      selector: td:nth-last-child(1)
+    downloadvolumefactor:
+      case:
+        b:contains("Free"): 0
+        "*": 1

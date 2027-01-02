@@ -97,6 +97,7 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 	mux.HandleFunc("GET /many-nzb/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-nzb")) })
 	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
 	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)
+	addPageSites(mux)
 	server, err := serve(ctx, host, mux)
 	if err != nil {
 		return nil, err

@@ -67,7 +67,7 @@ func wireIndexers(
 	parts.sites, err = indexer.NewService(indexer.Dependencies{
 		Store: store, Cipher: cipher, Gate: gate, Clock: clock, Logger: logger, NewSite: indexer.NewSiteClient,
 		SwitchedAt:  func(ctx context.Context) (time.Time, error) { return switchedAt(ctx, switches, moduleIndexers) },
-		Definitions: parts.catalog, NewDefinitionSite: indexer.NewDefinitionSites(definition.NewReader(), clock),
+		Definitions: parts.catalog, NewDefinitionSite: indexer.NewDefinitionSites(definition.NewReader(logger), clock, logger),
 	})
 	if err != nil {
 		return indexersParts{}, fmt.Errorf("build indexer service: %w", err)
@@ -86,11 +86,11 @@ func (p *indexersParts) addDefinitions(pool *sql.DB, cfg config.Config, clock co
 	if err != nil {
 		return fmt.Errorf("build definition loader: %w", err)
 	}
-	p.definitions, err = sets.NewManager(store, p.gate, clock)
+	p.definitions, err = sets.NewManager(store, p.gate, clock, logger)
 	if err != nil {
 		return fmt.Errorf("build definition manager: %w", err)
 	}
-	p.catalog, err = sets.NewCatalog(store)
+	p.catalog, err = sets.NewCatalog(store, logger)
 	return err
 }
 

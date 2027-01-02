@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -38,9 +39,12 @@ type DefinitionSiteFactory func(site core.IndexerSite, content []byte, values ma
 
 // NewDefinitionSites returns the factory outside of tests. All sites share the reader, which
 // limits their work together.
-func NewDefinitionSites(reader *definition.Reader, clock core.Clock) DefinitionSiteFactory {
+func NewDefinitionSites(reader *definition.Reader, clock core.Clock, logger *slog.Logger) DefinitionSiteFactory {
 	return func(site core.IndexerSite, content []byte, values map[string]string, admit func(context.Context) error) (SiteClient, error) {
 		read, err := readCopy(content)
+		if problem, ok := errors.AsType[*definition.Error](err); ok {
+			definition.LogFault(logger, site.Definition.ID, problem)
+		}
 		if err != nil {
 			return nil, err
 		}

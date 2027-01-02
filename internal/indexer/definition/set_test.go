@@ -24,7 +24,10 @@ import (
 const (
 	setDigest = "9ae01fcf3d7c993915160ce85636c7b44f2ec33df11ffc549d92b62308b8ec0c"
 	setFiles  = 577
-	setCommit = "ed76c8a33982323ed26881b330c68d103a95b83d"
+	// usableSites are those of which no part is missing. It grows with each part of the
+	// format that Bloom learns.
+	usableSites = 204
+	setCommit   = "ed76c8a33982323ed26881b330c68d103a95b83d"
 )
 
 // SD-2 as a report: how many definitions of the real set Bloom reads, and why it does
@@ -36,7 +39,7 @@ func TestSD2CountTheRealSet(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	started := time.Now()
-	read, refused, kinds := []*Definition{}, []string{}, map[string]int{}
+	read, refused, kinds, missing := []*Definition{}, []string{}, map[string]int{}, map[string]int{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		definition, err := Read(files[name])
 		if err != nil {
@@ -45,6 +48,7 @@ func TestSD2CountTheRealSet(t *testing.T) {
 		}
 		read = append(read, definition)
 		kinds[kind(definition)]++
+		missing[definition.Missing()]++
 	}
 	took := time.Since(started)
 	runtime.GC()
@@ -53,6 +57,12 @@ func TestSD2CountTheRealSet(t *testing.T) {
 		100*float64(len(read))/float64(len(files)), took.Round(time.Millisecond), (after.HeapAlloc-before.HeapAlloc)>>20)
 	for _, name := range slices.SortedFunc(maps.Keys(kinds), func(a, b string) int { return cmp.Or(kinds[b]-kinds[a], cmp.Compare(a, b)) }) {
 		t.Logf("read: %3d %s", kinds[name], name)
+	}
+	for reason, count := range missing {
+		t.Logf("read: %3d with the reason %q", count, reason)
+	}
+	if missing[""] != usableSites {
+		t.Errorf("Bloom can use %d sites, want %d", missing[""], usableSites)
 	}
 	for _, reason := range refused {
 		t.Logf("not read: %s", reason)

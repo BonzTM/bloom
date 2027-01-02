@@ -353,15 +353,13 @@ const loginByRequest = "get"
 // It is empty when the site can work.
 func (d *Definition) Missing() string {
 	switch {
-	case d.Search.Answer == AnswerHTML:
-		return "Bloom cannot read web pages yet"
 	case d.Login != nil && d.Login.Method == "cookie":
 		return "Bloom cannot use the cookie of a browser yet"
 	case d.Login != nil && d.Login.Method != loginByRequest:
 		return "Bloom cannot fill in a login form yet"
 	case d.Download != nil:
 		return "Bloom cannot open a page before a download yet"
-	case d.Search.Rows.After > 0 || d.Search.Rows.DateHeaders != nil:
+	case d.Search.Answer != AnswerHTML && (d.Search.Rows.After > 0 || d.Search.Rows.DateHeaders != nil):
 		return "Bloom cannot read results with several rows yet"
 	default:
 		return ""

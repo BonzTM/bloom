@@ -365,7 +365,7 @@ func testDefinitionsRefusedAddress(t *testing.T, s *loaderSuite) {
 
 func (s *loaderSuite) manager(t *testing.T) *sets.Manager {
 	t.Helper()
-	manager, err := sets.NewManager(s.store, s, s.clock)
+	manager, err := sets.NewManager(s.store, s, s.clock, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

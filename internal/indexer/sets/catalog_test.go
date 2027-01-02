@@ -3,6 +3,7 @@ package sets
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -80,7 +81,7 @@ func file(id, text string) core.SiteDefinition {
 
 func catalogOf(t *testing.T, store *shelf) *Catalog {
 	t.Helper()
-	catalog, err := NewCatalog(store)
+	catalog, err := NewCatalog(store, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,9 +99,9 @@ func named(sites []AvailableSite, id string) AvailableSite {
 // SD-10: each site is there by its name, and one that Bloom cannot use has the reason.
 func TestSD10ListOfSites(t *testing.T) {
 	t.Parallel()
-	pages := strings.Replace(keySite, ", response: {type: json}", "", 1)
+	form := strings.Replace(keySite, "search:\n", "login: {method: form, path: login}\nsearch:\n", 1)
 	store := &shelf{setID: "1", files: map[string][]core.SiteDefinition{"1": {
-		file("alpha", keySite), file("beta", pages), file("brasiltracker", keySite), file("later", "id: later\nname: x\nnew: part"),
+		file("alpha", keySite), file("beta", form), file("brasiltracker", keySite), file("later", "id: later\nname: x\nnew: part"),
 		{SiteID: "broken", Problem: "line 1, file: the file is not valid YAML"},
 	}}}
 	sites, err := catalogOf(t, store).Sites(t.Context())
@@ -111,7 +112,7 @@ func TestSD10ListOfSites(t *testing.T) {
 		t.Errorf("a site that works: %+v", got)
 	}
 	for id, want := range map[string]string{
-		"beta": "Bloom cannot read web pages yet", "broken": "Bloom cannot read its definition: line 1, file", "later": "Bloom cannot read its definition: ",
+		"beta": "Bloom cannot fill in a login form yet", "broken": "Bloom cannot read its definition: line 1, file", "later": "Bloom cannot read its definition: ",
 		"redacted": "Bloom does not support this site yet", "rss-feed": "Bloom does not support this site yet",
 	} {
 		if got := named(sites, id); got.Name == "" || !strings.HasPrefix(got.Problem, want) {

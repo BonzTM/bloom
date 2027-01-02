@@ -62,10 +62,11 @@ func newSelector(source Template, answer AnswerType) (Selector, error) {
 
 func parseSelector(source string, answer AnswerType) (cascadia.SelectorGroup, *JSONPath, error) {
 	if answer != AnswerJSON {
-		if err := checkCSS(source); err != nil {
+		checked, err := checkCSS(source)
+		if err != nil {
 			return nil, nil, fmt.Errorf("the selector is not valid: %w", err)
 		}
-		css, err := cascadia.ParseGroup(source)
+		css, err := cascadia.ParseGroup(checked)
 		if err != nil {
 			return nil, nil, errors.New("the selector is not valid CSS")
 		}

@@ -16,13 +16,12 @@ import (
 // Read checks a definition and returns it. The error is an *Error. Nothing of a
 // refused definition is returned, because half of one could do the wrong thing.
 func Read(data []byte) (definition *Definition, err error) {
-	// The parsers for YAML, CSS, and expressions are from outside, and the input is
-	// hostile. A panic in one of them must refuse this file and not stop Bloom.
 	defer func() {
-		if recover() != nil {
-			definition, err = nil, &Error{Text: "the file cannot be read"}
+		if err != nil {
+			definition = nil
 		}
 	}()
+	defer recovered(&err, "the file cannot be read")
 	root, problem := readTree(data)
 	if problem != nil {
 		return nil, problem

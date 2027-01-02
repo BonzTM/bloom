@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // The parts of CSS that a selector can use, which are those of the public files. The
@@ -19,7 +21,7 @@ var (
 	className = regexp.MustCompile(`^[a-zA-Z-]+`)
 	// [name], and [name="text"] with one of = != ^= $= *=.
 	attributeTest = regexp.MustCompile(`^\[\s*[\w-]+\s*(?:[!^$*]?=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\w-]+)\s*)?\]`)
-	textArgument  = regexp.MustCompile(`^\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:[^"'()\\]|\\.)+)\s*\)`)
+	textArgument  = regexp.MustCompile(`^\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:[^\s"'()\\]|\\.)(?:[^"'()\\]|\\.)*)\s*\)`)
 	countArgument = regexp.MustCompile(`^\(\s*[-+\dnodevODEVN\s]+\)`)
 )
 
@@ -31,13 +33,17 @@ const maxSearchDepth = 2
 var errBrackets = fmt.Errorf("its brackets do not match, or are deeper than %d levels", maxSelectorDepth)
 
 // checkCSS refuses everything that is not in the list, before the library sees it. An
-// escape is only allowed inside a text, so that no name can hide behind one.
-func checkCSS(source string) error {
+// escape is only allowed inside a text, so that no name can hide behind one. It returns the
+// selector for the library, whose :contains takes small and capital letters for the same.
+// For the files they are not: AngleSharp, for which they are written, compares the letters
+// as they are. So the text becomes an expression that fits only this text.
+func checkCSS(source string) (string, error) {
+	var checked strings.Builder
 	var open []string // the condition of each bracket that is not closed
 	for at := 0; at < len(source); {
 		length, change, err := measureCSS(source[at:])
 		if err != nil {
-			return err
+			return "", err
 		}
 		switch {
 		case change > 0:
@@ -45,17 +51,51 @@ func checkCSS(source string) error {
 		case change < 0 && len(open) > 0:
 			open = open[:len(open)-1]
 		case change < 0:
-			return errBrackets
+			return "", errBrackets
 		}
 		if len(open) > maxSelectorDepth {
-			return errBrackets
+			return "", errBrackets
 		}
 		if searches := len(slices.DeleteFunc(slices.Clone(open), func(condition string) bool { return condition != ":has(" })); searches > maxSearchDepth {
-			return fmt.Errorf("it has more than %d levels of :has", maxSearchDepth)
+			return "", fmt.Errorf("it has more than %d levels of :has", maxSearchDepth)
 		}
+		checked.WriteString(exactText(source[at : at+length]))
 		at += length
 	}
-	return nil
+	return checked.String(), nil
+}
+
+var (
+	textCondition = regexp.MustCompile(`(?is)^:contains\(\s*(.*?)\s*\)$`)
+	cssEscape     = regexp.MustCompile(`(?s)\\(?:([0-9a-fA-F]{1,6})[ \t\r\n\f]?|(.))`)
+	notPlain      = regexp.MustCompile(`[^a-zA-Z0-9]`)
+)
+
+// exactText changes :contains("text") and returns every other part as it is.
+func exactText(part string) string {
+	found := textCondition.FindStringSubmatch(part)
+	if found == nil {
+		return part
+	}
+	text := found[1]
+	if text[0] == '"' || text[0] == '\'' {
+		text = text[1 : len(text)-1]
+	}
+	text = cssEscape.ReplaceAllStringFunc(text, func(escape string) string {
+		parts := cssEscape.FindStringSubmatch(escape)
+		if code, err := strconv.ParseInt(parts[1], 16, 32); err == nil {
+			return string(rune(code))
+		}
+		return parts[2]
+	})
+	if text == "" {
+		return ":matches(x{0})" // It fits everywhere. The library refuses an empty expression.
+	}
+	// The library looks for the closing bracket itself, so no sign stands there as it is.
+	return ":matches(" + notPlain.ReplaceAllStringFunc(text, func(sign string) string {
+		letter, _ := utf8.DecodeRuneInString(sign)
+		return fmt.Sprintf(`\x{%x}`, letter)
+	}) + ")"
 }
 
 // measureCSS returns the length of the first part of rest, and how it changes the level.

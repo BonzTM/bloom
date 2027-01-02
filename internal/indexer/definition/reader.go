@@ -27,6 +27,8 @@ type Error struct {
 	// Place names the part of the file, such as search.fields.title.
 	Place string
 	Text  string
+	// stack is where a parser panicked, and nil for every other reason.
+	stack []byte
 }
 
 func (e *Error) Error() string {
