@@ -154,7 +154,7 @@ address="${STANDIN_ADDRESS:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub
 [ -n "$address" ] || die "no Docker bridge; set STANDIN_ADDRESS to a private address of this machine"
 
 # The calendar and the pages of an upgrade are read in a browser.
-if [ "$mode" = workers ] || [ "$mode" = upgrade ]; then
+if [ "$mode" = workers ] || [ "$mode" = calendar ] || [ "$mode" = upgrade ]; then
   browser="$(find_browser)"
   [ -n "$browser" ] || die "no Chrome for the pages; set CHROME"
   options+=(-browser "$browser")
