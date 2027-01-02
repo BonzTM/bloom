@@ -187,6 +187,19 @@ it("changes a client without its password, but asks for it at another address or
   expect(await screen.findByText("Without a password or key")).toBeVisible();
 });
 
+it("chooses another category after the client renamed the stored one", async () => {
+  const user = userEvent.setup();
+  open({ ...mockDownloadClient, category: "renamed" });
+  await user.click(await screen.findByRole("button", { name: "Edit Alpha" }));
+  await user.click(screen.getByRole("button", { name: "Show categories" }));
+  expect(await screen.findByText(/has 2 categories/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("Category"), "films");
+  await save(user);
+  expect(await screen.findByRole("row", { name: /^Alpha/ })).toHaveTextContent(
+    "films",
+  );
+});
+
 it("does not overwrite what somebody else changed", async () => {
   const user = userEvent.setup();
   open(mockDownloadClient);

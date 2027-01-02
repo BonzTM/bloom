@@ -56,6 +56,8 @@ const bodySchema = z.strictObject({
   revision: z.number().int().optional(),
 });
 
+const checkSchema = bodySchema.extend({ id: z.uuid().optional() });
+
 const info = { version: "5.3.2", categories: CATEGORIES };
 
 const checkFailed = (reason: string) =>
@@ -132,7 +134,7 @@ export function createDownloadClientHandlers({ jsonApi, denial }: ClientsMock) {
       jsonApi(
         async ({ request }) =>
           refused() ??
-          refusal(bodySchema.parse(await request.json())) ??
+          refusal(checkSchema.parse(await request.json())) ??
           HttpResponse.json(info),
       ),
     ),
@@ -149,10 +151,16 @@ export function createDownloadClientHandlers({ jsonApi, denial }: ClientsMock) {
     http.post(
       `${path}/:id/test`,
       jsonApi(({ params }) => {
-        const no =
-          refused() ?? (find(params.id) === undefined ? missing() : undefined);
+        const client = find(params.id);
+        const no = refused() ?? (client === undefined ? missing() : undefined);
         if (no !== undefined) {
           return no;
+        }
+        if (
+          client?.category !== "" &&
+          !CATEGORIES.includes(client?.category ?? "")
+        ) {
+          return checkFailed("unknown_category");
         }
         clients = clients.map((client) =>
           client.id === params.id

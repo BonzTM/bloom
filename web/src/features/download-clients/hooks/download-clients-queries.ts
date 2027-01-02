@@ -105,8 +105,7 @@ export function useSaveDownloadClient(
   return { ...mutation, save };
 }
 
-// Asks a client for its categories. Only the server has a stored password, so without an
-// entered one it asks with the stored settings.
+// Asks a client for its categories. Only the server has a stored password.
 export function useReadCategories(
   accountId: string,
   client: DownloadClient | undefined,
@@ -115,12 +114,7 @@ export function useReadCategories(
   const refresh = useRefreshClients(accountId);
   const { enter, take } = useEntered();
   const mutation = useMutation({
-    mutationFn: () => {
-      const input = take();
-      return client !== undefined && input.credential === undefined
-        ? api.test(client.id)
-        : api.check(input);
-    },
+    mutationFn: () => api.check(client?.id, take()),
     gcTime: 0,
     // The stored login can be refused, or work again.
     onSettled: refresh,

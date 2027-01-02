@@ -90,14 +90,47 @@ func (s *Service) List(ctx context.Context, afterNameKey string, pageSize int) (
 	return s.Store.ListDownloadClients(ctx, afterNameKey, pageSize)
 }
 
-// Check tries settings without storing them, so that an operator can choose a category.
-func (s *Service) Check(ctx context.Context, settings Settings) (core.DownloadClientInfo, error) {
+// Check tries settings without storing them, so that an operator can choose a category. With
+// the ID of a stored client, an empty credential means the stored one, as in Update.
+func (s *Service) Check(ctx context.Context, id string, settings Settings) (core.DownloadClientInfo, error) {
+	if id != "" {
+		return s.checkStored(ctx, id, settings)
+	}
 	client, err := settings.client(core.RegisteredDownloadClient{})
 	if err != nil {
 		return core.DownloadClientInfo{}, err
 	}
 	_, info, err := s.tried(ctx, client, settings.Credential, &access{service: s})
 	return info, err
+}
+
+func (s *Service) checkStored(ctx context.Context, id string, settings Settings) (core.DownloadClientInfo, error) {
+	stored, err := s.Store.GetDownloadClient(ctx, id)
+	if err != nil {
+		return core.DownloadClientInfo{}, err
+	}
+	client, err := settings.client(stored.RegisteredDownloadClient)
+	if err != nil {
+		return core.DownloadClientInfo{}, err
+	}
+	credential, err := s.nextCredential(stored, client, settings)
+	if err != nil {
+		return core.DownloadClientInfo{}, err
+	}
+	way := &access{service: s, stored: stored.RegisteredDownloadClient, ownLogin: settings.keepsCredential()}
+	_, info, err := s.tried(ctx, client, credential, way)
+	if err != nil {
+		return core.DownloadClientInfo{}, err
+	}
+	if settings.keepsCredential() && stored.LoginRefused {
+		err = s.loginWorks(ctx, stored)
+	}
+	return info, err
+}
+
+// keepsCredential is true when the stored one stays.
+func (settings Settings) keepsCredential() bool {
+	return settings.Credential == (core.SecretText{}) && !settings.RemoveCredential
 }
 
 // Create checks a new client and stores it. A client that does not pass is not stored.
@@ -148,7 +181,7 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	}
 	record := core.DownloadClientRecord{RegisteredDownloadClient: client, CredentialCiphertext: stored.CredentialCiphertext, KeyID: stored.KeyID}
 	// The stored login can be refused here too, and then nobody tries it again.
-	way := &access{service: s, stored: stored.RegisteredDownloadClient, ownLogin: settings.Credential == (core.SecretText{}) && !settings.RemoveCredential}
+	way := &access{service: s, stored: stored.RegisteredDownloadClient, ownLogin: settings.keepsCredential()}
 	var opened heldClient
 	if settings.changeCalls(stored.RegisteredDownloadClient, client) {
 		if opened, _, err = s.tried(ctx, client, credential, way); err != nil {
@@ -171,7 +204,7 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 
 // changeCalls is true when the calls to the client are not the same any more.
 func (settings Settings) changeCalls(before, after core.RegisteredDownloadClient) bool {
-	return settings.Credential != (core.SecretText{}) || settings.RemoveCredential || before.Kind != after.Kind ||
+	return !settings.keepsCredential() || before.Kind != after.Kind ||
 		before.Address != after.Address || before.Username != after.Username || before.Category != after.Category
 }
 
@@ -200,14 +233,19 @@ func (s *Service) Test(ctx context.Context, id string) (core.DownloadClientInfo,
 	if err != nil {
 		return core.DownloadClientInfo{}, err
 	}
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
-	defer cancel()
-	if err := s.Store.RecordDownloadClientLogin(recordCtx, id, stored.Revision, false); err != nil {
+	if err := s.loginWorks(ctx, stored); err != nil {
 		return core.DownloadClientInfo{}, err
 	}
 	stored.LoginRefused = false
 	s.hold(stored.RegisteredDownloadClient, opened)
 	return info, nil
+}
+
+// loginWorks lets Bloom use the stored login again.
+func (s *Service) loginWorks(ctx context.Context, stored core.DownloadClientRecord) error {
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+	defer cancel()
+	return s.Store.RecordDownloadClientLogin(recordCtx, stored.ID, stored.Revision, false)
 }
 
 func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }

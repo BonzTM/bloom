@@ -57,11 +57,19 @@ export class DownloadClientsApi {
   }
 
   // Stores nothing.
-  check(input: DownloadClientInput): Promise<DownloadClientCheck> {
+  // With the ID of a stored client, a missing credential means the stored one.
+  check(
+    id: string | undefined,
+    input: DownloadClientInput,
+  ): Promise<DownloadClientCheck> {
     return this.#client.requestJson(
       `${PATH}/check`,
       downloadClientCheckSchema,
-      { method: "POST", body: input, timeoutMs: PROBE_TIMEOUT_MS },
+      {
+        method: "POST",
+        body: id === undefined ? input : { ...input, id },
+        timeoutMs: PROBE_TIMEOUT_MS,
+      },
     );
   }
 

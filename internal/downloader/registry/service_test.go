@@ -294,7 +294,7 @@ func TestCreateStoresOnlyWhatPasses(t *testing.T) {
 		t.Errorf("an old version: %v", err)
 	}
 	h.program.failure = ""
-	if info, err := h.service.Check(t.Context(), settings(func(s *registry.Settings) { s.Category = "" })); err != nil || !slices.Equal(info.Categories, []string{"films", "tv"}) {
+	if info, err := h.service.Check(t.Context(), "", settings(func(s *registry.Settings) { s.Category = "" })); err != nil || !slices.Equal(info.Categories, []string{"films", "tv"}) {
 		t.Errorf("Check = %+v, %v", info, err)
 	}
 	if len(h.store.rows) != 0 {
@@ -648,7 +648,7 @@ func TestACategoryNeverHasTheCredential(t *testing.T) {
 	h := newHarness(t)
 	client := h.create(t)
 	h.program.categories = []string{"x " + password}
-	checked, checkErr := h.service.Check(t.Context(), settings())
+	checked, checkErr := h.service.Check(t.Context(), "", settings())
 	tested, testErr := h.service.Test(t.Context(), client.ID)
 	for name, info := range map[string]core.DownloadClientInfo{"check": checked, "test": tested} {
 		if !slices.Equal(info.Categories, []string{"films", "tv"}) {

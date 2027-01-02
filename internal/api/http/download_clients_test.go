@@ -28,6 +28,7 @@ type fakeDownloadClients struct {
 	err      error
 	calls    []string
 	pages    int
+	checked  string
 }
 
 func (*fakeDownloadClients) client() core.RegisteredDownloadClient {
@@ -62,8 +63,8 @@ func (f *fakeDownloadClients) info(call string) (core.DownloadClientInfo, error)
 	return core.DownloadClientInfo{Version: "5.3.2", Categories: []string{"tv"}, Refuses: core.DownloadClientMergesTrackers}, err
 }
 
-func (f *fakeDownloadClients) Check(_ context.Context, settings registry.Settings) (core.DownloadClientInfo, error) {
-	f.settings = settings
+func (f *fakeDownloadClients) Check(_ context.Context, id string, settings registry.Settings) (core.DownloadClientInfo, error) {
+	f.settings, f.checked = settings, id
 	return f.info("check")
 }
 
@@ -132,6 +133,23 @@ func TestDownloadClientRoutes(t *testing.T) {
 	list := h.request(t, http.MethodGet, downloadClientsRoute+"?page_size=1", "", cookie).Body.String()
 	if !strings.Contains(list, `"login_refused":true`) || strings.Contains(list, `"next_cursor":""`) || strings.Count(list, `"revision"`) != 1 {
 		t.Errorf("the first page of two = %s", list)
+	}
+}
+
+// An operator opens the form of a stored client and asks for its categories.
+func TestACheckCanNameAStoredClient(t *testing.T) {
+	h, cookie := newDownloadClientHarness(t)
+	id := strings.TrimPrefix(downloadClientPath, downloadClientsRoute+"/")
+	withID := func(id string) string { return `{"id":"` + id + `",` + downloadClientBody[1:] }
+	response := h.sendJSON(t, http.MethodPost, downloadClientsRoute+"/check", withID(id), cookie)
+	if events := h.audit.snapshot(); response.Code != http.StatusOK || h.downloadClients.checked != id || events[len(events)-1].Resource != "download_client:"+id {
+		t.Errorf("the check = %d %s for %q, and the security log has %+v", response.Code, response.Body, h.downloadClients.checked, events)
+	}
+	h.downloadClients.calls = nil
+	for path, body := range map[string]string{downloadClientsRoute + "/check": withID("5"), downloadClientsRoute: withID(id)} {
+		if response := h.sendJSON(t, http.MethodPost, path, body, cookie); response.Code/100 != 4 || len(h.downloadClients.calls) != 0 {
+			t.Errorf("%s with a wrong ID = %d, and %v ran", path, response.Code, h.downloadClients.calls)
+		}
 	}
 }
 
