@@ -138,7 +138,7 @@ func runService(
 		return err
 	}
 	wiring.platform.alerts.Watch(moduleAlerts(modules))
-	wiring.platform.trails.Join(moduleTrails(modules))
+	wiring.platform.trails.Join(moduleTrails(modules), moduleTrailDownloads(modules))
 	srv, err := assembleHTTPServer(
 		cfg, auditSink, logger, metrics, pool, wiring, moduleRoutes(modules), switches, clock,
 	)

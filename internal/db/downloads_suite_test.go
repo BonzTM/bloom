@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +45,8 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download keeps what somebody chose":              testDownloadRecord,
 		"download that is not valid":                      testInvalidDownload,
 		"downloads in pages, the newest first":            testDownloadPages,
+		"downloads of a title":                            testDownloadsOfTitle,
+		"downloads of a season behind many others":        testDownloadsOfASeason,
 		"downloads are each in one view":                  testDownloadViews,
 		"download is made once by two clicks":             testDownloadTwoClicks,
 		"download that ended lets another one in":         testDownloadAfterAnEnd,
@@ -1443,5 +1447,130 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 	}
 	if _, err := retry(failed); !errors.Is(err, core.ErrDownloadRetry) {
 		t.Errorf("without a way to the file: %v", err)
+	}
+}
+
+// The title of a download is in its record. One number is never found in a longer one, and what is
+// open is the same as in Go.
+func testDownloadsOfTitle(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	movie := func(number int64) core.DownloadSubject {
+		return core.DownloadSubject{Kind: core.MediaKindMovie, TMDBID: number, Name: "A \"film\", with {signs}", Year: 1999}
+	}
+	series := core.DownloadSubject{Kind: core.MediaKindSeries, TMDBID: 603, Name: "A show", Season: new(2), Episode: new(3)}
+	sent := map[string]string{}
+	for index, subject := range []core.DownloadSubject{movie(603), movie(6030), movie(60), series, {}, {Kind: core.MediaKindMovie, TMDBID: 603}, movie(603)} {
+		download := s.newDownload(t, fmt.Sprint("title-", index), siteStart.Add(time.Duration(index)*time.Minute))
+		download.Release.Title = subject
+		stored, _, err := s.store.CreateDownload(t.Context(), download)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent[stored.ID] = strconv.Itoa(index)
+	}
+	places := func(title core.TrailTitle, onlyOpen bool, limit int) string {
+		found, err := s.store.DownloadsOfTitle(t.Context(), core.TitleDownloadFilter{Title: title, OnlyOpen: onlyOpen, Limit: limit})
+		if err != nil {
+			t.Errorf("%+v: %v", title, err)
+		}
+		text := ""
+		for _, one := range found {
+			if text += sent[one.ID]; onlyOpen && !one.Open() {
+				t.Errorf("%s is not open: %+v", sent[one.ID], one)
+			}
+		}
+		return text
+	}
+	film := func(id string) core.TrailTitle {
+		return core.TrailTitle{Kind: core.MediaKindMovie, Provider: core.MetadataProviderTMDB, ProviderID: id}
+	}
+	show := core.TrailTitle{Kind: core.MediaKindSeries, Provider: core.MetadataProviderTMDB, ProviderID: "603"}
+	for _, test := range []struct {
+		title core.TrailTitle
+		limit int
+		want  string
+	}{{film("603"), 10, "650"}, {film("603"), 2, "65"}, {film("60"), 10, "2"}, {film("6030"), 10, "1"}, {film("6"), 10, ""}, {show, 10, "3"}, {film("9223372036854775807"), 10, ""}} {
+		if got := places(test.title, false, test.limit); got != test.want {
+			t.Errorf("%+v with the limit %d: %q, want %q", test.title, test.limit, got, test.want)
+		}
+	}
+	for id, place := range sent {
+		if place == "5" {
+			if err := s.store.GiveUpDownload(t.Context(), id, siteStart.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := places(film("603"), true, 10); got != "60" {
+		t.Errorf("open ones: %q, want 60", got)
+	}
+	for id, place := range sent { // The client has the newest one, works on it, and then is done.
+		if place != "6" {
+			continue
+		}
+		for number, state := range []core.DownloadState{core.DownloadDownloading, core.DownloadFinished} {
+			look := core.DownloadLook{Number: int64(number + 1), At: siteStart.Add(2 * time.Hour).Add(time.Duration(number) * time.Minute), State: state, Size: 10}
+			if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, s.get(t, id).Mark, "job", look); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := places(film("603"), true, 10), []string{"60", "0"}[number]; got != want {
+				t.Errorf("open while the job is %s: %q, want %q", state, got, want)
+			}
+		}
+	}
+	// Without its client, Bloom learns nothing more about an open one. It stays in the history.
+	if _, err := s.pool.ExecContext(t.Context(), "DELETE FROM download_clients"); err != nil {
+		t.Fatal(err)
+	}
+	if got, all := places(film("603"), true, 10), places(film("603"), false, 10); got != "" || all != "650" {
+		t.Errorf("without the client, %q are open and %q are there, want none and 650", got, all)
+	}
+	for _, wrong := range []core.TrailTitle{{}, film("x"), film(""), film("99999999999999999999"), {Kind: core.MediaKindMovie, Provider: "tvdb", ProviderID: "603"}} {
+		if _, err := s.store.DownloadsOfTitle(t.Context(), core.TitleDownloadFilter{Title: wrong, Limit: 10}); !errors.Is(err, core.ErrInvalidArgument) {
+			t.Errorf("%+v: %v", wrong, err)
+		}
+	}
+}
+
+// A daily show has more downloads for this season than one page. Those of an older season are
+// behind them, and neither the limit nor the page may hide them.
+func testDownloadsOfASeason(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	const newer = 130
+	create := func(number, season int) {
+		download := s.newDownload(t, fmt.Sprint("season-", number), siteStart.Add(time.Duration(number)*time.Minute))
+		download.Release.Title = core.DownloadSubject{Kind: core.MediaKindSeries, TMDBID: 77, Name: "A daily show", Season: &season, Episode: &number}
+		if _, _, err := s.store.CreateDownload(t.Context(), download); err != nil {
+			t.Fatal(err)
+		}
+	}
+	create(1, 1)
+	create(2, 1)
+	for number := range newer {
+		create(number+3, 2)
+	}
+	for _, test := range []struct {
+		seasons  []int
+		onlyOpen bool
+		limit    int
+		want     []int
+	}{
+		{[]int{1}, false, 51, []int{2, 1}},
+		{[]int{1}, true, 1, []int{2}},
+		{[]int{3}, true, 1, nil},
+		{[]int{1, 2}, false, 2, []int{newer + 2, newer + 1}},
+		{nil, false, 1, []int{newer + 2}},
+	} {
+		found, err := s.store.DownloadsOfTitle(t.Context(), core.TitleDownloadFilter{
+			Title:   core.TrailTitle{Kind: core.MediaKindSeries, Provider: core.MetadataProviderTMDB, ProviderID: "77"},
+			Seasons: test.seasons, OnlyOpen: test.onlyOpen, Limit: test.limit,
+		})
+		got := make([]int, 0, len(found))
+		for _, one := range found {
+			got = append(got, *one.Release.Title.Episode)
+		}
+		if err != nil || !slices.Equal(got, test.want) {
+			t.Errorf("seasons %v: %v, %v, want %v", test.seasons, got, err, test.want)
+		}
 	}
 }

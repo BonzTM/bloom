@@ -86,9 +86,12 @@ func TestCheckRecordsWhatATitleWaitsFor(t *testing.T) {
 		queue                        core.DownloadQueue
 		queueErr, filesErr, checkErr error
 		files                        bool
+		loads                        string // "yes", or "broken" without an answer.
 		want                         []string
 	}{
 		"no download":                       {queue: empty, want: []string{"no_download at Films"}},
+		"Bloom loads it itself":             {queue: empty, loads: "yes"},
+		"own downloads cannot be read":      {queue: empty, loads: "broken"},
 		"imported, not in the library":      {queue: empty, files: true},
 		"queue changed while Bloom read it": {},
 		"manager away":                      {queueErr: away, want: []string{"check_failed unreachable at Films"}},
@@ -105,7 +108,11 @@ func TestCheckRecordsWhatATitleWaitsFor(t *testing.T) {
 			fixture.requests = processingRequests(1)
 			fixture.queue, fixture.queueErr, fixture.filesErr = test.queue, test.queueErr, test.filesErr
 			fixture.files, fixture.progressErr = map[string]bool{"82": test.files}, test.checkErr
+			fixture.loads = test.loads
 			_, err := fixture.manager(t).pollAvailability(t.Context())
+			if asked := fixture.askedOwn; asked != nil && (asked.ProviderID != fixture.requests[0].ProviderID || asked.Kind != fixture.requests[0].Kind || asked.Provider != core.MetadataProviderTMDB) {
+				t.Errorf("asked about %+v", asked)
+			}
 			if failed := errors.Join(test.queueErr, test.filesErr, test.checkErr) != nil; (err != nil) != failed {
 				t.Errorf("error = %v", err)
 			}

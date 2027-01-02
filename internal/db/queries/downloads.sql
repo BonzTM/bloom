@@ -42,6 +42,32 @@ WHERE (CAST(sqlc.arg(phase) AS TEXT) = '' OR d.phase = CAST(sqlc.arg(phase) AS T
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT sqlc.arg(page_size);
 
+-- The JSON of a title begins with its kind and its number, and after the number comes a comma or
+-- the end. So one number is never found in a longer one.
+-- name: DownloadsOfTitle :many
+SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
+       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
+       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
+FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+     LEFT JOIN accounts AS a ON a.id = d.account_id
+WHERE (substr(d.title, 1, length(CAST(sqlc.arg(title_start) AS TEXT)) + 1) = CAST(sqlc.arg(title_start) AS TEXT) || ','
+       OR d.title = CAST(sqlc.arg(title_start) AS TEXT) || '}')
+  AND (CAST(sqlc.arg(open_only) AS INTEGER) = 0 OR (c.id IS NOT NULL AND (d.phase IN ('waiting', 'sending', 'uncertain')
+       OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL AND d.handled_at IS NULL))))
+  AND (CAST(sqlc.arg(after_id) AS TEXT) = ''
+       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))
+       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST(sqlc.arg(after_id) AS TEXT))
+           AND d.id < CAST(sqlc.arg(after_id) AS TEXT)))
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT sqlc.arg(row_limit);
+
 -- Keeps the row of a client until the end of the transaction. So nobody adds a download to a
 -- client while somebody else removes it, and two clicks come one after the other.
 -- name: LockDownloadClient :execrows

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/config"
@@ -27,6 +29,7 @@ type DownloadStore interface {
 	core.DownloadRemovals
 	core.ClientSendsReader
 	core.BlockedReleases
+	core.TitleDownloadReader
 }
 
 // downloads has the queries of one engine, or of one transaction in it.
@@ -104,6 +107,56 @@ func (s *downloads) ListDownloads(ctx context.Context, filter core.DownloadFilte
 		Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int64(filter.PageSize), LeftFrom: sqliteNullableTime(&leftFrom),
 	})
 	return downloadsOf("list downloads", rows, err, func(row sqlite.ListDownloadsRow) (postgres.GetDownloadRow, error) {
+		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
+	})
+}
+
+// DownloadsOfTitle implements core.TitleDownloadReader. The season is inside the stored title, so
+// it reads on until it has enough, each page older than the one before.
+func (s *downloads) DownloadsOfTitle(ctx context.Context, filter core.TitleDownloadFilter) ([]core.Download, error) {
+	title := filter.Title
+	if filter.Limit < 1 || filter.Limit > maxDownloadPageSize || !title.Kind.Valid() || title.Provider != core.MetadataProviderTMDB || core.ValidateProviderID(title.ProviderID) != nil {
+		return nil, core.ErrInvalidArgument
+	}
+	number, err := strconv.ParseInt(title.ProviderID, 10, 64)
+	if err != nil {
+		return nil, core.ErrInvalidArgument
+	}
+	start, err := json.Marshal(core.DownloadSubject{Kind: title.Kind, TMDBID: number})
+	if err != nil {
+		return nil, fmt.Errorf("list the downloads of a title: %w", err)
+	}
+	var found []core.Download
+	for begins, after := strings.TrimSuffix(string(start), "}"), ""; ; {
+		page, err := s.pageOfTitle(ctx, begins, after, filter.OnlyOpen)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range page {
+			if d.Release.Title.ForSeasons(filter.Seasons) {
+				found = append(found, d)
+			}
+			if len(found) == filter.Limit {
+				return found, nil
+			}
+		}
+		if len(page) < maxDownloadPageSize {
+			return found, nil
+		}
+		after = page[len(page)-1].ID
+	}
+}
+
+func (s *downloads) pageOfTitle(ctx context.Context, begins, after string, onlyOpen bool) ([]core.Download, error) {
+	const operation = "list the downloads of a title"
+	if s.postgres != nil {
+		rows, err := s.postgres.DownloadsOfTitle(ctx, postgres.DownloadsOfTitleParams{TitleStart: begins, OpenOnly: boolToInt32(onlyOpen), AfterID: after, RowLimit: maxDownloadPageSize})
+		return downloadsOf(operation, rows, err, func(row postgres.DownloadsOfTitleRow) (postgres.GetDownloadRow, error) {
+			return postgres.GetDownloadRow(row), nil
+		})
+	}
+	rows, err := s.sqlite.DownloadsOfTitle(ctx, sqlite.DownloadsOfTitleParams{TitleStart: begins, OpenOnly: boolToInt64(onlyOpen), AfterID: after, RowLimit: maxDownloadPageSize})
+	return downloadsOf(operation, rows, err, func(row sqlite.DownloadsOfTitleRow) (postgres.GetDownloadRow, error) {
 		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
 	})
 }

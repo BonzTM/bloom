@@ -360,6 +360,11 @@ contracts) gets an entry here.
   failed. It also says when a title has no download, and when a service did not answer a check.
   For that, Bloom reads the queue of each download manager once for each check. Migration 00060
   adds the time.
+- The steps of a title also have the downloads that Bloom itself sent for it, with what became of each
+  one and when, as `downloads` in `GET /api/v1/titles/{kind}/{provider}/{provider_id}/trail`. Only
+  approvers see which client or site failed, and only with `downloads.manage` also the release and its
+  folder. A download from a free search has no title, so it is not there. The steps no longer say that
+  a download manager has no download while Bloom loads the title itself.
 - Bloom knows when a title comes out. Once a day it reads the release dates of requested
   titles, followed titles, and series in the library that have not ended, from TMDB and for
   `BLOOM_METADATA_REGION`. It reads at most 1,000 titles, and makes at most 4 calls a second.

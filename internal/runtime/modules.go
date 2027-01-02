@@ -25,6 +25,9 @@ type module struct {
 	alerts []core.AlertSource
 	// trail has the items of the module in the trail of a title.
 	trail []core.TrailSource
+	// trailDownloads are what Bloom sent for a title. They are there while the module is off too,
+	// because they only read its records.
+	trailDownloads core.TrailDownloads
 	// provides and needs name the capabilities that modules share through
 	// interfaces in internal/core.
 	provides, needs []capability
@@ -68,6 +71,9 @@ const (
 	// capabilityAccountGuard is core.MediaUserAccountGuard: it protects accounts
 	// from changes to the media users that may sign in as them.
 	capabilityAccountGuard capability = "account guard"
+	// capabilityOwnDownloads is core.OwnDownloads: a request that waits is not stuck while Bloom
+	// loads its title itself.
+	capabilityOwnDownloads capability = "own downloads"
 )
 
 // listModules is the one list of what Bloom consists of. An area joins it here.
@@ -141,6 +147,16 @@ func moduleTrails(modules []module) []core.TrailSource {
 		sources = append(sources, module.trail...)
 	}
 	return sources
+}
+
+// moduleTrailDownloads returns the one of the module that sends downloads, or nil.
+func moduleTrailDownloads(modules []module) core.TrailDownloads {
+	for _, module := range modules {
+		if module.trailDownloads != nil {
+			return module.trailDownloads
+		}
+	}
+	return nil
 }
 
 // validateModules reports every contradiction in the list, so that Bloom does not

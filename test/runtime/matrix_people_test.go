@@ -115,6 +115,7 @@ func (s *matrixSite) fillMatrix(ctx context.Context, t *testing.T) {
 	everybody := append(slices.Clone(matrixPeople[1:]), other, higher, deputy)
 	for index, person := range everybody {
 		s.own[person] = s.fillPerson(ctx, t, person, index)
+		s.addAskedDownload(ctx, t, person, index)
 	}
 	s.giveRoles(ctx, t)
 	for _, person := range everybody {
@@ -682,5 +683,23 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 	}
 	if _, err := pool.ExecContext(ctx, "UPDATE downloads SET sealed_ref = $1", bytes.Repeat([]byte{0, 1, 255}, 8)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// addAskedDownload leaves a failed download for the title that a person asked for. Its client was
+// removed, so no other call changes it.
+func (s *matrixSite) addAskedDownload(ctx context.Context, t *testing.T, person string, index int) {
+	t.Helper()
+	const at = "'2026-03-04T05:06:07.000000Z'"
+	s.shared["removed client"] = "00000000-0000-4000-8000-0000000000e0"
+	id := fmt.Sprintf("00000000-0000-4000-8000-0000000000f%d", index)
+	s.own[person]["asked download"] = id
+	title := fmt.Sprintf(`{"kind":"movie","tmdb_id":%[1]d,"name":"Title %[1]d","year":2020}`, askedTitle+index)
+	changed, err := records.Exec(ctx, s.database.Driver, s.database.DSN, `INSERT INTO downloads (id, client_id, client_kind, client_name, site_id, site_name, protocol,
+		fingerprint, release_name, title, mark, phase, job_state, next_try_at, claim_until, intent_at, looked_at, ended_at, restores_seen, created_at, updated_at)
+		SELECT '`+id+`', '`+s.shared["removed client"]+`', 'sabnzbd', 'Removed client', 'gone', 'Removed site', 'newznab', '`+id+`', 'Asked release', '`+title+`',
+		'bloom-`+strings.Repeat(string(rune('e'+index)), 26)+`', 'following', 'failed', `+at+`, `+at+`, `+at+`, `+at+`, `+at+`, COUNT(*), `+at+`, `+at+` FROM restores`)
+	if err != nil || changed != 1 {
+		t.Fatalf("stored %d downloads (%v), want 1", changed, err)
 	}
 }

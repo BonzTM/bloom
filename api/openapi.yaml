@@ -3874,12 +3874,14 @@ paths:
     get:
       tags: [requests]
       operationId: getTitleTrail
-      summary: List the steps of each request for a title, with their times.
+      summary: List the steps of each request and each download for a title, with their times.
       description: |
         Requires `requests.read.own` or `requests.approve`. Without `requests.approve`, only
         the requests of the signed-in account are in it, and the names of connections and of
         people are left out. A title without such a request answers `404`, also when somebody
-        else has requested it. The steps are kept as long as the request.
+        else has requested it, or when there are downloads. The steps are kept as long as the
+        request or the download. With `requests.approve`, a title with downloads and without a
+        request has an answer too.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: kind, in: path, required: true, schema: { type: string, enum: [movie, series] } }
@@ -8470,7 +8472,7 @@ components:
         quiet: { type: boolean, description: Whether the failure was away at the last look. The alert ends when that lasts 15 minutes. }
     TitleTrail:
       type: object
-      required: [items, truncated]
+      required: [items, truncated, downloads, downloads_truncated]
       additionalProperties: false
       properties:
         items:
@@ -8478,6 +8480,74 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/TrailItem" }
         truncated: { type: boolean, description: Whether there are older requests than these. }
+        downloads:
+          type: array
+          description: |
+            What Bloom sent to a download client from the page of this title, newest first. Without
+            `requests.approve`, only the downloads for a season of an own request, and those without
+            a season. It can be there without a request only for somebody with `requests.approve`.
+          maxItems: 50
+          items: { $ref: "#/components/schemas/TrailDownload" }
+        downloads_truncated: { type: boolean, description: Whether there are older downloads than these. }
+    TrailDownload:
+      type: object
+      description: |
+        One download. One that somebody sent again continues the steps of the one before. `id`,
+        `release`, and `folder` need `requests.approve` and `downloads.manage`.
+      required: [title, year, steps]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: The newest attempt. }
+        title: { type: string }
+        year: { type: integer }
+        season: { type: integer, description: Absent for a movie and for the whole series. }
+        episode: { type: integer }
+        release: { type: string }
+        folder: { type: string, description: "Where the client put the files. Absent when it did not say so, and when Bloom has seen that they are gone." }
+        steps:
+          type: array
+          description: Oldest first.
+          items: { $ref: "#/components/schemas/TrailDownloadStep" }
+    TrailDownloadStep:
+      type: object
+      required: [step]
+      additionalProperties: false
+      properties:
+        step:
+          type: string
+          enum: [download_waits, download_sent, download_not_sent, download_unclear, download_runs, download_finished, download_failed, download_stopped, download_missing, download_removed, download_removed_with_files, download_removed_to_trash, download_handled, download_paused, download_retried, download_blocked, download_given_up]
+          description: |
+            `download_waits` is when somebody chose the release; with a `failure`, it still waits
+            because of that. `download_not_sent` means that Bloom gave up before the client had a job,
+            and `download_failed` that the client reports a failed job. `download_unclear` means that
+            nobody knows whether the client has the job. `download_stopped` means that the client waits
+            for a person. `download_paused` means that Bloom paused the job and follows it no more.
+            `download_removed_with_files` means that Bloom has seen that the files are
+            gone too, and `download_removed_to_trash` that they are in the trash of the client. Without
+            `requests.approve`, both are `download_removed`.
+        at:
+          type: string
+          format: date-time
+          description: Absent when Bloom does not have the time.
+        last_at:
+          type: string
+          format: date-time
+          description: When Bloom last saw the job. Present only for `download_runs`.
+        failure:
+          type: string
+          enum: [unreachable, unauthorized, refused, not_found, malformed, internal]
+          description: Why a download waits or was not sent. The words of the client are only in the download itself.
+        connection:
+          type: object
+          description: |
+            The download client, or the site of the release when that failed. Absent without
+            `requests.approve`, and when Bloom itself is the cause.
+          required: [kind, id, name]
+          additionalProperties: false
+          properties:
+            kind: { type: string, enum: [download_client, indexer_site] }
+            id: { type: string }
+            name: { type: string }
     TrailItem:
       type: object
       required: [request_id, title, year, status, seasons, steps]

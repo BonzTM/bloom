@@ -436,10 +436,10 @@ POST /downloaders/clients/{id}/test
 	almost owner, owner | 200 | lists .categories 2 | logs download_client.test success
 GET /downloaders/downloads
 	needs: downloads.manage
-	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].ended_at .items[].id .items[].job .items[].job.left .items[].job.seen_at .items[].job.state .items[].job_name .items[].missing_since .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].retry .items[].sent_at .items[].updated_at .next_cursor
+	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].ended_at .items[].id .items[].job .items[].job.left .items[].job.seen_at .items[].job.state .items[].job_name .items[].missing_since .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].retry .items[].sent_at .items[].title .items[].title.kind .items[].title.name .items[].title.tmdb_id .items[].title.year .items[].updated_at .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
-	almost owner, owner | 200 | sees «download client», «download», «ended download», «removable download», «uncertain download» | lists .items 4
+	almost owner, owner | 200 | sees «download client», «download», «ended download», «higher asked download», «higher asked title», «other asked download», «other asked title», «own asked download», «own asked title», «removable download», «removed client», «third asked download» x5, «third asked title» x5, «uncertain download» | lists .items 12
 GET /downloaders/downloads/{id}
 	needs: downloads.manage
 	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .job_name .phase .release .release.name .release.protocol .release.site_name .retry .sent_at .updated_at
@@ -1723,14 +1723,16 @@ GET /stats/users/{media_server_id}/{media_user_id}
 GET /titles/{kind}/{provider}/{provider_id}/trail
 	needs: requests.read.own or requests.approve
 	other needs: requests.approve, else 404 not_found
-	fields: .items .items[].request_id .items[].requester_username .items[].seasons .items[].status .items[].steps .items[].steps[].at .items[].steps[].step .items[].title .items[].year .truncated
+	fields: .downloads .downloads[].id .downloads[].release .downloads[].steps .downloads[].steps[].at .downloads[].steps[].connection .downloads[].steps[].connection.id .downloads[].steps[].connection.kind .downloads[].steps[].connection.name .downloads[].steps[].step .downloads[].title .downloads[].year .downloads_truncated .items .items[].request_id .items[].requester_username .items[].seasons .items[].status .items[].steps .items[].steps[].at .items[].steps[].step .items[].title .items[].year .truncated
 	own: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
-	own: member | 200 | sees «own asked title», «own request» | lists .items 1, .items[].seasons 0, .items[].steps 1 | without .items[].requester_username
-	own: approver, almost owner, owner | 200 | sees «own asked title», «own request», «own username» | lists .items 1, .items[].seasons 0, .items[].steps 1
+	own: member | 200 | sees «own asked title», «own request» | lists .downloads 1, .downloads[].steps 3, .items 1, .items[].seasons 0, .items[].steps 1 | without .downloads[].id, .downloads[].release, .downloads[].steps[].connection, .items[].requester_username
+	own: approver | 200 | sees «own asked title», «own request», «own username», «removed client» | lists .downloads 1, .downloads[].steps 3, .items 1, .items[].seasons 0, .items[].steps 1 | without .downloads[].id, .downloads[].release
+	own: almost owner, owner | 200 | sees «own asked download», «own asked title», «own request», «own username», «removed client» | lists .downloads 1, .downloads[].steps 3, .items 1, .items[].seasons 0, .items[].steps 1
 	other: visitor | 401 unauthorized | logs auth.session failure missing_session
 	other: nobody | 403 forbidden | logs auth.permission denied permission_missing requests.read.own
 	other: member | 404 not_found
-	other: approver, almost owner, owner | 200 | sees «other asked title», «other request», «other username» | lists .items 1, .items[].seasons 0, .items[].steps 1
+	other: approver | 200 | sees «other asked title», «other request», «other username», «removed client» | lists .downloads 1, .downloads[].steps 3, .items 1, .items[].seasons 0, .items[].steps 1 | without .downloads[].id, .downloads[].release
+	other: almost owner, owner | 200 | sees «other asked download», «other asked title», «other request», «other username», «removed client» | lists .downloads 1, .downloads[].steps 3, .items 1, .items[].seasons 0, .items[].steps 1
 DELETE /titles/{provider}/{provider_id}/subscription
 	needs: notifications.manage.own
 	own: nobody | 403 forbidden | logs auth.permission denied permission_missing notifications.manage.own

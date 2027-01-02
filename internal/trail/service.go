@@ -13,7 +13,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// MaxItems bounds the items that each module adds to one trail.
+// MaxItems bounds the items that each module adds to one trail, and the downloads in it.
 const MaxItems = 50
 
 // Trail is what one person sees of a title.
@@ -21,12 +21,17 @@ type Trail struct {
 	Items []core.TrailItem
 	// Truncated reports that there are older items than these.
 	Truncated bool
+	// Downloads are what Bloom sent for the title itself, newest first.
+	Downloads []core.TrailDownload
+	// OlderDownloads reports that there are older ones than these.
+	OlderDownloads bool
 }
 
 // Service reads trails. Each module of Bloom can be a source of items.
 type Service struct {
-	recorded core.TrailReader
-	sources  []core.TrailSource
+	recorded  core.TrailReader
+	sources   []core.TrailSource
+	downloads core.TrailDownloads
 }
 
 // NewService creates a service without sources.
@@ -37,8 +42,11 @@ func NewService(recorded core.TrailReader) (*Service, error) {
 	return &Service{recorded: recorded}, nil
 }
 
-// Join sets the modules that have items. Call it before the first Read.
-func (s *Service) Join(sources []core.TrailSource) { s.sources = sources }
+// Join sets the modules that have items, and the downloads, which can be nil. Call it before the
+// first Read.
+func (s *Service) Join(sources []core.TrailSource, downloads core.TrailDownloads) {
+	s.sources, s.downloads = sources, downloads
+}
 
 // Read returns the trail of a title, newest item first. It returns core.ErrNotFound
 // for a title without an item that the viewer may see, whether there are others or not.
@@ -58,7 +66,13 @@ func (s *Service) Read(ctx context.Context, viewer core.TrailViewer, title core.
 		}
 		trail.Items = append(trail.Items, items...)
 	}
-	if len(trail.Items) == 0 {
+	if len(trail.Items) == 0 && !viewer.Approver {
+		return Trail{}, core.ErrNotFound // Downloads alone tell a member nothing, not even that there are some.
+	}
+	if err := s.addDownloads(ctx, &trail, viewer, title); err != nil {
+		return Trail{}, err
+	}
+	if len(trail.Items)+len(trail.Downloads) == 0 {
 		return Trail{}, core.ErrNotFound
 	}
 	if err := s.addRecorded(ctx, trail.Items); err != nil {
@@ -67,7 +81,59 @@ func (s *Service) Read(ctx context.Context, viewer core.TrailViewer, title core.
 	if !viewer.Approver {
 		hideNames(trail.Items)
 	}
+	for index := range trail.Downloads {
+		hideDownloadNames(&trail.Downloads[index], viewer)
+	}
 	return trail, nil
+}
+
+// addDownloads leaves out what has nothing of the seasons that a member asked for.
+func (s *Service) addDownloads(ctx context.Context, trail *Trail, viewer core.TrailViewer, title core.TrailTitle) error {
+	if s.downloads == nil {
+		return nil
+	}
+	var seasons []int // An approver sees them all.
+	if !viewer.Approver {
+		seasons = seasonsOf(trail.Items)
+	}
+	var err error
+	trail.Downloads, trail.OlderDownloads, err = s.downloads.TitleDownloads(ctx, title, seasons, MaxItems)
+	if err != nil {
+		return fmt.Errorf("read the downloads of a title: %w", err)
+	}
+	return nil
+}
+
+// seasonsOf is empty when one of the requests is for the whole title.
+func seasonsOf(items []core.TrailItem) []int {
+	var seasons []int
+	for _, item := range items {
+		if len(item.Seasons) == 0 {
+			return nil
+		}
+		seasons = append(seasons, item.Seasons...)
+	}
+	return seasons
+}
+
+// hideDownloadNames leaves the steps, their times, and the kinds of failures. The IDs are names
+// too: they lead to a download or a client on other pages.
+func hideDownloadNames(download *core.TrailDownload, viewer core.TrailViewer) {
+	if !viewer.Approver || !viewer.Downloads {
+		download.ID, download.Release, download.Folder = "", "", ""
+	}
+	if viewer.Approver {
+		return
+	}
+	for step := range download.Steps {
+		download.Steps[step].Connection = nil
+		switch download.Steps[step].Name {
+		case core.StepDownloadRemovedWithFiles, core.StepDownloadRemovedToTrash:
+			// Only one kind of client can do that.
+			download.Steps[step].Name = core.StepDownloadRemoved
+		default:
+		}
+	}
 }
 
 func (s *Service) addRecorded(ctx context.Context, items []core.TrailItem) error {

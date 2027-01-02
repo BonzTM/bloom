@@ -245,6 +245,166 @@ func (q *Queries) CreateDownload(ctx context.Context, arg CreateDownloadParams) 
 	return err
 }
 
+const downloadsOfTitle = `-- name: DownloadsOfTitle :many
+SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
+       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
+       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
+       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
+       d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
+            OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
+FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
+     LEFT JOIN accounts AS a ON a.id = d.account_id
+WHERE (substr(d.title, 1, length(CAST($1 AS TEXT)) + 1) = CAST($1 AS TEXT) || ','
+       OR d.title = CAST($1 AS TEXT) || '}')
+  AND (CAST($2 AS INTEGER) = 0 OR (c.id IS NOT NULL AND (d.phase IN ('waiting', 'sending', 'uncertain')
+       OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL AND d.handled_at IS NULL))))
+  AND (CAST($3 AS TEXT) = ''
+       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))
+       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))
+           AND d.id < CAST($3 AS TEXT)))
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT $4
+`
+
+type DownloadsOfTitleParams struct {
+	TitleStart string
+	OpenOnly   int32
+	AfterID    string
+	RowLimit   int32
+}
+
+type DownloadsOfTitleRow struct {
+	ID                  string
+	AccountID           sql.NullString
+	AccountName         string
+	ClientID            string
+	ClientKind          string
+	ClientName          string
+	ClientGone          int32
+	Category            string
+	SiteID              string
+	SiteName            string
+	Protocol            string
+	Fingerprint         string
+	ReleaseName         string
+	Size                int64
+	Title               string
+	SealedRef           []byte
+	Mark                string
+	Replaces            string
+	Phase               string
+	Reason              string
+	Tries               int64
+	NextTryAt           time.Time
+	IntentAt            sql.NullTime
+	HashOne             string
+	HashTwo             string
+	JobID               string
+	JobState            string
+	Look                string
+	LookedAt            sql.NullTime
+	LookNumber          int64
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	IdleMs              int64
+	ByteAt              sql.NullTime
+	AbsentSince         sql.NullTime
+	IsMissing           bool
+	StalledAfterMinutes int64
+	EndedAt             sql.NullTime
+	HandledAt           sql.NullTime
+	HandledHow          string
+	RemovedAt           sql.NullTime
+	RemovalAt           sql.NullTime
+	RemovalUntil        sql.NullTime
+	RemovalHow          string
+	SeedMinutes         int64
+	SeedPercent         int64
+	IsBlocked           int32
+}
+
+// The JSON of a title begins with its kind and its number, and after the number comes a comma or
+// the end. So one number is never found in a longer one.
+func (q *Queries) DownloadsOfTitle(ctx context.Context, arg DownloadsOfTitleParams) ([]DownloadsOfTitleRow, error) {
+	rows, err := q.db.QueryContext(ctx, downloadsOfTitle,
+		arg.TitleStart,
+		arg.OpenOnly,
+		arg.AfterID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DownloadsOfTitleRow{}
+	for rows.Next() {
+		var i DownloadsOfTitleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.AccountName,
+			&i.ClientID,
+			&i.ClientKind,
+			&i.ClientName,
+			&i.ClientGone,
+			&i.Category,
+			&i.SiteID,
+			&i.SiteName,
+			&i.Protocol,
+			&i.Fingerprint,
+			&i.ReleaseName,
+			&i.Size,
+			&i.Title,
+			&i.SealedRef,
+			&i.Mark,
+			&i.Replaces,
+			&i.Phase,
+			&i.Reason,
+			&i.Tries,
+			&i.NextTryAt,
+			&i.IntentAt,
+			&i.HashOne,
+			&i.HashTwo,
+			&i.JobID,
+			&i.JobState,
+			&i.Look,
+			&i.LookedAt,
+			&i.LookNumber,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IdleMs,
+			&i.ByteAt,
+			&i.AbsentSince,
+			&i.IsMissing,
+			&i.StalledAfterMinutes,
+			&i.EndedAt,
+			&i.HandledAt,
+			&i.HandledHow,
+			&i.RemovedAt,
+			&i.RemovalAt,
+			&i.RemovalUntil,
+			&i.RemovalHow,
+			&i.SeedMinutes,
+			&i.SeedPercent,
+			&i.IsBlocked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dueDownloads = `-- name: DueDownloads :many
 WITH ranked AS (
     SELECT d.id, d.client_id, d.next_try_at,

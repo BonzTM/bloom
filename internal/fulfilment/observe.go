@@ -2,6 +2,7 @@ package fulfilment
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -144,10 +145,21 @@ func (m *Manager) observeWaiting(ctx context.Context, request core.MediaRequest)
 		m.observeFailure(ctx, request, err)
 		return err
 	}
-	if found {
+	if found || m.loadsItself(ctx, request) {
 		return nil
 	}
 	return m.observe(ctx, request, core.TrailStep{Name: core.StepNoDownload, Connection: m.managerOf(ctx, request)})
+}
+
+// loadsItself tells that a download of Bloom for the title is open. Then the manager rightly has
+// none, and nothing has stopped. Without an answer, Bloom does not claim that something did.
+func (m *Manager) loadsItself(ctx context.Context, request core.MediaRequest) bool {
+	title := core.TrailTitle{Kind: request.Kind, Provider: request.Provider, ProviderID: request.ProviderID}
+	loads, err := m.deps.OwnDownloads.Loads(ctx, title, seasonNumbers(request.Seasons))
+	if err != nil {
+		m.logFailure(ctx, fmt.Errorf("look for an own download: %w", err))
+	}
+	return loads || err != nil
 }
 
 // observeFailure records that a service did not answer as expected. Trouble inside Bloom

@@ -130,6 +130,9 @@ type TrailViewer struct {
 	AccountID string
 	// Approver sees the requests of everybody, and the names.
 	Approver bool
+	// Downloads is somebody who manages downloads. Together with Approver, they see the names of
+	// releases and folders.
+	Downloads bool
 }
 
 // TrailItem is one request with its steps.

@@ -46,7 +46,7 @@ func requestsModule(parts requestParts) module {
 		connections: []core.ConnectionChecker{parts.downloadManagers},
 		trail:       []core.TrailSource{parts.service},
 		provides:    []capability{capabilityRequestStates, capabilityOwnedRatings},
-		needs:       []capability{capabilityMetadata, capabilityMediaServers},
+		needs:       []capability{capabilityMetadata, capabilityMediaServers, capabilityOwnDownloads},
 	}
 }
 
@@ -145,8 +145,12 @@ func buildRequestStores(pool *sql.DB, cfg config.Config) (requestStores, error) 
 	if !ok {
 		return requestStores{}, errors.New("build request stores: request closing is unavailable")
 	}
+	ownDownloads, err := trailOfDownloads(pool, cfg)
+	if err != nil {
+		return requestStores{}, err
+	}
 	return requestStores{
-		profileReader: profiles, profileWriter: profileWriter, requestReader: reader, requestWriter: writer,
+		ownDownloads: ownDownloads, profileReader: profiles, profileWriter: profileWriter, requestReader: reader, requestWriter: writer,
 		dispatchWriter: dispatch, dispatchFinisher: finisher, availabilityClaimer: claimer, metadataStates: states,
 		closer: closing, requesters: closing, allowances: closing,
 		quotaReader: quotaReader, quotaWriter: quotaWriter, quotaDeleter: quotaDeleter,
@@ -178,7 +182,7 @@ func buildFulfilmentManager(
 	}, fulfilment.Dependencies{
 		Requests: stores.requestReader, Writer: stores.dispatchFinisher, Dispatch: stores.dispatchWriter,
 		AvailabilityRequests: stores.availabilityClaimer, Profiles: stores.profileReader,
-		Download: managers, Queue: managers, Trail: trail, Managers: registrations, Available: availability, Clock: clock,
+		Download: managers, Queue: managers, Trail: trail, OwnDownloads: stores.ownDownloads, Managers: registrations, Available: availability, Clock: clock,
 		Events: events, Audit: audit, Logger: logger,
 	})
 	if err != nil {
@@ -195,6 +199,7 @@ type requestClosing interface {
 }
 
 type requestStores struct {
+	ownDownloads        core.OwnDownloads
 	profileReader       core.RequestProfileReader
 	profileWriter       core.RequestProfileWriter
 	requestReader       core.RequestReader
