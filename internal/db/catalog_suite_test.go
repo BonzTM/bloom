@@ -771,6 +771,23 @@ func seedCatalogPlanFixture(t *testing.T, pool *sql.DB, driver config.Driver) {
 		t.Fatalf("finish catalog plan items: %v", err)
 	}
 	seedCatalogPlanWatches(t, pool, driver, now)
+	fillCatalogPlanServer(t, pool)
+}
+
+// fillCatalogPlanServer adds 20,000 watches of other titles. PostgreSQL sometimes expects
+// that all items of the server belong to the title: its sample of a large library can have
+// none with a season. In a small table, a walk is then the better plan. Here it is dearer
+// by far, whatever the other tests have left in the tables.
+func fillCatalogPlanServer(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	execTestSQL(t, pool, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+INSERT INTO watches (id, media_server_id, media_user_id, username, device_id, device_name, client, server_session_id,
+    item_id, item_name, item_type, series_name, library_id, library_name, play_method, state, started_at, last_seen_at,
+    ended_at, active_seconds, last_position_ms, source, created_at, updated_at)
+SELECT w.id || '-' || n.i, w.media_server_id, w.media_user_id || '-' || (n.i % 256), w.username, w.device_id, w.device_name, w.client, '',
+    'catalog-plan-other-' || (n.i % 5000), w.item_name, w.item_type, w.series_name, w.library_id, w.library_name, w.play_method, 'stopped', w.started_at, w.last_seen_at,
+    COALESCE(w.ended_at, w.last_seen_at), w.active_seconds, w.last_position_ms, w.source, w.created_at, w.updated_at
+FROM watches w CROSS JOIN n WHERE w.media_server_id = $1 AND w.item_id = $2`, catalogPlanServerID, "catalog-plan-episode-0")
 }
 
 const (
